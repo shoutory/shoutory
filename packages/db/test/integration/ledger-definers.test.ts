@@ -822,14 +822,16 @@ describe("every ledger definer writes its outbox row", () => {
 });
 
 const WRITERS = [
-  "admit_due_targets",
+  "channel_disconnect",
   "claim_operations",
   "claim_polls",
   "claim_reconciles",
   "heartbeat",
   "ledger_add_evidence",
+  "ledger_admit_target",
   "ledger_due_move",
   "ledger_skip",
+  "notice_escalation_advance",
   "operation_attempt_finish",
   "operation_attempt_start",
   "operation_cancel",
@@ -883,6 +885,7 @@ describe("the ledger tables are written only by ledger definers", () => {
         "lease_owner",
         "next_attempt_at",
         "next_check_at",
+        "next_escalation_at",
         "poll_deadline",
         "processing_deadline",
         "provider_refs",

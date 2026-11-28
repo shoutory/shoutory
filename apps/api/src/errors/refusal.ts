@@ -34,9 +34,19 @@ const RETRY_AFTER_SECONDS = "5";
 interface SettingIssue {
   readonly variant: number;
   readonly key: string;
-  readonly reason: "undeclared" | "type";
+  readonly reason: string;
 }
-export type RefusalDetails = Readonly<Record<string, string | boolean | readonly SettingIssue[]>>;
+// What the person may do about a refusal, in words the screens know, and the work that stands in the way.
+interface Blocking {
+  readonly kind: "operation";
+  readonly id: string;
+  readonly post_id: string;
+  readonly channel_name: string;
+  readonly state: string;
+}
+export type RefusalDetails = Readonly<
+  Record<string, string | boolean | readonly SettingIssue[] | readonly string[] | readonly Blocking[]>
+>;
 
 interface RefusalOptions extends ErrorOptions {
   /** Fixed values and the caller's own setting names only: they are sent to the client. */

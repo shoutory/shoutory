@@ -107,20 +107,16 @@ function channelColumns(): string[] {
   return found[1].split(",").map((column) => column.trim());
 }
 
-async function fulfilHub(page: Page, workspace: string): Promise<void> {
-  const columns = channelColumns();
-  const rows = CHANNEL_CARDS.map((card) => ({
-    ...Object.fromEntries(columns.map((column) => [column, null])),
+const channelRows = () =>
+  CHANNEL_CARDS.map((card) => ({
+    ...Object.fromEntries(channelColumns().map((column) => [column, null])),
     provider_id: "example_network",
     account_kind: "profile",
     capability_epoch: 0,
     ...card,
   }));
-  const reply = (body: unknown) => ({ contentType: "application/json", body: JSON.stringify(body) });
-  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
-  await page.route(`**/api/v1/workspaces/${workspace}/channels`, (route) =>
-    route.fulfill(reply({ data: rows, meta: { next_cursor: null, actions: [] } })),
-  );
+
+async function fulfilProviders(page: Page, workspace: string): Promise<void> {
   await page.route(`**/api/v1/workspaces/${workspace}/providers`, (route) =>
     route.fulfill(
       reply({
@@ -132,11 +128,219 @@ async function fulfilHub(page: Page, workspace: string): Promise<void> {
             auth_kind: "oauth2_pkce",
             connectable: true,
             needs_instance_host: false,
+            capabilities: ["text", "image", "thread"],
           },
         ],
       }),
     ),
   );
+}
+
+async function fulfilHub(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/channels`, (route) =>
+    route.fulfill(reply({ data: channelRows(), meta: { next_cursor: null, actions: [] } })),
+  );
+  await fulfilProviders(page, workspace);
+}
+
+// One connected channel the founder may manage, with a fixed end of access.
+const DETAIL_ACTIONS = ["check", "disable", "rename", "disconnect"];
+
+async function fulfilDetail(page: Page, workspace: string): Promise<void> {
+  const [channel] = channelRows();
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/channels/${channel?.id}`, (route) =>
+    route.fulfill(
+      reply({ data: { ...channel, token_expires_at: "2026-12-20T09:30:00.000Z", actions: DETAIL_ACTIONS } }),
+    ),
+  );
+  await fulfilProviders(page, workspace);
+}
+
+// The image has no notices, so two are shown from fixed answers: a channel one and a post one.
+async function fulfilNotices(page: Page, workspace: string): Promise<void> {
+  const notice = (n: number, kind: string, level: string, vars: object) => ({
+    id: `0190a000-0000-7000-8000-0000000004c${n}`,
+    kind,
+    subject_id: `0190a000-0000-7000-8000-0000000004d${n}`,
+    level,
+    vars,
+    created_at: "2026-11-27T10:00:00.000Z",
+    read_at: null,
+  });
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/notifications`, (route) =>
+    route.fulfill(
+      reply({
+        data: [
+          notice(1, "token_expiry", "7d", { name: "Acme Page", days: 7 }),
+          notice(2, "needs_human", "escalation_1", { name: "Acme Shop" }),
+        ],
+        meta: { next_cursor: null },
+      }),
+    ),
+  );
+}
+
+// The image has no posts, so a list of three in different states is shown from fixed answers.
+const POST_ID = (n: number) => `0190a000-0000-7000-8000-0000000005a${n}`;
+const VARIANT_ID = (n: number) => `0190a000-0000-7000-8000-0000000005e${n}`;
+const listTarget = (n: number, change: object) => ({
+  variant_id: VARIANT_ID(n),
+  channel_id: CHANNEL_CARDS[0]?.id,
+  schedule_state: "settled",
+  due_at: null,
+  due_tz: null,
+  published_at: "2026-11-27T10:00:00.000Z",
+  presence: "present",
+  hold_reason: null,
+  operation_state: "published",
+  ...change,
+});
+const listPost = (n: number, status: string, excerpt: string, targets: object[]) => ({
+  id: POST_ID(n),
+  status,
+  author_kind: "user",
+  author_id: "0190a000-0000-7000-8000-0000000005f1",
+  updated_at: "2026-11-27T10:00:00.000Z",
+  current_version_id: "0190a000-0000-7000-8000-0000000005d1",
+  excerpt,
+  targets,
+  published_count: targets.length,
+  target_count: targets.length,
+});
+
+async function fulfilPosts(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(
+    (url) => url.pathname.endsWith(`/workspaces/${workspace}/posts`),
+    (route) =>
+      route.fulfill(
+        reply({
+          data: [
+            listPost(1, "published", "Launch day is here", [listTarget(1, {})]),
+            listPost(2, "scheduled", "Next week we open the shop", [
+              listTarget(2, {
+                operation_state: "pending",
+                published_at: null,
+                schedule_state: "scheduled",
+                due_at: "2026-12-01T09:00:00.000Z",
+                due_tz: "UTC",
+              }),
+            ]),
+            listPost(3, "needs_attention", "Photos from the team day", [
+              listTarget(3, {}),
+              listTarget(4, { operation_state: "needs_human", published_at: null }),
+            ]),
+          ],
+          meta: { next_cursor: null },
+        }),
+      ),
+  );
+  await page.route(`**/api/v1/workspaces/${workspace}/channels`, (route) =>
+    route.fulfill(reply({ data: channelRows(), meta: { next_cursor: null, actions: [] } })),
+  );
+  await fulfilProviders(page, workspace);
+}
+
+// One post with a published, a scheduled, a needs-human and a media-held target, each with the actions the server lists.
+const DETAIL_POST = POST_ID(5);
+const operationOf = (state: string, change: object = {}) => ({
+  id: "0190a000-0000-7000-8000-0000000006b1",
+  kind: "publish",
+  state,
+  effect: "none",
+  reason_code: null,
+  part_index: 0,
+  resolutions: [],
+  ...change,
+});
+const detailTarget = (n: number, channel: number, change: object) => ({
+  variant_id: VARIANT_ID(n),
+  channel_id: CHANNEL_CARDS[channel]?.id,
+  schedule_state: "settled",
+  presence: "present",
+  published_at: null,
+  due_at: null,
+  due_tz: null,
+  settings: { audience: "everyone" },
+  hold_reason: null,
+  operation: null,
+  actions: ["duplicate"],
+  ...change,
+});
+const DETAIL_TARGETS = [
+  detailTarget(1, 0, {
+    published_at: "2026-11-27T10:00:00.000Z",
+    operation: operationOf("published", { effect: "confirmed" }),
+    actions: ["delete", "duplicate"],
+  }),
+  detailTarget(2, 1, {
+    schedule_state: "scheduled",
+    due_at: "2026-12-01T09:00:00.000Z",
+    due_tz: "UTC",
+    operation: operationOf("pending", { id: "0190a000-0000-7000-8000-0000000006b2" }),
+    actions: ["cancel", "duplicate"],
+  }),
+  detailTarget(3, 2, {
+    schedule_state: "held",
+    operation: operationOf("needs_human", {
+      id: "0190a000-0000-7000-8000-0000000006b3",
+      effect: "possible",
+      resolutions: [
+        { kind: "attest_published", step_up: true },
+        { kind: "attest_not_executed", step_up: true },
+        { kind: "supersede", step_up: true },
+        { kind: "dismiss", step_up: false },
+      ],
+    }),
+    actions: ["resolve", "duplicate"],
+  }),
+  detailTarget(4, 0, {
+    schedule_state: "scheduled",
+    due_at: "2026-12-02T09:00:00.000Z",
+    due_tz: "UTC",
+    hold_reason: "held_media",
+    operation: operationOf("pending", { id: "0190a000-0000-7000-8000-0000000006b4" }),
+    actions: ["duplicate"],
+  }),
+];
+
+async function fulfilPostDetail(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/posts/${DETAIL_POST}`, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      headers: { etag: '"0190a000-0000-7000-8000-0000000005d1"' },
+      body: JSON.stringify({
+        data: {
+          id: DETAIL_POST,
+          status: "needs_attention",
+          current_version_id: "0190a000-0000-7000-8000-0000000005d1",
+          author_kind: "user",
+          author_id: "0190a000-0000-7000-8000-0000000005f1",
+          created_at: "2026-11-26T10:00:00.000Z",
+          updated_at: "2026-11-27T10:00:00.000Z",
+          variants: DETAIL_TARGETS.map((target) => ({
+            id: target.variant_id,
+            channel_id: target.channel_id,
+            locale: "en",
+            post_type: "text",
+            text: "Photos from the team day",
+            parts: [],
+            settings: { audience: "everyone" },
+            media: [],
+          })),
+          targets: DETAIL_TARGETS,
+        },
+      }),
+    }),
+  );
+  await page.route(`**/api/v1/workspaces/${workspace}/channels`, (route) =>
+    route.fulfill(reply({ data: channelRows(), meta: { next_cursor: null, actions: [] } })),
+  );
+  await fulfilProviders(page, workspace);
 }
 
 // The image starts with no media, so one file and where it fits are shown from fixed answers. With no ready thumbnail
@@ -204,6 +408,76 @@ async function fulfilLibrary(page: Page, workspace: string): Promise<void> {
   );
 }
 
+// The composer reads the channels, what each provider counts and allows, and, for a saved draft, the post itself.
+const DRAFT_ID = "0190a000-0000-7000-8000-0000000003a1";
+const DRAFT_VERSION = "0190a000-0000-7000-8000-0000000003b1";
+
+async function fulfilComposer(page: Page, workspace: string, saved: boolean): Promise<void> {
+  const base = `**/api/v1/workspaces/${workspace}`;
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`${base}/channels?*`, (route) =>
+    route.fulfill(reply({ data: channelRows(), meta: { next_cursor: null, actions: [] } })),
+  );
+  await page.route(`${base}/providers`, (route) =>
+    route.fulfill(
+      reply({
+        data: [
+          {
+            id: "example_network",
+            display_name: "Example Network",
+            lifecycle: "ga",
+            auth_kind: "oauth2_pkce",
+            connectable: true,
+            needs_instance_host: false,
+            capabilities: ["text", "image", "thread", "first_comment"],
+            counting: { unit: "graphemes" },
+            limits: { text_length: 280, media_max_count: 4 },
+            follow_up_roles: ["thread_reply", "first_comment"],
+          },
+        ],
+      }),
+    ),
+  );
+  if (saved) await fulfilDraft(page, base);
+}
+
+async function fulfilDraft(page: Page, base: string): Promise<void> {
+  await page.route(`${base}/posts/${DRAFT_ID}`, (route) =>
+    route.fulfill(
+      reply({
+        data: {
+          id: DRAFT_ID,
+          status: "draft",
+          current_version_id: DRAFT_VERSION,
+          variants: [
+            {
+              channel_id: CHANNEL_CARDS[0]?.id,
+              locale: null,
+              post_type: "text",
+              text: "Doors open on Saturday at nine.",
+              parts: [],
+              settings: {},
+              media: [],
+            },
+          ],
+          targets: [
+            {
+              variant_id: "0190a000-0000-7000-8000-0000000003c1",
+              channel_id: CHANNEL_CARDS[0]?.id,
+              schedule_state: "draft",
+              published_at: null,
+              due_at: null,
+              due_tz: null,
+              hold_reason: null,
+              actions: ["schedule", "publish_now", "duplicate"],
+            },
+          ],
+        },
+      }),
+    ),
+  );
+}
+
 // The image's workspace is active, so its list answer is rewritten to show it archived, under a fixed name.
 async function archiveInList(page: Page, workspace: string): Promise<void> {
   await page.route(/\/api\/v1\/workspaces\?/, async (route) => {
@@ -258,6 +532,60 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilHub(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/channels`)(page, context);
+    },
+  },
+  {
+    id: "channel-detail",
+    pattern: "/w/:ws/channels/:channelId",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilDetail(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/channels/${CHANNEL_CARDS[0]?.id}`)(page, context);
+    },
+  },
+  {
+    id: "posts",
+    pattern: "/w/:ws/posts",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilPosts(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/posts`)(page, context);
+    },
+  },
+  {
+    id: "composer-new",
+    pattern: "/w/:ws/posts/new",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilComposer(page, context.workspace, false);
+      await visit((c) => `/w/${c.workspace}/posts/new`)(page, context);
+    },
+  },
+  {
+    id: "composer-draft",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilComposer(page, context.workspace, true);
+      await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+    },
+  },
+  {
+    id: "post-detail",
+    pattern: "/w/:ws/posts/:postId",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilPostDetail(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/posts/${DETAIL_POST}`)(page, context);
+    },
+  },
+  {
+    id: "notifications",
+    pattern: "/w/:ws/notifications",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilNotices(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/notifications`)(page, context);
     },
   },
   {
@@ -325,6 +653,25 @@ const selectAllFiles = async (page: Page) => {
 };
 
 export const DIALOGS: readonly Dialog[] = [
+  {
+    id: "post-delete",
+    screen: "post-detail",
+    titleId: "posts.delete.title",
+    role: "alertdialog",
+    open: async (page) => {
+      await page.getByTestId("action-delete").click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  {
+    id: "post-resolve",
+    screen: "post-detail",
+    titleId: "posts.resolve.title_unclear",
+    open: async (page) => {
+      await page.getByTestId("action-resolve").click();
+      await dialog(page);
+    },
+  },
   {
     id: "media-bulk-tag",
     screen: "media",
@@ -433,6 +780,39 @@ export const DIALOGS: readonly Dialog[] = [
     open: async (page) => {
       await page.getByTestId("avatar-choose").click();
       await dialog(page);
+    },
+  },
+  {
+    // The impact is read before the button of the dialog is offered, so one scheduled post is answered to show a list.
+    id: "disconnect",
+    screen: "channel-detail",
+    titleId: "channels.disconnect.title",
+    role: "alertdialog",
+    open: async (page, context) => {
+      const [channel] = channelRows();
+      await page.route(
+        `**/api/v1/workspaces/${context.workspace}/channels/${channel?.id}/disconnect-impact`,
+        (route) =>
+          route.fulfill(
+            reply({
+              data: {
+                scheduled: [
+                  {
+                    variantId: "0190a000-0000-7000-8000-0000000003a1",
+                    postId: "0190a000-0000-7000-8000-0000000003b1",
+                    dueAt: "2026-12-01T09:00:00.000Z",
+                  },
+                ],
+                blocking: [],
+                truncated: false,
+                revokeSupported: true,
+                canDisconnect: true,
+              },
+            }),
+          ),
+      );
+      await page.getByTestId("detail-disconnect").click();
+      await page.getByRole("alertdialog").waitFor();
     },
   },
   {

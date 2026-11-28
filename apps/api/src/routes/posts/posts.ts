@@ -1,3 +1,4 @@
+import type { Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { draftSchema } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
@@ -9,6 +10,9 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
+import { HOLD_REASON, TARGETS_COLUMN, targetsWithActions } from "./post-detail.js";
+import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
+import { registerPublish } from "./publish.js";
 import { resolveDraft } from "./resolve.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -69,17 +73,6 @@ function registerCreate(app: App, providers: Providers, now: () => Date): void {
   });
 }
 
-const POST = `SELECT id, status, current_version_id, author_kind, author_id, created_at, updated_at
-  FROM app.posts WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL`;
-
-// Row security does not hide a deleted post, so every read and write path says so itself.
-async function livePost(tx: TenantTx, scope: AuthorizedScope, postId: string) {
-  const found = await tx.query(POST, [scope.workspaceId, postId]);
-  const row = found.rows[0];
-  if (!row) throw new Refusal("not_found", "post row not visible");
-  return row as Record<string, unknown> & { current_version_id: string };
-}
-
 // The post, its variants and their media in one statement: one snapshot, so the ETag (the current version) always names
 // the content shown, whatever a concurrent autosave does between two reads.
 const READ_POST = `
@@ -89,10 +82,91 @@ const READ_POST = `
         coalesce((SELECT json_agg(json_build_object('position', m.position, 'media_id', m.media_id,
             'alt_text', m.alt_text, 'crop', m.crop) ORDER BY m.position)
           FROM app.post_media AS m WHERE m.workspace_id = p.workspace_id AND m.variant_id = s.id), '[]'::json) AS media
-      FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::json) AS variants
+      FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::json) AS variants,
+    ${TARGETS_COLUMN}
   FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2 AND p.deleted_at IS NULL`;
 
-function registerGet(app: App): void {
+const POST_STATUSES = [
+  "draft",
+  "in_review",
+  "changes_requested",
+  "approved",
+  "scheduled",
+  "publishing",
+  "published",
+  "partially_published",
+  "needs_attention",
+  "failed",
+  "missed",
+  "archived",
+] as const;
+const listQuery = pageQuery.extend({ status: z.enum(POST_STATUSES).optional() });
+
+// One row per post: the excerpt comes from the current version's draft, and a target carries only its schedule facts,
+// the held reason and the state of its latest operation, never an operation's code or a provider's words. The cursor is a
+// post id resolved to its position, so a foreign or unknown id resolves to nothing and the page is empty.
+const LIST_POSTS = `
+  SELECT p.id, p.status, p.author_kind, p.author_id, p.updated_at, p.current_version_id,
+    (SELECT left(v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) FROM app.post_versions AS v
+      WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id) AS excerpt,
+    t.targets, t.published_count, t.target_count
+  FROM app.posts AS p
+  LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
+  CROSS JOIN LATERAL (
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'variant_id', s.id, 'channel_id', s.channel_id, 'schedule_state', s.schedule_state, 'due_at', s.due_at,
+        'due_tz', s.due_tz, 'published_at', s.published_at, 'presence', s.presence, 'hold_reason', ${HOLD_REASON},
+        'operation_state', (SELECT o.state FROM app.operations AS o
+          WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
+      ORDER BY s.id), '[]'::jsonb) AS targets,
+      count(*)::int AS target_count, count(s.published_at)::int AS published_count
+    FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t
+  WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ($4::text IS NULL OR p.status = $4)
+    AND ($3::uuid IS NULL OR (p.updated_at <= c.updated_at AND (p.updated_at < c.updated_at OR p.id < c.id)))
+  ORDER BY p.updated_at DESC, p.id DESC
+  LIMIT $2`;
+
+function registerList(app: App): void {
+  defineRoute(app, {
+    method: "get",
+    path: BASE,
+    policy: "session",
+    access: VIEW,
+    params: workspaceParams,
+    query: listQuery,
+    handler: async ({ c, tx, scope, query }) => {
+      const found = await tx.query(LIST_POSTS, [
+        scope.workspaceId,
+        query.limit,
+        query.cursor ?? null,
+        query.status ?? null,
+      ]);
+      return pageAnswer(c, found.rows, query.limit);
+    },
+  });
+}
+
+function registerVersion(app: App): void {
+  defineRoute(app, {
+    method: "get",
+    path: `${BASE}/{post_id}/versions/{version_id}`,
+    policy: "session",
+    access: VIEW,
+    params: versionParams,
+    handler: async ({ tx, scope, params }) => {
+      const found = await tx.query(
+        `SELECT v.id, v.version_no, v.kind, v.created_by, v.created_at, v.snapshot -> 'draft' AS draft
+         FROM app.post_versions AS v JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+         WHERE v.workspace_id = $1 AND v.post_id = $2 AND v.id = $3 AND p.deleted_at IS NULL`,
+        [scope.workspaceId, params.post_id, params.version_id],
+      );
+      if (!found.rows[0]) throw new Refusal("not_found", "version row not visible");
+      return found.rows[0];
+    },
+  });
+}
+
+function registerGet(app: App, providers: Providers, now: () => Date): void {
   defineRoute(app, {
     method: "get",
     path: `${BASE}/{post_id}`,
@@ -100,9 +174,22 @@ function registerGet(app: App): void {
     access: VIEW,
     params: postParams,
     handler: async ({ c, tx, scope, params }) => {
-      const post = (await tx.query(READ_POST, [scope.workspaceId, params.post_id])).rows[0];
+      const sees = (permission: Permission) => scope.permissions.has(permission);
+      const read = await tx.query(READ_POST, [
+        scope.workspaceId,
+        params.post_id,
+        sees("posts.edit"),
+        sees("publish.resolve"),
+      ]);
+      const post = read.rows[0];
       if (!post) throw new Refusal("not_found", "post row not visible");
-      return answer(c, 200, post, post.current_version_id);
+      const targets = targetsWithActions(post.targets, {
+        scope,
+        providers,
+        authorId: post.author_id,
+        now: now(),
+      });
+      return answer(c, 200, { ...post, targets }, post.current_version_id);
     },
   });
 }
@@ -132,29 +219,10 @@ function registerVersions(app: App): void {
   });
 }
 
-const QUOTED_VERSION = /^"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"$/i;
-
-function expectedVersion(c: Context<AppEnv>): string {
-  const header = c.req.header("if-match");
-  if (header === undefined) throw new Refusal("precondition_required", "If-Match is missing");
-  const found = QUOTED_VERSION.exec(header);
-  if (!found) {
-    throw new Refusal("validation_failed", "If-Match is not one quoted version id", {
-      details: { target: "if-match" },
-    });
-  }
-  return (found[1] as string).toLowerCase();
-}
-
 // The pending variants are scheduled or approved ones whose change publishes only once they are scheduled again.
 function settled(outcome: Record<string, unknown>, c: Context<AppEnv>, status: 200 | 201, postId: string) {
   const version = outcome.version_id as string;
-  if (outcome.outcome === "stale") {
-    throw new Refusal("precondition_failed", "the post has moved on", {
-      details: { current_version_id: version },
-      etag: `"${version}"`,
-    });
-  }
+  if (outcome.outcome === "stale") throw staleRefusal(version);
   const data = { id: postId, version_id: version, pending_changes: outcome.pending_changes };
   return answer(c, status, data, version);
 }
@@ -239,14 +307,17 @@ function registerRestore(app: App, providers: Providers, now: () => Date): void 
 export function registerPosts(
   app: App,
   providers: Providers,
-  options: { now?: () => number; auth: { throttle: Throttle } },
+  options: { now?: () => number; auth: { throttle: Throttle; ipHmac: (address: string) => Buffer } },
 ): void {
   const now = () => new Date(options.now?.() ?? Date.now());
   const { throttle } = options.auth;
   registerCreate(app, providers, now);
-  registerGet(app);
+  registerList(app);
+  registerGet(app, providers, now);
   registerVersions(app);
+  registerVersion(app);
   registerChange(app, providers, now, "autosave", throttle);
   registerChange(app, providers, now, "save", throttle);
   registerRestore(app, providers, now);
+  registerPublish(app, options.auth.ipHmac, { providers, now });
 }

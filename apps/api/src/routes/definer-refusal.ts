@@ -1,5 +1,5 @@
 import type { ErrorCode } from "@shoutory/core/errors";
-import { Refusal } from "../errors/refusal.js";
+import { Refusal, type RefusalDetails } from "../errors/refusal.js";
 
 // Their RAISE messages start with `<name> ` or `<name>:`.
 const DEFINERS = [
@@ -20,6 +20,8 @@ const DEFINERS = [
   "member_remove",
   "channel_disable",
   "channel_enable",
+  "channel_disconnect",
+  "credential_destroy",
   "channel_connect",
   "channel_check_begin",
   "oauth_flow_put",
@@ -30,6 +32,7 @@ const DEFINERS = [
   "instance_setting_set",
   "instance_settings_read",
   "resolve_operation",
+  "operation_cancel",
   // The post definers, and the principal check they share with the media definers (`media: refused`).
   "post",
   "media",
@@ -75,6 +78,10 @@ const REASONS: ReadonlySet<string> = new Set([
   "use_edit",
   "variant_has_history",
   "post_archived",
+  "not_published",
+  "edit_window_closed",
+  "delete_window_closed",
+  "capability_missing",
   "storage_full",
   "too_large",
   "in_use",
@@ -84,6 +91,7 @@ const REASONS: ReadonlySet<string> = new Set([
   "deletion_requested",
   "idempotency_key_reused",
   "in_the_past",
+  "version_changed",
 ]);
 
 // A definer that explains its refusal in a sentence instead of a code; the sentence becomes the code a client reads.
@@ -104,18 +112,31 @@ function expiryOf(detail: unknown): string | undefined {
   return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
 }
 
-function detailsOf(state: string, message: string, detail: unknown): Record<string, string> | undefined {
+// What a person may do next after a post write is refused, by the reason: the copy to a draft is always one.
+const NEXT_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  post_in_flight: ["duplicate"],
+  use_edit: ["edit", "duplicate"],
+  variant_has_history: ["duplicate"],
+  post_archived: ["duplicate"],
+};
+
+function detailsOf(state: string, message: string, detail: unknown): RefusalDetails | undefined {
   const said = message.split(": ")[1];
   const reason = said === undefined ? undefined : (SENTENCES[said] ?? said);
   if (!state.startsWith("SH") || reason === undefined || !REASONS.has(reason)) return undefined;
   const expires = state === "SH410" && reason === "expired" ? expiryOf(detail) : undefined;
-  return expires === undefined ? { reason } : { reason, expires_at: expires };
+  const actions = Object.hasOwn(NEXT_ACTIONS, reason) ? NEXT_ACTIONS[reason] : undefined;
+  return {
+    reason,
+    ...(expires === undefined ? {} : { expires_at: expires }),
+    ...(actions === undefined ? {} : { actions }),
+  };
 }
 
 // Only the invitation, member, channel, resolution, creation and archive definers raise the SH states, and the post writes for
 // their named reasons; the same state under another definer's name is a defect.
 const SH_DEFINERS =
-  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^resolve_operation:|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|use_edit|variant_has_history|post_archived)$/;
+  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$/;
 const LIMIT_DEFINERS = /^(workspace|organization)_create:/;
 
 // A creation definer's SH429 puts "retry after N seconds" in DETAIL; anything else gives the default Retry-After.

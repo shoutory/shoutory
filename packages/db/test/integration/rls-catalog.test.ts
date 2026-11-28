@@ -304,6 +304,56 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea",
     callers: ["shoutory_app"],
   },
+  {
+    name: "channel_disconnect",
+    args: "workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "credential_destroy", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
+  {
+    name: "post_schedule",
+    args: "workspace_id uuid, post_id uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_publish_now",
+    args: "workspace_id uuid, post_id uuid, variant_ids uuid[], expected_version uuid",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_unschedule",
+    args: "workspace_id uuid, post_id uuid, variant_ids uuid[]",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_edit",
+    args: "workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_delete",
+    args: "workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "credential_open_revoking", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
+  { name: "credentials_revoking_stale", args: "p_age interval", callers: ["shoutory_worker"] },
+  {
+    name: "notice_create",
+    args: "workspace_id uuid, user_id uuid, kind text, subject_id uuid, level text, vars jsonb",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "notice_recipients",
+    args: "workspace_id uuid, kind text, subject_id uuid",
+    callers: ["shoutory_worker"],
+  },
+  { name: "user_locale_set", args: "p_user_id uuid, p_locale text", callers: ["shoutory_auth"] },
+  { name: "notice_candidates", args: "p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "notice_escalation_advance",
+    args: "p_workspace_id uuid, p_operation_id uuid, p_step integer",
+    callers: ["shoutory_worker"],
+  },
   { name: "credential_caller", args: "workspace_id uuid", callers: [], helper: true },
   { name: "workspace_salt_ensure", args: "workspace_id uuid, salt bytea", callers: APP_WORKER },
   {
@@ -533,6 +583,14 @@ const DEFINERS: Definer[] = [
     callers: [],
     helper: true,
   },
+  {
+    name: "ledger_admit_target",
+    args: "p_ws uuid, p_variant uuid, p_channel uuid, p_provider text, p_kind text, p_part integer, p_parent uuid, p_due timestamp with time zone, p_missed boolean, p_requested_by uuid, p_lease integer, p_version uuid, p_marker text, p_pin boolean, p_reserve boolean, p_audit text, p_request text, p_ip bytea",
+    callers: [],
+    helper: true,
+  },
+  { name: "media_held", args: "p_ws uuid, p_version uuid", callers: APP_WORKER, helper: true },
+  { name: "operations_priority", args: "", callers: [], helper: true },
   { name: "operations_rollup", args: "", callers: [] },
   { name: "operations_usage", args: "", callers: [] },
   {

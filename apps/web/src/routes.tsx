@@ -22,10 +22,15 @@ import { StepUpProvider } from "./auth/step-up";
 import { TwoFactorSetupPage } from "./auth/two-factor-setup";
 import { VerifyPage } from "./auth/verify";
 import { BillingPage } from "./billing/billing";
+import { ChannelDetailPage } from "./features/channels/channel-detail";
 import { ChannelsHubPage } from "./features/channels/channels-hub";
 import { ConnectResultPage } from "./features/channels/connect-result";
+import { ComposerPage } from "./features/composer/composer";
 import { MediaDetailPage } from "./features/media/media-detail";
 import { MediaLibraryPage } from "./features/media/media-library";
+import { NotificationsPage } from "./features/notifications/notifications";
+import { PostDetailPage } from "./features/posts/post-detail";
+import { PostsPage } from "./features/posts/posts-list";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
@@ -67,7 +72,13 @@ const TITLES = {
   notFound: msg({ id: "system.not_found.title", message: "Page not found" }),
   workspace: msg({ id: "shell.workspace.title", message: "Workspace" }),
   channels: msg({ id: "channels.hub.title", message: "Channels" }),
+  channel: msg({ id: "channels.detail.title", message: "Channel" }),
+  notices: msg({ id: "notices.title", message: "Notifications" }),
+  posts: msg({ id: "posts.title", message: "Posts" }),
+  post: msg({ id: "posts.detail.title", message: "Post" }),
   media: msg({ id: "media.title", message: "Media" }),
+  composerNew: msg({ id: "composer.title", message: "New post" }),
+  composerEdit: msg({ id: "composer.edit.title", message: "Edit post" }),
   connectResult: msg({ id: "connect.result.title", message: "Connection result" }),
   clients: msg({ id: "org.clients.title", message: "Clients" }),
   general: msg({ id: "settings.general.title", message: "General" }),
@@ -223,6 +234,36 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/channels",
                 handle: titled(TITLES.channels, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <ChannelsHubPage />,
+              },
+              {
+                path: "w/:ws/channels/:channelId",
+                handle: titled(TITLES.channel, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ChannelDetailPage />,
+              },
+              {
+                path: "w/:ws/posts",
+                handle: titled(TITLES.posts, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <PostsPage />,
+              },
+              {
+                path: "w/:ws/posts/:postId",
+                handle: titled(TITLES.post, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <PostDetailPage />,
+              },
+              {
+                path: "w/:ws/posts/new",
+                handle: titled(TITLES.composerNew, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ComposerPage />,
+              },
+              {
+                path: "w/:ws/posts/:postId/edit",
+                handle: titled(TITLES.composerEdit, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ComposerPage />,
+              },
+              {
+                path: "w/:ws/notifications",
+                handle: titled(TITLES.notices, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <NotificationsPage />,
               },
               {
                 path: "w/:ws/media",
