@@ -44,6 +44,20 @@ async function untilTargets(page: Page, done: (words: string[]) => boolean, time
     .toBe(true);
 }
 
+// The confirmation read-back runs after a target shows "published", so evidence is read once none is waiting.
+async function untilReadBack(page: Page) {
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        await field(page, "target-evidence").first().waitFor();
+        return (await evidence(page)).some((line) => line === "Sent, waiting to confirm");
+      },
+      { timeout: TICK_WAIT_MS, intervals: [3000] },
+    )
+    .toBe(false);
+}
+
 test("publish now to four providers, Bluesky connected through the wizard like the others", async ({
   page,
 }) => {
@@ -57,6 +71,7 @@ test("publish now to four providers, Bluesky connected through the wizard like t
   await untilTargets(page, (words) => words.filter((word) => word === "published").length === 4);
   await expect(field(page, "post-summary")).toContainText("4 of 4 published");
 
+  await untilReadBack(page);
   const lines = await evidence(page);
   expect(lines.filter((line) => line === "Sent")).toHaveLength(2);
   for (const line of lines.filter((one) => one !== "Sent")) {

@@ -129,6 +129,9 @@ async function scheduleRefresh(
 
 const CHALLENGE_POLL_WINDOW_MS = 55_000;
 const CHALLENGE_POLL_GAP_MS = 2_000;
+// A run lasts 55 seconds and the next is queued each minute, so a worker that fetches only every 30 seconds
+// would leave up to half a minute with no one reading the bot's updates.
+const CHALLENGE_FETCH_SECONDS = 2;
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -162,7 +165,7 @@ async function scheduleChallengePoll(
 ): Promise<void> {
   const { registry, adapters, credentials: _credentials, ...rest } = options;
   const deps = { ...rest, providers: channelProvidersOf(registry, adapters), now: () => new Date() };
-  await boss.work("connect_challenge_poll", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+  await boss.work("connect_challenge_poll", { pollingIntervalSeconds: CHALLENGE_FETCH_SECONDS }, (jobs) =>
     logged(deps.logger, "connect_challenge_poll", async () => {
       for (const job of jobs) parseJobPayload("connect_challenge_poll", job.data);
       const end = Date.now() + CHALLENGE_POLL_WINDOW_MS;
