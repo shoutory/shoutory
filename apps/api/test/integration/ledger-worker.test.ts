@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { withTenant } from "@shoutory/db/context";
-import { createAppPool } from "@shoutory/db/pool";
+import { type AppPool, createAppPool } from "@shoutory/db/pool";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
+import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { startFixtureSimulator } from "@shoutory/testkit/fixture-provider/simulator";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
-import { startHeartbeat } from "../../src/jobs/ledger/heartbeat.js";
+import { hold } from "../../src/jobs/ledger/heartbeat.js";
+import type { Operation } from "../../src/jobs/ledger/held.js";
 import { runTurn } from "../../src/jobs/ledger/turn.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { connectChannel, ledgerCredentials } from "../support/ledger-credentials.js";
@@ -173,17 +175,21 @@ const attempts = async (id: string) =>
     (await rows("SELECT count(*) AS n FROM app.operation_attempts WHERE operation_id = $1", [id]))[0]?.n,
   );
 
-const start = (id: string, extra: Partial<Parameters<typeof startHeartbeat>[0]> = {}) =>
-  startHeartbeat({
-    pool: db.pool("worker"),
+// A lease of one second, held through `hold` with the real clock as its input.
+const start = (id: string, pool: AppPool = db.pool("worker")) => {
+  const { held, stop } = hold({
+    pool,
     logger,
-    workspaceId: ws,
-    id,
-    token: 3,
-    owner: "owner-a",
+    claim: { id, workspaceId: ws, fencingToken: "3", kind: "publish", state: "claimed" },
+    operation: { id, workspace_id: ws } as Operation,
+    manifest: registry.manifests[0] as Manifest,
     leaseSeconds: 1,
-    ...extra,
+    owner: "owner-a",
+    now: () => performance.now(),
+    started: performance.now(),
   });
+  return { signal: held.signal, stop };
+};
 const claimed = (extra: Record<string, unknown> = {}) =>
   plant({
     state: "claimed",
@@ -246,15 +252,7 @@ describe("a heartbeat that cannot reach the database", () => {
   it("a database error is retried within the lease and then aborts the signal", async () => {
     const dead = createAppPool("postgres://nobody:none@127.0.0.1:1/none", () => undefined);
     const began = Date.now();
-    const beating = startHeartbeat({
-      pool: dead,
-      logger,
-      workspaceId: ws,
-      id: randomUUID(),
-      token: 1,
-      owner: "owner-a",
-      leaseSeconds: 1,
-    });
+    const beating = start(randomUUID(), dead);
     try {
       await aborted(beating.signal, 4_000);
       expect(Date.now() - began).toBeGreaterThanOrEqual(800);

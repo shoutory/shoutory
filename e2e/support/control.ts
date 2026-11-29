@@ -14,6 +14,7 @@ export interface Seen {
   readonly effects: number;
   readonly stored: ReadonlyArray<{ externalId: string; text: string }>;
   readonly requests: number;
+  readonly issued: readonly string[];
 }
 
 // The simulators' control listener is the only way to arm, hold or read them; its token is in the runner's facts and in

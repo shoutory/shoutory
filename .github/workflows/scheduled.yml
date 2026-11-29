@@ -27,6 +27,14 @@ jobs:
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec stryker run
+      # The report is kept even when the score is under the break line, so the survivors can be read.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation-report
+          path: .artifacts/mutation/report.json
+          if-no-files-found: error
+          retention-days: 14
 
   version-probe:
     name: version probe

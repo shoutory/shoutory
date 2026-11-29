@@ -57,7 +57,7 @@ function lengthMs(format: Record<string, unknown>, stream: Record<string, unknow
   return ms > 0 ? ms : undefined;
 }
 
-export function parseProbe(json: unknown): ProbeResult {
+function parseProbe(json: unknown): ProbeResult {
   if (!isObject(json) || !Array.isArray(json.streams) || !isObject(json.format)) return refusal("corrupt");
   const stream = json.streams.find(
     (candidate): candidate is Record<string, unknown> =>

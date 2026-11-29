@@ -36,6 +36,7 @@ describe("revoke of an access token", () => {
       [HOST, "POST", "/oauth/revoke"],
     ]);
     expect(sim.tokens).not.toContain(token);
+    expect(sim.issued).toContain(token);
   });
 
   it("throws when the instance refuses it, and says only the status", async () => {

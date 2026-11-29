@@ -5,6 +5,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
+import { type ResolutionFacts, resolutionsOf, STEP_UP_KINDS } from "../posts/actions.js";
 
 // The definer `resolve_operation` is the authority on rank and on the post's author; the workspace access
 // only narrows the transaction, which lets the audit row be written with the resolution in the same transaction.
@@ -12,12 +13,6 @@ import { requireIdempotencyKey } from "../idempotency-key.js";
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: uuid, operation_id: uuid });
 
-export const STEP_UP_KINDS = [
-  "attest_published",
-  "attest_not_executed",
-  "supersede",
-  "confirm_removed",
-] as const;
 const SESSION_KINDS = ["publish_late", "reschedule", "drop", "dismiss"] as const;
 const NEEDS_ACK: readonly string[] = ["attest_not_executed", "supersede"];
 
@@ -60,6 +55,26 @@ function unknownEvidence(error: unknown): Refusal | undefined {
   return code === "23503" && constraint === ABSENCE_FK
     ? new Refusal("validation_failed", "the absence evidence id is not known", { cause: error })
     : undefined;
+}
+
+const OPERATION =
+  "SELECT state, kind, reason_code, effect, part_index FROM app.operations WHERE workspace_id = $1 AND id = $2";
+
+// The route answers only what the screen offers for the operation. A drop or a reschedule that names absence evidence
+// is the definer's to judge, since the screen offers none.
+async function requireOffered(
+  tx: TenantTx,
+  workspaceId: string,
+  operationId: string,
+  body: { kind: string; absence_evidence_id?: string | undefined },
+): Promise<void> {
+  const { rows } = await tx.query<ResolutionFacts>(OPERATION, [workspaceId, operationId]);
+  const operation = rows[0];
+  if (operation === undefined) throw new Refusal("not_found", "operation row not visible");
+  if (body.absence_evidence_id !== undefined && ["drop", "reschedule"].includes(body.kind)) return;
+  if (!resolutionsOf(operation, true).some((offered) => offered.kind === body.kind)) {
+    throw new Refusal("conflict", `${body.kind} is not offered for this operation`);
+  }
 }
 
 const refusedTime = (reason: string) =>
@@ -112,6 +127,7 @@ function registerResolve<K extends readonly [string, ...string[]]>(
     body: bodyOf(route.kinds),
     handler: async ({ c, tx, scope, params: ids, body, clientAddress }) => {
       const { kind, local_due: localDue, fold, ...rest } = body;
+      await requireOffered(tx, scope.workspaceId, ids.operation_id, body);
       const args = { ...rest, ...(await newTime(tx, scope.workspaceId, kind, localDue, fold)) };
       try {
         const done = await tx.query("SELECT * FROM app.resolve_operation($1, $2, $3, $4::jsonb)", [

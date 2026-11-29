@@ -230,6 +230,69 @@ describe("admission", () => {
   });
 });
 
+// A variant that is scheduled again after its root publish went out must not be sent again: the unique index refuses a
+// second published root only after the send.
+const plantPublishedRoot = (p: Prov, variant: string) =>
+  admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         last_actor, due_at, lateness_deadline, idempotency_marker, requested_by, lease_seconds, fencing_token,
+         external_id, settled_at)
+       SELECT v.workspace_id, v.id, v.channel_id, $2, $3, 'publish', 'published', 'confirmed', 'S',
+         now() - interval '1 hour', now() + interval '1 hour', $4, $5, 60, 1, 'remote-first', now()
+       FROM app.post_variants v WHERE v.id = $1`,
+      [variant, p.provider, `publish.${p.provider}`, `ledger-run-${randomUUID()}`, U.editor],
+    );
+    await client.query("COMMIT");
+  });
+
+describe("admission of a target whose first part is already published (floor)", () => {
+  // The post is taken before the rollup that locks it, in the lock order of the late branch: a post another writer
+  // holds is skipped for this run, never waited for.
+  it("skips a post another transaction holds and settles the variant once it is free", async () => {
+    const p = await newProvider();
+    const variant = await newTarget(p, { dueIn: -30 });
+    await plantPublishedRoot(p, variant);
+    await admin(async (holder) => {
+      await holder.query("BEGIN");
+      try {
+        const locked = await holder.query(
+          `SELECT 1 FROM app.posts p JOIN app.post_variants v ON v.workspace_id = p.workspace_id AND v.post_id = p.id
+           WHERE v.id = $1 FOR NO KEY UPDATE OF p`,
+          [variant],
+        );
+        expect(locked.rowCount).toBe(1);
+        const wait = new Promise<string>((resolve) => setTimeout(() => resolve("blocked"), 1500));
+        expect(await Promise.race([admit(p).then(() => "returned"), wait])).toBe("returned");
+        expect(await variantState(variant)).toBe("scheduled");
+      } finally {
+        await holder.query("ROLLBACK");
+      }
+    });
+    await admit(p);
+    expect(await variantState(variant)).toBe("settled");
+  });
+
+  it("sets the variant settled, creates no operation or reservation and keeps the post published", async () => {
+    const p = await newProvider();
+    const variant = await newTarget(p, { dueIn: -30 });
+    await plantPublishedRoot(p, variant);
+    const answer = await admit(p);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows?.filter((row) => row.variant_id === variant)).toEqual([]);
+    expect((await opsOf(variant)).map((op) => [op.kind, op.state])).toEqual([["publish", "published"]]);
+    expect(await reservationsOf(variant)).toEqual([]);
+    expect(await variantState(variant)).toBe("settled");
+    const [post] = await rows(
+      "SELECT p.status FROM app.posts p JOIN app.post_variants v ON v.post_id = p.id WHERE v.id = $1",
+      [variant],
+    );
+    expect(post?.status).toBe("published");
+  });
+});
+
 describe("admission faults", () => {
   it("a target the target index refuses is skipped and the others are admitted", async () => {
     const p = await newProvider();

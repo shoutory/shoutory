@@ -57,6 +57,8 @@ export interface MastodonSimulatorOptions {
 export interface MastodonSimulator extends Simulator {
   readonly apps: readonly { readonly clientId: string; readonly clientSecret: string }[];
   readonly tokens: readonly string[];
+  /** Every access token the simulator ever issued, also the revoked ones, for the secret scan of a run. */
+  readonly issued: readonly string[];
   reset(settings?: SimulatorSettings): void;
   revokeApps(): void;
   issueToken(): string;
@@ -106,6 +108,7 @@ interface State {
   readonly now: () => Date;
   apps: App[];
   tokens: string[];
+  issued: string[];
   revoked: Set<string>;
   codes: Map<string, Grant>;
   settings: SimulatorSettings;
@@ -235,6 +238,7 @@ const revokeToken =
 function issue(state: State): string {
   const access = `token-${randomBytes(24).toString("base64url")}`;
   state.tokens.push(access);
+  state.issued.push(access);
   return access;
 }
 
@@ -553,6 +557,7 @@ function answerTo(fault: MatrixFault) {
 const emptyState = (settings: SimulatorSettings): Omit<State, "now"> => ({
   apps: [],
   tokens: [],
+  issued: [],
   revoked: new Set(),
   codes: new Map(),
   settings,
@@ -585,6 +590,9 @@ export async function startMastodonSimulator(options: MastodonSimulatorOptions):
     ...simulator,
     get apps(): readonly App[] {
       return state.apps;
+    },
+    get issued(): readonly string[] {
+      return state.issued;
     },
     get tokens(): readonly string[] {
       return state.tokens;

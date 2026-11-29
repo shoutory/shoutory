@@ -4,14 +4,14 @@ import { connect, type Socket } from "node:net";
 // The scanner's address is the operator's own setting, never a value a workspace names, so this connection is an
 // operator egress exception. The protocol is INSTREAM, from the clamd man page.
 
-export type ScanVerdict = "clean" | "found" | "skipped" | "failed";
+type ScanVerdict = "clean" | "found" | "skipped" | "failed";
 export type Scan = (path: string) => Promise<ScanVerdict>;
 
 const CHUNK_BYTES = 65_536;
 const CONNECT_AND_READ_MS = 30_000;
 const MAX_REPLY_BYTES = 1024;
 
-export function parseClamdReply(reply: Buffer): ScanVerdict {
+function parseClamdReply(reply: Buffer): ScanVerdict {
   // clamd ends every reply with NUL; one cut short by a timeout or a dropped connection is not an answer.
   const end = reply.indexOf(0);
   if (end < 0) return "failed";

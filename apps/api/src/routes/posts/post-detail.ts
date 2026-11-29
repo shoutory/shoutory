@@ -46,7 +46,13 @@ interface RawTarget {
   presence: string;
   published_at: string | null;
   operation:
-    | ({ state: string; kind: string; reason_code: string | null; effect: string } & Record<string, unknown>)
+    | ({
+        state: string;
+        kind: string;
+        reason_code: string | null;
+        effect: string;
+        part_index: number;
+      } & Record<string, unknown>)
     | null;
   [key: string]: unknown;
 }

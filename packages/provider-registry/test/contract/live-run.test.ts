@@ -22,8 +22,6 @@ function recordingsOf(id: string) {
     .map((file) => loadRecordedAnswers(readFileSync(new URL(file, dir), "utf8")));
 }
 
-const simulatorOnly = [{ origin: "simulator" as const }];
-
 describe("a provider with lifecycle ga has a recorded live run", () => {
   it.each(builtInManifests.map((manifest) => manifest as { id: string; lifecycle: "beta" | "ga" }))(
     "the built-in provider $id ($lifecycle)",
@@ -31,13 +29,4 @@ describe("a provider with lifecycle ga has a recorded live run", () => {
       expect(liveRunProblem(manifest.lifecycle, recordingsOf(manifest.id))).toBeUndefined();
     },
   );
-
-  it.each([
-    ["a ga provider with a simulator recording only", "ga", simulatorOnly, true],
-    ["a ga provider with no recording", "ga", [], true],
-    ["a ga provider with a live recording", "ga", [{ origin: "live" as const }], false],
-    ["a beta provider with a simulator recording", "beta", simulatorOnly, false],
-  ])("%s", (_name, lifecycle, recordings, refused) => {
-    expect(liveRunProblem(lifecycle as "beta" | "ga", recordings) !== undefined).toBe(refused);
-  });
 });

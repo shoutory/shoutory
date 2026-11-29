@@ -36,6 +36,7 @@ export const newWorkspace = () => admin((client) => seedWorkspace(client));
 
 export const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
 export const workerPool = () => state.db.pool("worker");
+export const appPool = () => state.db.pool("app");
 export const admin = <T>(run: Parameters<typeof withAdminClient<T>>[2]) =>
   withAdminClient(env, state.db.name, run);
 export const READ_BACK_ONLY = {
@@ -83,6 +84,8 @@ export const called = (hold: Hold) =>
   ]);
 export const isCommit = (url: string, method: string) => method === "POST" && url.endsWith("/v1/posts");
 export const isPrepare = (url: string, method: string) => method === "POST" && url.endsWith("/v1/validate");
+export const isReadBack = (url: string, method: string) =>
+  method === "GET" && /\/v1\/posts\/[^/?]+$/.test(url);
 
 interface Options {
   /** The lease of the manifest and of the operation in seconds; the call timeout is what is left of it after 10 s. */

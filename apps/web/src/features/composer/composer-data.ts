@@ -8,6 +8,7 @@ type Medium = Variant["media"][number];
 export const providerSchema = z.object({
   id: z.string(),
   display_name: z.string(),
+  lifecycle: z.string(),
   capabilities: z.array(z.string()),
   counting: countingRuleSchema,
   limits: z.object({

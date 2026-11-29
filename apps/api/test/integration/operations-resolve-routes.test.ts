@@ -71,9 +71,15 @@ interface Plant {
   effect?: string;
   kind?: string;
   channel?: string;
+  /** Why a held operation waits: by default what the ledger records for a send that never started. */
+  reason?: string | null;
 }
 async function plantOp(o: Plant): Promise<string> {
   const home = o.workspace ?? ws;
+  const state = o.state ?? "needs_human";
+  const effect = o.effect ?? "possible";
+  const unsentAndHeld = state === "needs_human" && effect === "none";
+  const reason = o.reason !== undefined ? o.reason : unsentAndHeld ? "past_due_after_reconnect" : null;
   const channel = await seedChannel(fx, home, o.channel ?? "connected", unique("res-channel"), "fixture");
   return fx.admin(async (client) => {
     const made = await client.query(
@@ -89,9 +95,9 @@ async function plantOp(o: Plant): Promise<string> {
     await client.query("SET LOCAL session_replication_role = replica");
     const op = await client.query(
       `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
-         last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker, frozen_version_id,
+         reason_code, last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker, frozen_version_id,
          frozen_snapshot_hash, requested_by, lease_seconds, fencing_token)
-       VALUES ($1, $2, $3, 'fixture', 'publish.fixture', $4, $5, $6, 'S', now() - interval '2 minutes',
+       VALUES ($1, $2, $3, 'fixture', 'publish.fixture', $4, $5, $6, $10, 'S', now() - interval '2 minutes',
          now() - interval '1 minute', now() + interval '2 hours', $7, $8, decode(repeat('ab', 32), 'hex'), $9, 60, 1)
        RETURNING id`,
       [
@@ -99,11 +105,12 @@ async function plantOp(o: Plant): Promise<string> {
         variant.rows[0].id,
         channel,
         o.kind ?? "publish",
-        o.state ?? "needs_human",
-        o.effect ?? "possible",
+        state,
+        effect,
         `res-${randomUUID()}`,
         frozen,
         o.author,
+        reason,
       ],
     );
     await client.query("COMMIT");
@@ -266,7 +273,11 @@ describe("a resolution the state or the channel refuses", () => {
   it.each(SENDS)(
     "%s %s on a channel that is not connected is a 409 channel_not_connected",
     async (route, kind, body) => {
-      const op = await plantOp({ author: user("writer").id, effect: "none", channel: "needs_reconnect" });
+      const op = await plantOp({
+        author: user("writer").id,
+        effect: route === "A" ? "possible" : "none",
+        channel: "needs_reconnect",
+      });
       const refused = await answer(
         await post(user("admin"), (route === "A" ? routeA : routeB)(ws, op), { kind, ...body }),
       );
@@ -286,6 +297,59 @@ describe("a resolution the state or the channel refuses", () => {
     expect([first.status, second.status, second.error?.code]).toEqual([200, 409, "conflict"]);
     expect(second.error).toHaveProperty("requestId");
     expect([await stateOf(op), await resolutions(op), await audits(op)]).toEqual(["unverified", 1, 1]);
+  });
+});
+
+describe("the route offers only the resolutions of the operation's table (floor)", () => {
+  it("refuses a drop of an operation whose table has none, with a 409 and no change", async () => {
+    // Not past due and nothing sent: the table lists the checks of an unclear send, not drop.
+    const op = await plantOp({
+      author: user("writer").id,
+      state: "needs_human",
+      effect: "none",
+      reason: null,
+    });
+    const refused = await answer(await post(user("admin"), routeB(ws, op), { kind: "drop" }));
+    expect([refused.status, refused.error?.code]).toEqual([409, "conflict"]);
+    await untouched(op);
+  });
+
+  it("lets the definer decide a drop that carries a fresh absence check", async () => {
+    const op = await plantOp({ author: user("writer").id, state: "needs_human", effect: "possible" });
+    const [evidence] = await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, started_at,
+           effect_started_at, finished_at, effect)
+         SELECT workspace_id, id, 1, 'commit', 1, now() - interval '10 minutes', now() - interval '10 minutes',
+           now() - interval '9 minutes', 'possible' FROM app.operations WHERE id = $1`,
+        [op],
+      );
+      return (
+        await client.query(
+          `INSERT INTO app.operation_evidence (workspace_id, operation_id, kind, level, source, observed_at)
+           SELECT workspace_id, id, 'absent', 'read_back', 'fixture', now() - interval '1 minute'
+           FROM app.operations WHERE id = $1 RETURNING id`,
+          [op],
+        )
+      ).rows;
+    });
+    const done = await answer(
+      await post(user("admin"), routeB(ws, op), { kind: "drop", absence_evidence_id: evidence.id }),
+    );
+    expect(done.status).toBe(200);
+    expect(await stateOf(op)).toBe("cancelled");
+  });
+
+  it("answers 404 for an operation id that does not exist", async () => {
+    const missing = await answer(await post(user("admin"), routeB(ws, randomUUID()), { kind: "dismiss" }));
+    expect(missing.status).toBe(404);
+  });
+
+  it("refuses to attest a delete as a post, with a 409 and no change", async () => {
+    const op = await plantOp({ author: user("writer").id, kind: "delete" });
+    const refused = await answer(await post(user("admin"), routeA(ws, op), { kind: "attest_published" }));
+    expect([refused.status, refused.error?.code]).toEqual([409, "conflict"]);
+    await untouched(op);
   });
 });
 

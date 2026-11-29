@@ -1,18 +1,22 @@
+import { withTenant } from "@shoutory/db/context";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { describe, expect, it } from "vitest";
 import {
   admin,
+  appPool,
   called,
   type Env,
   holdFirst,
   isCommit,
   isPrepare,
+  isReadBack,
   ledger,
   makeEnv,
   marked,
   opOf,
   type Plant,
   plant,
+  queueOf,
   READ_BACK_ONLY,
   recover,
   rows,
@@ -105,6 +109,38 @@ describe("a crash at every step of a dispatch", () => {
     },
     90_000,
   );
+});
+
+// The last step of a crash matrix: the worker dies while it reads the post back. Its lease ends, the sweep puts the row
+// back to unknown, and the next read finds the post: never a second send.
+describe("a kill during the read-back (floor)", () => {
+  it("ends unknown after the sweep, then the next read-back finds the post: published, one create", async () => {
+    const hold = holdFirst(isReadBack);
+    const e = await makeEnv({ hold, lease: 24 });
+    try {
+      // The post is at the provider and the worker never saw the answer: the row waits for a read of that post.
+      const made = await fetch(`${e.sim.url}/v1/posts`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "hello dispatch" }),
+      });
+      const { id: remote } = (await made.json()) as { id: string };
+      const id = await plant(e, { state: "unknown_external_state", effect: "possible", reconcile: true });
+      await marked(id, remote, 120);
+      const reading = e.tick();
+      await called(hold);
+      await takeBack(id, e.sweepNow);
+      expect(await opOf(id)).toMatchObject({ state: "unknown_external_state", effect: "possible", token: 3 });
+      await reading;
+      await recover(e, id);
+      expect(await opOf(id)).toMatchObject({ state: "published", effect: "confirmed" });
+      expect(e.sim.effects()).toBe(1);
+      expect(e.sim.stored()).toHaveLength(1);
+    } finally {
+      hold.release();
+      await e.close();
+    }
+  }, 90_000);
 });
 
 // [what changed at the provider's side of the target between the timeout and the resend, the state the turn leaves]
@@ -377,6 +413,77 @@ const LOST: [string, (id: string, e: Env) => Promise<void>][] = [
   ],
   ["the lease ends and the sweep takes the row", (id, e) => takeBack(id, e.sweepNow)],
 ];
+// An edit of the same variant that waits for a person because its time passed while the channel was away.
+const plantHeldEdit = (root: string): Promise<string> =>
+  admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const made = await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+         reason_code, last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker,
+         frozen_version_id, frozen_snapshot_hash, requested_by, lease_seconds, fencing_token)
+       SELECT workspace_id, variant_id, channel_id, provider_id, queue, 'edit', 'needs_human', 'none',
+         'past_due_after_reconnect', 'S', due_at, next_attempt_at, lateness_deadline, $2, frozen_version_id,
+         frozen_snapshot_hash, requested_by, lease_seconds, 1
+       FROM app.operations WHERE id = $1 RETURNING id`,
+      [root, `edit-held-${root}`],
+    );
+    await client.query("COMMIT");
+    return made.rows[0].id as string;
+  });
+// What the owner's reschedule answers: the error, or undefined when it was accepted.
+async function rescheduleSoon(ws: string, operation: string): Promise<unknown> {
+  const [owner] = await rows("SELECT user_id FROM app.workspace_members WHERE workspace_id = $1 LIMIT 1", [
+    ws,
+  ]);
+  const soon = new Date(Date.now() + 5000);
+  const time = { local_due: soon.toISOString().slice(0, 16), due_tz: "UTC", due_at: soon.toISOString() };
+  return withTenant(appPool(), { principalKind: "user", principalId: String(owner?.user_id) }, (tx) =>
+    tx.query("SELECT * FROM app.resolve_operation($1, $2, 'reschedule', $3::jsonb)", [
+      ws,
+      operation,
+      JSON.stringify(time),
+    ]),
+  ).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+// An edit held past its time is rescheduled by a person: that must not make admission send the root post again.
+describe("a reschedule of an edit after the post went out (floor)", () => {
+  it("is refused, and the provider has one create after two more ticks", async () => {
+    const e = await makeEnv();
+    try {
+      const root = await plant(e);
+      await recover(e, root);
+      expect(e.sim.effects()).toBe(1);
+      const [found] = await rows("SELECT workspace_id, variant_id FROM app.operations WHERE id = $1", [root]);
+      const [ws, variant] = [String(found?.workspace_id), String(found?.variant_id)];
+      const refused = await rescheduleSoon(ws, await plantHeldEdit(root));
+      // The time passes: a variant that was scheduled again is due now, with the version a schedule freezes.
+      await rows(
+        `UPDATE app.post_variants SET due_at = now() - interval '1 minute',
+           frozen_version_id = (SELECT frozen_version_id FROM app.operations WHERE id = $2) WHERE id = $1`,
+        [variant, root],
+      );
+      // Admission wakes the provider's queue, which has to exist for the wake-up to be sent.
+      await queueOf().createQueue(e.queueName, { policy: "short", retryLimit: 0 });
+      // A second send is settled against the unique index only after it went out, which fails the turn.
+      const failed: unknown[] = [];
+      for (let round = 0; round < 2; round++) {
+        await e.tick();
+        await e.turn().catch((error: unknown) => failed.push(error));
+      }
+      expect(e.sim.effects()).toBe(1);
+      expect(failed).toEqual([]);
+      expect(refused).toMatchObject({ code: "SH409" });
+    } finally {
+      await e.close();
+    }
+  }, 60_000);
+});
+
 describe("a lease lost during the call", () => {
   it.each(LOST)(
     "ends the turn lost with no later write: %s",

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkFfmpegPath, checkFfprobePath, parseProbe, runProbe, runRemux } from "./probe-run.js";
+import { checkFfmpegPath, checkFfprobePath, runProbe, runRemux } from "./probe-run.js";
 
 // `spawn` is replaced by a fake child (a real one cannot be killed by a signal on every host); what ffprobe prints is
 // recorded from the shipped binary, and the binary itself is proved in the image smoke test.
@@ -25,13 +25,13 @@ const format = (change: Record<string, unknown>): Json => ({
   format: { ...h264.format, ...change },
 });
 
-describe("parseProbe on what the shipped ffprobe printed", () => {
+describe("the probe on what the shipped ffprobe printed", () => {
   it.each([
     ["h264.mp4", { codec: "h264", family: "mov" }],
     ["hevc.mov", { codec: "hevc", family: "mov" }],
     ["vp9.webm", { codec: "vp9", family: "matroska" }],
-  ])("%s gives codec, size, length in ms and the container family", (name, expected) => {
-    expect(parseProbe(recorded(`${name}.json`))).toEqual({
+  ])("%s gives codec, size, length in ms and the container family", async (name, expected) => {
+    expect(await printing(recorded(`${name}.json`))).toEqual({
       ok: true,
       width: 320,
       height: 240,
@@ -65,15 +65,15 @@ describe("parseProbe on what the shipped ffprobe printed", () => {
       format({ duration: "2147483.647" }),
       { durationMs: 2_147_483_647 },
     ],
-  ])("takes %s", (_name, json, expected) => {
-    expect(parseProbe(json)).toMatchObject({ ok: true, codec: "h264", width: 320, ...expected });
+  ])("takes %s", async (_name, json, expected) => {
+    expect(await printing(json)).toMatchObject({ ok: true, codec: "h264", width: 320, ...expected });
   });
 });
 
-describe("parseProbe stores the size a viewer sees", () => {
+describe("the probe stores the size a viewer sees", () => {
   // Recorded from the image's own binaries: `ffmpeg -display_rotation 90 -i h264.mp4 -c copy`, then the probe argv.
-  it("swaps the size of the recorded quarter-turned video", () => {
-    expect(parseProbe(recorded("h264-rotated.mp4.json"))).toMatchObject({
+  it("swaps the size of the recorded quarter-turned video", async () => {
+    expect(await printing(recorded("h264-rotated.mp4.json"))).toMatchObject({
       ok: true,
       width: 240,
       height: 320,
@@ -93,12 +93,12 @@ describe("parseProbe stores the size a viewer sees", () => {
     ["a turn that is no number", turned({ ...matrix, rotation: "90" }), 320, 240],
     ["a matrix with no turn printed", turned(matrix), 320, 240],
     ["other side data", turned({ side_data_type: "Stereo 3D", rotation: 90 }), 320, 240],
-  ])("stores the shown size for %s", (_name, json, width, height) => {
-    expect(parseProbe(json)).toMatchObject({ ok: true, width, height });
+  ])("stores the shown size for %s", async (_name, json, width, height) => {
+    expect(await printing(json)).toMatchObject({ ok: true, width, height });
   });
 });
 
-describe("parseProbe refuses what is no usable video", () => {
+describe("the probe refuses what is no usable video", () => {
   const noLength = {
     ...format({ duration: undefined }),
     streams: [{ ...h264.streams[0], duration: undefined }],
@@ -122,8 +122,8 @@ describe("parseProbe refuses what is no usable video", () => {
       "unsupported_type",
     ],
     ["a cover picture only", stream({ disposition: { attached_pic: 1 } }), "unsupported_type"],
-  ])("refuses %s as %s", (_name, json, reason) => {
-    expect(parseProbe(json)).toEqual({ ok: false, reason });
+  ])("refuses %s as %s", async (_name, json, reason) => {
+    expect(await printing(json)).toEqual({ ok: false, reason });
   });
 });
 
@@ -167,6 +167,13 @@ const run = (extra: object = {}) =>
   runProbe({ ffprobePath: BINARY, inputPath: INPUT, demuxer: "mov", ...extra });
 const settle = () => new Promise<void>((done) => setImmediate(done));
 const answer = JSON.stringify(h264);
+// What the probe makes of the JSON ffprobe prints, through the child process it runs.
+async function printing(json: unknown): Promise<unknown> {
+  const done = run();
+  await settle();
+  await child.exit(0, JSON.stringify(json));
+  return done;
+}
 const TIMEOUT = { ok: false, reason: "timeout" };
 const CORRUPT = { ok: false, reason: "corrupt" };
 

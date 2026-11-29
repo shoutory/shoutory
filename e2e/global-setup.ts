@@ -5,10 +5,12 @@ import {
   removeSimulatorFiles,
   simulatorBrowserArgs,
 } from "./fixtures/simulators";
-import { BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
+import { APP_HOST, BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
+import { assertAppNameResolves } from "./support/lookup-probe";
 import { flagRemovalDate, REMOVE_BY_VARIABLE, STATE_DIR, type Stack, startStack } from "./support/stack";
 
 export default async function globalSetup(): Promise<() => void> {
+  await assertAppNameResolves(APP_HOST);
   mkdirSync(STATE_DIR, { recursive: true });
   const removeBy = flagRemovalDate();
   const files = await prepareSimulators();

@@ -111,13 +111,40 @@ const op = (state: string, over: Partial<ResolutionFacts> = {}): ResolutionFacts
   kind: "publish",
   reason_code: null,
   effect: "possible",
+  part_index: 0,
   ...over,
 });
 const STEPPED = (kind: string) => ({ kind, step_up: true });
 const PLAIN = (kind: string) => ({ kind, step_up: false });
 
+const PAST_DUE = { reason_code: "past_due_after_reconnect", effect: "none" };
+
 // [case, the operation, whether the person may act on it, what the server lists]
 const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: boolean }[]][] = [
+  [
+    "a past-due root publish",
+    op("needs_human", PAST_DUE),
+    true,
+    [PLAIN("publish_late"), PLAIN("reschedule"), PLAIN("drop")],
+  ],
+  [
+    "a past-due edit",
+    op("needs_human", { ...PAST_DUE, kind: "edit" }),
+    true,
+    [PLAIN("publish_late"), PLAIN("drop")],
+  ],
+  [
+    "a past-due delete",
+    op("needs_human", { ...PAST_DUE, kind: "delete" }),
+    true,
+    [PLAIN("publish_late"), PLAIN("drop")],
+  ],
+  [
+    "a missed second part of a thread",
+    op("missed", { effect: "none", part_index: 1 }),
+    true,
+    [PLAIN("publish_late")],
+  ],
   [
     "an unclear publish",
     op("needs_human"),

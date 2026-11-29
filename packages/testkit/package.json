@@ -36,6 +36,10 @@
     "./fixture-provider/simulator": {
       "source": "./src/fixture-provider/simulator.ts",
       "default": "./dist/fixture-provider/simulator.js"
+    },
+    "./ledger-transitions": {
+      "source": "./src/ledger-transitions.ts",
+      "default": "./dist/ledger-transitions.js"
     }
   },
   "dependencies": {

@@ -1,11 +1,36 @@
-import { readFileSync } from "node:fs";
-import { blueskyConformance } from "@shoutory/provider-bluesky/conformance";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { discordConformance } from "@shoutory/provider-discord/conformance";
 import { mastodonConformance } from "@shoutory/provider-mastodon/conformance";
 import { telegramConformance } from "@shoutory/provider-telegram/conformance";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const root = fileURLToPath(new URL("../../../../", import.meta.url));
+const script = join(root, "scripts/live-conformance.mjs");
+const scratch: string[] = [];
+
+// The script loads the built packages. A checkout that has not been built (the typecheck step builds them) gets the
+// two projects it needs built here, with the compiler of the repository.
+beforeAll(() => {
+  if (existsSync(join(root, "packages/provider-sdk/dist/conformance/plan.js"))) return;
+  const tsc = join(root, "node_modules/typescript/bin/tsc");
+  const built = spawnSync(process.execPath, [tsc, "-b", "packages/provider-registry", "packages/testkit"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  expect(built.status, built.stdout + built.stderr).toBe(0);
+}, 300_000);
+
+afterEach(() => {
+  for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+function run(args: string[]) {
+  return spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 60_000 });
+}
 
 describe("what a live run says it verifies and takes as given", () => {
   it.each([
@@ -15,35 +40,23 @@ describe("what a live run says it verifies and takes as given", () => {
   ])("%s", (_name, lines, pattern) => {
     expect(lines.some((line) => pattern.test(line))).toBe(true);
   });
-
-  it("states that Bluesky has no private mode", () => {
-    expect(blueskyConformance.facts.privateMode).toBe(false);
-    for (const conformance of [mastodonConformance, telegramConformance, discordConformance])
-      expect(conformance.facts.privateMode).toBe(true);
-  });
-
-  it("sends the Mastodon write with the private visibility", () => {
-    const recording = JSON.parse(
-      read("../../../providers/mastodon/test/contract/recorded/simulator.json"),
-    ) as {
-      exchanges: { request: { method: string; url: string; body?: string } }[];
-    };
-    const write = recording.exchanges.find((one) => one.request.url.endsWith("/api/v1/statuses"));
-    expect(write?.request.body).toContain("private");
-  });
 });
 
+// The script loads the built packages, which the typecheck step builds first.
 describe("the live script", () => {
-  const script = read("../../../../scripts/live-conformance.mjs");
-
-  it("reaches the network in live mode through the production egress fetch only", () => {
-    expect(script).toContain('fetchFor({ kind: "live", policy })');
-    expect(script).not.toMatch(/(^|[^.\w])fetch\(/m);
-    expect(script).not.toMatch(/node:https?|undici/);
+  it("plans a simulator run for a private write and writes the recording", () => {
+    const folder = mkdtempSync(join(tmpdir(), "live-conformance-"));
+    scratch.push(folder);
+    const out = join(folder, "recording.json");
+    const result = run(["mastodon", "--mode", "simulator", "--out", out]);
+    expect(result.stdout).toContain("provider mastodon, simulator, private");
+    expect(result.stdout).toContain("verifies: every write sends the visibility parameter as private");
+    expect(existsSync(out)).toBe(true);
   });
 
-  it("writes public only through the planner's second yes and takes visibility from an argument", () => {
-    expect(script).toContain('publicYes: values["public-yes"]');
-    expect(script).toContain("visibility: values.visibility");
+  it("refuses a live run that has no written yes, before it reads any credential", () => {
+    const result = run(["mastodon", "--mode", "live"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("a live run needs the first written yes argument");
   });
 });

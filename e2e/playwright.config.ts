@@ -109,6 +109,8 @@ const FULL = [
   {
     name: "publish",
     testMatch: PUBLISHING,
+    // The longest journey: 90 s of setup (sign-in, wizards, pages) and two 120 s waits for the worker's tick.
+    timeout: 330_000,
     dependencies: ["founder", "quality", "a11y", "ux"],
     use: { storageState: FOUNDER_STATE, ...from(9) },
   },

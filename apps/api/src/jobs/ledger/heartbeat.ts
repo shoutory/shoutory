@@ -4,7 +4,7 @@ import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import type { Logger } from "../../logging/logger.js";
 import { type Held, inJob, type Operation, sqlOf } from "./held.js";
 
-export interface HeartbeatOptions {
+interface HeartbeatOptions {
   readonly pool: AppPool;
   readonly logger: Logger;
   readonly workspaceId: string;
@@ -12,11 +12,11 @@ export interface HeartbeatOptions {
   readonly token: string | number;
   readonly owner: string;
   readonly leaseSeconds: number;
-  readonly now?: () => number;
+  readonly now: () => number;
   // Taken before the claim, so the lease end is never counted later than the database counts it.
-  readonly claimStartedMs?: number;
+  readonly claimStartedMs: number;
 }
-export interface Heartbeat {
+interface Heartbeat {
   readonly signal: AbortSignal;
   /** The lease end the last beat renewed, on the clock the heartbeat runs by. */
   leaseEnd(): number;
@@ -42,13 +42,13 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
 
 // The deadline timer aborts the signal when no beat took in time, so a worker that cannot prove it still holds the
 // lease stops before the lease ends, whether the database errs or hangs.
-export function startHeartbeat(options: HeartbeatOptions): Heartbeat {
-  const { logger, leaseSeconds, now = () => performance.now() } = options;
+function startHeartbeat(options: HeartbeatOptions): Heartbeat {
+  const { logger, leaseSeconds, now } = options;
   const controller = new AbortController();
   const leaseMs = leaseSeconds * 1000;
   // A beat gets a third of the lease; a beat still waiting after that counts as failed.
   const every = leaseMs / 3;
-  let leaseEnd = (options.claimStartedMs ?? now()) + leaseMs;
+  let leaseEnd = options.claimStartedMs + leaseMs;
   let timer: NodeJS.Timeout | undefined;
   let deadline: NodeJS.Timeout | undefined;
   let inFlight: Promise<void> = Promise.resolve();

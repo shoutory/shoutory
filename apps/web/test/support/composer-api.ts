@@ -51,7 +51,7 @@ const provider = (id: string, name: string, change: Record<string, unknown>) => 
 
 export const PROVIDER_LIST = [
   provider("short_net", "Short Net", { limits: { text_length: 20, media_max_count: 2 } }),
-  provider("bytes_net", "Bytes Net", { limits: { text_bytes: 30 } }),
+  provider("bytes_net", "Bytes Net", { lifecycle: "beta", limits: { text_bytes: 30 } }),
   provider("weighted_net", "Weighted Net", {
     counting: {
       unit: "weighted",

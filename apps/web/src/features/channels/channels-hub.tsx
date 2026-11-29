@@ -14,6 +14,7 @@ import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
+import { useNeedsServer } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -297,10 +298,17 @@ interface CheckProps {
 
 function CheckNow({ row, context, nameId, focusCard }: CheckProps) {
   const { failure, busy, press } = useCheck(row, context, focusCard);
+  const needsServer = useNeedsServer();
   return (
     <>
       {row.actions.includes("check") ? (
-        <Button data-testid="card-check" aria-describedby={nameId} busy={busy} onPress={press}>
+        <Button
+          data-testid="card-check"
+          aria-describedby={nameId}
+          busy={busy}
+          {...needsServer}
+          onPress={press}
+        >
           <Trans id="channels.hub.check">Check now</Trans>
         </Button>
       ) : null}

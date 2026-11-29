@@ -3,11 +3,12 @@ import { seen } from "../support/control";
 import { loadFounder } from "../support/journey";
 import {
   CONNECTORS,
-  journeyTimeout,
+  errorLeaks,
   localWhen,
   pickerRow,
   TICK_WAIT_MS,
   targetWords,
+  watchErrors,
 } from "../support/publishing";
 
 // The app's clock is the real one, so a post set a couple of minutes ahead is sent by the 30 s tick after its time. The
@@ -19,8 +20,9 @@ const TEXT = "A post that waits for its time";
 const sentWithText = async () => (await seen()).mastodon.stored.filter((post) => post.text === TEXT).length;
 
 test("schedule one post: it waits for its time, then the tick sends it once", async ({ page }) => {
-  test.setTimeout(journeyTimeout(SCHEDULED_WAIT_MS));
   const { workspace } = await loadFounder();
+  const errors: string[] = [];
+  watchErrors(page, errors);
   const channel = await CONNECTORS.mastodon(page, workspace.id);
 
   await page.goto(`/w/${workspace.id}/posts/new`);
@@ -44,4 +46,5 @@ test("schedule one post: it waits for its time, then the tick sends it once", as
     )
     .toBe(true);
   expect(await sentWithText(), "the post is stored once").toBe(1);
+  expect(await errorLeaks(errors), "no error body holds a secret").toEqual([]);
 });

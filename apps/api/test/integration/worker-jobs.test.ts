@@ -6,8 +6,9 @@ import { EnvKeyProvider } from "@shoutory/core/keys";
 import { withAdvisoryLock } from "@shoutory/db/locks";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { ensurePartitions, purgeExpired, sweepUploadParts } from "../../src/jobs/maintenance.js";
 import { PARTITION_CLASSES } from "../../src/jobs/registry.js";
-import { ensurePartitions, purgeExpired, startWorker, sweepUploadParts } from "../../src/jobs/worker.js";
+import { startWorker } from "../../src/jobs/worker.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { enqueueMail } from "../../src/mail/enqueue.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
@@ -145,8 +146,7 @@ describe("the part sweep is the filesystem's alone", () => {
 });
 
 describe("the sweep of upload parts", () => {
-  const NOW = new Date("2026-11-24T03:23:00Z");
-  const eightDays = new Date(NOW.getTime() - 8 * 86_400_000);
+  const eightDays = new Date(Date.now() - 8 * 86_400_000);
   const planted = async (): Promise<string> => {
     const root = await mkdtemp(join(tmpdir(), "shoutory-sweep-job-"));
     const part = join(root, "ws/w1/m1/parts/1");
@@ -160,22 +160,9 @@ describe("the sweep of upload parts", () => {
     const root = await planted();
     try {
       const before = lines.length;
-      await sweepUploadParts(root, logger, { now: NOW });
+      await sweepUploadParts(root, logger);
       expect(
         lines.slice(before).some((line) => line.includes('"removed":1') && line.includes('"visited":')),
-      ).toBe(true);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it("warns when the walk stopped at its deadline", async () => {
-    const root = await planted();
-    try {
-      const before = lines.length;
-      await sweepUploadParts(root, logger, { now: NOW, deadlineMs: 0 });
-      expect(
-        lines.slice(before).some((line) => line.includes('"level":"warn"') && line.includes('"removed":0')),
       ).toBe(true);
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -61,6 +61,8 @@ interface Plant {
   token?: number;
   lease?: boolean;
   of?: Planted;
+  part?: number;
+  reason?: string;
 }
 interface Planted {
   id: string;
@@ -98,6 +100,8 @@ async function plant(o: Plant = {}): Promise<Planted> {
     lateness_deadline: new Date(Date.now() + 7_200_000),
     idempotency_marker: `resolutions-${randomUUID()}`,
     requested_by: U.editor,
+    ...(o.part === undefined ? {} : { part_index: o.part }),
+    ...(o.reason === undefined ? {} : { reason_code: o.reason }),
     ...(o.lease === false ||
     !["claimed", "processing", "dispatching", "reconciling", "provider_accepted"].includes(state)
       ? {}
@@ -570,6 +574,72 @@ describe("resolve_operation", () => {
       expect(await opOf(planted.id)).toMatchObject({ resolutions: 1 });
     }
   });
+});
+
+// Only the root publish of a post may be given a new time: a reschedule of anything else would send the root post again
+// once admission finds the variant scheduled.
+describe("a reschedule of an operation that is not the root publish (floor)", () => {
+  const AFTER_A_PUBLISH: [string, (root: Planted) => Promise<Planted>][] = [
+    [
+      "an edit held past its time",
+      (root) =>
+        plant({
+          of: root,
+          kind: "edit",
+          state: "needs_human",
+          reason: "past_due_after_reconnect",
+          effect: "none",
+        }),
+    ],
+    [
+      "a delete held past its time",
+      (root) =>
+        plant({
+          of: root,
+          kind: "delete",
+          state: "needs_human",
+          reason: "past_due_after_reconnect",
+          effect: "none",
+        }),
+    ],
+    [
+      "a second part that was missed",
+      (root) => plant({ of: root, state: "missed", part: 1, effect: "none" }),
+    ],
+  ];
+  it.each(AFTER_A_PUBLISH)(
+    "%s of a published post is refused with SH409 and changes neither the operation, the variant nor the post",
+    async (_name, make) => {
+      const root = await plant({ state: "published", effect: "confirmed" });
+      await rows("UPDATE app.post_variants SET schedule_state = 'settled' WHERE id = $1", [root.variant]);
+      await rows("UPDATE app.posts SET status = 'published' WHERE id = $1", [root.post]);
+      const held = await make(root);
+      const before = await opOf(held.id);
+      const answer = await resolve(held.id, "reschedule");
+      expect(answer.error?.code).toBe("SH409");
+      expect(await opOf(held.id)).toEqual(before);
+      expect(
+        (
+          await rows(
+            "SELECT v.schedule_state, p.status FROM app.post_variants v JOIN app.posts p ON p.id = v.post_id WHERE v.id = $1",
+            [root.variant],
+          )
+        )[0],
+      ).toEqual({ schedule_state: "settled", status: "published" });
+    },
+  );
+});
+
+describe("the human resolutions of a delete operation (floor)", () => {
+  it.each(["attest_published", "attest_not_executed", "supersede"])(
+    "%s is refused with SH409: a delete is confirmed removed or dismissed, never attested as a post",
+    async (kind) => {
+      const planted = await plant({ state: "needs_human", kind: "delete", effect: "possible" });
+      const answer = await resolve(planted.id, kind, ACK);
+      expect(answer.error?.code).toBe("SH409");
+      expect(await opOf(planted.id)).toMatchObject({ state: "needs_human", resolutions: 0 });
+    },
+  );
 });
 
 describe("the time of a reschedule", () => {

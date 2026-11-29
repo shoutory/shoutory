@@ -96,6 +96,22 @@ describe("Add channel and Reconnect come from the server's actions, never from a
   });
 });
 
+describe("starting a connection while offline", () => {
+  it("leaves the tile aria-disabled with the offline reason and posts nothing", async () => {
+    const { host, stub } = await visit(listWith(["connect"]));
+    await openDialog(host);
+    act(() => void window.dispatchEvent(new Event("offline")));
+    const tile = startTile();
+    expect(tile.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(tile.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
+      /offline/i,
+    );
+    click(tile);
+    await settle();
+    expect(starts(stub)).toHaveLength(0);
+  });
+});
+
 describe("starting a connection", () => {
   it("posts {} to the dialog workspace's provider path with the client header, follows the answered address once, and keeps it nowhere", async () => {
     const assign = spyAssign();

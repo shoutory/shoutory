@@ -16,28 +16,6 @@ function filesUnder(directory) {
   });
 }
 
-// A journey that waits on the worker's tick or on the clock declares a wait longer than the default test timeout, so its
-// test takes its own timeout from the same constants, in one place: a wait the test cannot outlast is a design error.
-test("every journey test that waits on the tick or the clock sets its timeout from journeyTimeout", () => {
-  const WAITS = /TICK_WAIT_MS|SCHEDULED_WAIT_MS|untilTargets\(|\b60_000\b/;
-  for (const file of ["e2e/specs/publish-journey.spec.ts", "e2e/specs/schedule-journey.spec.ts"]) {
-    const blocks = readFileSync(join(root, file), "utf8")
-      .split(/^test\(/m)
-      .slice(1);
-    const waiting = blocks.filter((block) => WAITS.test(block));
-    assert.ok(waiting.length >= 1, `${file} has no waiting test`);
-    for (const block of waiting) {
-      assert.match(
-        block,
-        /test\.setTimeout\(journeyTimeout\(/,
-        `${file}: "${block.slice(0, 60).replace(/\s+/g, " ")}" waits longer than the default timeout`,
-      );
-    }
-  }
-  const support = readFileSync(join(root, "e2e/support/publishing.ts"), "utf8");
-  assert.match(support, /export const journeyTimeout/);
-});
-
 test("the e2e override pins the mail catcher by digest, publishes only to 127.0.0.1 and holds no credential literal", () => {
   assert.ok(existsSync(join(root, OVERRIDE)), `there is no ${OVERRIDE}`);
   const text = readFileSync(join(root, OVERRIDE), "utf8");

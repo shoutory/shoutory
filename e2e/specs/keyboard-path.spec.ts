@@ -52,6 +52,11 @@ test("keyboard only: sign-in, MFA, workspace switch", async ({ page, browser }) 
 
   await seen.goto(`/w/${target.id}/media`);
   await tabTo(seen, "media-search");
+  // The input has no outline of its own: the box around it carries the ring while the input has the focus.
+  const ring = await seen
+    .getByTestId("media-search")
+    .evaluate((input) => getComputedStyle(input.parentElement as HTMLElement).outlineStyle);
+  expect(ring).not.toBe("none");
   await tabTo(seen, "media-tag-filter");
   await tabTo(seen, "media-type");
   await guest.close();

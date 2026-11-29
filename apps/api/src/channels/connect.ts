@@ -12,7 +12,13 @@ import { type Aad, FORMAT_VERSION, open, SealedSecret, seal } from "@shoutory/co
 import type { KeyProvider } from "@shoutory/core/keys";
 import { type TenantCtx, type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
-import type { AdapterContext, AppCredentials, ConnectAdapter } from "@shoutory/provider-sdk/adapter";
+import type {
+  AdapterContext,
+  AppCredentials,
+  ConnectAdapter,
+  IdentityInput,
+  RevokeInput,
+} from "@shoutory/provider-sdk/adapter";
 import { type Manifest, scopeSetOf } from "@shoutory/provider-sdk/manifest";
 import type {
   AccountIdentity,
@@ -518,29 +524,62 @@ export class ConnectService {
     }
     // An adapter that had to learn the account during the exchange keeps it: asking again could answer another one.
     progress.step = "identity";
-    const who = exchanged.identity
-      ? exchanged
-      : await connect.identity?.(context, {
-          accessToken: exchanged.credential.accessToken,
-          ...hostPart,
-          ...(bound.dpopKey === undefined ? {} : { dpopKey: bound.dpopKey }),
-        });
+    const held = {
+      accessToken: exchanged.credential.accessToken,
+      ...hostPart,
+      ...(bound.dpopKey === undefined ? {} : { dpopKey: bound.dpopKey }),
+    };
+    const grant: RevokeInput = { ...held, ...(app && { app }) };
+    const who = await this.#readAccount(context, step.provider, connect, { exchanged, held, grant });
     if (who === undefined) {
       this.#deps.logger.warn(
         { event: "connect_adapter_incomplete", providerId: input.providerId },
         "the provider names no account at the code exchange and has no account call",
       );
-      return { step: "identity", errorClass: "permanent" };
     }
-    if (!who.ok || !who.identity) return { step: "identity", errorClass: who.errorClass ?? "none" };
-    if (who.limitsFromManifest?.length) {
-      const fields = who.limitsFromManifest;
-      this.#deps.logger.info(
-        { event: "instance_limits_from_manifest", providerId: input.providerId, fields },
-        "the instance left limits to the manifest",
+    if (!who?.ok || !who.identity) {
+      await this.#revokeUnused(context, step.provider, grant);
+      return { step: "identity", errorClass: who === undefined ? "permanent" : (who.errorClass ?? "none") };
+    }
+    this.#noteManifestLimits(input.providerId, who.limitsFromManifest);
+    return { credential: exchanged.credential, identity: who.identity, limits: who.limits, object };
+  }
+
+  // A read that throws leaves the grant as unused as one that names no account, so it is ended before the error goes on.
+  async #readAccount(
+    context: AdapterContext,
+    provider: HealthProvider,
+    connect: OAuthConnect,
+    read: { exchanged: ProviderResult; held: IdentityInput; grant: RevokeInput },
+  ): Promise<ProviderResult | undefined> {
+    try {
+      return read.exchanged.identity ? read.exchanged : await connect.identity?.(context, read.held);
+    } catch (error) {
+      await this.#revokeUnused(context, provider, read.grant);
+      throw error;
+    }
+  }
+
+  #noteManifestLimits(providerId: string, fields: readonly string[] | undefined): void {
+    if (!fields?.length) return;
+    this.#deps.logger.info(
+      { event: "instance_limits_from_manifest", providerId, fields },
+      "the instance left limits to the manifest",
+    );
+  }
+
+  // A grant the provider made but this app cannot use is ended at the provider. A refusal is logged by class only and
+  // changes nothing: the connect has already failed.
+  async #revokeUnused(context: AdapterContext, provider: HealthProvider, grant: RevokeInput): Promise<void> {
+    if (provider.adapter.revoke === undefined) return;
+    try {
+      await provider.adapter.revoke(context, grant);
+    } catch (error) {
+      this.#deps.logger.warn(
+        { event: "connect_revoke_failed", providerId: provider.manifest.id, errorClass: errorClassOf(error) },
+        "the provider did not end a grant this app cannot use",
       );
     }
-    return { credential: exchanged.credential, identity: who.identity, limits: who.limits, object };
   }
 
   // A grant a provider refused: an instance that no longer knows the app gets a new one in its place (compare-and-set on

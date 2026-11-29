@@ -132,7 +132,8 @@ describe("sealed_key_ids", () => {
     await plantFlow("flow-spent", true);
     for (const state of ["active", "read_only", "superseded", "destroyed"])
       await plantCredential(WA, { keyId: `cred-${state.replace("_", "-")}`, state });
-    expect(await listed()).toEqual(
+    const found = await listed();
+    expect(found).toEqual(
       expect.arrayContaining([
         "ia-key",
         "pa-key",
@@ -141,9 +142,10 @@ describe("sealed_key_ids", () => {
         "cred-active",
         "cred-read-only",
         "cred-superseded",
-        "cred-destroyed",
       ]),
     );
+    // A destroyed credential holds no sealed bytes, so its key must not keep an old key from being retired.
+    expect(found).not.toContain("cred-destroyed");
   });
 
   it("reads every app column named key_id or *_key_id, so a new sealed table cannot be left out", async () => {
@@ -180,6 +182,14 @@ describe("channel_credentials_reseal_batch", () => {
       found[0]?.id,
     ]);
     expect(after.map((r) => r.id)).toEqual([found[1]?.id]);
+  });
+
+  it("leaves a destroyed credential out: it holds no sealed bytes to move to the active key", async () => {
+    await rows("DELETE FROM app.channel_credentials");
+    const live = await plantCredential(WA, { keyId: "k1", state: "superseded" });
+    await plantCredential(WA, { keyId: "k1", state: "destroyed" });
+    const found = await asWorker("SELECT id FROM app.channel_credentials_reseal_batch(10, 'k2', NULL)");
+    expect(found.map((r) => r.id)).toEqual([live]);
   });
 
   it.each([0, 501])("refuses a limit of %i", async (lim) => {

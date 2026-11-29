@@ -1,17 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 import { simulators } from "../fixtures/simulators";
 import { MASTODON_HOST } from "../fixtures/simulators-plan";
-import { say } from "./control";
+import { leaksIn } from "./canary";
+import { say, seen } from "./control";
 
 // The first `publish` waits for the worker's 30 s tick at most, and a read-back follows it.
 export const TICK_WAIT_MS = 120_000;
-
-// What a journey does before its first wait: signing in, connecting channels through their wizards, loading pages.
-const SETUP_MS = 90_000;
-
-/** The test timeout of a journey: its setup and every wait it declares, so its own waits can always be reached. */
-export const journeyTimeout = (...waits: number[]): number =>
-  SETUP_MS + waits.reduce((sum, ms) => sum + ms, 0);
 
 const field = (page: Page, id: string) => page.getByTestId(id);
 
@@ -83,6 +77,39 @@ export function watchCallbacks(page: Page, into: Record<string, string>): void {
       if (value) into[`${provider} ${name}`] = value;
     }
   });
+}
+
+/** The body of every `/api/v1` answer the page gets that is an error, kept to be searched for the run's secrets. */
+export function watchErrors(page: Page, into: string[]): void {
+  page.on("response", (answer) => {
+    if (answer.status() < 400 || !new URL(answer.url()).pathname.startsWith("/api/v1/")) return;
+    answer
+      .text()
+      .then((body) => {
+        if (body) into.push(body);
+      })
+      // The browser drops a body when the page navigates away before it is read; that answer is not scanned.
+      .catch(() => undefined);
+  });
+}
+
+/** The secrets the simulators hold for this run: the tokens they issued, revoked ones included. */
+export async function runSecrets(): Promise<Record<string, string>> {
+  const facts = simulators();
+  const issued = (await seen()).mastodon.issued;
+  return {
+    ...Object.fromEntries(issued.map((token, index) => [`mastodon access token ${index + 1}`, token])),
+    "telegram token": facts.telegramToken,
+    "discord webhook token": facts.discordWebhook.split("/").at(-1) ?? "",
+    "bluesky access token": facts.blueskyTokens.accessToken,
+    "bluesky refresh token": facts.blueskyTokens.refreshToken,
+  };
+}
+
+/** Each secret found in an error body, by the name of the secret and the form it was found in. */
+export async function errorLeaks(bodies: readonly string[], more: Record<string, string> = {}) {
+  const canaries = { ...(await runSecrets()), ...more };
+  return bodies.flatMap((body) => leaksIn(body, canaries));
 }
 
 export const pickerRow = (page: Page, channel: string) =>

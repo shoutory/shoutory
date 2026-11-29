@@ -455,6 +455,18 @@ describe("a flow that pushes its request and binds a key", () => {
   });
 });
 
+describe("the private key a flow binds (floor)", () => {
+  it("is in no log line of a granted flow or of a failed one, in any of its forms", async () => {
+    grants = true;
+    await callbackParams(await startFlow({ login_hint: "key-log.example.test" }), ISSUER);
+    grants = false;
+    await callbackParams(await startFlow(), ISSUER);
+    const logs = fx.logged.join("\n");
+    expect(logs).toContain("connect");
+    expect(leaks(logs, [DPOP_JWK.d, JSON.stringify(DPOP_JWK)])).toEqual([]);
+  });
+});
+
 describe("the steps a provider answer names", () => {
   it("names the secret a provider takes, and no login hint or public origin for these", async () => {
     const answer = await fx.request(`/api/v1/workspaces/${workspace}/providers`, {

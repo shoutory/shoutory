@@ -1,5 +1,12 @@
 import type { Permission } from "@shoutory/core/authz";
-import { STEP_UP_KINDS } from "../operations/operations.js";
+
+// The resolutions that ask for a fresh password; the route that takes them has the step-up policy.
+export const STEP_UP_KINDS = [
+  "attest_published",
+  "attest_not_executed",
+  "supersede",
+  "confirm_removed",
+] as const;
 
 // What a person may do with one target of a post, decided here and sent with the answer, so a screen never works it out.
 export type TargetAction =
@@ -63,6 +70,7 @@ export interface ResolutionFacts {
   readonly kind: string;
   readonly reason_code: string | null;
   readonly effect: string;
+  readonly part_index: number;
 }
 
 export interface Resolution {
@@ -72,13 +80,17 @@ export interface Resolution {
 
 // What the resolve route accepts for an operation, by its state, kind and effect: the ledger's table of human
 // resolutions. A send needs that nothing was sent, since the screen offers no absence evidence.
+// Only the root publish is given a new time: for anything else a new time would send the root post again.
+const rootOnly = (kinds: readonly string[], op: ResolutionFacts): readonly string[] =>
+  op.kind === "publish" && op.part_index === 0 ? kinds : kinds.filter((kind) => kind !== "reschedule");
+
 function resolutionKinds(op: ResolutionFacts): readonly string[] {
   const unsent = op.effect === "none";
-  if (op.state === "missed") return unsent ? ["publish_late", "reschedule"] : [];
+  if (op.state === "missed") return unsent ? rootOnly(["publish_late", "reschedule"], op) : [];
   if (op.state === "unverified") return op.kind === "delete" ? [] : ["attest_published", "supersede"];
   if (op.state !== "needs_human") return [];
   if (op.reason_code === "past_due_after_reconnect") {
-    return unsent ? ["publish_late", "reschedule", "drop"] : [];
+    return unsent ? rootOnly(["publish_late", "reschedule", "drop"], op) : [];
   }
   if (op.kind === "delete") return ["confirm_removed", "dismiss"];
   return ["attest_published", "attest_not_executed", "supersede", "dismiss"];

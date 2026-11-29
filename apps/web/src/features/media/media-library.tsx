@@ -291,7 +291,7 @@ function Search({ label, clearLabel, submitLabel, testId, onSearch }: SearchProp
         className="flex min-w-0 flex-col gap-2"
       >
         <Label className="text-sm font-medium">{label}</Label>
-        <div className="flex items-center gap-1 rounded-md border border-border-control bg-surface px-3">
+        <div className="flex items-center gap-1 rounded-md border border-border-control bg-surface px-3 outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-focus">
           <Input
             data-testid={testId}
             className="min-h-10 pointer-coarse:min-h-11 w-full min-w-0 grow bg-transparent text-md outline-none [&::-webkit-search-cancel-button]:hidden"

@@ -702,6 +702,22 @@ describe("refusals of an edit and a delete", () => {
     expect([answered.status, error?.code, error?.details?.reason]).toEqual([409, "conflict", reason]);
     expect(await stateOf(p)).toEqual(before);
   });
+
+  it("an edit of a post whose removal was reported answers 409 not_published and changes nothing", async () => {
+    const p = await plant("published");
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET presence = 'removal_reported' WHERE id = $1", [p.variant]),
+    );
+    const before = await stateOf(p);
+    const answered = await call(user("owner"), routeNamed("edit"), p);
+    const error = await errorOf(answered);
+    expect([answered.status, error?.code, error?.details?.reason]).toEqual([
+      409,
+      "conflict",
+      "not_published",
+    ]);
+    expect(await stateOf(p)).toEqual(before);
+  });
 });
 
 describe("an edit of a published post", () => {

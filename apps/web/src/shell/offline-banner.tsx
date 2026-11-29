@@ -1,4 +1,4 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { Banner } from "../ui/banner";
 
@@ -15,6 +15,18 @@ export function useOnline(): boolean {
     };
   }, []);
   return online;
+}
+
+/** The props of a button that needs the server: unavailable, with the reason, while the browser is offline. */
+export function useNeedsServer(): { "aria-disabled": true; reason: string } | Record<string, never> {
+  const { t } = useLingui();
+  const online = useOnline();
+  return online
+    ? {}
+    : {
+        "aria-disabled": true,
+        reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }),
+      };
 }
 
 export function OfflineBanner() {

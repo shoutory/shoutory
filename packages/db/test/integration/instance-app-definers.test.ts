@@ -104,7 +104,6 @@ describe("instance_app_put and instance_app_get (floor)", () => {
     ["an Editor of the workspace", asUser(U.editor), WA],
     ["an Admin of another workspace", asUser(U.bOwner), WA],
     ["an Admin asking with another workspace", asUser(U.admin), WB],
-    ["a job principal", job([WA]), WA],
     ["a service principal", SERVICE, WA],
   ] as [string, TenantCtx, string][])(
     "%s can neither put nor get an app (42501) and nothing is written",
@@ -143,6 +142,36 @@ describe("instance_app_put and instance_app_get (floor)", () => {
       }
     }
     expect((await storedOf(host))[0]?.client_id).toMatch(/^client-/);
+  });
+});
+
+// The revoke of a disconnect runs as a job, so the job of the workspace reads the app its token was issued to; a job of
+// another workspace and any put by a job are refused.
+describe("instance_app_get and a job principal (floor)", () => {
+  const jobGet = (workspaces: string[], host: string, ws: string = WA) =>
+    attempt(db.pool("worker"), job(workspaces), GET, [ws, PROVIDER, host, SCOPES]);
+
+  it("a job of the workspace reads the app of an instance, whole", async () => {
+    const host = hostOf();
+    const [id, seal] = [randomUUID(), sealed()];
+    await commitAs(db.pool("app"), U.admin, ...putCall({ id, host, seal }));
+    const read = await jobGet([WA], host);
+    expect(read.error).toBeUndefined();
+    expect(read.rows).toMatchObject([{ id, ciphertext: seal[3], wrapped_dek: seal[7] }]);
+  });
+
+  it("a job of another workspace cannot read the app (42501), nor can a job that names none", async () => {
+    const host = hostOf();
+    await commitAs(db.pool("app"), U.admin, ...putCall({ host }));
+    expect((await jobGet([WB], host)).error).toMatchObject({ code: "42501" });
+    expect((await jobGet([], host)).error).toMatchObject({ code: "42501" });
+  });
+
+  it("a job cannot put an app (42501) and nothing is written", async () => {
+    const host = hostOf();
+    const [sql, params] = putCall({ host });
+    expect((await attempt(db.pool("worker"), job([WA]), sql, params)).error).toMatchObject({ code: "42501" });
+    expect(await storedOf(host)).toEqual([]);
   });
 });
 

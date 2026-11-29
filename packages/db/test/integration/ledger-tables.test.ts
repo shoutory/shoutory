@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { LEDGER_ACTORS, LEDGER_STATES, LEDGER_TRANSITIONS, TERMINAL_STATES } from "@shoutory/core/ledger";
+import {
+  LEDGER_ACTORS,
+  LEDGER_STATES,
+  LEDGER_TRANSITIONS,
+  TERMINAL_STATES,
+} from "@shoutory/testkit/ledger-transitions";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {

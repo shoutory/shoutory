@@ -1,18 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
-import { simulators } from "../fixtures/simulators";
 import { scanStack } from "../support/canary";
 import { armUnclearCommit, holdBlueskyReads, release, seen } from "../support/control";
 import { createMember, loadFounder, memberHeaders, signIn } from "../support/journey";
 import {
   ALL_PROVIDERS,
   CONNECTORS,
-  journeyTimeout,
+  errorLeaks,
   type Provider,
   publishNow,
+  runSecrets,
   TICK_WAIT_MS,
   tabTo,
   targetWords,
   watchCallbacks,
+  watchErrors,
 } from "../support/publishing";
 import { inPage } from "../support/quality";
 import { stackRun } from "../support/stack";
@@ -21,6 +22,7 @@ import { nextTotp } from "../support/totp";
 // The channels the first test connects, and the provider callbacks it saw, for the tests after it.
 const channels = {} as Record<Provider, string>;
 const callbacks: Record<string, string> = {};
+const errors: string[] = [];
 // After the person resolves an unclear outcome, the page shows the new state within a minute.
 const RESOLVE_WAIT_MS = 60_000;
 
@@ -45,14 +47,15 @@ async function untilTargets(page: Page, done: (words: string[]) => boolean, time
 test("publish now to four providers, Bluesky connected through the wizard like the others", async ({
   page,
 }) => {
-  test.setTimeout(journeyTimeout(TICK_WAIT_MS, TICK_WAIT_MS));
   const { workspace } = await loadFounder();
   watchCallbacks(page, callbacks);
+  watchErrors(page, errors);
   for (const provider of ALL_PROVIDERS) channels[provider] = await CONNECTORS[provider](page, workspace.id);
   expect(new Set(Object.values(channels)).size).toBe(4);
 
   await publishNow(page, workspace.id, "One post, four networks");
   await untilTargets(page, (words) => words.filter((word) => word === "published").length === 4);
+  await expect(field(page, "post-summary")).toContainText("4 of 4 published");
 
   const lines = await evidence(page);
   expect(lines.filter((line) => line === "Sent")).toHaveLength(2);
@@ -68,8 +71,8 @@ test("publish now to four providers, Bluesky connected through the wizard like t
 });
 
 test("an unclear outcome is resolved by the user, and nothing is sent twice", async ({ page }) => {
-  test.setTimeout(journeyTimeout(TICK_WAIT_MS, RESOLVE_WAIT_MS));
   const { workspace, account } = await loadFounder();
+  watchErrors(page, errors);
   const text = "An answer that never arrived";
   await armUnclearCommit("telegram");
   await publishNow(page, workspace.id, text, [channels.telegram]);
@@ -98,7 +101,6 @@ test("the first confirmed post of a new organization: no payment screen, receipt
   browser,
   page,
 }) => {
-  test.setTimeout(journeyTimeout(TICK_WAIT_MS, TICK_WAIT_MS));
   const { workspace } = await loadFounder();
   const label = "first-confirm";
   const { account, secret } = await createMember({
@@ -115,6 +117,7 @@ test("the first confirmed post of a new organization: no payment screen, receipt
   const urls: string[] = [];
   try {
     const mine = await context.newPage();
+    watchErrors(mine, errors);
     mine.on("framenavigated", (frame) => urls.push(frame.url()));
     await signIn(mine, account);
     await mine.waitForURL(/\/mfa/);
@@ -157,9 +160,9 @@ test("the first confirmed post of a new organization: no payment screen, receipt
 });
 
 test("the publish journey and the keyboard-only path run once in Arabic", async ({ browser }) => {
-  test.setTimeout(journeyTimeout(TICK_WAIT_MS));
   const { workspace } = await loadFounder();
   await inPage(browser, { audience: "founder", locale: "ar", theme: "light" }, async (page) => {
+    watchErrors(page, errors);
     await publishNow(page, workspace.id, "منشور واحد", [channels.mastodon]);
     await untilTargets(page, (words) => words.includes("published"));
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -176,18 +179,13 @@ test("the publish journey and the keyboard-only path run once in Arabic", async 
 });
 
 test("no secret of the run is in a database column or a log, in any of its encodings", async () => {
-  const facts = simulators();
-  const hook = facts.discordWebhook.split("/").at(-1) ?? "";
-  const found = scanStack(
-    {
-      "telegram token": facts.telegramToken,
-      "discord webhook token": hook,
-      "bluesky access token": facts.blueskyTokens.accessToken,
-      "bluesky refresh token": facts.blueskyTokens.refreshToken,
-      ...callbacks,
-    },
-    stackRun,
-  );
+  const secrets = await runSecrets();
+  expect(
+    Object.keys(secrets).filter((name) => name.startsWith("mastodon")),
+    "a Mastodon token was issued",
+  ).not.toEqual([]);
+  const found = scanStack({ ...secrets, ...callbacks }, stackRun);
   expect(found).toEqual({ database: [], logs: [] });
+  expect(await errorLeaks(errors, callbacks), "no error body holds a secret").toEqual([]);
   expect(Object.keys(callbacks).length, "the callbacks were seen").toBeGreaterThanOrEqual(4);
 });

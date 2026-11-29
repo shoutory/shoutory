@@ -413,7 +413,7 @@ const DEFINERS: Definer[] = [
   {
     name: "instance_app_get",
     args: "p_ws uuid, p_provider text, p_host text, p_scopes text",
-    callers: ["shoutory_app"],
+    callers: APP_WORKER,
   },
   {
     name: "connect_challenge_take",

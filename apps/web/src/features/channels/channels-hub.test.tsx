@@ -313,6 +313,21 @@ describe("the name part of a card", () => {
   });
 });
 
+describe("Check now while offline", () => {
+  it("is aria-disabled with the offline reason and posts nothing", async () => {
+    const { host, stub } = await visit(listOf(row(1)));
+    act(() => void window.dispatchEvent(new Event("offline")));
+    const button = part(host, 1, "card-check") as HTMLElement;
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
+      /offline/i,
+    );
+    click(button);
+    await settle();
+    expect(checks(stub)).toHaveLength(0);
+  });
+});
+
 describe("Check now", () => {
   it.each([
     ["check", ["check"], true],

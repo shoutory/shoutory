@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
+import { useNeedsServer } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -67,6 +68,7 @@ function usePlatforms(ws: string) {
 
 function Tile(props: { platform: Platform; busy: boolean; returned: boolean; onStart: () => void }) {
   const { platform, busy, onStart } = props;
+  const needsServer = useNeedsServer();
   // A plain name, so the messages' `{provider}` placeholder finds its value (a member expression would not).
   const provider = platform.display_name;
   return (
@@ -100,6 +102,7 @@ function Tile(props: { platform: Platform; busy: boolean; returned: boolean; onS
         data-testid="tile-start"
         data-provider-id={platform.id}
         busy={busy}
+        {...needsServer}
         // Back from the server step lands on the tile that opened it.
         autoFocus={props.returned}
         onPress={onStart}

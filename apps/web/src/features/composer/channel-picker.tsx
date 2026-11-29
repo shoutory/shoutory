@@ -100,6 +100,11 @@ function Group({
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="text-md font-medium">
           <DirText>{name}</DirText>
+          {provider?.lifecycle === "beta" ? (
+            <span data-testid="picker-beta" className="ms-3 text-sm font-normal text-text-muted">
+              <Trans id="composer.picker.beta">Beta</Trans>
+            </span>
+          ) : null}
         </h3>
         <CapabilityChips
           info={{ name, secretKind: null, capabilities: provider?.capabilities ?? [] }}

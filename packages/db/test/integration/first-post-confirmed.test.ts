@@ -278,6 +278,25 @@ describe("the operations that wait for their confirmation", () => {
   });
 });
 
+describe("the activation metrics", () => {
+  const METRICS = "SELECT * FROM app.activation_metrics()";
+
+  it("answers an instance admin with the one row of counts", async () => {
+    await rows("INSERT INTO app.instance_admins (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [U.admin]);
+    const answer = await exec(asUser(U.admin), METRICS, []);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows).toHaveLength(1);
+  });
+
+  it.each([
+    ["a member who is not an instance admin", asUser(U.viewer)],
+    ["a user with no workspace", asUser(U.outsider)],
+    ["a job principal", jobFor(WA)],
+  ])("refuses %s with 42501", async (_who, ctx) => {
+    expect((await exec(ctx, METRICS, [])).error?.code).toBe("42501");
+  });
+});
+
 describe("who may call the two definers", () => {
   it("refuses a workspace outside the caller's context for the candidate and the derived event", async () => {
     const planted = await operation(WB);

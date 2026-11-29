@@ -5,7 +5,7 @@ import { type AddressInfo, createServer, type Server, type Socket } from "node:n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { createClamdScan, parseClamdReply } from "./scan.js";
+import { createClamdScan } from "./scan.js";
 
 // The real stream, watched, so a test can see how much of the file the scan has read.
 vi.mock("node:fs", async (importOriginal) => {
@@ -135,7 +135,10 @@ describe("the clamd reply", () => {
     ["", "failed"],
     ["stream: OK", "failed"],
     ["something unexpected\0", "failed"],
-  ])("reads %j as %s", (reply, verdict) => {
-    expect(parseClamdReply(Buffer.from(reply))).toBe(verdict);
+  ])("reads %j as %s", async (reply, verdict) => {
+    const port = await clamd((socket, received) => {
+      if (chunksOf(received)) socket.end(reply);
+    });
+    expect(await createClamdScan({ host: "127.0.0.1", port })(await fileOf(5))).toBe(verdict);
   });
 });

@@ -95,6 +95,32 @@ describe.each(["en", "ar"] as const)(
   },
 );
 
+describe("the secret step while offline", () => {
+  it("leaves its continue button aria-disabled with the offline reason and sends nothing", async () => {
+    const { stub } = await open({ auth_kind: "webhook_url", secret_kind: "webhook_url" });
+    act(() => void window.dispatchEvent(new Event("offline")));
+    const button = byId("secret-continue") as HTMLElement;
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
+      /offline/i,
+    );
+    type(field("secret-field"), "https://hooks.example.test/api/webhooks/1/token");
+    click(button);
+    await settle();
+    expect(posts(stub, "/secret")).toHaveLength(0);
+  });
+
+  // The browser submits a form on Enter even when its button is only aria-disabled.
+  it("sends nothing when Enter submits the form", async () => {
+    const { stub } = await open({ auth_kind: "webhook_url", secret_kind: "webhook_url" });
+    act(() => void window.dispatchEvent(new Event("offline")));
+    type(field("secret-field"), "https://hooks.example.test/api/webhooks/1/token");
+    act(() => (field("secret-field").closest("form") as HTMLFormElement).requestSubmit());
+    await settle();
+    expect(posts(stub, "/secret")).toHaveLength(0);
+  });
+});
+
 describe.each(["en", "ar"] as const)("a platform that takes a pasted webhook address (%s)", (locale) => {
   const webhook = { auth_kind: "webhook_url", secret_kind: "webhook_url" };
 

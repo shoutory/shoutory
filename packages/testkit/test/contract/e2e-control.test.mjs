@@ -20,6 +20,7 @@ function world() {
     effects: () => 2,
     stored: () => [{ externalId: "one" }],
     requests: [1, 2, 3],
+    issued: ["token-one"],
   });
   return {
     calls,
@@ -99,6 +100,7 @@ test("an armed fault, a chat word, the clock and a state read each reach the sim
     effects: 2,
     stored: [{ externalId: "one" }],
     requests: 3,
+    issued: ["token-one"],
   });
 });
 

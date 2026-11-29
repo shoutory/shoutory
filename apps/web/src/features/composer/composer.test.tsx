@@ -172,6 +172,21 @@ describe("the picker", () => {
     expect(allById("tab-channel")).toHaveLength(0);
   });
 
+  it.each([
+    ["en", "Beta"],
+    ["ar", "تجريبي"],
+  ] as const)(
+    "a beta provider's group says %s Beta and a general-availability one says nothing",
+    async (locale, word) => {
+      await open({}, locale);
+      const labels = allById("picker-beta");
+      expect(labels.map((label) => label.closest("[aria-label]")?.getAttribute("aria-label"))).toEqual([
+        "Bytes Net",
+      ]);
+      expect(labels[0]?.textContent).toBe(word);
+    },
+  );
+
   it("a workspace with no channel offers to connect one", async () => {
     await open({ channelList: () => channelPage([], null, []) });
     expect(byId("picker-connect")).not.toBeNull();

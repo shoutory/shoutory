@@ -126,6 +126,105 @@ describe("egressFetch redirects", () => {
   );
 });
 
+const CALLER_HEADERS = {
+  authorization: "Bearer hop-token-1",
+  "x-api-key": "hop-key-1",
+  "content-type": "application/json",
+};
+type Seen = { host: string; method: string; headers: IncomingMessage["headers"]; body: string };
+
+// The first path answers with the redirect, any other path with ok; every request is kept as it arrived.
+function redirecting(status: number, location: string): Seen[] {
+  const seen: Seen[] = [];
+  handler = (req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const { host = "", ...headers } = req.headers;
+      seen.push({ host, method: req.method ?? "", headers, body: Buffer.concat(chunks).toString() });
+      if (req.url === "/start") res.writeHead(status, { location }).end();
+      else res.end("ok");
+    });
+  };
+  return seen;
+}
+const twoHosts = () =>
+  policyOf(["127.0.0.0/8"], stubLookup({ "a.test": [["127.0.0.1"]], "b.test": [["127.0.0.1"]] }).lookup);
+const post = () => ({
+  url: `http://a.test:${port}/start`,
+  method: "POST",
+  body: "payload",
+  headers: CALLER_HEADERS,
+});
+
+describe("what a redirect hop keeps", () => {
+  it("a same-origin hop keeps the caller's headers", async () => {
+    const seen = redirecting(302, "/next");
+    await egressFetch({ url: `http://a.test:${port}/start`, headers: CALLER_HEADERS }, twoHosts());
+    expect(seen[1]?.headers.authorization).toBe("Bearer hop-token-1");
+    expect(seen[1]?.headers["x-api-key"]).toBe("hop-key-1");
+  });
+
+  it("a hop that turns a POST into a GET sends no body and no content headers", async () => {
+    const seen = redirecting(302, "/next");
+    await egressFetch(post(), twoHosts());
+    expect(seen[1]).toMatchObject({ method: "GET", body: "" });
+    expect(seen[1]?.headers["content-type"]).toBeUndefined();
+    expect(seen[1]?.headers["transfer-encoding"]).toBeUndefined();
+  });
+
+  it("a same-origin 307 keeps the method and the body", async () => {
+    const seen = redirecting(307, "/next");
+    await egressFetch(post(), twoHosts());
+    expect(seen[1]).toMatchObject({ method: "POST", body: "payload" });
+  });
+
+  it.each([307, 308])(
+    "a cross-origin %i that would carry a body is refused and never sent",
+    async (status) => {
+      const seen = redirecting(status, `http://b.test:${port}/next`);
+      const failure = await refusal(egressFetch(post(), twoHosts()));
+      expect(failure.class).toBe("redirect_refused");
+      expect(seen.map((one) => one.host)).toEqual([`a.test:${port}`]);
+    },
+  );
+});
+
+// The origin comparison is one check on scheme, host and port together, so a hop to another port stands for a hop to
+// another scheme too: a second plain-http server cannot present a second scheme.
+describe("egressFetch a hop to another port or another scheme", () => {
+  it("sends the secret headers to neither, only the safe ones", async () => {
+    const received: IncomingMessage["headers"][] = [];
+    const other = createServer((req, res) => {
+      received.push(req.headers);
+      res.end("ok");
+    });
+    const otherPort = await listenLoopback(other, "0.0.0.0");
+    try {
+      handler = (_req, res) => res.writeHead(302, { location: `http://a.test:${otherPort}/next` }).end();
+      const dns = stubLookup({ "a.test": [["127.0.0.1"]] });
+      const policy = {
+        request: { kind: "user_url" } as const,
+        operator: createOperatorPolicy({
+          allowCidrs: ["127.0.0.0/8"],
+          ports: [port, otherPort],
+          schemes: ["http:"],
+          lookup: dns.lookup,
+        }),
+      };
+      const headers = { ...CALLER_HEADERS, accept: "application/json" };
+      await egressFetch({ url: `http://a.test:${port}/start`, headers }, policy);
+      expect(received).toHaveLength(1);
+      expect(received[0]?.accept).toBe("application/json");
+      expect(received[0]?.authorization).toBeUndefined();
+      expect(received[0]?.["x-api-key"]).toBeUndefined();
+    } finally {
+      other.closeAllConnections();
+      await new Promise<void>((resolve) => other.close(() => resolve()));
+    }
+  });
+});
+
 describe("egressFetch credentials across hops", () => {
   it("drops Authorization, Cookie and Proxy-Authorization on a cross-host hop", async () => {
     const dns = stubLookup({ "a.test": [["127.0.0.1"]], "b.test": [["127.0.0.1"]] });

@@ -167,7 +167,7 @@ async function attempt(
 
 // A hop to another origin carries only the safe headers and never a body (a 307 or 308 that would carry one is
 // refused); a hop that drops the body drops its content headers; `host` is never forwarded.
-export function nextHop(hop: Hop, response: EgressResponse): Hop | undefined {
+function nextHop(hop: Hop, response: EgressResponse): Hop | undefined {
   const location = response.headers.location;
   if (![301, 302, 303, 307, 308].includes(response.status) || typeof location !== "string") return undefined;
   if (!URL.canParse(location, hop.url))

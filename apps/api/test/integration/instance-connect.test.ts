@@ -3,11 +3,12 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { createMastodonAdapter } from "@shoutory/provider-mastodon/adapter";
 import { mastodonManifest } from "@shoutory/provider-mastodon/manifest";
 import { startMastodonSimulator } from "@shoutory/provider-mastodon/simulator";
+import type { ConnectAdapter } from "@shoutory/provider-sdk/adapter";
 import { egressFetch } from "@shoutory/provider-sdk/egress";
 import { EgressError } from "@shoutory/provider-sdk/egress/errors";
 import { fetchOf } from "@shoutory/provider-sdk/egress/fetch-adapter";
 import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { leaks } from "../support/canary.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, ORIGIN, PEPPER, startFixture } from "./auth/harness.js";
@@ -17,6 +18,29 @@ const PROVIDER = mastodonManifest.id;
 const INTERNAL = "internal.example.test";
 const UNREACHABLE = "unreachable.example.test";
 const REFUSED_HOSTS = [INTERNAL];
+
+// The account read of the adapter, replaced for the rows that need an answer the simulator cannot give.
+let identityMode: "real" | "throws" | "absent" | "nameless" = "real";
+const mastodon = createMastodonAdapter();
+const realConnect = mastodon.connect;
+const realIdentity = realConnect?.identity;
+if (realConnect === undefined || realIdentity === undefined)
+  throw new Error("the Mastodon adapter has no account read");
+const adapter = {
+  ...mastodon,
+  connect: {
+    ...realConnect,
+    get identity(): NonNullable<ConnectAdapter["identity"]> {
+      // The wiring type demands the call, while the adapter contract lets a provider leave it out.
+      if (identityMode === "absent") return undefined as never;
+      if (identityMode === "real") return realIdentity;
+      return async () => {
+        if (identityMode === "throws") throw new Error("the account read failed");
+        return { ok: true, effect: "none" };
+      };
+    },
+  },
+};
 let fx: Fixture;
 let sim: Awaited<ReturnType<typeof startMastodonSimulator>>;
 let workspace: string;
@@ -47,7 +71,7 @@ beforeAll(async () => {
   sim = await startMastodonSimulator({ now: () => new Date() });
   fx = await startFixture({
     channels: {
-      providers: { [PROVIDER]: { adapter: createMastodonAdapter(), manifest: mastodonManifest } },
+      providers: { [PROVIDER]: { adapter, manifest: mastodonManifest } },
       fetch,
       fetchFor,
       pepper: new SealedSecret(PEPPER),
@@ -403,5 +427,71 @@ describe("an instance failure keeps its reason to the answer", () => {
     expect(answer.status).toBe(429);
     expect(answer.headers.get("retry-after")).toBe("120");
     expect(await errorOf(answer)).toMatchObject({ details: { reason: "instance_rate_limited" } });
+  });
+});
+
+describe("a connect whose account cannot be read after the grant (floor)", () => {
+  const revokes = () => sim.requests.filter((one) => one.method === "POST" && one.path === "/oauth/revoke");
+
+  it("ends the grant it just received at the instance, once, and answers failed with no channel", async () => {
+    sim.reset({ verify: "forbidden" });
+    const host = newHost();
+    const connected = await connect(admin, host);
+    expect(connected.result.get("reason")).toBe("failed");
+    expect(connected.result.get("channel")).toBeNull();
+    expect(revokes()).toHaveLength(1);
+    expect(sim.tokens).toEqual([]);
+  });
+
+  // The adapter's account read can also throw, name no account, or not exist: each leaves a grant to end all the same.
+  describe.each([
+    ["throws", "an account read that throws"],
+    ["nameless", "an account read that names no account"],
+    ["absent", "an adapter with no account read"],
+  ] as const)("%s", (mode, title) => {
+    afterEach(() => {
+      identityMode = "real";
+    });
+
+    it(`ends the grant after ${title} and answers failed with no channel`, async () => {
+      sim.reset();
+      identityMode = mode;
+      const connected = await connect(admin, newHost());
+      expect(connected.result.get("reason")).toBe("failed");
+      expect(connected.result.get("channel")).toBeNull();
+      expect(revokes()).toHaveLength(1);
+      expect(sim.tokens).toEqual([]);
+    });
+  });
+
+  it("answers failed all the same when the instance refuses that revoke, and logs no token", async () => {
+    sim.reset({ verify: "forbidden" });
+    sim.faults.failNext("POST /oauth/revoke", { kind: "respond", status: 500 });
+    const connected = await connect(admin, newHost());
+    expect(connected.result.get("reason")).toBe("failed");
+    expect(connected.result.get("channel")).toBeNull();
+    expect(revokes()).toHaveLength(1);
+    expect(sim.tokens).toHaveLength(1);
+    expect(leaks(fx.logged.join("\n"), [...sim.tokens])).toEqual([]);
+  });
+});
+
+describe("a disconnect of a channel on a user-chosen instance (floor)", () => {
+  it("ends the token at the instance: the revoke call reaches it once and the answer is not failed", async () => {
+    sim.reset();
+    const host = newHost();
+    const connected = await connect(admin, host);
+    const channel = connected.result.get("channel");
+    expect(channel).not.toBeNull();
+    const answer = await fx.request(`/api/v1/workspaces/${workspace}/channels/${channel}/disconnect`, {
+      method: "POST",
+      headers: { cookie: admin.cookie, "idempotency-key": `instance-disconnect-${host}` },
+      body: {},
+    });
+    expect(answer.status).toBe(200);
+    const { data } = (await answer.json()) as { data: { revoke: string } };
+    const revokes = sim.requests.filter((one) => one.method === "POST" && one.path === "/oauth/revoke");
+    expect(revokes).toHaveLength(1);
+    expect(data.revoke).toBe("done");
   });
 });

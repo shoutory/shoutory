@@ -12,6 +12,7 @@ interface Provider {
   effects(): number;
   stored(): readonly unknown[];
   readonly requests: readonly unknown[];
+  readonly issued?: readonly string[];
 }
 
 interface Rule {
@@ -90,7 +91,12 @@ function stateOf(world: World): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(world.providers).map(([name, one]) => [
       name,
-      { effects: one.effects(), stored: one.stored(), requests: one.requests.length },
+      {
+        effects: one.effects(),
+        stored: one.stored(),
+        requests: one.requests.length,
+        issued: one.issued ?? [],
+      },
     ]),
   );
 }

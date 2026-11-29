@@ -1,8 +1,8 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
@@ -25,6 +25,29 @@ function integrationRun() {
   );
   return `${result.stdout}\n${result.stderr}`;
 }
+
+const PROBE = pathToFileURL(join(root, "e2e/support/lookup-probe.ts")).href;
+
+// The child replaces the resolver the way the config file does (or leaves the real one's refusal in place) and runs the probe.
+function probeRun(lookup) {
+  const script = `import dns from "node:dns"; import { assertAppNameResolves } from ${JSON.stringify(PROBE)};
+    dns.promises.lookup = ${lookup};
+    assertAppNameResolves("app.shoutory.test").then(() => console.log("resolved"), (error) => console.log(error.message));`;
+  return spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+}
+
+test("the global setup probe fails and names the lookup patch when the app's name does not resolve", () => {
+  const refused = probeRun(
+    `async () => { throw Object.assign(new Error("not found"), { code: "ENOTFOUND" }); }`,
+  );
+  assert.match(refused.stdout, /dns\.promises\.lookup patch in e2e\/playwright\.config\.ts/);
+  const elsewhere = probeRun(`async () => ({ address: "203.0.113.9", family: 4 })`);
+  assert.match(elsewhere.stdout, /dns\.promises\.lookup patch/);
+  assert.match(probeRun(`async () => ({ address: "127.0.0.1", family: 4 })`).stdout, /^resolved/);
+});
 
 test("a failing global setup prints its own error, even on a warm module cache", () => {
   integrationRun();

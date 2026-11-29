@@ -4905,3 +4905,7 @@ msgstr "أخرى"
 #. js-lingui-explicit-id
 msgid "composer.save.recovered"
 msgstr "حُفظت التغييرات مرة أخرى وهي الآن على الخادم."
+
+#. js-lingui-explicit-id
+msgid "composer.picker.beta"
+msgstr "تجريبي"

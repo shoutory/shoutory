@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
+import { useNeedsServer } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -287,13 +288,14 @@ export function SecretStep(props: {
   const [typed, setTyped] = useState("");
   const [held, setHeld] = useState<{ id: string; word: string } | null>(null);
   const { call, busy, failure } = useCall();
+  const needsServer = useNeedsServer();
   const hook = platform.secret_kind === "webhook_url";
   const label = hook
     ? t({ id: "connect.secret.hook.label", message: "Webhook address" })
     : t({ id: "connect.secret.bot.label", message: "Bot token" });
   const submit = () => {
     const secret = typed.trim();
-    if (secret === "") return;
+    if (secret === "" || needsServer["aria-disabled"]) return;
     void call(
       () =>
         request(pasteAnswer, `/api/v1/workspaces/${ws}/connect/${platform.id}/secret`, {
@@ -345,7 +347,7 @@ export function SecretStep(props: {
             <Button data-testid="secret-back" onPress={props.onBack}>
               <Trans id="connect.wizard.host.back">Back</Trans>
             </Button>
-            <Button data-testid="secret-continue" type="submit" busy={busy}>
+            <Button data-testid="secret-continue" type="submit" busy={busy} {...needsServer}>
               <Trans id="connect.secret.continue">Check and continue</Trans>
             </Button>
           </div>
