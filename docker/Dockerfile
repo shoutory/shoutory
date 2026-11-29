@@ -4,9 +4,9 @@
 # Build:  docker build -f docker/Dockerfile --build-arg SHOUTORY_RELEASE_CHANNEL=stable -t shoutory .
 ARG SHOUTORY_RELEASE_CHANNEL=stable
 
-# Node 26.13.0 on Debian 13 slim, same glibc as the runtime base below. Index digest read 2026-11-20; its manifests
-# were created 2026-11-05.
-FROM node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS build
+# Node 26.13.1 on Debian 13 slim, same glibc as the runtime base below. The tag was last updated 2026-11-24.
+# Index digest read 2026-11-29.
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
 # pnpm 12.17.0 is copied from its official image as it is, with no install script (published 2026-10-30; index digest read 2026-11-20).
 COPY --from=ghcr.io/pnpm/pnpm:12.17.0@sha256:172468925f0ca368313c09867081a43e298eaeb13dee8f7e4356bfad45dd8b15 /opt/pnpm /opt/pnpm
 ENV PATH=/opt/pnpm:$PATH
@@ -27,7 +27,7 @@ RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules packages/pro
 # is never copied out; the shipped input is the tarball, FFmpeg 9.0.2 of 2026-09-18, pinned by sha256 (its signature was
 # checked once against the release key; docs/dependencies.md).
 # The same Debian 13 base as the build stage above, so the binary links the glibc the distroless runtimes carry. Index digest read 2026-11-20.
-FROM node:26.13.0-trixie-slim@sha256:5adad64f9a1fca2d51972caa65983634c8a774eb300d72b20f7f2a0f60368072 AS ffmpeg
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS ffmpeg
 RUN apt-get -o Acquire::Retries=5 update \
   && apt-get -o Acquire::Retries=5 install -y --no-install-recommends gcc make libc6-dev xz-utils \
   && rm -rf /var/lib/apt/lists/*
@@ -82,10 +82,10 @@ COPY --from=build /app/packages/providers/discord/node_modules /app/packages/pro
 COPY --from=build /data /data
 
 # The debug image, for support only (a release builds it with `--target debug`): the same files on the distroless
-# debug variant, which adds a busybox shell. Node 26.13.0 on Debian 13, the debug build of the same distroless source
-# commits as the default image below (`node --version` prints v26.13.0 in both); uploaded 2026-10-31T23:45:59Z per the
-# registry's tag list. Index digest read 2026-11-20.
-FROM gcr.io/distroless/nodejs26-debian13:debug-nonroot@sha256:cbe836227180a05575ec5d3c7075df4ea73649ead0df6be06e92d34586d248c8 AS debug
+# debug variant, which adds a busybox shell. Node 26.13.1 on Debian 13, the debug build of the same distroless source
+# commit as the default image below (`node --version` prints v26.13.1 in both); uploaded 2026-11-25T20:54:24Z per the
+# registry's tag list. Index digest read 2026-11-29.
+FROM gcr.io/distroless/nodejs26-debian13:debug-nonroot@sha256:9a4f8edc7ad17de23070f6991b43362b6de4c0c0c586c7f5b3153922462f1b02 AS debug
 ARG SHOUTORY_RELEASE_CHANNEL
 WORKDIR /app
 COPY --from=ffmpeg /usr/local/bin/ffprobe /usr/local/bin/ffprobe
@@ -102,9 +102,10 @@ USER nonroot
 VOLUME /data
 ENTRYPOINT ["/nodejs/bin/node", "--import", "/app/apps/api/dist/telemetry/preload.js", "/app/apps/api/dist/main.js"]
 
-# Distroless Node 26.13.0 on Debian 13, the nonroot variant, built from its source commit of 2026-11-02 (the image config
-# carries no date). Index digest read 2026-11-20.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:9b945e92c1b5463a4b75f11e8417515e4bea7355f6adfd79ec220fbbe905dda8
+# Distroless Node 26.13.1 on Debian 13, the nonroot variant, built from distroless source commit
+# d80a5ba65a6abbacd7f441962bdba2ab57e81379 and uploaded 2026-11-25T20:54:24Z per the registry's tag list (the image
+# config carries no date). Index digest read 2026-11-29.
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
 ARG SHOUTORY_RELEASE_CHANNEL
 WORKDIR /app
 COPY --from=ffmpeg /usr/local/bin/ffprobe /usr/local/bin/ffprobe

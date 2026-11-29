@@ -54,7 +54,7 @@ const SCRIPTS = [
 test("package.json pins the toolchain and defines the script set", () => {
   const pkg = JSON.parse(read("package.json"));
   assert.equal(pkg.packageManager, "pnpm@12.17.0");
-  assert.equal(pkg.engines.node, "26.13.0");
+  assert.equal(pkg.engines.node, "26.13.1");
   assert.equal(pkg.private, true);
   assert.equal(pkg.license, "AGPL-3.0-only");
   for (const name of SCRIPTS) assert.ok(pkg.scripts?.[name], `script ${name}`);
@@ -84,7 +84,7 @@ test("root devDependencies are exact pins from the register", () => {
 });
 
 test(".nvmrc names the exact Node patch", () => {
-  assert.equal(read(".nvmrc").trim(), "26.13.0");
+  assert.equal(read(".nvmrc").trim(), "26.13.1");
 });
 
 const WORKSPACE_SETTINGS = [

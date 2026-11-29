@@ -8,7 +8,7 @@ This repository is the open core, licensed under AGPL-3.0-only.
 
 ## Requirements
 
-- Node.js 26.13.0 (see `.nvmrc`)
+- Node.js 26.13.1 (see `.nvmrc`)
 - pnpm 12.17.0 (the `packageManager` field selects it)
 
 ## Getting started
