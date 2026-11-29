@@ -5,8 +5,15 @@
 // Cold loads of the composer and of a post's detail page on the production image, over the stack's https origin. Each
 // load is a new browser context that holds only the signed-in session, so nothing is cached. A page counts as loaded
 // when its heading is on screen.
-import { spawnSync } from "node:child_process";
-import os from "node:os";
+import dns from "node:dns";
+// The latency script also registers the loader hook that finds the e2e support files by their extensionless imports.
+import { assertAlone, machine, summary, wholeArgument } from "./api-latency.mjs";
+
+// Requests made from Node (`page.request`) resolve the app's `.test` name with `dns.promises.lookup`, which finds no such
+// name; the e2e config sends it to the loopback address, where the stack's https port is published, and so does this.
+const { APP_HOST } = await import("../../e2e/fixtures/simulators-plan.ts");
+const resolveName = dns.promises.lookup;
+dns.promises.lookup = (host, options) => resolveName(host === APP_HOST ? "127.0.0.1" : host, options);
 
 const { startStack, flagRemovalDate, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
 const { prepareSimulators, publishSimulators, removeSimulatorFiles, simulatorBrowserArgs } = await import(
@@ -18,22 +25,8 @@ const { confirmEmail, createOrganization, newAccount, signIn, signUp, workspaceI
 const { waitForLink } = await import("../../e2e/support/mail.ts");
 const { chromium } = await import("@playwright/test");
 
-const LOADS = Number(process.argv[2] ?? 20);
-const docker = (...args) => spawnSync("docker", args, { encoding: "utf8" }).stdout.trim();
-if (docker("ps", "-q") !== "") throw new Error("another container is running: a measurement runs alone");
-
-const percentile = (sorted, share) =>
-  sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
-const summary = (values) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const round = (ms) => Math.round(ms);
-  return {
-    n: sorted.length,
-    p50: round(percentile(sorted, 0.5)),
-    p95: round(percentile(sorted, 0.95)),
-    max: round(sorted.at(-1)),
-  };
-};
+const LOADS = wholeArgument(2, 20, "the loads per page");
+assertAlone();
 
 // The browser's own clock: the navigation's end, and the largest paint it had reported by the time the heading showed.
 async function load(browser, state, url) {
@@ -48,15 +41,25 @@ async function load(browser, state, url) {
     });
     await page.goto(url, { waitUntil: "load" });
     await page.locator("h1").first().waitFor();
-    return page.evaluate(() => {
-      const [navigation] = performance.getEntriesByType("navigation");
-      return {
-        domContentLoaded: navigation.domContentLoadedEventEnd,
-        load: navigation.loadEventEnd,
-        heading: performance.now(),
-        lcp: window.__lcp,
-      };
-    });
+    const heading = await page.evaluate(() => performance.now());
+    // The browser may report the largest paint after the heading shows: wait for it, at most 3 s, and write none
+    // (null) for a load that never reported one, so no value is made up.
+    const painted = await page
+      .waitForFunction(() => window.__lcp > 0, undefined, { timeout: 3000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    return await page
+      .evaluate((seen) => {
+        const [navigation] = performance.getEntriesByType("navigation");
+        return {
+          domContentLoaded: navigation.domContentLoadedEventEnd,
+          load: navigation.loadEventEnd,
+          lcp: seen ? window.__lcp : null,
+        };
+      }, painted)
+      .then((read) => ({ ...read, heading }));
   } finally {
     await context.close();
   }
@@ -99,21 +102,20 @@ try {
     const runs = [];
     for (let at = 0; at < LOADS; at += 1) runs.push(await load(browser, state, `${APP_ORIGIN}${path}`));
     results[name] = Object.fromEntries(
-      ["domContentLoaded", "load", "heading", "lcp"].map((key) => [
-        key,
-        summary(runs.map((run) => run[key])),
-      ]),
+      ["domContentLoaded", "load", "heading", "lcp"].map((key) => {
+        const observed = runs.map((run) => run[key]).filter((value) => value !== null);
+        return [
+          key,
+          {
+            ...(summary(observed) ?? { n: 0 }),
+            loadsWithout: runs.length - observed.length,
+          },
+        ];
+      }),
     );
   }
   await browser.close();
-  const machine = {
-    cpu: os.cpus()[0]?.model,
-    threads: os.cpus().length,
-    ramGiB: Math.round(os.totalmem() / 2 ** 30),
-    platform: `${os.type()} ${os.release()}`,
-    node: process.version,
-  };
-  process.stdout.write(`${JSON.stringify({ machine, loadsPerPage: LOADS, pages: results })}\n`);
+  process.stdout.write(`${JSON.stringify({ machine: machine(), loadsPerPage: LOADS, pages: results })}\n`);
 } finally {
   stack.down();
   removeSimulatorFiles(files);

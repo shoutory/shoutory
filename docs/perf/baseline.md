@@ -15,19 +15,33 @@ compared with them.
 - **Sizes:** only the app container (role `all`) is limited, with `docker update --cpus … --memory … --memory-swap …`;
   PostgreSQL is never limited. "Unconstrained" means the whole VM.
 
+- **Second run (publishing and job queue, 2026-11-29):** the same machine (Intel Core i7-9850H, 6 cores, 12 threads,
+  16 GiB, Windows 11 10.0.26300; Docker Desktop engine 29.9.3, VM at 12 CPUs and 7.75 GiB; Node v26.13.0). Each run
+  started with `docker ps -q` empty and nothing else running; the image was built from the tree by the stack's own
+  build step (UTC):
+  - `api-latency.mjs` 14:45:14 to 15:16:19 and `dispatch.mjs` 15:37:17 to 15:39:35 (alone; the dispatch run on the
+    local `postgres:18.6-alpine` container the integration tests use), on the tree of main at `6704df3` with the perf
+    scripts that became commit `260893c`. The dispatch script was refactored after its run (a function split for the
+    lint limits); a 5-target run of the refactored file ended with all 5 published.
+  - `page-load.mjs` 16:10:09 to 16:13:16 and `queue-load.mjs` 16:13:36 to 16:37:19, rerun on the tree rebased onto main
+    at `eb8f224`, scripts as of commit `023e150`. This tree fetches the challenge queue every 2 s. These two runs
+    replace an earlier pair on the older tree: the earlier page-load rows held a largest paint of 0 for loads that
+    reported none, and the earlier queue run had no settle phase.
+
 ```
 node perf/baseline/api-latency.mjs           # 300 s idle, 500 workspaces, three sizes (about 40 minutes)
 SHOUTORY_PERF_DATABASE_URL=postgres://… node perf/baseline/pgboss-idle.mjs    # against a scratch database, nothing else on it
 ```
 
-The queue run used a throwaway `postgres:18.6-alpine` container with a scratch database.
+The idle poll run (`pgboss-idle.mjs`) used a throwaway `postgres:18.6-alpine` container with a scratch database.
 
 Publishing adds three measurements to the same scripts:
 
 ```
-node perf/baseline/api-latency.mjs     # also times the post list and the channel list, n=200 each, at every size
+node perf/baseline/api-latency.mjs     # also times the post list and the channel list of an empty workspace, n=200 each, at every size
 node perf/baseline/page-load.mjs [20]  # cold loads of the composer and of a post's page on the image
 node perf/dispatch.mjs                 # the delay of a due post at the 30 s tick (needs the built packages)
+node perf/queue-load.mjs               # the job queue under load: idle, steady posts with images, a burst (about 20 minutes)
 ```
 
 `pgboss-idle.mjs` now also prints the commits per poll. A run is valid only on a host with nothing else running and no
@@ -45,7 +59,9 @@ Read with `docker stats --no-stream` after 300 s with one organization and one w
 | App container after the unconstrained timings | 129.6 |
 
 The goal of 512 MB and the 1 GB ceiling for the app (internal targets, not a public promise) are both met; the
-database is outside that target.
+database is outside that target. These are the first run (2026-11-20). In the second run (2026-11-29, tree `6704df3`
+with the scripts of `260893c`) the same reads gave the app 86.4 MiB and PostgreSQL 88.6 MiB idle, the app 137.5 MiB
+after 500 workspaces and 157.2 MiB after the unconstrained timings.
 
 ## Latency, with 500 workspaces (5 organizations of 100)
 
@@ -70,31 +86,135 @@ committed, 2.54 per second (about 1.9 per poll).
 
 ## Publishing: post and channel lists, page load, claim delay
 
-No numbers are recorded for these yet: a number from a host that runs other work is never recorded here (a measurement
-runs alone). The next run on an idle host fills this table:
+Measured on 2026-11-29, each run alone on the host (see the second-run block above); milliseconds unless stated.
 
 | Measurement | Command | Result |
 |---|---|---|
-| `GET` post list and channel list, p95 at each size | `api-latency.mjs` | none recorded |
-| Cold page load of the composer: DOMContentLoaded, load, heading, largest paint (p50 / p95) | `page-load.mjs` | none recorded |
-| Cold page load of a post's page, the same four | `page-load.mjs` | none recorded |
-| Due post claimed within 60 s at the 30 s tick | `dispatch.mjs` | none recorded |
+| `GET` post list on an empty workspace (`limit=50`, n=200 per size), p95 unconstrained / 2 vCPU 2 GB / 1 vCPU 1 GB | `api-latency.mjs` | 11.9 / 12.4 / 10.7 (p50 9.6 / 9.7 / 9.5) |
+| `GET` channel list on an empty workspace (no channel), the same | `api-latency.mjs` | 11.3 / 11.4 / 12.8 (p50 8.8 / 8.7 / 9.5) |
+| `GET` workspace list (500 workspaces), the same | `api-latency.mjs` | 14.3 / 12.6 / 14.8 |
+| Sign-in password step (n=50), p95 | `api-latency.mjs` | 106.6 / 119.2 / 149.2 |
+| Cold page load of the composer, n=20, p50 / p95: DOMContentLoaded, load, heading, largest paint (n=20) | `page-load.mjs` | 197 / 235, 197 / 235, 341 / 407, 324 / 380 |
+| Cold page load of a post's page, the same four (largest paint n=20) | `page-load.mjs` | 193 / 200, 193 / 200, 321 / 340, 312 / 328 |
+| Due post claimed within 60 s at the 30 s tick (200 posts spread over 120 s), delay p50 / p95 / p99 in seconds | `dispatch.mjs` | 12.7 / 26.7 / 30.4, all 200 sent |
 
-The page-load budget stays VERIFY until the first recorded run sets it.
+The post list and channel list above were timed on an empty workspace (the first workspace of the run has no post and no
+channel), so they say nothing about a populated list; the post list under load, on a workspace that holds posts, is in
+the queue run's API row below. Measured on: the latency and dispatch rows on the tree of `6704df3` with the scripts of
+`260893c`; the page-load rows on the tree of `eb8f224` with the scripts of `8a4c87f`.
+
+Every one of the 20 loads of each page reported a largest paint (the script waits up to 3 s for it after the heading
+shows and would count a load without one separately), so each largest-paint row holds n=20. The delay is
+`effect_started_at - due_at` of the committing attempt, so it includes the claim, the re-read, the prepare step and the
+wait for the next 30 s tick. App memory idle (300 s, one workspace) 86.4 MiB and database 88.6 MiB; the app
+container after 500 workspaces 137.5 MiB; the app at the three sizes 157.2 / 155.4 / 149.1 MiB. Creating a workspace
+(n=499): p50 42.6, p95 61.8, max 108.7.
+
+The batch cost of due targets, against the 64-subtransaction cache (`dispatch.mjs`):
+
+| Targets | `admit_due_targets` (ms) | Claim p95 (ms) | Sweeps (ms) | `SubtransSLRU` waits |
+|---|---|---|---|---|
+| 32 | 265.0 | 9.5 | 14.4 | 0 |
+| 64 | 411.9 | 8.6 | 13.2 | 0 |
+| 65 | 419.2 | 8.8 | 12.9 | 0 |
+| 500 | 3130.9 | 7.4 | 13.6 | 0 |
+
+The page-load budget stays VERIFY: this run is the first recorded one and sets no budget.
+
+## Job queue under load
+
+`perf/queue-load.mjs`, on the e2e image stack with the app as role `all` (the API, the worker and the relays share one
+process) and PostgreSQL 18.6 with `shared_preload_libraries=pg_stat_statements` and `compute_query_id=on`, set through
+`ALTER SYSTEM` and a restart of PostgreSQL and the app. The provider is the Discord simulator, not the fixture provider
+(that one is not in the image's registry, and the API has no key authentication yet): 20 workspaces, each with its own simulator webhook,
+so no per-webhook limit throttles the burst. Real sessions and posts go through the API. The API read timings come from
+a second process (three reads at 5 a second: workspace list, post list and channel list, `limit=50`) and the load from a
+third. Setup, never the measurement, emptied the per-person buckets for creating workspaces and starting connects.
+`pg_stat_statements` was reset before each phase; the reader's reads of the API are in every phase's counts. Values are
+as observed: statements are `calls` / `total_exec_time` in ms. A measurement with no observation is written `null` by
+the script and "not observed (n 0)" here; no cell below is one. Measured on the tree of `eb8f224` with the scripts of
+`023e150`. The relay group is the calls of `app.outbox_claim`, `_mark`, `_fail` and `_heartbeat` and of
+`app.email_outbox_claim` and `_mark`; `app.outbox_lag()`, which the health check calls, is in "everything else".
+
+The settle phase (300 s) follows the burst with no new load; only the API reader's reads continue. The tables are the
+last sample of each phase: live / dead rows / cumulative autovacuum count.
+
+| Point | Idle (120 s) | Steady (600 s, 300 posts, one ~100 KiB image each) | Burst (500 posts due in one minute; 91 s) | Settle (300 s) |
+|---|---|---|---|---|
+| pg-boss statements, calls / ms | 808 / 82 | 3848 / 489 | 743 / 81 | 1886 / 180 |
+| Outbox relay statements | 360 / 689 | 3208 / 4257 | 1770 / 1178 | 897 / 2361 |
+| Everything else | 6248 / 2519 | 85738 / 37776 | 35163 / 11840 | 15129 / 7790 |
+| `pg_stat_statements` deallocations | 0 | 0 | 0 | 0 |
+| `pgboss.job_common` | 20 / 39 / 0 | 239 / 68 / 5 | 418 / 194 / 7 | 512 / 14 / 9 |
+| `pgboss.queue` | 15 / 10 / 0 | 15 / 0 / 2 | 15 / 11 / 2 | 15 / 44 / 2 |
+| `app.outbox` (4 leaves) | 0 / 0 / 0 | 1380 / 79 / 7 | 3522 / 1205 / 9 | 3500 / 0 / 10 |
+| `app.email_outbox` | 1 / 2 / 0 | 1 / 2 / 0 | 1 / 2 / 0 | 1 / 2 / 0 |
+| `app.operations` | 0 / 0 / 0 | 276 / 47 / 9 | 800 / 1062 / 11 | 800 / 0 / 12 |
+| Oldest `backend_xmin` age (xids) / oldest transaction (s), maximum | 0 / 0 | 2 / 0 | 1 / 0 | 0 / 0 |
+| `backend_xmin` samples (about every 6.7 s) | 18 | 90 | 13 | 44 |
+| Table, CPU and memory samples (about every 40 s, 30 s in the burst) | 3 | 15 | 3 | 8 |
+| App container CPU % of one vCPU avg / max, memory max (MiB) | 5.0 / 5.45, 157.5 | 12.7 / 26.06, 221.5 | 12.4 / 30.06, 224.7 | 3.7 / 4.04, 226.3 |
+| PostgreSQL container CPU % of one vCPU avg / max, memory max (MiB) | 5.2 / 5.47, 106.7 | 9.5 / 18.8, 155.4 | 16.5 / 33.84, 131.0 | 8.3 / 19.63, 127.7 |
+| API read p95 (workspace list / post list / channel list) | 29.3 / 27.4 / 29.8 | 27.6 / 34.0 / 28.5 | 28.8 / 35.3 / 22.6 | 27.0 / 36.6 / 28.7 |
+| API reads per path | 201 / 200 / 200 | 1387 / 1388 / 1388 | 153 / 152 / 152 | 492 each |
+| Work done | none | 300 started, 300 accepted by the publish call, 0 failed; the steady phase did not read their end states; image ready p50 1043.1, p95 1566.5, max 1597.6 ms | 500 scheduled, 0 failed; 500 operations `published`; claim delay p50 37.1, p95 59.9, max 62.1 s (n=500) | none |
+
+The sample spacings are the phase length divided by the samples (a step sleeps 5 s and its calls take more; every sixth
+step takes the tables, CPU and memory), not timestamps; the script now records the measured spacing. CPU is
+`docker stats` CPU %, a percentage of one vCPU, so a value can pass 100. The image-ready time is polled every 500 ms, so
+it has that granularity, and the claim delay includes the wait for the next 30 s tick.
+
+PostgreSQL 18 shows `pgboss.job`, the partitioned parent, with 0 live, 0 dead and 0 autovacuums; the jobs are in the
+leaf `pgboss.job_common` (the table above sums the leaves, and `app.outbox` over its four partitions). Steady-phase
+dead rows over 15 samples: `pgboss.job_common` between 0 and 68, `app.outbox` between 1 and 316 and `app.operations`
+between 0 and 99, each falling back after an autovacuum. `pgboss.queue` stays at 15 live rows and its dead rows stayed
+below 60 in every phase (0 to 57 in the steady phase, 44 at the last settle sample, with 2 cumulative autovacuums); it
+did not grow. This tree fetches the challenge queue every 2 s; the idle pg-boss calls were 808 in 120 s.
+
+The idle API p95 here (27.4 to 29.8 ms) is higher than the sequential reads of `api-latency.mjs` (about 11 to 14 ms):
+these reads are paced at 5 a second over three paths by a separate process, against a stack that also runs its relays
+and polls, while the latency script reads one path back to back. The two are not comparable, and the cause was not
+isolated.
+
+The burst claim delay (500 posts due at one instant) was p95 59.9 s and maximum 62.1 s, so its maximum is over the
+60 s target and its p95 is under it by 0.1 s. The 62.1 s maximum is tracked as a defect to be fixed by a queue wake-up
+fix; the burst is to be measured again after it. An earlier run of the burst on the previous tree, taken once, gave p95
+51.6 s and maximum 53.8 s; there is no repetition, so the difference is not attributed.
+
+In the settle phase (sampled every 30 s) autovacuum ran on all three tables of the condition below: the cumulative
+count rose from 7 to 9 on `pgboss.job_common`, from 9 to 10 on `app.outbox` and from 11 to 12 on `app.operations`.
+Dead rows after it: `app.operations` 1062 before and 0 after, `app.outbox` 1205 before and 0 after, both 0 at the first
+sample after the vacuum and at every later sample. `pgboss.job_common` went from 209 dead rows at the start of the
+settle to 15 after its first vacuum, then rose to 150 over the next 150 s with the idle queue's own activity, and was
+14 after the second vacuum.
+
+The three conditions for reconsidering the job queue (pg-boss), each against what was observed:
+
+- **Pinned xmin horizon: not met.** The oldest `backend_xmin` was 2 transactions old at most over the 90 steady
+  samples and 1 at most in the burst, and the oldest transaction's age rounded to 0 s in every sample of every phase.
+- **Dead rows growing after autovacuum: not met.** The burst raised the dead rows of `app.outbox` (0 to 1205),
+  `app.operations` (31 to 1062) and `pgboss.job_common` (40 to 194) in 91 s, autovacuum then brought the outbox and
+  the operations to 0 within the settle, and `pgboss.job_common` returned to 14 or 15 dead rows after each of its two
+  vacuums; its dead rows grew again between vacuums but did not rise from one vacuum to the next.
+- **API read p95 over 300 ms: not met.** The highest p95 of any phase was 36.6 ms (post list, settle).
 
 ## Limits of these numbers
 
 - **Sign-in samples.** One address holds 60 sign-in tokens and gets one back every 15 s, so one machine takes at most
   60 sign-ins in a burst. The script takes 50 on one account and waits 11 minutes before each further size.
 - **Organizations.** An organization holds at most 100 workspaces, so 500 workspaces are 5 organizations.
-- **Not measured.** Server-sent-event latency (there is no event stream yet), page load until a run on an idle host
-  records it (above), and the database under a size limit.
+- **Not measured.** Server-sent-event latency (there is no event stream yet) and the database under a size limit.
+- **Job queue run.** One run per phase, on the Discord simulator, with 20 workspaces; the burst window ends when its 500
+  operations are published and holds three table samples; the settle phase after it holds eight. The per-person limits on
+  creating workspaces, starting connects and signing in were emptied by the setup of the latency and queue runs; they
+  are not part of any timing.
 - **One run.** There is no repetition and no confidence interval; a difference of a few milliseconds between sizes
   is noise.
 
 ## Size and price
 
 - **Size:** at 1 vCPU and 1 GB for the app container, with 500 workspaces, every measured latency stayed within the
-  targets above, and its memory never passed 130 MiB. The database, unlimited, used about 64 MiB idle.
+  targets above. In the second run its memory was 149.1 MiB after the timings at that size, and under the queue load
+  (unconstrained) at most 228.4 MiB for the app and 161.9 MiB for the database, which used 88.6 MiB idle.
 - **Price:** VERIFY. The prices of the smallest VPS plans that offer 1 GB and 2 GB of memory are to be read from the
   providers' own pages and entered here with the date they were read. None was read on 2026-11-20.

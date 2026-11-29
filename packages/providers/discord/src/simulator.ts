@@ -55,8 +55,13 @@ const fail = (status: number, code: number, message: string): SimReply => ({
 const UNKNOWN_WEBHOOK = (): SimReply => fail(404, 10015, "Unknown Webhook");
 const UNKNOWN_MESSAGE = (): SimReply => fail(404, 10008, "Unknown Message");
 
+// The default webhook and every id of the 9-range are known, each under its own id: a run that needs several accounts of
+// one simulator (a load run with a webhook per workspace) mints them by choosing the id.
+const knownWebhook = (id: string | undefined): id is string =>
+  id === WEBHOOK_ID || /^9\d{17}$/.test(id ?? "");
+
 function refusedWebhook(params: Readonly<Record<string, string>>): SimReply | undefined {
-  if (params.id !== WEBHOOK_ID) return UNKNOWN_WEBHOOK();
+  if (!knownWebhook(params.id)) return UNKNOWN_WEBHOOK();
   return params.token === WEBHOOK_TOKEN ? undefined : fail(401, 50027, "Invalid Webhook Token");
 }
 
@@ -141,7 +146,7 @@ const execute =
     state.files.push(...files);
     effect();
     return request.query.get("wait") === "true"
-      ? { status: 200, body: { ...message, channel_id: CHANNEL_ID, webhook_id: WEBHOOK_ID } }
+      ? { status: 200, body: { ...message, channel_id: CHANNEL_ID, webhook_id: request.params.id } }
       : { status: 204 };
   };
 
@@ -152,7 +157,7 @@ const readWebhook =
       status: 200,
       // Discord includes the token in this answer; an adapter that copies it into a result is caught by the tests.
       body: {
-        id: WEBHOOK_ID,
+        id: request.params.id,
         type: 1,
         name: "Simulated channel",
         channel_id: CHANNEL_ID,
