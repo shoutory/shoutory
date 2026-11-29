@@ -27,6 +27,16 @@ compared with them.
     at `eb8f224`, scripts as of commit `023e150`. This tree fetches the challenge queue every 2 s. These two runs
     replace an earlier pair on the older tree: the earlier page-load rows held a largest paint of 0 for loads that
     reported none, and the earlier queue run had no settle phase.
+  - After the queue wake-up fix, rerun alone on the tree of `8e039f4b` (main at `22abdb07` plus the fix, built with
+    `pnpm build`), `docker ps -q` empty first: `queue-load.mjs` 17:43:09 to 18:07:25 and `dispatch.mjs` 18:08:03 to
+    18:10:19 (the dispatch run on the local `postgres:18.6-alpine` container). Rows and paragraphs below that name
+    `8e039f4b` are from these runs.
+  - After the worker was made to run its first tick at start, `dispatch.mjs` rerun alone on the tree of `9f8f0676`
+    (built with `pnpm build`, `docker ps -q` empty first, the local `postgres:18.6-alpine` container started after
+    that check): 18:21:27 to 18:23:41. A first attempt at 18:18:44 published all 200 posts and then stopped on an error
+    in the new logging of the slow delays, so it recorded nothing. The script was split into a function afterwards
+    for the lint limit; a 5-target run of the split file ended with all 5 published and no delay over 10 s. Rows and
+    paragraphs below that name `9f8f0676` are from this run.
 
 ```
 node perf/baseline/api-latency.mjs           # 300 s idle, 500 workspaces, three sizes (about 40 minutes)
@@ -96,7 +106,7 @@ Measured on 2026-11-29, each run alone on the host (see the second-run block abo
 | Sign-in password step (n=50), p95 | `api-latency.mjs` | 106.6 / 119.2 / 149.2 |
 | Cold page load of the composer, n=20, p50 / p95: DOMContentLoaded, load, heading, largest paint (n=20) | `page-load.mjs` | 197 / 235, 197 / 235, 341 / 407, 324 / 380 |
 | Cold page load of a post's page, the same four (largest paint n=20) | `page-load.mjs` | 193 / 200, 193 / 200, 321 / 340, 312 / 328 |
-| Due post claimed within 60 s at the 30 s tick (200 posts spread over 120 s), delay p50 / p95 / p99 in seconds | `dispatch.mjs` | 12.7 / 26.7 / 30.4, all 200 sent |
+| Due post claimed within 60 s at the 30 s tick (200 posts spread over 120 s), delay p50 / p95 / p99 in seconds | `dispatch.mjs` | `9f8f0676`: 0.5 / 1.2 / 1.5, all 200 sent, no delay over 10 s. With the wake fix but the first tick one interval after the start, `8e039f4b`: 0.7 / 23.5 / 29.4. Before the wake fix, `6704df3`: 12.7 / 26.7 / 30.4 |
 
 The post list and channel list above were timed on an empty workspace (the first workspace of the run has no post and no
 channel), so they say nothing about a populated list; the post list under load, on a workspace that holds posts, is in
@@ -114,10 +124,13 @@ The batch cost of due targets, against the 64-subtransaction cache (`dispatch.mj
 
 | Targets | `admit_due_targets` (ms) | Claim p95 (ms) | Sweeps (ms) | `SubtransSLRU` waits |
 |---|---|---|---|---|
-| 32 | 265.0 | 9.5 | 14.4 | 0 |
-| 64 | 411.9 | 8.6 | 13.2 | 0 |
-| 65 | 419.2 | 8.8 | 12.9 | 0 |
-| 500 | 3130.9 | 7.4 | 13.6 | 0 |
+| 32 | 291.2 | 9.6 | 12.8 | 0 |
+| 64 | 454.2 | 10.2 | 13.2 | 0 |
+| 65 | 461.7 | 8.8 | 13.4 | 0 |
+| 500 | 3216.0 | 7.1 | 14.8 | 0 |
+
+These are from the run on `9f8f0676`; the run on `6704df3` gave 265.0 / 411.9 / 419.2 / 3130.9 ms for `admit_due_targets` and
+0 waits in every row.
 
 The page-load budget stays VERIFY: this run is the first recorded one and sets no budget.
 
@@ -176,10 +189,23 @@ these reads are paced at 5 a second over three paths by a separate process, agai
 and polls, while the latency script reads one path back to back. The two are not comparable, and the cause was not
 isolated.
 
-The burst claim delay (500 posts due at one instant) was p95 59.9 s and maximum 62.1 s, so its maximum is over the
-60 s target and its p95 is under it by 0.1 s. The 62.1 s maximum is tracked as a defect to be fixed by a queue wake-up
-fix; the burst is to be measured again after it. An earlier run of the burst on the previous tree, taken once, gave p95
-51.6 s and maximum 53.8 s; there is no repetition, so the difference is not attributed.
+The table above is the run on `eb8f224`, before the queue wake-up fix. Its burst claim delay (500 posts due at one
+instant) was p50 37.1, p95 59.9 and maximum 62.1 s.
+
+After the fix, on `8e039f4b` (one run, 20 workspaces, the same 500-post burst, 36 s window): all 500 operations
+`published`, 0 failed, claim delay p50 7.9, p95 13.1 and maximum 14.0 s (n=500), under the 60 s target. The other phases
+of that run: image ready p50 1043.5, p95 1565.9, max 1593.7 ms for 300 steady posts, 0 failed; the oldest `backend_xmin` was at most 6 transactions old in the steady phase, 3 in the burst and 1 in the
+settle, and the oldest transaction's age rounded to 0 s in every sample; the highest API read p95 of any phase was 37.6
+ms (post list, settle); after the burst `app.operations` went from 1483 dead rows to 0 and `app.outbox` from 695 to 0
+within the settle, and `pgboss.job_common` moved between 2 and 117 dead rows with its autovacuum count rising from 6 to
+8. The app container's memory maximum was 232.9 MiB and the database container's 213.5 MiB. The full table of this
+run was not copied into the one above; this paragraph holds the values taken from it.
+
+The dispatch run (200 posts due at random times over 120 s, worker started after the posts were seeded) on `8e039f4b`
+gave a delay p50 of 0.7 s, down from 12.7 s, but a p95 of 23.5 s and a p99 of 29.4 s; the worker's first tick ran one
+interval (30 s) after its start, and posts due before it waited for it. The first tick now runs at the start. On
+`9f8f0676` the same run gave p50 0.5, p95 1.2 and p99 1.5 s, and the script's list of delays over 10 s (it prints each
+with its due time after the worker start) was empty, so no post waited for a tick.
 
 In the settle phase (sampled every 30 s) autovacuum ran on all three tables of the condition below: the cumulative
 count rose from 7 to 9 on `pgboss.job_common`, from 9 to 10 on `app.outbox` and from 11 to 12 on `app.operations`.

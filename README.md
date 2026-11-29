@@ -42,6 +42,10 @@ docker run -d --name shoutory-pg -p 5432:5432 \
   postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
 ```
 
+On Windows in Git Bash, start the same container with `MSYS_NO_PATHCONV=1` in front of `docker run` and `$(pwd -W)` in
+place of `$PWD` in the `-v` option. Without them the mount is empty, the roles are never created and the tests fail with
+`role "shoutory_owner" does not exist`.
+
 These development database values are for the container and the tests only; the API refuses them at start-up.
 
 Then point the connection settings at it. Each role has its own URL, and the tests also take an administrator URL that

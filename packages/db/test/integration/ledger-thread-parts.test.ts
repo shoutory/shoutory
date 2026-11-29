@@ -206,6 +206,20 @@ async function admitRacing(map: string) {
   }
 }
 
+describe("the wake time of a follow-up (floor)", () => {
+  it("is null for part n+1 of a thread: it is claimable at once", async () => {
+    const t = await thread({ followUps: 2, published: 1 });
+    const [row] = await admitOnce(mapOf(t.p));
+    expect(row).toMatchObject({ state: "pending", wake_at: null });
+  });
+
+  it("is null for the delete of the next lower part", async () => {
+    const { t } = await requested(3);
+    const [row] = await admitOnce(mapOf(t.p));
+    expect(row).toMatchObject({ state: "pending", wake_at: null });
+  });
+});
+
 describe("part n+1 of a thread (floor)", () => {
   it("is inserted once from the frozen version when part n is published, and two concurrent admissions insert one row", async () => {
     const t = await thread({ followUps: 2, published: 1 });

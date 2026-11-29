@@ -136,11 +136,12 @@ export function intervalLoop(
   logger: Logger,
   intervalMs: number,
   stopMs: number,
+  firstMs = intervalMs,
 ): IntervalLoop {
   let state: "idle" | "running" | "stopped" = "idle";
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
-  function schedule(): void {
+  function schedule(delayMs = intervalMs): void {
     timer = setTimeout(() => {
       running = tick()
         .then(() => undefined)
@@ -148,13 +149,13 @@ export function intervalLoop(
         .finally(() => {
           if (state === "running") schedule();
         });
-    }, intervalMs);
+    }, delayMs);
   }
   return {
     start() {
       if (state !== "idle") throw new Error(`the ${name} starts once`);
       state = "running";
-      schedule();
+      schedule(firstMs);
     },
     async stop() {
       state = "stopped";

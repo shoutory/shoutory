@@ -195,6 +195,7 @@ describe("admission", () => {
       "state",
       "variant_id",
       "reason",
+      "wake_at",
     ]);
     expect((await opsOf(soon))[0]).toMatchObject({
       queue: `publish.${p.provider}`,
@@ -290,6 +291,50 @@ describe("admission of a target whose first part is already published (floor)", 
       [variant],
     );
     expect(post?.status).toBe("published");
+  });
+});
+
+// The instant a new operation becomes claimable, from the database clock, for the worker to send its wake-up at.
+describe("the wake time of an admitted operation (floor)", () => {
+  it("is the due time of a root publish admitted ahead of it", async () => {
+    const p = await newProvider();
+    const variant = await newTarget(p, { dueIn: 30 });
+    const row = (await admit(p)).rows?.find((one) => one.variant_id === variant);
+    const [due] = await rows("SELECT due_at FROM app.post_variants WHERE id = $1", [variant]);
+    expect(row?.wake_at).toEqual(due?.due_at);
+  });
+
+  it("is null for a root publish that is already due", async () => {
+    const p = await newProvider();
+    const variant = await newTarget(p, { dueIn: -30 });
+    const row = (await admit(p)).rows?.find((one) => one.variant_id === variant);
+    expect(row).toMatchObject({ state: "pending", wake_at: null });
+  });
+
+  it("is null for a refused row", async () => {
+    const p = await newProvider();
+    const held = await newTarget(p, { dueIn: -50 });
+    await plant(p, { state: "pending", extra: { variant_id: held } });
+    const row = (await admit(p)).rows?.find((one) => one.variant_id === held);
+    expect(row).toMatchObject({ state: "refused", wake_at: null });
+  });
+
+  it("is executed by the worker role only, through a function the definer owns", async () => {
+    const [grant] = await rows(
+      `SELECT has_function_privilege('public', 'app.admit_due_targets(integer, jsonb)', 'EXECUTE') AS public,
+         has_function_privilege('shoutory_app', 'app.admit_due_targets(integer, jsonb)', 'EXECUTE') AS app,
+         has_function_privilege('shoutory_worker', 'app.admit_due_targets(integer, jsonb)', 'EXECUTE') AS worker,
+         pg_get_userbyid(proowner) AS owner,
+         (SELECT bool_or(a = 'wake_at') FROM unnest(proargnames) AS a) AS has_wake
+       FROM pg_proc WHERE oid = 'app.admit_due_targets(integer, jsonb)'::regprocedure`,
+    );
+    expect(grant).toEqual({
+      public: false,
+      app: false,
+      worker: true,
+      owner: "shoutory_definer",
+      has_wake: true,
+    });
   });
 });
 

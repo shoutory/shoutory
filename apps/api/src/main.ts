@@ -5,7 +5,7 @@ import { serve } from "@hono/node-server";
 import { assertUtc, type Config, databaseUrlOf, parseEnv } from "@shoutory/core/config";
 import { assertKeyIdsLoaded } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
-import { createAppPool, createAuthDb } from "@shoutory/db/pool";
+import { createAppPool, createAuthDb, WORKER_POOL_MAX } from "@shoutory/db/pool";
 import { assertMigrationsApplied, sealedKeyIds } from "@shoutory/db/startup";
 import { builtInManifests, createBuiltInAdapters } from "@shoutory/provider-registry";
 import { closeEgress, type EgressRequest, egressFetch } from "@shoutory/provider-sdk/egress";
@@ -224,7 +224,11 @@ async function startWorkerRole(
   role: "worker" | "all",
 ): Promise<{ close(): Promise<void> }> {
   const url = databaseUrlOf(config, "worker").expose();
-  const pool = createAppPool(url, (error) => logger.error({ err: error }, "worker database pool error"));
+  const pool = createAppPool(
+    url,
+    (error) => logger.error({ err: error }, "worker database pool error"),
+    WORKER_POOL_MAX,
+  );
   // The same storage as the api reads: the image pipeline runs here, and a driver that cannot open stops the start.
   let storage: StorageDriver | undefined;
   try {

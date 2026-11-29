@@ -41,11 +41,38 @@ export interface Refused {
 interface AdmissionRow extends Partial<Admitted> {
   readonly variant_id: string;
   readonly reason: string | null;
+  readonly wake_at: Date | null;
 }
 
 const bossDb = (tx: TenantTx) => ({
   executeSql: (text: string, values?: unknown[]) => tx.query(text, values),
 });
+
+// An operation that is claimable now is woken at once. One that becomes claimable later is woken by a job deferred to
+// the end of its due second: the database gives the due instant, and the start is absolute so that the length of this
+// transaction cannot move it. The key is the due second, so operations due in one second share one job that starts
+// after all of them are due, and operations due in different seconds never share one.
+async function wakeAdmitted(
+  tx: TenantTx,
+  boss: Pick<PgBoss, "send">,
+  rows: readonly (Admitted & { readonly wake_at: Date | null })[],
+): Promise<void> {
+  const db = bossDb(tx);
+  for (const queue of new Set(rows.filter((row) => row.wake_at === null).map((row) => row.queue)))
+    await boss.send(queue, {}, { db, singletonKey: queue, retryLimit: 0 });
+  const deferred = new Map<string, { queue: string; second: number }>();
+  for (const { queue, wake_at } of rows) {
+    if (wake_at === null) continue;
+    const second = Math.floor(wake_at.getTime() / 1000);
+    deferred.set(`due:${queue}:${second}`, { queue, second });
+  }
+  // In key order, so two admissions committing together never take the unique index of the keys in opposite orders.
+  const inOrder = [...deferred].sort(([a], [b]) => (a < b ? -1 : 1));
+  for (const [singletonKey, { queue, second }] of inOrder) {
+    const startAfter = new Date((second + 1) * 1000).toISOString();
+    await boss.send(queue, {}, { db, singletonKey, startAfter, retryLimit: 0 });
+  }
+}
 
 // The wake-up is sent inside the transaction of `tx`: a rollback leaves no job, and a commit never leaves an operation
 // without its job.
@@ -63,17 +90,7 @@ export async function admitAndWake(
   const refused = all
     .filter((row) => row.state === "refused")
     .map((row) => ({ variant_id: row.variant_id, reason: String(row.reason) }));
-  for (const queue of new Set(rows.map((row) => row.queue))) {
-    await boss.send(
-      queue,
-      {},
-      {
-        db: bossDb(tx),
-        singletonKey: queue,
-        retryLimit: 0,
-      },
-    );
-  }
+  await wakeAdmitted(tx, boss, rows);
   return { admitted: rows, refused };
 }
 
@@ -209,7 +226,9 @@ export function createLedgerTick({
     await wake();
   }
   const loops = [
-    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_MS),
+    // The first tick runs at once: a post that fell due while the worker was down is admitted at the start, not one
+    // interval later. Later ticks follow the interval, and one loop never runs two ticks together.
+    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_MS, 0),
     intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_MS),
   ];
   return { tick, reconcile, ...together(loops, closing) };

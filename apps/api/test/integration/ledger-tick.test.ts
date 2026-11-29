@@ -190,6 +190,51 @@ describe("the publish subscription", () => {
   }, 30_000);
 });
 
+describe("a worker that starts with posts already due", () => {
+  it("admits and sends them within a few seconds of the start, without waiting for the first interval", async () => {
+    const wired = createRegistry([{ ...fixtureManifest, id: "startdue" }]);
+    const target = await admin((a) => seedDueTarget(a, ws, 20, "startdue"));
+    const [{ started }] = (await admin((a) => a.query("SELECT clock_timestamp() AS started"))).rows;
+    const worker = await startWorker({
+      connectionString: db.url("worker"),
+      pool: db.pool("worker"),
+      logger,
+      role: "worker",
+      media,
+      mail: {
+        keys,
+        pepper: new SealedSecret("ledger-tick-pepper-for-tests-0123456789"),
+        smtpUrl: new SealedSecret("smtp://127.0.0.1:9"),
+        from: "noreply@mail.example.test",
+      },
+      registry: wired,
+      adapters: { startdue: createFixtureAdapter({ baseUrl: simulator.url }) },
+      fetchFor: () => fetch,
+      ledgerIntervalMs: 60_000,
+    });
+    try {
+      const state = async () =>
+        (await admin((a) => a.query("SELECT state FROM app.operations WHERE variant_id = $1", [target])))
+          .rows[0]?.state;
+      for (let tries = 0; tries < 200 && (await state()) !== "published"; tries++) await sleep(50);
+      expect(await state()).toBe("published");
+      const [{ seconds }] = (
+        await admin((a) =>
+          a.query(
+            `SELECT extract(epoch FROM a.effect_started_at - $2::timestamptz)::float8 AS seconds
+               FROM app.operations o JOIN app.operation_attempts a ON a.operation_id = o.id AND a.step = 'commit'
+               WHERE o.variant_id = $1`,
+            [target, started],
+          ),
+        )
+      ).rows;
+      expect(seconds).toBeLessThan(8);
+    } finally {
+      await worker.close();
+    }
+  }, 30_000);
+});
+
 describe("a post admitted ahead of its time", () => {
   it("sends a post admitted ahead of its due time when it falls due, with no other row admitted or moved", async () => {
     const wired = createRegistry([{ ...fixtureManifest, id: "aheadoftime" }]);

@@ -34,12 +34,30 @@ export async function subscribePublish(options: PublishSubscription): Promise<vo
     if (options.adapters[manifest.id] === undefined) continue;
     const queue = options.registry.queueNames(manifest.id).publish;
     await options.boss.work(queue, { localConcurrency: 1, pollingIntervalSeconds: POLL_SECONDS }, () =>
-      drain(options, queue),
+      drain(options, queue, manifest.concurrency),
     );
   }
 }
 
-async function drain(options: PublishSubscription, queue: string): Promise<void> {
+// A queue holds one waiting wake-up at a time, so the provider's declared concurrency lives here: one job runs that
+// many loops. The job ends when every loop has ended; a loop that failed fails the job after the others are done, so
+// no loop outlives its job.
+async function drain(options: PublishSubscription, queue: string, loops: number): Promise<void> {
+  const ended = await Promise.allSettled(Array.from({ length: loops }, () => loop(options, queue)));
+  const failed = ended.find((one) => one.status === "rejected");
+  try {
+    if (ended.some((one) => one.status === "fulfilled" && one.value))
+      await options.boss.send(queue, {}, { singletonKey: queue, retryLimit: 0 });
+  } catch (error) {
+    // A loop's failure is the job's error; a refused re-wake must not replace it, and the tick wakes the queue anyway.
+    if (failed === undefined) throw error;
+    options.logger.error({ err: error, queue }, "the wake-up after a failed publish loop was not sent");
+  }
+  if (failed !== undefined) throw failed.reason;
+}
+
+// True when the turn limit was reached with work left.
+async function loop(options: PublishSubscription, queue: string): Promise<boolean> {
   const { pool, logger, registry, adapters, fetchFor, resolveTxt, credentials, owner, closing, storage } =
     options;
   for (let turns = 0; turns < MAX_TURNS_PER_JOB; turns++) {
@@ -56,8 +74,7 @@ async function drain(options: PublishSubscription, queue: string): Promise<void>
       closing,
       storage,
     });
-    if (result.kind === "idle" || result.kind === "closed") return;
+    if (result.kind === "idle" || result.kind === "closed") return false;
   }
-  // The limit was reached with work left: one more wake-up (the queue keeps at most one waiting).
-  await options.boss.send(queue, {}, { singletonKey: queue, retryLimit: 0 });
+  return true;
 }

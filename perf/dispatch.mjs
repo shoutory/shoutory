@@ -175,6 +175,26 @@ function channelConnector(db, keys, pepper) {
     ).channelId;
 }
 
+// The posts that waited over 10 s, with how long after the worker started each was due: what the wait belongs to.
+async function logSlow(db, startedAt) {
+  const slow = await withAdminClient(
+    env,
+    db.name,
+    async (c) =>
+      (
+        await c.query(
+          `SELECT extract(epoch FROM a.effect_started_at - o.due_at)::float8 AS delay,
+                extract(epoch FROM o.due_at - $1::timestamptz)::float8 AS due_after_start
+           FROM app.operations o JOIN app.operation_attempts a ON a.operation_id = o.id AND a.step = 'commit'
+          WHERE a.effect_started_at - o.due_at > interval '10 seconds' ORDER BY due_after_start`,
+          [startedAt],
+        )
+      ).rows,
+  );
+  log(`delays over 10 s (${slow.length}), due time after the worker start / delay, in seconds:`);
+  for (const row of slow) log(`  ${round(row.due_after_start)} / ${round(row.delay)}`);
+}
+
 async function delayRun(tickMs) {
   const db = await cloneTemplate(env, template);
   const sim = await startFixtureSimulator();
@@ -184,6 +204,11 @@ async function delayRun(tickMs) {
   });
   const pepper = new SealedSecret("perf-pepper-0123456789abcdef0123456789");
   await seed(db, DELAY_TARGETS, SPREAD_SECONDS, channelConnector(db, keys, pepper));
+  const startedAt = await withAdminClient(
+    env,
+    db.name,
+    async (c) => (await c.query("SELECT clock_timestamp() AS at")).rows[0].at,
+  );
   const worker = await startWorker({
     connectionString: db.url("worker"),
     pool: db.pool("worker"),
@@ -205,6 +230,7 @@ async function delayRun(tickMs) {
       )
     ).rows.map((r) => r.s),
   );
+  await logSlow(db, startedAt);
   await worker.close();
   await sim.close();
   await db.drop();
