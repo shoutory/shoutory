@@ -1,13 +1,28 @@
+import dns from "node:dns";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
+import { APP_HOST, BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
 import { FOUNDER_STATE } from "./support/journey";
 import { APP_ORIGIN } from "./support/stack";
 import { VISUAL_SNAPSHOT_PATH } from "./support/visual";
 
+// The browser maps the app's `.test` name through its own resolver rules, but the requests a spec makes from Node
+// (`page.request`, `request`, `route.fetch`) are made by Playwright's client, which resolves names with
+// `dns.promises.lookup` (playwright-core 1.64.1, coreBundle.js `dualStackLookup`) and finds no such name. Every worker
+// loads this file, so each sends the app's name to the loopback address, where the stack's https port is published.
+const resolve = dns.promises.lookup;
+dns.promises.lookup = ((host: string, options?: unknown) =>
+  resolve(host === APP_HOST ? "127.0.0.1" : host, options as never)) as typeof resolve;
+
 const A11Y = "a11y.spec.ts";
-const QUALITY = [A11Y, ...["reflow", "focus", "recovery-download"].map((name) => `${name}.spec.ts`)];
+const QUALITY = [
+  A11Y,
+  ...["reflow", "focus", "recovery-download", "states"].map((name) => `${name}.spec.ts`),
+];
 const UX = "ux-acceptance.spec.ts";
 const VISUAL = "rtl-visual.spec.ts";
+// The journeys connect channels and publish in the founder's workspace, so they run after every spec that reads it.
+const PUBLISHING = ["publish-journey.spec.ts", "schedule-journey.spec.ts"];
 // The restore drill ends with the database restored under the stack, so only a run that asks for it has the project,
 // and that run has no other.
 const RESTORE = "restore-drill.spec.ts";
@@ -34,7 +49,15 @@ const FULL = [
   JOURNEY,
   {
     name: "founder",
-    testIgnore: ["onboarding.spec.ts", "no-telemetry.spec.ts", UX, VISUAL, RESTORE, ...QUALITY],
+    testIgnore: [
+      "onboarding.spec.ts",
+      "no-telemetry.spec.ts",
+      UX,
+      VISUAL,
+      RESTORE,
+      ...PUBLISHING,
+      ...QUALITY,
+    ],
     dependencies: ["journey"],
     use: { storageState: FOUNDER_STATE, ...from(2) },
   },
@@ -81,11 +104,19 @@ const FULL = [
     dependencies: ["quality", "a11y", ...(LINUX ? ["visual-en", "visual-ar"] : [])],
     use: { storageState: FOUNDER_STATE, ...from(7) },
   },
+  // After the checks that read the workspace, and in file order: the schedule journey sends to the channels the publish
+  // journey connects.
+  {
+    name: "publish",
+    testMatch: PUBLISHING,
+    dependencies: ["founder", "quality", "a11y", "ux"],
+    use: { storageState: FOUNDER_STATE, ...from(9) },
+  },
   // Last, so the lookups it reads cover the start-up and every spec above, whatever the files are called.
   {
     name: "telemetry",
     testMatch: "no-telemetry.spec.ts",
-    dependencies: ["founder", "quality", "a11y", "ux"],
+    dependencies: ["founder", "quality", "a11y", "ux", "publish"],
     use: { storageState: FOUNDER_STATE, ...from(8) },
   },
 ];
@@ -126,7 +157,14 @@ export default defineConfig({
   updateSnapshots: process.env.SHOUTORY_E2E_UPDATE_VISUAL === "true" ? "all" : "missing",
   use: {
     baseURL: APP_ORIGIN,
-    // A trace holds cookies and typed values: it stays on the runner and is never uploaded as a CI artifact.
+    // The stack's certificate comes from a run-local test CA that Node does not trust, and Node makes the runner's own
+    // calls (`page.request`, `route.fetch`); the browser accepts the run's test certificates and does not pin them.
+    ignoreHTTPSErrors: true,
+    // The browser reaches the app's simulators by name; the arguments exist once the stack is up, so the setup passes
+    // them in the environment and every worker reads them from here.
+    launchOptions: { args: JSON.parse(process.env[BROWSER_ARGS_VARIABLE] ?? "[]") as string[] },
+    // A trace holds cookies and typed values, which here are the run's own random test values in a stack that is deleted
+    // with the job; a failed CI job uploads them for a few days.
     trace: "retain-on-failure",
   },
   projects: RESTORE_RUN

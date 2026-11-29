@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses a commit message that commitlint refuses, a body line over 100 characters included.
+exec pnpm exec commitlint --config commitlint.config.mjs --edit "$1"

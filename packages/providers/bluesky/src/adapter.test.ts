@@ -312,6 +312,56 @@ describe("starting a sign-in", () => {
   });
 });
 
+describe("the browser's step at the authorization server", () => {
+  async function pushedRequest() {
+    const net = await network({ nonces: false });
+    const keys = makeKeys();
+    const started = await connectOf().authorize(net.context, {
+      state: "state-for-bluesky-tests",
+      codeChallenge: "challenge-for-bluesky-tests",
+      redirectUri: REDIRECT,
+      app: appOf(keys),
+      loginHint: HANDLE,
+    });
+    if (!("url" in started)) throw new Error("the sign-in was refused");
+    const visit = (requestUri: string) => {
+      const target = new URL(started.url);
+      target.searchParams.set("request_uri", requestUri);
+      return fetch(`${net.sim.url}${target.pathname}${target.search}`, { redirect: "manual" });
+    };
+    if (started.requestUri === undefined) throw new Error("the sign-in gave no request URI");
+    return { visit, requestUri: started.requestUri };
+  }
+
+  it("sends the browser back to the redirect address with the code, the state and the issuer", async () => {
+    const { visit, requestUri } = await pushedRequest();
+    const answer = await visit(requestUri);
+    expect(answer.status).toBe(302);
+    const back = new URL(answer.headers.get("location") ?? "");
+    expect(`${back.origin}${back.pathname}`).toBe(REDIRECT);
+    expect(back.searchParams.get("state")).toBe("state-for-bluesky-tests");
+    expect(back.searchParams.get("iss")).toBe(ISSUER);
+    expect(back.searchParams.get("code")).toBeTruthy();
+  });
+
+  const refusal = async (answer: Response) => {
+    expect(answer.status).toBe(400);
+    expect(answer.headers.get("location")).toBeNull();
+    expect(await answer.json()).toEqual({ error: "invalid_request" });
+  };
+
+  it("refuses an unknown request URI and sends the browser nowhere", async () => {
+    const { visit } = await pushedRequest();
+    await refusal(await visit("urn:ietf:params:oauth:request_uri:req-404"));
+  });
+
+  it("refuses a request URI used before and sends the browser nowhere", async () => {
+    const { visit, requestUri } = await pushedRequest();
+    expect((await visit(requestUri)).status).toBe(302);
+    await refusal(await visit(requestUri));
+  });
+});
+
 describe("the name pushed with a sign-in", () => {
   it.each([
     ["a handle typed with a leading @, capitals and spaces", "  @Alice.Example ", HANDLE],

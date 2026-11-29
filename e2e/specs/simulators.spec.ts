@@ -133,7 +133,7 @@ test("the app registers with the Mastodon test instance over https, and a browse
   // The simulator sends the browser back to the app's callback with a code. The app is not asked to finish the connection
   // (that would add a channel to the workspace): the app's name is sent to a closed port in this browser alone, so the
   // navigation ends there, after the redirect request has been seen.
-  const browser = await chromium.launch({ args: simulatorBrowserArgs(["MAP localhost 127.0.0.1:1"]) });
+  const browser = await chromium.launch({ args: simulatorBrowserArgs("127.0.0.1:1") });
   try {
     const page = await browser.newPage();
     const callbacks: string[] = [];
@@ -148,4 +148,11 @@ test("the app registers with the Mastodon test instance over https, and a browse
   } finally {
     await browser.close();
   }
+});
+
+// The browser the config launches, not one a test launches with its own arguments: a worker reads the config file again,
+// so only what the file itself says reaches it.
+test("the browser of a project resolves a simulator host to the published port", async ({ page }) => {
+  const answer = await page.goto(`https://${MASTODON_HOST}/.well-known/oauth-authorization-server`);
+  expect(answer?.status()).toBe(200);
 });

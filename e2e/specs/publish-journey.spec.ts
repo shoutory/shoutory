@@ -1,0 +1,193 @@
+import { expect, type Page, test } from "@playwright/test";
+import { simulators } from "../fixtures/simulators";
+import { scanStack } from "../support/canary";
+import { armUnclearCommit, holdBlueskyReads, release, seen } from "../support/control";
+import { createMember, loadFounder, memberHeaders, signIn } from "../support/journey";
+import {
+  ALL_PROVIDERS,
+  CONNECTORS,
+  journeyTimeout,
+  type Provider,
+  publishNow,
+  TICK_WAIT_MS,
+  tabTo,
+  targetWords,
+  watchCallbacks,
+} from "../support/publishing";
+import { inPage } from "../support/quality";
+import { stackRun } from "../support/stack";
+import { nextTotp } from "../support/totp";
+
+// The channels the first test connects, and the provider callbacks it saw, for the tests after it.
+const channels = {} as Record<Provider, string>;
+const callbacks: Record<string, string> = {};
+// After the person resolves an unclear outcome, the page shows the new state within a minute.
+const RESOLVE_WAIT_MS = 60_000;
+
+test.describe.configure({ mode: "serial" });
+
+const field = (page: Page, id: string) => page.getByTestId(id);
+const evidence = (page: Page) => field(page, "target-evidence").allTextContents();
+
+async function untilTargets(page: Page, done: (words: string[]) => boolean, timeout = TICK_WAIT_MS) {
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        await field(page, "post-target").first().waitFor();
+        return done(await targetWords(page));
+      },
+      { timeout, intervals: [3000] },
+    )
+    .toBe(true);
+}
+
+test("publish now to four providers, Bluesky connected through the wizard like the others", async ({
+  page,
+}) => {
+  test.setTimeout(journeyTimeout(TICK_WAIT_MS, TICK_WAIT_MS));
+  const { workspace } = await loadFounder();
+  watchCallbacks(page, callbacks);
+  for (const provider of ALL_PROVIDERS) channels[provider] = await CONNECTORS[provider](page, workspace.id);
+  expect(new Set(Object.values(channels)).size).toBe(4);
+
+  await publishNow(page, workspace.id, "One post, four networks");
+  await untilTargets(page, (words) => words.filter((word) => word === "published").length === 4);
+
+  const lines = await evidence(page);
+  expect(lines.filter((line) => line === "Sent")).toHaveLength(2);
+  for (const line of lines.filter((one) => one !== "Sent")) {
+    expect(line).toMatch(/^(Confirmed|Sent, .+ accepted it)$/);
+  }
+  await expect(field(page, "first-post-confirmed")).toBeVisible({ timeout: TICK_WAIT_MS });
+
+  const stored = await seen();
+  for (const provider of ALL_PROVIDERS) {
+    expect(stored[provider].stored.map((post) => post.text)).toContain("One post, four networks");
+  }
+});
+
+test("an unclear outcome is resolved by the user, and nothing is sent twice", async ({ page }) => {
+  test.setTimeout(journeyTimeout(TICK_WAIT_MS, RESOLVE_WAIT_MS));
+  const { workspace, account } = await loadFounder();
+  const text = "An answer that never arrived";
+  await armUnclearCommit("telegram");
+  await publishNow(page, workspace.id, text, [channels.telegram]);
+  await untilTargets(page, (words) => words.includes("needs_human"));
+
+  await field(page, "action-resolve").click();
+  await field(page, "resolve-choice-attest_published").click();
+  // Saying it was posted asks for no sentence: only the choices that could create a duplicate do.
+  await expect(field(page, "resolve-ack-sentence")).toHaveCount(0);
+  await field(page, "resolve-submit").click();
+  if (
+    await field(page, "stepup-password")
+      .isVisible({ timeout: 5000 })
+      .catch(() => false)
+  ) {
+    await field(page, "stepup-password").fill(account.password);
+    await field(page, "stepup-submit").click();
+  }
+  await untilTargets(page, (words) => words.includes("published"), RESOLVE_WAIT_MS);
+  await expect(field(page, "target-evidence")).toHaveText("Confirmed by you");
+  // Only this test's own text: other tests send to the same simulator.
+  expect((await seen()).telegram.stored.filter((post) => post.text === text)).toHaveLength(1);
+});
+
+test("the first confirmed post of a new organization: no payment screen, receipt only while the read is held", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(journeyTimeout(TICK_WAIT_MS, TICK_WAIT_MS));
+  const { workspace } = await loadFounder();
+  const label = "first-confirm";
+  const { account, secret } = await createMember({
+    browser,
+    inviter: page,
+    label,
+    workspaces: [workspace],
+    accept: false,
+  });
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: memberHeaders(label),
+  });
+  const urls: string[] = [];
+  try {
+    const mine = await context.newPage();
+    mine.on("framenavigated", (frame) => urls.push(frame.url()));
+    await signIn(mine, account);
+    await mine.waitForURL(/\/mfa/);
+    await field(mine, "mfa-code").fill(await nextTotp(secret));
+    await field(mine, "mfa-submit").click();
+    await field(mine, "onboarding-organization").fill(`Fresh organization ${account.tag}`);
+    await field(mine, "onboarding-workspace").fill(`Fresh workspace ${account.tag}`);
+    await field(mine, "onboarding-type-personal").click();
+    await field(mine, "onboarding-create").click();
+
+    await field(mine, "onboarding-connect-start").click();
+    await mine
+      .locator('[data-testid="provider-tile"][data-provider-id="bluesky"] [data-testid="tile-start"]')
+      .click();
+    await field(mine, "hint-field").fill("alice.example");
+    await field(mine, "hint-continue").click();
+    await mine.waitForURL(/\/connect\/result\?/);
+    await field(mine, "first-post-step").getByRole("link").first().click();
+
+    await holdBlueskyReads();
+    try {
+      await field(mine, "composer-base").fill("The first post of a new organization");
+      await field(mine, "publish-now").click();
+      await field(mine, "publish-open").click();
+      await untilTargets(mine, (words) => words.includes("published"));
+      await expect(field(mine, "target-evidence")).toHaveText(/^Sent, (.+ accepted it|waiting to confirm)$/);
+      await expect(field(mine, "first-post-confirmed")).toHaveCount(0);
+    } finally {
+      await release();
+    }
+    await expect(field(mine, "first-post-confirmed")).toBeVisible({ timeout: TICK_WAIT_MS });
+    await expect(field(mine, "target-evidence")).toHaveText("Confirmed");
+    expect(urls.filter((url) => /billing|upgrade|checkout|plans?\b/i.test(new URL(url).pathname))).toEqual(
+      [],
+    );
+    await expect(mine.locator('a[href*="/billing"]')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the publish journey and the keyboard-only path run once in Arabic", async ({ browser }) => {
+  test.setTimeout(journeyTimeout(TICK_WAIT_MS));
+  const { workspace } = await loadFounder();
+  await inPage(browser, { audience: "founder", locale: "ar", theme: "light" }, async (page) => {
+    await publishNow(page, workspace.id, "منشور واحد", [channels.mastodon]);
+    await untilTargets(page, (words) => words.includes("published"));
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+
+    await page.goto(`/w/${workspace.id}/posts/new`);
+    await tabTo(page, "picker-all");
+    await page.keyboard.press("Space");
+    await tabTo(page, "composer-base");
+    await page.keyboard.type("منشور بلوحة المفاتيح");
+    await tabTo(page, "publish-now");
+    await page.keyboard.press("Enter");
+    await expect(field(page, "publish-sent")).toBeVisible();
+  });
+});
+
+test("no secret of the run is in a database column or a log, in any of its encodings", async () => {
+  const facts = simulators();
+  const hook = facts.discordWebhook.split("/").at(-1) ?? "";
+  const found = scanStack(
+    {
+      "telegram token": facts.telegramToken,
+      "discord webhook token": hook,
+      "bluesky access token": facts.blueskyTokens.accessToken,
+      "bluesky refresh token": facts.blueskyTokens.refreshToken,
+      ...callbacks,
+    },
+    stackRun,
+  );
+  expect(found).toEqual({ database: [], logs: [] });
+  expect(Object.keys(callbacks).length, "the callbacks were seen").toBeGreaterThanOrEqual(4);
+});

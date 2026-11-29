@@ -2,11 +2,15 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { APP_HOST } from "../fixtures/simulators-plan";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const STATE_DIR = `${ROOT}.artifacts/e2e`;
-// The secure cookies need `localhost`.
-export const APP_ORIGIN = "http://localhost:3000";
+// The whole stack is one https origin, as a self-host behind its proxy: the simulators container's TLS server answers
+// the app's `.test` name on this published port and passes it on to the app. An https page is a secure context on any
+// host, so the secure cookies need no `localhost`.
+const HTTPS_PORT = Number(process.env.SHOUTORY_E2E_HTTPS_PORT ?? "443");
+export const APP_ORIGIN = `https://${APP_HOST}${HTTPS_PORT === 443 ? "" : `:${HTTPS_PORT}`}`;
 const ROLES = ["owner", "app", "worker", "auth", "readonly"] as const;
 const FILES = ["-f", "docker/compose.yml", "-f", "e2e/support/compose.e2e.yml"];
 const STACK_TIMEOUT_MS = 600_000;
@@ -14,8 +18,10 @@ const STACK_TIMEOUT_MS = 600_000;
 export interface Stack {
   readonly project: string;
   readonly mailUrl: string;
-  // The host port the simulators container's 443 is published on.
+  // The host port the simulators container's 443 is published on, and its control listener's.
   readonly simulatorPort: number;
+  readonly controlPort: number;
+  readonly controlToken: string;
   // Secrets included; only the restore drill hands it on, to run compose itself.
   readonly env: NodeJS.ProcessEnv;
   down(): void;
@@ -39,6 +45,8 @@ function runEnvironment(image: string, folders: NodeJS.ProcessEnv): NodeJS.Proce
     ...Object.fromEntries(roleVariables),
     ...folders,
     SHOUTORY_IMAGE: image,
+    SHOUTORY_E2E_HTTPS_PORT: String(HTTPS_PORT),
+    SHOUTORY_E2E_CONTROL_TOKEN: secret(),
     SHOUTORY_POSTGRES_PASSWORD: secret(),
     SHOUTORY_PUBLIC_ORIGIN: APP_ORIGIN,
     SHOUTORY_MAIL_FROM: "Shoutory <noreply@e2e.test>",
@@ -156,8 +164,18 @@ export function startStack(removeBy: string, folders: NodeJS.ProcessEnv): Stack 
     compose(project, env, ["up", "--detach", "--build", "--wait", "--wait-timeout", "300"]);
     const mailPort = publishedPort(project, env, "mail", "8025");
     const simulatorPort = publishedPort(project, env, "simulators", "443");
+    const controlPort = publishedPort(project, env, "simulators", "8080");
+    const controlToken = env.SHOUTORY_E2E_CONTROL_TOKEN ?? "";
     plantFlags(project, env, removeBy);
-    return { project, mailUrl: `http://127.0.0.1:${mailPort}`, simulatorPort, env, down };
+    return {
+      project,
+      mailUrl: `http://127.0.0.1:${mailPort}`,
+      simulatorPort,
+      controlPort,
+      controlToken,
+      env,
+      down,
+    };
   } catch (error) {
     down();
     throw error;
@@ -165,9 +183,11 @@ export function startStack(removeBy: string, folders: NodeJS.ProcessEnv): Stack 
 }
 
 const LOG_BUFFER_BYTES = 64 * 1024 * 1024;
+// A dump of every table after a long run is far larger than a log.
+const DUMP_BUFFER_BYTES = 512 * 1024 * 1024;
 
-function dockerOutput(args: string[]): { stdout: string; stderr: string } {
-  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: LOG_BUFFER_BYTES });
+function dockerOutput(args: string[], maxBuffer = LOG_BUFFER_BYTES): { stdout: string; stderr: string } {
+  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer });
   if (result.error || result.status !== 0) {
     const reason = result.error?.message ?? `exit ${result.status}: ${result.stderr.trim().slice(-300)}`;
     throw new Error(`docker ${args[0]} failed: ${reason}`);
@@ -194,6 +214,23 @@ function containerOf(service: string): string {
   const id = found.stdout.trim();
   if (!id) throw new Error(`the stack has no ${service} container`);
   return id;
+}
+
+/**
+ * The two compose-shaped calls `scanStack` makes (`exec -T <service> <command>` and `logs <service>`), answered with
+ * `docker` itself, because the specs hold no compose environment: only the restore drill is handed the stack's secrets.
+ */
+export function stackRun(args: string[]): string {
+  const [verb, ...rest] = args;
+  if (verb === "exec") {
+    const [service = "", ...command] = rest.filter((word) => word !== "-T");
+    return dockerOutput(["exec", containerOf(service), ...command], DUMP_BUFFER_BYTES).stdout;
+  }
+  if (verb === "logs") {
+    const logs = dockerOutput(["logs", containerOf(rest.at(-1) ?? "")], DUMP_BUFFER_BYTES);
+    return `${logs.stdout}${logs.stderr}`;
+  }
+  throw new Error(`the stack does not run "${verb}" this way`);
 }
 
 // A resolver that is refused a name may retry it under each search domain, so the sidecar sees those forms too. No

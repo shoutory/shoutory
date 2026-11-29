@@ -44,5 +44,12 @@ const used = (await commits()) - before - 1;
 await probe.end();
 await boss.stop({ graceful: false });
 process.stdout.write(
-  `${JSON.stringify({ queues, pollSeconds, seconds, commits: used, commitsPerSecond: used / seconds })}\n`,
+  `${JSON.stringify({
+    queues,
+    pollSeconds,
+    seconds,
+    commits: used,
+    commitsPerSecond: used / seconds,
+    commitsPerPoll: used / (queues * (seconds / pollSeconds)),
+  })}\n`,
 );

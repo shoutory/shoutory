@@ -33,6 +33,23 @@ const write = async (text: string) => {
   await settle();
 };
 
+describe("a channel named in the address of a new post", () => {
+  const counters = () => [CH.short, CH.bytes, CH.broken].flatMap((id) => allById(`counter-${id}`)).length;
+
+  it.each([
+    ["a connected channel of the workspace", CH.short, 1],
+    ["a channel that needs reconnecting", CH.broken, 0],
+    ["a channel the workspace does not have", "0190a000-0000-7000-8000-0000000000ff", 0],
+    ["something that is not a channel id", "../../x", 0],
+  ])("starts with %s", async (_name, channel, selected) => {
+    stubComposerApi();
+    await openApp(`/w/w1/posts/new?channel=${encodeURIComponent(channel)}`);
+    await settle();
+    expect(allById("picker-channel")).not.toHaveLength(0);
+    expect(counters()).toBe(selected);
+  });
+});
+
 describe("channels and counters", () => {
   it("four channels each show their own counter for the same text", async () => {
     await open();

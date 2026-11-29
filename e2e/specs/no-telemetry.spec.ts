@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { ALL_HOSTS } from "../fixtures/simulators-plan";
 import { loadFounder } from "../support/journey";
 import { APP_ORIGIN, appSearchDomains, lookedUpNames } from "../support/stack";
 
 // The breach check is the one documented outside call: its range lookup carries five hex characters of a hash.
 const BREACH_CHECK = "api.pwnedpasswords.com";
 
-test("a fresh install makes no outbound telemetry call: the DNS sidecar saw only the breach check, the browser only the app origin", async ({
+test("the app makes no outbound telemetry call: the DNS sidecar saw only the breach check and the provider hosts of the journeys, the browser only the app origin", async ({
   page,
 }) => {
   const origins = new Set<string>();
@@ -25,11 +26,18 @@ test("a fresh install makes no outbound telemetry call: the DNS sidecar saw only
   }
   expect([...origins]).toEqual([APP_ORIGIN]);
 
-  // Every name the app looked up outside the stack since it started, which includes the whole first journey. The
-  // breach check must appear, or a dead sidecar would pass this row. The host's search domains are inherited by the
-  // container, and a refused name is retried under each of them, so those forms of the breach host are the same call.
-  const allowed = [BREACH_CHECK, ...appSearchDomains().map((domain) => `${BREACH_CHECK}.${domain}`)];
+  // Every name the app looked up outside the stack since it started, which includes every journey that ran before this
+  // row. The breach check must appear, or a dead sidecar would pass this row. A name is allowed when it is the breach
+  // host or a simulator host, or a name under one (a Bluesky handle is looked up as `_atproto.<handle>`). The host's
+  // search domains are inherited by the container, and a refused name is retried under each of them, so those forms of
+  // an allowed name are the same call.
+  const bases = [BREACH_CHECK, ...ALL_HOSTS];
+  const suffixes = ["", ...appSearchDomains().map((domain) => `.${domain}`)];
+  const allowed = (name: string) =>
+    bases.some((base) =>
+      suffixes.some((suffix) => name === `${base}${suffix}` || name.endsWith(`.${base}${suffix}`)),
+    );
   const names = lookedUpNames();
   expect(names).toContain(BREACH_CHECK);
-  expect(names.filter((name) => !allowed.includes(name))).toEqual([]);
+  expect(names.filter((name) => !allowed(name))).toEqual([]);
 });

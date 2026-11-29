@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 import {
   type Account,
@@ -23,6 +24,14 @@ import { plantedFlags, STATE_DIR } from "./stack";
 import { nextTotp } from "./totp";
 
 const SIGNED_OUT = { cookies: [], origins: [] };
+const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+export async function axeViolations(page: Page): Promise<string[]> {
+  const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  return results.violations.map(
+    (found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(" | ")}`,
+  );
+}
 
 let shared: Promise<{ context: Context; member: Account }> | undefined;
 const FACTS = `${STATE_DIR}/quality.json`;

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Link as AriaLink } from "react-aria-components";
 import { Link, Navigate, NavLink, Outlet, useParams, useRevalidator, useSearchParams } from "react-router";
 import { Onboarding } from "../onboarding/onboarding";
+import { UnfinishedSteps } from "../onboarding/unfinished-steps";
 import { NotFoundPage } from "../pages/system-pages";
 import { ArchivedBanner } from "../settings/archive";
 import { DirText } from "../ui/dir-text";
@@ -244,6 +245,7 @@ export function WorkspaceHome() {
       <h1 className="font-heading text-2xl" data-testid="workspace-name">
         <DirText>{current.name}</DirText>
       </h1>
+      <UnfinishedSteps ws={current.id} role={current.role} />
       <EmptyState kind="first-use" title={<Trans id="shell.workspace.empty_title">Nothing here yet</Trans>}>
         <Trans id="shell.workspace.empty_body">
           The screens for this workspace are not available in this version yet.

@@ -3,10 +3,12 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import { z } from "zod";
 import { type Loaded, useLoad } from "../../account/use-load";
+import { formatNumber } from "../../i18n/i18n";
 import { type ShellData, useShellData } from "../../shell/shell-data";
 import { Banner } from "../../ui/banner";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { useFormatPrefs } from "../../ui/localized";
 
 // The address is attacker-controllable: "Connected" is shown only after this page's own read of the channel says so,
 // and a provider's words are never the headline.
@@ -260,6 +262,38 @@ function viewOfRead(state: Loaded<Channel>, wrong: boolean): View {
   return wrong ? wrongAccount(state.data.handle) : viewOfChannel(state.data);
 }
 
+const postsSchema = z.array(z.unknown());
+
+// The next step is offered while the workspace holds no post, read from the server and never stored; a read that
+// fails offers nothing.
+function FirstPostStep({ workspace, channel }: { workspace: string; channel: string }) {
+  const { state } = useLoad(postsSchema, `/api/v1/workspaces/${workspace}/posts?limit=1`);
+  const prefs = useFormatPrefs();
+  if (state.status !== "done" || state.data.length > 0) return null;
+  const [step, total] = [formatNumber(3, prefs), formatNumber(3, prefs)];
+  const link = "min-h-6 pointer-coarse:min-h-11 inline-flex items-center text-link underline";
+  return (
+    <section data-testid="first-post-step" className="flex flex-col gap-2">
+      <h2 className="font-heading text-lg">
+        <Trans id="connect.result.first_post.title">Your first post</Trans>
+      </h2>
+      <p className="text-text-muted">
+        <Trans id="connect.result.first_post.step">
+          Step {step} of {total}
+        </Trans>
+      </p>
+      <p className="flex flex-wrap gap-x-4">
+        <Link to={`/w/${workspace}/posts/new?channel=${channel}`} className={link}>
+          <Trans id="connect.result.first_post.write">Write a post</Trans>
+        </Link>
+        <Link to={`/w/${workspace}`} className={link}>
+          <Trans id="connect.result.first_post.later">Do this later</Trans>
+        </Link>
+      </p>
+    </section>
+  );
+}
+
 // The live region is mounted before its text, so screen readers announce the text when it arrives.
 function ChannelRead({
   workspace,
@@ -280,7 +314,21 @@ function ChannelRead({
       <div role="status" aria-live="polite" data-testid="connect-live" className="sr-only">
         {view.outcome === "connected" ? view.meaning : null}
       </div>
-      <Outcome key={view.outcome} view={view} link={done ? link : null} focus={done} />
+      <Outcome
+        key={view.outcome}
+        view={view}
+        link={
+          done ? (
+            <>
+              {link}
+              {view.outcome === "connected" ? (
+                <FirstPostStep workspace={workspace} channel={channel} />
+              ) : null}
+            </>
+          ) : null
+        }
+        focus={done}
+      />
     </>
   );
 }

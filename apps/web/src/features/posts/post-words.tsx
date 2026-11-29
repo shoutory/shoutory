@@ -402,12 +402,12 @@ function FailedMeaning({
 
 export function EvidenceWords({ line, provider }: { line: EvidenceLine; provider: string }) {
   if (line === "you") return <Trans id="posts.evidence.you">Confirmed by you</Trans>;
-  if (line === "read_back") {
-    return <Trans id="posts.evidence.read_back">Confirmed by reading the post back</Trans>;
-  }
+  if (line === "confirmed") return <Trans id="posts.evidence.confirmed">Confirmed</Trans>;
+  if (line === "waiting") return <Trans id="posts.evidence.waiting">Sent, waiting to confirm</Trans>;
+  if (line === "sent") return <Trans id="posts.evidence.sent">Sent</Trans>;
   return (
-    <Trans id="posts.evidence.answer">
-      Confirmed by <DirText>{provider}</DirText>'s answer
+    <Trans id="posts.evidence.accepted">
+      Sent, <DirText>{provider}</DirText> accepted it
     </Trans>
   );
 }

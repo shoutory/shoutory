@@ -9,6 +9,10 @@
       "source": "./src/simulator/server.ts",
       "default": "./dist/simulator/server.js"
     },
+    "./simulator/rewrite": {
+      "source": "./src/simulator/rewrite.ts",
+      "default": "./dist/simulator/rewrite.js"
+    },
     "./simulator/auth": {
       "source": "./src/simulator/auth.ts",
       "default": "./dist/simulator/auth.js"

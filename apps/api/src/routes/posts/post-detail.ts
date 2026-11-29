@@ -1,4 +1,5 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
+import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../../channels/health.js";
 import { mayResolve, type Resolution, resolutionsOf, type TargetAction, targetActions } from "./actions.js";
 
@@ -64,6 +65,7 @@ export function targetsWithActions(
 ): (Omit<RawTarget, "provider_id" | "operation"> & {
   operation: (NonNullable<RawTarget["operation"]> & { resolutions: Resolution[] }) | null;
   actions: TargetAction[];
+  confirms: boolean;
 })[] {
   return targets.map(({ provider_id: providerId, ...target }) => {
     const manifest = Object.hasOwn(facts.providers, providerId)
@@ -93,6 +95,28 @@ export function targetsWithActions(
     });
     const op = target.operation;
     const operation = op === null ? null : { ...op, resolutions: resolutionsOf(op, mayResolve(person)) };
-    return { ...target, operation, actions };
+    return {
+      ...target,
+      operation,
+      actions,
+      confirms: manifest !== undefined && manifest.readBackMode !== "E",
+    };
   });
+}
+
+// The operations of the workspace that are waiting for their confirmation read: the candidate with an event still to work.
+export async function confirmingOperations(tx: TenantTx, workspaceId: string): Promise<ReadonlySet<unknown>> {
+  const { rows } = await tx.query<{ operation_id: string }>(
+    "SELECT operation_id FROM app.confirming_operations($1)",
+    [workspaceId],
+  );
+  return new Set(rows.map((row) => row.operation_id));
+}
+
+// The post that holds the organization's first confirmed read-back, derived on each read and stored nowhere.
+export async function firstConfirmedPost(tx: TenantTx, workspaceId: string): Promise<string | undefined> {
+  const { rows } = await tx.query<{ post_id: string }>("SELECT post_id FROM app.first_post_confirmed($1)", [
+    workspaceId,
+  ]);
+  return rows[0]?.post_id;
 }

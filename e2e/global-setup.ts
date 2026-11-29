@@ -1,5 +1,11 @@
 import { mkdirSync } from "node:fs";
-import { prepareSimulators, publishSimulators, removeSimulatorFiles } from "./fixtures/simulators";
+import {
+  prepareSimulators,
+  publishSimulators,
+  removeSimulatorFiles,
+  simulatorBrowserArgs,
+} from "./fixtures/simulators";
+import { BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
 import { flagRemovalDate, REMOVE_BY_VARIABLE, STATE_DIR, type Stack, startStack } from "./support/stack";
 
 export default async function globalSetup(): Promise<() => void> {
@@ -12,7 +18,12 @@ export default async function globalSetup(): Promise<() => void> {
     process.env.SHOUTORY_E2E_MAIL_URL = stack.mailUrl;
     process.env.SHOUTORY_E2E_PROJECT = stack.project;
     process.env[REMOVE_BY_VARIABLE] = removeBy;
-    publishSimulators(files, stack.simulatorPort);
+    publishSimulators(files, {
+      port: stack.simulatorPort,
+      controlPort: stack.controlPort,
+      controlToken: stack.controlToken,
+    });
+    process.env[BROWSER_ARGS_VARIABLE] = JSON.stringify(simulatorBrowserArgs());
     // The restore drill runs compose itself, so it alone gets the stack's secrets.
     if (process.env.SHOUTORY_E2E_RESTORE === "true") {
       for (const [name, value] of Object.entries(stack.env)) {

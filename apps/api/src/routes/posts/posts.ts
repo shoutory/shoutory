@@ -10,7 +10,13 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
-import { HOLD_REASON, TARGETS_COLUMN, targetsWithActions } from "./post-detail.js";
+import {
+  confirmingOperations,
+  firstConfirmedPost,
+  HOLD_REASON,
+  TARGETS_COLUMN,
+  targetsWithActions,
+} from "./post-detail.js";
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
 import { resolveDraft } from "./resolve.js";
@@ -189,7 +195,13 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         authorId: post.author_id,
         now: now(),
       });
-      return answer(c, 200, { ...post, targets }, post.current_version_id);
+      const first_confirmed = (await firstConfirmedPost(tx, scope.workspaceId)) === params.post_id;
+      const waiting = await confirmingOperations(tx, scope.workspaceId);
+      const shown = targets.map((target) => ({
+        ...target,
+        confirming: target.confirms && target.operation !== null && waiting.has(target.operation.id),
+      }));
+      return answer(c, 200, { ...post, targets: shown, first_confirmed }, post.current_version_id);
     },
   });
 }

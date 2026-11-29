@@ -136,6 +136,19 @@ test("the screenshot update input reaches Playwright only through env, and the a
   assert.deepEqual(job.permissions, { contents: "read" });
 });
 
+test("a failed e2e step uploads the test results with the pinned upload action, per shard and for a few days only", () => {
+  const job = jobs.e2e;
+  const uploads = job.steps.filter((step) => (step.uses ?? "").startsWith("actions/upload-artifact@"));
+  const failed = uploads.find((step) => /failure\(\)/.test(step.if ?? ""));
+  assert.ok(failed, "no upload runs after a failed e2e step");
+  assert.equal(failed.uses, uploads[0].uses, "the failure upload uses another pin than the baselines upload");
+  assert.equal(failed.with.path, "test-results");
+  assert.match(failed.with.name, /matrix\.shard/, "the shards would overwrite each other's results");
+  assert.ok(failed.with["retention-days"] <= 7, "the results are kept too long");
+  assert.equal(failed.with["if-no-files-found"], "ignore");
+  assert.deepEqual(job.permissions, { contents: "read" });
+});
+
 test("the e2e matrix lists exactly the shard names of the config, ci needs e2e and no run string holds an expression", () => {
   const table = JSON.parse(readFileSync(join(root, "e2e/shards.json"), "utf8"));
   const job = jobs.e2e;

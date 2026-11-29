@@ -1,10 +1,17 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { inPage, openScreen, qualityRun } from "../support/quality";
+import { inPage, openScreen, qualityRun, axeViolations as violations } from "../support/quality";
 import type { Locale, Theme } from "../support/screens";
-import { DIALOGS, ERROR_PAGES, LOCALES, message, openErrorPage, SCREENS, THEMES } from "../support/screens";
+import {
+  DIALOGS,
+  ERROR_PAGES,
+  LOCALES,
+  message,
+  openErrorPage,
+  openStepUp,
+  SCREENS,
+  THEMES,
+} from "../support/screens";
 
-const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const DIRECTIONS = { en: "ltr", ar: "rtl" } as const;
 
 // A title that names a record (`Archive <0>{name}</0>?`) matches with any text where its placeholders are.
@@ -16,18 +23,34 @@ const titled = (text: string): RegExp =>
       .join(".+")}$`,
   );
 
-async function violations(page: Page): Promise<string[]> {
-  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-  return results.violations.map(
-    (found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(" | ")}`,
-  );
-}
-
 async function expectCell(page: Page, locale: Locale, theme: Theme): Promise<void> {
   const html = page.locator("html");
   await expect(html).toHaveAttribute("lang", locale);
   await expect(html).toHaveAttribute("dir", DIRECTIONS[locale]);
   await expect(html).toHaveAttribute("data-theme", theme);
+}
+
+// The step-up dialog has three modes, which the screens' dialog table shows only in its first. Each is scanned on the
+// narrowest screen and in Arabic, where its field and switch are tightest.
+const STEP_UP_MODES = [
+  ["password", "auth.step_up.title", "stepup-password"],
+  ["code", "auth.step_up.title_code", "stepup-code"],
+  ["recovery", "auth.step_up.title_code", "stepup-code"],
+] as const;
+
+for (const [mode, titleId, fieldId] of STEP_UP_MODES) {
+  test(`axe finds no violation on the step-up dialog in ${mode} mode (390 px, ar)`, async ({ browser }) => {
+    const screen = SCREENS.find((entry) => entry.id === "flags");
+    if (!screen) throw new Error("no flags screen");
+    const viewport = { width: 390, height: 844 };
+    await inPage(browser, { audience: "founder", locale: "ar", theme: "light", viewport }, async (page) => {
+      await openScreen(page, screen, browser);
+      await openStepUp(page, (await qualityRun(browser)).context, mode);
+      await expect(page.getByRole("dialog", { name: message(titleId, "ar") })).toBeVisible();
+      await expect(page.getByTestId(fieldId)).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+  });
 }
 
 for (const locale of LOCALES) {

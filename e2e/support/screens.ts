@@ -673,6 +673,21 @@ export const DIALOGS: readonly Dialog[] = [
     },
   },
   {
+    id: "connect-wizard",
+    screen: "channels",
+    titleId: "connect.wizard.title",
+    // The hub offers "Add channel" only when the list answer allows `connect`, and the screen's own answer lists no
+    // action, so this dialog reads a list that does.
+    open: async (page, context) => {
+      await page.route(`**/api/v1/workspaces/${context.workspace}/channels`, (route) =>
+        route.fulfill(reply({ data: channelRows(), meta: { next_cursor: null, actions: ["connect"] } })),
+      );
+      await page.reload();
+      await page.getByTestId("hub-add").click();
+      await dialog(page);
+    },
+  },
+  {
     id: "media-bulk-tag",
     screen: "media",
     titleId: "media.bulk.tag_title",
@@ -820,21 +835,34 @@ export const DIALOGS: readonly Dialog[] = [
     id: "step-up",
     screen: "flags",
     titleId: "auth.step_up.title",
-    open: async (page, context) => {
-      await page.route(`**/api/v1/admin/flags/${context.flagKey}/override`, (route) =>
-        route.fulfill({
-          status: 403,
-          contentType: "application/json",
-          body: JSON.stringify({ error: { code: "step_up_required", message: "refused", requestId: "e2e" } }),
-        }),
-      );
-      await page.getByTestId(`override-${context.flagKey}`).click();
-      // The flag has no override, so "off" is a change; choosing the value it already has would send nothing.
-      await page.getByTestId(`override-${context.flagKey}-off`).click();
-      await dialog(page);
-    },
+    open: (page, context) => openStepUp(page, context, "password"),
   },
 ];
+
+export type StepUpMode = "password" | "code" | "recovery";
+
+// The mode is the one the server names in the refusal; the recovery mode is the code mode after its switch is pressed.
+export async function openStepUp(page: Page, context: Context, mode: StepUpMode): Promise<void> {
+  await page.route(`**/api/v1/admin/flags/${context.flagKey}/override`, (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "step_up_required",
+          message: "refused",
+          requestId: "e2e",
+          ...(mode === "password" ? {} : { details: { method: "totp" } }),
+        },
+      }),
+    }),
+  );
+  await page.getByTestId(`override-${context.flagKey}`).click();
+  // The flag has no override, so "off" is a change; choosing the value it already has would send nothing.
+  await page.getByTestId(`override-${context.flagKey}-off`).click();
+  await dialog(page);
+  if (mode === "recovery") await page.getByRole("dialog").locator("form button").first().click();
+}
 
 export const LOCALES = ["en", "ar"] as const;
 export const THEMES = ["light", "dark"] as const;

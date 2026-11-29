@@ -48,12 +48,17 @@ services:
     # The app's own image brings a Node to run the bundle in /sim; the image's code is not used. The four provider simulators
     # listen behind one https server on 443, which answers by the Host header, and the aliases are every name the adapters
     # call (the list is tested against the setup's plan). The published port is for the browser, which cannot see the
-    # network; it is mapped to this name through the browser's own resolver rules.
+    # network; it is mapped to this name through the browser's own resolver rules. The same server answers the name the app
+    # is opened by (`app.shoutory.test`, on this published port, also a network alias) and passes it on to the app, so the
+    # whole stack is one https origin.
     image: ${SHOUTORY_IMAGE:?set SHOUTORY_IMAGE}
     # The key's folder is private to the run's user, and root alone reads it whoever started the run.
     user: "0:0"
     entrypoint: ["/nodejs/bin/node"]
     command: ["/sim/simulators.mjs"]
+    environment:
+      # The run's control token: this container alone is given it, so the app can never call the control listener.
+      SHOUTORY_E2E_CONTROL_TOKEN: ${SHOUTORY_E2E_CONTROL_TOKEN:?set SHOUTORY_E2E_CONTROL_TOKEN}
     volumes:
       - type: bind
         source: ${SHOUTORY_E2E_SIM_DIR:-/nonexistent}
@@ -69,8 +74,11 @@ services:
           - pds.example
           - auth.example
           - plc.directory
+          - app.shoutory.test
+    # The https port is fixed for the run, because the app's public origin names it; the control port is the runner's.
     ports:
-      - "127.0.0.1::443"
+      - "127.0.0.1:${SHOUTORY_E2E_HTTPS_PORT:-443}:443"
+      - "127.0.0.1::8080"
     healthcheck:
       test:
         - CMD

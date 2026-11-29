@@ -1,22 +1,24 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { type Loaded, useLoad } from "../../account/use-load";
 import { type ApiError, request, requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
-import { channelSchema } from "../channels/channel-facts";
+import { channelSchema, RECONNECTABLE } from "../channels/channel-facts";
 import { Composer, type Initial, type Refs } from "./composer-body";
 import {
   type Detail,
+  type Doc,
   detailSchema,
   docOfDetail,
   EMPTY_DOC,
   profileSchema,
   providerSchema,
+  withChannels,
 } from "./composer-data";
 
 const providerList = z.array(providerSchema);
@@ -50,7 +52,20 @@ function Loading() {
   );
 }
 
-function useBoot(routeId: string | undefined, detail: Loaded<Detail | null>, refsReady: boolean) {
+// A new post may start with one channel named in the address, only a connected channel of this workspace.
+function startingDoc(refs: Refs, wanted: string | null): Doc {
+  const named = refs.channels.find((channel) => channel.id === wanted?.toLowerCase());
+  return named && !RECONNECTABLE.has(named.connection_state)
+    ? withChannels(EMPTY_DOC, [named.id])
+    : EMPTY_DOC;
+}
+
+function useBoot(
+  routeId: string | undefined,
+  detail: Loaded<Detail | null>,
+  refs: Refs | null,
+  wanted: string | null,
+) {
   const [boot, setBoot] = useState<Initial | null>(null);
   const known = useRef(routeId);
   const created = useRef<string | undefined>(undefined);
@@ -63,14 +78,16 @@ function useBoot(routeId: string | undefined, detail: Loaded<Detail | null>, ref
     setBoot(null);
   }, [routeId]);
   useEffect(() => {
-    if (boot !== null || !refsReady || detail.status !== "done") return;
+    if (boot !== null || refs === null || detail.status !== "done") return;
     const data = detail.data;
-    if (routeId === undefined && data === null) setBoot({ postId: undefined, version: null, doc: EMPTY_DOC });
+    if (routeId === undefined && data === null) {
+      setBoot({ postId: undefined, version: null, doc: startingDoc(refs, wanted) });
+    }
     if (routeId !== undefined && data?.id === routeId) {
       const doc = docOfDetail(data);
       if (doc) setBoot({ postId: routeId, version: data.current_version_id, doc });
     }
-  }, [boot, routeId, detail, refsReady]);
+  }, [boot, routeId, detail, refs, wanted]);
   return {
     boot,
     markCreated: (id: string) => {
@@ -118,7 +135,8 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
   const base = `/api/v1/workspaces/${workspace.id}`;
   const { refs, failed } = useRefs(base);
   const { state: detail, refresh } = useDetail(base, postId);
-  const { boot, markCreated } = useBoot(postId, detail, refs !== null);
+  const wanted = useSearchParams()[0].get("channel");
+  const { boot, markCreated } = useBoot(postId, detail, refs, wanted);
   const failure = failed ?? (detail.status === "failed" ? detail : undefined);
   const { canEdit, reason } = useMayEdit(workspace);
   return (

@@ -1,0 +1,244 @@
+{
+  "origin": "simulator",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        },
+        "body": "{\"content\":\"Conformance run: publish.\",\"allowed_mentions\":{\"parse\":[\"users\"]}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: publish.\",\"channel_id\":\"[redacted]\",\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: publish.\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        },
+        "body": "{\"content\":\"Conformance run: refused.\",\"allowed_mentions\":{\"parse\":[\"users\"]}}"
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"code\":50027,\"message\":\"Invalid Webhook Token\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "connection": "keep-alive",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"code\":10008,\"message\":\"Unknown Message\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"content\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}"
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"code\":50035,\"message\":\"Invalid Form Body\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]?wait=true",
+        "headers": {
+          "content-type": "multipart/form-data; boundary=shoutory-5aee6f12-34f3-44a9-9e88-da56ef9e6885",
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        },
+        "body": "[binary 1519 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: edit.\",\"channel_id\":\"[redacted]\",\"webhook_id\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        },
+        "body": "{\"content\":\"Conformance run: edited.\",\"allowed_mentions\":{\"parse\":[\"users\"]}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: edited.\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"content\":\"Conformance run: edited.\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"type\":1,\"name\":\"Simulated channel\",\"channel_id\":\"[redacted]\",\"token\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"id\":\"[redacted]\",\"type\":1,\"name\":\"Simulated channel\",\"channel_id\":\"[redacted]\",\"token\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "https://discord.com/api/webhooks/[redacted]/[redacted]/messages/[redacted]",
+        "headers": {
+          "user-agent": "DiscordBot (https://github.com/shoutory/shoutory, 1.0)"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "connection": "keep-alive",
+          "date": "Sat, 28 Nov 2026 17:39:22 GMT",
+          "keep-alive": "timeout=5"
+        }
+      }
+    }
+  ]
+}

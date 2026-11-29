@@ -13,6 +13,10 @@
       "source": "./src/adapter.ts",
       "default": "./dist/adapter.js"
     },
+    "./conformance": {
+      "source": "./src/conformance.ts",
+      "default": "./dist/conformance.js"
+    },
     "./simulator": {
       "source": "./src/simulator.ts",
       "default": "./dist/simulator.js"

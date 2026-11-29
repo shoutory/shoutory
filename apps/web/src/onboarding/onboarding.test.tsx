@@ -9,14 +9,15 @@ import {
   NEW_WORKSPACE,
   type Organization,
   openApp,
+  PROVIDERS,
   refusal,
+  settle,
   stubApi,
   type,
 } from "../../test/support/app";
 
 afterEach(closeApp);
 
-const settle = () => act(async () => undefined);
 const page = (rows: unknown[]) => () => json({ data: rows, meta: { next_cursor: null } });
 const lists = (orgs: unknown[], workspaces: unknown[] = []) => ({
   organizations: page(orgs),
@@ -144,15 +145,17 @@ describe("creating the organization and its first workspace", () => {
     return { ...opened, stub };
   }
 
-  it("creates the organization, then the workspace in it with the chosen zone, and opens the workspace", async () => {
-    const { stub, router } = await submit();
+  it("creates the organization, then the workspace in it with the chosen zone, and goes on to the channel step", async () => {
+    const { stub, router, host } = await submit();
     expect(bodyOf(posts(stub, ORGS_PATH)[0])).toEqual({ name: "Acme", type: "agency" });
     expect(bodyOf(posts(stub, WORKSPACES_PATH)[0])).toMatchObject({
       organization_id: NEW_ORG,
       name: "Acme",
       default_tz: expect.any(String),
     });
-    expect(router.state.location.pathname).toBe(`/w/${NEW_WORKSPACE}`);
+    expect(router.state.location.pathname).toBe("/");
+    expect(connectStep(host)).not.toBeNull();
+    expect(field(host, "workspace")).toBeNull();
   });
 
   it("Just me creates a personal organization", async () => {
@@ -182,6 +185,53 @@ describe("creating the organization and its first workspace", () => {
     expect(first).toMatch(/^[0-9a-f-]{36}$/);
     expect(retry).toBe(first);
     expect(keyOf(posts(stub, ORGS_PATH)[0])).not.toBe(first);
+  });
+});
+
+const connectStep = (host: ParentNode) =>
+  host.querySelector<HTMLElement>('[data-testid="onboarding-connect"]');
+const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
+
+describe("the channel step after the first workspace", () => {
+  async function reach(locale: "en" | "ar" = "en") {
+    const stub = stubApi({ ...lists([]), providers: () => json({ data: PROVIDERS }) });
+    const opened = await openApp("/", locale);
+    fill(opened.host, "organization", "Acme");
+    click(opened.host.querySelector('[data-testid="onboarding-create"]') as HTMLElement);
+    await settle();
+    return { ...opened, stub };
+  }
+
+  it("opens the connect wizard for the new workspace from its own button", async () => {
+    const { host, stub } = await reach();
+    expect(dialog()).toBeNull();
+    click(byText(host, "button", "Connect a channel"));
+    await settle();
+    expect(dialog()?.querySelector('[data-testid="wizard-state"]')).not.toBeNull();
+    const reads = stub.mock.calls.map(([url]) => url);
+    expect(reads).toContain(`/api/v1/workspaces/${NEW_WORKSPACE}/providers`);
+  });
+
+  it.each([
+    ["by default", null, "Step 2 of 3", "en"],
+    ["with Arabic-Indic digits", "arab", "الخطوة ٢ من ٣", "ar"],
+  ] as const)("counts its step %s through the number formatter", async (_name, digits, words, locale) => {
+    if (digits !== null) localStorage.setItem("shoutory.digits", digits);
+    const { host } = await reach(locale);
+    expect(connectStep(host)?.textContent).toContain(words);
+  });
+
+  it("lets the person skip it: Do this later opens the workspace", async () => {
+    const { host, router } = await reach();
+    click(byText(host, "button", "Do this later"));
+    await settle();
+    expect(router.state.location.pathname).toBe(`/w/${NEW_WORKSPACE}`);
+  });
+
+  it("is said in Arabic", async () => {
+    const { host } = await reach("ar");
+    expect(connectStep(host)?.textContent).toContain("اربط");
+    expect(connectStep(host)?.textContent).toContain("لاحقًا");
   });
 });
 

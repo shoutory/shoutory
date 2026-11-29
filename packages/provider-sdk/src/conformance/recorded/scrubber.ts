@@ -28,9 +28,9 @@ const isSecretName = (list: readonly string[], name: string) =>
 // A bot token follows `bot<digits>:` and a webhook token follows `webhooks/<digits>/` in the path.
 const TOKEN_PATH_PATTERNS = [/\/bot\d+:([^/?#]+)/g, /\/webhooks\/\d+\/([^/?#]+)/g];
 
-const REDACTED = "[redacted]";
+export const REDACTED = "[redacted]";
 // Anything shorter is not a credential a provider issues, and sweeping it out would damage every other string.
-const MIN_SWEEP_LENGTH = 4;
+export const MIN_SWEEP_LENGTH = 4;
 
 const lower = (name: string) => name.toLowerCase();
 
@@ -110,7 +110,7 @@ function alignment(bytes: Buffer, offset: number): string {
 }
 
 // A secret must not survive in any form an answer may echo it in, base64 inside a longer string included.
-function forms(secret: string): string[] {
+export function forms(secret: string): string[] {
   const bytes = Buffer.from(secret);
   const percent = encodeURIComponent(secret);
   return [
@@ -127,7 +127,7 @@ function forms(secret: string): string[] {
   ];
 }
 
-function sweeper(secrets: readonly string[]): (text: string) => string {
+export function sweeper(secrets: readonly string[]): (text: string) => string {
   const needles = [...new Set(secrets.filter((s) => s.length >= MIN_SWEEP_LENGTH).flatMap(forms))].sort(
     (a, b) => b.length - a.length,
   );

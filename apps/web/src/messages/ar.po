@@ -905,12 +905,32 @@ msgid "auth.setup.password_heading"
 msgstr "أكّد كلمة المرور"
 
 #. js-lingui-explicit-id
-msgid "posts.evidence.answer"
-msgstr "تأكدنا بإجابة <0>{provider}</0>"
+msgid "posts.evidence.accepted"
+msgstr "أُرسل، وقبله <0>{provider}</0>"
 
 #. js-lingui-explicit-id
-msgid "posts.evidence.read_back"
-msgstr "تأكدنا بقراءة المنشور من المنصة"
+msgid "posts.evidence.confirmed"
+msgstr "تم التأكد"
+
+#. js-lingui-explicit-id
+msgid "posts.evidence.waiting"
+msgstr "أُرسل، بانتظار التأكد"
+
+#. js-lingui-explicit-id
+msgid "posts.evidence.sent"
+msgstr "أُرسل"
+
+#. js-lingui-explicit-id
+msgid "first_post.confirmed"
+msgstr "تم التأكد من أول منشور لك"
+
+#. js-lingui-explicit-id
+msgid "first_post.next_post"
+msgstr "اكتب منشورًا آخر"
+
+#. js-lingui-explicit-id
+msgid "first_post.next_channel"
+msgstr "اربط قناة أخرى"
 
 #. js-lingui-explicit-id
 msgid "posts.evidence.you"
@@ -2001,6 +2021,50 @@ msgstr "غير محدد"
 #. js-lingui-explicit-id
 msgid "shell.palette.empty"
 msgstr "لا توجد نتائج"
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.title"
+msgstr "أكمل الإعداد"
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.channel"
+msgstr "اربط أول قناة لك"
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.post"
+msgstr "اكتب أول منشور لك"
+
+#. js-lingui-explicit-id
+msgid "onboarding.connect.title"
+msgstr "اربط أول قناة لك"
+
+#. js-lingui-explicit-id
+msgid "onboarding.connect.step"
+msgstr "الخطوة {step} من {total}"
+
+#. js-lingui-explicit-id
+msgid "onboarding.connect.start"
+msgstr "اربط قناة"
+
+#. js-lingui-explicit-id
+msgid "onboarding.later"
+msgstr "لاحقًا"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.title"
+msgstr "أول منشور لك"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.step"
+msgstr "الخطوة {step} من {total}"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.write"
+msgstr "اكتب منشورًا"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.later"
+msgstr "لاحقًا"
 
 #. js-lingui-explicit-id
 msgid "shell.workspace.empty_title"

@@ -80,6 +80,8 @@ export async function createOrganization(
   await field(page, "onboarding-organization").fill(names.organization);
   await field(page, "onboarding-workspace").fill(names.workspace);
   await field(page, "onboarding-create").click();
+  // The channel step comes next; the callers that connect nothing leave it.
+  await field(page, "onboarding-later").click();
   await page.waitForURL(/\/w\//);
   return { name: names.workspace };
 }

@@ -366,6 +366,7 @@ test("a creator-only account shows no organization, client or billing UI, and ge
     await page.getByTestId("onboarding-workspace").fill("My space");
     await page.getByTestId("onboarding-type-personal").click();
     await page.getByTestId("onboarding-create").click();
+    await page.getByTestId("onboarding-later").click();
     await page.waitForURL(/\/w\//);
     await expect(page.getByTestId("workspace-name")).toBeVisible();
     await expect(page.getByTestId("switcher-organization")).toHaveCount(0);

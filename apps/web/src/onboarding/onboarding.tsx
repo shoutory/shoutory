@@ -6,11 +6,15 @@ import { z } from "zod";
 import { readZone } from "../account/prefs";
 import { authCopy } from "../auth/auth-copy";
 import { SubmitButton, useAction } from "../auth/auth-frame";
+import { ConnectWizard } from "../features/channels/connect-wizard";
 import { keyedPost } from "../http/client";
+import { formatNumber } from "../i18n/i18n";
 import type { Organization } from "../shell/shell-data";
+import { Button } from "../ui/button";
 import { Choice, Choices } from "../ui/choices";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { useFormatPrefs } from "../ui/localized";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
 
@@ -36,6 +40,7 @@ function useOnboarding(resume: Organization | undefined) {
   const [zone, setZone] = useState(readZone);
   const [postOrganization] = useState(keyedPost);
   const [postWorkspace] = useState(keyedPost);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const workspaceName = typed ?? target?.name ?? orgName;
   const submit = async () => {
     let org = target;
@@ -48,8 +53,12 @@ function useOnboarding(resume: Organization | undefined) {
     }
     const body = { organization_id: org.id, name: workspaceName.trim(), default_tz: zone };
     const workspace = await postWorkspace(workspaceMade, "/api/v1/workspaces", body);
+    // The shell data is not refreshed yet: it would send the page on to the workspace before the channel step.
+    setWorkspaceId(workspace.id);
+  };
+  const leave = async (ws: string) => {
     await revalidator.revalidate();
-    await navigate(`/w/${workspace.id}`);
+    await navigate(`/w/${ws}`);
   };
   const create = useAction(submit, (error) => {
     if (error.state === "session_expired") void navigate("/sign-in?return-to=%2F");
@@ -67,6 +76,8 @@ function useOnboarding(resume: Organization | undefined) {
     zone,
     setZone,
     create,
+    workspaceId,
+    leave,
   };
 }
 
@@ -136,6 +147,8 @@ export function Onboarding({
   useEffect(() => {
     if (focusHeading) heading.current?.focus();
   }, [focusHeading]);
+  if (s.workspaceId)
+    return <ConnectStep ws={s.workspaceId} onLater={() => void s.leave(s.workspaceId ?? "")} />;
   return (
     <Form
       ref={v.form}
@@ -188,6 +201,36 @@ export function Onboarding({
         <ErrorPanel focusOnMount error={s.create.failure} {...authCopy("link", s.create.failure)} />
       ) : null}
     </Form>
+  );
+}
+
+// Connecting a channel leaves for the provider and returns to the result page, which offers the first post.
+function ConnectStep({ ws, onLater }: { ws: string; onLater: () => void }) {
+  const [adding, setAdding] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const prefs = useFormatPrefs();
+  const [step, total] = [formatNumber(2, prefs), formatNumber(3, prefs)];
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <div data-testid="onboarding-connect" className="flex max-w-md flex-col gap-5">
+      <h1 ref={heading} tabIndex={-1} className="font-heading text-2xl">
+        <Trans id="onboarding.connect.title">Connect your first channel</Trans>
+      </h1>
+      <p className="text-text-muted">
+        <Trans id="onboarding.connect.step">
+          Step {step} of {total}
+        </Trans>
+      </p>
+      <div className="flex flex-wrap gap-3">
+        <Button data-testid="onboarding-connect-start" onPress={() => setAdding(true)}>
+          <Trans id="onboarding.connect.start">Connect a channel</Trans>
+        </Button>
+        <Button data-testid="onboarding-later" onPress={onLater}>
+          <Trans id="onboarding.later">Do this later</Trans>
+        </Button>
+      </div>
+      <ConnectWizard ws={ws} isOpen={adding} onOpenChange={setAdding} onConnected={onLater} />
+    </div>
   );
 }
 

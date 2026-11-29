@@ -13,7 +13,8 @@ are pinned exactly, and a package must be at least 14 days old before we adopt i
 - Write the test first and watch it fail for the right reason. A test asserts behaviour through the public contract,
   once, at one level.
 - Keep one behaviour per commit. Commit subjects are conventional: `type(scope): imperative summary`, with `!` for a
-  breaking change, and the body says why.
+  breaking change, and the body says why, with no line over 100 characters. `pnpm install` points git at the
+  committed `commit-msg` hook in `.githooks`, which runs commitlint and refuses a message that breaks these rules.
 - Do not add a dependency without an evaluation card in `docs/dependencies.md`.
 
 ## Contributor licence agreement

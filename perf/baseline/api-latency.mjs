@@ -9,7 +9,12 @@ import { randomBytes } from "node:crypto";
 import os from "node:os";
 
 const { startStack, flagRemovalDate, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+const { prepareSimulators, removeSimulatorFiles } = await import("../../e2e/fixtures/simulators.ts");
 const { waitForLink } = await import("../../e2e/support/mail.ts");
+
+// The app's own published port answers over plain http; the origin the app was told it has is the https one, which the
+// app checks on a write, so the calls say it in their `origin` header and need no certificate.
+const APP_URL = "http://localhost:3000";
 
 const IDLE_SECONDS = Number(process.argv[2] ?? 300);
 const ORGANIZATIONS = 5;
@@ -45,7 +50,7 @@ if (docker("ps", "-q") !== "") throw new Error("another container is running: a 
 let cookies = "";
 const call = async (method, path, body) => {
   const started = performance.now();
-  const answer = await fetch(`${APP_ORIGIN}${path}`, {
+  const answer = await fetch(`${APP_URL}${path}`, {
     method,
     headers: {
       "content-type": "application/json",
@@ -78,7 +83,8 @@ const containerOf = (project, service) =>
     `label=com.docker.compose.service=${service}`,
   );
 
-const stack = startStack(flagRemovalDate());
+const files = await prepareSimulators();
+const stack = startStack(flagRemovalDate(), files.env);
 try {
   process.env.SHOUTORY_E2E_MAIL_URL = stack.mailUrl;
   const app = containerOf(stack.project, "shoutory");
@@ -99,11 +105,13 @@ try {
   cookies = (await signIn()).jar.join("; ");
   const first = (await call("POST", "/api/v1/organizations", { name: "perf org 1", type: "agency" })).json
     .data;
-  await call("POST", "/api/v1/workspaces", {
-    organization_id: first.id,
-    name: "perf first",
-    default_tz: "UTC",
-  });
+  const firstWorkspace = (
+    await call("POST", "/api/v1/workspaces", {
+      organization_id: first.id,
+      name: "perf first",
+      default_tz: "UTC",
+    })
+  ).json.data.id;
 
   log(`idle for ${IDLE_SECONDS} s with one organization and one workspace`);
   await sleep(IDLE_SECONDS);
@@ -140,13 +148,17 @@ try {
     await sleep(10);
     const signIns = [];
     for (let count = 0; count < SIGN_INS; count += 1) signIns.push((await signIn()).ms);
-    const reads = [];
-    for (let count = 0; count < LIST_READS; count += 1)
-      reads.push((await call("GET", "/api/v1/workspaces?limit=50")).ms);
+    const read = async (path) => {
+      const times = [];
+      for (let count = 0; count < LIST_READS; count += 1) times.push((await call("GET", path)).ms);
+      return summary(times);
+    };
     sizes.push({
       size: size.label,
       signIn: summary(signIns),
-      workspaceList: summary(reads),
+      workspaceList: await read("/api/v1/workspaces?limit=50"),
+      postList: await read(`/api/v1/workspaces/${firstWorkspace}/posts?limit=50`),
+      channelList: await read(`/api/v1/workspaces/${firstWorkspace}/channels?limit=50`),
       appMiB: memoryMiB(app),
     });
     log(
@@ -165,4 +177,5 @@ try {
   );
 } finally {
   stack.down();
+  removeSimulatorFiles(files);
 }

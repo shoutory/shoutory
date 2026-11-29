@@ -21,6 +21,7 @@ import { type Logger, logRequest } from "./logging/logger.js";
 import { registerAdmin } from "./routes/admin/admin.js";
 import { type MailSettings, registerMailChecks } from "./routes/admin/mail.js";
 import { registerAdminMe } from "./routes/admin/me.js";
+import { registerMetrics } from "./routes/admin/metrics.js";
 import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
@@ -194,6 +195,7 @@ function registerAdminRoutes(app: App, options: AppOptions): void {
   registerAdmin(app, options.auth);
   registerAdminMe(app);
   registerQueue(app);
+  registerMetrics(app);
   registerSystem(app, options.pool, options.releaseChannel ?? "stable");
   registerMailChecks(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
   if (options.storage) registerStorageCheck(app, options.auth, options.storage);

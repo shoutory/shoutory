@@ -45,11 +45,17 @@ function RedirectUri({ provider }: { provider: Provider }) {
 function ProviderTable({ providers }: { providers: Provider[] }) {
   const { t } = useLingui();
   return (
-    <div className="overflow-x-auto">
-      <table
-        aria-label={t({ id: "admin.providers.table", message: "Providers" })}
-        className="w-full text-start"
-      >
+    // The scrolling wrapper is a named region that takes focus, so a keyboard can scroll a table wider than the screen.
+    // biome-ignore lint/a11y/useSemanticElements: a region with a tab stop, not a section the rule expects
+    <div
+      role="region"
+      aria-label={t({ id: "admin.providers.table", message: "Providers" })}
+      className="overflow-x-auto"
+      data-testid="providers-scroll"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
+      tabIndex={0}
+    >
+      <table className="w-full text-start">
         <thead>
           <tr>
             <th className="pe-5 text-start">

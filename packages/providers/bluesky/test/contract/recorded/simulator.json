@@ -1,0 +1,210 @@
+{
+  "origin": "simulator",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: publish.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://pds.example/xrpc/com.atproto.repo.getRecord?repo=did%3Aplc%3Aalicealicealicealicealic&collection=app.bsky.feed.post&rkey=[redacted]",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "dpop": "[redacted]"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\",\"value\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: publish.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: refused.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.deleteRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.deleteRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: duplicate key.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.createRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Conformance run: duplicate key.\",\"createdAt\":\"2026-11-28T00:00:00.000Z\"}}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"uri\":\"[redacted]\",\"cid\":\"[redacted]\"}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.deleteRecord",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "application/json",
+          "dpop": "[redacted]"
+        },
+        "body": "{\"repo\":\"did:plc:alicealicealicealicealic\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"[redacted]\"}"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{}"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://pds.example/xrpc/com.atproto.repo.uploadBlob",
+        "headers": {
+          "authorization": "DPoP [redacted]",
+          "content-type": "image/png",
+          "dpop": "[redacted]"
+        },
+        "body": "[binary 1000001 bytes]"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "connection": "keep-alive",
+          "content-type": "application/json",
+          "date": "Sat, 28 Nov 2026 17:39:23 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked"
+        },
+        "body": "{\"blob\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafyreia1ccc250de6743feec1c3b0913b487a3c7f3ec0c\"},\"mimeType\":\"image/png\",\"size\":1000001}}"
+      }
+    }
+  ]
+}

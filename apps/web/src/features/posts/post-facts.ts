@@ -68,6 +68,10 @@ const targetSchema = z.object({
   evidence: z.array(evidenceSchema).optional(),
   attempts: z.array(attemptSchema).optional(),
   actions: z.array(z.string()),
+  /** The provider can be read back; absent counts as yes. */
+  confirms: z.boolean().optional(),
+  /** The target's post is waiting for its first read-back, whose event is still to be worked. */
+  confirming: z.boolean().optional(),
 });
 export type Target = z.infer<typeof targetSchema>;
 
@@ -75,6 +79,8 @@ export const detailSchema = z.object({
   id: z.string(),
   status: z.string(),
   current_version_id: z.string(),
+  /** This post holds the organization's first confirmed read-back. */
+  first_confirmed: z.boolean().optional(),
   variants: z.array(
     z.object({
       id: z.string(),
@@ -103,14 +109,21 @@ const strongest = (list: readonly Evidence[]): Evidence | undefined =>
     undefined,
   );
 
-export type EvidenceLine = "answer" | "read_back" | "you";
+export type EvidenceLine = "accepted" | "waiting" | "sent" | "confirmed" | "you";
 
-/** How we know a post is live: the strongest confirming evidence, never a weaker one that is newer. */
-export function evidenceLine(list: readonly Evidence[] | undefined): EvidenceLine | null {
-  const top = strongest((list ?? []).filter((one) => CONFIRMING.has(one.kind)));
+/**
+ * How we know a post is live: the strongest confirming evidence, never a weaker one that is newer. Only a read-back
+ * is "confirmed"; an answer is "sent", waiting for its read only while the server says a read is coming.
+ */
+export function evidenceLine(
+  target: Pick<Target, "evidence" | "confirms" | "confirming">,
+): EvidenceLine | null {
+  const top = strongest((target.evidence ?? []).filter((one) => CONFIRMING.has(one.kind)));
   if (!top) return null;
   if (top.level === "human") return "you";
-  return top.level === "read_back" ? "read_back" : "answer";
+  if (top.level === "read_back") return "confirmed";
+  if (target.confirming === true) return "waiting";
+  return target.confirms === false ? "sent" : "accepted";
 }
 
 const shownOutcome = (list: readonly Evidence[] | undefined): string | null =>

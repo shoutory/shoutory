@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
-import { ALL_HOSTS } from "./simulators-plan";
+import { ALL_HOSTS, APP_HOST } from "./simulators-plan";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FOLDER_PREFIX = "shoutory-e2e-sim-";
@@ -25,10 +25,14 @@ export interface SimulatorFiles {
 /** What a spec needs, handed on through one environment variable. */
 export interface SimulatorFacts {
   readonly port: number;
+  // The runner's way to the control listener; the token is in no container but the simulators'.
+  readonly controlPort: number;
+  readonly controlToken: string;
   readonly caPath: string;
   readonly spki: string;
   readonly telegramToken: string;
   readonly discordWebhook: string;
+  readonly blueskyTokens: { readonly accessToken: string; readonly refreshToken: string };
 }
 
 function openssl(args: string[]): string {
@@ -41,7 +45,7 @@ function makeCertificates(root: string, caDir: string, simDir: string): void {
   const work = join(root, "work");
   mkdirSync(work);
   const ca = join(caDir, "ca.pem");
-  const names = ALL_HOSTS.map((host) => `DNS:${host}`).join(",");
+  const names = [...ALL_HOSTS, APP_HOST].map((host) => `DNS:${host}`).join(",");
   openssl(
     ["req", "-x509", ...CURVE, "-keyout", join(work, "ca.key"), "-out", ca, "-days", VALID_DAYS]
       .concat(["-subj", "/CN=shoutory e2e test CA", "-addext", "basicConstraints=critical,CA:TRUE"])
@@ -122,12 +126,15 @@ export function removeSimulatorFiles(files: SimulatorFiles): void {
 }
 
 /** Called once the container is up: it wrote what it issued into its folder. */
-export function publishSimulators(files: SimulatorFiles, port: number): void {
+export function publishSimulators(
+  files: SimulatorFiles,
+  ports: Pick<SimulatorFacts, "port" | "controlPort" | "controlToken">,
+): void {
   const ready = JSON.parse(readFileSync(join(files.env.SHOUTORY_E2E_SIM_DIR, "ready.json"), "utf8")) as Pick<
     SimulatorFacts,
-    "telegramToken" | "discordWebhook"
+    "telegramToken" | "discordWebhook" | "blueskyTokens"
   >;
-  const facts: SimulatorFacts = { ...ready, port, caPath: files.caPath, spki: files.spki };
+  const facts: SimulatorFacts = { ...ready, ...ports, caPath: files.caPath, spki: files.spki };
   process.env[FACTS_VARIABLE] = JSON.stringify(facts);
 }
 
@@ -138,16 +145,19 @@ export function simulators(): SimulatorFacts {
 }
 
 /**
- * The Chromium arguments that send every simulator host to the published port and accept this run's certificate.
- * `extraRules` are more resolver rules for the same browser (a flag given twice keeps only its last value).
+ * The Chromium arguments that send every simulator host and the app's own name to the published port and accept this
+ * run's certificate. `appTarget` sends the app's name somewhere else for one browser, such as a closed port.
  */
-export function simulatorBrowserArgs(extraRules: readonly string[] = [], facts = simulators()): string[] {
-  const mapped = ALL_HOSTS.map((host) => `MAP ${host} 127.0.0.1:${facts.port}`);
+export function simulatorBrowserArgs(appTarget?: string, facts = simulators()): string[] {
+  const mapped = [
+    ...ALL_HOSTS.map((host) => `MAP ${host} 127.0.0.1:${facts.port}`),
+    `MAP ${APP_HOST} ${appTarget ?? `127.0.0.1:${facts.port}`}`,
+  ];
   // A proxy from the machine's settings or environment is chosen by the name in the address, before the rules turn it
   // into a local port, so it would be asked to fetch the simulators' names from the internet.
   return [
     "--proxy-server=direct://",
-    `--host-resolver-rules=${[...mapped, ...extraRules].join(", ")}`,
+    `--host-resolver-rules=${mapped.join(", ")}`,
     `--ignore-certificate-errors-spki-list=${facts.spki}`,
   ];
 }

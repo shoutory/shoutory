@@ -164,19 +164,31 @@ export async function handBack(
   return (await move(pool, held, "pending")) ? { kind } : { kind: "lost", id: held.claim.id };
 }
 
+export interface LimitScope {
+  readonly workspaceId: string;
+  readonly manifest: Manifest;
+  readonly latenessLeftSeconds: number;
+}
+
+export const limitScopeOf = (held: Held): LimitScope => ({
+  workspaceId: held.claim.workspaceId,
+  manifest: held.manifest,
+  latenessLeftSeconds: held.operation.lateness_left_seconds,
+});
+
 // Takes one token from each limit the event spends, stopping at the first denial; the tokens already taken stay spent, so
 // a turn never sends more than the limits allow.
 export async function takeLimits(
   pool: AppPool,
-  held: Held,
-  channel: ChannelFacts,
+  scope: LimitScope,
+  channel: Pick<ChannelFacts, "provider_id" | "provider_account_id" | "instance_host">,
   spender: "turn" | "upload" | "delete",
   stopped: () => boolean,
 ): Promise<PreflightMove | null> {
-  for (const limit of held.manifest.rateLimits) {
+  for (const limit of scope.manifest.rateLimits) {
     if (limit.spentBy !== spender) continue;
     const key = bucketKey({ limitName: limit.name, scope: limit.scope, keyName: limit.key, channel });
-    const answer = await inJob(pool, held.claim.workspaceId, (tx) =>
+    const answer = await inJob(pool, scope.workspaceId, (tx) =>
       takeBucket(sqlOf(tx), {
         key,
         scope: limit.scope,
@@ -188,8 +200,8 @@ export async function takeLimits(
     if (!answer.allowed) {
       return denialMove({
         retryAfterSeconds: answer.retryAfterSeconds,
-        retryAfterMaxSeconds: held.manifest.retryAfterMaxSeconds,
-        latenessLeftSeconds: held.operation.lateness_left_seconds,
+        retryAfterMaxSeconds: scope.manifest.retryAfterMaxSeconds,
+        latenessLeftSeconds: scope.latenessLeftSeconds,
       });
     }
   }

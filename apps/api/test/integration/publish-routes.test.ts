@@ -29,6 +29,7 @@ let ws: string;
 let other: string;
 let channel: string;
 let otherChannel: string;
+let blindChannel: string;
 const users: Record<string, User> = {};
 const user = (name: string): User => {
   const found = users[name];
@@ -53,6 +54,10 @@ beforeAll(async () => {
           adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
           manifest,
         },
+        fixture_blind: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+          manifest: { ...manifest, id: "fixture_blind", readBackMode: "E" },
+        },
       },
       fetch,
       pepper: new SealedSecret(PEPPER),
@@ -69,6 +74,7 @@ beforeAll(async () => {
   await addWorkspaceMember(fx, other, user("foreign").id, "owner");
   channel = await seedChannel(fx, ws, "connected", "pub-c1", "fixture_oauth");
   otherChannel = await seedChannel(fx, other, "connected", "pub-other", "fixture_oauth");
+  blindChannel = await seedChannel(fx, ws, "connected", "pub-blind", "fixture_blind");
 });
 afterAll(() => fx.close());
 
@@ -1125,5 +1131,119 @@ describe("the actions of the post detail come from the server", () => {
       actions: string[];
     }[];
     expect(targets[0]?.actions).toEqual(expected);
+  });
+});
+
+// Runs before the block below, which confirms posts of the same organization and so ends the wait of any later one.
+describe("the post detail's waiting state", () => {
+  it.each([
+    ["a live event", "NULL", "NULL", true],
+    ["a delivered event", "now()", "NULL", false],
+    ["a dead-lettered event", "NULL", "now()", false],
+  ])(
+    "marks a target as confirming only with %s on its publish operation",
+    async (_name, sent, dead, expected) => {
+      const p = await plant("published");
+      await fx.admin(async (client) => {
+        const op = (await client.query("SELECT id FROM app.operations WHERE variant_id = $1", [p.variant]))
+          .rows[0].id;
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query("UPDATE app.operations SET external_id = 'remote-1' WHERE id = $1", [op]);
+        await client.query("COMMIT");
+        await client.query(
+          `INSERT INTO app.outbox (workspace_id, type, payload, dispatched_at, dead_at)
+         VALUES ($1, 'operation.published', jsonb_build_object('operation_id', $2::uuid), ${sent}, ${dead})`,
+          [p.workspace, op],
+        );
+      });
+      const answered = await send(user("owner"), "GET", `${base(ws)}/${p.post}`);
+      const data = ((await answered.json()) as { data: { targets: { confirming?: boolean }[] } }).data;
+      expect(data.targets[0]?.confirming).toBe(expected);
+    },
+  );
+
+  it("never marks a target as confirming when its provider cannot read back, even with a live event", async () => {
+    const p = await plant("published", { channel: blindChannel });
+    await fx.admin(async (client) => {
+      const op = (await client.query("SELECT id FROM app.operations WHERE variant_id = $1", [p.variant]))
+        .rows[0].id;
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE app.operations SET external_id = 'remote-1' WHERE id = $1", [op]);
+      await client.query("COMMIT");
+      await client.query(
+        `INSERT INTO app.outbox (workspace_id, type, payload)
+         VALUES ($1, 'operation.published', jsonb_build_object('operation_id', $2::uuid))`,
+        [p.workspace, op],
+      );
+    });
+    const answered = await send(user("owner"), "GET", `${base(ws)}/${p.post}`);
+    const data = (
+      (await answered.json()) as { data: { targets: { confirms?: boolean; confirming?: boolean }[] } }
+    ).data;
+    expect([data.targets[0]?.confirms, data.targets[0]?.confirming]).toEqual([false, false]);
+  });
+});
+
+describe("the post detail's confirmation fields", () => {
+  const confirmRead = async (p: Planted, secondsAgo: number) =>
+    fx.admin(async (client) => {
+      const op = (await client.query("SELECT id FROM app.operations WHERE variant_id = $1", [p.variant]))
+        .rows[0].id;
+      await client.query(
+        `INSERT INTO app.operation_evidence (workspace_id, operation_id, kind, level, outcome_kind, external_id, source, observed_at)
+         VALUES ($1, $2, 'verified', 'read_back', 'post', 'remote-1', 'adapter', now() - make_interval(secs => $3::float8))`,
+        [p.workspace, op, secondsAgo],
+      );
+    });
+  const detail = async (who: User, workspace: string, p: Planted) => {
+    const answered = await send(who, "GET", `${base(workspace)}/${p.post}`);
+    return { status: answered.status, text: await answered.text() };
+  };
+
+  it("marks first_confirmed on the post that holds the organization's first read-back and confirms on a target whose provider reads back, and on no other post", async () => {
+    const [first, later] = [await plant("published"), await plant("published")];
+    await confirmRead(first, 120);
+    await confirmRead(later, 60);
+    const read = async (p: Planted) => {
+      const answered = await detail(user("owner"), ws, p);
+      const data = (
+        JSON.parse(answered.text) as {
+          data: { first_confirmed?: boolean; targets: { confirms?: boolean }[] };
+        }
+      ).data;
+      return [answered.status, data.first_confirmed, data.targets[0]?.confirms];
+    };
+    expect(await read(first)).toEqual([200, true, true]);
+    expect(await read(later)).toEqual([200, false, true]);
+  });
+
+  it("never shows confirms or first_confirmed to a reader of another workspace, whose request is a 404", async () => {
+    const mine = await plant("published");
+    await confirmRead(mine, 30);
+    const through = await detail(user("foreign"), other, mine);
+    const reverse = await detail(user("foreign"), ws, mine);
+    for (const answered of [through, reverse]) {
+      expect(answered.status).toBe(404);
+      expect(answered.text).not.toContain("first_confirmed");
+      expect(answered.text).not.toContain("confirms");
+      expect(answered.text).not.toContain("confirming");
+    }
+  });
+
+  it("derives first_confirmed per organization: another organization's earlier read-back neither gives nor takes it", async () => {
+    const [mine, foreign] = [
+      await plant("published"),
+      await plant("published", { workspace: other, channel: otherChannel }),
+    ];
+    await confirmRead(await plant("published"), 900);
+    await confirmRead(foreign, 600);
+    await confirmRead(mine, 10);
+    const flag = async (who: User, workspace: string, p: Planted) =>
+      (JSON.parse((await detail(who, workspace, p)).text) as { data: { first_confirmed?: boolean } }).data
+        .first_confirmed;
+    expect(await flag(user("foreign"), other, foreign)).toBe(true);
+    expect(await flag(user("admin"), ws, mine)).toBe(false);
   });
 });

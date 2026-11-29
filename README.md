@@ -301,12 +301,16 @@ A password check made later replaces the code check as the newest one, so such a
 recovery code signs in but records no identity check, so a person without the authenticator app signs in with a recovery
 code and cannot manage the second factor until they have a code of the app again.
 
+Changing `SHOUTORY_SESSION_SECRET` signs every person out at once, and every second-factor enrolment stops working,
+because the secret that sealed it can no longer open it: each person must enrol the authenticator app again. Rotate it only after a leak, and tell people first.
+
 ### Mail
 
 A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Marketing mail is a
 separate class on its own sender and carries one-click unsubscribe headers; no marketing mail exists yet. `shoutory mail
 check` reads the sending domain of `SHOUTORY_MAIL_FROM` and prints whether its SPF, DMARC and DKIM records are present; a
-missing record is advice and the command still exits 0.
+missing record is advice and the command still exits 0. What each record is and how to read it with `dig`:
+[docs/self-host/mail-authentication.md](docs/self-host/mail-authentication.md).
 
 ### Storage
 
@@ -331,6 +335,10 @@ that an operation which can still send it names, that is in the library, or that
 version of a post does not keep its media, so restoring a version whose media was collected is refused as unavailable. An
 object whose delete fails is logged by the asset's id (never its key or path) and tried again 30 days after the deletion,
 and a run that outlasts its 10 minutes stops and leaves the rest for the next night.
+
+With driver `s3`, any S3-compatible server works; SeaweedFS (Apache-2.0, licence file read 2026-11-29) is one you can run
+yourself. Create the bucket first, and add a lifecycle rule that aborts incomplete multipart uploads (see the warnings
+above).
 
 ### Logs and telemetry
 

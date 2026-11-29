@@ -9,6 +9,7 @@
     "node": "26.13.0"
   },
   "scripts": {
+    "prepare": "node scripts/install-hooks.mjs",
     "typecheck": "tsc -b",
     "lint": "biome check .",
     "test": "vitest run --passWithNoTests && node --test \"packages/testkit/test/*/*.test.mjs\"",

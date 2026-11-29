@@ -17,6 +17,7 @@ import {
   type Held,
   handBack,
   inJob,
+  limitScopeOf,
   type Operation,
   preflightMove,
   readOperation,
@@ -172,7 +173,13 @@ async function preflight(options: TurnOptions, held: Held): Promise<TurnResult> 
   if (pastSunset(manifest, clock()))
     return preflightMove(pool, held, { to: "paused", reasonCode: "api_sunset" });
   if (closing.aborted) return handBack(pool, held, "closed");
-  const denied = await takeLimits(pool, held, channel, "turn", () => signal.aborted || closing.aborted);
+  const denied = await takeLimits(
+    pool,
+    limitScopeOf(held),
+    channel,
+    "turn",
+    () => signal.aborted || closing.aborted,
+  );
   if (signal.aborted) return lost;
   if (closing.aborted) return handBack(pool, held, "closed");
   if (denied !== null) return preflightMove(pool, held, denied);

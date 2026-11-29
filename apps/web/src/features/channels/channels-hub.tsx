@@ -19,6 +19,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
 import {
@@ -567,6 +568,8 @@ function useAddDialog() {
   return { adding, setAdding, addRef };
 }
 
+const LOADING = <Trans id="channels.hub.loading">Loading your channels</Trans>;
+
 // Keyed by the workspace (see the page), so nothing of the old workspace can reach the new one.
 function ChannelsHub({ ws }: { ws: string }) {
   const { state, loadMore, retry, replaceRow, dropRow } = useChannelList(ws);
@@ -615,9 +618,7 @@ function ChannelsHub({ ws }: { ws: string }) {
         </p>
       ) : null}
       {state.status === "loading" ? (
-        <div role="status" aria-busy="true">
-          <Trans id="channels.hub.loading">Loading your channels</Trans>
-        </div>
+        <LoadingStatus label={LOADING} retry={tryAgain} className="min-h-64" />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={tryAgain} /> : null}
       {state.status === "ready" && state.rows.length > 0 ? (

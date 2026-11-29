@@ -1,12 +1,12 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { type RecordedExchange, scrubExchange } from "@shoutory/provider-sdk/conformance/recorded/scrubber";
 import { isFetchBlockedPort, listenLoopback } from "@shoutory/provider-sdk/loopback";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fixtureOAuthManifest } from "../../src/fixture-oauth/manifest.js";
 import { startFixtureOAuthSimulator } from "../../src/fixture-oauth/simulator.js";
 import { startOAuthFake } from "../../src/oauth-fake/server.js";
-import { type RecordedExchange, scrubExchange } from "../../src/recorded/scrubber.js";
 
 const CLIENT = "client-1";
 const REDIRECT = "http://127.0.0.1:9/callback";

@@ -240,6 +240,23 @@ const progressOf = async (id: string) =>
     )
   )[0] as Record<string, unknown>;
 
+describe("the pace of a poll under load", () => {
+  it("polls at most five due rows of a provider in one pass and the rest in the next", async () => {
+    reset({ processingPolls: 100 });
+    const made: Planted[] = [];
+    for (let row = 0; row < 7; row++) made.push(await processing());
+    expect(polls()).toHaveLength(0);
+    await poll();
+    expect(polls()).toHaveLength(5);
+    const stillDue = async () =>
+      (await Promise.all(made.map((one) => progressOf(one.id)))).filter((row) => Number(row.check_in) < 0);
+    expect(await stillDue()).toHaveLength(2);
+    await poll();
+    expect(polls()).toHaveLength(7);
+    expect(await stillDue()).toHaveLength(0);
+  });
+});
+
 describe("media that become ready", () => {
   it("are polled again when the instance says 206, then the operation reaches the commit start and publishes once", async () => {
     reset({ processingPolls: 2 });

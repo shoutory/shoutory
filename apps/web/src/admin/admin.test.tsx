@@ -87,6 +87,16 @@ describe("the provider apps screen", () => {
     expect(adminCalls(stub).map(([url]) => url)).toEqual(["/api/v1/admin/providers"]);
   });
 
+  it("scrolls inside a named region that takes focus, so a keyboard can reach a table wider than the screen", async () => {
+    const { host } = await openAdmin("/admin/providers");
+    const scroll = host.querySelector('[data-testid="providers-scroll"]');
+    expect(scroll?.getAttribute("role")).toBe("region");
+    expect(scroll?.getAttribute("aria-label")).toBe("Providers");
+    expect(scroll?.getAttribute("tabindex")).toBe("0");
+    expect(scroll?.querySelector("table")).not.toBeNull();
+    expect(scroll?.querySelector("table")?.hasAttribute("aria-label")).toBe(false);
+  });
+
   it.each([
     ["client_document", /publishes its own client document/i],
     ["none", /own bot token or webhook address/i],

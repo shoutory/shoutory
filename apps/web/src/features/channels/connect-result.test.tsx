@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CONNECT_CHANNEL,
   CONNECT_WS,
@@ -13,7 +13,11 @@ import {
   uuidWorkspaces,
 } from "../../../test/support/app";
 
-afterEach(closeApp);
+afterEach(() => {
+  closeApp();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 type Pairs = Array<[string, string]>;
 const OTHER_WS = "0190a000-0000-7000-8000-0000000000c2";
@@ -73,6 +77,19 @@ describe("each reason of the redirect", () => {
       closeApp();
     }
     expect(new Set(headlines).size).toBe(REASONS.length);
+  });
+});
+
+describe("a callback that was already used", () => {
+  it("says the sign-in took too long or was already used, saves nothing and links to the start page", async () => {
+    const { host, stub } = await visit([["reason", "start_again"]]);
+    expect(byId(host, "outcome-heading")?.textContent).toBe("This sign-in took too long or was already used");
+    expect(byId(host, "connect-meaning")?.textContent).toBe(
+      "Nothing was saved. Start the connection again from your channels.",
+    );
+    expect(hrefOf(host)).toBe("/");
+    expect(byId(host, "connected-name")).toBeNull();
+    expect(reads(stub)).toHaveLength(0);
   });
 });
 
@@ -282,6 +299,85 @@ describe("a visit with an ended session", () => {
     const { router } = await visit(pairs, { channel: () => refusal("unauthenticated", 401) });
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toBe(signIn(asked(pairs)));
+  });
+});
+
+// The posts of the workspace are answered here, beside the shared stub that does not know them.
+async function after(
+  posts: () => Response,
+  pairs: Pairs = [CH, WS],
+  locale: "en" | "ar" = "en",
+  api: Parameters<typeof stubApi>[0] = {},
+) {
+  stubApi({ workspaces: uuidWorkspaces(), ...api });
+  const inner = globalThis.fetch;
+  const asked: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, init?: RequestInit) => {
+      if (new URL(path, "http://same-origin.invalid").pathname !== `/api/v1/workspaces/${CONNECT_WS}/posts`) {
+        return inner(path, init);
+      }
+      asked.push(path);
+      return Promise.resolve(posts());
+    }),
+  );
+  const opened = await openApp(`/connect/result?${new URLSearchParams(pairs)}`, locale);
+  await settle();
+  return { asked, ...opened };
+}
+
+describe("the first post step after a connection", () => {
+  const none = () => json({ data: [], meta: { next_cursor: null } });
+  const step = (host: ParentNode) => byId(host, "first-post-step");
+  const hrefs = (host: ParentNode) =>
+    [...(step(host)?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));
+
+  it("offers to write the first post with this channel, or to do it later, when the workspace has no post", async () => {
+    const { host } = await after(none);
+    expect(hrefs(host)).toEqual([
+      `/w/${CONNECT_WS}/posts/new?channel=${CONNECT_CHANNEL}`,
+      `/w/${CONNECT_WS}`,
+    ]);
+  });
+
+  it.each([
+    ["by default", null, "Step 3 of 3", "en"],
+    ["with Arabic-Indic digits", "arab", "الخطوة ٣ من ٣", "ar"],
+  ] as const)("counts its step %s through the number formatter", async (_name, digits, words, locale) => {
+    if (digits !== null) localStorage.setItem("shoutory.digits", digits);
+    const { host } = await after(none, [CH, WS], locale);
+    expect(step(host)?.textContent).toContain(words);
+  });
+
+  it.each([
+    [
+      "a workspace that already has a post",
+      () => json({ data: [{ id: "p1" }], meta: { next_cursor: null } }),
+    ],
+    ["a read of the posts that fails", () => refusal("internal_error", 500)],
+  ])("offers nothing for %s", async (_name, answer) => {
+    const { host } = await after(answer);
+    expect(outcomeOf(host)).toBe("connected");
+    expect(step(host)).toBeNull();
+  });
+
+  it.each([
+    [
+      "a channel that is not connected",
+      () => json({ data: channelRow({ connection_state: "needs_reconnect" }) }),
+      [CH, WS],
+    ],
+    ["a wrong account", () => json({ data: channelRow() }), [["reason", "wrong_account"], CH, WS]],
+  ] as Array<[string, () => Response, Pairs]>)("offers nothing for %s", async (_name, channel, pairs) => {
+    const { host, asked } = await after(none, pairs, "en", { channel });
+    expect(step(host)).toBeNull();
+    expect(asked).toHaveLength(0);
+  });
+
+  it("says it in Arabic", async () => {
+    const { host } = await after(none, [CH, WS], "ar");
+    expect(step(host)?.textContent).toContain("اكتب");
   });
 });
 

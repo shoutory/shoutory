@@ -22,13 +22,25 @@ const exchangeSchema: z.ZodType<RecordedExchange> = z.strictObject({
   response: z.strictObject({ status: z.number().int().min(100).max(599), headers, body }),
 });
 
-const answersSchema = z.array(exchangeSchema).max(MAX_ENTRIES);
+// `live` answers came from a real service; `simulator` answers came from our own, and never count as live.
+const recordingSchema = z.strictObject({
+  origin: z.enum(["live", "simulator"]),
+  exchanges: z.array(exchangeSchema).max(MAX_ENTRIES),
+});
+
+export type RecordingOrigin = z.infer<typeof recordingSchema>["origin"];
+export interface Recording {
+  readonly origin: RecordingOrigin;
+  readonly exchanges: readonly RecordedExchange[];
+}
 
 // A file the scrubber would still change is a raw capture and is refused; the message names the exchange, never its content.
-export function loadRecordedAnswers(text: string): readonly RecordedExchange[] {
+export function loadRecordedAnswers(text: string): Recording {
   if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw new Error("recorded answers file is too large");
-  const exchanges = answersSchema.parse(JSON.parse(text));
-  const raw = exchanges.findIndex((exchange) => !isDeepStrictEqual(scrubExchange(exchange), exchange));
+  const recording = recordingSchema.parse(JSON.parse(text));
+  const raw = recording.exchanges.findIndex(
+    (exchange) => !isDeepStrictEqual(scrubExchange(exchange), exchange),
+  );
   if (raw >= 0) throw new Error(`recorded exchange ${raw} still holds a secret: scrub the capture first`);
-  return exchanges;
+  return recording;
 }

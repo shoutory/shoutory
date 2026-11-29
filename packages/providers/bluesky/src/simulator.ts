@@ -75,6 +75,8 @@ export interface BlueskySimulator extends Simulator {
   /** How many createRecord requests reached the handler (a nonce refusal is not one). */
   created(): number;
   records(): ReadonlyMap<string, StoredRecord>;
+  /** The tokens every grant of this simulator hands out, for a run that scans its own logs for them. */
+  issuedTokens(): { readonly accessToken: string; readonly refreshToken: string };
 }
 
 export interface StoredRecord {
@@ -114,7 +116,14 @@ interface State {
   readonly records: Map<string, StoredRecord>;
   readonly blobs: Map<string, number>;
   /** The pushed requests, newest last: the code grant is checked against the newest. */
-  readonly pushed: { readonly challenge: string; readonly redirectUri: string }[];
+  readonly pushed: {
+    readonly requestUri: string;
+    readonly clientId: string;
+    readonly state: string;
+    readonly challenge: string;
+    readonly redirectUri: string;
+    used: boolean;
+  }[];
   created: number;
   counter: number;
 }
@@ -282,6 +291,26 @@ const didDocument = (id: string, alsoKnownAs: string[]) => ({
   ],
 });
 
+// The browser's step: the pushed request is found by its `request_uri` and the browser goes back to the redirect address
+// with `code`, `state` and `iss` (atproto.com/specs/oauth, "Summary of Authorization Flow", read 2026-11-29). The atproto
+// page does not say how an unknown or reused request URI is answered; RFC 9126 section 4 (read 2026-11-29) says a request
+// URI is used once, so such a request is refused as `invalid_request` (RFC 9126 section 2.3) and never redirected. VERIFY
+// against a real authorization server.
+const authorize =
+  (state: State): Handler =>
+  (request) => {
+    const pushed = state.pushed.find((entry) => entry.requestUri === request.query.get("request_uri"));
+    if (pushed === undefined || pushed.used || pushed.clientId !== request.query.get("client_id")) {
+      return fail(400, "invalid_request");
+    }
+    pushed.used = true;
+    const back = new URL(pushed.redirectUri);
+    back.searchParams.set("code", `bluesky-code-${++state.counter}`);
+    back.searchParams.set("state", pushed.state);
+    back.searchParams.set("iss", WORLD.issuer);
+    return { status: 302, headers: { location: back.href } };
+  };
+
 const authorizationServer = (state: State): Record<string, Handler> => ({
   "POST /oauth/par": (request) => {
     const fields = form(request);
@@ -293,12 +322,18 @@ const authorizationServer = (state: State): Record<string, Handler> => ({
       Boolean(fields.code_challenge) &&
       fields.scope?.split(" ").includes("atproto") === true;
     if (!valid) return fail(400, "invalid_request");
-    state.pushed.push({ challenge: fields.code_challenge ?? "", redirectUri: fields.redirect_uri ?? "" });
-    return {
-      status: 201,
-      body: { request_uri: `urn:ietf:params:oauth:request_uri:req-${++state.counter}`, expires_in: 90 },
-    };
+    const requestUri = `urn:ietf:params:oauth:request_uri:req-${++state.counter}`;
+    state.pushed.push({
+      requestUri,
+      clientId: fields.client_id ?? "",
+      state: fields.state ?? "",
+      challenge: fields.code_challenge ?? "",
+      redirectUri: fields.redirect_uri ?? "",
+      used: false,
+    });
+    return { status: 201, body: { request_uri: requestUri, expires_in: 90 } };
   },
+  "GET /oauth/authorize": authorize(state),
   "POST /oauth/token": (request) => {
     const fields = form(request);
     const refused =
@@ -461,6 +496,7 @@ export async function startBlueskySimulator(options: BlueskySimulatorOptions): P
   });
   return {
     ...simulator,
+    issuedTokens: () => ({ accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN }),
     arm(operation, fault): void {
       // The matrix plays "the post is not there" as a 404 on a delete: here that post is really gone, so the read that
       // follows a 404 on a delete finds it gone too.

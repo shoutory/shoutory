@@ -614,6 +614,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "ledger_state_counts", args: "", callers: ["shoutory_app"] },
+  { name: "confirmed_publishes", args: "p_org uuid", callers: [], helper: true },
+  { name: "confirmation_candidate", args: "p_ws uuid, p_op uuid", callers: ["shoutory_worker"] },
+  { name: "first_post_confirmed", args: "p_ws uuid", callers: ["shoutory_app"] },
+  { name: "confirming_operations", args: "p_ws uuid", callers: ["shoutory_app"] },
+  { name: "activation_metrics", args: "", callers: ["shoutory_app"] },
   {
     name: "claim_polls",
     args: "p_queue text, p_limit integer, p_owner text, p_lease_seconds integer",

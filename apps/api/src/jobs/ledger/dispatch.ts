@@ -32,6 +32,7 @@ import {
   type Held,
   handBack,
   inJob,
+  limitScopeOf,
   move,
   movedOrLost,
   preflightMove,
@@ -285,7 +286,13 @@ async function prepareStep(
   const timeout = timeoutOf(deps, held, seconds);
   if (timeout === null) return handBack(deps.pool, held, "handed_back");
   if (uploading) {
-    const denied = await takeLimits(deps.pool, held, channel, "upload", () => held.signal.aborted);
+    const denied = await takeLimits(
+      deps.pool,
+      limitScopeOf(held),
+      channel,
+      "upload",
+      () => held.signal.aborted,
+    );
     if (held.signal.aborted) return lostTurn(held);
     if (denied !== null) return preflightMove(deps.pool, held, denied);
   }
@@ -507,7 +514,13 @@ async function replyParent(
 }
 
 async function deleteBucket(deps: Dispatcher, held: Held, channel: ChannelFacts): Promise<TurnResult | null> {
-  const denied = await takeLimits(deps.pool, held, channel, "delete", () => held.signal.aborted);
+  const denied = await takeLimits(
+    deps.pool,
+    limitScopeOf(held),
+    channel,
+    "delete",
+    () => held.signal.aborted,
+  );
   if (held.signal.aborted) return lostTurn(held);
   return denied === null ? null : preflightMove(deps.pool, held, denied);
 }

@@ -14,7 +14,7 @@ export const factsOf = (channel: ChannelFacts) => ({
 // The token is refreshed first when it is due, so a send never goes out with one the provider has already let expire.
 export async function accessOf(
   credentials: CredentialService,
-  operation: Operation,
+  operation: Pick<Operation, "workspace_id" | "channel_id">,
   channel: { readonly instanceHost?: string | undefined; readonly providerAccountId?: string | undefined },
 ): Promise<Access> {
   const usable = await credentials.usable(operation.workspace_id, operation.channel_id);

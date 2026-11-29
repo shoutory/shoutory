@@ -16,6 +16,7 @@ import {
 import type { Logger } from "../logging/logger.js";
 import { sweepStaleFiles } from "../storage/fs-sweep.js";
 import { createBoss } from "./boss.js";
+import { confirmationHandler } from "./confirmation-read-back.js";
 import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
 import { refuseEgress } from "./ledger/held.js";
 import { subscribePublish } from "./ledger/subscribe.js";
@@ -320,12 +321,15 @@ export async function startWorker({
   const closing = new AbortController();
   const beat = () =>
     withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role]));
-  const handlers = { "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }) };
-  const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
   const sender = createMailSender({ ...mail, pool, logger, intervalMs: mailIntervalMs });
   const egress = { fetchFor, resolveTxt };
   const providers = channelProvidersOf(registry, adapters);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
+  const handlers = {
+    "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
+    "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
+  };
+  const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
   const sends = { pool, boss, registry, logger, adapters, ...egress, credentials, storage: media.storage };
   const ledger = createLedgerTick({
     ...sends,

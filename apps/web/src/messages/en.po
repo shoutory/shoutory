@@ -905,12 +905,32 @@ msgid "auth.setup.password_heading"
 msgstr "Confirm your password"
 
 #. js-lingui-explicit-id
-msgid "posts.evidence.answer"
-msgstr "Confirmed by <0>{provider}</0>'s answer"
+msgid "posts.evidence.accepted"
+msgstr "Sent, <0>{provider}</0> accepted it"
 
 #. js-lingui-explicit-id
-msgid "posts.evidence.read_back"
-msgstr "Confirmed by reading the post back"
+msgid "posts.evidence.confirmed"
+msgstr "Confirmed"
+
+#. js-lingui-explicit-id
+msgid "posts.evidence.waiting"
+msgstr "Sent, waiting to confirm"
+
+#. js-lingui-explicit-id
+msgid "posts.evidence.sent"
+msgstr "Sent"
+
+#. js-lingui-explicit-id
+msgid "first_post.confirmed"
+msgstr "Your first post is live and confirmed"
+
+#. js-lingui-explicit-id
+msgid "first_post.next_post"
+msgstr "Write another post"
+
+#. js-lingui-explicit-id
+msgid "first_post.next_channel"
+msgstr "Connect another channel"
 
 #. js-lingui-explicit-id
 msgid "posts.evidence.you"
@@ -2001,6 +2021,50 @@ msgstr "Not set"
 #. js-lingui-explicit-id
 msgid "shell.palette.empty"
 msgstr "Nothing found"
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.title"
+msgstr "Finish setting up"
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.channel"
+msgstr "Connect your first channel"
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.post"
+msgstr "Write your first post"
+
+#. js-lingui-explicit-id
+msgid "onboarding.connect.title"
+msgstr "Connect your first channel"
+
+#. js-lingui-explicit-id
+msgid "onboarding.connect.step"
+msgstr "Step {step} of {total}"
+
+#. js-lingui-explicit-id
+msgid "onboarding.connect.start"
+msgstr "Connect a channel"
+
+#. js-lingui-explicit-id
+msgid "onboarding.later"
+msgstr "Do this later"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.title"
+msgstr "Your first post"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.step"
+msgstr "Step {step} of {total}"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.write"
+msgstr "Write a post"
+
+#. js-lingui-explicit-id
+msgid "connect.result.first_post.later"
+msgstr "Do this later"
 
 #. js-lingui-explicit-id
 msgid "shell.workspace.empty_title"

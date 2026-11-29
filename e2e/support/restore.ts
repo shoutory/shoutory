@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { test } from "@playwright/test";
+import { request, test } from "@playwright/test";
 import { FOUNDER_STATE } from "./journey";
 import { APP_ORIGIN, composeInStack, STATE_DIR } from "./stack";
 
@@ -77,12 +77,17 @@ export function databaseFacts(): DatabaseFacts {
 // A mail link sealed in the outbox and never sent is the only row `secrets check` can read.
 export async function plantUnsentLink(email: string): Promise<void> {
   composeInStack(["stop", "mail"]);
-  const answer = await fetch(`${APP_ORIGIN}/api/auth/request-password-reset`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: APP_ORIGIN, "X-Shoutory-Client": "web" },
-    body: JSON.stringify({ email }),
-  });
-  if (!answer.ok) throw new Error(`the password reset request answered ${answer.status}`);
+  // Node does not trust the run's test CA, so the call goes through the test runner's own client.
+  const client = await request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const answer = await client.post(`${APP_ORIGIN}/api/auth/request-password-reset`, {
+      headers: { origin: APP_ORIGIN, "X-Shoutory-Client": "web" },
+      data: { email },
+    });
+    if (!answer.ok()) throw new Error(`the password reset request answered ${answer.status()}`);
+  } finally {
+    await client.dispose();
+  }
   const deadline = Date.now() + WAIT_MS;
   while (Number(psql("SELECT count(*) FROM app.email_outbox WHERE link_ciphertext IS NOT NULL")) < 1) {
     if (Date.now() > deadline) throw new Error("no sealed mail link reached the outbox");

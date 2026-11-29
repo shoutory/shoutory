@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type Api,
   CONNECT_WS,
@@ -53,6 +53,45 @@ function deferred() {
   });
   return { answer: () => promise, release };
 }
+
+describe("the hub while the list is on its way", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["299 ms", 299, ""],
+    ["301 ms", 301, "Loading your channels"],
+    ["10.1 s", 10_100, "Still loading"],
+  ])(
+    "after %s the status region says '%s', and is there from the start",
+    async (_name, elapsed, expected) => {
+      vi.useFakeTimers();
+      stubApi({ workspaces: uuidWorkspaces(), channelList: deferred().answer });
+      const { host } = await openApp(PATH);
+      const region = byId(host, "hub-state")?.querySelector('[role="status"]');
+      expect(region?.getAttribute("aria-busy")).toBe("true");
+      await act(() => vi.advanceTimersByTimeAsync(elapsed));
+      if (expected === "") expect(region?.textContent).toBe("");
+      else expect(region?.textContent).toContain(expected);
+      if (elapsed > 10_000) expect(region?.querySelector("button")).not.toBeNull();
+    },
+  );
+
+  it("reads the list again from Retry once it is slow, and then lists the channels", async () => {
+    vi.useFakeTimers();
+    let slow = true;
+    const stub = stubApi({
+      workspaces: uuidWorkspaces(),
+      channelList: () => (slow ? new Promise<Response>(() => undefined) : channelPage([row(1)])),
+    });
+    const { host } = await openApp(PATH);
+    await act(() => vi.advanceTimersByTimeAsync(10_100));
+    slow = false;
+    click(byId(host, "hub-state")?.querySelector("button") as HTMLElement);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(stateOf(host)).toBe("list");
+    expect(listCalls(stub)).toHaveLength(2);
+  });
+});
 
 describe("the hub page", () => {
   it.each<[string, () => Api, string, boolean]>([

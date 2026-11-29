@@ -115,23 +115,70 @@ const evidence = (level: string, change: Record<string, unknown> = {}) => ({
   ...change,
 });
 
+describe("the first confirmed post", () => {
+  it("shows the confirmed state, with its own test id, only on the post that holds the first confirmation", async () => {
+    const answered = (first: boolean) => ({
+      postDetail: () =>
+        detailAnswer([target(1, { evidence: [evidence("read_back")] })], { first_confirmed: first }),
+    });
+    const first = await visit(answered(true));
+    expect(text(first.host, "first-post-confirmed")).toContain("confirmed");
+    await closeApp();
+    const later = await visit(answered(false));
+    expect(byId(later.host, "first-post-confirmed")).toBeNull();
+  });
+
+  it("is announced: the card sits in a status region that already exists while the post waits to confirm", async () => {
+    const waiting = await visit({
+      postDetail: () => detailAnswer([target(1, { confirming: true })], { first_confirmed: false }),
+    });
+    const region = waiting.host.querySelector('[data-testid="first-post-region"]');
+    expect(region?.getAttribute("role")).toBe("status");
+    expect(region?.textContent).toBe("");
+    await closeApp();
+    const done = await visit({
+      postDetail: () =>
+        detailAnswer([target(1, { evidence: [evidence("read_back")] })], { first_confirmed: true }),
+    });
+    expect(
+      done.host.querySelector('[data-testid="first-post-region"] [data-testid="first-post-confirmed"]'),
+    ).not.toBeNull();
+  });
+});
+
 describe("evidence and attempts", () => {
-  it.each<[string, unknown[], string]>([
-    ["a receipt", [evidence("receipt")], "Confirmed by Fixture Network's answer"],
-    ["a read back", [evidence("read_back")], "Confirmed by reading the post back"],
-    ["a person", [evidence("human", { kind: "human_confirmed" })], "Confirmed by you"],
+  it.each<[string, unknown[], Record<string, unknown>, string]>([
+    ["a receipt", [evidence("receipt")], {}, "Sent, Fixture Network accepted it"],
+    [
+      "a receipt waiting for its read",
+      [evidence("receipt")],
+      { confirming: true },
+      "Sent, waiting to confirm",
+    ],
+    [
+      "a receipt whose read has ended",
+      [evidence("receipt")],
+      { confirming: false },
+      "Sent, Fixture Network accepted it",
+    ],
+    ["a receipt whose provider cannot be read", [evidence("receipt")], { confirms: false }, "Sent"],
+    ["a read back", [evidence("read_back")], {}, "Confirmed"],
+    ["a read back still marked confirming", [evidence("read_back")], { confirming: true }, "Confirmed"],
+    ["a person", [evidence("human", { kind: "human_confirmed" })], {}, "Confirmed by you"],
     [
       "a read back, then a newer receipt: the stronger one stays",
       [evidence("receipt", { observed_at: "2026-11-27T12:00:00.000Z" }), evidence("read_back")],
-      "Confirmed by reading the post back",
+      {},
+      "Confirmed",
     ],
     [
       "a person's word, then a newer receipt: the receipt is stronger",
       [evidence("receipt", { observed_at: "2026-11-27T12:00:00.000Z" }), evidence("human")],
-      "Confirmed by Fixture Network's answer",
+      {},
+      "Sent, Fixture Network accepted it",
     ],
-  ])("the evidence line for %s", async (_name, list, line) => {
-    const { host } = await visit(showing(target(1, { evidence: list })));
+  ])("the evidence line for %s", async (_name, list, change, line) => {
+    const { host } = await visit(showing(target(1, { evidence: list, ...change })));
     expect(text(host, "target-evidence")).toBe(line);
   });
 

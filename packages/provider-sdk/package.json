@@ -57,6 +57,34 @@
       "source": "./src/conformance/kit.ts",
       "default": "./dist/conformance/kit.js"
     },
+    "./conformance/plan": {
+      "source": "./src/conformance/plan.ts",
+      "default": "./dist/conformance/plan.js"
+    },
+    "./conformance/run": {
+      "source": "./src/conformance/run.ts",
+      "default": "./dist/conformance/run.js"
+    },
+    "./conformance/scenarios": {
+      "source": "./src/conformance/scenarios.ts",
+      "default": "./dist/conformance/scenarios.js"
+    },
+    "./conformance/recorded/placeholders": {
+      "source": "./src/conformance/recorded/placeholders.ts",
+      "default": "./dist/conformance/recorded/placeholders.js"
+    },
+    "./conformance/recorded/record": {
+      "source": "./src/conformance/recorded/record.ts",
+      "default": "./dist/conformance/recorded/record.js"
+    },
+    "./conformance/recorded/scrubber": {
+      "source": "./src/conformance/recorded/scrubber.ts",
+      "default": "./dist/conformance/recorded/scrubber.js"
+    },
+    "./conformance/recorded/loader": {
+      "source": "./src/conformance/recorded/loader.ts",
+      "default": "./dist/conformance/recorded/loader.js"
+    },
     "./conformance/fault-matrix": {
       "source": "./src/conformance/fault-matrix.ts",
       "default": "./dist/conformance/fault-matrix.js"

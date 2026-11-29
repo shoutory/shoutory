@@ -1,7 +1,7 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import { type ReactElement, useEffect, useState } from "react";
+import type { ReactElement } from "react";
 import { Outlet, type Params, type RouteObject, replace, useMatches, useRouteError } from "react-router";
 import { ProfilePage } from "./account/profile";
 import { SecurityPage } from "./account/security";
@@ -54,7 +54,7 @@ import {
   type ShellData,
   shellLoader,
 } from "./shell/shell-data";
-import { Button } from "./ui/button";
+import { LoadingStatus } from "./ui/loading-status";
 
 const TITLES = {
   signIn: msg({ id: "system.sign_in.title", message: "Sign in" }),
@@ -152,31 +152,13 @@ function Root() {
   );
 }
 
-const SKELETON_DELAY_MS = 300;
-const STILL_LOADING_MS = 10_000;
-
 function Pending() {
-  const [stage, setStage] = useState<"quiet" | "loading" | "slow">("quiet");
-  useEffect(() => {
-    const first = setTimeout(() => setStage("loading"), SKELETON_DELAY_MS);
-    const second = setTimeout(() => setStage("slow"), STILL_LOADING_MS);
-    return () => {
-      clearTimeout(first);
-      clearTimeout(second);
-    };
-  }, []);
   return (
-    <div role="status" aria-busy="true" className="flex flex-col items-start gap-3 px-5 py-10">
-      {stage === "loading" ? <Trans id="system.loading">Loading</Trans> : null}
-      {stage === "slow" ? (
-        <>
-          <Trans id="shell.still_loading">Still loading</Trans>
-          <Button onPress={() => window.location.reload()}>
-            <Trans id="system.error.retry">Retry</Trans>
-          </Button>
-        </>
-      ) : null}
-    </div>
+    <LoadingStatus
+      label={<Trans id="system.loading">Loading</Trans>}
+      retry={() => window.location.reload()}
+      className="px-5 py-10"
+    />
   );
 }
 

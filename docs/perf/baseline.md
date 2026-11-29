@@ -22,6 +22,17 @@ SHOUTORY_PERF_DATABASE_URL=postgres://… node perf/baseline/pgboss-idle.mjs    
 
 The queue run used a throwaway `postgres:18.6-alpine` container with a scratch database.
 
+Publishing adds three measurements to the same scripts:
+
+```
+node perf/baseline/api-latency.mjs     # also times the post list and the channel list, n=200 each, at every size
+node perf/baseline/page-load.mjs [20]  # cold loads of the composer and of a post's page on the image
+node perf/dispatch.mjs                 # the delay of a due post at the 30 s tick (needs the built packages)
+```
+
+`pgboss-idle.mjs` now also prints the commits per poll. A run is valid only on a host with nothing else running and no
+other container: both image scripts refuse to start otherwise, and the dispatch run measures after a build.
+
 ## Memory (idle, role `all`)
 
 Read with `docker stats --no-stream` after 300 s with one organization and one workspace (the first journey's state).
@@ -57,13 +68,27 @@ yet, so its numbers are the first measurement the budget is set from.
 40 queues polled every 30 s on a scratch database with nothing else connected, for 120 s: 305 transactions
 committed, 2.54 per second (about 1.9 per poll).
 
+## Publishing: post and channel lists, page load, claim delay
+
+No numbers are recorded for these yet: a number from a host that runs other work is never recorded here (a measurement
+runs alone). The next run on an idle host fills this table:
+
+| Measurement | Command | Result |
+|---|---|---|
+| `GET` post list and channel list, p95 at each size | `api-latency.mjs` | none recorded |
+| Cold page load of the composer: DOMContentLoaded, load, heading, largest paint (p50 / p95) | `page-load.mjs` | none recorded |
+| Cold page load of a post's page, the same four | `page-load.mjs` | none recorded |
+| Due post claimed within 60 s at the 30 s tick | `dispatch.mjs` | none recorded |
+
+The page-load budget stays VERIFY until the first recorded run sets it.
+
 ## Limits of these numbers
 
 - **Sign-in samples.** One address holds 60 sign-in tokens and gets one back every 15 s, so one machine takes at most
   60 sign-ins in a burst. The script takes 50 on one account and waits 11 minutes before each further size.
 - **Organizations.** An organization holds at most 100 workspaces, so 500 workspaces are 5 organizations.
-- **Not measured.** Page-load and server-sent-event latency (there is no event stream yet) and the database under a
-  size limit.
+- **Not measured.** Server-sent-event latency (there is no event stream yet), page load until a run on an idle host
+  records it (above), and the database under a size limit.
 - **One run.** There is no repetition and no confidence interval; a difference of a few milliseconds between sizes
   is noise.
 

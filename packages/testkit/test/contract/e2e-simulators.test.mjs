@@ -6,12 +6,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "yaml";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const { ALL_HOSTS } = await import(pathToFileURL(join(root, "e2e/fixtures/simulators-plan.ts")).href);
+const { ALL_HOSTS, APP_HOST } = await import(
+  pathToFileURL(join(root, "e2e/fixtures/simulators-plan.ts")).href
+);
 const { services, networks } = parse(readFileSync(join(root, "e2e/support/compose.e2e.yml"), "utf8"));
 
-test("the simulators container answers to every host the adapters call, and to no other name", () => {
+test("the simulators container answers to every host the adapters call and to the app's own name, and to no other name", () => {
   const aliases = services.simulators?.networks?.default?.aliases ?? [];
-  assert.deepEqual([...aliases].sort(), [...ALL_HOSTS].sort());
+  assert.deepEqual([...aliases].sort(), [...ALL_HOSTS, APP_HOST].sort());
+});
+
+test("the app is opened by a name under the reserved .test domain, never by localhost, so a provider that needs a public origin gets one", () => {
+  assert.match(APP_HOST, /^[a-z0-9.-]+\.test$/);
+  const stack = readFileSync(join(root, "e2e/support/stack.ts"), "utf8");
+  assert.match(stack, /APP_ORIGIN = `https:\/\/\$\{APP_HOST\}/);
+  assert.doesNotMatch(stack, /https:\/\/localhost/);
 });
 
 test("the e2e network is pinned to the subnet the app's egress allowlist names, and the allowlist names nothing else", () => {

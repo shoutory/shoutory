@@ -279,7 +279,7 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
   const facts = factsOfDetail(target);
   const word = wordOf(facts);
   const pause = usePauseReason(target.operation?.reason_code, named.provider);
-  const line = word === "published" ? evidenceLine(target.evidence) : null;
+  const line = word === "published" ? evidenceLine(target) : null;
   const address = permalinkOf(target.evidence);
   const context = { provider: named.provider, channel: named.channel };
   return (
@@ -330,6 +330,31 @@ function RefreshNote({ failed, at }: { failed: ApiError | null; at: Date }) {
   );
 }
 
+// The status region is mounted while a read is coming and keeps its place, so the card arriving is announced and moves
+// nothing below it.
+function FirstConfirmed({ ws, confirmed, waiting }: { ws: string; confirmed: boolean; waiting: boolean }) {
+  if (!confirmed && !waiting) return null;
+  return (
+    <div data-testid="first-post-region" role="status" className="min-h-20">
+      {confirmed ? (
+        <section data-testid="first-post-confirmed" className="flex flex-col gap-1">
+          <h3 className="font-medium">
+            <Trans id="first_post.confirmed">Your first post is live and confirmed</Trans>
+          </h3>
+          <p className="flex flex-wrap gap-x-4 text-sm">
+            <Link to={`/w/${ws}/posts/new`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
+              <Trans id="first_post.next_post">Write another post</Trans>
+            </Link>
+            <Link to={`/w/${ws}/channels`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
+              <Trans id="first_post.next_channel">Connect another channel</Trans>
+            </Link>
+          </p>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () => void }) {
   const { detail, refreshFailed: failed, readAt } = ready;
   const names = useNames(ws);
@@ -354,6 +379,11 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
           </p>
         )}
       </section>
+      <FirstConfirmed
+        ws={ws}
+        confirmed={detail.first_confirmed === true}
+        waiting={detail.targets.some((target) => target.confirming === true)}
+      />
       <RefreshNote failed={failed} at={readAt} />
       <ul className="flex flex-col gap-3">
         {detail.targets.map((target) => (

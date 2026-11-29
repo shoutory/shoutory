@@ -15,7 +15,16 @@ import {
   timeoutOf,
 } from "./dispatch.js";
 import { hold } from "./heartbeat.js";
-import { type ChannelFacts, type Held, inJob, move, readOperation, sqlOf, takeLimits } from "./held.js";
+import {
+  type ChannelFacts,
+  type Held,
+  inJob,
+  limitScopeOf,
+  move,
+  readOperation,
+  sqlOf,
+  takeLimits,
+} from "./held.js";
 import { readTarget, type TurnOptions } from "./turn.js";
 
 // One pass polls at most this many rows of a provider, so one pass never holds the worker for ever.
@@ -237,7 +246,7 @@ async function ready(
   if (recorded !== "recorded") return;
   const denied = await takeLimits(
     deps.pool,
-    held,
+    limitScopeOf(held),
     channel,
     "turn",
     () => held.signal.aborted || deps.closing.aborted,
