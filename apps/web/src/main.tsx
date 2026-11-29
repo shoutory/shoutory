@@ -7,6 +7,7 @@ import { App } from "./app.js";
 import { CatalogFallback } from "./i18n/catalog-fallback.js";
 import { activateLocale, detectLocale, storedLocale } from "./i18n/i18n.js";
 import "./index.css";
+import { AriaLocale } from "./ui/localized.js";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
@@ -19,7 +20,9 @@ createRoot(root).render(
   <StrictMode>
     {loaded ? (
       <I18nProvider i18n={i18n}>
-        <App />
+        <AriaLocale>
+          <App />
+        </AriaLocale>
       </I18nProvider>
     ) : (
       <CatalogFallback />

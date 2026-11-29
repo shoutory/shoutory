@@ -1,20 +1,48 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  Button,
+  ComboBox,
+  Group,
+  Input,
+  Label,
+  ListBox,
+  ListBoxItem,
+  useLocale,
+} from "react-aria-components";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { setDigits } from "../account/prefs";
+import { activateLocale } from "../i18n/i18n";
 import { DirText } from "./dir-text";
-import { LocalizedDateTime, LocalizedNumber } from "./localized";
+import { AriaLocale, LocalizedDateTime, LocalizedNumber } from "./localized";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-afterEach(() => document.body.replaceChildren());
+// Every root is unmounted after its test: an unmounted root no longer listens for a digit change.
+const roots: Root[] = [];
+
+afterEach(() => {
+  act(() => {
+    for (const root of roots.splice(0)) root.unmount();
+  });
+  document.body.replaceChildren();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+function mount(host: HTMLElement, element: React.ReactElement) {
+  const root = createRoot(host);
+  roots.push(root);
+  act(() => root.render(element));
+}
 
 function render(locale: "en" | "ar", element: React.ReactElement) {
   i18n.load(locale, {});
   i18n.activate(locale);
   const host = document.body.appendChild(document.createElement("div"));
-  act(() => createRoot(host).render(<I18nProvider i18n={i18n}>{element}</I18nProvider>));
+  mount(host, <I18nProvider i18n={i18n}>{element}</I18nProvider>);
   return host;
 }
 
@@ -60,5 +88,72 @@ describe("localized values", () => {
     const host = render("ar", <LocalizedDateTime value={INSTANT} timeZone="UTC" />);
     expect(host.textContent).toContain("2026");
     expect(host.textContent).not.toMatch(/[٠-٩]/);
+  });
+});
+
+function Probe() {
+  const { locale, direction } = useLocale();
+  return <p data-testid="probe">{`${locale} ${direction} ${new Intl.NumberFormat(locale).format(123)}`}</p>;
+}
+
+// What the app renders around every screen: Lingui's provider, then the language React Aria follows.
+function renderApp(locale: "en" | "ar", digits: "latn" | "arab") {
+  setDigits(digits);
+  i18n.load(locale, {});
+  i18n.activate(locale);
+  const host = document.body.appendChild(document.createElement("div"));
+  mount(
+    host,
+    <I18nProvider i18n={i18n}>
+      <AriaLocale>
+        <Probe />
+        <ComboBox>
+          <Label>Organization</Label>
+          <Group>
+            <Input />
+            <Button data-testid="open">v</Button>
+          </Group>
+          <ListBox>
+            <ListBoxItem>One</ListBoxItem>
+          </ListBox>
+        </ComboBox>
+      </AriaLocale>
+    </I18nProvider>,
+  );
+  return host;
+}
+
+describe("the language React Aria follows", () => {
+  it.each([
+    ["en", "latn", "en-u-nu-latn-ca-gregory ltr 123", "Show suggestions"],
+    ["ar", "latn", "ar-u-nu-latn-ca-gregory rtl 123", undefined],
+    ["ar", "arab", "ar-u-nu-arab-ca-gregory rtl ١٢٣", undefined],
+  ] as const)("%s with %s digits, in a browser that asks for English", (locale, digits, probe, label) => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
+    const host = renderApp(locale, digits);
+    expect(host.querySelector("[data-testid=probe]")?.textContent).toBe(probe);
+    const name = host.querySelector("[data-testid=open]")?.getAttribute("aria-label") ?? "";
+    if (label) expect(name).toBe(label);
+    else expect(name).toMatch(/[؀-ۿ]/);
+  });
+
+  // The profile changes the language through `activateLocale` and the digits through `setDigits`, while the screens
+  // stay mounted.
+  it("follows a language and a digit change made while it is rendered", async () => {
+    vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
+    const host = renderApp("en", "latn");
+    const probe = () => host.querySelector("[data-testid=probe]")?.textContent;
+    const button = () => host.querySelector("[data-testid=open]")?.getAttribute("aria-label");
+    expect(probe()).toBe("en-u-nu-latn-ca-gregory ltr 123");
+    await act(() => activateLocale("ar"));
+    expect(probe()).toBe("ar-u-nu-latn-ca-gregory rtl 123");
+    expect(button()).toMatch(/[؀-ۿ]/);
+    act(() => setDigits("arab"));
+    expect(probe()).toBe("ar-u-nu-arab-ca-gregory rtl ١٢٣");
+    await act(() => activateLocale("en"));
+    expect(probe()).toBe("en-u-nu-arab-ca-gregory ltr ١٢٣");
+    expect(button()).toBe("Show suggestions");
   });
 });
