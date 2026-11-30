@@ -121,7 +121,8 @@ const LIST_POSTS = `
   CROSS JOIN LATERAL (
     SELECT coalesce(jsonb_agg(jsonb_build_object(
         'variant_id', s.id, 'channel_id', s.channel_id, 'schedule_state', s.schedule_state, 'due_at', s.due_at,
-        'due_tz', s.due_tz, 'published_at', s.published_at, 'presence', s.presence, 'hold_reason', ${HOLD_REASON},
+        'due_tz', s.due_tz, 'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'),
+        'due_disambiguation', s.due_disambiguation, 'published_at', s.published_at, 'presence', s.presence, 'hold_reason', ${HOLD_REASON},
         'operation_state', (SELECT o.state FROM app.operations AS o
           WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
       ORDER BY s.id), '[]'::jsonb) AS targets,

@@ -44,6 +44,8 @@ const target = z.object({
   published_at: z.string().nullable(),
   due_at: z.string().nullable(),
   due_tz: z.string().nullable(),
+  local_due: z.string().nullable().default(null),
+  due_disambiguation: z.enum(["earlier", "later"]).nullable().default(null),
   hold_reason: z.string().nullable(),
   operation: z.object({ id: z.string() }).nullable().default(null),
   actions: z.array(z.string()),

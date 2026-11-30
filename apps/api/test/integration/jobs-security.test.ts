@@ -14,6 +14,8 @@ describe("job payloads", () => {
     ["media_gc", {}, true],
     ["media_gc", { role: "owner" }, false],
     ["media_gc", { workspaceId: WORKSPACE }, false],
+    ["zone_recompute", {}, true],
+    ["zone_recompute", { workspaceId: WORKSPACE }, false],
     ["sweep_upload_parts", {}, true],
     ["sweep_upload_parts", { role: "owner" }, false],
     ["sweep_upload_parts", { root: "/etc" }, false],

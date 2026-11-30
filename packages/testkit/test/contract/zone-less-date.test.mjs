@@ -11,8 +11,11 @@ const FOLDERS = [
   "packages/core/src/content",
   "packages/core/src/time",
   "packages/core/src/ledger",
-  "apps/api/src/jobs/ledger",
+  "apps/api/src/jobs",
   "apps/api/src/routes/posts",
+  "apps/api/src/routes/operations",
+  "apps/web/src/features/composer",
+  "apps/web/src/zones",
 ];
 // Each rule is read over the whole file text, so a call split over several lines is still seen; the optional third
 // member decides from the match whether it is a violation (a call is allowed when its arguments name a time zone).
@@ -42,8 +45,8 @@ function violations(text) {
 
 function findings(base) {
   return FOLDERS.flatMap((folder) =>
-    globSync(`${folder}/**/*.ts`, { cwd: base })
-      .filter((file) => !file.endsWith(".test.ts"))
+    globSync(`${folder}/**/*.{ts,tsx}`, { cwd: base })
+      .filter((file) => !/\.test\.tsx?$/.test(file))
       .flatMap((file) =>
         violations(readFileSync(join(base, file), "utf8")).map((found) => `${file}:${found}`),
       ),
@@ -89,12 +92,21 @@ for (const folder of FOLDERS) {
     const base = mkdtempSync(join(tmpdir(), "zone-less-"));
     try {
       mkdirSync(join(base, folder), { recursive: true });
-      writeFileSync(join(base, folder, "planted.ts"), PLANTED.map(([, source]) => source).join("\n"));
-      const flagged = new Set(findings(base).map((found) => Number(found.split(":")[1])));
-      let start = 1;
-      for (const [what, source, bad] of PLANTED) {
-        assert.equal(flagged.has(start), bad, `${what}: ${bad ? "must be flagged" : "must pass"}`);
-        start += source.split("\n").length;
+      for (const name of ["planted.ts", "planted.tsx"]) {
+        writeFileSync(join(base, folder, name), PLANTED.map(([, source]) => source).join("\n"));
+      }
+      const all = findings(base).map((found) => found.replaceAll("\\", "/"));
+      for (const name of ["planted.ts", "planted.tsx"]) {
+        const flagged = new Set(
+          all
+            .filter((found) => found.startsWith(`${folder}/${name}:`))
+            .map((found) => Number(found.split(":")[1])),
+        );
+        let start = 1;
+        for (const [what, source, bad] of PLANTED) {
+          assert.equal(flagged.has(start), bad, `${name} ${what}: ${bad ? "must be flagged" : "must pass"}`);
+          start += source.split("\n").length;
+        }
       }
     } finally {
       rmSync(base, { recursive: true, force: true });

@@ -27,6 +27,7 @@ import { sweepScratch } from "./media/scratch.js";
 import { mediaUploadedHandler } from "./media/uploaded.js";
 import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from "./outbox-relay.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
+import { recomputeZones } from "./zone-recompute.js";
 
 export interface WorkerOptions {
   readonly connectionString: string;
@@ -196,6 +197,12 @@ async function register(
       await collectMedia({ pool, storage: media.storage, logger });
     }),
   );
+  await boss.work("zone_recompute", options, (jobs) =>
+    logged(logger, "zone_recompute", async () => {
+      for (const job of jobs) parseJobPayload("zone_recompute", job.data);
+      await recomputeZones({ pool, logger });
+    }),
+  );
   await boss.work("ensure_partitions", options, (jobs) =>
     logged(logger, "ensure_partitions", async () => {
       for (const job of jobs) parseJobPayload("ensure_partitions", job.data);
@@ -211,6 +218,7 @@ async function register(
   const missed = { missed: "once" } as const;
   await boss.schedule("ensure_partitions", JOB_QUEUES.ensure_partitions.cron, {}, missed);
   await boss.schedule("media_gc", JOB_QUEUES.media_gc.cron, {}, missed);
+  await boss.schedule("zone_recompute", JOB_QUEUES.zone_recompute.cron, {}, missed);
   for (const name of RETENTION_CLASSES) {
     await boss.schedule(
       "purge_expired",

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { zoneIsKnown } from "@shoutory/core/time";
 import { describe, expect, it } from "vitest";
 
 // The zone list is generated at build time from CLDR exemplar cities (Intl does not expose them); this file is its
@@ -18,6 +19,10 @@ describe("the generated zone list", () => {
     expect(listed.filter((zone) => zone !== "UTC" && !NODE_ZONES.includes(zone))).toEqual([]);
     const unnamed = Object.entries(data.zones).filter(([, names]) => !names.en.trim() || !names.ar.trim());
     expect(unnamed.map(([zone]) => zone)).toEqual([]);
+  });
+
+  it("lists only zones the one zone check of the server accepts", () => {
+    expect(Object.keys(data.zones).filter((zone) => !zoneIsKnown(zone))).toEqual([]);
   });
 
   it("takes the city names from CLDR, Cairo in Arabic and a two-word city by its name", () => {

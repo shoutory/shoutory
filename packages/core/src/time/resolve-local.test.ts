@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type Resolution, type ResolvePolicy, resolveLocal } from "./resolve-local.js";
+import {
+  nextValidLocal,
+  type Resolution,
+  type ResolvePolicy,
+  resolveLocal,
+  zoneIsKnown,
+} from "./resolve-local.js";
+import { VECTORS } from "./resolve-local.vectors.js";
 
 // Each row was worked out by hand from the zone's offsets that day.
 describe("resolveLocal automatic", () => {
@@ -99,5 +106,50 @@ describe("resolveLocal refusals", () => {
   ];
   it.each(ROWS)("%s", (_what, local, zone, code) => {
     expect(resolveLocal(local, zone, "automatic")).toEqual({ ok: false, code });
+  });
+});
+
+describe("zoneIsKnown", () => {
+  it.each([
+    ["a city zone", "Europe/Berlin", true],
+    ["UTC", "UTC", true],
+    ["the old spelling of Kolkata", "Asia/Calcutta", true],
+    ["the new spelling of Kolkata", "Asia/Kolkata", true],
+    ["the old spelling of Kyiv", "Europe/Kiev", true],
+    ["an offset", "+02:00", false],
+    ["an offset in words", "UTC+2", false],
+    ["an unknown zone", "Mars/Base", false],
+    ["an empty text", "", false],
+    ["a zone spelled in lower case", "europe/berlin", false],
+  ])("%s", (_what, zone, known) => {
+    expect(zoneIsKnown(zone)).toBe(known);
+  });
+});
+
+describe("nextValidLocal", () => {
+  it.each([
+    ["a one-hour gap in Berlin", "2026-03-29T02:30", "Europe/Berlin", "2026-03-29T03:00"],
+    ["a 30-minute gap in Lord_Howe", "2026-10-04T02:15", "Australia/Lord_Howe", "2026-10-04T02:30"],
+    ["a gap at midnight in Santiago", "2026-09-06T00:30", "America/Santiago", "2026-09-06T01:00"],
+    ["a skipped day in Apia", "2011-12-30T12:00", "Pacific/Apia", "2011-12-31T00:00"],
+    ["a time that exists", "2026-03-29T03:00", "Europe/Berlin", null],
+    ["a time in a fold", "2026-10-25T02:30", "Europe/Berlin", null],
+    ["an unknown zone", "2026-03-29T02:30", "Mars/Base", null],
+    ["a text that is no time", "soon", "Europe/Berlin", null],
+  ])("%s", (_what, local, zone, expected) => {
+    expect(nextValidLocal(local, zone)).toBe(expected);
+  });
+});
+
+// Instants from the IANA release of the runtime's own zone data. A gap refuses `earlier` and `later` under the user
+// policy, which only a fold can honour.
+describe("resolveLocal matches the zone vector table for every zone and both policies", () => {
+  it("holds the whole table", () => {
+    expect(VECTORS).toHaveLength(78);
+  });
+  it.each(VECTORS)("%s %s %s", (zone, local, mode, expected) => {
+    const policy: ResolvePolicy = mode === "compatible" ? "automatic" : { user: mode };
+    const answer = resolveLocal(local, zone, policy);
+    expect(answer.ok ? answer.instant : answer.code).toBe(expected);
   });
 });

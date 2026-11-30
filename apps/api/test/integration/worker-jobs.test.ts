@@ -81,6 +81,7 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "media_gc", key: "" },
         ...wanted,
         { name: "sweep_upload_parts", key: "" },
+        { name: "zone_recompute", key: "" },
       ]);
       const partitioned = classes.filter(({ kind }) => kind === "partition").map(({ class: name }) => name);
       expect([...PARTITION_CLASSES].sort()).toEqual(partitioned);

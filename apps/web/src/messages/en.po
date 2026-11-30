@@ -4909,3 +4909,15 @@ msgstr "Saved again. Your changes are on the server."
 #. js-lingui-explicit-id
 msgid "composer.picker.beta"
 msgstr "Beta"
+
+#. js-lingui-explicit-id
+msgid "composer.schedule.zone_label"
+msgstr "Post time zone"
+
+#. js-lingui-explicit-id
+msgid "composer.schedule.gap_hint"
+msgstr "Choose {time}"
+
+#. js-lingui-explicit-id
+msgid "composer.schedule.invalid_zone"
+msgstr "That time zone is not recognised. Pick a zone from the list and try again."

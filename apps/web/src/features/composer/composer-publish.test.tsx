@@ -55,12 +55,12 @@ function answerFor(setup: Setup, call: Call) {
   return name === undefined ? undefined : (setup[name]?.(call) ?? json({ data: WRITES[name] }));
 }
 
-async function open(setup: Setup = {}) {
+async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   const stub = stubComposerApi({
     channelList: () => channelPage(setup.channels ?? CHANNELS, null, []),
     answer: (call) => answerFor(setup, call),
   });
-  const opened = await openApp(`/w/w1/posts/${POST}/edit`);
+  const opened = await openApp(`/w/w1/posts/${POST}/edit`, locale);
   await settle();
   return { stub, ...opened };
 }
@@ -88,7 +88,11 @@ describe("scheduling in the workspace zone", () => {
     expect(document.body.textContent).not.toContain("Scheduled for");
     await press("schedule-submit");
     const [call] = callsOf(stub, "POST", `/posts/${POST}/schedule`);
-    expect(call?.body).toEqual({ local_due: "2026-12-01T11:00", variant_ids: [VARIANT] });
+    expect(call?.body).toEqual({
+      local_due: "2026-12-01T11:00",
+      due_tz: "Africa/Cairo",
+      variant_ids: [VARIANT],
+    });
     expect(call?.headers["Idempotency-Key"]).toBeTruthy();
     expect(byId("schedule-done")?.textContent).toContain("Scheduled for");
     expect(byId("schedule-done")?.textContent).toContain("Cairo");
@@ -194,7 +198,12 @@ describe("a time that needs a choice, and a strict answer", () => {
     await settle();
     await press("schedule-submit");
     const calls = callsOf(stub, "POST", "/schedule");
-    expect(calls[1]?.body).toEqual({ local_due: "2026-12-01T11:00", variant_ids: [VARIANT], fold: "later" });
+    expect(calls[1]?.body).toEqual({
+      local_due: "2026-12-01T11:00",
+      due_tz: "Africa/Cairo",
+      variant_ids: [VARIANT],
+      fold: "later",
+    });
   });
 
   it("the strict answer for a variant shows under the text of that channel", async () => {
@@ -337,6 +346,10 @@ describe("a change to a scheduled post", () => {
     await click(byId("schedule-submit") as HTMLElement);
     await settle();
     const [call] = callsOf(stub, "POST", "/schedule");
-    expect(call?.body).toEqual({ local_due: "2026-12-01T11:00", variant_ids: [VARIANT] });
+    expect(call?.body).toEqual({
+      local_due: "2026-12-01T11:00",
+      due_tz: "Africa/Cairo",
+      variant_ids: [VARIANT],
+    });
   });
 });

@@ -91,6 +91,7 @@ const MIGRATED_TABLES = [
   "app.workspace_key_salts",
   "app.workspace_members",
   "app.workspaces",
+  "app.zone_rule_state",
   "auth.account",
   "auth.session",
   "auth.two_factor",

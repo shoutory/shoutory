@@ -1,7 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type Dispatch, type SetStateAction, useCallback, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
+import { readZone } from "../../account/prefs";
 import { useActions } from "../../auth/auth-frame";
 import { ApiError, keyedPost } from "../../http/client";
 import { formatDate } from "../../i18n/i18n";
@@ -10,7 +11,8 @@ import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
-import { cityOf } from "../../zones/zone-picker";
+import { ensureTemporal, zonePair } from "../../zones/zone-pair";
+import { cityOf, ZonePicker } from "../../zones/zone-picker";
 import { type Issue, type Target, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { idsSchema, scheduledSchema } from "./publish-calls";
@@ -74,20 +76,70 @@ function useAvailability(props: PublishProps): (action: string) => Availability 
   };
 }
 
+// The zone of this post, the same moment in the member's own zone while choosing, and the next valid time after a gap.
+function ZoneFields({
+  zone,
+  onZone,
+  local,
+  fold,
+  hint,
+  onHint,
+}: {
+  zone: string;
+  onZone: (zone: string) => void;
+  local: string;
+  fold: string;
+  hint: string | null;
+  onHint: (time: string) => void;
+}) {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  const [ready, setReady] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    ensureTemporal().then(() => setReady(true), setFailure);
+  }, []);
+  // The router's error page is where an unexpected failure is reported; a throw during render is what reaches it.
+  if (failure !== null) throw failure;
+  const pair = ready ? zonePair(local, zone, readZone(), fold, prefs) : null;
+  const time = hint?.slice(11, 16) ?? "";
+  return (
+    <>
+      <ZonePicker
+        label={t({ id: "composer.schedule.zone_label", message: "Post time zone" })}
+        value={zone}
+        onChange={onZone}
+      />
+      <p data-testid="zone-pair" aria-live="polite" className="min-h-6 text-sm">
+        {pair}
+      </p>
+      {hint === null ? null : (
+        <Button data-testid="schedule-gap-hint" onPress={() => onHint(hint)}>
+          {t({ id: "composer.schedule.gap_hint", message: `Choose ${time}` })}
+        </Button>
+      )}
+    </>
+  );
+}
+
 function ScheduleField({
   zone,
+  onZone,
   value,
   onChange,
   problem,
   fold,
   onFold,
+  hint,
 }: {
   zone: string;
+  onZone: (zone: string) => void;
   value: string;
   onChange: (value: string) => void;
   problem: string | null;
   fold: string;
   onFold: (fold: string) => void;
+  hint: string | null;
 }) {
   const { t, i18n } = useLingui();
   const prefs = useFormatPrefs();
@@ -108,6 +160,10 @@ function ScheduleField({
       message: "That time happens twice. Choose which one.",
     }),
     invalid_local: t({ id: "composer.schedule.invalid", message: "Enter a date and a time." }),
+    invalid_zone: t({
+      id: "composer.schedule.invalid_zone",
+      message: "That time zone is not recognised. Pick a zone from the list and try again.",
+    }),
   };
   return (
     <div data-testid="schedule-problem" className="flex flex-col gap-3">
@@ -120,6 +176,7 @@ function ScheduleField({
         onChange={onChange}
         {...(problem === null ? {} : { errorMessage: words[problem] ?? words.invalid_local ?? "" })}
       />
+      <ZoneFields zone={zone} onZone={onZone} local={value} fold={fold} hint={hint} onHint={onChange} />
       {problem === "local_time_ambiguous" ? (
         <Choices
           label={t({ id: "composer.schedule.fold_label", message: "Which one" })}
@@ -138,15 +195,27 @@ function ScheduleField({
   );
 }
 
-// The wall time to show first: that of a variant already scheduled, so "Update schedule" keeps the time.
-function firstLocal(targets: readonly Target[], selected: readonly string[]): string {
+// What to show first: the wall time, zone and fold choice of a variant already scheduled, as the server stored them, so
+// "Update schedule" keeps all three; an older row without the stored wall time falls back to the instant.
+function firstScheduled(targets: readonly Target[], selected: readonly string[], zone: string) {
   const due = targets.find(
     (target) => selected.includes(target.channel_id) && target.due_at && target.due_tz,
   );
-  return due?.due_at && due.due_tz ? wallClock(due.due_tz, new Date(due.due_at)) : "";
+  if (!due?.due_at || !due.due_tz) return { local: "", zone, fold: "" };
+  return {
+    local: due.local_due ?? wallClock(due.due_tz, new Date(due.due_at)),
+    zone: due.due_tz,
+    fold: due.due_disambiguation ?? "",
+  };
 }
 
-const INLINE = new Set(["local_time_nonexistent", "local_time_ambiguous", "invalid_local", "in_the_past"]);
+const INLINE = new Set([
+  "local_time_nonexistent",
+  "local_time_ambiguous",
+  "invalid_local",
+  "invalid_zone",
+  "in_the_past",
+]);
 
 function problemOf(passed: boolean, reason: string): string | null {
   if (passed || reason === "in_the_past") return "passed";
@@ -181,8 +250,10 @@ function shown(props: PublishProps, error: unknown): unknown {
 
 // The time being chosen, and whether it has passed or needs a choice between its two occurrences.
 function useWhen(props: PublishProps, clear: () => void) {
-  const [local, setLocal] = useState(() => firstLocal(props.targets, props.selected));
-  const [fold, setFold] = useState("");
+  const [first] = useState(() => firstScheduled(props.targets, props.selected, props.zone));
+  const [local, setLocal] = useState(first.local);
+  const [zone, setZone] = useState(first.zone);
+  const [fold, setFold] = useState(first.fold);
   const [passed, setPassed] = useState(false);
   const change = (value: string) => {
     setLocal(value);
@@ -190,18 +261,25 @@ function useWhen(props: PublishProps, clear: () => void) {
     setFold("");
     clear();
   };
-  return { local, fold, setFold, passed, setPassed, change };
+  const changeZone = (next: string) => {
+    setZone(next);
+    setPassed(false);
+    setFold("");
+    clear();
+  };
+  return { local, zone, fold, setFold, passed, setPassed, change, changeZone };
 }
 
 // An update names only the variants whose change is not scheduled yet; a first schedule names them all.
 function scheduleBody(
   pending: readonly string[],
   all: readonly string[],
-  when: { local: string; fold: string },
+  when: { local: string; zone: string; fold: string },
 ) {
   const named = pending.length > 0 ? all.filter((id) => pending.includes(id)) : all;
   return {
     local_due: when.local,
+    due_tz: when.zone,
     variant_ids: named.length > 0 ? named : all,
     ...(when.fold ? { fold: when.fold } : {}),
   };
@@ -217,7 +295,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
 
   const schedule = () =>
     call.run("schedule", async () => {
-      if (when.local === "" || when.local <= wallClock(props.zone, new Date())) return when.setPassed(true);
+      if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
       if (!(await props.saveNow())) return;
       const body = scheduleBody(props.pending, availability("schedule").ids, when);
       const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
@@ -410,12 +488,18 @@ export function PublishBar(props: PublishProps) {
       {scheduled === null && sent === null ? (
         <>
           <ScheduleField
-            zone={props.zone}
+            zone={actions.when.zone}
+            onZone={actions.when.changeZone}
             value={actions.when.local}
             onChange={actions.when.change}
             problem={problem}
             fold={actions.when.fold}
             onFold={actions.when.setFold}
+            hint={
+              call.failure?.details?.reason === "local_time_nonexistent"
+                ? (call.failure.details.next_valid_local ?? null)
+                : null
+            }
           />
           <Buttons actions={actions} updating={props.pending.length > 0} />
         </>

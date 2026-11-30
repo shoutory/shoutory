@@ -283,8 +283,10 @@ describe("the targets of a posts list row", () => {
       expect(Object.keys(target).sort()).toEqual([
         "channel_id",
         "due_at",
+        "due_disambiguation",
         "due_tz",
         "hold_reason",
+        "local_due",
         "operation_state",
         "presence",
         "published_at",

@@ -1,5 +1,6 @@
 import { draftSchema } from "@shoutory/core/content";
 import { providersArgument } from "@shoutory/core/ledger/client";
+import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -18,6 +19,7 @@ const postParams = z.strictObject({ workspace_id: uuid, post_id: uuid });
 const targets = { variant_ids: z.array(uuid).min(1).max(100).optional() };
 const scheduleBody = z.strictObject({
   local_due: z.string().max(32),
+  due_tz: z.string().max(64).optional(),
   fold: z.enum(["earlier", "later"]).optional(),
   ...targets,
 });
@@ -26,6 +28,18 @@ const BASE = "/api/v1/workspaces/{workspace_id}/posts/{post_id}";
 const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
 
 type IpHmac = (address: string) => Buffer;
+
+async function callSchedule(tx: TenantTx, args: unknown[]): Promise<string[]> {
+  const done = await tx
+    .query<{ ids: string[] }>(
+      "SELECT app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8) AS ids",
+      args,
+    )
+    .catch((error: unknown) => {
+      throw definerRefusal(error) ?? error;
+    });
+  return done.rows[0]?.ids ?? [];
+}
 
 function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
   defineRoute(app, {
@@ -45,30 +59,30 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
         body.variant_ids,
         deps.providers,
       );
-      const due = await workspaceDue(tx, scope.workspaceId, body.local_due, body.fold);
-      const done = await tx
-        .query<{ ids: string[] }>(
-          "SELECT app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7) AS ids",
-          [
-            scope.workspaceId,
-            params.post_id,
-            body.variant_ids ?? null,
-            due.local_due,
-            due.due_tz,
-            due.due_at,
-            version,
-          ],
-        )
-        .catch((error: unknown) => {
-          throw definerRefusal(error) ?? error;
-        });
+      const { chosen, ...due } = await workspaceDue(
+        tx,
+        scope.workspaceId,
+        body.local_due,
+        body.fold,
+        body.due_tz,
+      );
+      const ids = await callSchedule(tx, [
+        scope.workspaceId,
+        params.post_id,
+        body.variant_ids ?? null,
+        due.local_due,
+        due.due_tz,
+        due.due_at,
+        version,
+        chosen,
+      ]);
       await tx.query("SELECT app.audit_insert('post.scheduled', 'post', $1, $2, $3, $4::jsonb)", [
         params.post_id,
         c.get("requestId"),
         ipHmac(clientAddress),
-        JSON.stringify({ variants: done.rows[0]?.ids ?? [] }),
+        JSON.stringify({ variants: ids }),
       ]);
-      return { post_id: params.post_id, variant_ids: done.rows[0]?.ids ?? [], ...due };
+      return { post_id: params.post_id, variant_ids: ids, ...due, due_disambiguation: chosen };
     },
   });
 }

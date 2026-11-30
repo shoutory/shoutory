@@ -4909,3 +4909,15 @@ msgstr "حُفظت التغييرات مرة أخرى وهي الآن على ا�
 #. js-lingui-explicit-id
 msgid "composer.picker.beta"
 msgstr "تجريبي"
+
+#. js-lingui-explicit-id
+msgid "composer.schedule.zone_label"
+msgstr "المنطقة الزمنية للمنشور"
+
+#. js-lingui-explicit-id
+msgid "composer.schedule.gap_hint"
+msgstr "اختر {time}"
+
+#. js-lingui-explicit-id
+msgid "composer.schedule.invalid_zone"
+msgstr "هذه المنطقة الزمنية غير معروفة. اختر منطقة من القائمة وحاول مرة أخرى."

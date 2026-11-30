@@ -1,3 +1,4 @@
+import { zoneIsKnown } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -10,10 +11,8 @@ import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../
 // Lowercased, as the tenant context does, so the caller's own workspace is found whatever the case of its id.
 const params = z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) });
 
-const ZONES: ReadonlySet<string> = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
-
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
-const defaultTz = z.string().refine((zone) => ZONES.has(zone), "unknown time zone");
+const defaultTz = z.string().refine(zoneIsKnown, "unknown time zone");
 const lowerId = z.uuid().transform((id) => id.toLowerCase());
 const profile = z
   .strictObject({

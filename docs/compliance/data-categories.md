@@ -79,3 +79,4 @@ when a row names a category that is not in the list.
 | `app.usage_reservations` | `none` |
 | `app.worker_heartbeats` | `none` |
 | `app.workspace_key_salts` | `none` |
+| `app.zone_rule_state` | `none` |

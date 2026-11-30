@@ -260,6 +260,13 @@ export const instanceSettings = app.table("instance_settings", {
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
 });
 
+// The zone data the last complete recompute ran against: one row, reached only through the recompute definers.
+export const zoneRuleState = app.table("zone_rule_state", {
+  onlyRow: boolean("only_row").primaryKey().default(true),
+  rule: text("rule").notNull(),
+  checkedAt: stamp("checked_at").notNull().default(sql`clock_timestamp()`),
+});
+
 // Read and written only through the flag definers; no runtime role holds a privilege on either table.
 export const featureFlags = app.table("feature_flags", {
   key: text("key").primaryKey(),
@@ -626,6 +633,7 @@ export const postVariants = app.table("post_variants", {
   localDue: localStamp("local_due"),
   dueTz: text("due_tz"),
   dueAt: stamp("due_at"),
+  dueDisambiguation: text("due_disambiguation"),
   admitSkipUntil: stamp("admit_skip_until"),
   publishNow: boolean("publish_now").notNull().default(false),
   frozenVersionId: uuid("frozen_version_id"),

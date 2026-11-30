@@ -547,3 +547,18 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   release is adopted only after 14 days.
 - Rejected: Debian's `ffmpeg` and `ffmpeg-static` (GPL builds, an unpinned codec set); a network-capable probe (every
   input is a local file).
+
+## temporal-polyfill 1.0.8
+
+- Used for: the global `Temporal` in `apps/web` for browsers that lack it, so the composer computes the same moment in
+  the post zone and in the member's own zone with the same time module the server uses. It is loaded only when the
+  browser has no `Temporal`. The calendar library of the next milestone needs it as a peer (`^1.0.7`). The server keeps
+  Node's native `Temporal`.
+- Licence: MIT. Published 2026-11-04, more than 14 days before adoption. Dependencies: `temporal-spec` 1.0.1 (types)
+  and `temporal-utils` 1.0.4 (MIT, published 2026-11-04). Install scripts: none for either (their `scripts` blocks hold
+  build, lint and test commands only).
+- Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
+- Checked: it reads the same offsets as Node's native `Temporal` and `Intl` for every zone of the scheduling vector
+  table, and answers `getTimeZoneTransition` like the native one.
+- Rejected: `luxon`, `moment-timezone` and `date-fns-tz` (a second zone engine that would disagree with the server in
+  gaps and folds), and hand-written offset arithmetic.

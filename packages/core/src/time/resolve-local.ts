@@ -25,7 +25,8 @@ function parseLocal(local: string): Temporal.PlainDateTime | undefined {
   }
 }
 
-function zoneIsKnown(zone: string): boolean {
+// The one check of a zone name: Temporal knows it, in the spelling it was given.
+export function zoneIsKnown(zone: string): boolean {
   if (!ZONE_ID.test(zone)) return false;
   try {
     // Temporal reads any case; only the spelling it reports back is a zone id we accept.
@@ -59,4 +60,14 @@ export function resolveLocal(local: string, zone: string, policy: ResolvePolicy)
   const choice = policy === "automatic" ? "earlier" : policy.user;
   if (choice === "earlier") return found(earlier, "fold_earlier");
   return choice === "later" ? found(later, "fold_later") : { ok: false, code: "local_time_ambiguous" };
+}
+
+// The first wall time that exists after a time that falls in a gap; null when the time exists or is not valid.
+export function nextValidLocal(local: string, zone: string): string | null {
+  const wall = parseLocal(local);
+  if (wall === undefined || !zoneIsKnown(zone)) return null;
+  const earlier = wall.toZonedDateTime(zone, { disambiguation: "earlier" });
+  if (earlier.toPlainDateTime().equals(wall)) return null;
+  const change = earlier.getTimeZoneTransition("next");
+  return change === null ? null : change.toPlainDateTime().toString({ smallestUnit: "minute" });
 }

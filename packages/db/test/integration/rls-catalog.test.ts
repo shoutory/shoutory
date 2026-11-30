@@ -262,6 +262,14 @@ const DEFINERS: Definer[] = [
   { name: "instance_settings_read", args: "", callers: ["shoutory_app"] },
   { name: "audit_chain_check", args: "day date", callers: ["shoutory_owner"] },
   { name: "worker_heartbeat", args: "worker_id text, role text", callers: ["shoutory_worker"] },
+  { name: "zone_recompute_candidates", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "zone_recompute_apply",
+    args: "p_workspace uuid, p_variant uuid, p_expected_due_at timestamp with time zone, p_new_due_at timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  { name: "zone_rule_state_read", args: "", callers: ["shoutory_worker"] },
+  { name: "zone_rule_state_write", args: "p_rule text", callers: ["shoutory_worker"] },
   {
     name: "email_suppression_add",
     args: "email_digest text, reason text",
@@ -312,7 +320,7 @@ const DEFINERS: Definer[] = [
   { name: "credential_destroy", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
   {
     name: "post_schedule",
-    args: "workspace_id uuid, post_id uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid",
+    args: "workspace_id uuid, post_id uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text",
     callers: ["shoutory_app"],
   },
   {

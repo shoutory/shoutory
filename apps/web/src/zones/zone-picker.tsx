@@ -60,10 +60,9 @@ export function ZonePicker({
   const at = useMemo(() => new Date(), []);
   const items = useMemo(() => {
     const order = new Intl.Collator(locale);
-    return ZONE_IDS.map((id) => ({ id, city: cityOf(id, locale) })).sort((a, b) =>
-      order.compare(a.city, b.city),
-    );
-  }, [locale]);
+    const ids = isKnownZone(value) ? ZONE_IDS : [...ZONE_IDS, value];
+    return ids.map((id) => ({ id, city: cityOf(id, locale) })).sort((a, b) => order.compare(a.city, b.city));
+  }, [locale, value]);
   return (
     <ComboBox
       defaultItems={items}

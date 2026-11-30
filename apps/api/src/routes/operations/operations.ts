@@ -1,4 +1,4 @@
-import { resolveLocal } from "@shoutory/core/time";
+import { nextValidLocal, resolveLocal } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
@@ -77,25 +77,35 @@ async function requireOffered(
   }
 }
 
-const refusedTime = (reason: string) =>
-  new Refusal("unprocessable_content", `reschedule refused: ${reason}`, { details: { reason } });
+const refusedTime = (reason: string, more: Record<string, string> = {}) =>
+  new Refusal("unprocessable_content", `reschedule refused: ${reason}`, { details: { reason, ...more } });
 
-// A reschedule names its new wall time and the workspace's zone gives the instant; the database refuses an instant
-// that is not ahead. Any other kind takes no time.
+// A wall time and a zone give the instant; the zone is the one named or else the workspace's, and the database refuses
+// an instant that is not ahead. `chosen` is the side of a fold the person picked, kept only when the time is a fold.
 export async function workspaceDue(
   tx: TenantTx,
   workspaceId: string,
   localDue: string,
   fold: "earlier" | "later" | undefined,
-): Promise<{ local_due: string; due_tz: string; due_at: string }> {
+  named?: string,
+): Promise<{ local_due: string; due_tz: string; due_at: string; chosen: "earlier" | "later" | null }> {
   const { rows } = await tx.query<{ default_tz: string }>(
     "SELECT default_tz FROM app.workspaces WHERE id = $1",
     [workspaceId],
   );
-  const zone = rows[0]?.default_tz ?? "UTC";
+  const zone = named ?? rows[0]?.default_tz ?? "UTC";
   const resolved = resolveLocal(localDue, zone, { user: fold ?? null });
-  if (!resolved.ok) throw refusedTime(resolved.code);
-  return { local_due: localDue, due_tz: zone, due_at: resolved.instant };
+  if (!resolved.ok) {
+    const next = resolved.code === "local_time_nonexistent" ? nextValidLocal(localDue, zone) : null;
+    throw refusedTime(resolved.code, next === null ? {} : { next_valid_local: next });
+  }
+  const folded = resolved.resolution === "fold_earlier" || resolved.resolution === "fold_later";
+  return {
+    local_due: localDue,
+    due_tz: zone,
+    due_at: resolved.instant,
+    chosen: folded ? (fold ?? null) : null,
+  };
 }
 
 async function newTime(
@@ -110,7 +120,8 @@ async function newTime(
     return {};
   }
   if (localDue === undefined) throw refusedTime("local_due_required");
-  return workspaceDue(tx, workspaceId, localDue, fold);
+  const { chosen: _chosen, ...due } = await workspaceDue(tx, workspaceId, localDue, fold);
+  return due;
 }
 
 function registerResolve<K extends readonly [string, ...string[]]>(

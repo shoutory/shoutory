@@ -1102,6 +1102,101 @@ describe("the time of a schedule in the workspace zone", () => {
   });
 });
 
+const scheduleWith = (p: Planted, body: Record<string, unknown>) =>
+  send(user("owner"), "POST", `${base(ws)}/${p.post}/schedule`, body, { "idempotency-key": key() });
+const intentOf = async (p: Planted) =>
+  (
+    await rowsOf(
+      `SELECT due_at, to_char(local_due, 'YYYY-MM-DD"T"HH24:MI') AS local_due, due_tz, due_disambiguation
+       FROM app.post_variants WHERE id = $1`,
+      [p.variant],
+    )
+  )[0];
+const NEW_YORK = "America/New_York";
+
+describe("the zone and the fold choice of a schedule", () => {
+  it("a fold time saved with later keeps due_disambiguation and the later instant; unschedule clears it", async () => {
+    const p = await planted("fold later");
+    const answered = await scheduleWith(p, {
+      local_due: "2027-11-07T01:30",
+      due_tz: NEW_YORK,
+      fold: "later",
+    });
+    expect(answered.status).toBe(200);
+    expect(await dataOf(answered)).toMatchObject({ due_tz: NEW_YORK, due_disambiguation: "later" });
+    expect(await intentOf(p)).toMatchObject({ due_disambiguation: "later", local_due: "2027-11-07T01:30" });
+    expect(new Date(String((await intentOf(p))?.due_at)).toISOString()).toBe("2027-11-07T06:30:00.000Z");
+    expect((await scheduleVia("unschedule", p)).status).toBe(200);
+    expect(await intentOf(p)).toMatchObject({ due_disambiguation: null, local_due: null, due_tz: null });
+  });
+
+  it("a time that happens once stores no choice, and publish now still works and stores none", async () => {
+    const p = await planted("no fold");
+    expect((await scheduleWith(p, { local_due: "2027-06-01T09:00", due_tz: NEW_YORK })).status).toBe(200);
+    expect((await intentOf(p))?.due_disambiguation).toBeNull();
+    expect((await scheduleVia("unschedule", p)).status).toBe(200);
+    expect((await scheduleVia("publish", p)).status).toBe(200);
+    expect((await intentOf(p))?.due_disambiguation).toBeNull();
+  });
+
+  it("a schedule in a post zone other than the workspace zone stores due_tz, local_due and the derived due_at", async () => {
+    const p = await planted("post zone");
+    const answered = await scheduleWith(p, { local_due: "2027-06-01T09:00", due_tz: "Africa/Cairo" });
+    expect(answered.status).toBe(200);
+    const stored = await intentOf(p);
+    expect([stored?.due_tz, stored?.local_due, new Date(String(stored?.due_at)).toISOString()]).toEqual([
+      "Africa/Cairo",
+      "2027-06-01T09:00",
+      "2027-06-01T06:00:00.000Z",
+    ]);
+  });
+
+  it.each(["+02:00", "UTC+2", "Mars/Base", ""])(
+    "%j in due_tz answers 422 with the reason invalid_zone",
+    async (zone) => {
+      const p = await planted("bad zone");
+      const answered = await scheduleWith(p, { local_due: "2027-06-01T09:00", due_tz: zone });
+      expect(answered.status).toBe(422);
+      expect((await errorOf(answered))?.details?.reason).toBe("invalid_zone");
+      expect((await stateOf(p)).variants[0]?.schedule_state).toBe("draft");
+    },
+  );
+});
+
+describe("the zone names and the answers of a schedule", () => {
+  it("Asia/Calcutta, the spelling of the picker list, is accepted and kept as given", async () => {
+    const p = await planted("calcutta");
+    expect((await scheduleWith(p, { local_due: "2027-06-01T09:00", due_tz: "Asia/Calcutta" })).status).toBe(
+      200,
+    );
+    expect((await intentOf(p))?.due_tz).toBe("Asia/Calcutta");
+  });
+
+  it("a gap refusal carries the next valid time", async () => {
+    const p = await planted("gap hint");
+    const answered = await scheduleWith(p, { local_due: "2027-03-14T02:30", due_tz: NEW_YORK });
+    expect(answered.status).toBe(422);
+    expect((await errorOf(answered))?.details).toMatchObject({
+      reason: "local_time_nonexistent",
+      next_valid_local: "2027-03-14T03:00",
+    });
+  });
+
+  it("the list and the detail answers carry local_due and due_disambiguation of each target", async () => {
+    const p = await planted("answers");
+    await scheduleWith(p, { local_due: "2027-11-07T01:30", due_tz: NEW_YORK, fold: "earlier" });
+    const detail = (await dataOf(await send(user("owner"), "GET", `${base(ws)}/${p.post}`)))
+      .targets as Record<string, unknown>[];
+    const list = (await (await send(user("owner"), "GET", base(ws))).json()) as {
+      data: { id: string; targets: Record<string, unknown>[] }[];
+    };
+    const row = list.data.find((one) => one.id === p.post);
+    for (const target of [detail[0], row?.targets[0]]) {
+      expect(target).toMatchObject({ local_due: "2027-11-07T01:30", due_disambiguation: "earlier" });
+    }
+  });
+});
+
 describe("the resolutions of an unclear operation come from the server", () => {
   const ALL = [
     { kind: "attest_published", step_up: true },
