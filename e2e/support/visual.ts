@@ -24,6 +24,8 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   flags: ['[data-testid="flag-remove-by"]'],
   queue: [...cells("queue-scroll", 1, 3), "main dl > div:nth-child(-n+2) dd"],
   releases: ['[data-testid="release-migrations"]'],
+  // The page shows the version the web build was made from, which moves with every release.
+  about: ['[data-testid="about-version"]'],
 };
 
 // The server's own values that change from run to run keep the same shape every run: a time is shown at its length, a
