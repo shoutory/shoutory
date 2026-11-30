@@ -1,13 +1,12 @@
 name: release
 
-# Opens and updates the release pull request from the conventional commits on main (stable) or beta (prerelease, with
-# its own config and manifest); merging it creates the tag and the release notes. A pull request or tag made with the
-# workflow token starts no workflow, so the release pull request has no checks: a maintainer merges it with the
+# Run by hand on main or beta: it opens or updates the release pull request from the conventional commits on that
+# branch (main is a prerelease until launch, beta has its own config and manifest); merging it creates the tag and the
+# release notes. Nothing runs on a push, so no release pull request opens after a merge. A pull request or tag made with
+# the workflow token starts no workflow, so the release pull request has no checks: a maintainer merges it with the
 # ruleset bypass, or closes and reopens it to start them. For the same reason the new tag does not start the release
 # run by itself: the job that made it starts this workflow on the tag, the one event the workflow token may start.
 on:
-  push:
-    branches: [main, beta]
   workflow_dispatch:
 
 permissions: {}

@@ -123,6 +123,10 @@ What to keep, how to dump and restore, and how to test your backups: [docs/self-
 
 ### Release channels
 
+Releases are cut by hand: a maintainer runs the `release` workflow on `main` (or `beta`), which opens the release pull
+request; merging it tags the release. No release pull request opens after an ordinary merge. Every GitHub release is
+marked as a prerelease until launch; the version numbers stay plain semver.
+
 Release images are published to `ghcr.io/shoutory/shoutory` for `linux/amd64` and `linux/arm64`. A stable release `1.2.3` is
 tagged `1.2.3`, `1.2`, `1` (the major tag is left out while the major is 0) and `stable`; a beta release `1.3.0-beta.2`
 is tagged `1.3.0-beta.2` and `beta` and never moves `stable`; the build of `main` is tagged `nightly` and

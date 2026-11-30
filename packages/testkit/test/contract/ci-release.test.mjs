@@ -29,9 +29,9 @@ const PINS = {
   "actions/attest-build-provenance": "4d101475d8b20a2381f78447822ac1eab6504dd8",
 };
 
-test("the release tool runs from main and beta or by hand, picks its config pair by ref and tags without a component", () => {
+test("the release tool runs only by hand, picks its config pair by ref and tags without a component", () => {
   const release = workflow("release.yml");
-  assert.deepEqual(release.on, { push: { branches: ["main", "beta"] }, workflow_dispatch: null });
+  assert.deepEqual(release.on, { workflow_dispatch: null });
   const action = usesOf(release.jobs["release-please"], "googleapis/release-please-action");
   for (const input of ["config-file", "manifest-file"]) {
     assert.match(String(action.with[input]), /github\.ref_name/, `${input} is not chosen by the ref`);
@@ -42,11 +42,14 @@ test("the release tool runs from main and beta or by hand, picks its config pair
   assert.deepEqual(json(".release-please-manifest.json"), { ".": json("package.json").version });
 });
 
-test("the beta config sets prerelease and the main config does not, and the beta manifest exists", () => {
+test("both configs mark releases as prereleases, only beta changes the version, and the beta manifest exists", () => {
   const beta = json("release-please-config.beta.json");
   assert.equal(beta.prerelease, true);
   assert.equal(beta["prerelease-type"], "beta");
-  assert.equal(json("release-please-config.json").prerelease, undefined);
+  const main = json("release-please-config.json");
+  assert.equal(main.prerelease, true);
+  assert.equal(main["prerelease-type"], undefined, "a suffix would change the version number");
+  assert.equal(main.versioning, undefined, "the prerelease strategy would change the version number");
   assert.equal(typeof json(".release-please-manifest.beta.json")["."], "string");
 });
 
@@ -54,8 +57,7 @@ test("the release-please job runs only on main or beta and starts this workflow 
   const job = workflow("release.yml").jobs["release-please"];
   assert.equal(job.permissions.actions, "write");
   assert.ok("release_created" in job.outputs && "tag_name" in job.outputs, "no outputs");
-  // Only a push to main or beta (or a manual run on one of them) opens release pull requests; a tag run, or a manual
-  // run on any other ref, does not.
+  // Only a manual run on main or beta opens release pull requests; a tag run, or a manual run on any other ref, does not.
   assert.match(job.if ?? "", /github\.ref_name == 'main'/, "main is not named");
   assert.match(job.if, /github\.ref_name == 'beta'/, "beta is not named");
   assert.doesNotMatch(job.if, /!=|!startsWith/, "the job is kept off refs by exclusion");
