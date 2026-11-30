@@ -10,22 +10,11 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
-import { ensureTemporal } from "../../zones/zone-pair";
+import { useTemporal } from "../../zones/zone-pair";
 import { cityOf } from "../../zones/zone-picker";
 import { type Impact, impactSchema, type Queue, queueSchema, weekdayDate } from "./queue-data";
 
 const PREVIEW = 10;
-
-// The browser has no Temporal until the polyfill is in; a failed load reaches the router's error page.
-function useTemporal(): boolean {
-  const [ready, setReady] = useState(false);
-  const [failure, setFailure] = useState<unknown>(null);
-  useEffect(() => {
-    ensureTemporal().then(() => setReady(true), setFailure);
-  }, []);
-  if (failure !== null) throw failure;
-  return ready;
-}
 
 const slotsOf = (queue: Queue): Slot[] =>
   queue.slots.map((slot) => ({ weekday: slot.weekday, localTime: slot.local_time }));

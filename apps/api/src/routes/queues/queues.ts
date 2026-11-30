@@ -54,7 +54,16 @@ export async function readQueue(tx: TenantTx, workspaceId: string, queueId: stri
 
 export const slotsOfRow = (row: QueueRow): Slot[] => slotsOf(row.slots);
 
-// The longest dispatch margin of the providers the post's channels belong to: a slot that close to now is no use.
+// The longest dispatch margin of the providers: a time that close to now is no use.
+const longestMargin = (providerIds: readonly string[], providers: Providers): number =>
+  Math.max(
+    0,
+    ...providerIds.map((id) =>
+      Object.hasOwn(providers, id) ? (providers[id]?.manifest.dispatchMarginSeconds ?? 0) : 0,
+    ),
+  );
+
+// The longest dispatch margin of the providers the post's channels belong to.
 export async function marginSeconds(
   tx: TenantTx,
   workspaceId: string,
@@ -67,12 +76,10 @@ export async function marginSeconds(
       WHERE v.workspace_id = $1 AND v.post_id = $2`,
     [workspaceId, postId],
   );
-  const margins = found.rows.map((row) =>
-    Object.hasOwn(providers, row.provider_id)
-      ? (providers[row.provider_id]?.manifest.dispatchMarginSeconds ?? 0)
-      : 0,
+  return longestMargin(
+    found.rows.map((row) => row.provider_id),
+    providers,
   );
-  return Math.max(0, ...margins);
 }
 
 const DAY_MS = 86_400_000;

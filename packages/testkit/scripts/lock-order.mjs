@@ -15,8 +15,14 @@ export const RANKS = new Map([
   ...["organizations", "workspaces"].map((table) => [table, 1.5]),
   // The claim of a bot is taken before anything else of a connect, and a challenge after the credentials it ends with.
   ["bot_claims", 1.7],
+  ["recurrence_rules", 1.8],
+  ["queues", 1.9],
   ["approval_requests", 2],
-  ...["post_variants", "reply_targets", "moderation_targets", "posts"].map((table) => [table, 3]),
+  // A queue slot claim is written only while its post row is held, one claim per post, like a variant under its post.
+  ...["post_variants", "reply_targets", "moderation_targets", "posts", "queue_slot_claims"].map((table) => [
+    table,
+    3,
+  ]),
   ["approval_grants", 4],
   ["channels", 5],
   ["operations", 6],

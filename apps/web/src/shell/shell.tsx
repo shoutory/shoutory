@@ -114,6 +114,11 @@ function Rail() {
         </NavLink>
       ) : null}
       {ws ? (
+        <NavLink to={`/w/${ws}/recurring`} className={NAV_LINK}>
+          <Trans id="shell.nav.recurring">Recurring posts</Trans>
+        </NavLink>
+      ) : null}
+      {ws ? (
         <NavLink to={`/w/${ws}/notifications`} className={NAV_LINK}>
           <Trans id="shell.nav.notifications">Notifications</Trans>
         </NavLink>

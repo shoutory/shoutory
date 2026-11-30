@@ -34,6 +34,11 @@ export interface QueueUse {
   readonly name: string;
 }
 
+export interface RecurrenceUse {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface DisconnectImpact {
   /** Posts scheduled for the channel, admitted or not; they wait for a reconnect and are kept. */
   readonly scheduled: readonly ScheduledTarget[];
@@ -41,6 +46,8 @@ export interface DisconnectImpact {
   readonly blocking: readonly OperationRow[];
   /** Queues that serve the channel; they keep it and never stand in the way. */
   readonly queues: readonly QueueUse[];
+  /** Active recurrence rules whose template is posted to the channel; they pause themselves when it is not connected. */
+  readonly recurrences: readonly RecurrenceUse[];
   /** True when any list holds more than it shows. */
   readonly truncated: boolean;
   readonly canDisconnect: boolean;
@@ -50,13 +57,15 @@ export function impactOf(
   scheduled: readonly ScheduledTarget[],
   operations: readonly OperationRow[],
   queues: readonly QueueUse[],
+  recurrences: readonly RecurrenceUse[],
 ): DisconnectImpact {
   const blocking = operations.filter((operation) => BLOCKING.has(operation.state));
   return {
     scheduled: scheduled.slice(0, LIST_BOUND),
     blocking: blocking.slice(0, LIST_BOUND),
     queues: queues.slice(0, LIST_BOUND),
-    truncated: [scheduled, blocking, queues].some((list) => list.length > LIST_BOUND),
+    recurrences: recurrences.slice(0, LIST_BOUND),
+    truncated: [scheduled, blocking, queues, recurrences].some((list) => list.length > LIST_BOUND),
     canDisconnect: blocking.length === 0,
   };
 }

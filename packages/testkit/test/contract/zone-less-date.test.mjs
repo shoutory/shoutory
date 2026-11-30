@@ -14,6 +14,8 @@ const FOLDERS = [
   "packages/core/src/queue",
   "apps/api/src/routes/queues",
   "apps/web/src/features/queues",
+  "apps/api/src/routes/recurrence",
+  "apps/web/src/features/recurrence",
   "apps/api/src/jobs",
   "apps/api/src/routes/posts",
   "apps/api/src/routes/operations",

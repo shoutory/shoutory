@@ -48,6 +48,12 @@ const QUEUES_USING = `SELECT q.id, q.name FROM app.queue_channels AS qc
   JOIN app.queues AS q ON q.workspace_id = qc.workspace_id AND q.id = qc.queue_id
   WHERE qc.workspace_id = $1 AND qc.channel_id = $2 ORDER BY q.created_at, q.id LIMIT ${LIST_BOUND + 1}`;
 
+// The active rules whose template is posted to the channel; a paused rule needs nothing from it.
+const RULES_USING = `SELECT r.id, r.name FROM app.recurrence_rules AS r
+  WHERE r.workspace_id = $1 AND r.active AND EXISTS (SELECT 1 FROM app.post_variants AS v
+    WHERE v.workspace_id = r.workspace_id AND v.post_id = r.template_post_id AND v.channel_id = $2)
+  ORDER BY r.created_at, r.id LIMIT ${LIST_BOUND + 1}`;
+
 async function impactAnswer(tx: TenantTx, workspaceId: string, channelId: string, revokes: boolean) {
   const scheduled = await tx.query<{ variantId: string; postId: string; dueAt: Date | null }>(
     SCHEDULED_TARGETS,
@@ -59,7 +65,8 @@ async function impactAnswer(tx: TenantTx, workspaceId: string, channelId: string
     dueAt: row.dueAt === null ? null : new Date(row.dueAt).toISOString(),
   }));
   const queues = await tx.query<{ id: string; name: string }>(QUEUES_USING, [workspaceId, channelId]);
-  return { ...impactOf(rows, operations.rows, queues.rows), revokeSupported: revokes };
+  const rules = await tx.query<{ id: string; name: string }>(RULES_USING, [workspaceId, channelId]);
+  return { ...impactOf(rows, operations.rows, queues.rows, rules.rows), revokeSupported: revokes };
 }
 
 function registerImpact(app: App, deps: DisconnectDeps | undefined): void {
@@ -90,7 +97,7 @@ async function refuseBusy(tx: TenantTx, workspaceId: string, channelId: string, 
   throw new Refusal("conflict", "the channel has work in flight", {
     details: {
       reason: "channel_busy",
-      blocking: impactOf([], named.rows, []).blocking.map((row) => ({
+      blocking: impactOf([], named.rows, [], []).blocking.map((row) => ({
         kind: "operation" as const,
         id: row.id,
         post_id: row.postId,

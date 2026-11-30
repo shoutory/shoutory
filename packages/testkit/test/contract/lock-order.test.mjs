@@ -83,6 +83,33 @@ const FIXTURES = [
     [define("take_channel", LOCK("channels"))],
     true,
   ],
+  ["a post lock, then a recurrence rule lock", `${LOCK("posts")} ${LOCK("recurrence_rules")}`, [], true],
+  [
+    "a rule lock, then a queue lock, then a post lock",
+    `${LOCK("recurrence_rules")} ${LOCK("queues")} ${LOCK("posts")}`,
+    [],
+    false,
+  ],
+  [
+    "a workspace lock, then a rule lock",
+    `${LOCK("workspaces", "FOR NO KEY UPDATE")} ${LOCK("recurrence_rules")}`,
+    [],
+    false,
+  ],
+  ["a queue lock, then a rule lock", `${LOCK("queues")} ${LOCK("recurrence_rules")}`, [], true],
+  ["a post lock, then a queue lock", `${LOCK("posts")} ${LOCK("queues")}`, [], true],
+  [
+    "a post lock, then a claim delete, then the post update",
+    `${LOCK("posts")} DELETE FROM app.queue_slot_claims WHERE post_id = 1; UPDATE app.posts AS p SET queue_id = NULL WHERE p.id = 1;`,
+    [],
+    false,
+  ],
+  [
+    "a claim lock, then an approval request lock",
+    `${LOCK("queue_slot_claims")} ${LOCK("approval_requests")}`,
+    [],
+    true,
+  ],
 ];
 // A trigger on operations that writes the post: its write counts for every function that updates operations, so a definer
 // that ends an operation must have locked the post and the variant before the operation itself.

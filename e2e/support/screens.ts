@@ -202,6 +202,33 @@ export async function fulfilQueues(page: Page, workspace: string): Promise<void>
   await fulfilHub(page, workspace);
 }
 
+// One rule posting at 09:00 in Berlin every day, so a clock change falls inside its next five dates, and no draft to repeat.
+export const RULE_ANSWER = {
+  id: "0190a000-0000-7000-8000-0000000006c1",
+  name: "Morning news",
+  template_post_id: "0190a000-0000-7000-8000-0000000006c2",
+  rule: "FREQ=DAILY",
+  local_time: "09:00",
+  tz: "Europe/Berlin",
+  starts_on: "2027-03-01",
+  active: true,
+  pause_reason: null,
+  version: 1,
+  last_expanded_local: null,
+  replaceable_count: 0,
+};
+
+export async function fulfilRecurring(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/recurrence-rules`, (route) =>
+    route.fulfill(reply({ data: [RULE_ANSWER] })),
+  );
+  await page.route(`**/api/v1/workspaces/${workspace}/posts?status=draft*`, (route) =>
+    route.fulfill(reply({ data: [], meta: { next_cursor: null } })),
+  );
+  await fulfilHub(page, workspace);
+}
+
 // The image has no posts, so a list of three in different states is shown from fixed answers.
 const POST_ID = (n: number) => `0190a000-0000-7000-8000-0000000005a${n}`;
 const VARIANT_ID = (n: number) => `0190a000-0000-7000-8000-0000000005e${n}`;
@@ -614,6 +641,15 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilQueues(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
+    },
+  },
+  {
+    id: "recurring",
+    pattern: "/w/:ws/recurring",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilRecurring(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/recurring`)(page, context);
     },
   },
   {

@@ -471,6 +471,27 @@ REGISTRY["app.queue_slot_claims"] = {
   seed: [claimRow(QA, PA, WA, "2099-01-05T08:00:00Z"), claimRow(QB, PB, WB, "2099-01-05T08:00:00Z")],
   insertForB: () => claimRow(QB, PB, WB, "2099-01-06T08:00:00Z"),
 };
+const RULE_A = randomUUID();
+const RULE_B = randomUUID();
+// Two rules of one template and time must differ in their text, so each row repeats every other day.
+let ruleNo = 0;
+const ruleRow = (id: string, workspace: string, post: string, user: string, name: string) =>
+  `INSERT INTO app.recurrence_rules (id, workspace_id, template_post_id, name, rule, local_time, tz, starts_on, created_by)
+   VALUES ('${id}', '${workspace}', '${post}', '${name}', 'FREQ=DAILY;INTERVAL=${++ruleNo}', '09:00', 'Europe/Berlin', '2099-01-05', '${user}')`;
+REGISTRY["app.recurrence_rules"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [ruleRow(RULE_A, WA, PA, UA, "rule-a"), ruleRow(RULE_B, WB, PB, UB, "rule-b")],
+  insertForB: () => ruleRow(randomUUID(), WB, PB, UB, "rule-b2"),
+  write: {
+    update: "UPDATE app.recurrence_rules SET name = name",
+    insertOwn: () => ruleRow(randomUUID(), WA, PA, UA, "rule-a2"),
+    insertWs: WA,
+    changeWs: WA,
+    changeKey: WA,
+  },
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -551,6 +572,7 @@ async function seed(admin: Client): Promise<void> {
     "app.queue_channels",
     "app.queue_slots",
     "app.queue_slot_claims",
+    "app.recurrence_rules",
     "app.idempotency_keys",
     "app.operations",
     "app.operation_media",
@@ -670,9 +692,14 @@ describe("planted write grants: A changes its own rows", () => {
     const write = entry.write as NonNullable<Entry["write"]>;
     const sql = `DELETE FROM ${table} WHERE ${entry.key} = '${write.changeKey}'`;
     // A variant, a channel or a medium with an operation cannot be deleted: the operations of the workspace go first.
-    const before = LEDGER_PARENTS.has(table)
-      ? `DELETE FROM app.operations WHERE workspace_id = '${write.changeWs}'`
-      : undefined;
+    // A post that a rule names as its template cannot be deleted either, so the rules go first.
+    const first = [
+      LEDGER_PARENTS.has(table) ? `DELETE FROM app.operations WHERE workspace_id = '${write.changeWs}'` : "",
+      table === "app.posts"
+        ? `DELETE FROM app.recurrence_rules WHERE workspace_id = '${write.changeWs}'`
+        : "",
+    ].filter(Boolean);
+    const before = first.length > 0 ? first.join("; ") : undefined;
     expect((await inTransaction(plantedApp(), writingTo(write.changeWs), sql, before)).rowCount).toBe(1);
   });
 });

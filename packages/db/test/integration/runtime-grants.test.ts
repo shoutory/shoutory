@@ -58,6 +58,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   queue_channels: { shoutory_app: READ, shoutory_worker: READ },
   queue_slots: { shoutory_app: READ, shoutory_worker: READ },
   queue_slot_claims: { shoutory_app: READ, shoutory_worker: READ },
+  recurrence_rules: { shoutory_app: READ, shoutory_worker: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
   operation_media: { shoutory_app: READ, shoutory_worker: READ },

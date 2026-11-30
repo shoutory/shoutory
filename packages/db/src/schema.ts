@@ -584,6 +584,9 @@ export const mediaDerivatives = app.table("media_derivatives", {
   error: text("error"),
 });
 
+// The wall-clock time of a due date, without a zone: the zone is `due_tz`.
+const localStamp = customType<{ data: string }>({ dataType: () => "timestamp without time zone" });
+
 // Its text lives in the variants and `currentVersionId` is its ETag. Written only by the post definers.
 export const posts = app.table("posts", {
   id: id(),
@@ -603,6 +606,8 @@ export const posts = app.table("posts", {
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
   queueId: uuid("queue_id"),
   queueSlotAt: stamp("queue_slot_at"),
+  recurrenceRuleId: uuid("recurrence_rule_id"),
+  occurrenceLocal: localStamp("occurrence_local"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -617,9 +622,6 @@ export const postVersions = app.table("post_versions", {
   createdBy: uuid("created_by").notNull(),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });
-
-// The wall-clock time of a due date, without a zone: the zone is `due_tz`.
-const localStamp = customType<{ data: string }>({ dataType: () => "timestamp without time zone" });
 
 export const postVariants = app.table("post_variants", {
   id: id(),
@@ -704,6 +706,25 @@ export const queueSlotClaims = app.table(
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.queueId, table.slotAt] })],
 );
+
+// The rule of a recurring post: the occurrences are posts that name it. Written only through the recurrence definers.
+export const recurrenceRules = app.table("recurrence_rules", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  templatePostId: uuid("template_post_id").notNull(),
+  name: text("name").notNull(),
+  rule: text("rule").notNull(),
+  localTime: localTime("local_time").notNull(),
+  tz: text("tz").notNull(),
+  startsOn: date("starts_on", { mode: "string" }).notNull(),
+  active: boolean("active").notNull().default(true),
+  pauseReason: text("pause_reason"),
+  lastExpandedLocal: localStamp("last_expanded_local"),
+  version: integer("version").notNull().default(1),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
 
 export const idempotencyKeys = app.table(
   "idempotency_keys",

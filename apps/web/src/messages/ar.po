@@ -5123,6 +5123,10 @@ msgid "channels.disconnect.queues"
 msgstr "تستخدم هذه القناة قوائم النشر التالية:"
 
 #. js-lingui-explicit-id
+msgid "channels.disconnect.recurrences"
+msgstr "تستخدم هذه القناة المنشورات المتكررة التالية:"
+
+#. js-lingui-explicit-id
 msgid "composer.queue.open"
 msgstr "إضافة إلى قائمة نشر"
 
@@ -5217,3 +5221,287 @@ msgstr "لا توجد قوائم نشر بعد."
 #. js-lingui-explicit-id
 msgid "composer.queue.make"
 msgstr "إنشاء قائمة نشر"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.recurring"
+msgstr "المنشورات المتكررة"
+
+#. js-lingui-explicit-id
+msgid "recurring.title"
+msgstr "المنشورات المتكررة"
+
+#. js-lingui-explicit-id
+msgid "recurring.new"
+msgstr "إنشاء منشور متكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.loading"
+msgstr "جارٍ تحميل المنشورات المتكررة"
+
+#. js-lingui-explicit-id
+msgid "recurring.load.what"
+msgstr "تعذّر تحميل المنشورات المتكررة"
+
+#. js-lingui-explicit-id
+msgid "recurring.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.empty.title"
+msgstr "لا توجد منشورات متكررة بعد"
+
+#. js-lingui-explicit-id
+msgid "recurring.empty.body"
+msgstr "المنشور المتكرر يحوّل مسودة إلى منشور في الوقت نفسه كل يوم أو أسبوع أو شهر. أنشئ واحدًا واختر المسودة التي تتكرر."
+
+#. js-lingui-explicit-id
+msgid "recurring.drafts_failed"
+msgstr "تعذّر تحميل مسوداتك، لذا لا يمكن اختيار مسودة الآن. أعد تحميل الصفحة للمحاولة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.read_only"
+msgstr "يمكنك قراءة المنشورات المتكررة لكن لا يمكنك تغييرها."
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.created"
+msgstr "تم الحفظ. تظهر أولى المنشورات خلال دقيقة."
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.resumed"
+msgstr "تم الاستئناف. تظهر المنشورات الجديدة خلال دقيقة."
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.replaced"
+msgstr "{count, plural, =0 {تم الحفظ. لم يُستبدل أي منشور مجدول. تظهر المنشورات الجديدة خلال دقيقة.} zero {تم الحفظ. استُبدل {shown} منشور مجدول. تظهر المنشورات الجديدة خلال دقيقة.} one {تم الحفظ. استُبدل منشور مجدول واحد. تظهر المنشورات الجديدة خلال دقيقة.} two {تم الحفظ. استُبدل منشوران مجدولان. تظهر المنشورات الجديدة خلال دقيقة.} few {تم الحفظ. استُبدلت {shown} منشورات مجدولة. تظهر المنشورات الجديدة خلال دقيقة.} many {تم الحفظ. استُبدل {shown} منشورًا مجدولًا. تظهر المنشورات الجديدة خلال دقيقة.} other {تم الحفظ. استُبدل {shown} منشور مجدول. تظهر المنشورات الجديدة خلال دقيقة.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.paused"
+msgstr "{count, plural, =0 {تم الإيقاف المؤقت. لم يُحذف أي منشور مجدول.} zero {تم الإيقاف المؤقت. حُذف {shown} منشور مجدول.} one {تم الإيقاف المؤقت. حُذف منشور مجدول واحد.} two {تم الإيقاف المؤقت. حُذف منشوران مجدولان.} few {تم الإيقاف المؤقت. حُذفت {shown} منشورات مجدولة.} many {تم الإيقاف المؤقت. حُذف {shown} منشورًا مجدولًا.} other {تم الإيقاف المؤقت. حُذف {shown} منشور مجدول.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.template"
+msgstr "لم تعد المسودة مسودة، أو رُفضت وسائطها."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.channel"
+msgstr "إحدى قنوات المسودة غير متصلة."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.author"
+msgstr "لم يعد بإمكان من أنشأ هذا المنشور تعديل المنشورات."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.rule"
+msgstr "تعذّرت قراءة التكرار."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.user"
+msgstr "أوقفت هذا المنشور المتكرر مؤقتًا."
+
+#. js-lingui-explicit-id
+msgid "recurring.paused"
+msgstr "متوقف مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.card.keeps"
+msgstr "تحتفظ المنشورات التي أُنشئت بمحتواها إلى أن تحفظ هذه القاعدة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.card.every"
+msgstr "كل"
+
+#. js-lingui-explicit-id
+msgid "recurring.card.monthdays"
+msgstr "أيام الشهر"
+
+#. js-lingui-explicit-id
+msgid "recurring.card.after"
+msgstr "بعد {times} مرة"
+
+#. js-lingui-explicit-id
+msgid "recurring.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause"
+msgstr "إيقاف مؤقت"
+
+#. js-lingui-explicit-id
+msgid "recurring.resume"
+msgstr "استئناف"
+
+#. js-lingui-explicit-id
+msgid "recurring.resume.failed.what"
+msgstr "تعذّر استئناف هذا المنشور المتكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.resume.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.title"
+msgstr "إيقاف <0>{name}</0> مؤقتًا؟"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.count"
+msgstr "{count, plural, =0 {لن يُحذف أي منشور مجدول.} zero {سيُحذف {shown} منشور مجدول.} one {سيُحذف منشور مجدول واحد.} two {سيُحذف منشوران مجدولان.} few {ستُحذف {shown} منشورات مجدولة.} many {سيُحذف {shown} منشورًا مجدولًا.} other {سيُحذف {shown} منشور مجدول.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.effect"
+msgstr "المنشور الذي عدّلته أو نقلته يبقى. يبدأ الاستئناف من الآن ولا ينشئ أبدًا منشورًا لموعد فات."
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.refused.what"
+msgstr "تعذّر إيقاف هذا المنشور المتكرر مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.refused.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.confirm"
+msgstr "إيقاف المنشور المتكرر مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.utc"
+msgstr "بالتوقيت العالمي {utc}"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.gap"
+msgstr "الوقت {time} غير موجود في {day}؛ سيُنشر ذلك المنشور عند {sent} بدلًا منه"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.dst"
+msgstr "سيؤدي تغيير التوقيت الصيفي القادم إلى نقل {time} إلى {moved} بالتوقيت العالمي؛ ويبقى المنشور عند {time} بالتوقيت المحلي"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.none"
+msgstr "لا توجد مواعيد أخرى لهذه القاعدة."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.new"
+msgstr "منشور متكرر جديد"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.edit"
+msgstr "تعديل المنشور المتكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.template"
+msgstr "المسودة التي تتكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.template.current"
+msgstr "المسودة المستخدمة الآن"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.template.blank"
+msgstr "مسودة بلا نص"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.no_drafts"
+msgstr "لا توجد مسودة لتكرارها. احفظ مسودة في المحرر أولًا."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.repeat"
+msgstr "التكرار"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.freq.daily"
+msgstr "يوميًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.freq.weekly"
+msgstr "أسبوعيًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.freq.monthly"
+msgstr "شهريًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.interval"
+msgstr "كل (من 1 إلى 99)"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.weekdays"
+msgstr "في هذه الأيام"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.monthdays"
+msgstr "أيام الشهر (من 1 إلى 31، أو -1 لآخر يوم، مفصولة بفواصل)"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.time"
+msgstr "الوقت"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.start"
+msgstr "يبدأ في"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.zone"
+msgstr "المنطقة الزمنية"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end"
+msgstr "ينتهي"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end.never"
+msgstr "أبدًا"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end.on"
+msgstr "في تاريخ محدد"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end.after"
+msgstr "بعد عدد من المرات"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end_date"
+msgstr "آخر تاريخ"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end_count"
+msgstr "عدد المرات (من 1 إلى 999)"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.replace"
+msgstr "{count, plural, =0 {لن يُستبدل أي منشور مجدول. المنشورات التي عدّلتها أو نقلتها تبقى.} zero {سيُستبدل {shown} منشور مجدول. المنشورات التي عدّلتها أو نقلتها تبقى.} one {سيُستبدل منشور مجدول واحد. المنشورات التي عدّلتها أو نقلتها تبقى.} two {سيُستبدل منشوران مجدولان. المنشورات التي عدّلتها أو نقلتها تبقى.} few {ستُستبدل {shown} منشورات مجدولة. المنشورات التي عدّلتها أو نقلتها تبقى.} many {سيُستبدل {shown} منشورًا مجدولًا. المنشورات التي عدّلتها أو نقلتها تبقى.} other {سيُستبدل {shown} منشور مجدول. المنشورات التي عدّلتها أو نقلتها تبقى.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.what"
+msgstr "تعذّر حفظ هذا المنشور المتكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.stale"
+msgstr "تغيّر هذا المنشور المتكرر منذ فتحته. أغلق هذه النافذة وافتحه مرة أخرى لترى التغيير."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.exists"
+msgstr "هذا المنشور المتكرر موجود بالفعل، لذا لم يُضف شيء. أُعيدت قراءة القائمة."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.no_variant"
+msgstr "لا يوجد في هذه المسودة ما يُنشر بعد. أضف إليها نصًا وقناة في المحرر أولًا."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.meaning"
+msgstr "لم يتغيّر شيء. راجع الحقول وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.save"
+msgstr "حفظ المنشور المتكرر"

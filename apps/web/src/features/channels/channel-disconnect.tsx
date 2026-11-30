@@ -42,6 +42,7 @@ const impactSchema = z.object({
   scheduled: z.array(z.object({ variantId: z.string(), postId: z.string(), dueAt: z.string().nullable() })),
   blocking: z.array(blockingSchema),
   queues: z.array(z.object({ id: z.string(), name: z.string() })),
+  recurrences: z.array(z.object({ id: z.string(), name: z.string() })),
   truncated: z.boolean(),
   revokeSupported: z.boolean(),
   canDisconnect: z.boolean(),
@@ -180,6 +181,7 @@ function Scheduled({ ws, impact }: { ws: string; impact: Impact }) {
         </div>
       ) : null}
       <QueuesUsing ws={ws} queues={impact.queues} />
+      <RecurrencesUsing ws={ws} rules={impact.recurrences} />
       {impact.truncated ? <Truncated /> : null}
     </div>
   );
@@ -201,6 +203,31 @@ function QueuesUsing({ ws, queues }: { ws: string; queues: Impact["queues"] }) {
               className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
             >
               <DirText>{queue.name}</DirText>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// A recurring post that uses the channel stops itself while the channel is not connected and says why; the member resumes it
+// after reconnecting.
+function RecurrencesUsing({ ws, rules }: { ws: string; rules: Impact["recurrences"] }) {
+  if (rules.length === 0) return null;
+  return (
+    <div data-testid="disconnect-recurrences" className="flex flex-col gap-2">
+      <p>
+        <Trans id="channels.disconnect.recurrences">These recurring posts use this channel:</Trans>
+      </p>
+      <ul className="flex flex-col gap-1">
+        {rules.map((rule) => (
+          <li key={rule.id}>
+            <Link
+              to={`/w/${ws}/recurring`}
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+            >
+              <DirText>{rule.name}</DirText>
             </Link>
           </li>
         ))}

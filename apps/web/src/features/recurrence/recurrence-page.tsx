@@ -1,0 +1,229 @@
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
+import { useState } from "react";
+import { useParams } from "react-router";
+import { z } from "zod";
+import { readZone } from "../../account/prefs";
+import { useLoad } from "../../account/use-load";
+import { requestPages } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
+import { NotFoundPage } from "../../pages/system-pages";
+import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { Button } from "../../ui/button";
+import { EmptyState } from "../../ui/empty-state";
+import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
+import { useFormatPrefs } from "../../ui/localized";
+import { RecurrenceCard } from "./recurrence-card";
+import { type DraftRow, draftRowSchema, type Rule, ruleSchema } from "./recurrence-data";
+import { RecurrenceEditor, type Saved } from "./recurrence-editor";
+
+// The workspace's recurring posts: each rule with its next five dates, what a pause or an edit removes, and the form. A
+// viewer reads; a member with posts.edit also makes, changes, pauses and resumes them.
+const ruleList = z.array(ruleSchema);
+const draftList = z.array(draftRowSchema);
+
+type Editing = { rule: Rule | null } | null;
+type Notice =
+  | { kind: "created" }
+  | { kind: "replaced"; count: number }
+  | { kind: "paused"; count: number }
+  | { kind: "resumed" };
+
+function NoticeLine({ notice }: { notice: Notice }) {
+  const { t } = useLingui();
+  const count = "count" in notice ? notice.count : 0;
+  const shown = formatNumber(count, useFormatPrefs());
+  const words = {
+    created: t({ id: "recurring.notice.created", message: "Saved. First posts appear within a minute." }),
+    resumed: t({ id: "recurring.notice.resumed", message: "Resumed. New posts appear within a minute." }),
+    replaced: t({
+      id: "recurring.notice.replaced",
+      message: plural(count, {
+        0: "Saved. No scheduled posts were replaced. New posts appear within a minute.",
+        one: "Saved. 1 scheduled post was replaced. New posts appear within a minute.",
+        other: `Saved. ${shown} scheduled posts were replaced. New posts appear within a minute.`,
+      }),
+    }),
+    paused: t({
+      id: "recurring.notice.paused",
+      message: plural(count, {
+        0: "Paused. No scheduled posts were removed.",
+        one: "Paused. 1 scheduled post was removed.",
+        other: `Paused. ${shown} scheduled posts were removed.`,
+      }),
+    }),
+  }[notice.kind];
+  return (
+    <p data-testid="recurring-notice" role="status">
+      {words}
+    </p>
+  );
+}
+
+function FirstUse({ canEdit, onNew }: { canEdit: boolean; onNew: () => void }) {
+  const { t } = useLingui();
+  return (
+    <EmptyState
+      kind="first-use"
+      title={<Trans id="recurring.empty.title">No recurring posts yet</Trans>}
+      {...(canEdit
+        ? {
+            action: {
+              label: t({ id: "recurring.new", message: "Make a recurring post" }),
+              onPress: onNew,
+              testId: "recurring-new",
+            },
+          }
+        : {})}
+    >
+      <Trans id="recurring.empty.body">
+        A recurring post turns a draft into a post at the same time every day, week or month. Make one and
+        choose the draft to repeat.
+      </Trans>
+    </EmptyState>
+  );
+}
+
+function RuleList({
+  workspace,
+  rules,
+  drafts,
+  draftsFailed,
+  canEdit,
+  onReplace,
+  onReload,
+}: {
+  workspace: string;
+  rules: Rule[];
+  drafts: readonly DraftRow[];
+  draftsFailed: boolean;
+  canEdit: boolean;
+  onReplace: (saved: Rule) => void;
+  onReload: () => void;
+}) {
+  const { t } = useLingui();
+  const [editing, setEditing] = useState<Editing>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const readOnly = {
+    "aria-disabled": true as const,
+    reason: t({ id: "recurring.read_only", message: "You can read recurring posts but cannot change them." }),
+  };
+  return (
+    <section className="flex flex-col gap-6" data-testid="recurring-page">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-2xl">
+          <Trans id="recurring.title">Recurring posts</Trans>
+        </h1>
+        {rules.length > 0 ? (
+          <Button
+            data-testid="recurring-new"
+            onPress={() => setEditing({ rule: null })}
+            {...(canEdit ? {} : readOnly)}
+          >
+            <Trans id="recurring.new">Make a recurring post</Trans>
+          </Button>
+        ) : null}
+      </div>
+      {notice === null ? null : <NoticeLine notice={notice} />}
+      {draftsFailed ? (
+        <p data-testid="recurring-drafts-failed" role="status" className="text-text-muted">
+          <Trans id="recurring.drafts_failed">
+            We could not load your drafts, so a draft cannot be chosen now. Reload the page to try again.
+          </Trans>
+        </p>
+      ) : null}
+      {rules.length === 0 ? (
+        <FirstUse canEdit={canEdit} onNew={() => setEditing({ rule: null })} />
+      ) : (
+        <ul className="flex flex-col gap-4">
+          {rules.map((rule) => (
+            <RecurrenceCard
+              key={rule.id}
+              workspace={workspace}
+              rule={rule}
+              canEdit={canEdit}
+              onEdit={() => setEditing({ rule })}
+              onPaused={(saved, count) => {
+                onReplace(saved);
+                setNotice({ kind: "paused", count });
+              }}
+              onResumed={(saved) => {
+                onReplace(saved);
+                setNotice({ kind: "resumed" });
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      {editing === null ? null : (
+        <RecurrenceEditor
+          workspace={workspace}
+          rule={editing.rule}
+          drafts={drafts}
+          zone={readZone()}
+          onClose={() => setEditing(null)}
+          onExists={onReload}
+          onSaved={(saved: Saved) => {
+            onReplace(saved.rule);
+            setNotice(
+              saved.replaced === null ? { kind: "created" } : { kind: "replaced", count: saved.replaced },
+            );
+            setEditing(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+export function RecurrencePage() {
+  const { ws = "" } = useParams();
+  const shell = useShellData();
+  const base = `/api/v1/workspaces/${ws}`;
+  // The rule list is bounded by its cap, so one read holds all of it.
+  const rules = useLoad(ruleList, `${base}/recurrence-rules`);
+  const drafts = useLoad(draftList, `${base}/posts?status=draft&limit=100`, 0, requestPages);
+  if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
+  if (rules.state.status === "failed") {
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={rules.state.error}
+        what={<Trans id="recurring.load.what">We could not load the recurring posts</Trans>}
+        meaning={<Trans id="recurring.load.meaning">Nothing was changed. Try again.</Trans>}
+        onRetry={rules.reload}
+      />
+    );
+  }
+  if (rules.state.status === "loading") {
+    return (
+      <LoadingStatus
+        label={<Trans id="recurring.loading">Loading recurring posts</Trans>}
+        retry={rules.reload}
+        className="min-h-24"
+      />
+    );
+  }
+  const list = rules.state.data;
+  const role = "error" in shell ? undefined : shell.workspaces.find((workspace) => workspace.id === ws)?.role;
+  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
+  return (
+    <RuleList
+      workspace={ws}
+      rules={list}
+      drafts={drafts.state.status === "done" ? drafts.state.data : []}
+      draftsFailed={drafts.state.status === "failed"}
+      canEdit={role !== undefined && (permissions[role]?.includes("posts.edit") ?? false)}
+      onReload={rules.refresh}
+      onReplace={(saved) =>
+        rules.replace(
+          list.some((one) => one.id === saved.id)
+            ? list.map((one) => (one.id === saved.id ? saved : one))
+            : [...list, saved],
+        )
+      }
+    />
+  );
+}

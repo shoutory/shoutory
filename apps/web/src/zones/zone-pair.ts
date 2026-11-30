@@ -1,10 +1,22 @@
 import { resolveLocal } from "@shoutory/core/time";
+import { useEffect, useState } from "react";
 import { type FormatPrefs, formatDate } from "../i18n/i18n";
 import { cityOf } from "./zone-picker";
 
 // The time module needs `Temporal`; a browser without it gets the polyfill, loaded on first use and never otherwise.
 export async function ensureTemporal(): Promise<void> {
   if (!("Temporal" in globalThis)) await import("temporal-polyfill/global");
+}
+
+// True once `Temporal` is there; a failed load reaches the router's error page.
+export function useTemporal(): boolean {
+  const [ready, setReady] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    ensureTemporal().then(() => setReady(true), setFailure);
+  }, []);
+  if (failure !== null) throw failure;
+  return ready;
 }
 
 const clock = (zone: string, instant: string, prefs: FormatPrefs): string =>

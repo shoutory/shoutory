@@ -38,6 +38,7 @@ const impact = (change: Record<string, unknown> = {}) =>
       scheduled: [scheduled(POST, "2026-12-01T09:00:00.000Z"), scheduled(OTHER_POST, null)],
       blocking: [],
       queues: [],
+      recurrences: [],
       canDisconnect: true,
       truncated: false,
       revokeSupported: true,
@@ -177,6 +178,21 @@ describe("the queues the impact lists", () => {
   it("says nothing about queues when the channel is in none", async () => {
     await open();
     expect(byId(dialog() as HTMLElement, "disconnect-queues")).toBeNull();
+  });
+});
+
+describe("the recurring posts the impact lists", () => {
+  it("lists the rules that use the channel by name, each a link to the recurring posts screen", async () => {
+    await open({ impact: () => impact({ recurrences: [{ id: "rule-1", name: "Monday news" }] }) });
+    const listed = byId(dialog() as HTMLElement, "disconnect-recurrences");
+    expect(listed?.textContent).toContain("These recurring posts use this channel");
+    expect(listed?.querySelector("a")?.getAttribute("href")).toMatch(/^\/w\/[^/]+\/recurring$/);
+    expect(listed?.textContent).toContain("Monday news");
+  });
+
+  it("says nothing about recurring posts when the channel is in none", async () => {
+    await open();
+    expect(byId(dialog() as HTMLElement, "disconnect-recurrences")).toBeNull();
   });
 });
 

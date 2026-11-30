@@ -5123,6 +5123,10 @@ msgid "channels.disconnect.queues"
 msgstr "This channel is used by these queues:"
 
 #. js-lingui-explicit-id
+msgid "channels.disconnect.recurrences"
+msgstr "These recurring posts use this channel:"
+
+#. js-lingui-explicit-id
 msgid "composer.queue.open"
 msgstr "Add to queue"
 
@@ -5217,3 +5221,287 @@ msgstr "There are no queues yet."
 #. js-lingui-explicit-id
 msgid "composer.queue.make"
 msgstr "Make a queue"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.recurring"
+msgstr "Recurring posts"
+
+#. js-lingui-explicit-id
+msgid "recurring.title"
+msgstr "Recurring posts"
+
+#. js-lingui-explicit-id
+msgid "recurring.new"
+msgstr "Make a recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.loading"
+msgstr "Loading recurring posts"
+
+#. js-lingui-explicit-id
+msgid "recurring.load.what"
+msgstr "We could not load the recurring posts"
+
+#. js-lingui-explicit-id
+msgid "recurring.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "recurring.empty.title"
+msgstr "No recurring posts yet"
+
+#. js-lingui-explicit-id
+msgid "recurring.empty.body"
+msgstr "A recurring post turns a draft into a post at the same time every day, week or month. Make one and choose the draft to repeat."
+
+#. js-lingui-explicit-id
+msgid "recurring.drafts_failed"
+msgstr "We could not load your drafts, so a draft cannot be chosen now. Reload the page to try again."
+
+#. js-lingui-explicit-id
+msgid "recurring.read_only"
+msgstr "You can read recurring posts but cannot change them."
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.created"
+msgstr "Saved. First posts appear within a minute."
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.resumed"
+msgstr "Resumed. New posts appear within a minute."
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.replaced"
+msgstr "{count, plural, =0 {Saved. No scheduled posts were replaced. New posts appear within a minute.} one {Saved. 1 scheduled post was replaced. New posts appear within a minute.} other {Saved. {shown} scheduled posts were replaced. New posts appear within a minute.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.paused"
+msgstr "{count, plural, =0 {Paused. No scheduled posts were removed.} one {Paused. 1 scheduled post was removed.} other {Paused. {shown} scheduled posts were removed.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.template"
+msgstr "The draft is no longer a draft, or its media was refused."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.channel"
+msgstr "A channel of the draft is not connected."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.author"
+msgstr "The person who made this can no longer edit posts."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.rule"
+msgstr "The repeat could not be read."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.user"
+msgstr "You paused this recurring post."
+
+#. js-lingui-explicit-id
+msgid "recurring.paused"
+msgstr "Paused"
+
+#. js-lingui-explicit-id
+msgid "recurring.card.keeps"
+msgstr "Posts already made keep their content until you save this rule again."
+
+#. js-lingui-explicit-id
+msgid "recurring.card.every"
+msgstr "Every"
+
+#. js-lingui-explicit-id
+msgid "recurring.card.monthdays"
+msgstr "Days of the month"
+
+#. js-lingui-explicit-id
+msgid "recurring.card.after"
+msgstr "After {times} times"
+
+#. js-lingui-explicit-id
+msgid "recurring.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause"
+msgstr "Pause"
+
+#. js-lingui-explicit-id
+msgid "recurring.resume"
+msgstr "Resume"
+
+#. js-lingui-explicit-id
+msgid "recurring.resume.failed.what"
+msgstr "We could not resume this recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.resume.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.title"
+msgstr "Pause <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.count"
+msgstr "{count, plural, =0 {No scheduled posts will be removed.} one {1 scheduled post will be removed.} other {{shown} scheduled posts will be removed.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.effect"
+msgstr "A post you edited or moved is kept. Resume starts again from now and never creates a post for a date that has passed."
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.refused.what"
+msgstr "We could not pause this recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.refused.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "recurring.pause.confirm"
+msgstr "Pause recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.utc"
+msgstr "UTC {utc}"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.gap"
+msgstr "{time} does not exist on {day}; that post goes out at {sent} instead"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.dst"
+msgstr "Your next DST change moves {time} to {moved} UTC; the post stays at {time} local"
+
+#. js-lingui-explicit-id
+msgid "recurring.preview.none"
+msgstr "This rule has no more dates."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.new"
+msgstr "New recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.edit"
+msgstr "Edit recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.template"
+msgstr "Draft to repeat"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.template.current"
+msgstr "The draft it uses now"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.template.blank"
+msgstr "Draft with no text"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.no_drafts"
+msgstr "There is no draft to repeat. Save a draft in the composer first."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.repeat"
+msgstr "Repeat"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.freq.daily"
+msgstr "Daily"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.freq.weekly"
+msgstr "Weekly"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.freq.monthly"
+msgstr "Monthly"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.interval"
+msgstr "Every (1 to 99)"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.weekdays"
+msgstr "On these days"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.monthdays"
+msgstr "Days of the month (1 to 31, or -1 for the last day, separated by commas)"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.time"
+msgstr "Time"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.start"
+msgstr "Starts on"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.zone"
+msgstr "Time zone"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end"
+msgstr "Ends"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end.never"
+msgstr "Never"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end.on"
+msgstr "On a date"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end.after"
+msgstr "After a number of times"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end_date"
+msgstr "Last date"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.end_count"
+msgstr "Number of times (1 to 999)"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.replace"
+msgstr "{count, plural, =0 {No scheduled posts will be replaced. Posts you edited or moved are kept.} one {1 scheduled post will be replaced. Posts you edited or moved are kept.} other {{shown} scheduled posts will be replaced. Posts you edited or moved are kept.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.what"
+msgstr "We could not save this recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.stale"
+msgstr "This recurring post changed since you opened it. Close this and open it again to see the change."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.exists"
+msgstr "This recurring post already exists, so nothing was added. The list was read again."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.no_variant"
+msgstr "This draft has nothing to post yet. Add text and a channel to it in the composer first."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.failed.meaning"
+msgstr "Nothing was changed. Check the fields and try again."
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "recurring.editor.save"
+msgstr "Save recurring post"

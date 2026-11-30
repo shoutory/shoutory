@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { createClient, loadFounder, loadMember, signIn } from "../support/journey";
 import { inPage, openScreen, refreshStepUp } from "../support/quality";
-import { expectNoPolicyViolation, fulfilQueues, message, SCREENS } from "../support/screens";
+import { expectNoPolicyViolation, fulfilQueues, fulfilRecurring, message, SCREENS } from "../support/screens";
 import { plantedFlags } from "../support/stack";
 import { nextTotp } from "../support/totp";
 
@@ -363,6 +363,35 @@ test("queue screen previews 10 slots with UTC on hover and warns on a DST gap", 
   await expect(slots.first()).toHaveAttribute("title", /UTC/);
   await expect(slots.first()).toHaveAttribute("datetime", "2027-03-20T01:30:00Z");
   await expect(page.getByTestId("queue-dst-note")).toContainText("the slot stays at 02:30 local");
+});
+
+// The recurring posts screen from fixed answers, with the browser's date fixed four days before the Berlin spring-forward:
+// the form for the rule previews its next five dates in the rule's zone with the UTC instant on hover, and says the post
+// stays at its local time across the clock change.
+test("recurring form previews the next 5 dates in the post zone with the DST note", async ({ page }) => {
+  const { workspace } = await loadFounder();
+  await page.clock.setFixedTime(new Date("2027-03-24T00:00:00Z"));
+  // The real session ends before the fixed date, so the "session is about to end" dialog would cover the screen and take
+  // every click; the session answer is given an end after it.
+  await page.route("**/api/auth/get-session", async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as {
+      session?: { expiresAt: string };
+      data?: { session?: { expiresAt: string } };
+    };
+    const session = body.session ?? body.data?.session;
+    if (session) session.expiresAt = "2028-01-01T00:00:00.000Z";
+    await route.fulfill({ response: answer, json: body });
+  });
+  await fulfilRecurring(page, workspace.id);
+  await page.goto(`/w/${workspace.id}/recurring`);
+  await page.getByTestId("recurring-edit").click();
+  const editor = page.getByTestId("recurring-editor");
+  const dates = editor.getByTestId("recurring-preview").locator("li time");
+  await expect(dates).toHaveCount(5);
+  await expect(dates.first()).toHaveAttribute("title", /UTC/);
+  await expect(dates.first()).toHaveAttribute("datetime", "2027-03-24T08:00:00Z");
+  await expect(editor.getByTestId("recurring-dst-note")).toContainText("the post stays at 09:00 local");
 });
 
 // Last in its project: this person makes an organization of their own, which nothing after it may count on. They signed

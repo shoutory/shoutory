@@ -289,6 +289,36 @@ const DEFINERS: Definer[] = [
     helper: true,
   },
   {
+    name: "recurrence_save",
+    args: "workspace_id uuid, target_rule uuid, template_post uuid, name text, rule text, local_time text, tz text, starts_on date, expected_version integer, margin_seconds integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "recurrence_pause",
+    args: "workspace_id uuid, rule_id uuid, margin_seconds integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "recurrence_resume", args: "workspace_id uuid, rule_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "recurrence_clear",
+    args: "workspace_id uuid, rule_id uuid, margin_seconds integer",
+    callers: [],
+    helper: true,
+  },
+  { name: "recurrence_template_problem", args: "workspace_id uuid, post_id uuid", callers: [], helper: true },
+  {
+    name: "recurrence_plain",
+    args: "workspace_id uuid, post_id uuid, cutoff timestamp with time zone",
+    callers: ["shoutory_app"],
+    helper: true,
+  },
+  { name: "recurrence_rules_page", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "recurrence_expand_apply",
+    args: "p_workspace uuid, p_rule uuid, p_version integer, p_cursor timestamp without time zone, p_next_cursor timestamp without time zone, p_margin_seconds integer, p_occurrences jsonb, p_rule_invalid boolean",
+    callers: ["shoutory_worker"],
+  },
+  {
     name: "email_suppression_add",
     args: "email_digest text, reason text",
     callers: ["shoutory_worker", "shoutory_app"],

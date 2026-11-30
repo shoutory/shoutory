@@ -641,6 +641,55 @@ describe("the queues the preview lists", () => {
   });
 });
 
+describe("the recurrence rules the preview lists", () => {
+  // A rule names its channel through the variants of its template.
+  const ruleOn = (channel: string, count = 1, active = true) =>
+    fx.admin(async (client) => {
+      const post = (
+        await client.query(
+          "INSERT INTO app.posts (workspace_id, author_kind, author_id, status) VALUES ($1, 'user', $2, 'draft') RETURNING id",
+          [ws, user("owner").id],
+        )
+      ).rows[0].id;
+      await client.query(
+        "INSERT INTO app.post_variants (workspace_id, post_id, channel_id) VALUES ($1, $2, $3)",
+        [ws, post, channel],
+      );
+      await client.query(
+        `INSERT INTO app.recurrence_rules (workspace_id, template_post_id, name, rule, local_time, tz, starts_on, created_by, active)
+         SELECT $1, $2, 'Rule ' || n, 'FREQ=DAILY;COUNT=' || n, '09:00', 'UTC', current_date, $3, $4 FROM generate_series(1, $5::int) AS n`,
+        [ws, post, user("owner").id, active, count],
+      );
+    });
+  const rulesOf = async (channel: string) =>
+    (await answerOf(await impactOf(user("admin"), ws, channel))).data as {
+      recurrences: { id: string; name: string }[];
+      truncated: boolean;
+      canDisconnect: boolean;
+    };
+
+  it("lists the active rules whose template uses the channel, and a channel in none lists none", async () => {
+    const [used, free, off] = [await plantChannel(), await plantChannel(), await plantChannel()];
+    await ruleOn(used.channel);
+    await ruleOn(off.channel, 1, false);
+    const [on, none, paused] = [
+      await rulesOf(used.channel),
+      await rulesOf(free.channel),
+      await rulesOf(off.channel),
+    ];
+    expect(on.recurrences.map((rule) => rule.name)).toEqual(["Rule 1"]);
+    expect(Object.keys(on.recurrences[0] ?? {}).sort()).toEqual(["id", "name"]);
+    expect([none.recurrences, paused.recurrences, on.canDisconnect]).toEqual([[], [], true]);
+  });
+
+  it("bounds the list at 200 and says so", async () => {
+    const c = await plantChannel();
+    await ruleOn(c.channel, 201);
+    const preview = await rulesOf(c.channel);
+    expect([preview.recurrences.length, preview.truncated]).toEqual([200, true]);
+  });
+});
+
 describe("what the impact preview says about its length and the platform", () => {
   it("bounds the scheduled list and the blocking list at 200 and says so, in the preview and in the refusal", async () => {
     const c = await plantChannel();

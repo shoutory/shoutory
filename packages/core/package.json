@@ -109,6 +109,10 @@
       "source": "./src/time/resolve-local.ts",
       "default": "./dist/time/resolve-local.js"
     },
+    "./time/rrule": {
+      "source": "./src/time/rrule.ts",
+      "default": "./dist/time/rrule.js"
+    },
     "./storage": {
       "source": "./src/storage/storage.ts",
       "default": "./dist/storage/storage.js"

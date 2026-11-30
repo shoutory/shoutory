@@ -80,6 +80,7 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "ensure_partitions", key: "" },
         { name: "media_gc", key: "" },
         ...wanted,
+        { name: "recurrence_expand", key: "" },
         { name: "sweep_upload_parts", key: "" },
         { name: "zone_recompute", key: "" },
       ]);

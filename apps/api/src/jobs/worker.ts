@@ -26,6 +26,7 @@ import type { PipelineDeps } from "./media/pipeline.js";
 import { sweepScratch } from "./media/scratch.js";
 import { mediaUploadedHandler } from "./media/uploaded.js";
 import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from "./outbox-relay.js";
+import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
 import { recomputeZones } from "./zone-recompute.js";
 
@@ -189,6 +190,7 @@ async function register(
   pool: AppPool,
   logger: Logger,
   media: WorkerOptions["media"],
+  margins: Readonly<Record<string, number>>,
 ): Promise<void> {
   const options = { pollingIntervalSeconds: POLL_SECONDS };
   await boss.work("media_gc", options, (jobs) =>
@@ -201,6 +203,12 @@ async function register(
     logged(logger, "zone_recompute", async () => {
       for (const job of jobs) parseJobPayload("zone_recompute", job.data);
       await recomputeZones({ pool, logger });
+    }),
+  );
+  await boss.work("recurrence_expand", options, (jobs) =>
+    logged(logger, "recurrence_expand", async () => {
+      for (const job of jobs) parseJobPayload("recurrence_expand", job.data);
+      await expandRecurrences({ pool, logger, margins, now: () => new Date() });
     }),
   );
   await boss.work("ensure_partitions", options, (jobs) =>
@@ -219,6 +227,7 @@ async function register(
   await boss.schedule("ensure_partitions", JOB_QUEUES.ensure_partitions.cron, {}, missed);
   await boss.schedule("media_gc", JOB_QUEUES.media_gc.cron, {}, missed);
   await boss.schedule("zone_recompute", JOB_QUEUES.zone_recompute.cron, {}, missed);
+  await boss.schedule("recurrence_expand", JOB_QUEUES.recurrence_expand.cron, {}, missed);
   for (const name of RETENTION_CLASSES) {
     await boss.schedule(
       "purge_expired",
@@ -265,6 +274,7 @@ export async function startWorker({
   const sender = createMailSender({ ...mail, pool, logger, intervalMs: mailIntervalMs });
   const egress = { fetchFor, resolveTxt };
   const providers = channelProvidersOf(registry, adapters);
+  const margins = Object.fromEntries(registry.manifests.map((m) => [m.id, m.dispatchMarginSeconds]));
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
   const handlers = {
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
@@ -282,7 +292,7 @@ export async function startWorker({
     await boss.start();
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
-    await register(boss, pool, logger, media);
+    await register(boss, pool, logger, media, margins);
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
     await beat();

@@ -85,6 +85,7 @@ const MIGRATED_TABLES = [
   "app.queue_slots",
   "app.queues",
   "app.rate_buckets",
+  "app.recurrence_rules",
   "app.retention_classes",
   "app.roles",
   "app.schema_migrations",
