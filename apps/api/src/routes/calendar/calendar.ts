@@ -1,0 +1,179 @@
+import { z } from "zod";
+import type { HealthProvider } from "../../channels/health.js";
+import { type App, defineRoute } from "../define-route.js";
+import { type EventsOptions, registerEvents } from "../events/events.js";
+import { type ActionFacts, moveVerdict, providerFactsOf, targetActions } from "../posts/actions.js";
+import { idList } from "../posts/posts.js";
+
+// The calendar read: the scheduled targets whose time falls in [from, to), with the filters the screens offer and the
+// actions the server allows each one. It reads the caller's view, so another workspace's rows are never there, and a
+// filter naming something the caller cannot see matches nothing.
+const MAX_RANGE_MS = 62 * 86_400_000;
+const MAX_ITEMS = 1000;
+const instant = z.iso.datetime({ offset: true }).transform((text) => new Date(text));
+// The states a target is shown in: the schedule states and the states of its first publish operation.
+const CALENDAR_STATES = [
+  "draft",
+  "needs_approval",
+  "approved",
+  "scheduled",
+  "held",
+  "in_progress",
+  "settled",
+  "pending",
+  "claimed",
+  "processing",
+  "dispatching",
+  "provider_accepted",
+  "retry_wait",
+  "paused",
+  "blocked_reconnect",
+  "unknown_external_state",
+  "reconciling",
+  "needs_human",
+  "unverified",
+  "published",
+  "failed",
+  "cancelled",
+  "missed",
+  "superseded_after_unknown_outcome",
+] as const;
+const states = z
+  .string()
+  .transform((text) => text.split(","))
+  .pipe(z.array(z.enum(CALENDAR_STATES)).min(1).max(CALENDAR_STATES.length))
+  .optional();
+const authorKinds = z
+  .string()
+  .transform((text) => text.split(","))
+  .pipe(
+    z
+      .array(z.enum(["user", "service"]))
+      .min(1)
+      .max(2),
+  )
+  .optional();
+
+const calendarQuery = z
+  .strictObject({
+    from: instant,
+    to: instant,
+    channels: idList,
+    labels: idList,
+    campaigns: idList,
+    states,
+    author_kinds: authorKinds,
+  })
+  .refine((query) => query.to > query.from && query.to.getTime() - query.from.getTime() <= MAX_RANGE_MS, {
+    message: "the range is from before to, and at most 62 days",
+  });
+
+const ITEMS = `
+  SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
+    v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
+    v.operation_state, v.operation_effect
+  FROM app.calendar_items_v AS v
+  WHERE v.workspace_id = $1 AND v.due_at >= $2 AND v.due_at < $3
+    AND ($4::uuid[] IS NULL OR v.channel_id = ANY ($4))
+    AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
+      WHERE j.workspace_id = v.workspace_id AND j.post_id = v.post_id AND j.label_id = ANY ($5)))
+    AND ($6::uuid[] IS NULL OR v.campaign_id = ANY ($6))
+    AND ($7::text[] IS NULL OR v.state = ANY ($7))
+    AND ($8::text[] IS NULL OR v.author_kind = ANY ($8))
+  ORDER BY v.due_at, v.variant_id
+  LIMIT ${MAX_ITEMS + 1}`;
+
+interface Row {
+  variant_id: string;
+  post_id: string;
+  channel_id: string;
+  provider_id: string;
+  due_at: Date;
+  local_due: string;
+  due_tz: string;
+  state: string;
+  hold_reason: string | null;
+  author_kind: string;
+  author_id: string;
+  excerpt: string | null;
+  labels: unknown;
+  schedule_state: string;
+  presence: string;
+  published_at: Date | null;
+  operation_state: string | null;
+  operation_effect: string | null;
+}
+
+// The provider and the author stay out of the answer: a screen works from the actions, not from who the provider is.
+function itemOf(
+  row: Row,
+  providers: Readonly<Record<string, HealthProvider>>,
+  scope: { readonly principalId: string; readonly permissions: ActionFacts["permissions"] },
+  now: Date,
+) {
+  const manifest = Object.hasOwn(providers, row.provider_id)
+    ? providers[row.provider_id]?.manifest
+    : undefined;
+  const facts: ActionFacts = {
+    scheduleState: row.schedule_state,
+    presence: row.presence,
+    publishedAt: row.published_at,
+    operation:
+      row.operation_state === null
+        ? null
+        : { state: row.operation_state, effect: row.operation_effect ?? "none" },
+    postAuthorId: row.author_id,
+    principalId: scope.principalId,
+    permissions: scope.permissions,
+    provider: providerFactsOf(manifest),
+    now,
+  };
+  const move = moveVerdict(facts);
+  return {
+    variant_id: row.variant_id,
+    post_id: row.post_id,
+    channel_id: row.channel_id,
+    due_at: row.due_at.toISOString(),
+    local_due: row.local_due,
+    due_tz: row.due_tz,
+    state: row.state,
+    hold_reason: row.hold_reason,
+    author_kind: row.author_kind,
+    excerpt: row.excerpt,
+    labels: row.labels,
+    actions: [...targetActions(facts), ...(move.allowed ? ["move"] : [])],
+    move_reason: move.reason,
+  };
+}
+
+/** The calendar: the range read, and the live stream of its state changes. */
+export function registerCalendar(
+  app: App,
+  providers: Readonly<Record<string, HealthProvider>>,
+  options: EventsOptions,
+): void {
+  registerEvents(app, options);
+  defineRoute(app, {
+    method: "get",
+    path: "/api/v1/workspaces/{workspace_id}/calendar",
+    policy: "session",
+    access: { workspace: "workspace_id", permission: "posts.view" },
+    params: z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) }),
+    query: calendarQuery,
+    handler: async ({ tx, scope, query }) => {
+      const found = await tx.query<Row>(ITEMS, [
+        scope.workspaceId,
+        query.from,
+        query.to,
+        query.channels ?? null,
+        query.labels ?? null,
+        query.campaigns ?? null,
+        query.states ?? null,
+        query.author_kinds ?? null,
+      ]);
+      const now = new Date(options.now?.() ?? Date.now());
+      const items = found.rows.slice(0, MAX_ITEMS).map((row) => itemOf(row, providers, scope, now));
+      return { items, truncated: found.rows.length > MAX_ITEMS };
+    },
+  });
+}

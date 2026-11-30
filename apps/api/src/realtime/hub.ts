@@ -1,0 +1,293 @@
+import { withSystem } from "@shoutory/db/context/system";
+import type { AppPool } from "@shoutory/db/pool";
+import { Refusal } from "../errors/refusal.js";
+import type { Logger } from "../logging/logger.js";
+import { startListener } from "./listener.js";
+
+// The live-update hub of one process. One reader follows the outbox for every workspace under the system purpose of the
+// calendar and hands each event to the streams of its workspace in memory; a stream never reads the database for events.
+// The caps are per instance: the per-person cap is that many streams on each instance, the total is the instance's.
+export const PAGE = 500;
+// More than one page of the reader, so a burst that fills a whole page reaches a stream that keeps up.
+const QUEUE_LIMIT = 512;
+const PER_USER_PER_WORKSPACE = 5;
+const PER_PROCESS = 1000;
+const SAFETY_READ_MS = 5_000;
+const TICK_MS = 15_000;
+const WRITE_TIMEOUT_MS = 10_000;
+const LAG_LOG_MS = 60_000;
+const RETRY_AFTER_SECONDS = 30;
+/** The highest id: a cursor with it has passed every event of its xid. */
+export const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+
+export interface StreamEvent {
+  readonly xid: string;
+  readonly id: string;
+  readonly postId: string;
+  readonly variantId: string;
+  readonly state: string;
+}
+
+export interface Subscription {
+  /** The events queued since the last call, once there are any or `ms` has passed; `dropped` once the hub cut this stream off. */
+  next(ms: number): Promise<{ events: StreamEvent[]; dropped: boolean }>;
+  release(): void;
+}
+
+export interface HubOptions {
+  readonly pool: AppPool;
+  /** The database URL the LISTEN connection uses; it is its own connection, not a slot of the pool. */
+  readonly listenUrl: string;
+  readonly logger: Logger;
+  readonly now: () => number;
+  readonly safetyReadMs?: number | undefined;
+  readonly tickMs?: number | undefined;
+  readonly lagLogMs?: number | undefined;
+  readonly writeTimeoutMs?: number | undefined;
+}
+
+export interface EventHub {
+  /** How often a stream re-checks its caller, and sends a heartbeat. */
+  readonly tickMs: number;
+  /** How long a write may wait for a client before the stream is cut off. */
+  readonly writeTimeoutMs: number;
+  subscribe(workspaceId: string, userId: string): Subscription;
+  streams(): number;
+  close(): Promise<void>;
+}
+
+interface Row {
+  xid: string;
+  id: string;
+  workspace_id: string;
+  post_id: string;
+  variant_id: string;
+  state: string;
+  created_at: Date;
+  /** Set on the one row that ends an answer and carries no event. */
+  horizon: string | null;
+}
+const SINCE = "SELECT * FROM app.calendar_events_since($1::xid8, $2::uuid, $3)";
+
+class Stream implements Subscription {
+  // One entry per variant: an event carries the state read when it was fed, so a later event of the same variant replaces
+  // the earlier one, and the entry moves to the end so the events stay in cursor order.
+  private queue = new Map<string, StreamEvent>();
+  private waiting: (() => void) | undefined;
+  dropped = false;
+  constructor(
+    readonly workspaceId: string,
+    readonly userId: string,
+    private readonly onRelease: (stream: Stream) => void,
+  ) {}
+
+  push(event: StreamEvent): void {
+    if (this.dropped) return;
+    this.queue.delete(event.variantId);
+    if (this.queue.size >= QUEUE_LIMIT) {
+      this.drop();
+      return;
+    }
+    this.queue.set(event.variantId, event);
+    this.wake();
+  }
+
+  /** Ends the stream's place in the hub at once; the stream itself learns of it from its next read. */
+  drop(): void {
+    this.dropped = true;
+    this.queue.clear();
+    this.onRelease(this);
+    this.wake();
+  }
+
+  private wake(): void {
+    const resume = this.waiting;
+    this.waiting = undefined;
+    resume?.();
+  }
+
+  async next(ms: number): Promise<{ events: StreamEvent[]; dropped: boolean }> {
+    if (this.queue.size === 0 && !this.dropped) {
+      await new Promise<void>((resume) => {
+        const timer = setTimeout(resume, ms);
+        this.waiting = () => {
+          clearTimeout(timer);
+          resume();
+        };
+      });
+    }
+    const events = [...this.queue.values()];
+    this.queue.clear();
+    return { events, dropped: this.dropped };
+  }
+
+  release(): void {
+    this.drop();
+  }
+}
+
+function registry() {
+  const byWorkspace = new Map<string, Set<Stream>>();
+  const perPerson = new Map<string, number>();
+  let total = 0;
+  const key = (workspaceId: string, userId: string) => `${workspaceId}/${userId}`;
+  return {
+    open(workspaceId: string, userId: string): Stream {
+      if (total >= PER_PROCESS || (perPerson.get(key(workspaceId, userId)) ?? 0) >= PER_USER_PER_WORKSPACE) {
+        throw new Refusal("too_many_requests", "too many open streams", {
+          retryAfterSeconds: RETRY_AFTER_SECONDS,
+        });
+      }
+      const stream = new Stream(workspaceId, userId, (done) => this.close(done));
+      byWorkspace.set(workspaceId, (byWorkspace.get(workspaceId) ?? new Set()).add(stream));
+      perPerson.set(key(workspaceId, userId), (perPerson.get(key(workspaceId, userId)) ?? 0) + 1);
+      total += 1;
+      return stream;
+    },
+    close(stream: Stream): void {
+      const set = byWorkspace.get(stream.workspaceId);
+      if (!set?.delete(stream)) return;
+      if (set.size === 0) byWorkspace.delete(stream.workspaceId);
+      const at = key(stream.workspaceId, stream.userId);
+      const left = (perPerson.get(at) ?? 1) - 1;
+      if (left <= 0) perPerson.delete(at);
+      else perPerson.set(at, left);
+      total -= 1;
+    },
+    of: (workspaceId: string): ReadonlySet<Stream> => byWorkspace.get(workspaceId) ?? new Set(),
+    all: (): Stream[] => [...byWorkspace.values()].flatMap((set) => [...set]),
+    count: (): number => total,
+  };
+}
+
+const eventOf = (row: Row): StreamEvent => ({
+  xid: row.xid,
+  id: row.id,
+  postId: row.post_id,
+  variantId: row.variant_id,
+  state: row.state,
+});
+
+/** A page of events and the visibility horizon it was read at: a page that comes back short has seen everything below it. */
+async function readPage(
+  pool: AppPool,
+  cursor: { xid: string; id: string },
+): Promise<{ events: Row[]; horizon: bigint }> {
+  const rows = await withSystem(
+    pool,
+    "calendar_events",
+    async (tx) => (await tx.query<Row>(SINCE, [cursor.xid, cursor.id, PAGE])).rows,
+  );
+  const marker = rows.find((row) => row.horizon !== null);
+  return { events: rows.filter((row) => row.horizon === null), horizon: BigInt(marker?.horizon ?? "0") };
+}
+
+/** The xid just below the visibility horizon: a cursor there reads every event that is not yet visible, and no older one. */
+async function horizonBefore(pool: AppPool): Promise<string> {
+  const found = await pool.query<{ h: string }>("SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS h");
+  return (BigInt(found.rows[0]?.h ?? "1") - 1n).toString();
+}
+
+// The reader follows the outbox by its cursor and hands each event to the streams of its workspace.
+function createReader(options: HubOptions, streams: ReturnType<typeof registry>) {
+  const { pool, logger, now } = options;
+  const cursor = { xid: "0", id: MAX_UUID };
+  const lag = { max: 0, count: 0 };
+  let draining = false;
+  let again = false;
+  let stopped = false;
+  let started = false;
+
+  function deliver(row: Row): void {
+    for (const stream of streams.of(row.workspace_id)) stream.push(eventOf(row));
+    lag.max = Math.max(lag.max, Math.max(0, now() - row.created_at.getTime()));
+    lag.count += 1;
+  }
+
+  async function readAll(): Promise<void> {
+    let full: boolean;
+    do {
+      const { events, horizon } = await readPage(pool, cursor);
+      for (const row of events) deliver(row);
+      full = events.length === PAGE;
+      const last = events.at(-1);
+      // A short page has seen every row below the horizon, so rows that never match are not read again.
+      if (!full && horizon > 0n) Object.assign(cursor, { xid: (horizon - 1n).toString(), id: MAX_UUID });
+      else if (last) Object.assign(cursor, { xid: last.xid, id: last.id });
+    } while (full && !stopped);
+  }
+
+  // One read runs at a time; a wake that arrives meanwhile makes it read once more when it ends.
+  async function drain(): Promise<void> {
+    if (draining) {
+      again = true;
+      return;
+    }
+    draining = true;
+    try {
+      do {
+        again = false;
+        // Events below the horizon were committed before this process looked, and a stream starts from now. A failed
+        // look is tried again by the next read, so the start never depends on the database being there just then.
+        if (!started) {
+          cursor.xid = await horizonBefore(pool);
+          started = true;
+        }
+        await readAll();
+      } while (again && !stopped);
+    } catch (error) {
+      // A read that fails is tried again by the next notification or safety read; no stream is cut for it.
+      logger.error({ event: "event_read_failed", reason: (error as Error).name }, "the event reader failed");
+    } finally {
+      draining = false;
+    }
+  }
+
+  return {
+    drain,
+    logLag: () => logLag(logger, lag, streams.count()),
+    stop() {
+      stopped = true;
+    },
+  };
+}
+
+// Commit-to-emit lag and the open streams of the last minute: counts and times only, never an id or a payload.
+function logLag(logger: Logger, lag: { max: number; count: number }, streams: number): void {
+  logger.info(
+    { event: "event_stream_lag", lag_ms_max: lag.max, events: lag.count, streams },
+    "the live update streams",
+  );
+  Object.assign(lag, { max: 0, count: 0 });
+}
+
+export function createEventHub(options: HubOptions): EventHub {
+  const streams = registry();
+  const reader = createReader(options, streams);
+  const wake = () => void reader.drain();
+  const timers = [
+    setInterval(wake, options.safetyReadMs ?? SAFETY_READ_MS),
+    setInterval(() => reader.logLag(), options.lagLogMs ?? LAG_LOG_MS),
+  ];
+  for (const timer of timers) timer.unref();
+  // The listener's first connection wakes the reader, which makes its first read from the horizon of that moment.
+  const listener = startListener(options.listenUrl, wake, options.logger);
+
+  let closed = false;
+  return {
+    tickMs: options.tickMs ?? TICK_MS,
+    writeTimeoutMs: options.writeTimeoutMs ?? WRITE_TIMEOUT_MS,
+    subscribe(workspaceId, userId) {
+      if (closed) throw new Refusal("service_unavailable", "the event hub is closed");
+      return streams.open(workspaceId, userId);
+    },
+    streams: () => streams.count(),
+    async close() {
+      closed = true;
+      reader.stop();
+      for (const timer of timers) clearInterval(timer);
+      for (const stream of streams.all()) stream.drop();
+      await listener.close();
+    },
+  };
+}

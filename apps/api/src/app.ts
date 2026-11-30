@@ -18,6 +18,7 @@ import { SecretConnect } from "./channels/secret-connect.js";
 import { errorResponse, Refusal, toRefusal } from "./errors/refusal.js";
 import { registerHealth } from "./health/health.js";
 import { type Logger, logRequest } from "./logging/logger.js";
+import type { EventHub } from "./realtime/hub.js";
 import { registerAdmin } from "./routes/admin/admin.js";
 import { type MailSettings, registerMailChecks } from "./routes/admin/mail.js";
 import { registerAdminMe } from "./routes/admin/me.js";
@@ -26,6 +27,7 @@ import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
 import { registerAudit } from "./routes/audit/audit.js";
+import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
@@ -63,6 +65,8 @@ export interface AppOptions {
   readonly logger: Logger;
   readonly auth: AuthService;
   readonly now?: () => number;
+  /** The live-update hub of the process; absent, the app has no event stream route. */
+  readonly events?: EventHub;
   readonly storage?: StorageDriver;
   /** Signs upload URLs (the S3 driver only); absent, the app has no register or complete routes for uploads. */
   readonly presigner?: S3Presigner;
@@ -237,6 +241,7 @@ export function createApp(options: AppOptions): App {
   registerQueuePost(app, providers, options);
   registerRecurrence(app, providers, options);
   registerLabelling(app, options);
+  registerCalendar(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes.connect, channelRoutes.secrets);
   registerProviders(app, providers, options.publicOrigin);
   registerProviderMetadata(app, providers, options.publicOrigin, {

@@ -5,7 +5,7 @@ import { serve } from "@hono/node-server";
 import { assertUtc, type Config, databaseUrlOf, parseEnv } from "@shoutory/core/config";
 import { assertKeyIdsLoaded } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
-import { createAppPool, createAuthDb, WORKER_POOL_MAX } from "@shoutory/db/pool";
+import { type AppPool, createAppPool, createAuthDb, WORKER_POOL_MAX } from "@shoutory/db/pool";
 import { assertMigrationsApplied, sealedKeyIds } from "@shoutory/db/startup";
 import { builtInManifests, createBuiltInAdapters } from "@shoutory/provider-registry";
 import { closeEgress, type EgressRequest, egressFetch } from "@shoutory/provider-sdk/egress";
@@ -30,6 +30,7 @@ import { sweepScratch } from "./jobs/media/scratch.js";
 import { startWorker } from "./jobs/worker.js";
 import { createLogger, type Logger } from "./logging/logger.js";
 import { collectSecrets, createScrubber } from "./logging/scrub.js";
+import { createEventHub, type EventHub } from "./realtime/hub.js";
 import { closeServer, closeTogether, drain, firstOnly } from "./shutdown.js";
 import { createStorageDriver } from "./storage/driver.js";
 import {
@@ -151,36 +152,47 @@ function storageOptions(storage: Config["storage"]): {
   return { storage: { ...driver, close }, presigner: createS3Presigner(storage), multipart };
 }
 
+function createServerAuth(
+  config: Config,
+  publicOrigin: string,
+  pools: { pool: AppPool; authPool: AppPool },
+  logger: Logger,
+) {
+  return createAuth({
+    publicOrigin,
+    secret: config.sessionSecret.expose(),
+    pepper: config.hmacPepper,
+    keys: config.keys,
+    db: createAuthDb(pools.authPool),
+    pool: pools.authPool,
+    appPool: pools.pool,
+    fetch: boundEgress(config),
+    logger,
+  });
+}
+
 async function startServer(config: Config, logger: Logger): Promise<RunningServer> {
-  const pool = createAppPool(databaseUrlOf(config, "app").expose(), (error) =>
-    logger.error({ err: error }, "database pool error"),
-  );
+  const appUrl = databaseUrlOf(config, "app").expose();
+  const pool = createAppPool(appUrl, (error) => logger.error({ err: error }, "database pool error"));
   const authPool = createAppPool(databaseUrlOf(config, "auth").expose(), (error) =>
     logger.error({ err: error }, "auth database pool error"),
   );
   let opened: StorageDriver | undefined;
+  let events: EventHub | undefined;
   try {
     await assertMigrationsApplied(pool);
     assertKeyIdsLoaded(await sealedKeyIds(pool), config.keys);
     const publicOrigin = config.publicOrigin;
     if (publicOrigin === undefined) throw new Error("SHOUTORY_PUBLIC_ORIGIN is required");
-    const auth = createAuth({
-      publicOrigin,
-      secret: config.sessionSecret.expose(),
-      pepper: config.hmacPepper,
-      keys: config.keys,
-      db: createAuthDb(authPool),
-      pool: authPool,
-      appPool: pool,
-      fetch: boundEgress(config),
-      logger,
-    });
+    const auth = createServerAuth(config, publicOrigin, { pool, authPool }, logger);
     // The library starts asynchronously; a bad configuration refuses the start here, not on the first request.
     await auth.library.$context;
     const stores = { ...storageOptions(config.storage), mediaImportFetch: importFetch(config) };
     opened = stores.storage;
     // The profile picture is decoded in this process, so its scratch folder is swept here as the worker sweeps its own.
     await sweepScratch(config.scratchDir);
+    const hub = createEventHub({ pool, listenUrl: appUrl, logger, now: Date.now });
+    events = hub;
     const app = createApp({
       publicOrigin,
       trustedProxies: config.trustedProxies,
@@ -188,13 +200,16 @@ async function startServer(config: Config, logger: Logger): Promise<RunningServe
       keys: config.keys,
       logger,
       auth,
+      events: hub,
       ...stores,
       ...appSettingsOf(config),
     });
     const server = await listen(app.fetch, config.port, config.host);
     logger.info({ port: server.port, role: config.role }, "listening");
     const close = async (): Promise<void> => {
-      await server.close();
+      // The server stops taking connections first, and the hub ends every open stream: a server waits for every open
+      // request, and a stream never ends by itself.
+      await closeTogether([() => server.close(), () => hub.close()]);
       stores.storage.close?.();
       await Promise.all([pool.end(), authPool.end()]);
     };
@@ -202,7 +217,7 @@ async function startServer(config: Config, logger: Logger): Promise<RunningServe
   } catch (error) {
     opened?.close?.();
     // A failing close must not hide why the start failed.
-    await Promise.all([pool.end(), authPool.end()]).catch((endError: unknown) =>
+    await Promise.all([events?.close(), pool.end(), authPool.end()]).catch((endError: unknown) =>
       logger.error({ err: endError }, "database pool did not close"),
     );
     throw error;

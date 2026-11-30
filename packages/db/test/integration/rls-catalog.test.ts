@@ -334,6 +334,23 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, post_id uuid, campaign_id uuid",
     callers: ["shoutory_app"],
   },
+  {
+    name: "calendar_events_after",
+    args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "calendar_events_since",
+    args: "after_xid xid8, after_id uuid, lim integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "calendar_state",
+    args: "p_ws uuid, p_variant uuid, p_schedule_state text",
+    callers: APP_WORKER,
+    helper: true,
+  },
+  { name: "outbox_notify", args: "", callers: [], helper: true },
   { name: "recurrence_rules_page", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },
   {
     name: "recurrence_expand_apply",

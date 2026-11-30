@@ -1,7 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
 export type AppPool = Pool;
+export type AppPoolClient = PoolClient;
 
 export const createAuthDb = (pool: AppPool) => drizzle(pool);
 export type AuthDb = ReturnType<typeof createAuthDb>;

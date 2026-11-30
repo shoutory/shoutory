@@ -301,6 +301,24 @@ has beaten within 90 s, or before the job queue is installed; these limits are d
 `pnpm build` also builds the web application (`apps/web`) into `apps/web/dist/client`; `pnpm --filter @shoutory/web exec vite`
 serves it for development.
 
+### Live updates
+
+The calendar receives state changes as a server-sent event stream at `/api/v1/workspaces/{workspace_id}/events`. Each
+process keeps one extra database connection that listens on the channel `shoutory_events`; it is not part of the pool, so a
+process uses one more connection than its pool size. If that connection is lost it is made again with a growing delay, and
+a read every 5 seconds covers the gap, so a change shows at most that much later.
+
+A reverse proxy in front of the app must not buffer the stream or time it out early. The app sends `X-Accel-Buffering: no`,
+which nginx honours; for other proxies turn response buffering off for this path and keep the read timeout above 30
+seconds, because the app writes a comment every 15 seconds to keep the connection open. A stream is closed after one hour
+and the browser connects again on its own.
+
+The limits are per instance, not per cluster: 5 open streams for each person in each workspace and 1000 in the process. A
+stream beyond them is answered 429 with `Retry-After`, so with several instances the per-person limit is 5 times the number
+of instances. A stream that stops reading is closed once 256 events wait for it; its client reconnects and receives what it
+missed. Once a minute the log carries one `event_stream_lag` line with the longest delay between a change and its delivery,
+the events delivered and the open streams. On shutdown the process ends every stream first, then stops accepting requests.
+
 ### Identity checks
 
 Sensitive actions (changing the password or the second factor, member changes, instance settings) ask for a fresh identity

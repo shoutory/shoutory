@@ -12,6 +12,7 @@ import { type AppOptions, createApp } from "../../../src/app.js";
 import { type AuthService, createAuth } from "../../../src/auth/auth.js";
 import { createLogger } from "../../../src/logging/logger.js";
 import { emailLinkAad } from "../../../src/mail/enqueue.js";
+import { createEventHub, type EventHub } from "../../../src/realtime/hub.js";
 
 export const env = readTestEnv();
 export const ORIGIN = "https://app.example.test";
@@ -70,6 +71,8 @@ export interface Mail {
 export interface Fixture {
   readonly db: TestDatabase;
   readonly logged: string[];
+  /** The live-update hub of the app; absent unless the fixture was started with `events`. */
+  readonly hub: EventHub | undefined;
   /** Builds an app whose library runs on the given pool URL (a dead URL simulates its database failing). */
   appOn(authUrl: string): ReturnType<typeof createApp>;
   readonly app: ReturnType<typeof createApp>;
@@ -284,6 +287,13 @@ export interface FixtureOptions {
   readonly entitlements?: Entitlements;
   /** The providers and egress client of the channel check; absent, the app has no check route. */
   readonly channels?: AppOptions["channels"];
+  /** The live-update stream: how often a stream is re-checked and the outbox read again, in ms. Absent, 15 s and 5 s. */
+  readonly events?: {
+    readonly tickMs?: number;
+    readonly safetyReadMs?: number;
+    readonly lagLogMs?: number;
+    readonly writeTimeoutMs?: number;
+  };
 }
 
 const mailsOf =
@@ -350,9 +360,10 @@ interface Parts {
   readonly authPool: ReturnType<TestDatabase["pool"]>;
   readonly appPool: ReturnType<TestDatabase["pool"]>;
   readonly options: FixtureOptions;
+  readonly hub: EventHub | undefined;
 }
 
-function buildOn({ logger, hibp, authPool, appPool, options }: Parts, libraryPool: Parts["authPool"]) {
+function buildOn({ logger, hibp, authPool, appPool, options, hub }: Parts, libraryPool: Parts["authPool"]) {
   // The same clock serves the app's caches and the session cap; absent, both read the system clock.
   const authClock = options.now ? { now: options.now } : {};
   const auth = createAuth({
@@ -386,6 +397,7 @@ function buildOn({ logger, hibp, authPool, appPool, options }: Parts, libraryPoo
     logger,
     auth,
     ...clock,
+    ...(hub ? { events: hub } : {}),
     ...storage,
     ...signer,
     ...parts,
@@ -409,6 +421,15 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
   const authPool = db.pool("auth");
   const appPool = db.pool("app");
   const hibp = createHibpFake();
+  const hub = options.events
+    ? createEventHub({
+        pool: appPool,
+        listenUrl: db.url("app"),
+        logger,
+        now: options.now ?? Date.now,
+        ...options.events,
+      })
+    : undefined;
   // The clone's own pools are closed by `db.drop()`; only the pools made here for an outage are ended here.
   const extraPools: (typeof authPool)[] = [];
   // A library URL replaces only the library's database: the throttle, the mail queue and the owner claim keep the
@@ -416,7 +437,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
   const make = (libraryUrl: string | undefined) => {
     const libraryPool = libraryUrl ? createAppPool(libraryUrl, () => undefined) : authPool;
     if (libraryUrl) extraPools.push(libraryPool);
-    return buildOn({ logger, hibp, authPool, appPool, options }, libraryPool);
+    return buildOn({ logger, hibp, authPool, appPool, options, hub }, libraryPool);
   };
   const buildApp = (libraryUrl: string | undefined) => make(libraryUrl).app;
   const { app, auth } = make(undefined);
@@ -428,6 +449,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
   return {
     db,
     logged,
+    hub,
     app,
     auth,
     appOn: buildApp,
@@ -438,6 +460,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
     hibp,
     ...accountHelpers({ request, admin, signedIn }),
     close: async () => {
+      await hub?.close();
       await Promise.all(extraPools.map((pool) => pool.end()));
       await db.drop();
     },

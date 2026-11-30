@@ -1,0 +1,293 @@
+import { type SSEStreamingApi, streamSSE } from "hono/streaming";
+import { z } from "zod";
+import type { SessionResolver } from "../../auth/session-check.js";
+import { Refusal } from "../../errors/refusal.js";
+import type { Logger } from "../../logging/logger.js";
+import { type EventHub, MAX_UUID, PAGE, type StreamEvent, type Subscription } from "../../realtime/hub.js";
+import { type App, defineRoute, type Scoped } from "../define-route.js";
+
+// The live-update stream of one workspace: its state changes as ids and a state, in the order of the outbox cursor, with
+// the cursor as the event id so a reconnect asks for what it missed. The caller is checked before the stream opens, so a
+// denial is a plain answer the browser does not retry, and again on every tick, so a removed member or a revoked session
+// ends within one tick. A stream lives an hour and then asks the client to reconnect, which authenticates again.
+const LIFETIME_MS = 3_600_000;
+const RECONNECT_MS = 3_000;
+const MAX_REPLAY_PAGES = 10;
+const MAX_XID = 2n ** 64n - 1n;
+const CURSOR = /^(\d{1,20}):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+interface Cursor {
+  readonly xid: bigint;
+  readonly id: string;
+}
+
+/** The cursor a client sent, or null when it is not one: a bounded decimal xid above zero and a uuid, nothing else. */
+function parseCursor(header: string | undefined): Cursor | null {
+  const found = header === undefined ? null : CURSOR.exec(header);
+  if (!found) return null;
+  const xid = BigInt(found[1] as string);
+  return xid === 0n || xid > MAX_XID ? null : { xid, id: (found[2] as string).toLowerCase() };
+}
+
+const after = (event: StreamEvent, cursor: Cursor): boolean => {
+  const xid = BigInt(event.xid);
+  return xid > cursor.xid || (xid === cursor.xid && event.id > cursor.id);
+};
+
+/** A write the client did not take within the hub's write timeout: the client has stopped reading. */
+class StalledWrite extends Error {}
+
+/** The writes of one stream: each is bounded, so a client that stops reading cannot hold the stream, or its slot, open. */
+interface Sink {
+  event(message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void>;
+  raw(text: string): Promise<void>;
+  readonly aborted: boolean;
+  onAbort(listener: () => void): void;
+  abort(): void;
+}
+
+function bounded(stream: SSEStreamingApi, timeoutMs: number): Sink {
+  const within = async (write: Promise<unknown>): Promise<void> => {
+    let timer: NodeJS.Timeout | undefined;
+    const stalled = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new StalledWrite()), timeoutMs);
+    });
+    try {
+      await Promise.race([write, stalled]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return {
+    event: (message) => within(stream.writeSSE(message)),
+    raw: (text) => within(stream.write(text)),
+    get aborted() {
+      return stream.aborted;
+    },
+    onAbort: (listener) => stream.onAbort(listener),
+    abort: () => stream.abort(),
+  };
+}
+
+interface Context {
+  readonly workspaceId: string;
+  readonly userId: string;
+  readonly headers: Headers;
+  readonly scoped: Scoped;
+  readonly resolveSession: SessionResolver;
+  readonly hub: EventHub;
+  readonly logger: Logger;
+  readonly now: () => number;
+}
+
+const send = (sink: Sink, event: StreamEvent) =>
+  sink.event({
+    event: "post.state_changed",
+    id: `${event.xid}:${event.id}`,
+    data: JSON.stringify({ post_id: event.postId, variant_id: event.variantId, state: event.state }),
+  });
+
+interface ReplayRow {
+  xid: string;
+  id: string;
+  post_id: string;
+  variant_id: string;
+  state: string;
+  /** Set on the one row that ends an answer and carries no event. */
+  horizon: string | null;
+}
+
+/** One page after the cursor in a fresh tenant scope, or null when the cursor is older than the outbox keeps. */
+async function replayPage(context: Context, at: Cursor): Promise<ReplayRow[] | null> {
+  try {
+    return await context.scoped(
+      false,
+      async (tx) =>
+        (
+          await tx.query<ReplayRow>("SELECT * FROM app.calendar_events_after($1, $2::xid8, $3::uuid, $4)", [
+            context.workspaceId,
+            at.xid.toString(),
+            at.id,
+            PAGE,
+          ])
+        ).rows,
+    );
+  } catch (error) {
+    if ((error as { code?: string }).code === "SH410") return null;
+    throw error;
+  }
+}
+
+/**
+ * Sends what the client missed after its cursor, a page at a time. A cursor that is too old, or that would take more than
+ * a few pages, gets a reset instead: the client fetches again.
+ */
+async function replay(sink: Sink, context: Context, from: Cursor): Promise<Cursor | "reset"> {
+  let at = from;
+  for (let pages = 0; pages < MAX_REPLAY_PAGES; pages += 1) {
+    const rows = await replayPage(context, at);
+    if (rows === null) return "reset";
+    const events = rows.filter((row) => row.horizon === null);
+    for (const row of events) await send(sink, eventOfRow(row));
+    const horizon = rows.find((row) => row.horizon !== null)?.horizon;
+    // A short page has seen every row below the horizon, so the stream goes on live from it.
+    if (events.length < PAGE) return horizon ? { xid: BigInt(horizon) - 1n, id: MAX_UUID } : at;
+    const last = events[events.length - 1] as ReplayRow;
+    at = { xid: BigInt(last.xid), id: last.id };
+  }
+  return "reset";
+}
+
+const eventOfRow = (row: ReplayRow): StreamEvent => ({
+  xid: row.xid,
+  id: row.id,
+  postId: row.post_id,
+  variantId: row.variant_id,
+  state: row.state,
+});
+
+/** Whether the caller may still read this workspace: the session is live and the member is still in it. */
+async function stillAllowed(context: Context): Promise<boolean> {
+  const found = await context.resolveSession(context.headers);
+  if (found?.session.userId !== context.userId) return false;
+  try {
+    await context.scoped(false, async () => undefined);
+    return true;
+  } catch (error) {
+    if (error instanceof Refusal && (error.code === "not_found" || error.code === "forbidden")) return false;
+    throw error;
+  }
+}
+
+async function live(sink: Sink, context: Context, subscription: Subscription, from: Cursor): Promise<void> {
+  let at = from;
+  const deadline = context.now() + LIFETIME_MS;
+  let nextTick = Date.now() + context.hub.tickMs;
+  while (!sink.aborted) {
+    const { events, dropped } = await subscription.next(Math.max(0, nextTick - Date.now()));
+    if (dropped) {
+      // The stream was cut off for falling behind: the client is told to fetch again, then it reconnects.
+      if (!sink.aborted) await sink.event({ event: "reset", data: "{}" });
+      return;
+    }
+    for (const event of events.filter((one) => after(one, at))) {
+      await send(sink, event);
+      at = { xid: BigInt(event.xid), id: event.id };
+    }
+    if (Date.now() < nextTick) continue;
+    nextTick = Date.now() + context.hub.tickMs;
+    if (!(await stillAllowed(context))) return;
+    await sink.raw(": heartbeat\n\n");
+    if (context.now() >= deadline) {
+      await sink.raw(`retry: ${RECONNECT_MS}\n\n`);
+      return;
+    }
+  }
+}
+
+interface Start {
+  readonly cursor: Cursor | null;
+  /** The visibility horizon when the stream opened. */
+  readonly horizon: bigint;
+  /** The client sent a cursor that cannot be trusted, so it is told to start again. */
+  readonly reset: boolean;
+}
+
+/** A client that stopped reading is cut off; any other failure is logged and the client is told only that it failed. */
+async function failed(sink: Sink, context: Context, error: unknown): Promise<void> {
+  if (error instanceof StalledWrite) {
+    context.logger.warn({ event: "event_stream_stalled" }, "a client stopped reading its event stream");
+    sink.abort();
+    return;
+  }
+  context.logger.error(
+    { event: "event_stream_failed", reason: (error as Error).name },
+    "the event stream failed",
+  );
+  try {
+    await sink.event({ event: "error", data: JSON.stringify({ code: "stream_failed" }) });
+  } catch (writeError) {
+    context.logger.warn(
+      { event: "event_stream_error_unsent", reason: (writeError as Error).name },
+      "the failure was not sent",
+    );
+  }
+}
+
+async function pump(sink: Sink, context: Context, subscription: Subscription, start: Start): Promise<void> {
+  // A stream with no usable cursor starts from now: events committed before it opened are not sent to it.
+  const fromNow: Cursor = { xid: start.horizon - 1n, id: MAX_UUID };
+  let at = start.cursor ?? fromNow;
+  // A client that goes away frees its slot at once, not at the next tick.
+  sink.onAbort(() => subscription.release());
+  try {
+    let reset = start.reset;
+    if (start.cursor) {
+      const replayed = await replay(sink, context, start.cursor);
+      reset = replayed === "reset";
+      at = replayed === "reset" ? fromNow : replayed;
+    }
+    if (reset) await sink.event({ event: "reset", data: "{}" });
+    await live(sink, context, subscription, at);
+  } catch (error) {
+    await failed(sink, context, error);
+  } finally {
+    subscription.release();
+  }
+}
+
+/** What the stream needs from the app; absent a hub, the app has no stream route. */
+export interface EventsOptions {
+  readonly events?: EventHub;
+  readonly auth: { readonly resolveSession: SessionResolver };
+  readonly logger: Logger;
+  readonly now?: () => number;
+}
+
+export function registerEvents(app: App, options: EventsOptions): void {
+  const hub = options.events;
+  if (hub === undefined) return;
+  defineRoute(app, {
+    method: "get",
+    path: "/api/v1/workspaces/{workspace_id}/events",
+    policy: "session",
+    access: { workspace: "workspace_id", permission: "posts.view", split: true },
+    params: z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) }),
+    handler: async ({ c, scoped, params }) => {
+      const horizon = await scoped(false, async (tx) =>
+        BigInt(
+          (await tx.query<{ h: string }>("SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS h")).rows[0]
+            ?.h ?? "0",
+        ),
+      );
+      const userId = c.get("session").userId;
+      const subscription = hub.subscribe(params.workspace_id, userId);
+      const sent = c.req.header("last-event-id");
+      const parsed = parseCursor(sent);
+      // A cursor at or above the horizon cannot have come from this server, so it is as untrusted as a malformed one.
+      const cursor = parsed !== null && parsed.xid < horizon ? parsed : null;
+      const headers = new Headers(c.req.raw.headers);
+      headers.set("x-shoutory-session-peek", "1");
+      const context: Context = {
+        workspaceId: params.workspace_id,
+        userId,
+        headers,
+        scoped,
+        resolveSession: options.auth.resolveSession,
+        hub,
+        logger: options.logger,
+        now: options.now ?? Date.now,
+      };
+      const response = streamSSE(c, (stream) =>
+        pump(bounded(stream, hub.writeTimeoutMs), context, subscription, {
+          cursor,
+          horizon,
+          reset: sent !== undefined && cursor === null,
+        }),
+      );
+      response.headers.set("Cache-Control", "no-store");
+      response.headers.set("X-Accel-Buffering", "no");
+      return response;
+    },
+  });
+}

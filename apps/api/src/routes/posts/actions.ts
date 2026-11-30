@@ -116,6 +116,57 @@ export const mayResolve = (
   facts: Pick<ActionFacts, "permissions" | "postAuthorId" | "principalId">,
 ): boolean => facts.permissions.has("publish.resolve") || facts.postAuthorId === facts.principalId;
 
+/** What a channel's provider can do, from its manifest; absent when no adapter serves the channel. */
+export function providerFactsOf(
+  manifest:
+    | {
+        readonly capabilities: readonly string[];
+        readonly actionWindows: { readonly edit?: number | undefined; readonly delete?: number | undefined };
+      }
+    | undefined,
+): ActionFacts["provider"] {
+  if (!manifest) return undefined;
+  const { edit, delete: remove } = manifest.actionWindows;
+  return {
+    capabilities: manifest.capabilities,
+    ...(edit === undefined ? {} : { editWindowSeconds: edit }),
+    ...(remove === undefined ? {} : { deleteWindowSeconds: remove }),
+  };
+}
+
+const IN_FLIGHT: ReadonlySet<string> = new Set([
+  "claimed",
+  "processing",
+  "dispatching",
+  "provider_accepted",
+  "reconciling",
+]);
+const UNKNOWN_OUTCOME: ReadonlySet<string> = new Set([
+  "unknown_external_state",
+  "needs_human",
+  "unverified",
+  "superseded_after_unknown_outcome",
+]);
+
+export interface MoveVerdict {
+  readonly allowed: boolean;
+  /** Why a move is refused for the target's state; null when it is allowed, or when the person may not edit at all. */
+  readonly reason: "post_published" | "post_in_flight" | "post_unknown_state" | null;
+}
+
+/** Whether the target's time may be moved, decided here and sent with the answer, so a screen never works it out. */
+export function moveVerdict(facts: ActionFacts): MoveVerdict {
+  const refused = (reason: MoveVerdict["reason"]): MoveVerdict => ({ allowed: false, reason });
+  if (!facts.permissions.has("posts.edit")) return refused(null);
+  const op = facts.operation;
+  if (op !== null && IN_FLIGHT.has(op.state)) return refused("post_in_flight");
+  if (op !== null && UNKNOWN_OUTCOME.has(op.state)) return refused("post_unknown_state");
+  if (facts.publishedAt !== null || facts.scheduleState === "settled" || op?.state === "published") {
+    return refused("post_published");
+  }
+  return facts.scheduleState === "scheduled" ? { allowed: true, reason: null } : refused(null);
+}
+
 export function targetActions(facts: ActionFacts): TargetAction[] {
   if (!facts.permissions.has("posts.edit")) return [];
   const op = facts.operation;

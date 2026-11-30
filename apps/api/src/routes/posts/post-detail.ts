@@ -1,7 +1,14 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../../channels/health.js";
-import { mayResolve, type Resolution, resolutionsOf, type TargetAction, targetActions } from "./actions.js";
+import {
+  mayResolve,
+  providerFactsOf,
+  type Resolution,
+  resolutionsOf,
+  type TargetAction,
+  targetActions,
+} from "./actions.js";
 
 // The targets of a post as one column of the post's own statement, so the ETag names the state shown. $3 says whether
 // the caller may see the evidence line and $4 the attempts: a field the caller may not see is left out, never null.
@@ -82,8 +89,6 @@ export function targetsWithActions(
     const manifest = Object.hasOwn(facts.providers, providerId)
       ? facts.providers[providerId]?.manifest
       : undefined;
-    const editWindow = manifest?.actionWindows.edit;
-    const deleteWindow = manifest?.actionWindows.delete;
     const person = {
       postAuthorId: facts.authorId,
       principalId: facts.scope.principalId,
@@ -95,13 +100,7 @@ export function targetsWithActions(
       publishedAt: target.published_at === null ? null : new Date(target.published_at),
       operation: target.operation,
       ...person,
-      provider: manifest
-        ? {
-            capabilities: manifest.capabilities,
-            ...(editWindow === undefined ? {} : { editWindowSeconds: editWindow }),
-            ...(deleteWindow === undefined ? {} : { deleteWindowSeconds: deleteWindow }),
-          }
-        : undefined,
+      provider: providerFactsOf(manifest),
       now: facts.now,
     });
     const op = target.operation;

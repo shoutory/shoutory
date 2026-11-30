@@ -12,6 +12,7 @@ export const SYSTEM_PURPOSES = [
   "credential_refresh",
   "connect_challenge_poll",
   "provider_documents",
+  "calendar_events",
 ] as const;
 export type SystemPurpose = (typeof SYSTEM_PURPOSES)[number];
 

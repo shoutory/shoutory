@@ -122,7 +122,7 @@ const POST_STATUSES = [
   "archived",
 ] as const;
 // Comma-separated ids, at most ten. A post matches `labels` when it carries any of them; every filter must hold.
-const idList = z
+export const idList = z
   .string()
   .transform((text) => text.split(",").map((id) => id.toLowerCase()))
   .pipe(z.array(z.uuid()).min(1).max(LABEL_LIMITS.filterIds))
