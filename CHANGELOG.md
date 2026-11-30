@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/shoutory/shoutory/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* **scheduling:** keep scheduled posts at their local wall-clock time ([b650340](https://github.com/shoutory/shoutory/commit/b65034007614cee7317aecc63f7cefc413ba7e6a))
+
 ## [0.2.0](https://github.com/shoutory/shoutory/compare/v0.1.0...v0.2.0) (2026-11-29)
 
 
