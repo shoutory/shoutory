@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chipSchema, filingSchema } from "../labels/label-data";
 
 const listTargetSchema = z.object({
   variant_id: z.string(),
@@ -20,6 +21,7 @@ export const listRowSchema = z.object({
   updated_at: z.string(),
   excerpt: z.string().nullable(),
   targets: z.array(listTargetSchema),
+  labels: z.array(chipSchema).default([]),
 });
 export type ListRow = z.infer<typeof listRowSchema>;
 
@@ -90,6 +92,8 @@ export const detailSchema = z.object({
     }),
   ),
   targets: z.array(targetSchema),
+  labels: filingSchema.shape.labels.default([]),
+  campaign: filingSchema.shape.campaign.default(null),
 });
 export type Detail = z.infer<typeof detailSchema>;
 

@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useEffect } from "react";
 import { Link as AriaLink } from "react-aria-components";
 import { Link, Navigate, NavLink, Outlet, useParams, useRevalidator, useSearchParams } from "react-router";
@@ -12,8 +11,9 @@ import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { AccountMenu } from "./account-menu";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
+import { type MoreLink, MoreMenu } from "./more-menu";
 import { OfflineBanner } from "./offline-banner";
-import { useShellData } from "./shell-data";
+import { useCanEditPosts, useShellData } from "./shell-data";
 import { Switchers } from "./switcher";
 
 const HELP_URL = "https://docs.shoutory.com";
@@ -64,95 +64,102 @@ function TopBar() {
 
 const NAV_LINK = "min-h-6 pointer-coarse:min-h-11 text-link underline";
 
-// New post is offered only to a role that may edit posts.
-function PostLinks({ ws, role }: { ws: string; role: string | undefined }) {
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  const canCompose = role !== undefined && (permissions[role]?.includes("posts.edit") ?? false);
-  return (
-    <>
-      <NavLink to={`/w/${ws}/posts`} end className={NAV_LINK}>
-        <Trans id="posts.title">Posts</Trans>
-      </NavLink>
-      {canCompose ? (
-        <NavLink to={`/w/${ws}/posts/new`} end className={NAV_LINK}>
-          <Trans id="posts.new">New post</Trans>
-        </NavLink>
-      ) : null}
-    </>
-  );
+interface RailLink extends MoreLink {
+  /** Kept in the bottom bar below 768 px; every other link is in More there. */
+  readonly bar?: true;
+  readonly end?: true;
 }
 
-function Rail() {
+const own = (to: string, key: string, label: string, flags: Partial<RailLink> = {}): RailLink => ({
+  key,
+  to,
+  label,
+  ...flags,
+});
+
+type Say = ReturnType<typeof useLingui>["t"];
+
+function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
+  const here = (path: string) => `/w/${ws}${path}`;
+  return [
+    own(here(""), "home", t({ id: "shell.nav.home", message: "Home" }), { bar: true, end: true }),
+    own(here("/channels"), "channels", t({ id: "shell.nav.channels", message: "Channels" })),
+    own(here("/posts"), "posts", t({ id: "posts.title", message: "Posts" }), { bar: true, end: true }),
+    ...(canCompose
+      ? [
+          own(here("/posts/new"), "new-post", t({ id: "posts.new", message: "New post" }), {
+            bar: true,
+            end: true,
+          }),
+        ]
+      : []),
+    own(here("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
+    own(here("/campaigns"), "campaigns", t({ id: "shell.nav.campaigns", message: "Campaigns" })),
+    own(here("/queues"), "queues", t({ id: "shell.nav.queues", message: "Queues" })),
+    own(here("/recurring"), "recurring", t({ id: "shell.nav.recurring", message: "Recurring posts" })),
+    own(
+      here("/notifications"),
+      "notifications",
+      t({ id: "shell.nav.notifications", message: "Notifications" }),
+    ),
+    own(here("/media"), "media", t({ id: "shell.nav.media", message: "Media" })),
+  ];
+}
+
+// The links in the order of the side rail. New post is offered only to a role that may edit posts, the organization
+// links to a shared organization, Members to a workspace of one, and Admin to an instance admin.
+function useRailLinks(): RailLink[] {
   const { ws, org } = useParams();
   const { t } = useLingui();
   const data = useShellData();
+  const canCompose = useCanEditPosts(ws ?? "");
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
   const shared = lists?.organizations.some(
     (candidate) => candidate.id === orgId && candidate.type !== "personal",
   );
+  return [
+    ...(ws ? workspaceLinks(ws, canCompose, t) : []),
+    ...(shared
+      ? [
+          own(`/o/${orgId}/clients`, "clients", t({ id: "shell.nav.clients", message: "Clients" })),
+          own(`/o/${orgId}/billing`, "billing", t({ id: "shell.nav.billing", message: "Billing" })),
+        ]
+      : []),
+    ...(current && current.organization_type !== "personal"
+      ? [own(`/w/${ws}/settings/members`, "members", t({ id: "shell.nav.members", message: "Members" }))]
+      : []),
+    ...(lists?.admin === true
+      ? [own("/admin", "admin", t({ id: "shell.nav.admin", message: "Admin" }))]
+      : []),
+    ...(ws
+      ? [own(`/w/${ws}/settings/general`, "settings", t({ id: "shell.nav.settings", message: "Settings" }))]
+      : []),
+  ];
+}
+
+// Below 768 px the bar is one row: Home, Posts, New post and More, with the other links in the menu. At 768 px and above
+// every link is in the side rail, as before.
+function Rail() {
+  const { t } = useLingui();
+  const links = useRailLinks();
   return (
     <nav
       aria-label={t({ id: "shell.nav_label", message: "Main navigation" })}
-      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap gap-x-4 gap-y-1 border-t border-border bg-surface px-5 py-3 md:static md:flex-col md:border-t-0 md:border-e"
+      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-surface px-5 py-3 md:static md:flex-col md:items-stretch md:border-t-0 md:border-e"
     >
-      {ws ? (
-        <NavLink to={`/w/${ws}`} end className={NAV_LINK}>
-          <Trans id="shell.nav.home">Home</Trans>
+      {links.map((link) => (
+        <NavLink
+          key={link.key}
+          to={link.to}
+          {...(link.end ? { end: true } : {})}
+          className={link.bar ? NAV_LINK : `${NAV_LINK} max-md:hidden`}
+        >
+          {link.label}
         </NavLink>
-      ) : null}
-      {ws ? (
-        <NavLink to={`/w/${ws}/channels`} className={NAV_LINK}>
-          <Trans id="shell.nav.channels">Channels</Trans>
-        </NavLink>
-      ) : null}
-      {ws ? <PostLinks ws={ws} role={current?.role} /> : null}
-      {ws ? (
-        <NavLink to={`/w/${ws}/queues`} className={NAV_LINK}>
-          <Trans id="shell.nav.queues">Queues</Trans>
-        </NavLink>
-      ) : null}
-      {ws ? (
-        <NavLink to={`/w/${ws}/recurring`} className={NAV_LINK}>
-          <Trans id="shell.nav.recurring">Recurring posts</Trans>
-        </NavLink>
-      ) : null}
-      {ws ? (
-        <NavLink to={`/w/${ws}/notifications`} className={NAV_LINK}>
-          <Trans id="shell.nav.notifications">Notifications</Trans>
-        </NavLink>
-      ) : null}
-      {ws ? (
-        <NavLink to={`/w/${ws}/media`} className={NAV_LINK}>
-          <Trans id="shell.nav.media">Media</Trans>
-        </NavLink>
-      ) : null}
-      {shared ? (
-        <NavLink to={`/o/${orgId}/clients`} className={NAV_LINK}>
-          <Trans id="shell.nav.clients">Clients</Trans>
-        </NavLink>
-      ) : null}
-      {shared ? (
-        <NavLink to={`/o/${orgId}/billing`} className={NAV_LINK}>
-          <Trans id="shell.nav.billing">Billing</Trans>
-        </NavLink>
-      ) : null}
-      {current && current.organization_type !== "personal" ? (
-        <NavLink to={`/w/${ws}/settings/members`} className={NAV_LINK}>
-          <Trans id="shell.nav.members">Members</Trans>
-        </NavLink>
-      ) : null}
-      {lists?.admin === true ? (
-        <NavLink to="/admin" className={NAV_LINK}>
-          <Trans id="shell.nav.admin">Admin</Trans>
-        </NavLink>
-      ) : null}
-      {ws ? (
-        <NavLink to={`/w/${ws}/settings/general`} className={NAV_LINK}>
-          <Trans id="shell.nav.settings">Settings</Trans>
-        </NavLink>
-      ) : null}
+      ))}
+      <MoreMenu links={links.filter((link) => !link.bar)} />
     </nav>
   );
 }

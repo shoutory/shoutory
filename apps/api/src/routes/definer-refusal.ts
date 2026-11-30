@@ -37,6 +37,8 @@ const DEFINERS = [
   "post",
   "queue",
   "recurrence",
+  "label",
+  "campaign",
   "media",
   "media_register",
   "media_mark_uploaded",
@@ -99,7 +101,13 @@ const REASONS: ReadonlySet<string> = new Set([
   "queue_slot_shared",
   "recurrence_exists",
   "template_has_no_variant",
+  "label_exists",
+  "campaign_exists",
+  "campaign_archived",
 ]);
+
+// The 53400 caps that say which one was hit; the queue and rule caps keep no reason.
+const CAP_REASONS: ReadonlySet<string> = new Set(["label_cap", "campaign_cap", "post_label_cap"]);
 
 // A definer that explains its refusal in a sentence instead of a code; the sentence becomes the code a client reads.
 const SENTENCES: Readonly<Record<string, string>> = {
@@ -130,7 +138,9 @@ const NEXT_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 function detailsOf(state: string, message: string, detail: unknown): RefusalDetails | undefined {
   const said = message.split(": ")[1];
   const reason = said === undefined ? undefined : (SENTENCES[said] ?? said);
-  if (!state.startsWith("SH") || reason === undefined || !REASONS.has(reason)) return undefined;
+  if (reason === undefined) return undefined;
+  const known = state.startsWith("SH") ? REASONS.has(reason) : state === "53400" && CAP_REASONS.has(reason);
+  if (!known) return undefined;
   const expires = state === "SH410" && reason === "expired" ? expiryOf(detail) : undefined;
   const actions = Object.hasOwn(NEXT_ACTIONS, reason) ? NEXT_ACTIONS[reason] : undefined;
   return {
@@ -143,7 +153,7 @@ function detailsOf(state: string, message: string, detail: unknown): RefusalDeta
 // Only the invitation, member, channel, resolution, creation and archive definers raise the SH states, and the post writes for
 // their named reasons; the same state under another definer's name is a defect.
 const SH_DEFINERS =
-  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant)$/;
+  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$/;
 const LIMIT_DEFINERS = /^(workspace|organization)_create:/;
 
 // A creation definer's SH429 puts "retry after N seconds" in DETAIL; anything else gives the default Retry-After.

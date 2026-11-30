@@ -1,12 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
-import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -15,6 +14,8 @@ import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
+import { LabelChip } from "../labels/label-chip";
+import { type Narrow, NarrowFilters } from "../labels/narrow-filters";
 import { Late } from "../media/media-library";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
 import { type Names, useNames } from "./post-names";
@@ -65,13 +66,19 @@ const showOf = (value: string | null): Show =>
     ? (value as Show)
     : "all";
 
-async function readAttention(ws: string): Promise<Ready> {
+const narrowed = (narrow: Narrow, query: URLSearchParams): URLSearchParams => {
+  if (narrow.label !== null) query.set("labels", narrow.label);
+  if (narrow.campaign !== null) query.set("campaigns", narrow.campaign);
+  return query;
+};
+
+async function readAttention(ws: string, narrow: Narrow): Promise<Ready> {
   const rows: ListRow[] = [];
   let cursor: string | null = null;
   let read = 0;
   let loaded = 0;
   do {
-    const query = new URLSearchParams({ limit: String(ATTENTION_PAGE) });
+    const query = narrowed(narrow, new URLSearchParams({ limit: String(ATTENTION_PAGE) }));
     if (cursor !== null) query.set("cursor", cursor);
     const page: Page = await readPage(ws, query);
     loaded += page.data.length;
@@ -82,13 +89,17 @@ async function readAttention(ws: string): Promise<Ready> {
   return { status: "ready", rows, next: null, more: "idle", checked: cursor === null ? null : loaded };
 }
 
-async function readFirst(ws: string, show: Show): Promise<Ready> {
-  if (show === "attention") return readAttention(ws);
-  const page = await readPage(ws, new URLSearchParams(show === "all" ? {} : { status: show }));
+async function readFirst(ws: string, show: Show, narrow: Narrow): Promise<Ready> {
+  if (show === "attention") return readAttention(ws, narrow);
+  const page = await readPage(
+    ws,
+    narrowed(narrow, new URLSearchParams(show === "all" ? {} : { status: show })),
+  );
   return { status: "ready", rows: page.data, next: page.meta.next_cursor, more: "idle", checked: null };
 }
 
-function useList(ws: string, show: Show) {
+function useList(ws: string, show: Show, narrow: Narrow) {
+  const { label, campaign } = narrow;
   const [state, setState] = useState<ListState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const moreBusy = useRef(false);
@@ -102,7 +113,7 @@ function useList(ws: string, show: Show) {
     generation.current += 1;
     moreBusy.current = false;
     setState({ status: "loading" });
-    readFirst(ws, show).then(
+    readFirst(ws, show, { label, campaign }).then(
       (ready) => live && setState(ready),
       (error: unknown) => {
         if (!(error instanceof ApiError)) throw error;
@@ -114,14 +125,14 @@ function useList(ws: string, show: Show) {
     return () => {
       live = false;
     };
-  }, [ws, show, attempt]);
+  }, [ws, show, label, campaign, attempt]);
 
   const loadMore = () => {
     if (state.status !== "ready" || state.next === null || moreBusy.current) return;
     moreBusy.current = true;
     setState({ ...state, more: "busy" });
     const mine = generation.current;
-    const query = new URLSearchParams({ cursor: state.next });
+    const query = narrowed(narrow, new URLSearchParams({ cursor: state.next }));
     if (show !== "all") query.set("status", show);
     readPage(ws, query).then(
       (page) => {
@@ -212,6 +223,15 @@ function Row({ row, ws, names }: { row: ListRow; ws: string; names: (id: string)
           <Summary headline={headline} />
         </p>
       ) : null}
+      {row.labels.length > 0 ? (
+        <ul data-testid="post-labels" className="flex flex-wrap gap-2">
+          {row.labels.map((label) => (
+            <li key={label.id}>
+              <LabelChip name={label.name} colour={label.colour} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <ul className="flex flex-col gap-1 text-sm">
         {row.targets.map((one) => {
           const named = names(one.channel_id);
@@ -262,7 +282,17 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
   );
 }
 
-function Empty({ show, canCompose, clear }: { show: Show; canCompose: boolean; clear: () => void }) {
+function Empty({
+  show,
+  narrowedDown,
+  canCompose,
+  clear,
+}: {
+  show: Show;
+  narrowedDown: boolean;
+  canCompose: boolean;
+  clear: () => void;
+}) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const { ws = "" } = useParams();
@@ -273,7 +303,7 @@ function Empty({ show, canCompose, clear }: { show: Show; canCompose: boolean; c
       </EmptyState>
     );
   }
-  if (show !== "all") {
+  if (show !== "all" || narrowedDown) {
     return (
       <EmptyState
         kind="filtered-out"
@@ -356,30 +386,39 @@ function Filter({ show, onChange }: { show: Show; onChange: (show: Show) => void
   );
 }
 
-const stateName = (state: ListState, show: Show) => {
+const stateName = (state: ListState, show: Show, narrowedDown: boolean) => {
   if (state.status !== "ready") return state.status;
   if (state.rows.length > 0) return "list";
   if (show === "attention") return "cleared";
-  return show === "all" ? "empty" : "filtered";
+  return show === "all" && !narrowedDown ? "empty" : "filtered";
 };
 
 function Posts({ ws }: { ws: string }) {
   const [params, setParams] = useSearchParams();
   const show = showOf(params.get("show"));
-  const { state, loadMore, retry } = useList(ws, show);
-  const data = useShellData();
-  const role = "error" in data ? undefined : data.workspaces.find((one) => one.id === ws)?.role;
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  const canCompose = role !== undefined && (permissions[role]?.includes("posts.edit") ?? false);
+  const narrow: Narrow = { label: params.get("label"), campaign: params.get("campaign") };
+  const { state, loadMore, retry } = useList(ws, show, narrow);
+  const canCompose = useCanEditPosts(ws);
   if (state.status === "failed" && state.error.state === "forbidden") return <ForbiddenPage />;
-  const choose = (next: Show) => setParams(next === "all" ? {} : { show: next });
+  const choose = (next: Show, to: Narrow = narrow) =>
+    setParams({
+      ...(next === "all" ? {} : { show: next }),
+      ...(to.label === null ? {} : { label: to.label }),
+      ...(to.campaign === null ? {} : { campaign: to.campaign }),
+    });
+  const narrowedDown = narrow.label !== null || narrow.campaign !== null;
   return (
-    <div data-testid="posts-state" data-state={stateName(state, show)} className="flex flex-col gap-5">
+    <div
+      data-testid="posts-state"
+      data-state={stateName(state, show, narrowedDown)}
+      className="flex flex-col gap-5"
+    >
       <h1 className="font-heading text-2xl">
         <Trans id="posts.title">Posts</Trans>
       </h1>
       <div className="flex flex-wrap items-end gap-5">
-        <Filter show={show} onChange={choose} />
+        <Filter show={show} onChange={(next) => choose(next)} />
+        <NarrowFilters workspace={ws} narrow={narrow} onChange={(to) => choose(show, to)} />
         {canCompose ? (
           <Link
             to={`/w/${ws}/posts/new`}
@@ -393,7 +432,12 @@ function Posts({ ws }: { ws: string }) {
       {state.status === "loading" ? <Skeleton /> : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
       {state.status === "ready" && state.rows.length === 0 ? (
-        <Empty show={show} canCompose={canCompose} clear={() => choose("all")} />
+        <Empty
+          show={show}
+          narrowedDown={narrowedDown}
+          canCompose={canCompose}
+          clear={() => choose("all", { label: null, campaign: null })}
+        />
       ) : null}
       {state.status === "ready" && state.rows.length > 0 ? (
         <Rows state={state} ws={ws} loadMore={loadMore} />

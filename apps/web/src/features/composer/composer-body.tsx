@@ -1,12 +1,16 @@
 import { Trans } from "@lingui/react/macro";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { z } from "zod";
-import { ApiError, request } from "../../http/client";
+import { ApiError, keyedPost, request } from "../../http/client";
 import type { Workspace } from "../../shell/shell-data";
 import { Banner } from "../../ui/banner";
+import { Button } from "../../ui/button";
+import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
+import { SavedPostFiling } from "../labels/post-filing";
+import { duplicated } from "../posts/post-effects";
 import { ChannelPicker } from "./channel-picker";
 import {
   type Doc,
@@ -103,21 +107,26 @@ function SaveSurface({
   );
 }
 
-// The copy of what is on screen as a new draft, opened for editing.
-function useDuplicate(workspace: string, doc: Doc) {
+// The copy of what is on screen as a new draft, opened for editing. A saved post is copied by the server, which leaves
+// out the channels nobody can reach and names them; a draft that was never saved has nothing to copy from and is created.
+function useDuplicate(workspace: string, doc: Doc, postId: string | undefined) {
   const navigate = useNavigate();
   const running = useRef(false);
+  const [post] = useState(keyedPost);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const duplicate = async () => {
     if (running.current) return;
     running.current = true;
     setFailure(null);
+    const base = `/api/v1/workspaces/${workspace}/posts`;
     try {
-      const made = await request(createdSchema, `/api/v1/workspaces/${workspace}/posts`, {
-        method: "POST",
-        body: { draft: toDraft(doc) },
-      });
-      void navigate(`/w/${workspace}/posts/${made.id}/edit`);
+      if (postId === undefined) {
+        const made = await request(createdSchema, base, { method: "POST", body: { draft: toDraft(doc) } });
+        void navigate(`/w/${workspace}/posts/${made.id}/edit`);
+      } else {
+        const made = await post(duplicated, `${base}/${postId}/duplicate`, { draft: toDraft(doc) });
+        void navigate(`/w/${workspace}/posts/${made.id}/edit`, { state: { dropped: made.dropped } });
+      }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       setFailure(error);
@@ -229,6 +238,46 @@ function ReadOnlyNote({ reason }: { reason: string | null }) {
   );
 }
 
+const copiedState = z.object({ dropped: z.array(z.string()) });
+
+// The channels a copy left out arrive in the router state of the copy's address. They are read once and the state is
+// cleared, so a reload does not repeat the note.
+function useDroppedOnce(): readonly string[] {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [dropped] = useState(() => {
+    const found = copiedState.safeParse(location.state);
+    return found.success ? found.data.dropped : [];
+  });
+  const cleared = useRef(false);
+  useEffect(() => {
+    if (dropped.length === 0 || cleared.current) return;
+    cleared.current = true;
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [dropped, location.pathname, location.search, navigate]);
+  return dropped;
+}
+
+function DroppedNote({ ids, nameOf }: { ids: readonly string[]; nameOf: (id: string) => string }) {
+  const [open, setOpen] = useState(true);
+  if (ids.length === 0 || !open) return null;
+  const names = ids.map((id) => isolate(nameOf(id))).join(", ");
+  return (
+    <Banner tone="attention">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span data-testid="copy-dropped">
+          <Trans id="composer.copy.dropped">
+            Not copied, because they are turned off or disconnected: {names}.
+          </Trans>
+        </span>
+        <Button data-testid="copy-dropped-dismiss" onPress={() => setOpen(false)}>
+          <Trans id="composer.copy.dismiss">Dismiss</Trans>
+        </Button>
+      </div>
+    </Banner>
+  );
+}
+
 function CopyFailure({ error }: { error: ApiError }) {
   return (
     <ErrorPanel
@@ -268,13 +317,15 @@ export function Composer({
     onCreated,
     onRefresh,
   });
-  const copy = useDuplicate(workspace.id, doc);
+  const copy = useDuplicate(workspace.id, doc, initial.postId);
+  const dropped = useDroppedOnce();
   const issues = useMemo(() => issuesOf(doc, channels.providerOf), [doc, channels]);
   const selected = doc.variants.map((variant) => variant.channelId);
   const { tab: activeTab, setTab, go } = useFields(doc, selected);
   return (
     <div className="flex flex-col gap-6">
       <ReadOnlyNote reason={reason} />
+      <DroppedNote ids={dropped} nameOf={channels.nameOf} />
       <SaveSurface saver={saver} workspace={workspace.id} doc={doc} nameOf={channels.nameOf} />
       <Fields
         workspace={workspace.id}
@@ -297,6 +348,9 @@ export function Composer({
         onBlur={() => void saver.saveNow()}
       />
       {copy.failure ? <CopyFailure error={copy.failure} /> : null}
+      {initial.postId === undefined ? null : (
+        <SavedPostFiling workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
+      )}
       <Footer
         saver={saver}
         workspace={workspace.id}

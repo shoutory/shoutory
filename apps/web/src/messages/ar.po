@@ -5505,3 +5505,355 @@ msgstr "إلغاء"
 #. js-lingui-explicit-id
 msgid "recurring.editor.save"
 msgstr "حفظ المنشور المتكرر"
+
+#. js-lingui-explicit-id
+msgid "composer.copy.dropped"
+msgstr "لم تُنسخ هذه القنوات لأنها متوقفة أو غير متصلة: {names}."
+
+#. js-lingui-explicit-id
+msgid "composer.copy.dismiss"
+msgstr "إخفاء"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.no_channel.what"
+msgstr "لا توجد قناة في هذا المنشور تقبل النسخة"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.no_channel.meaning"
+msgstr "كل القنوات متوقفة أو غير متصلة. أعد توصيل واحدة ثم انسخ مرة أخرى. لم يُنشأ شيء."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.more"
+msgstr "المزيد"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.more_label"
+msgstr "روابط تنقل أخرى"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.labels"
+msgstr "التسميات"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.campaigns"
+msgstr "الحملات"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.red"
+msgstr "أحمر"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.orange"
+msgstr "برتقالي"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.green"
+msgstr "أخضر"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.teal"
+msgstr "تركوازي"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.blue"
+msgstr "أزرق"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.purple"
+msgstr "بنفسجي"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.pink"
+msgstr "وردي"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.grey"
+msgstr "رمادي"
+
+#. js-lingui-explicit-id
+msgid "labels.title"
+msgstr "التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.new"
+msgstr "تسمية جديدة"
+
+#. js-lingui-explicit-id
+msgid "labels.full"
+msgstr "بلغت مساحة العمل هذه حدّها، وهو {limit} تسمية."
+
+#. js-lingui-explicit-id
+msgid "labels.loading"
+msgstr "جارٍ تحميل التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.load.what"
+msgstr "تعذّر تحميل التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "labels.empty.title"
+msgstr "لا توجد تسميات بعد"
+
+#. js-lingui-explicit-id
+msgid "labels.empty.action"
+msgstr "أنشئ تسمية"
+
+#. js-lingui-explicit-id
+msgid "labels.empty.body"
+msgstr "التسمية اسم ملوّن تضعه على المنشورات لتجدها لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "labels.row.posts"
+msgstr "{posts, plural, =0 {لا منشورات} zero {{shown} منشور} one {منشور واحد} two {منشوران} few {{shown} منشورات} many {{shown} منشورًا} other {{shown} منشور}}"
+
+#. js-lingui-explicit-id
+msgid "labels.row.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "labels.row.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "labels.delete.title"
+msgstr "حذف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "labels.delete.impact"
+msgstr "{posts, plural, =0 {لا يستخدم أي منشور هذه التسمية.} zero {مستخدمة في {shown} منشور. ستُزال منها وتبقى المنشورات.} one {مستخدمة في منشور واحد. ستُزال عنه ويبقى المنشور.} two {مستخدمة في منشورين. ستُزال عنهما وتبقى المنشورات.} few {مستخدمة في {shown} منشورات. ستُزال عنها وتبقى المنشورات.} many {مستخدمة في {shown} منشورًا. ستُزال عنها وتبقى المنشورات.} other {مستخدمة في {shown} منشور. ستُزال عنها وتبقى المنشورات.}}"
+
+#. js-lingui-explicit-id
+msgid "labels.delete.confirm"
+msgstr "حذف التسمية"
+
+#. js-lingui-explicit-id
+msgid "labels.impact.failed.what"
+msgstr "تعذّر تنفيذ هذا"
+
+#. js-lingui-explicit-id
+msgid "labels.impact.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "labels.impact.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.new"
+msgstr "تسمية جديدة"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.edit"
+msgstr "تعديل التسمية"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.colour"
+msgstr "اللون"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.what"
+msgstr "تعذّر الحفظ"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.meaning"
+msgstr "لم يتغيّر شيء. راجع الاسم وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.taken"
+msgstr "هذا الاسم مستخدم بالفعل. اختر اسمًا آخر."
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.stale"
+msgstr "غيّر شخص آخر هذا منذ فتحته. حُمّلت أحدث نسخة. راجعها ثم احفظ مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.limit"
+msgstr "بلغتَ الحدّ وهو {limit}. احذف أو أرشِف ما لم تعد تستخدمه ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "campaigns.title"
+msgstr "الحملات"
+
+#. js-lingui-explicit-id
+msgid "campaigns.new"
+msgstr "حملة جديدة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.show_archived"
+msgstr "إظهار الحملات المؤرشفة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.loading"
+msgstr "جارٍ تحميل الحملات"
+
+#. js-lingui-explicit-id
+msgid "campaigns.load.what"
+msgstr "تعذّر تحميل الحملات"
+
+#. js-lingui-explicit-id
+msgid "campaigns.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "campaigns.empty.title"
+msgstr "لا توجد حملات بعد"
+
+#. js-lingui-explicit-id
+msgid "campaigns.empty.action"
+msgstr "أنشئ حملة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.empty.body"
+msgstr "الحملة تجمع منشورات جهد واحد، مثل إطلاق منتج. ينتمي المنشور إلى حملة واحدة."
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.posts"
+msgstr "{posts, plural, =0 {لا منشورات} zero {{shown} منشور} one {منشور واحد} two {منشوران} few {{shown} منشورات} many {{shown} منشورًا} other {{shown} منشور}}"
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.archived"
+msgstr "مؤرشفة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.archive"
+msgstr "أرشفة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.archive.title"
+msgstr "أرشفة <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "campaigns.archive.impact"
+msgstr "{posts, plural, =0 {لا يوجد منشور في هذه الحملة. لن تُعرض بعد الآن للمنشورات.} zero {يوجد {shown} منشور في هذه الحملة. تبقى فيها وتحتفظ بجدولها، فالمنشورات المجدولة تُنشر كالمعتاد. لن تُعرض الحملة بعد الآن لمنشورات أخرى.} one {يوجد منشور واحد في هذه الحملة. يبقى فيها ويحتفظ بجدوله، فيُنشر كالمعتاد إن كان مجدولًا. لن تُعرض الحملة بعد الآن لمنشورات أخرى.} two {يوجد منشوران في هذه الحملة. يبقيان فيها ويحتفظان بجدولهما، فتُنشر المنشورات المجدولة كالمعتاد. لن تُعرض الحملة بعد الآن لمنشورات أخرى.} few {يوجد {shown} منشورات في هذه الحملة. تبقى فيها وتحتفظ بجدولها، فالمنشورات المجدولة تُنشر كالمعتاد. لن تُعرض الحملة بعد الآن لمنشورات أخرى.} many {يوجد {shown} منشورًا في هذه الحملة. تبقى فيها وتحتفظ بجدولها، فالمنشورات المجدولة تُنشر كالمعتاد. لن تُعرض الحملة بعد الآن لمنشورات أخرى.} other {يوجد {shown} منشور في هذه الحملة. تبقى فيها وتحتفظ بجدولها، فالمنشورات المجدولة تُنشر كالمعتاد. لن تُعرض الحملة بعد الآن لمنشورات أخرى.}}"
+
+#. js-lingui-explicit-id
+msgid "campaigns.archive.confirm"
+msgstr "أرشفة الحملة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.editor.new"
+msgstr "حملة جديدة"
+
+#. js-lingui-explicit-id
+msgid "campaigns.editor.edit"
+msgstr "تعديل الحملة"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.label_of"
+msgstr "التسمية"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.any_label"
+msgstr "أي تسمية"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.campaign_of"
+msgstr "الحملة"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.any_campaign"
+msgstr "أي حملة"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.unavailable"
+msgstr "تعذّر تحميل مرشّحات التسميات والحملات."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.title"
+msgstr "التسميات والحملة"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.labels"
+msgstr "التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.no_labels"
+msgstr "لا توجد تسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.edit"
+msgstr "تعديل التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.done"
+msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.pick"
+msgstr "اختر التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.limit"
+msgstr "يحمل المنشور {perPost} تسميات على الأكثر."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.none_yet"
+msgstr "لا توجد تسميات بعد."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.create"
+msgstr "أنشئ واحدة"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.campaign"
+msgstr "الحملة"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.no_campaign"
+msgstr "بلا حملة"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.archived_mark"
+msgstr "(مؤرشفة)"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.saving"
+msgstr "جارٍ الحفظ"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.loading"
+msgstr "جارٍ تحميل التسميات والحملة"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.load.what"
+msgstr "تعذّر تحميل التسميات والحملة"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.what"
+msgstr "تعذّر الحفظ"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.cap"
+msgstr "يحمل المنشور {perPost} تسميات على الأكثر. أزِل واحدة أولًا."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.archived"
+msgstr "هذه الحملة مؤرشفة. اختر حملة أخرى."

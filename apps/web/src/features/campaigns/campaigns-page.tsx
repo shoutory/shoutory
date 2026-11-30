@@ -1,0 +1,302 @@
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { LABEL_LIMITS } from "@shoutory/core/content/labels";
+import { useState } from "react";
+import { useParams } from "react-router";
+import { z } from "zod";
+import { useLoad } from "../../account/use-load";
+import { keyedPost } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
+import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
+import { Button } from "../../ui/button";
+import { DirText } from "../../ui/dir-text";
+import { EmptyState } from "../../ui/empty-state";
+import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
+import { useFormatPrefs } from "../../ui/localized";
+import { Switch } from "../../ui/switch";
+import { ImpactDialog } from "../labels/impact-dialog";
+import { LabelChip } from "../labels/label-chip";
+import { NamedColourEditor } from "../labels/named-colour-editor";
+import { type Campaign, campaignSchema } from "./campaign-data";
+
+// The campaigns of a workspace. A campaign is archived, never deleted: its posts keep it, scheduled posts still publish,
+// and the list hides it unless asked. Archiving says how many posts it holds first.
+const campaignList = z.array(campaignSchema);
+type Editing = { id: string | null } | null;
+
+function CampaignRow({
+  campaign,
+  canEdit,
+  onEdit,
+  onArchive,
+}: {
+  campaign: Campaign;
+  canEdit: boolean;
+  onEdit: () => void;
+  onArchive: () => void;
+}) {
+  const { t } = useLingui();
+  const posts = campaign.post_count;
+  const shown = formatNumber(posts, useFormatPrefs());
+  const archived = campaign.archived_at !== null;
+  return (
+    <li
+      data-testid="campaign-row"
+      data-archived={archived}
+      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-4"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <LabelChip name={campaign.name} colour={campaign.colour} />
+        <span className="text-sm text-text-muted">
+          {t({
+            id: "campaigns.row.posts",
+            message: plural(posts, { 0: "No posts", one: "1 post", other: `${shown} posts` }),
+          })}
+        </span>
+        {archived ? (
+          <span data-testid="campaign-archived" className="rounded-sm bg-surface-2 px-2 text-sm">
+            <Trans id="campaigns.row.archived">Archived</Trans>
+          </span>
+        ) : null}
+      </div>
+      {canEdit && !archived ? (
+        <div className="flex flex-wrap gap-3">
+          <Button data-testid="campaign-edit" onPress={onEdit}>
+            <Trans id="campaigns.row.edit">Edit</Trans>
+          </Button>
+          <Button data-testid="campaign-archive" onPress={onArchive}>
+            <Trans id="campaigns.row.archive">Archive</Trans>
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+function ArchiveDialog({
+  workspace,
+  campaign,
+  onClose,
+  onArchived,
+}: {
+  workspace: string;
+  campaign: Campaign;
+  onClose: () => void;
+  onArchived: (saved: Campaign) => void;
+}) {
+  const { t } = useLingui();
+  const [post] = useState(keyedPost);
+  const posts = campaign.post_count;
+  const shown = formatNumber(posts, useFormatPrefs());
+  const { name } = campaign;
+  return (
+    <ImpactDialog
+      title={
+        <Trans id="campaigns.archive.title">
+          Archive <DirText>{name}</DirText>?
+        </Trans>
+      }
+      impact={t({
+        id: "campaigns.archive.impact",
+        message: plural(posts, {
+          0: "No post is in this campaign. It will no longer be offered for posts.",
+          one: "1 post is in this campaign. It stays in it and keeps its schedule, so scheduled posts still publish. The campaign will no longer be offered for other posts.",
+          other: `${shown} posts are in this campaign. They stay in it and keep their schedule, so scheduled posts still publish. The campaign will no longer be offered for other posts.`,
+        }),
+      })}
+      confirm={<Trans id="campaigns.archive.confirm">Archive campaign</Trans>}
+      testId="campaign-archive-confirm"
+      onClose={onClose}
+      run={async () => {
+        const path = `/api/v1/workspaces/${workspace}/campaigns/${campaign.id}/archive`;
+        onArchived(await post(campaignSchema, path, {}));
+      }}
+    />
+  );
+}
+
+function CampaignList({
+  campaigns,
+  canEdit,
+  onNew,
+  onEdit,
+  onArchive,
+}: {
+  campaigns: Campaign[];
+  canEdit: boolean;
+  onNew: () => void;
+  onEdit: (campaign: Campaign) => void;
+  onArchive: (campaign: Campaign) => void;
+}) {
+  const { t } = useLingui();
+  if (campaigns.length === 0) {
+    return (
+      <EmptyState
+        kind="first-use"
+        title={<Trans id="campaigns.empty.title">No campaigns yet</Trans>}
+        {...(canEdit
+          ? {
+              action: {
+                label: t({ id: "campaigns.empty.action", message: "Create a campaign" }),
+                onPress: onNew,
+                testId: "campaign-new-empty",
+              },
+            }
+          : {})}
+      >
+        <Trans id="campaigns.empty.body">
+          A campaign groups the posts of one push, such as a launch. A post belongs to one campaign.
+        </Trans>
+      </EmptyState>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-3">
+      {campaigns.map((campaign) => (
+        <CampaignRow
+          key={campaign.id}
+          campaign={campaign}
+          canEdit={canEdit}
+          onEdit={() => onEdit(campaign)}
+          onArchive={() => onArchive(campaign)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+const withSaved = (campaigns: Campaign[], saved: Campaign) =>
+  campaigns.some((one) => one.id === saved.id)
+    ? campaigns.map((one) => (one.id === saved.id ? saved : one))
+    : [...campaigns, saved];
+
+function Campaigns({
+  workspace,
+  campaigns,
+  canEdit,
+  showArchived,
+  onShowArchived,
+  onChange,
+  onStale,
+}: {
+  workspace: string;
+  campaigns: Campaign[];
+  canEdit: boolean;
+  showArchived: boolean;
+  onShowArchived: (on: boolean) => void;
+  onChange: (campaigns: Campaign[]) => void;
+  /** The campaign being edited was changed by someone else: read the list again. */
+  onStale: () => void;
+}) {
+  const [editing, setEditing] = useState<Editing>(null);
+  const [archiving, setArchiving] = useState<Campaign | null>(null);
+  // The editor follows the list: after a reload it holds the campaign as it now is, and closes when it is gone.
+  const item = campaigns.find((one) => one.id === editing?.id) ?? null;
+  const replaced = (saved: Campaign) => withSaved(campaigns, saved);
+  return (
+    <section className="flex flex-col gap-6" data-testid="campaigns-page">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-2xl">
+          <Trans id="campaigns.title">Campaigns</Trans>
+        </h1>
+        {canEdit ? (
+          <Button data-testid="campaign-new" onPress={() => setEditing({ id: null })}>
+            <Trans id="campaigns.new">New campaign</Trans>
+          </Button>
+        ) : null}
+      </div>
+      <Switch
+        label={<Trans id="campaigns.show_archived">Show archived campaigns</Trans>}
+        isSelected={showArchived}
+        onChange={onShowArchived}
+      />
+      <CampaignList
+        campaigns={campaigns}
+        canEdit={canEdit}
+        onNew={() => setEditing({ id: null })}
+        onEdit={(campaign) => setEditing({ id: campaign.id })}
+        onArchive={setArchiving}
+      />
+      {editing === null || (editing.id !== null && item === null) ? null : (
+        <NamedColourEditor
+          workspace={workspace}
+          kind="campaigns"
+          item={item}
+          onStale={onStale}
+          schema={campaignSchema}
+          maxLength={LABEL_LIMITS.campaignName}
+          title={
+            editing.id === null ? (
+              <Trans id="campaigns.editor.new">New campaign</Trans>
+            ) : (
+              <Trans id="campaigns.editor.edit">Edit campaign</Trans>
+            )
+          }
+          onClose={() => setEditing(null)}
+          onSaved={(saved) => {
+            onChange(replaced(saved));
+            setEditing(null);
+          }}
+        />
+      )}
+      {archiving === null ? null : (
+        <ArchiveDialog
+          workspace={workspace}
+          campaign={archiving}
+          onClose={() => setArchiving(null)}
+          onArchived={(saved) => {
+            onChange(showArchived ? replaced(saved) : campaigns.filter((one) => one.id !== saved.id));
+            setArchiving(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+export function CampaignsPage() {
+  const { ws = "" } = useParams();
+  const shell = useShellData();
+  const canEdit = useCanEditPosts(ws);
+  const [showArchived, setShowArchived] = useState(false);
+  // The campaign list is bounded by its cap, so one read holds all of it.
+  const campaigns = useLoad(
+    campaignList,
+    `/api/v1/workspaces/${ws}/campaigns${showArchived ? "?archived=true" : ""}`,
+  );
+  if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
+  if (campaigns.state.status === "failed") {
+    if (campaigns.state.error.state === "forbidden") return <ForbiddenPage />;
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={campaigns.state.error}
+        what={<Trans id="campaigns.load.what">We could not load the campaigns</Trans>}
+        meaning={<Trans id="campaigns.load.meaning">Nothing was changed. Try again.</Trans>}
+        onRetry={campaigns.reload}
+      />
+    );
+  }
+  if (campaigns.state.status === "loading") {
+    return (
+      <LoadingStatus
+        label={<Trans id="campaigns.loading">Loading campaigns</Trans>}
+        retry={campaigns.reload}
+        className="min-h-24"
+      />
+    );
+  }
+  return (
+    <Campaigns
+      workspace={ws}
+      campaigns={campaigns.state.data}
+      canEdit={canEdit}
+      showArchived={showArchived}
+      onShowArchived={setShowArchived}
+      onChange={campaigns.replace}
+      onStale={campaigns.refresh}
+    />
+  );
+}

@@ -235,6 +235,24 @@ export async function checkForSchedule(
   return found.rows[0].version_id;
 }
 
+// The draft a recorded version holds. One that the document check no longer takes (a bound tightened since) is refused
+// like a draft that no longer resolves.
+export async function recordedDraft(
+  tx: TenantTx,
+  workspaceId: string,
+  postId: string,
+  versionId: string,
+): Promise<Draft> {
+  const found = await tx.query(
+    "SELECT snapshot -> 'draft' AS draft FROM app.post_versions WHERE workspace_id = $1 AND post_id = $2 AND id = $3",
+    [workspaceId, postId, versionId],
+  );
+  if (!found.rows[0]) throw new Refusal("not_found", "version row not visible");
+  const draft = draftSchema.safeParse(found.rows[0].draft);
+  if (!draft.success) throw unprocessable("draft_invalid");
+  return draft.data;
+}
+
 export async function resolveDraft(
   tx: TenantTx,
   workspaceId: string,

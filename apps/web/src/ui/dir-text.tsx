@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 
+// A user-chosen name inside a sentence of the other direction would reorder the words around it; isolating it keeps
+// the sentence readable, and a direction mark inside the name could end the isolation early, so the name keeps none.
+export const isolate = (value: string) =>
+  `${String.fromCodePoint(0x2068)}${value.replaceAll(/\p{Bidi_Control}/gu, "")}${String.fromCodePoint(0x2069)}`;
+
 export function DirText({
   children,
   lang,

@@ -447,6 +447,15 @@ function reasonWords(reason: string | undefined): { what: ReactNode; meaning: Re
         what: <Trans id="composer.refused.archived.what">This post is archived</Trans>,
         meaning: <Trans id="composer.refused.archived.meaning">Restore it to make changes.</Trans>,
       };
+    case "no_channel_left":
+      return {
+        what: <Trans id="posts.refused.no_channel.what">No channel of this post can take a copy</Trans>,
+        meaning: (
+          <Trans id="posts.refused.no_channel.meaning">
+            Every channel is turned off or disconnected. Reconnect one, then copy again. Nothing was made.
+          </Trans>
+        ),
+      };
     case "channel_not_connected":
       return {
         what: <Trans id="composer.refused.channel.what">A channel needs to be reconnected</Trans>,

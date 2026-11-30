@@ -608,6 +608,7 @@ export const posts = app.table("posts", {
   queueSlotAt: stamp("queue_slot_at"),
   recurrenceRuleId: uuid("recurrence_rule_id"),
   occurrenceLocal: localStamp("occurrence_local"),
+  campaignId: uuid("campaign_id"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -725,6 +726,39 @@ export const recurrenceRules = app.table("recurrence_rules", {
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
 });
+
+// Coloured names a post carries, and the campaign it belongs to. Written only through the label and campaign definers.
+export const labels = app.table("labels", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),
+  colour: text("colour").notNull(),
+  version: integer("version").notNull().default(1),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const campaigns = app.table("campaigns", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),
+  colour: text("colour").notNull(),
+  archivedAt: stamp("archived_at"),
+  version: integer("version").notNull().default(1),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const postLabels = app.table(
+  "post_labels",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    labelId: uuid("label_id").notNull(),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.labelId] })],
+);
 
 export const idempotencyKeys = app.table(
   "idempotency_keys",

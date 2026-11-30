@@ -15,6 +15,9 @@ export interface PostApi extends ChannelApi {
   postDetail?: () => Answer;
   postVersion?: () => Answer;
   postCreate?: (call: Call) => Answer;
+  postDuplicate?: (call: Call) => Answer;
+  /** The workspace's `labels` or `campaigns` list; empty when not given. */
+  groupings?: (kind: string) => Answer;
   postDelete?: (call: Call) => Answer;
   unschedule?: (call: Call) => Answer;
   cancel?: (call: Call) => Answer;
@@ -128,7 +131,8 @@ export const detailAnswer = (targets: unknown[], change: Record<string, unknown>
     headers: { "Content-Type": "application/json", ETag: `"${VERSION}"` },
   });
 
-const POST_PATH = /^\/api\/v1\/workspaces\/[^/]+\/posts(?:\/([^/]+))?(?:\/(unschedule|versions\/[^/]+))?$/;
+const POST_PATH =
+  /^\/api\/v1\/workspaces\/[^/]+\/posts(?:\/([^/]+))?(?:\/(unschedule|duplicate|versions\/[^/]+))?$/;
 const OPERATION_PATH =
   /^\/api\/v1\/workspaces\/[^/]+\/operations\/[^/]+\/(cancel|resolutions(?:\/confirmed)?)$/;
 
@@ -147,6 +151,12 @@ function postAnswers(api: PostApi, url: URL, init: RequestInit | undefined): Ans
     return api.postCreate?.(callOf(init)) ?? json({ data: { id: postId(9), version_id: VERSION } }, 201);
   }
   if (rest === "unschedule") return api.unschedule?.(callOf(init));
+  if (rest === "duplicate") {
+    return (
+      api.postDuplicate?.(callOf(init)) ??
+      json({ data: { id: postId(9), version_id: VERSION, dropped: [] } }, 201)
+    );
+  }
   if (rest?.startsWith("versions/")) return api.postVersion?.();
   if (method === "DELETE") return api.postDelete?.(callOf(init));
   return method === "GET" ? api.postDetail?.() : undefined;
@@ -165,9 +175,11 @@ export function stubPostApi(api: PostApi = {}) {
   const stub = vi.fn((path: string, init?: RequestInit) => {
     const url = new URL(path, "http://same-origin.invalid");
     const profile = url.pathname === `/api/v1/workspaces/${POST_WS}` && (init?.method ?? "GET") === "GET";
+    const groupings = new RegExp(`^/api/v1/workspaces/${POST_WS}/(labels|campaigns)$`).exec(url.pathname);
     const answer =
       postAnswers(api, url, init) ??
       operationAnswers(api, url, init) ??
+      (groupings ? (api.groupings?.(groupings[1] as string) ?? json({ data: [] })) : undefined) ??
       (profile ? (api.workspace?.() ?? json({ data: { default_tz: "Africa/Cairo" } })) : undefined);
     return answer === undefined ? inner(path, init) : Promise.resolve(answer);
   });

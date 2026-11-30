@@ -22,10 +22,12 @@ import { StepUpProvider } from "./auth/step-up";
 import { TwoFactorSetupPage } from "./auth/two-factor-setup";
 import { VerifyPage } from "./auth/verify";
 import { BillingPage } from "./billing/billing";
+import { CampaignsPage } from "./features/campaigns/campaigns-page";
 import { ChannelDetailPage } from "./features/channels/channel-detail";
 import { ChannelsHubPage } from "./features/channels/channels-hub";
 import { ConnectResultPage } from "./features/channels/connect-result";
 import { ComposerPage } from "./features/composer/composer";
+import { LabelsPage } from "./features/labels/labels-page";
 import { MediaDetailPage } from "./features/media/media-detail";
 import { MediaLibraryPage } from "./features/media/media-library";
 import { NotificationsPage } from "./features/notifications/notifications";
@@ -81,6 +83,8 @@ const TITLES = {
   media: msg({ id: "media.title", message: "Media" }),
   queues: msg({ id: "queues.title", message: "Queues" }),
   recurring: msg({ id: "recurring.title", message: "Recurring posts" }),
+  labels: msg({ id: "labels.title", message: "Labels" }),
+  campaigns: msg({ id: "campaigns.title", message: "Campaigns" }),
   composerNew: msg({ id: "composer.title", message: "New post" }),
   composerEdit: msg({ id: "composer.edit.title", message: "Edit post" }),
   connectResult: msg({ id: "connect.result.title", message: "Connection result" }),
@@ -255,6 +259,16 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/queues",
                 handle: titled(TITLES.queues, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <QueuesPage />,
+              },
+              {
+                path: "w/:ws/labels",
+                handle: titled(TITLES.labels, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <LabelsPage />,
+              },
+              {
+                path: "w/:ws/campaigns",
+                handle: titled(TITLES.campaigns, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <CampaignsPage />,
               },
               {
                 path: "w/:ws/recurring",

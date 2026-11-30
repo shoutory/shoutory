@@ -9,6 +9,7 @@ import { formatNumber } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
+import { isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
@@ -103,11 +104,6 @@ function useNotices(ws: string) {
   };
   return { state, loadMore, retry };
 }
-
-// A user-chosen name inside a sentence of the other direction would reorder the words around it; isolating it keeps
-// the sentence readable, and a direction mark inside the name could end the isolation early, so the name keeps none.
-const isolate = (value: string) =>
-  `${String.fromCodePoint(0x2068)}${value.replaceAll(/\p{Bidi_Control}/gu, "")}${String.fromCodePoint(0x2069)}`;
 
 // The days come from the notice's own variable, else from its level (`g1:7d`: the credential's generation, then the days).
 const daysOf = (notice: Notice): number =>

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { createClient, loadFounder, loadMember, signIn } from "../support/journey";
-import { inPage, openScreen, refreshStepUp } from "../support/quality";
+import { axeViolations, inPage, openScreen, refreshStepUp } from "../support/quality";
 import { expectNoPolicyViolation, fulfilQueues, fulfilRecurring, message, SCREENS } from "../support/screens";
 import { plantedFlags } from "../support/stack";
 import { nextTotp } from "../support/totp";
@@ -393,6 +393,22 @@ test("recurring form previews the next 5 dates in the post zone with the DST not
   await expect(dates.first()).toHaveAttribute("datetime", "2027-03-24T08:00:00Z");
   await expect(editor.getByTestId("recurring-dst-note")).toContainText("the post stays at 09:00 local");
 });
+
+// The one place the chip's name is asserted: the dot never stands alone, the name beside it is the label's own, and the
+// dot passes the colour checks in both themes.
+for (const theme of ["light", "dark"] as const) {
+  test(`a label chip shows its name beside its colour dot and passes axe (${theme})`, async ({ browser }) => {
+    const screen = SCREENS.find((entry) => entry.id === "labels");
+    if (!screen) throw new Error("no labels screen");
+    await inPage(browser, { audience: "founder", locale: "en", theme }, async (page) => {
+      await openScreen(page, screen, browser);
+      const chip = page.getByTestId("label-chip").first();
+      await expect(chip).toContainText("Promo");
+      await expect(chip.locator("[data-colour]")).toHaveAttribute("data-colour", "red");
+      expect(await axeViolations(page)).toEqual([]);
+    });
+  });
+}
 
 // Last in its project: this person makes an organization of their own, which nothing after it may count on. They signed
 // up through an invitation they never accepted, so they have no workspace and are shown the form that makes one.

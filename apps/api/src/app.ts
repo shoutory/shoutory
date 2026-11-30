@@ -31,6 +31,7 @@ import { registerConnect } from "./routes/connect/connect.js";
 import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
 import { registerInstance } from "./routes/instance.js";
 import { registerInvitations } from "./routes/invitations/invitations.js";
+import { registerLabelling } from "./routes/labels/attach.js";
 import { registerUserAvatar } from "./routes/me/avatar.js";
 import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
@@ -235,6 +236,7 @@ export function createApp(options: AppOptions): App {
   registerQueues(app, providers, options);
   registerQueuePost(app, providers, options);
   registerRecurrence(app, providers, options);
+  registerLabelling(app, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes.connect, channelRoutes.secrets);
   registerProviders(app, providers, options.publicOrigin);
   registerProviderMetadata(app, providers, options.publicOrigin, {

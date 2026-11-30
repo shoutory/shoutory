@@ -1,6 +1,6 @@
 import type { Permission } from "@shoutory/core/authz";
-import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { draftSchema } from "@shoutory/core/content";
+import { LABEL_LIMITS } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -10,6 +10,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
+import { registerDuplicate } from "./duplicate.js";
 import {
   confirmingOperations,
   firstConfirmedPost,
@@ -19,7 +20,7 @@ import {
 } from "./post-detail.js";
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
-import { resolveDraft } from "./resolve.js";
+import { recordedDraft, resolveDraft } from "./resolve.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });
@@ -50,9 +51,15 @@ function databaseRefusal(error: unknown): Refusal | undefined {
   return code === "23503" ? refuse("conflict", "reference_removed") : undefined;
 }
 
-async function callDefiner(tx: TenantTx, sql: string, params: unknown[]): Promise<Record<string, string>> {
+// The one way a route calls a definer: its refusals, and the database refusals a post write can meet, answer as they do
+// for every post write.
+export async function callDefiner<Row extends Record<string, unknown> = Record<string, string>>(
+  tx: TenantTx,
+  sql: string,
+  params: unknown[],
+): Promise<Row> {
   try {
-    return ((await tx.query(sql, params)).rows[0] ?? {}) as Record<string, string>;
+    return ((await tx.query(sql, params)).rows[0] ?? {}) as Row;
   } catch (error) {
     throw definerRefusal(error) ?? databaseRefusal(error) ?? error;
   }
@@ -79,6 +86,11 @@ function registerCreate(app: App, providers: Providers, now: () => Date): void {
   });
 }
 
+const LABELS_COLUMN = `coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'colour', l.colour)
+      ORDER BY lower(l.name), l.id)
+    FROM app.post_labels AS j JOIN app.labels AS l ON l.workspace_id = j.workspace_id AND l.id = j.label_id
+    WHERE j.workspace_id = p.workspace_id AND j.post_id = p.id), '[]'::jsonb) AS labels`;
+
 // The post, its variants and their media in one statement: one snapshot, so the ETag (the current version) always names
 // the content shown, whatever a concurrent autosave does between two reads.
 const READ_POST = `
@@ -89,7 +101,10 @@ const READ_POST = `
             'alt_text', m.alt_text, 'crop', m.crop) ORDER BY m.position)
           FROM app.post_media AS m WHERE m.workspace_id = p.workspace_id AND m.variant_id = s.id), '[]'::json) AS media
       FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::json) AS variants,
-    ${TARGETS_COLUMN}
+    ${TARGETS_COLUMN},
+    ${LABELS_COLUMN},
+    (SELECT jsonb_build_object('id', k.id, 'name', k.name, 'colour', k.colour, 'archived', k.archived_at IS NOT NULL)
+      FROM app.campaigns AS k WHERE k.workspace_id = p.workspace_id AND k.id = p.campaign_id) AS campaign
   FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2 AND p.deleted_at IS NULL`;
 
 const POST_STATUSES = [
@@ -106,7 +121,17 @@ const POST_STATUSES = [
   "missed",
   "archived",
 ] as const;
-const listQuery = pageQuery.extend({ status: z.enum(POST_STATUSES).optional() });
+// Comma-separated ids, at most ten. A post matches `labels` when it carries any of them; every filter must hold.
+const idList = z
+  .string()
+  .transform((text) => text.split(",").map((id) => id.toLowerCase()))
+  .pipe(z.array(z.uuid()).min(1).max(LABEL_LIMITS.filterIds))
+  .optional();
+const listQuery = pageQuery.extend({
+  status: z.enum(POST_STATUSES).optional(),
+  labels: idList,
+  campaigns: idList,
+});
 
 // One row per post: the excerpt comes from the current version's draft, and a target carries only its schedule facts,
 // the held reason and the state of its latest operation, never an operation's code or a provider's words. The cursor is a
@@ -115,7 +140,7 @@ const LIST_POSTS = `
   SELECT p.id, p.status, p.author_kind, p.author_id, p.updated_at, p.current_version_id,
     (SELECT left(v.snapshot -> 'draft' -> 'variants' -> 0 ->> 'text', 140) FROM app.post_versions AS v
       WHERE v.workspace_id = p.workspace_id AND v.id = p.current_version_id) AS excerpt,
-    t.targets, t.published_count, t.target_count
+    t.targets, t.published_count, t.target_count, ${LABELS_COLUMN}
   FROM app.posts AS p
   LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
   CROSS JOIN LATERAL (
@@ -130,6 +155,9 @@ const LIST_POSTS = `
     FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t
   WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ($4::text IS NULL OR p.status = $4)
     AND ($3::uuid IS NULL OR (p.updated_at <= c.updated_at AND (p.updated_at < c.updated_at OR p.id < c.id)))
+    AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
+      WHERE j.workspace_id = p.workspace_id AND j.post_id = p.id AND j.label_id = ANY ($5)))
+    AND ($6::uuid[] IS NULL OR p.campaign_id = ANY ($6))
   ORDER BY p.updated_at DESC, p.id DESC
   LIMIT $2`;
 
@@ -147,6 +175,8 @@ function registerList(app: App): void {
         query.limit,
         query.cursor ?? null,
         query.status ?? null,
+        query.labels ?? null,
+        query.campaigns ?? null,
       ]);
       return pageAnswer(c, found.rows, query.limit);
     },
@@ -276,22 +306,6 @@ function registerChange(
   });
 }
 
-// A draft that the document check no longer takes (a bound tightened since) is refused like one that no longer resolves.
-async function recordedDraft(tx: TenantTx, scope: AuthorizedScope, postId: string, versionId: string) {
-  const found = await tx.query(
-    "SELECT snapshot -> 'draft' AS draft FROM app.post_versions WHERE workspace_id = $1 AND post_id = $2 AND id = $3",
-    [scope.workspaceId, postId, versionId],
-  );
-  if (!found.rows[0]) throw new Refusal("not_found", "version row not visible");
-  const draft = draftSchema.safeParse(found.rows[0].draft);
-  if (!draft.success) {
-    throw new Refusal("unprocessable_content", "recorded draft no longer valid", {
-      details: { reason: "draft_invalid" },
-    });
-  }
-  return draft.data;
-}
-
 // The definer copies the recorded snapshot, which stays the historical record; the route first checks that the draft in
 // it still resolves (medium, channel, settings), so a restore is refused for the same reasons an autosave would be.
 function registerRestore(app: App, providers: Providers, now: () => Date): void {
@@ -304,7 +318,7 @@ function registerRestore(app: App, providers: Providers, now: () => Date): void 
     status: 201,
     handler: async ({ c, tx, scope, params }) => {
       const expected = expectedVersion(c);
-      const draft = await recordedDraft(tx, scope, params.post_id, params.version_id);
+      const draft = await recordedDraft(tx, scope.workspaceId, params.post_id, params.version_id);
       await resolveDraft(tx, scope.workspaceId, draft, providers, now());
       const outcome = await callDefiner(tx, "SELECT * FROM app.post_restore($1, $2, $3, $4)", [
         scope.workspaceId,
@@ -332,5 +346,6 @@ export function registerPosts(
   registerChange(app, providers, now, "autosave", throttle);
   registerChange(app, providers, now, "save", throttle);
   registerRestore(app, providers, now);
+  registerDuplicate(app, providers, now);
   registerPublish(app, options.auth.ipHmac, { providers, now });
 }

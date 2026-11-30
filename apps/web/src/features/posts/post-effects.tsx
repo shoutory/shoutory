@@ -1,18 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { draftSchema } from "@shoutory/core/content";
 import { type ReactNode, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
-import { type ApiError, keyedPost, request } from "../../http/client";
+import { type ApiError, keyedPost } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useSignIn } from "../channels/channels-hub";
 import { refusalWords } from "./post-words";
 
 export const accepted = z.looseObject({});
-const created = z.object({ id: z.string() });
-const versionSchema = z.object({ draft: draftSchema });
+/** What the server answers to a copy: the new post, and the channels it left out. */
+export const duplicated = z.object({ id: z.string(), dropped: z.array(z.string()) });
 
 export interface Place {
   readonly ws: string;
@@ -107,15 +106,15 @@ export function Refusal({
   );
 }
 
-// The copy is made through the one create route from the current version's draft; the new draft opens in the composer.
+// The copy is made by the server from the current version; the new draft opens in the composer, which says once which
+// channels the copy left out.
 export function DuplicateButton({ place }: { place: Place }) {
   const navigate = useNavigate();
-  const base = `/api/v1/workspaces/${place.ws}/posts`;
   const [post] = useState(keyedPost);
   const call = useAction(async () => {
-    const { draft } = await request(versionSchema, `${base}/${place.postId}/versions/${place.version}`);
-    const copy = await post(created, base, { draft });
-    void navigate(`/w/${place.ws}/posts/${copy.id}/edit`);
+    const path = `/api/v1/workspaces/${place.ws}/posts/${place.postId}/duplicate`;
+    const copy = await post(duplicated, path, {});
+    void navigate(`/w/${place.ws}/posts/${copy.id}/edit`, { state: { dropped: copy.dropped } });
   });
   return (
     <div className="flex flex-col items-start gap-3">

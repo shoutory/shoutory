@@ -492,6 +492,49 @@ REGISTRY["app.recurrence_rules"] = {
     changeKey: WA,
   },
 };
+const LABEL_A = randomUUID();
+const LABEL_B = randomUUID();
+const labelRow = (id: string, workspace: string, name: string) =>
+  `INSERT INTO app.labels (id, workspace_id, name, colour) VALUES ('${id}', '${workspace}', '${name}', 'blue')`;
+REGISTRY["app.labels"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [labelRow(LABEL_A, WA, "label-a"), labelRow(LABEL_B, WB, "label-b")],
+  insertForB: () => labelRow(randomUUID(), WB, "label-b2"),
+  write: {
+    update: "UPDATE app.labels SET name = name",
+    insertOwn: () => labelRow(randomUUID(), WA, "label-a2"),
+    insertWs: WA,
+    changeWs: WA,
+    changeKey: WA,
+  },
+};
+const campaignRow = (workspace: string, name: string) =>
+  `INSERT INTO app.campaigns (workspace_id, name, colour) VALUES ('${workspace}', '${name}', 'green')`;
+REGISTRY["app.campaigns"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [campaignRow(WA, "campaign-a"), campaignRow(WB, "campaign-b")],
+  insertForB: () => campaignRow(WB, "campaign-b2"),
+  write: {
+    update: "UPDATE app.campaigns SET name = name",
+    insertOwn: () => campaignRow(WA, "campaign-a2"),
+    insertWs: WA,
+    changeWs: WA,
+    changeKey: WA,
+  },
+};
+const postLabelRow = (workspace: string, post: string, label: string) =>
+  `INSERT INTO app.post_labels (workspace_id, post_id, label_id) VALUES ('${workspace}', '${post}', '${label}')`;
+REGISTRY["app.post_labels"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [postLabelRow(WA, PA, LABEL_A), postLabelRow(WB, PB, LABEL_B)],
+  insertForB: () => postLabelRow(WB, PB, LABEL_B),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -573,6 +616,9 @@ async function seed(admin: Client): Promise<void> {
     "app.queue_slots",
     "app.queue_slot_claims",
     "app.recurrence_rules",
+    "app.labels",
+    "app.campaigns",
+    "app.post_labels",
     "app.idempotency_keys",
     "app.operations",
     "app.operation_media",

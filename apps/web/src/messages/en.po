@@ -5505,3 +5505,355 @@ msgstr "Cancel"
 #. js-lingui-explicit-id
 msgid "recurring.editor.save"
 msgstr "Save recurring post"
+
+#. js-lingui-explicit-id
+msgid "composer.copy.dropped"
+msgstr "Not copied, because they are turned off or disconnected: {names}."
+
+#. js-lingui-explicit-id
+msgid "composer.copy.dismiss"
+msgstr "Dismiss"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.no_channel.what"
+msgstr "No channel of this post can take a copy"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.no_channel.meaning"
+msgstr "Every channel is turned off or disconnected. Reconnect one, then copy again. Nothing was made."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.more"
+msgstr "More"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.more_label"
+msgstr "More navigation"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.labels"
+msgstr "Labels"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.campaigns"
+msgstr "Campaigns"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.red"
+msgstr "Red"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.orange"
+msgstr "Orange"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.green"
+msgstr "Green"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.teal"
+msgstr "Teal"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.blue"
+msgstr "Blue"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.purple"
+msgstr "Purple"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.pink"
+msgstr "Pink"
+
+#. js-lingui-explicit-id
+msgid "labels.colour.grey"
+msgstr "Grey"
+
+#. js-lingui-explicit-id
+msgid "labels.title"
+msgstr "Labels"
+
+#. js-lingui-explicit-id
+msgid "labels.new"
+msgstr "New label"
+
+#. js-lingui-explicit-id
+msgid "labels.full"
+msgstr "This workspace has reached its limit of {limit} labels."
+
+#. js-lingui-explicit-id
+msgid "labels.loading"
+msgstr "Loading labels"
+
+#. js-lingui-explicit-id
+msgid "labels.load.what"
+msgstr "We could not load the labels"
+
+#. js-lingui-explicit-id
+msgid "labels.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "labels.empty.title"
+msgstr "No labels yet"
+
+#. js-lingui-explicit-id
+msgid "labels.empty.action"
+msgstr "Create a label"
+
+#. js-lingui-explicit-id
+msgid "labels.empty.body"
+msgstr "A label is a coloured name you put on posts, so you can find them later."
+
+#. js-lingui-explicit-id
+msgid "labels.row.posts"
+msgstr "{posts, plural, =0 {No posts} one {1 post} other {{shown} posts}}"
+
+#. js-lingui-explicit-id
+msgid "labels.row.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "labels.row.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "labels.delete.title"
+msgstr "Delete <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "labels.delete.impact"
+msgstr "{posts, plural, =0 {No post uses this label.} one {Used by 1 post. It is taken off that post, and the post stays.} other {Used by {shown} posts. It is taken off them, and the posts stay.}}"
+
+#. js-lingui-explicit-id
+msgid "labels.delete.confirm"
+msgstr "Delete label"
+
+#. js-lingui-explicit-id
+msgid "labels.impact.failed.what"
+msgstr "We could not do this"
+
+#. js-lingui-explicit-id
+msgid "labels.impact.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "labels.impact.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.new"
+msgstr "New label"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.edit"
+msgstr "Edit label"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.colour"
+msgstr "Colour"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.what"
+msgstr "We could not save this"
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.meaning"
+msgstr "Nothing was changed. Check the name and try again."
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.taken"
+msgstr "That name is already used. Choose another name."
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.stale"
+msgstr "Someone changed this since you opened it. The latest version is loaded. Check it, then save again."
+
+#. js-lingui-explicit-id
+msgid "labels.editor.failed.limit"
+msgstr "The limit of {limit} is reached. Delete or archive one you no longer use, then try again."
+
+#. js-lingui-explicit-id
+msgid "campaigns.title"
+msgstr "Campaigns"
+
+#. js-lingui-explicit-id
+msgid "campaigns.new"
+msgstr "New campaign"
+
+#. js-lingui-explicit-id
+msgid "campaigns.show_archived"
+msgstr "Show archived campaigns"
+
+#. js-lingui-explicit-id
+msgid "campaigns.loading"
+msgstr "Loading campaigns"
+
+#. js-lingui-explicit-id
+msgid "campaigns.load.what"
+msgstr "We could not load the campaigns"
+
+#. js-lingui-explicit-id
+msgid "campaigns.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "campaigns.empty.title"
+msgstr "No campaigns yet"
+
+#. js-lingui-explicit-id
+msgid "campaigns.empty.action"
+msgstr "Create a campaign"
+
+#. js-lingui-explicit-id
+msgid "campaigns.empty.body"
+msgstr "A campaign groups the posts of one push, such as a launch. A post belongs to one campaign."
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.posts"
+msgstr "{posts, plural, =0 {No posts} one {1 post} other {{shown} posts}}"
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.archived"
+msgstr "Archived"
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "campaigns.row.archive"
+msgstr "Archive"
+
+#. js-lingui-explicit-id
+msgid "campaigns.archive.title"
+msgstr "Archive <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "campaigns.archive.impact"
+msgstr "{posts, plural, =0 {No post is in this campaign. It will no longer be offered for posts.} one {1 post is in this campaign. It stays in it and keeps its schedule, so scheduled posts still publish. The campaign will no longer be offered for other posts.} other {{shown} posts are in this campaign. They stay in it and keep their schedule, so scheduled posts still publish. The campaign will no longer be offered for other posts.}}"
+
+#. js-lingui-explicit-id
+msgid "campaigns.archive.confirm"
+msgstr "Archive campaign"
+
+#. js-lingui-explicit-id
+msgid "campaigns.editor.new"
+msgstr "New campaign"
+
+#. js-lingui-explicit-id
+msgid "campaigns.editor.edit"
+msgstr "Edit campaign"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.label_of"
+msgstr "Label"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.any_label"
+msgstr "Any label"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.campaign_of"
+msgstr "Campaign"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.any_campaign"
+msgstr "Any campaign"
+
+#. js-lingui-explicit-id
+msgid "posts.filter.unavailable"
+msgstr "The label and campaign filters could not be loaded."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.title"
+msgstr "Labels and campaign"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.labels"
+msgstr "Labels"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.no_labels"
+msgstr "No labels"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.edit"
+msgstr "Edit labels"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.pick"
+msgstr "Choose labels"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.limit"
+msgstr "At most {perPost} labels on a post."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.none_yet"
+msgstr "There are no labels yet."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.create"
+msgstr "Create one"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.campaign"
+msgstr "Campaign"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.no_campaign"
+msgstr "No campaign"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.archived_mark"
+msgstr "(archived)"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.saving"
+msgstr "Saving"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.loading"
+msgstr "Loading labels and campaign"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.load.what"
+msgstr "We could not load the labels and campaign"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.what"
+msgstr "We could not save this"
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.cap"
+msgstr "A post holds at most {perPost} labels. Take one off first."
+
+#. js-lingui-explicit-id
+msgid "labels.filing.failed.archived"
+msgstr "That campaign is archived. Choose another."

@@ -44,6 +44,8 @@ function contrast(a: Rgb, b: Rgb) {
 }
 
 const STATUS = ["success", "attention", "danger", "info"];
+// The label and campaign colours are a dot beside a name, so they need the 3:1 of a non-text mark on every ground.
+const LABEL_KEYS = ["red", "orange", "green", "teal", "blue", "purple", "pink", "grey"];
 const TINTS = [...STATUS, "neutral"];
 // [foreground, background, minimum ratio]: 4.5 for text, 3 for a boundary or an icon .
 const PAIRS: [string, string, number][] = [
@@ -60,6 +62,9 @@ const PAIRS: [string, string, number][] = [
     [s, "bg", 4.5],
     [s, "surface", 4.5],
   ]),
+  ...LABEL_KEYS.flatMap((key): [string, string, number][] =>
+    ["bg", "surface", "surface-2"].map((bg): [string, string, number] => [`label-${key}`, bg, 3]),
+  ),
   ["border-control", "bg", 3],
   ["border-control", "surface", 3],
   ["focus", "bg", 3],

@@ -4,13 +4,14 @@ import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
-import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
 import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
+import { PostFiling } from "../labels/post-filing";
 import { Late } from "../media/media-library";
 import { TargetActions } from "./post-actions";
 import { DuplicateButton, type Place } from "./post-effects";
@@ -359,6 +360,7 @@ function FirstConfirmed({ ws, confirmed, waiting }: { ws: string; confirmed: boo
 function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () => void }) {
   const { detail, refreshFailed: failed, readAt } = ready;
   const names = useNames(ws);
+  const canEdit = useCanEditPosts(ws);
   const [said, say] = useState<ReactNode>(null);
   const place = { ws, postId: detail.id, version: detail.current_version_id, refresh, say };
   const headline = headlineOf(detail.status, detail.targets.map(factsOfDetail));
@@ -380,6 +382,13 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
           </p>
         )}
       </section>
+      <PostFiling
+        workspace={ws}
+        postId={detail.id}
+        filing={{ labels: detail.labels, campaign: detail.campaign }}
+        canEdit={canEdit}
+        onChanged={refresh}
+      />
       <FirstConfirmed
         ws={ws}
         confirmed={detail.first_confirmed === true}

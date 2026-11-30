@@ -362,4 +362,80 @@ describe("the navigation", () => {
     expect(host.querySelector(`nav a[href="${PATH}"]`)?.textContent).toBe("Posts");
     expect(host.querySelector(`nav a[href="${PATH}/new"]`)?.textContent).toBe("New post");
   });
+
+  it("offers Labels and Campaigns in the rail", async () => {
+    const { host } = await visit();
+    expect(host.querySelector(`nav a[href="/w/${POST_WS}/labels"]`)).not.toBeNull();
+    expect(host.querySelector(`nav a[href="/w/${POST_WS}/campaigns"]`)).not.toBeNull();
+  });
+});
+
+describe("labels and campaigns on the list", () => {
+  const RED = { id: "label-red", name: "Promo", colour: "red", version: 1, post_count: 1 };
+  const CAMPAIGN = {
+    id: "campaign-1",
+    name: "Launch",
+    colour: "teal",
+    version: 1,
+    post_count: 1,
+    archived_at: null,
+  };
+  const groupings = (kind: string) => json({ data: kind === "labels" ? [RED] : [CAMPAIGN] });
+
+  it("shows each row's labels as chips with their colour dot", async () => {
+    const { host } = await visit({
+      groupings,
+      postList: () => page([listRow(1, { labels: [{ id: "label-red", name: "Promo", colour: "red" }] })]),
+    });
+    const chips = all(host, "post-labels");
+    expect(chips).toHaveLength(1);
+    expect(chips[0]?.querySelector('[data-colour="red"]')).not.toBeNull();
+  });
+
+  it("asks the server for the chosen label and campaign and reads them back from the address", async () => {
+    const { host, stub } = await visit({ groupings, postList: () => page([listRow(1)]) });
+    click(byId(host, "posts-filter-label") as HTMLElement);
+    click(byId(document.body, "posts-filter-label-label-red") as HTMLElement);
+    await settle();
+    expect(listCalls(stub).at(-1)?.searchParams.get("labels")).toBe("label-red");
+    click(byId(host, "posts-filter-campaign") as HTMLElement);
+    click(byId(document.body, "posts-filter-campaign-campaign-1") as HTMLElement);
+    await settle();
+    const last = listCalls(stub).at(-1);
+    expect([last?.searchParams.get("labels"), last?.searchParams.get("campaigns")]).toEqual([
+      "label-red",
+      "campaign-1",
+    ]);
+  });
+});
+
+describe("the names the list can be narrowed by", () => {
+  const RED = { id: "label-red", name: "Promo", colour: "red", version: 1, post_count: 1 };
+  const groupings = (kind: string) => json({ data: kind === "labels" ? [RED] : [] });
+
+  it("offers the labels with each name isolated in its own direction run", async () => {
+    const { host } = await visit({ groupings, postList: () => page([listRow(1)]) });
+    click(byId(host, "posts-filter-label") as HTMLElement);
+    expect(byId(document.body, "posts-filter-label-label-red")?.textContent).toBe("⁨Promo⁩");
+  });
+
+  it("an address that names a label starts narrowed, and an empty answer is the filtered-out state", async () => {
+    const { host, stub } = await visit(
+      { groupings, postList: () => page([]) },
+      "en",
+      `${PATH}?label=label-red`,
+    );
+    expect(listCalls(stub)[0]?.searchParams.get("labels")).toBe("label-red");
+    expect(state(host)).toBe("filtered");
+  });
+
+  it("keeps the list working and says so when the labels cannot be read", async () => {
+    const { host } = await visit({
+      groupings: () => refusal("service_unavailable", 503),
+      postList: () => page([listRow(1)]),
+    });
+    expect(all(host, "post-row")).toHaveLength(1);
+    expect(byId(host, "posts-filter-failed")).not.toBeNull();
+    expect(byId(host, "posts-filter-label")).toBeNull();
+  });
 });

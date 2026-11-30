@@ -312,6 +312,28 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
     helper: true,
   },
+  {
+    name: "label_save",
+    args: "workspace_id uuid, target_label uuid, name text, colour text, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "label_delete", args: "workspace_id uuid, label_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "campaign_save",
+    args: "workspace_id uuid, target_campaign uuid, name text, colour text, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "campaign_archive", args: "workspace_id uuid, campaign_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "post_labels_set",
+    args: "workspace_id uuid, post_id uuid, label_ids uuid[]",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_campaign_set",
+    args: "workspace_id uuid, post_id uuid, campaign_id uuid",
+    callers: ["shoutory_app"],
+  },
   { name: "recurrence_rules_page", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },
   {
     name: "recurrence_expand_apply",

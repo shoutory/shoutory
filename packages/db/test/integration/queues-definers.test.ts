@@ -391,10 +391,11 @@ describe("the claim a post holds", () => {
   it("asking again returns the same slot and leaves one claim", async () => {
     const queue = await makeQueue();
     const planted = await plantPost(WA, [channelA]);
-    const params = [WA, queue, planted.post, days(3), 0, planted.version];
+    const candidates = days(3);
+    const params = [WA, queue, planted.post, candidates, 0, planted.version];
     const first = await exec(EDITOR, ALLOCATE, params);
     const again = await exec(EDITOR, ALLOCATE, params);
-    expect([slotOf(first), slotOf(again)]).toEqual([days(3)[0], days(3)[0]]);
+    expect([slotOf(first), slotOf(again)]).toEqual([candidates[0], candidates[0]]);
     expect((await claimsOf(queue)).length).toBe(1);
   });
 

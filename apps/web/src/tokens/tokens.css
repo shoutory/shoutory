@@ -24,6 +24,15 @@
   --color-danger-bg: color-mix(in srgb, var(--color-danger) 12%, var(--color-surface));
   --color-info-bg: color-mix(in srgb, var(--color-info) 12%, var(--color-surface));
   --color-neutral-bg: color-mix(in srgb, var(--color-neutral) 12%, var(--color-surface));
+  /* A label or campaign colour: a dot beside its name, never a fill and never alone. */
+  --color-label-red: #c4352b;
+  --color-label-orange: #b8570b;
+  --color-label-green: #2d7d46;
+  --color-label-teal: #0e7c86;
+  --color-label-blue: #2f5fb3;
+  --color-label-purple: #7b4bb5;
+  --color-label-pink: #b8356f;
+  --color-label-grey: #6b665e;
 
   --font-body: "IBM Plex Sans", "IBM Plex Sans Fallback", "IBM Plex Sans Arabic", system-ui, sans-serif;
   --font-heading:
@@ -94,6 +103,14 @@
   --color-on-danger: #141311;
   --color-info: #7fa8e8;
   --color-neutral: #a39e92;
+  --color-label-red: #ff8a80;
+  --color-label-orange: #f0a25c;
+  --color-label-green: #5fbf86;
+  --color-label-teal: #4fc3cf;
+  --color-label-blue: #7fa8e8;
+  --color-label-purple: #b99af0;
+  --color-label-pink: #f08cb4;
+  --color-label-grey: #a39e92;
 }
 
 /* Arabic reads larger: its own size column, never italic, never letter-spaced. */

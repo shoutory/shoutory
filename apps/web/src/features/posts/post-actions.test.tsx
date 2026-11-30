@@ -263,37 +263,25 @@ describe("Unschedule and the copy", () => {
     expect(callsTo(stub, "GET", postId(1)).length).toBeGreaterThan(1);
   });
 
-  it("makes the copy through the create route from the current version's draft and opens its composer", async () => {
-    const draft = {
-      variants: [
-        {
-          channel_id: "0190a000-0000-7000-8000-0000000000d1",
-          locale: null,
-          post_type: "text",
-          text: "Hello from the post",
-          parts: [],
-          settings: {},
-          media: [],
-        },
-      ],
-    };
+  it("asks the server for the copy with a key and opens its composer, carrying the channels it left out", async () => {
+    const dropped = ["0190a000-0000-7000-8000-0000000000d2"];
     const { host, stub, router } = await visit({
       ...showing(target(["duplicate"])),
-      postVersion: () => json({ data: { id: VERSION, version_no: 1, kind: "scheduled", draft } }),
-      postCreate: () => json({ data: { id: postId(9), version_id: VERSION } }, 201),
+      postDuplicate: () => json({ data: { id: postId(9), version_id: VERSION, dropped } }, 201),
     });
     click(byId(host, "action-duplicate") as HTMLElement);
     await settle();
-    expect(callsTo(stub, "GET", `/versions/${VERSION}`)).toHaveLength(1);
-    expect(bodyOf(stub, "POST", `/posts`)).toEqual({ draft });
-    expect(keyOf(callsTo(stub, "POST", "/posts")[0])).toMatch(UUID_V7);
+    expect(bodyOf(stub, "POST", "/duplicate")).toEqual({});
+    expect(keyOf(callsTo(stub, "POST", "/duplicate")[0])).toMatch(UUID_V7);
+    expect(callsTo(stub, "GET", "/versions/")).toHaveLength(0);
     expect(router.state.location.pathname).toBe(`/w/${POST_WS}/posts/${postId(9)}/edit`);
+    expect(router.state.location.state).toEqual({ dropped });
   });
 
   it("names a refused copy and stays on the post", async () => {
     const { host, router } = await visit({
       ...showing(target(["duplicate"])),
-      postVersion: () => refusal("not_found", 404),
+      postDuplicate: () => refusal("unprocessable_content", 422),
     });
     click(byId(host, "action-duplicate") as HTMLElement);
     await settle();

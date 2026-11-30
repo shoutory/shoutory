@@ -625,10 +625,12 @@ export const SESSION = {
 
 let root: Root | undefined;
 
-export async function openApp(path: string, locale: "en" | "ar" = "en") {
+export async function openApp(path: string, locale: "en" | "ar" = "en", state?: unknown) {
   i18n.load(locale, catalogs[`../../src/messages/${locale}.po`]?.messages ?? {});
   i18n.activate(locale);
-  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const router = createMemoryRouter(routes, {
+    initialEntries: [state === undefined ? path : { pathname: path, state }],
+  });
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => {

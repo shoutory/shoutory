@@ -202,6 +202,45 @@ export async function fulfilQueues(page: Page, workspace: string): Promise<void>
   await fulfilHub(page, workspace);
 }
 
+// Labels and a campaign in every colour family a screen can show, one with a name that mixes directions.
+export const LABEL_ANSWERS = [
+  { id: "0190a000-0000-7000-8000-0000000007a1", name: "Promo", colour: "red", version: 1, post_count: 3 },
+  {
+    id: "0190a000-0000-7000-8000-0000000007a2",
+    name: "عرض Promo",
+    colour: "teal",
+    version: 1,
+    post_count: 0,
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000007a3",
+    name: "Evergreen",
+    colour: "grey",
+    version: 1,
+    post_count: 1,
+  },
+];
+export const CAMPAIGN_ANSWERS = [
+  {
+    id: "0190a000-0000-7000-8000-0000000007b1",
+    name: "Spring launch",
+    colour: "purple",
+    version: 1,
+    post_count: 2,
+    archived_at: null,
+  },
+];
+
+export async function fulfilLabelling(page: Page, workspace: string): Promise<void> {
+  await page.route(`**/api/v1/workspaces/${workspace}/labels`, (route) =>
+    route.fulfill(reply({ data: LABEL_ANSWERS })),
+  );
+  await page.route(`**/api/v1/workspaces/${workspace}/campaigns*`, (route) =>
+    route.fulfill(reply({ data: CAMPAIGN_ANSWERS })),
+  );
+  await fulfilHub(page, workspace);
+}
+
 // One rule posting at 09:00 in Berlin every day, so a clock change falls inside its next five dates, and no draft to repeat.
 export const RULE_ANSWER = {
   id: "0190a000-0000-7000-8000-0000000006c1",
@@ -641,6 +680,24 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilQueues(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
+    },
+  },
+  {
+    id: "labels",
+    pattern: "/w/:ws/labels",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilLabelling(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/labels`)(page, context);
+    },
+  },
+  {
+    id: "campaigns",
+    pattern: "/w/:ws/campaigns",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilLabelling(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/campaigns`)(page, context);
     },
   },
   {

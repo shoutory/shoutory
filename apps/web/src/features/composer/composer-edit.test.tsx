@@ -37,6 +37,7 @@ const live = (channel: string, text: string, actions: string[]) => ({
 interface Setup {
   edit?: (call: Call) => Response;
   both?: boolean;
+  state?: unknown;
 }
 
 async function open(setup: Setup = {}) {
@@ -60,12 +61,12 @@ async function open(setup: Setup = {}) {
           setup.edit?.(call) ?? json({ data: { id: POST, version_id: VERSION_1, operation_ids: ["x"] } })
         );
       }
-      if (call.method === "POST" && call.path === "posts")
-        return json({ data: { id: NEW_POST, version_id: VERSION_1 } }, 201);
+      if (call.method === "POST" && call.path === `posts/${POST}/duplicate`)
+        return json({ data: { id: NEW_POST, version_id: VERSION_1, dropped: [] } }, 201);
       return undefined;
     },
   });
-  const opened = await openApp(`/w/w1/posts/${POST}/edit`);
+  const opened = await openApp(`/w/w1/posts/${POST}/edit`, "en", setup.state);
   await settle();
   return { stub, ...opened };
 }
@@ -180,7 +181,7 @@ describe("what the server refuses to edit", () => {
     expect(byId("edit-stale")?.textContent).toContain("changed");
   });
 
-  it("the copy is made through the draft route and opened", async () => {
+  it("the copy is made by the server from the body on screen and opened", async () => {
     const { stub, router } = await open({
       edit: () =>
         json(
@@ -199,9 +200,34 @@ describe("what the server refuses to edit", () => {
     await save();
     await click(allById("refusal-duplicate")[0] as HTMLElement);
     await settle();
-    const made = callsOf(stub, "POST", "/posts").at(-1);
+    const made = callsOf(stub, "POST", `/posts/${POST}/duplicate`).at(-1);
     const body = made?.body as { draft: { variants: { text: string }[] } };
     expect(body.draft.variants[0]?.text).toBe("Better words");
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${NEW_POST}/edit`);
+  });
+});
+
+describe("the channels a copy left out", () => {
+  it("are named once in a note, and the state that carried them is cleared", async () => {
+    const { host, router } = await open({ state: { dropped: [CH.thread] } });
+    expect(host.querySelector('[data-testid="copy-dropped"]')).not.toBeNull();
+    expect(router.state.location.state).toBeNull();
+  });
+
+  it("can be dismissed once they are read", async () => {
+    const { host } = await open({ state: { dropped: [CH.thread] } });
+    await click(host.querySelector('[data-testid="copy-dropped-dismiss"]') as HTMLElement);
+    await settle();
+    expect(host.querySelector('[data-testid="copy-dropped"]')).toBeNull();
+  });
+
+  it("are named each in its own direction run", async () => {
+    const { host } = await open({ state: { dropped: [CH.thread] } });
+    expect(host.querySelector('[data-testid="copy-dropped"]')?.textContent).toContain("⁨");
+  });
+
+  it("a page opened without copy state has no note", async () => {
+    const { host } = await open();
+    expect(host.querySelector('[data-testid="copy-dropped"]')).toBeNull();
   });
 });

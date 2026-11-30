@@ -7,7 +7,9 @@ import {
   json,
   openApp,
   pageOf,
+  press,
   refusal,
+  settle,
   stubApi,
   WORKSPACE_KEY,
   WORKSPACES,
@@ -39,6 +41,40 @@ describe("the shell frame", () => {
     expect(skip?.getAttribute("href")).toBe("#main");
     click(skip as HTMLElement);
     expect(host.querySelector("main#main")?.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("the bottom navigation", () => {
+  it("More lists the remaining links and opens and closes by keyboard", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const more = host.querySelector<HTMLElement>('[data-testid="nav-more"]');
+    expect(more).not.toBeNull();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    more?.focus();
+    press(more as HTMLElement, "Enter");
+    await settle();
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu).not.toBeNull();
+    const kept = ["labels", "campaigns", "queues", "media", "settings"];
+    for (const key of kept) expect(menu?.querySelector(`[data-testid="nav-more-${key}"]`)).not.toBeNull();
+    for (const key of ["home", "posts", "new-post"]) {
+      expect(menu?.querySelector(`[data-testid="nav-more-${key}"]`)).toBeNull();
+    }
+    press(menu as Element, "Escape");
+    await settle();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("choosing a link in More goes there", async () => {
+    stubApi();
+    const { host, router } = await openApp("/w/w1");
+    press(host.querySelector('[data-testid="nav-more"]') as HTMLElement, "Enter");
+    await settle();
+    click(document.querySelector('[data-testid="nav-more-labels"]') as HTMLElement);
+    await settle();
+    expect(router.state.location.pathname).toBe("/w/w1/labels");
   });
 });
 

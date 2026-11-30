@@ -1,3 +1,4 @@
+import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { ApiError, request, requestPages } from "../http/client";
@@ -71,3 +72,11 @@ export const useShellData = (): ShellData => {
   if (!data) throw new Error("the shell data is read outside the shell");
   return data;
 };
+
+/** Whether the person's role in this workspace may write posts, and so what groups them. */
+export function useCanEditPosts(workspace: string): boolean {
+  const data = useShellData();
+  const role = "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.role;
+  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
+  return role !== undefined && (permissions[role]?.includes("posts.edit") ?? false);
+}

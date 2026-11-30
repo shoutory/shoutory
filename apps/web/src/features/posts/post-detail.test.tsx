@@ -49,6 +49,27 @@ const sending = (n: number) => target(n, inState("dispatching"));
 const check = (n: number) => target(n, inState("needs_human", {}, "possible"));
 const failed = (n: number) => target(n, inState("failed"));
 
+describe("the labels and campaign of the post", () => {
+  it("shows the post's labels and campaign beside its targets, and an editor's controls to change them", async () => {
+    const labelled = {
+      postDetail: () =>
+        detailAnswer([live(1)], {
+          labels: [{ id: "l1", name: "Promo", colour: "red" }],
+          campaign: { id: "c1", name: "Launch", colour: "teal", archived: false },
+        }),
+    };
+    const { host } = await visit(labelled);
+    expect(all(byId(host, "post-filing") as HTMLElement, "label-chip")).toHaveLength(1);
+    expect(byId(host, "filing-edit-labels")).not.toBeNull();
+    expect(byId(host, "filing-campaign")).not.toBeNull();
+  });
+
+  it("still shows a post whose answer carries no labels, as one with none", async () => {
+    const { host } = await visit(showing(live(1)));
+    expect(byId(host, "filing-empty")).not.toBeNull();
+  });
+});
+
 describe("the headline", () => {
   it.each<[string, unknown[], string, string]>([
     ["one live target", [live(1)], "Published", "1 of 1 published"],

@@ -52,6 +52,9 @@ when a row names a category that is not in the list.
 | `app.queue_slots` | `none` |
 | `app.queue_slot_claims` | `none` |
 | `app.recurrence_rules` | `none` |
+| `app.labels` | `none` |
+| `app.campaigns` | `none` |
+| `app.post_labels` | `none` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

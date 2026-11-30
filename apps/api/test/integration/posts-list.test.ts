@@ -259,6 +259,7 @@ describe("the targets of a posts list row", () => {
       "current_version_id",
       "excerpt",
       "id",
+      "labels",
       "published_count",
       "status",
       "target_count",

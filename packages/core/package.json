@@ -45,6 +45,10 @@
       "source": "./src/content/document.ts",
       "default": "./dist/content/document.js"
     },
+    "./content/labels": {
+      "source": "./src/content/labels.ts",
+      "default": "./dist/content/labels.js"
+    },
     "./content/snapshot": {
       "source": "./src/content/snapshot.ts",
       "default": "./dist/content/snapshot.js"
