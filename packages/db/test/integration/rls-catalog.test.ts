@@ -271,6 +271,24 @@ const DEFINERS: Definer[] = [
   { name: "zone_rule_state_read", args: "", callers: ["shoutory_worker"] },
   { name: "zone_rule_state_write", args: "p_rule text", callers: ["shoutory_worker"] },
   {
+    name: "queue_save",
+    args: "workspace_id uuid, target_queue uuid, name text, tz text, expected_version integer, slots jsonb, channel_ids uuid[]",
+    callers: ["shoutory_app"],
+  },
+  { name: "pause_queue", args: "workspace_id uuid, queue_id uuid", callers: ["shoutory_app"] },
+  { name: "resume_queue", args: "workspace_id uuid, queue_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "allocate_queue_slot",
+    args: "workspace_id uuid, queue_id uuid, post_id uuid, mode text, candidates timestamp with time zone[], lead_seconds integer, expected_version uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_disambiguation text",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "release_queue_slot",
+    args: "workspace_id uuid, post_id uuid, picked uuid[]",
+    callers: [],
+    helper: true,
+  },
+  {
     name: "email_suppression_add",
     args: "email_digest text, reason text",
     callers: ["shoutory_worker", "shoutory_app"],

@@ -4921,3 +4921,299 @@ msgstr "Choose {time}"
 #. js-lingui-explicit-id
 msgid "composer.schedule.invalid_zone"
 msgstr "That time zone is not recognised. Pick a zone from the list and try again."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.queues"
+msgstr "Queues"
+
+#. js-lingui-explicit-id
+msgid "queues.title"
+msgstr "Queues"
+
+#. js-lingui-explicit-id
+msgid "queues.loading"
+msgstr "Loading queues"
+
+#. js-lingui-explicit-id
+msgid "queues.load.what"
+msgstr "We could not load the queues"
+
+#. js-lingui-explicit-id
+msgid "queues.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "queues.channels_failed"
+msgstr "We could not load your channels, so the channels of a queue cannot be changed now. Reload the page to try again."
+
+#. js-lingui-explicit-id
+msgid "queues.new"
+msgstr "New queue"
+
+#. js-lingui-explicit-id
+msgid "queues.empty.title"
+msgstr "No queues yet"
+
+#. js-lingui-explicit-id
+msgid "queues.empty.body"
+msgstr "A queue posts at the same times every week. Make one and add posts to it."
+
+#. js-lingui-explicit-id
+msgid "queues.empty.action"
+msgstr "Create a queue"
+
+#. js-lingui-explicit-id
+msgid "queues.paused"
+msgstr "Queue paused"
+
+#. js-lingui-explicit-id
+msgid "queues.zone"
+msgstr "Time zone: {city}"
+
+#. js-lingui-explicit-id
+msgid "queues.edit"
+msgstr "Edit slots"
+
+#. js-lingui-explicit-id
+msgid "queues.pause"
+msgstr "Pause"
+
+#. js-lingui-explicit-id
+msgid "queues.resume"
+msgstr "Resume"
+
+#. js-lingui-explicit-id
+msgid "queues.preview.none"
+msgstr "Add slots to see when this queue posts."
+
+#. js-lingui-explicit-id
+msgid "queues.preview.utc"
+msgstr "UTC {utc}"
+
+#. js-lingui-explicit-id
+msgid "queues.preview.dst"
+msgstr "Your next DST change moves {localTime} to {moved} UTC; the slot stays at {localTime} local"
+
+#. js-lingui-explicit-id
+msgid "queues.pause.title"
+msgstr "Pause <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "queues.resume.title"
+msgstr "Resume <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.loading"
+msgstr "Checking what this changes"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.failed.what"
+msgstr "We could not check what this changes"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.failed.meaning"
+msgstr "Nothing was changed. Close this and try again."
+
+#. js-lingui-explicit-id
+msgid "queues.impact.held"
+msgstr "{held, plural, =0 {No posts are scheduled in this queue.} one {1 post is scheduled in this queue.} other {{shown} posts are scheduled in this queue.}}"
+
+#. js-lingui-explicit-id
+msgid "queues.pause.effect"
+msgstr "While paused they stay Scheduled with a \"Queue paused\" label and do not publish."
+
+#. js-lingui-explicit-id
+msgid "queues.resume.effect"
+msgstr "Resuming never publishes late. A post whose time has passed by more than the lateness window becomes Missed."
+
+#. js-lingui-explicit-id
+msgid "queues.resume.miss"
+msgstr "Posts that become Missed ({shown}):"
+
+#. js-lingui-explicit-id
+msgid "queues.resume.miss_more"
+msgstr "and more"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.refused.what"
+msgstr "We could not change this queue"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.refused.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "queues.impact.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "queues.pause.confirm"
+msgstr "Pause queue"
+
+#. js-lingui-explicit-id
+msgid "queues.resume.confirm"
+msgstr "Resume queue"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.new"
+msgstr "New queue"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.edit"
+msgstr "Edit queue"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.zone"
+msgstr "Time zone"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.slots"
+msgstr "Weekly slots"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.weekday"
+msgstr "Day"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.time"
+msgstr "Time"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.remove_slot"
+msgstr "Remove slot"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.add_slot"
+msgstr "Add slot"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.channels"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.save"
+msgstr "Save queue"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.failed.what"
+msgstr "We could not save this queue"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.failed.meaning"
+msgstr "Nothing was changed. Check the fields and try again."
+
+#. js-lingui-explicit-id
+msgid "queues.editor.failed.stale"
+msgstr "This queue changed since you opened it. Close this and open it again to see the change."
+
+#. js-lingui-explicit-id
+msgid "posts.hold.queue_paused"
+msgstr "Queue paused. This post stays Scheduled and will not publish until the queue is resumed."
+
+#. js-lingui-explicit-id
+msgid "channels.disconnect.queues"
+msgstr "This channel is used by these queues:"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.open"
+msgstr "Add to queue"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.title"
+msgstr "Add to queue"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.queue"
+msgstr "Queue"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.how"
+msgstr "When"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.mode_next"
+msgstr "Next free slot"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.mode_pick"
+msgstr "Choose another slot"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.mode_date"
+msgstr "A time of my own (not a slot)"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.next"
+msgstr "Next free slot: <0>{when}</0>"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.offered"
+msgstr "Free slots"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.date"
+msgstr "Date and time"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.confirm"
+msgstr "Add to queue"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.added_slot"
+msgstr "Added to <0>{name}</0>, slot {when}."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.added_date"
+msgstr "Scheduled in <0>{name}</0> at {when}. This is the time you picked, not a slot."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.no_slot"
+msgstr "No free slot in the next 60 days."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.add_slots"
+msgstr "Add slots"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.slot_taken"
+msgstr "That slot was just taken. Choose another slot."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.channel_outside"
+msgstr "This queue does not post to every channel of this post."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.slot_shared"
+msgstr "Other channels of this post still hold this queue's slot. Nothing was changed. Add the whole post to the queue, or take it out of the queue first."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.failed"
+msgstr "We could not add this post to the queue. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.load_failed"
+msgstr "We could not load the queues."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.none"
+msgstr "There are no queues yet."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.make"
+msgstr "Make a queue"

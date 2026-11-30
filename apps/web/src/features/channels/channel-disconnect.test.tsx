@@ -37,6 +37,7 @@ const impact = (change: Record<string, unknown> = {}) =>
     data: {
       scheduled: [scheduled(POST, "2026-12-01T09:00:00.000Z"), scheduled(OTHER_POST, null)],
       blocking: [],
+      queues: [],
       canDisconnect: true,
       truncated: false,
       revokeSupported: true,
@@ -161,6 +162,21 @@ describe("what the impact says about the platform and the length of its lists", 
     expect(byId(dialog() as HTMLElement, "disconnect-truncated")?.textContent).toContain(
       "Only the first 200 are listed",
     );
+  });
+});
+
+describe("the queues the impact lists", () => {
+  it("lists the queues that use the channel by name, each a link to the queues screen", async () => {
+    await open({ impact: () => impact({ queues: [{ id: "queue-1", name: "Morning posts" }] }) });
+    const listed = byId(dialog() as HTMLElement, "disconnect-queues");
+    expect(listed?.textContent).toContain("This channel is used by these queues");
+    expect(listed?.querySelector("a")?.getAttribute("href")).toMatch(/^\/w\/[^/]+\/queues$/);
+    expect(listed?.textContent).toContain("Morning posts");
+  });
+
+  it("says nothing about queues when the channel is in none", async () => {
+    await open();
+    expect(byId(dialog() as HTMLElement, "disconnect-queues")).toBeNull();
   });
 });
 

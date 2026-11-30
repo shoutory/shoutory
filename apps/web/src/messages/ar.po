@@ -4921,3 +4921,299 @@ msgstr "اختر {time}"
 #. js-lingui-explicit-id
 msgid "composer.schedule.invalid_zone"
 msgstr "هذه المنطقة الزمنية غير معروفة. اختر منطقة من القائمة وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.queues"
+msgstr "قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "queues.title"
+msgstr "قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "queues.loading"
+msgstr "جارٍ تحميل قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "queues.load.what"
+msgstr "تعذّر تحميل قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "queues.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.channels_failed"
+msgstr "تعذّر تحميل قنواتك، فلا يمكن تغيير قنوات القائمة الآن. أعد تحميل الصفحة للمحاولة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.new"
+msgstr "قائمة نشر جديدة"
+
+#. js-lingui-explicit-id
+msgid "queues.empty.title"
+msgstr "لا توجد قوائم نشر بعد"
+
+#. js-lingui-explicit-id
+msgid "queues.empty.body"
+msgstr "تنشر قائمة النشر في الأوقات نفسها كل أسبوع. أنشئ قائمة وأضف إليها منشورات."
+
+#. js-lingui-explicit-id
+msgid "queues.empty.action"
+msgstr "إنشاء قائمة نشر"
+
+#. js-lingui-explicit-id
+msgid "queues.paused"
+msgstr "القائمة متوقفة مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "queues.zone"
+msgstr "المنطقة الزمنية: {city}"
+
+#. js-lingui-explicit-id
+msgid "queues.edit"
+msgstr "تعديل المواعيد"
+
+#. js-lingui-explicit-id
+msgid "queues.pause"
+msgstr "إيقاف مؤقت"
+
+#. js-lingui-explicit-id
+msgid "queues.resume"
+msgstr "استئناف"
+
+#. js-lingui-explicit-id
+msgid "queues.preview.none"
+msgstr "أضف مواعيد لترى متى تنشر هذه القائمة."
+
+#. js-lingui-explicit-id
+msgid "queues.preview.utc"
+msgstr "بالتوقيت العالمي {utc}"
+
+#. js-lingui-explicit-id
+msgid "queues.preview.dst"
+msgstr "سيؤدي تغيير التوقيت الصيفي القادم إلى نقل {localTime} إلى {moved} بالتوقيت العالمي؛ ويبقى الموعد عند {localTime} بالتوقيت المحلي"
+
+#. js-lingui-explicit-id
+msgid "queues.pause.title"
+msgstr "إيقاف <0>{name}</0> مؤقتًا؟"
+
+#. js-lingui-explicit-id
+msgid "queues.resume.title"
+msgstr "استئناف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.loading"
+msgstr "جارٍ التحقق مما سيتغيّر"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.failed.what"
+msgstr "تعذّر التحقق مما سيتغيّر"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.failed.meaning"
+msgstr "لم يتغيّر شيء. أغلق هذه النافذة وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.impact.held"
+msgstr "{held, plural, =0 {لا توجد منشورات مجدولة في هذه القائمة.} zero {يوجد {shown} منشور مجدول في هذه القائمة.} one {يوجد منشور واحد مجدول في هذه القائمة.} two {يوجد منشوران مجدولان في هذه القائمة.} few {توجد {shown} منشورات مجدولة في هذه القائمة.} many {يوجد {shown} منشورًا مجدولًا في هذه القائمة.} other {يوجد {shown} منشور مجدول في هذه القائمة.}}"
+
+#. js-lingui-explicit-id
+msgid "queues.pause.effect"
+msgstr "أثناء الإيقاف المؤقت تبقى «مجدولة» مع وسم «القائمة متوقفة مؤقتًا» ولا تُنشر."
+
+#. js-lingui-explicit-id
+msgid "queues.resume.effect"
+msgstr "الاستئناف لا ينشر متأخرًا أبدًا. المنشور الذي تجاوز وقته نافذة التأخير يصبح «فائتًا»."
+
+#. js-lingui-explicit-id
+msgid "queues.resume.miss"
+msgstr "منشورات ستصبح فائتة ({shown}):"
+
+#. js-lingui-explicit-id
+msgid "queues.resume.miss_more"
+msgstr "وغيرها"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.refused.what"
+msgstr "تعذّر تغيير هذه القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.impact.refused.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.impact.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "queues.pause.confirm"
+msgstr "إيقاف القائمة مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "queues.resume.confirm"
+msgstr "استئناف القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.new"
+msgstr "قائمة نشر جديدة"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.edit"
+msgstr "تعديل القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.zone"
+msgstr "المنطقة الزمنية"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.slots"
+msgstr "المواعيد الأسبوعية"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.weekday"
+msgstr "اليوم"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.time"
+msgstr "الوقت"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.remove_slot"
+msgstr "حذف الموعد"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.add_slot"
+msgstr "إضافة موعد"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.channels"
+msgstr "القنوات"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.save"
+msgstr "حفظ القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.failed.what"
+msgstr "تعذّر حفظ هذه القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.editor.failed.meaning"
+msgstr "لم يتغيّر شيء. راجع الحقول وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.editor.failed.stale"
+msgstr "تغيّرت هذه القائمة منذ فتحتها. أغلق هذه النافذة وافتحها من جديد لترى التغيير."
+
+#. js-lingui-explicit-id
+msgid "posts.hold.queue_paused"
+msgstr "القائمة متوقفة مؤقتًا. يبقى هذا المنشور «مجدولًا» ولن يُنشر حتى تُستأنف القائمة."
+
+#. js-lingui-explicit-id
+msgid "channels.disconnect.queues"
+msgstr "تستخدم هذه القناة قوائم النشر التالية:"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.open"
+msgstr "إضافة إلى قائمة نشر"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.title"
+msgstr "إضافة إلى قائمة نشر"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.queue"
+msgstr "قائمة النشر"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.how"
+msgstr "متى"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.mode_next"
+msgstr "أقرب موعد متاح"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.mode_pick"
+msgstr "اختيار موعد آخر"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.mode_date"
+msgstr "وقت أحدده بنفسي (ليس موعدًا من القائمة)"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.next"
+msgstr "أقرب موعد متاح: <0>{when}</0>"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.offered"
+msgstr "المواعيد المتاحة"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.date"
+msgstr "التاريخ والوقت"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.confirm"
+msgstr "إضافة إلى القائمة"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.done"
+msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.added_slot"
+msgstr "أُضيف إلى <0>{name}</0>، الموعد {when}."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.added_date"
+msgstr "جُدول في <0>{name}</0> في {when}. هذا هو الوقت الذي اخترته وليس موعدًا من القائمة."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.no_slot"
+msgstr "لا يوجد موعد متاح خلال الأيام الستين القادمة."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.add_slots"
+msgstr "إضافة مواعيد"
+
+#. js-lingui-explicit-id
+msgid "composer.queue.slot_taken"
+msgstr "أُخذ هذا الموعد للتو. اختر موعدًا آخر."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.channel_outside"
+msgstr "لا تنشر هذه القائمة على كل قنوات هذا المنشور."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.slot_shared"
+msgstr "ما زالت قنوات أخرى من هذا المنشور تشغل موعد هذه القائمة. لم يتغيّر شيء. أضف المنشور كاملًا إلى القائمة، أو أخرجه منها أولًا."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.failed"
+msgstr "تعذّرت إضافة هذا المنشور إلى القائمة. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.load_failed"
+msgstr "تعذّر تحميل قوائم النشر."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.none"
+msgstr "لا توجد قوائم نشر بعد."
+
+#. js-lingui-explicit-id
+msgid "composer.queue.make"
+msgstr "إنشاء قائمة نشر"

@@ -534,6 +534,12 @@ export function PostLink({ address, provider }: { address: string; provider: str
   );
 }
 
+export const HeldQueueWords = () => (
+  <Trans id="posts.hold.queue_paused">
+    Queue paused. This post stays Scheduled and will not publish until the queue is resumed.
+  </Trans>
+);
+
 export const HeldMediaWords = () => (
   <Trans id="posts.hold.media">
     Waiting for its media. A file is still being prepared or was not accepted; check the files of this post.

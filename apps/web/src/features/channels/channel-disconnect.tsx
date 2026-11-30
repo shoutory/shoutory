@@ -41,6 +41,7 @@ const refusedItem = z
 const impactSchema = z.object({
   scheduled: z.array(z.object({ variantId: z.string(), postId: z.string(), dueAt: z.string().nullable() })),
   blocking: z.array(blockingSchema),
+  queues: z.array(z.object({ id: z.string(), name: z.string() })),
   truncated: z.boolean(),
   revokeSupported: z.boolean(),
   canDisconnect: z.boolean(),
@@ -178,7 +179,32 @@ function Scheduled({ ws, impact }: { ws: string; impact: Impact }) {
           </Button>
         </div>
       ) : null}
+      <QueuesUsing ws={ws} queues={impact.queues} />
       {impact.truncated ? <Truncated /> : null}
+    </div>
+  );
+}
+
+// The queues that serve the channel keep it: they hold their posts while it is disconnected and resume on reconnect.
+function QueuesUsing({ ws, queues }: { ws: string; queues: Impact["queues"] }) {
+  if (queues.length === 0) return null;
+  return (
+    <div data-testid="disconnect-queues" className="flex flex-col gap-2">
+      <p>
+        <Trans id="channels.disconnect.queues">This channel is used by these queues:</Trans>
+      </p>
+      <ul className="flex flex-col gap-1">
+        {queues.map((queue) => (
+          <li key={queue.id}>
+            <Link
+              to={`/w/${ws}/queues`}
+              className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center text-link underline"
+            >
+              <DirText>{queue.name}</DirText>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

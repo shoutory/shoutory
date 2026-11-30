@@ -29,12 +29,19 @@ export interface OperationRow {
   readonly channelName: string;
 }
 
+export interface QueueUse {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface DisconnectImpact {
   /** Posts scheduled for the channel, admitted or not; they wait for a reconnect and are kept. */
   readonly scheduled: readonly ScheduledTarget[];
   /** Operations that stop a disconnect now; each is cleared by cancelling or attesting it. */
   readonly blocking: readonly OperationRow[];
-  /** True when either list holds more than it shows. */
+  /** Queues that serve the channel; they keep it and never stand in the way. */
+  readonly queues: readonly QueueUse[];
+  /** True when any list holds more than it shows. */
   readonly truncated: boolean;
   readonly canDisconnect: boolean;
 }
@@ -42,12 +49,14 @@ export interface DisconnectImpact {
 export function impactOf(
   scheduled: readonly ScheduledTarget[],
   operations: readonly OperationRow[],
+  queues: readonly QueueUse[],
 ): DisconnectImpact {
   const blocking = operations.filter((operation) => BLOCKING.has(operation.state));
   return {
     scheduled: scheduled.slice(0, LIST_BOUND),
     blocking: blocking.slice(0, LIST_BOUND),
-    truncated: scheduled.length > LIST_BOUND || blocking.length > LIST_BOUND,
+    queues: queues.slice(0, LIST_BOUND),
+    truncated: [scheduled, blocking, queues].some((list) => list.length > LIST_BOUND),
     canDisconnect: blocking.length === 0,
   };
 }

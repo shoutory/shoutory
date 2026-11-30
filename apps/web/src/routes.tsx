@@ -31,6 +31,7 @@ import { MediaLibraryPage } from "./features/media/media-library";
 import { NotificationsPage } from "./features/notifications/notifications";
 import { PostDetailPage } from "./features/posts/post-detail";
 import { PostsPage } from "./features/posts/posts-list";
+import { QueuesPage } from "./features/queues/queues-page";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
@@ -77,6 +78,7 @@ const TITLES = {
   posts: msg({ id: "posts.title", message: "Posts" }),
   post: msg({ id: "posts.detail.title", message: "Post" }),
   media: msg({ id: "media.title", message: "Media" }),
+  queues: msg({ id: "queues.title", message: "Queues" }),
   composerNew: msg({ id: "composer.title", message: "New post" }),
   composerEdit: msg({ id: "composer.edit.title", message: "Edit post" }),
   connectResult: msg({ id: "connect.result.title", message: "Connection result" }),
@@ -246,6 +248,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/notifications",
                 handle: titled(TITLES.notices, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <NotificationsPage />,
+              },
+              {
+                path: "w/:ws/queues",
+                handle: titled(TITLES.queues, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <QueuesPage />,
               },
               {
                 path: "w/:ws/media",

@@ -41,6 +41,8 @@ import { registerOrganizations } from "./routes/organizations/organization.js";
 import { registerPosts } from "./routes/posts/posts.js";
 import { registerProviderMetadata } from "./routes/provider-metadata/provider-metadata.js";
 import { registerProviders } from "./routes/providers/providers.js";
+import { registerQueuePost } from "./routes/queues/queue-post.js";
+import { registerQueues } from "./routes/queues/queues.js";
 import { registerUnsubscribe } from "./routes/unsubscribe.js";
 import { registerEntitlements } from "./routes/workspaces/entitlements.js";
 import { registerWorkspaces } from "./routes/workspaces/workspace.js";
@@ -229,6 +231,8 @@ export function createApp(options: AppOptions): App {
   registerChannels(app, options.auth.ipHmac, channelRoutes?.check);
   const providers = channelRoutes?.check.providers ?? {};
   registerPosts(app, providers, options);
+  registerQueues(app, providers, options);
+  registerQueuePost(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes.connect, channelRoutes.secrets);
   registerProviders(app, providers, options.publicOrigin);
   registerProviderMetadata(app, providers, options.publicOrigin, {

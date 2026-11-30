@@ -100,6 +100,15 @@ describe("the media hold", () => {
     expect(text(arabic.host, "target-hold")).toContain("بانتظار الوسائط");
   });
 
+  it("shows the Queue paused hold of a variant in a paused queue, in both languages", async () => {
+    const held = target(1, { ...waiting, schedule_state: "scheduled", hold_reason: "held_queue_paused" });
+    const english = await visit(showing(held));
+    expect(text(english.host, "target-hold")).toContain("Queue paused");
+    closeApp();
+    const arabic = await visit(showing(held), "ar");
+    expect(text(arabic.host, "target-hold")).toContain("القائمة متوقفة مؤقتًا");
+  });
+
   it("says nothing when the answer has no hold reason", async () => {
     const { host } = await visit(showing(target(1, waiting)));
     expect(byId(host, "target-hold")).toBeNull();

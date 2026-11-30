@@ -607,6 +607,40 @@ describe("the disconnect impact preview", () => {
   });
 });
 
+describe("the queues the preview lists", () => {
+  const queueOn = (channel: string, count = 1) =>
+    fx.admin(async (client) => {
+      await client.query(
+        `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz)
+           SELECT $1, 'Queue ' || n, 'UTC' FROM generate_series(1, $3::int) AS n RETURNING id, name)
+         INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM made`,
+        [ws, channel, count],
+      );
+    });
+  const queuesOf = async (channel: string) =>
+    (await answerOf(await impactOf(user("admin"), ws, channel))).data as {
+      queues: { id: string; name: string }[];
+      truncated: boolean;
+      canDisconnect: boolean;
+    };
+
+  it("lists the queues using the channel, and a channel in none lists none", async () => {
+    const [used, free] = [await plantChannel(), await plantChannel()];
+    await queueOn(used.channel);
+    const [on, off] = [await queuesOf(used.channel), await queuesOf(free.channel)];
+    expect(on.queues.map((queue) => queue.name)).toEqual(["Queue 1"]);
+    expect(Object.keys(on.queues[0] ?? {}).sort()).toEqual(["id", "name"]);
+    expect([off.queues, on.canDisconnect]).toEqual([[], true]);
+  });
+
+  it("bounds the list at 200 and says so", async () => {
+    const c = await plantChannel();
+    await queueOn(c.channel, 201);
+    const preview = await queuesOf(c.channel);
+    expect([preview.queues.length, preview.truncated]).toEqual([200, true]);
+  });
+});
+
 describe("what the impact preview says about its length and the platform", () => {
   it("bounds the scheduled list and the blocking list at 200 and says so, in the preview and in the refusal", async () => {
     const c = await plantChannel();

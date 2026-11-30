@@ -101,6 +101,10 @@
       "source": "./src/password/policy.ts",
       "default": "./dist/password/policy.js"
     },
+    "./queue": {
+      "source": "./src/queue/queue.ts",
+      "default": "./dist/queue/queue.js"
+    },
     "./time": {
       "source": "./src/time/resolve-local.ts",
       "default": "./dist/time/resolve-local.js"

@@ -44,6 +44,10 @@ const SCHEDULED_TARGETS = `SELECT v.id AS "variantId", v.post_id AS "postId", v.
           AND o.state IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect'))))
   ORDER BY v.id LIMIT ${LIST_BOUND + 1}`;
 
+const QUEUES_USING = `SELECT q.id, q.name FROM app.queue_channels AS qc
+  JOIN app.queues AS q ON q.workspace_id = qc.workspace_id AND q.id = qc.queue_id
+  WHERE qc.workspace_id = $1 AND qc.channel_id = $2 ORDER BY q.created_at, q.id LIMIT ${LIST_BOUND + 1}`;
+
 async function impactAnswer(tx: TenantTx, workspaceId: string, channelId: string, revokes: boolean) {
   const scheduled = await tx.query<{ variantId: string; postId: string; dueAt: Date | null }>(
     SCHEDULED_TARGETS,
@@ -54,7 +58,8 @@ async function impactAnswer(tx: TenantTx, workspaceId: string, channelId: string
     ...row,
     dueAt: row.dueAt === null ? null : new Date(row.dueAt).toISOString(),
   }));
-  return { ...impactOf(rows, operations.rows), revokeSupported: revokes };
+  const queues = await tx.query<{ id: string; name: string }>(QUEUES_USING, [workspaceId, channelId]);
+  return { ...impactOf(rows, operations.rows, queues.rows), revokeSupported: revokes };
 }
 
 function registerImpact(app: App, deps: DisconnectDeps | undefined): void {
@@ -85,7 +90,7 @@ async function refuseBusy(tx: TenantTx, workspaceId: string, channelId: string, 
   throw new Refusal("conflict", "the channel has work in flight", {
     details: {
       reason: "channel_busy",
-      blocking: impactOf([], named.rows).blocking.map((row) => ({
+      blocking: impactOf([], named.rows, []).blocking.map((row) => ({
         kind: "operation" as const,
         id: row.id,
         post_id: row.postId,

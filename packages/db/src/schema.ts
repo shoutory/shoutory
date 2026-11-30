@@ -601,6 +601,8 @@ export const posts = app.table("posts", {
   deletedAt: stamp("deleted_at"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+  queueId: uuid("queue_id"),
+  queueSlotAt: stamp("queue_slot_at"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -656,6 +658,51 @@ export const postMedia = app.table(
     crop: jsonb("crop"),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.variantId, table.position] })],
+);
+
+// A queue is weekly slots in one zone; `paused_at` holds its posts back at first admission. Written only through the
+// queue definers.
+export const queues = app.table("queues", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),
+  tz: text("tz").notNull(),
+  pausedAt: stamp("paused_at"),
+  version: integer("version").notNull().default(1),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const queueChannels = app.table(
+  "queue_channels",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    queueId: uuid("queue_id").notNull(),
+    channelId: uuid("channel_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.queueId, table.channelId] })],
+);
+
+const localTime = customType<{ data: string }>({ dataType: () => "time without time zone" });
+export const queueSlots = app.table("queue_slots", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  queueId: uuid("queue_id").notNull(),
+  weekday: smallint("weekday").notNull(),
+  localTime: localTime("local_time").notNull(),
+});
+
+// One row per post and slot: the key is the slot, so no slot is given twice.
+export const queueSlotClaims = app.table(
+  "queue_slot_claims",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    queueId: uuid("queue_id").notNull(),
+    slotAt: stamp("slot_at").notNull(),
+    postId: uuid("post_id").notNull(),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.queueId, table.slotAt] })],
 );
 
 export const idempotencyKeys = app.table(

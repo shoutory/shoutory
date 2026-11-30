@@ -9,7 +9,11 @@ import { mayResolve, type Resolution, resolutionsOf, type TargetAction, targetAc
 
 // The one reading of why a scheduled target waits: its media is not ready. `s` is the variant row.
 export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.media_held(s.workspace_id, s.frozen_version_id)
-            THEN 'held_media' END`;
+            THEN 'held_media'
+          WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
+              JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id
+            WHERE hp.workspace_id = s.workspace_id AND hp.id = s.post_id AND hq.paused_at IS NOT NULL)
+            THEN 'held_queue_paused' END`;
 
 export const TARGETS_COLUMN = `
     coalesce((SELECT jsonb_agg(t.obj ORDER BY t.id) FROM (

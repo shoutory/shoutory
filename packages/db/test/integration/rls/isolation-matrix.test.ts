@@ -426,6 +426,51 @@ REGISTRY["app.notifications"] = {
   seed: [noticeRow(WA), noticeRow(WB)],
   insertForB: () => noticeRow(WB),
 };
+const QA = randomUUID();
+const QB = randomUUID();
+const queueRow = (id: string, workspace: string, name: string) =>
+  `INSERT INTO app.queues (id, workspace_id, name, tz) VALUES ('${id}', '${workspace}', '${name}', 'Europe/Berlin')`;
+REGISTRY["app.queues"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [queueRow(QA, WA, "queue-a"), queueRow(QB, WB, "queue-b")],
+  insertForB: () => queueRow(randomUUID(), WB, "queue-b2"),
+  write: {
+    update: "UPDATE app.queues SET name = name",
+    insertOwn: () => queueRow(randomUUID(), WA, "queue-a2"),
+    insertWs: WA,
+    changeWs: WA,
+    changeKey: WA,
+  },
+};
+const queueChannelRow = (queue: string, channel: string, workspace: string) =>
+  `INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) VALUES ('${workspace}', '${queue}', '${channel}')`;
+REGISTRY["app.queue_channels"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [queueChannelRow(QA, CA, WA), queueChannelRow(QB, CB, WB)],
+  insertForB: () => queueChannelRow(QB, CB, WB),
+};
+const queueSlotRow = (queue: string, workspace: string, weekday: number) =>
+  `INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time) VALUES ('${workspace}', '${queue}', ${weekday}, '09:00')`;
+REGISTRY["app.queue_slots"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [queueSlotRow(QA, WA, 1), queueSlotRow(QB, WB, 1)],
+  insertForB: () => queueSlotRow(QB, WB, 2),
+};
+const claimRow = (queue: string, post: string, workspace: string, at: string) =>
+  `INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id) VALUES ('${workspace}', '${queue}', '${at}', '${post}')`;
+REGISTRY["app.queue_slot_claims"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [claimRow(QA, PA, WA, "2099-01-05T08:00:00Z"), claimRow(QB, PB, WB, "2099-01-05T08:00:00Z")],
+  insertForB: () => claimRow(QB, PB, WB, "2099-01-06T08:00:00Z"),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -502,6 +547,10 @@ async function seed(admin: Client): Promise<void> {
     "app.post_versions",
     "app.post_variants",
     "app.post_media",
+    "app.queues",
+    "app.queue_channels",
+    "app.queue_slots",
+    "app.queue_slot_claims",
     "app.idempotency_keys",
     "app.operations",
     "app.operation_media",

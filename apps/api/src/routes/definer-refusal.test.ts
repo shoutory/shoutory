@@ -17,6 +17,8 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["42501", "media: refused", undefined, "not_found", undefined],
   ["SH409", "media_set_multipart: the asset is not a pending upload", undefined, "conflict", undefined],
   ["SH422", "post: media_unavailable", undefined, "unprocessable_content", { reason: "media_unavailable" }],
+  ["SH409", "queue: queue_slot_shared", undefined, "conflict", { reason: "queue_slot_shared" }],
+  ["SH422", "queue: no_free_slot", undefined, "unprocessable_content", { reason: "no_free_slot" }],
   ["SH422", "media_register: storage_full", undefined, "unprocessable_content", { reason: "storage_full" }],
   ["SH422", "media_mark_uploaded: too_large", undefined, "unprocessable_content", { reason: "too_large" }],
   ["42501", "resolve_operation: refused", undefined, "not_found", undefined],

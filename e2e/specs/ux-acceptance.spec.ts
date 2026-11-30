@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { createClient, loadFounder, loadMember, signIn } from "../support/journey";
 import { inPage, openScreen, refreshStepUp } from "../support/quality";
-import { expectNoPolicyViolation, message, SCREENS } from "../support/screens";
+import { expectNoPolicyViolation, fulfilQueues, message, SCREENS } from "../support/screens";
 import { plantedFlags } from "../support/stack";
 import { nextTotp } from "../support/totp";
 
@@ -350,6 +350,20 @@ for (const locale of ["en", "ar"] as const) {
     });
   });
 }
+
+// The queue screen from fixed answers, with the browser's date fixed a week before the Berlin spring-forward: the ten
+// slots show in the queue's zone with their UTC instant on hover, and the slot that sits in the gap is warned about.
+test("queue screen previews 10 slots with UTC on hover and warns on a DST gap", async ({ page }) => {
+  const { workspace } = await loadFounder();
+  await page.clock.setFixedTime(new Date("2027-03-20T00:00:00Z"));
+  await fulfilQueues(page, workspace.id);
+  await page.goto(`/w/${workspace.id}/queues`);
+  const slots = page.getByTestId("queue-preview").locator("li time");
+  await expect(slots).toHaveCount(10);
+  await expect(slots.first()).toHaveAttribute("title", /UTC/);
+  await expect(slots.first()).toHaveAttribute("datetime", "2027-03-20T01:30:00Z");
+  await expect(page.getByTestId("queue-dst-note")).toContainText("the slot stays at 02:30 local");
+});
 
 // Last in its project: this person makes an organization of their own, which nothing after it may count on. They signed
 // up through an invitation they never accepted, so they have no workspace and are shown the form that makes one.

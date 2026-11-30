@@ -183,6 +183,25 @@ async function fulfilNotices(page: Page, workspace: string): Promise<void> {
   );
 }
 
+// One queue in a zone with a clock change, posting at 02:30 each day: the slot that a spring-forward moves.
+export const QUEUE_ANSWER = {
+  id: "0190a000-0000-7000-8000-0000000006b1",
+  name: "Morning posts",
+  tz: "Europe/Berlin",
+  paused: false,
+  version: 1,
+  slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: "02:30" })),
+  channel_ids: [],
+};
+
+export async function fulfilQueues(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/queues`, (route) =>
+    route.fulfill(reply({ data: [QUEUE_ANSWER] })),
+  );
+  await fulfilHub(page, workspace);
+}
+
 // The image has no posts, so a list of three in different states is shown from fixed answers.
 const POST_ID = (n: number) => `0190a000-0000-7000-8000-0000000005a${n}`;
 const VARIANT_ID = (n: number) => `0190a000-0000-7000-8000-0000000005e${n}`;
@@ -586,6 +605,15 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilNotices(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/notifications`)(page, context);
+    },
+  },
+  {
+    id: "queues",
+    pattern: "/w/:ws/queues",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilQueues(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/queues`)(page, context);
     },
   },
   {

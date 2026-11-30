@@ -109,6 +109,11 @@ function Rail() {
       ) : null}
       {ws ? <PostLinks ws={ws} role={current?.role} /> : null}
       {ws ? (
+        <NavLink to={`/w/${ws}/queues`} className={NAV_LINK}>
+          <Trans id="shell.nav.queues">Queues</Trans>
+        </NavLink>
+      ) : null}
+      {ws ? (
         <NavLink to={`/w/${ws}/notifications`} className={NAV_LINK}>
           <Trans id="shell.nav.notifications">Notifications</Trans>
         </NavLink>

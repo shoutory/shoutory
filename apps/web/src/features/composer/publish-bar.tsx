@@ -17,6 +17,7 @@ import { type Issue, type Target, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
+import { QueueAdd } from "./queue-add";
 
 const issueSchema = z.array(z.object({ variant: z.number(), key: z.string(), reason: z.string() }));
 
@@ -502,6 +503,7 @@ export function PublishBar(props: PublishProps) {
             }
           />
           <Buttons actions={actions} updating={props.pending.length > 0} />
+          <QueueAdd props={props} />
         </>
       ) : null}
       {call.failure ? <Failure props={props} error={call.failure} /> : null}
