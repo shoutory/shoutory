@@ -11,8 +11,11 @@ export const canMove = (item: CalendarItem): boolean =>
 
 type Say = ReturnType<typeof useLingui>["t"];
 
-/** Why an item cannot be moved, in words. A reason the screen has no words for is a plain refusal. */
-export function moveReasonWords(item: CalendarItem, t: Say): string {
+/**
+ * The words for a reason a post cannot be moved, whether the server sent it with the item or refused a move with it;
+ * undefined for a reason the screen has no words for.
+ */
+export function reasonWords(reason: string | null | undefined, t: Say): string | undefined {
   const words: Record<string, string> = {
     post_published: t({
       id: "calendar.move.published",
@@ -27,7 +30,14 @@ export function moveReasonWords(item: CalendarItem, t: Say): string {
       message: "We could not confirm what happened to this post, so it cannot be moved.",
     }),
   };
-  const known = item.move_reason === null ? undefined : words[item.move_reason];
+  // A move of a published post is refused as `use_edit`, which says the same as a published item.
+  const key = reason === "use_edit" ? "post_published" : reason;
+  return key === null || key === undefined ? undefined : words[key];
+}
+
+/** Why an item cannot be moved, in words. A reason the screen has no words for is a plain refusal. */
+export function moveReasonWords(item: CalendarItem, t: Say): string {
+  const known = reasonWords(item.move_reason, t);
   if (known !== undefined) return known;
   if (NEEDS_CONFIRM.has(item.state)) {
     return t({

@@ -97,13 +97,13 @@ describe("the actions the server allows", () => {
     ],
     [
       "an item in flight refuses with post_in_flight",
-      { opState: "dispatching", effect: "possible" },
+      { scheduleState: "in_progress", opState: "dispatching", effect: "possible" },
       false,
       "post_in_flight",
     ],
     [
       "an item of unknown outcome refuses with post_unknown_state",
-      { opState: "unknown_external_state", effect: "possible" },
+      { scheduleState: "in_progress", opState: "unknown_external_state", effect: "possible" },
       false,
       "post_unknown_state",
     ],
@@ -196,7 +196,11 @@ describe("what an item is and carries", () => {
         scheduleState: "settled",
         opState: "published",
       }),
-      await plantTarget(fx, ws, channel, user("owner").id, { opState: "missed", effect: "none" }),
+      await plantTarget(fx, ws, channel, user("owner").id, {
+        scheduleState: "settled",
+        opState: "missed",
+        effect: "none",
+      }),
     ];
     const draft = await fx.admin(async (client) => {
       const post = (

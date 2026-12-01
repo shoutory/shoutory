@@ -2,9 +2,9 @@ import { type Draft, draftSchema } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
-import { callDefiner } from "./posts.js";
 import { livePost } from "./preconditions.js";
 import { type Providers, recordedDraft, resolveDraft } from "./resolve.js";
 
@@ -67,7 +67,7 @@ export function registerDuplicate(app: App, providers: Providers, now: () => Dat
     method: "post",
     path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/duplicate",
     policy: "session",
-    access: { workspace: "workspace_id", permission: "posts.edit" },
+    access: EDIT,
     params,
     body,
     status: 201,

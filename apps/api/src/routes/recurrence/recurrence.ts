@@ -6,7 +6,7 @@ import type { Manifest as ProviderManifest } from "@shoutory/provider-sdk/manife
 import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 
@@ -24,7 +24,6 @@ const workspaceParams = z.strictObject({ workspace_id: uuid });
 const ruleParams = z.strictObject({ workspace_id: uuid, rule_id: uuid });
 const BASE = "/api/v1/workspaces/{workspace_id}/recurrence-rules";
 const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
-const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
 const noBody = z.strictObject({});
 const MAX_RULES = 50;
 

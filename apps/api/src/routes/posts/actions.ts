@@ -143,10 +143,10 @@ const IN_FLIGHT: ReadonlySet<string> = new Set([
 ]);
 const UNKNOWN_OUTCOME: ReadonlySet<string> = new Set([
   "unknown_external_state",
-  "needs_human",
   "unverified",
   "superseded_after_unknown_outcome",
 ]);
+const MOVABLE: ReadonlySet<string> = new Set([...WAITING, "needs_human", "missed"]);
 
 export interface MoveVerdict {
   readonly allowed: boolean;
@@ -154,17 +154,23 @@ export interface MoveVerdict {
   readonly reason: "post_published" | "post_in_flight" | "post_unknown_state" | null;
 }
 
-/** Whether the target's time may be moved, decided here and sent with the answer, so a screen never works it out. */
+/**
+ * Whether the target's time may be moved, decided here and sent with the answer, so a screen never works it out. A
+ * target still scheduled moves whatever an earlier operation ended as; one the ledger has taken moves only by the state
+ * of its first publish operation, and only for a person who may resolve it.
+ */
 export function moveVerdict(facts: ActionFacts): MoveVerdict {
   const refused = (reason: MoveVerdict["reason"]): MoveVerdict => ({ allowed: false, reason });
   if (!facts.permissions.has("posts.edit")) return refused(null);
+  if (facts.scheduleState === "scheduled") return { allowed: true, reason: null };
   const op = facts.operation;
-  if (op !== null && IN_FLIGHT.has(op.state)) return refused("post_in_flight");
-  if (op !== null && UNKNOWN_OUTCOME.has(op.state)) return refused("post_unknown_state");
-  if (facts.publishedAt !== null || facts.scheduleState === "settled" || op?.state === "published") {
-    return refused("post_published");
-  }
-  return facts.scheduleState === "scheduled" ? { allowed: true, reason: null } : refused(null);
+  if (facts.publishedAt !== null || op?.state === "published") return refused("post_published");
+  if (op === null) return refused(null);
+  if (IN_FLIGHT.has(op.state)) return refused("post_in_flight");
+  if (UNKNOWN_OUTCOME.has(op.state)) return refused("post_unknown_state");
+  if (!MOVABLE.has(op.state)) return refused(null);
+  if (op.effect !== "none") return refused("post_in_flight");
+  return mayResolve(facts) ? { allowed: true, reason: null } : refused(null);
 }
 
 export function targetActions(facts: ActionFacts): TargetAction[] {

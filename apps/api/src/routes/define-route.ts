@@ -35,6 +35,9 @@ export type Access =
   | "user"
   | { readonly workspace: string; readonly permission?: Permission; readonly split?: true };
 
+/** The access of every route that writes posts, queues, labels or recurrence rules. */
+export const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
+
 // Each call is its own short scoped transaction, so the handler may call outside the database between them (no
 // external call inside a transaction).
 export type Scoped = <T>(

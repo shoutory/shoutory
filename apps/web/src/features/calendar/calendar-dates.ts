@@ -38,6 +38,13 @@ export function headingOf(view: View, date: string, prefs: FormatPrefs, firstDay
   return format({ dateStyle: "medium" }).formatRange(atNoon(first), atNoon(first.add({ days: 6 })));
 }
 
+/** Where a new post would be planned for a click on an empty cell: 09:00 of that day in the month view, else the cell's time. */
+export function emptyCellSlot(view: View, at: Date, zone: string, now: number): string | null {
+  if (view !== "month") return at.getTime() > now ? at.toISOString() : null;
+  const day = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(zone).toPlainDate();
+  return slotOf(day.toString(), zone, now);
+}
+
 /** 09:00 of a day in the viewer's zone as an instant, or null once that time has passed. */
 export function slotOf(date: string, zone: string, now: number): string | null {
   const at = Temporal.PlainDate.from(date).toZonedDateTime({ timeZone: zone, plainTime: "09:00" });

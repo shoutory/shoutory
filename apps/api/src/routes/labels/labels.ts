@@ -3,9 +3,9 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
+import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
-import { callDefiner } from "../posts/posts.js";
 
 // Labels are coloured names a post carries. Reads need posts.view and every write posts.edit; the definers write and check
 // the caller again. Each write audits after the definer, so the audit lock comes last.
@@ -14,7 +14,6 @@ const workspaceParams = z.strictObject({ workspace_id: uuid });
 const labelParams = z.strictObject({ workspace_id: uuid, label_id: uuid });
 const BASE = "/api/v1/workspaces/{workspace_id}/labels";
 export const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
-export const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
 export type IpHmac = (address: string) => Buffer;
 export interface LabelOptions {
   auth: { ipHmac: IpHmac };

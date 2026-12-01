@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { z } from "zod";
@@ -7,7 +6,7 @@ import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
-import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -113,6 +112,7 @@ function QueueList({
 export function QueuesPage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
+  const canEdit = useCanEditPosts(ws);
   const base = `/api/v1/workspaces/${ws}`;
   // The queue list is bounded by its cap, so one read holds all of it.
   const queues = useLoad(queueList, `${base}/queues`);
@@ -139,15 +139,13 @@ export function QueuesPage() {
     );
   }
   const list = queues.state.data;
-  const role = "error" in shell ? undefined : shell.workspaces.find((workspace) => workspace.id === ws)?.role;
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
   return (
     <QueueList
       workspace={ws}
       queues={list}
       channels={channels.state.status === "done" ? channels.state.data : []}
       channelsFailed={channels.state.status === "failed"}
-      canEdit={role !== undefined && (permissions[role]?.includes("posts.edit") ?? false)}
+      canEdit={canEdit}
       onReplace={(saved) =>
         queues.replace(
           list.some((one) => one.id === saved.id)

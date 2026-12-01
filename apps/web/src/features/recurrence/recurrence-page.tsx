@@ -1,6 +1,5 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { z } from "zod";
@@ -9,7 +8,7 @@ import { useLoad } from "../../account/use-load";
 import { requestPages } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
-import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -181,6 +180,7 @@ function RuleList({
 export function RecurrencePage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
+  const canEdit = useCanEditPosts(ws);
   const base = `/api/v1/workspaces/${ws}`;
   // The rule list is bounded by its cap, so one read holds all of it.
   const rules = useLoad(ruleList, `${base}/recurrence-rules`);
@@ -207,15 +207,13 @@ export function RecurrencePage() {
     );
   }
   const list = rules.state.data;
-  const role = "error" in shell ? undefined : shell.workspaces.find((workspace) => workspace.id === ws)?.role;
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
   return (
     <RuleList
       workspace={ws}
       rules={list}
       drafts={drafts.state.status === "done" ? drafts.state.data : []}
       draftsFailed={drafts.state.status === "failed"}
-      canEdit={role !== undefined && (permissions[role]?.includes("posts.edit") ?? false)}
+      canEdit={canEdit}
       onReload={rules.refresh}
       onReplace={(saved) =>
         rules.replace(

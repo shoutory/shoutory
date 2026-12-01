@@ -5965,6 +5965,10 @@ msgid "calendar.add_slot"
 msgstr "Add queue slot"
 
 #. js-lingui-explicit-id
+msgid "calendar.empty_slot.title"
+msgstr "Free time"
+
+#. js-lingui-explicit-id
 msgid "calendar.empty.filtered"
 msgstr "No posts match these filters"
 

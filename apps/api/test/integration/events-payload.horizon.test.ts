@@ -36,7 +36,7 @@ const FIELDS = new Set(["event", "data", "id", "retry"]);
 
 async function collect(headers: Record<string, string> = {}, quietMs = 700) {
   const stream = await openStream(fx, path(), { cookie, ...headers });
-  const planted = await plantTarget(fx, ws, channel, owner);
+  const planted = await plantTarget(fx, ws, channel, owner, { scheduleState: "settled" });
   await emitEvent(fx, ws, planted);
   await stream.waitFor((frame) => frame.event === "post.state_changed", 3_000);
   await new Promise((resolve) => setTimeout(resolve, quietMs));

@@ -3,7 +3,7 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { workspaceDue } from "../operations/operations.js";
@@ -112,7 +112,7 @@ export function registerQueuePost(
     method: "post",
     path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/queue",
     policy: "session",
-    access: { workspace: "workspace_id", permission: "posts.edit" },
+    access: EDIT,
     params,
     body,
     handler: async ({ c, tx, scope, params: ids, body: given, clientAddress }) => {

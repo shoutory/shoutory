@@ -12,11 +12,11 @@ import { wallClock } from "../composer/composer-data";
 import type { CalendarItem } from "./calendar-data";
 import { keyDelta, shiftLocal } from "./move-mode";
 import { canMove, moveReasonWords } from "./move-reason";
-import { scheduleCall } from "./schedule-call";
+import { rescheduleCall } from "./schedule-call";
 import { matchesShortcut } from "./shortcut-match";
 
 // The target of a move in progress: the item and the wall time in its own zone, the time of day kept.
-interface Move {
+export interface Move {
   readonly item: CalendarItem;
   readonly local: string;
 }
@@ -52,7 +52,7 @@ const variantOf = (element: Element | null): string | null => {
   return card?.getAttribute("data-variant") ?? null;
 };
 
-function whenOf(move: Move, prefs: FormatPrefs): string {
+export function whenOf(move: Move, prefs: FormatPrefs): string {
   const zone = move.item.due_tz;
   const at = new Date(Temporal.PlainDateTime.from(move.local).toZonedDateTime(zone).epochMilliseconds);
   return `${formatDate(at, prefs, zone, { dateStyle: "full", timeStyle: "short" })}, ${cityOf(zone, prefs.locale)}`;
@@ -60,7 +60,7 @@ function whenOf(move: Move, prefs: FormatPrefs): string {
 
 async function save(ctx: Ctx, target: Move) {
   try {
-    await scheduleCall(ctx.post, ctx.workspace, target.item, {
+    await rescheduleCall(ctx.post, ctx.workspace, target.item, {
       local: target.local,
       zone: target.item.due_tz,
     });

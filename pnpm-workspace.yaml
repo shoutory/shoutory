@@ -16,9 +16,14 @@ strictPeerDependencies: true
 # 2026-11-17: GHSA-fc5q-39xc-vjpf (picomatch <= 4.0.7, ReDoS through repeated extglobs) reaches development tooling
 # only (vitest > vite, tinyglobby), and its glob patterns come from repository config, never from input. No patched
 # picomatch exists. Remove this ignore when the patched release lands; it expires on 2026-12-17.
+# 2026-12-01: GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.6, Windows only) reaches development tooling only (stryker > execa),
+# which no commit runs, and CI runs on Linux. The fixed 7.1.0 was published 2026-11-28, younger than the 14 days a
+# release needs before it is taken. Remove this ignore with the override of execa's cross-spawn to 7.1.0; it expires on
+# 2026-12-12.
 audit:
   ignore:
     - GHSA-fc5q-39xc-vjpf
+    - GHSA-ghv9-86vm-4v8m
 
 # 2026-11-21: the Stryker mutation runner (a development tool; no commit runs it) pulls vulnerable versions of two
 # packages. `typed-rest-client` pins qs 6.15.1 exactly: GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26,

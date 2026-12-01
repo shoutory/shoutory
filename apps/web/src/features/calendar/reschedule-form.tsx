@@ -7,17 +7,27 @@ import { wallClock } from "../composer/composer-data";
 import { problemOf, ScheduleField } from "../composer/publish-bar";
 import { refusalWords } from "../posts/post-words";
 import type { CalendarItem } from "./calendar-data";
-import { scheduleCall } from "./schedule-call";
+import { rescheduleCall } from "./schedule-call";
 
 const wholeMinute = (local: string) => local.slice(0, 16);
 
+/** A time dropped on the grid that did not work: the form opens on it, with the words for why and the next valid time. */
+export interface Start {
+  readonly local: string;
+  readonly zone: string;
+  readonly reason: string;
+  readonly next: string | null;
+}
+
 // The time being chosen and the call that saves it. A time that has passed or does not exist is named at the field; any
 // other refusal is kept to be shown with its reason.
-function useReschedule(workspace: string, item: CalendarItem, onDone: () => void) {
-  const [local, setLocal] = useState(wholeMinute(item.local_due));
-  const [zone, setZone] = useState(item.due_tz);
+function useReschedule(workspace: string, item: CalendarItem, onDone: () => void, start: Start | undefined) {
+  const [local, setLocal] = useState(start?.local ?? wholeMinute(item.local_due));
+  const [zone, setZone] = useState(start?.zone ?? item.due_tz);
   const [fold, setFold] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(
+    start === undefined ? null : problemOf(false, start.reason),
+  );
   const [failure, setFailure] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [post] = useState(keyedPost);
@@ -38,7 +48,7 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
     if (local === "" || local <= wallClock(zone, new Date())) return setProblem("passed");
     setBusy(true);
     try {
-      await scheduleCall(post, workspace, item, { local, zone, fold });
+      await rescheduleCall(post, workspace, item, { local, zone, fold });
       onDone();
     } catch (error) {
       refused(error);
@@ -54,15 +64,17 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
 export function RescheduleForm({
   workspace,
   item,
+  start,
   onDone,
   onCancel,
 }: {
   workspace: string;
   item: CalendarItem;
+  start?: Start;
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const r = useReschedule(workspace, item, onDone);
+  const r = useReschedule(workspace, item, onDone, start);
   const words = r.failure === null ? null : refusalWords(r.failure);
   return (
     <form
@@ -86,7 +98,7 @@ export function RescheduleForm({
         problem={r.problem}
         fold={r.fold}
         onFold={(next) => r.edit(() => r.setFold(next))}
-        hint={null}
+        hint={r.problem === "local_time_nonexistent" ? (start?.next ?? null) : null}
       />
       {r.failure !== null && words !== null ? (
         <ErrorPanel error={r.failure} what={words.what} meaning={words.meaning} />

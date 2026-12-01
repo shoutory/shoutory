@@ -6,7 +6,78 @@ import { Dialog } from "../../ui/dialog";
 import type { CalendarItem } from "./calendar-data";
 import { CalendarCard, LINK } from "./card";
 import { canMove, useMoveReason } from "./move-reason";
-import { RescheduleForm } from "./reschedule-form";
+import { RescheduleForm, type Start } from "./reschedule-form";
+
+/** The reschedule form on its own, opened by a drop on the grid that did not work: the dropped time, and why. */
+export function RescheduleDialog({
+  workspace,
+  item,
+  start,
+  onClose,
+  onMoved,
+}: {
+  workspace: string;
+  item: CalendarItem;
+  start: Start;
+  onClose: () => void;
+  onMoved: () => void;
+}) {
+  return (
+    <Dialog
+      title={<Trans id="calendar.reschedule.title">Move to another time</Trans>}
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <RescheduleForm
+        workspace={workspace}
+        item={item}
+        start={start}
+        onCancel={onClose}
+        onDone={() => {
+          onMoved();
+          onClose();
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/** A click on an empty cell: the ways to use that time, a new post at it or a slot of a queue. */
+export function EmptySlotView({
+  workspace,
+  slot,
+  onClose,
+}: {
+  workspace: string;
+  /** The instant a new post would be planned at; null when the cell is in the past. */
+  slot: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      title={<Trans id="calendar.empty_slot.title">Free time</Trans>}
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-4" data-testid="empty-slot-view">
+        <Link
+          data-testid="empty-slot-new"
+          className={LINK}
+          to={`/w/${workspace}/posts/new${slot === null ? "" : `?date=${encodeURIComponent(slot)}`}`}
+        >
+          <Trans id="calendar.new_here">New post here</Trans>
+        </Link>
+        <Link data-testid="empty-slot-queue" className={LINK} to={`/w/${workspace}/queues`}>
+          <Trans id="calendar.add_slot">Add queue slot</Trans>
+        </Link>
+      </div>
+    </Dialog>
+  );
+}
 
 /**
  * One scheduled target in a modal on every width: its card, why it cannot be moved when it cannot, and the ways on. The

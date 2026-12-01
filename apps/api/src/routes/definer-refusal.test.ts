@@ -89,6 +89,24 @@ describe("the four write refusals of a post", () => {
   });
 });
 
+describe("the refusals of a move", () => {
+  it.each([
+    ["post_unknown_state", ["duplicate"]],
+    ["post_not_scheduled", ["duplicate"]],
+  ])("%s carries its reason and the actions %j", (reason, actions) => {
+    const refusal = definerRefusal(raised("SH409", `post: ${reason}`));
+    expect([refusal?.code, refusal?.details]).toEqual(["conflict", { reason, actions }]);
+  });
+
+  it.each([
+    ["SH422", "post: in_the_past", "unprocessable_content"],
+    ["SH409", "post: version_changed", "conflict"],
+  ])("%s %s maps to %s with its reason", (state, message, code) => {
+    const refusal = definerRefusal(raised(state, message));
+    expect([refusal?.code, refusal?.details?.reason]).toEqual([code, message.slice("post: ".length)]);
+  });
+});
+
 describe("definerRefusal", () => {
   it.each(MAPPED)("%s %s maps to %s", (state, message, detail, code, details) => {
     const refusal = definerRefusal(raised(state, message, detail));

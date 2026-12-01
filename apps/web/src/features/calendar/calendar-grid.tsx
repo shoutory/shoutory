@@ -1,5 +1,6 @@
 import FullCalendar, { type CalendarRef, type EventInput } from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
+import interactionPlugin from "@fullcalendar/react/interaction";
 import listPlugin from "@fullcalendar/react/list";
 import arabic from "@fullcalendar/react/locales/ar";
 import "@fullcalendar/react/skeleton.css";
@@ -12,7 +13,7 @@ import "./calendar.css";
 import { FC_VIEW, type View } from "./query-range";
 import { fcFirstDay } from "./week-info";
 
-const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, classicTheme];
+const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme];
 const LOCALES = [arabic];
 
 export interface GridProps {
@@ -30,6 +31,12 @@ export interface GridProps {
   /** What an event shows: the card of the item the id names. */
   card: (id: string) => ReactNode;
   onOpen: (id: string) => void;
+  /** A drop of an event on another day or time; `revert` puts the card back where it was. */
+  onDrop?: (drop: { id: string; start: Date; revert: () => void }) => void;
+  /** Whether an event may land on this time; a time that has passed is turned away. */
+  allowDrop?: (start: Date) => boolean;
+  /** A click on an empty cell; absent for a person who cannot plan posts. */
+  onEmptyClick?: (at: Date) => void;
 }
 
 // Seven columns of 9rem, so the grid fits beside the side rail at 1280 px and wider. Posts at the same time sit side by side
@@ -38,6 +45,21 @@ export interface GridProps {
 const DAY_GRID_MIN = "min-w-[63rem]";
 
 const isoDay = (dow: number) => (dow === 0 ? 7 : dow);
+
+// Each event says whether it can be dragged (`editable`); the length of a post is never changed by a drag. A click on an
+// empty cell is listened to only when the page gave a handler for it.
+const interactionOf = (props: GridProps) => ({
+  eventDurationEditable: false,
+  eventAllow: (drop: { start: Date }) => props.allowDrop?.(drop.start) ?? true,
+  eventDrop: (info: { event: { id: string; start: Date | null }; revert: () => void }) => {
+    const start = info.event.start;
+    if (start === null) info.revert();
+    else props.onDrop?.({ id: info.event.id, start, revert: info.revert });
+  },
+  ...(props.onEmptyClick === undefined
+    ? {}
+    : { dateClick: (info: { date: Date }) => props.onEmptyClick?.(info.date) }),
+});
 
 /** The four views over the events the page loaded. The library draws the grid; the cards and every word are ours. */
 export function CalendarGrid(props: GridProps) {
@@ -87,6 +109,7 @@ export function CalendarGrid(props: GridProps) {
           dayHeaderClass={weekendClass}
           eventContent={(info) => props.card(info.event.id)}
           eventClick={(info) => props.onOpen(info.event.id)}
+          {...interactionOf(props)}
         />
       </div>
     </section>

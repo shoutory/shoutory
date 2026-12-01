@@ -4,6 +4,7 @@ import { readCalendarView, readZone, setCalendarView, useWeekStart } from "../..
 import { useFormatPrefs } from "../../ui/localized";
 import { dateOf } from "./calendar-dates";
 import { defaultView } from "./default-view";
+import { eventOf } from "./drag/drop-target";
 import { type ChosenFilters, NO_CHOICE } from "./filters";
 import { calendarPath, type Filters, queryRange, type View } from "./query-range";
 import { GROUP_KEYS } from "./status-groups";
@@ -108,9 +109,6 @@ function useShownItems(state: ItemsState) {
   const byId = useMemo(() => new Map(items.map((found) => [found.variant_id, found])), [items]);
   // FullCalendar gets the id, the instant and the excerpt as plain text: never markup, a colour or a class. The card is
   // drawn from the item the id names.
-  const events = useMemo(
-    () => items.map((item) => ({ id: item.variant_id, title: item.excerpt ?? "", start: item.due_at })),
-    [items],
-  );
+  const events = useMemo(() => items.map(eventOf), [items]);
   return { items, byId, events };
 }

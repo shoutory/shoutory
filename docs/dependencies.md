@@ -295,8 +295,9 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 
 - Used for: the month, week, day and list views of the calendar screen in `apps/web/src/features/calendar`. Views come from
   its subpaths (`daygrid`, `timegrid`, `list`), the layout from `skeleton.css` and the look from its `classic` theme subpath,
-  whose `--fc-classic-*` variables our stylesheet sets from the design tokens. No interaction plugin is used (`eventClick`
-  does not need it).
+  whose `--fc-classic-*` variables our stylesheet sets from the design tokens. Its `interaction` subpath is used for
+  dragging a post to another day or time (`eventDrop`, `eventAllow`) and for a click on an empty cell (`dateClick`); a
+  post is never resized, and the keyboard path stays move mode.
 - Licence: MIT (the package and its two dependencies, `@fullcalendar/core` and `@full-ui/headless-calendar`, the only
   `@fullcalendar` and `@full-ui` entries of the lockfile; a contract test refuses any other). Published 2026-11-12, more than
   14 days before adoption. Its install scripts: none. Peer `temporal-polyfill` is already pinned.

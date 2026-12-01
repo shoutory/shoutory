@@ -14,14 +14,14 @@ afterEach(() => {
 
 const WEEK = "/w/w1/calendar?view=week&date=2026-12-02";
 const BERLIN = { due_tz: "Europe/Berlin", local_due: "2026-12-02T10:00:00" };
-const SCHEDULE = "posts/post-a/schedule";
+const SCHEDULE = "posts/post-a/reschedule";
 const live = () => byId("move-live")?.textContent ?? "";
 
 const moved = () =>
   json({
     data: {
       post_id: "post-a",
-      variant_ids: ["a"],
+      variant_id: "a",
       due_at: "2026-12-03T09:00:00.000Z",
       due_tz: "Europe/Berlin",
     },
@@ -114,7 +114,12 @@ describe("choosing the day", () => {
       press(event, arrow);
       press(event, "Enter");
       await vi.waitFor(() => expect(seen).toHaveLength(1));
-      expect(seen[0]?.body).toEqual({ local_due: local, due_tz: "Europe/Berlin", variant_ids: ["a"] });
+      expect(seen[0]?.body).toEqual({
+        variant_id: "a",
+        local_due: local,
+        due_tz: "Europe/Berlin",
+        expected_due_at: "2026-12-02T09:00:00.000Z",
+      });
     },
   );
 

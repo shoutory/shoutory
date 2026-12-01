@@ -3,7 +3,7 @@ import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { workspaceDue } from "../operations/operations.js";
@@ -25,7 +25,6 @@ const scheduleBody = z.strictObject({
 });
 const targetsBody = z.strictObject(targets);
 const BASE = "/api/v1/workspaces/{workspace_id}/posts/{post_id}";
-const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
 
 type IpHmac = (address: string) => Buffer;
 

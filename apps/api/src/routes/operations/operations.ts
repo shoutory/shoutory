@@ -2,7 +2,7 @@ import { nextValidLocal, resolveLocal } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { type ResolutionFacts, resolutionsOf, STEP_UP_KINDS } from "../posts/actions.js";
@@ -120,8 +120,8 @@ async function newTime(
     return {};
   }
   if (localDue === undefined) throw refusedTime("local_due_required");
-  const { chosen: _chosen, ...due } = await workspaceDue(tx, workspaceId, localDue, fold);
-  return due;
+  const { chosen, ...due } = await workspaceDue(tx, workspaceId, localDue, fold);
+  return chosen === null ? due : { ...due, due_disambiguation: chosen };
 }
 
 function registerResolve<K extends readonly [string, ...string[]]>(
@@ -133,11 +133,12 @@ function registerResolve<K extends readonly [string, ...string[]]>(
     method: "post",
     path: route.path,
     policy: route.policy,
-    access: { workspace: "workspace_id", permission: "posts.edit" },
+    access: EDIT,
     params,
     body: bodyOf(route.kinds),
     handler: async ({ c, tx, scope, params: ids, body, clientAddress }) => {
       const { kind, local_due: localDue, fold, ...rest } = body;
+      if (kind === "reschedule") requireIdempotencyKey(c);
       await requireOffered(tx, scope.workspaceId, ids.operation_id, body);
       const args = { ...rest, ...(await newTime(tx, scope.workspaceId, kind, localDue, fold)) };
       try {
@@ -171,7 +172,7 @@ function registerCancel(app: App, ipHmac: IpHmac): void {
     method: "post",
     path: "/api/v1/workspaces/{workspace_id}/operations/{operation_id}/cancel",
     policy: "session",
-    access: { workspace: "workspace_id", permission: "posts.edit" },
+    access: EDIT,
     params,
     body: z.strictObject({}),
     handler: async ({ c, tx, scope, params: ids, clientAddress }) => {

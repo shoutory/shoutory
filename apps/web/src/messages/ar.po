@@ -5965,6 +5965,10 @@ msgid "calendar.add_slot"
 msgstr "أضف موعدًا إلى قائمة نشر"
 
 #. js-lingui-explicit-id
+msgid "calendar.empty_slot.title"
+msgstr "وقت فارغ"
+
+#. js-lingui-explicit-id
 msgid "calendar.empty.filtered"
 msgstr "لا توجد منشورات تطابق هذه المرشحات"
 

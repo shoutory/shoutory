@@ -165,3 +165,93 @@ describe("the cursor never skips or repeats a row", () => {
     expect(new Set(seen).size).toBe(3);
   });
 });
+
+const rescheduled = (workspace: string, variant: unknown) =>
+  kit.rows(
+    "INSERT INTO app.outbox (workspace_id, type, payload) VALUES ($1, 'post.rescheduled', $2::jsonb) RETURNING id",
+    [workspace, JSON.stringify({ variant_id: variant })],
+  );
+// The target is scheduled again after a cancelled operation, as a move leaves it.
+async function movedTarget() {
+  const planted = await kit.plant(WA, kit.channelA);
+  await kit.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.operations SET state = 'cancelled' WHERE id = $1", [planted.op]);
+    await client.query("COMMIT");
+  });
+  return planted;
+}
+
+describe("the readers deliver a move of a target's time", () => {
+  it.each([
+    ["calendar_events_after", VIEWER, AFTER, (xid: string) => [WA, xid, NIL, 100]],
+    ["calendar_events_since", READER, SINCE, (xid: string) => [xid, NIL, 100]],
+  ])(
+    "%s delivers post.rescheduled by its variant, with the state the calendar shows",
+    async (_name, ctx, sql, args) => {
+      const moved = await movedTarget();
+      await rescheduled(WA, moved.variant);
+      const seen = await kit.exec(ctx, sql, args(await floor()));
+      expect(seen.error).toBeUndefined();
+      expect(seen.rows.map((row) => [row.type, row.post_id, row.variant_id, row.state])).toEqual([
+        ["post.rescheduled", moved.post, moved.variant, "scheduled"],
+      ]);
+    },
+  );
+
+  it("neither reader delivers a post.rescheduled event whose variant is not a uuid, or belongs to another workspace", async () => {
+    const theirs = await kit.plant(WB, kit.channelB);
+    await rescheduled(WA, theirs.variant);
+    await rescheduled(WA, "not-a-uuid");
+    await rescheduled(WA, null);
+    expect((await kit.exec(VIEWER, AFTER, [WA, await floor(), NIL, 100])).rows).toEqual([]);
+    expect((await kit.exec(READER, SINCE, [await floor(), NIL, 100])).rows).toEqual([]);
+  });
+});
+
+describe("the calendar's view of a moved target", () => {
+  it("calendar_items_v shows scheduled while the target is scheduled, whatever an earlier operation ended as", async () => {
+    const moved = await movedTarget();
+    const seen = await kit.exec(VIEWER, "SELECT state FROM app.calendar_items_v WHERE variant_id = $1", [
+      moved.variant,
+    ]);
+    expect(seen.rows).toEqual([{ state: "scheduled" }]);
+  });
+
+  it("calendar_items_v shows the operation in flight, else the root publish operation", async () => {
+    const planted = await kit.plant(WA, kit.channelA);
+    const factsOf = async () =>
+      (
+        await kit.exec(
+          VIEWER,
+          "SELECT operation_state, operation_effect FROM app.calendar_items_v WHERE variant_id = $1",
+          [planted.variant],
+        )
+      ).rows;
+    expect(await factsOf()).toEqual([{ operation_state: "published", operation_effect: "confirmed" }]);
+    await kit.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state, effect,
+           fencing_token, last_actor, idempotency_marker, requested_by, lease_seconds, due_at, next_attempt_at, lateness_deadline)
+         VALUES ($1, $2, $3, 'calendar-floor', 'publish.calendar-floor', 'delete', 0, 'pending', 'none', 1, 'S',
+           gen_random_uuid()::text, $4, 60, now(), now(), now() + interval '2 hours')`,
+        [WA, planted.variant, kit.channelA, planted.post],
+      );
+      await client.query("COMMIT");
+    });
+    expect(await factsOf()).toEqual([{ operation_state: "pending", operation_effect: "none" }]);
+    await kit.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE app.operations SET state = 'cancelled' WHERE kind = 'delete' AND variant_id = $1",
+        [planted.variant],
+      );
+      await client.query("COMMIT");
+    });
+    expect(await factsOf()).toEqual([{ operation_state: "published", operation_effect: "confirmed" }]);
+  });
+});

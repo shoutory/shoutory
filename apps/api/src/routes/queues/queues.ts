@@ -11,7 +11,7 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 
@@ -23,7 +23,6 @@ const workspaceParams = z.strictObject({ workspace_id: uuid });
 const queueParams = z.strictObject({ workspace_id: uuid, queue_id: uuid });
 const BASE = "/api/v1/workspaces/{workspace_id}/queues";
 const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
-const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
 
 const updateInput = queueSaveInput.extend({ version: z.int().positive() });
 const noBody = z.strictObject({});

@@ -284,7 +284,13 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "release_queue_slot",
-    args: "workspace_id uuid, post_id uuid, picked uuid[]",
+    args: "workspace_id uuid, post_id uuid, picked uuid[], keep_queue boolean",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "reschedule_target",
+    args: "p_ws uuid, p_variant uuid, p_args jsonb, p_absence_ok boolean",
     callers: [],
     helper: true,
   },
@@ -418,6 +424,11 @@ const DEFINERS: Definer[] = [
   {
     name: "post_unschedule",
     args: "workspace_id uuid, post_id uuid, variant_ids uuid[]",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_reschedule",
+    args: "p_ws uuid, p_variant uuid, p_args jsonb",
     callers: ["shoutory_app"],
   },
   {

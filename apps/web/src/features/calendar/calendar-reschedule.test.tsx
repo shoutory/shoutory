@@ -13,11 +13,11 @@ afterEach(() => {
 });
 
 const WEEK = "/w/w1/calendar?view=week&date=2026-12-02";
-const SCHEDULE = "posts/post-a/schedule";
+const SCHEDULE = "posts/post-a/reschedule";
 // An answer is read once, so each call gets its own.
 const moved = () =>
   json({
-    data: { post_id: "post-a", variant_ids: ["a"], due_at: "2099-01-01T10:00:00.000Z", due_tz: "UTC" },
+    data: { post_id: "post-a", variant_id: "a", due_at: "2099-01-01T10:00:00.000Z", due_tz: "UTC" },
   });
 
 const one = (change: Record<string, unknown> = {}) => [
@@ -119,7 +119,12 @@ describe("rescheduling from the quick view", () => {
     enter("2099-01-01T10:00");
     click(byId("reschedule-save") as HTMLElement);
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]?.body).toEqual({ local_due: "2099-01-01T10:00", due_tz: "UTC", variant_ids: ["a"] });
+    expect(seen[0]?.body).toEqual({
+      variant_id: "a",
+      local_due: "2099-01-01T10:00",
+      due_tz: "UTC",
+      expected_due_at: "2026-12-02T09:00:00.000Z",
+    });
     expect(seen[0]?.headers["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
   });
 

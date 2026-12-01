@@ -1,14 +1,13 @@
 import type { Permission } from "@shoutory/core/authz";
 import { draftSchema } from "@shoutory/core/content";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
-import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { Throttle } from "../../auth/throttle.js";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
+import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
@@ -20,6 +19,7 @@ import {
 } from "./post-detail.js";
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
+import { registerReschedule } from "./reschedule.js";
 import { recordedDraft, resolveDraft } from "./resolve.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -31,39 +31,9 @@ const draftBody = z.strictObject({ draft: draftSchema });
 type Providers = Readonly<Record<string, HealthProvider>>;
 const BASE = "/api/v1/workspaces/{workspace_id}/posts";
 const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
-const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
 
 const answer = (c: Context<AppEnv>, status: 200 | 201, data: unknown, version: string): Response =>
   c.json({ data }, status, { ETag: `"${version}"` });
-
-// A write's own database refusals, answered after the transaction has rolled back: a check the document check missed
-// (it carries the failing row, which a 500 would log), a duplicate and a channel or medium removed meanwhile.
-function databaseRefusal(error: unknown): Refusal | undefined {
-  const { code, table, message } = error as { code?: unknown; table?: unknown; message?: unknown };
-  const ours =
-    (typeof table === "string" && table.startsWith("post_")) ||
-    (typeof message === "string" && message.startsWith("post:"));
-  if (!ours) return undefined;
-  const refuse = (kind: "unprocessable_content" | "conflict", reason: string) =>
-    new Refusal(kind, `post write refused: ${reason}`, { cause: error, details: { reason } });
-  if (code === "23514") return refuse("unprocessable_content", "content_bound");
-  if (code === "23505") return refuse("conflict", "duplicate_variant");
-  return code === "23503" ? refuse("conflict", "reference_removed") : undefined;
-}
-
-// The one way a route calls a definer: its refusals, and the database refusals a post write can meet, answer as they do
-// for every post write.
-export async function callDefiner<Row extends Record<string, unknown> = Record<string, string>>(
-  tx: TenantTx,
-  sql: string,
-  params: unknown[],
-): Promise<Row> {
-  try {
-    return ((await tx.query(sql, params)).rows[0] ?? {}) as Row;
-  } catch (error) {
-    throw definerRefusal(error) ?? databaseRefusal(error) ?? error;
-  }
-}
 
 function registerCreate(app: App, providers: Providers, now: () => Date): void {
   defineRoute(app, {
@@ -348,4 +318,5 @@ export function registerPosts(
   registerRestore(app, providers, now);
   registerDuplicate(app, providers, now);
   registerPublish(app, options.auth.ipHmac, { providers, now });
+  registerReschedule(app, options.auth.ipHmac);
 }

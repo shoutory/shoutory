@@ -1,4 +1,5 @@
 import type { ErrorCode } from "@shoutory/core/errors";
+import type { TenantTx } from "@shoutory/db/context";
 import { Refusal, type RefusalDetails } from "../errors/refusal.js";
 
 // Their RAISE messages start with `<name> ` or `<name>:`.
@@ -79,6 +80,8 @@ const REASONS: ReadonlySet<string> = new Set([
   "channel_not_connected",
   "media_unavailable",
   "post_in_flight",
+  "post_unknown_state",
+  "post_not_scheduled",
   "use_edit",
   "variant_has_history",
   "post_archived",
@@ -130,6 +133,8 @@ function expiryOf(detail: unknown): string | undefined {
 // What a person may do next after a post write is refused, by the reason: the copy to a draft is always one.
 const NEXT_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   post_in_flight: ["duplicate"],
+  post_unknown_state: ["duplicate"],
+  post_not_scheduled: ["duplicate"],
   use_edit: ["edit", "duplicate"],
   variant_has_history: ["duplicate"],
   post_archived: ["duplicate"],
@@ -153,7 +158,7 @@ function detailsOf(state: string, message: string, detail: unknown): RefusalDeta
 // Only the invitation, member, channel, resolution, creation and archive definers raise the SH states, and the post writes for
 // their named reasons; the same state under another definer's name is a defect.
 const SH_DEFINERS =
-  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$/;
+  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$/;
 const LIMIT_DEFINERS = /^(workspace|organization)_create:/;
 
 // A creation definer's SH429 puts "retry after N seconds" in DETAIL; anything else gives the default Retry-After.
@@ -176,4 +181,33 @@ export function definerRefusal(error: unknown): Refusal | undefined {
     ...(details ? { details } : {}),
     ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
   });
+}
+
+// A write's own database refusals, answered after the transaction has rolled back: a check the document check missed
+// (it carries the failing row, which a 500 would log), a duplicate and a channel or medium removed meanwhile.
+function databaseRefusal(error: unknown): Refusal | undefined {
+  const { code, table, message } = error as { code?: unknown; table?: unknown; message?: unknown };
+  const ours =
+    (typeof table === "string" && table.startsWith("post_")) ||
+    (typeof message === "string" && message.startsWith("post:"));
+  if (!ours) return undefined;
+  const refuse = (kind: "unprocessable_content" | "conflict", reason: string) =>
+    new Refusal(kind, `post write refused: ${reason}`, { cause: error, details: { reason } });
+  if (code === "23514") return refuse("unprocessable_content", "content_bound");
+  if (code === "23505") return refuse("conflict", "duplicate_variant");
+  return code === "23503" ? refuse("conflict", "reference_removed") : undefined;
+}
+
+// The one way a route calls a definer: its refusals, and the database refusals a post write can meet, answer as they do
+// for every post write.
+export async function callDefiner<Row extends Record<string, unknown> = Record<string, string>>(
+  tx: TenantTx,
+  sql: string,
+  params: unknown[],
+): Promise<Row> {
+  try {
+    return ((await tx.query(sql, params)).rows[0] ?? {}) as Row;
+  } catch (error) {
+    throw definerRefusal(error) ?? databaseRefusal(error) ?? error;
+  }
 }

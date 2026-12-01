@@ -13,12 +13,15 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { useNames } from "../posts/post-names";
 import { refusalWords } from "../posts/post-words";
-import { headingOf, slotOf, stepOf, todayIn } from "./calendar-dates";
-import { CalendarGrid } from "./calendar-grid";
+import type { CalendarItem } from "./calendar-data";
+import { emptyCellSlot, headingOf, slotOf, stepOf, todayIn } from "./calendar-dates";
+import { CalendarGrid, type GridProps as CalendarGridProps } from "./calendar-grid";
 import { CalendarCard, CLOCK, LINK } from "./card";
+import { useDragMove } from "./drag/use-drag-move";
 import { CalendarFilters, isFiltered } from "./filters";
+import { reasonWords } from "./move-reason";
 import { VIEWS, type View } from "./query-range";
-import { QuickView } from "./quick-view";
+import { EmptySlotView, QuickView, RescheduleDialog } from "./quick-view";
 import { useCalendar } from "./use-calendar";
 import { useMoveMode } from "./use-move-mode";
 
@@ -84,7 +87,7 @@ function Toolbar({
   );
 }
 
-// An empty slot is not a click target (the grid takes no clicks on empty cells), so the two things to do with free time
+// A click on an empty cell opens the two things to do with free time; a keyboard has no cell to click, so the same two
 // are links beside the grid: a new post at 09:00 of the day shown, and the queue editor. A day that has passed opens the
 // composer with no time.
 function SlotActions({ workspace, date, zone }: { workspace: string; date: string; zone: string }) {
@@ -204,8 +207,14 @@ function AsOf({ at, zone }: { at: Date; zone: string }) {
 
 // A move with the keyboard that the server refused: its reason in words, and nothing changed.
 function MoveRefusal({ error }: { error: ApiError }) {
+  const { t } = useLingui();
   const words = refusalWords(error);
-  return <ErrorPanel error={error} what={words.what} meaning={words.meaning} />;
+  const said = reasonWords(error.details?.reason, t);
+  return (
+    <div data-testid="move-refusal">
+      <ErrorPanel error={error} what={said ?? words.what} meaning={words.meaning} />
+    </div>
+  );
 }
 
 // The grid with a card, drawn from the item an event names, in each of its places.
@@ -214,11 +223,13 @@ function Grid({
   names,
   onOpen,
   movingId,
+  drag,
 }: {
   c: ReturnType<typeof useCalendar>;
   names: ReturnType<typeof useNames>;
   onOpen: (id: string) => void;
   movingId: string | null;
+  drag: Pick<CalendarGridProps, "onDrop" | "allowDrop" | "onEmptyClick">;
 }) {
   return (
     <CalendarGrid
@@ -246,8 +257,24 @@ function Grid({
         );
       }}
       onOpen={onOpen}
+      {...drag}
     />
   );
+}
+
+// What the grid is told of a drop and of a click on an empty cell; only a person who plans posts gets the click.
+function gridDrag(
+  c: ReturnType<typeof useCalendar>,
+  drag: ReturnType<typeof useDragMove>,
+  onEmpty: ((empty: { slot: string | null }) => void) | null,
+): Pick<CalendarGridProps, "onDrop" | "allowDrop" | "onEmptyClick"> {
+  return {
+    onDrop: (drop) => void drag.onDrop(drop),
+    allowDrop: drag.allowDrop,
+    ...(onEmpty === null
+      ? {}
+      : { onEmptyClick: (at: Date) => onEmpty({ slot: emptyCellSlot(c.view, at, c.zone, Date.now()) }) }),
+  };
 }
 
 function Screen({ workspace }: { workspace: string }) {
@@ -262,6 +289,14 @@ function Screen({ workspace }: { workspace: string }) {
     rtl: c.prefs.locale === "ar",
     onMoved: c.refetch,
   });
+  const drag = useDragMove({
+    workspace,
+    byId: c.byId,
+    view: c.view,
+    zone: c.zone,
+    onMoved: c.refetch,
+  });
+  const [empty, setEmpty] = useState<{ slot: string | null } | null>(null);
   const opened = open === null ? undefined : c.byId.get(open);
   const kinds = [...new Set(c.items.map((found) => found.author_kind))].sort();
   return (
@@ -289,8 +324,55 @@ function Screen({ workspace }: { workspace: string }) {
         {move.message}
       </p>
       {move.failure === null ? null : <MoveRefusal error={move.failure} />}
+      {drag.failure === null ? null : <MoveRefusal error={drag.failure} />}
       {c.state.status === "failed" ? null : (
-        <Grid c={c} names={names} onOpen={setOpen} movingId={move.movingId} />
+        <Grid
+          c={c}
+          names={names}
+          onOpen={setOpen}
+          movingId={move.movingId}
+          drag={gridDrag(c, drag, canEdit ? setEmpty : null)}
+        />
+      )}
+      <Overlays
+        workspace={workspace}
+        c={c}
+        names={names}
+        drag={drag}
+        empty={empty}
+        onEmptyClose={() => setEmpty(null)}
+        opened={opened}
+        onOpenClose={() => setOpen(null)}
+      />
+    </section>
+  );
+}
+
+// The dialogs over the grid: the quick view of a post, the form a drop that did not work opens, and the empty cell's.
+function Overlays(props: {
+  workspace: string;
+  c: ReturnType<typeof useCalendar>;
+  names: ReturnType<typeof useNames>;
+  drag: ReturnType<typeof useDragMove>;
+  empty: { slot: string | null } | null;
+  onEmptyClose: () => void;
+  opened: CalendarItem | undefined;
+  onOpenClose: () => void;
+}) {
+  const { workspace, c, names, drag, empty, opened } = props;
+  return (
+    <>
+      {drag.picking === null ? null : (
+        <RescheduleDialog
+          workspace={workspace}
+          item={drag.picking.item}
+          start={drag.picking.start}
+          onClose={drag.closePicking}
+          onMoved={c.refetch}
+        />
+      )}
+      {empty === null ? null : (
+        <EmptySlotView workspace={workspace} slot={empty.slot} onClose={props.onEmptyClose} />
       )}
       {opened === undefined ? null : (
         <QuickView
@@ -300,11 +382,11 @@ function Screen({ workspace }: { workspace: string }) {
           provider={names(opened.channel_id).provider}
           reconnect={names(opened.channel_id).row?.actions.includes("reconnect") ?? false}
           zone={c.zone}
-          onClose={() => setOpen(null)}
+          onClose={props.onOpenClose}
           onMoved={c.refetch}
         />
       )}
-    </section>
+    </>
   );
 }
 

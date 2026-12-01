@@ -1,9 +1,9 @@
 import { postCampaignInput, postLabelsInput } from "@shoutory/core/content/labels";
 import { z } from "zod";
 import { registerCampaigns } from "../campaigns/campaigns.js";
-import { type App, defineRoute } from "../define-route.js";
-import { callDefiner } from "../posts/posts.js";
-import { audited, EDIT, type IpHmac, type LabelOptions, registerLabels } from "./labels.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
+import { audited, type IpHmac, type LabelOptions, registerLabels } from "./labels.js";
 
 // A post's labels and campaign are attributes of the post outside its draft: setting them never changes a version.
 const uuid = z.uuid().transform((id) => id.toLowerCase());

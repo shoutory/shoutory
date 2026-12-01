@@ -2,10 +2,10 @@ import { campaignInput, campaignUpdateInput } from "@shoutory/core/content/label
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
-import { type App, defineRoute } from "../define-route.js";
+import { type App, defineRoute, EDIT } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
-import { audited, EDIT, type IpHmac, type LabelOptions, VIEW } from "../labels/labels.js";
-import { callDefiner } from "../posts/posts.js";
+import { audited, type IpHmac, type LabelOptions, VIEW } from "../labels/labels.js";
 
 // Campaigns are archived, never deleted. An archived campaign keeps its posts and their schedule; the list hides it
 // unless asked for.

@@ -469,16 +469,16 @@ test("keyboard only: open a post, reschedule it to tomorrow 10:00, and the item 
   const screen = calendarScreen();
   await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
     // What the page sent is what the next read of the calendar holds: the time comes from the request, not from the test.
-    let sent: { local_due: string; due_tz: string; variant_ids: string[] } | null = null;
+    let sent: { local_due: string; due_tz: string; variant_id: string } | null = null;
     await openScreen(page, screen, browser);
-    await page.route("**/posts/*/schedule", (route) => {
+    await page.route("**/posts/*/reschedule", (route) => {
       sent = route.request().postDataJSON();
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
           data: {
             post_id: "post",
-            variant_ids: sent?.variant_ids,
+            variant_id: sent?.variant_id,
             due_at: `${sent?.local_due}:00.000Z`,
             due_tz: sent?.due_tz,
           },

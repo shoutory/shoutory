@@ -841,6 +841,7 @@ const WRITERS = [
   "operation_transition",
   "operations_usage",
   "record_evidence",
+  "reschedule_target",
   "resolve_operation",
   "sweep_blocked_moves",
   "sweep_due_moves",

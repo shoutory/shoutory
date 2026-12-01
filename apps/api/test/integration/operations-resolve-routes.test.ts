@@ -54,8 +54,17 @@ const routeA = (workspace: string, op: string) =>
   `/api/v1/workspaces/${workspace}/operations/${op}/resolutions/confirmed`;
 const routeB = (workspace: string, op: string) =>
   `/api/v1/workspaces/${workspace}/operations/${op}/resolutions`;
+// A reschedule is the one kind that carries a key.
+let keys = 0;
 const post = (who: User, path: string, body: Record<string, unknown>) =>
-  fx.request(path, { method: "POST", headers: { cookie: who.cookie }, body });
+  fx.request(path, {
+    method: "POST",
+    headers: {
+      cookie: who.cookie,
+      ...(body.kind === "reschedule" ? { "idempotency-key": `resolve-${++keys}` } : {}),
+    },
+    body,
+  });
 const answer = async (response: Response) => {
   const found = (await response.json()) as {
     data?: Record<string, unknown>;

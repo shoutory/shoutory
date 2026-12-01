@@ -1,0 +1,8 @@
+# 2026-12-01: GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.6, Windows only, batch files other than npm cmd-shims) reaches development
+# tooling only (@stryker-mutator/core > execa), which no commit runs, and CI runs on Linux. The fixed 7.1.0 was published
+# 2026-11-28 and a release must be 14 days old before it is taken, so the ignore ends on 2026-12-12; then an override of
+# execa's cross-spawn to 7.1.0 replaces it. Format: https://google.github.io/osv-scanner/configuration/ (read 2026-12-01).
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+ignoreUntil = 2026-12-12
+reason = "Windows-only, reached through the mutation-testing tool only; a release younger than 14 days is not taken"

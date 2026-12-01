@@ -1,6 +1,12 @@
 import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { describe, expect, it } from "vitest";
-import { type ActionFacts, type ResolutionFacts, resolutionsOf, targetActions } from "./actions.js";
+import {
+  type ActionFacts,
+  moveVerdict,
+  type ResolutionFacts,
+  resolutionsOf,
+  targetActions,
+} from "./actions.js";
 
 const NOW = new Date("2026-11-28T10:00:00Z");
 const base = (role: keyof typeof ROLE_PERMISSIONS, over: Partial<ActionFacts> = {}): ActionFacts => ({
@@ -184,5 +190,65 @@ const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: b
 describe("resolutionsOf", () => {
   it.each(RESOLUTIONS)("%s", (_name, facts, mayAct, expected) => {
     expect(resolutionsOf(facts, mayAct)).toEqual(expected);
+  });
+});
+
+// The state table of a move, from the facts of the root publish operation: [case, facts, allowed, reason].
+const own = { principalId: "author-1" };
+const moving = (state: string, effect: string, over: Partial<ActionFacts> = {}): ActionFacts =>
+  base("editor", { scheduleState: "in_progress", operation: { state, effect }, ...over });
+const MOVES: [string, ActionFacts, boolean, string | null][] = [
+  ["a viewer", base("viewer", { scheduleState: "scheduled" }), false, null],
+  ["a scheduled target before admission", base("editor", { scheduleState: "scheduled" }), true, null],
+  ["a pending operation to its author", moving("pending", "none", own), true, null],
+  [
+    "a pending operation to an owner who is not the author",
+    base("owner", { scheduleState: "in_progress", operation: { state: "pending", effect: "none" } }),
+    true,
+    null,
+  ],
+  ["a pending operation to a non-author editor", moving("pending", "none"), false, null],
+  ["a retry_wait operation to its author", moving("retry_wait", "none", own), true, null],
+  [
+    "a needs_human operation with effect none to its author",
+    moving("needs_human", "none", { ...own, scheduleState: "held" }),
+    true,
+    null,
+  ],
+  [
+    "a needs_human operation with effect possible",
+    moving("needs_human", "possible", { ...own, scheduleState: "held" }),
+    false,
+    "post_in_flight",
+  ],
+  ["a missed card to its author", moving("missed", "none", { ...own, scheduleState: "settled" }), true, null],
+  [
+    "a missed card to a non-author editor",
+    moving("missed", "none", { scheduleState: "settled" }),
+    false,
+    null,
+  ],
+  ["a claimed operation", moving("claimed", "none", own), false, "post_in_flight"],
+  ["a dispatching operation", moving("dispatching", "possible", own), false, "post_in_flight"],
+  ["an unknown outcome", moving("unknown_external_state", "possible", own), false, "post_unknown_state"],
+  [
+    "an unverified operation",
+    moving("unverified", "possible", { ...own, scheduleState: "held" }),
+    false,
+    "post_unknown_state",
+  ],
+  [
+    "a published target",
+    published({ operation: { state: "published", effect: "confirmed" } }),
+    false,
+    "post_published",
+  ],
+  ["a failed operation", moving("failed", "none", { ...own, scheduleState: "settled" }), false, null],
+  ["a cancelled operation", moving("cancelled", "none", { ...own, scheduleState: "draft" }), false, null],
+];
+
+describe("moveVerdict", () => {
+  it.each(MOVES)("%s", (_name, facts, allowed, reason) => {
+    expect(moveVerdict(facts)).toEqual({ allowed, reason });
   });
 });
