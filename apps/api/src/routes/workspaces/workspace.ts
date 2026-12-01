@@ -22,6 +22,8 @@ const profile = z
     default_tz: defaultTz,
     avatar: lowerId.nullable(),
     lateness_tolerance_minutes: z.number().int(),
+    week_start: z.number().int().nullable(),
+    weekend_days: z.array(z.number().int()).nullable(),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, "at least one field");
@@ -50,10 +52,25 @@ function slugOf(name: string): string {
   return derived === "" ? "workspace" : derived;
 }
 
-const COLUMNS = ["name", "slug", "colour", "default_tz"] as const;
+const COLUMNS = ["name", "slug", "colour", "default_tz", "week_start"] as const;
 const ANSWER = `id, organization_id, name, slug, colour, default_tz, archived_at, avatar,
-  (extract(epoch FROM lateness_tolerance) / 60)::integer AS lateness_tolerance_minutes`;
+  (extract(epoch FROM lateness_tolerance) / 60)::integer AS lateness_tolerance_minutes, week_start, weekend_days`;
 const LATENESS_MINUTES = { min: 5, max: 1440 } as const;
+const WEEKDAYS = 7;
+
+const outOfRange = (reason: string) =>
+  new Refusal("unprocessable_content", "week setting out of range", { details: { reason } });
+
+// A week start is an ISO weekday, and the weekend a set of them: stored sorted, and a repeated or unknown day is refused.
+function weekdaySet(days: readonly number[]): number[] {
+  const bad = days.length > WEEKDAYS || days.some((day) => day < 1 || day > WEEKDAYS);
+  if (bad || new Set(days).size !== days.length) throw outOfRange("weekend_days_invalid");
+  return [...days].sort((a, b) => a - b);
+}
+
+function checkWeekStart(start: number | null | undefined): void {
+  if (start != null && (start < 1 || start > WEEKDAYS)) throw outOfRange("week_start_out_of_range");
+}
 
 async function read(tx: TenantTx, id: string) {
   const found = await tx.query(`SELECT ${ANSWER} FROM app.workspaces WHERE id = $1`, [id]);
@@ -69,8 +86,9 @@ async function setAvatar(tx: TenantTx, id: string, avatar: string | null) {
   }
 }
 
-async function update(tx: TenantTx, id: string, body: z.infer<typeof profile>) {
-  if (body.avatar !== undefined) await setAvatar(tx, id, body.avatar);
+// The columns to write and their values; $1 is the workspace id.
+function changesOf(body: z.infer<typeof profile>): { sets: string[]; values: unknown[] } {
+  checkWeekStart(body.week_start);
   const changed = COLUMNS.filter((column) => body[column] !== undefined);
   const sets: string[] = changed.map((column, index) => `${column} = $${index + 2}`);
   const values: unknown[] = changed.map((column) => body[column]);
@@ -84,6 +102,16 @@ async function update(tx: TenantTx, id: string, body: z.infer<typeof profile>) {
     sets.push(`lateness_tolerance = make_interval(mins => $${sets.length + 2})`);
     values.push(minutes);
   }
+  if (body.weekend_days !== undefined) {
+    sets.push(`weekend_days = $${sets.length + 2}::smallint[]`);
+    values.push(body.weekend_days === null ? null : weekdaySet(body.weekend_days));
+  }
+  return { sets, values };
+}
+
+async function update(tx: TenantTx, id: string, body: z.infer<typeof profile>) {
+  if (body.avatar !== undefined) await setAvatar(tx, id, body.avatar);
+  const { sets, values } = changesOf(body);
   if (sets.length === 0) return read(tx, id);
   try {
     const found = await tx.query(

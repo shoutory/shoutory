@@ -5851,6 +5851,314 @@ msgid "labels.filing.failed.meaning"
 msgstr "Nothing was changed. Try again."
 
 #. js-lingui-explicit-id
+msgid "calendar.card.reconnect"
+msgstr "Reconnect the channel"
+
+#. js-lingui-explicit-id
+msgid "calendar.title"
+msgstr "Calendar"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.calendar"
+msgstr "Calendar"
+
+#. js-lingui-explicit-id
+msgid "shell.shortcuts.move"
+msgstr "Move the post you are on to another day (calendar)"
+
+#. js-lingui-explicit-id
+msgid "shell.shortcuts.none"
+msgstr "There are no keyboard shortcuts on this screen."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.approval"
+msgstr "This post needs approval, so it cannot be moved from here."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.denied"
+msgstr "You cannot move this post."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: title
+#. placeholder {1}: city
+msgid "calendar.move.start"
+msgstr "Moving \"{title}\". The arrow keys choose a day, Enter saves, Escape cancels. Times are in {city} time."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: when
+msgid "calendar.move.step"
+msgstr "{when}. Enter saves, Escape cancels."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.past"
+msgstr "That time has passed. Choose a later day."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: when
+msgid "calendar.move.saved"
+msgstr "Moved to {when}."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.cancelled"
+msgstr "Move cancelled. The post stays where it was."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.published"
+msgstr "This post is already published, so it cannot be moved. Edit it instead."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.in_flight"
+msgstr "This post is being sent right now, so it cannot be moved."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.unknown"
+msgstr "We could not confirm what happened to this post, so it cannot be moved."
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.save"
+msgstr "Save the new time"
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.title"
+msgstr "Move to another time"
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule"
+msgstr "Reschedule"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.title"
+msgstr "Scheduled post"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.open"
+msgstr "Open the post"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.cancel"
+msgstr "Cancel it on the post page"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.resolve"
+msgstr "Resolve it on the post page"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: clock
+msgid "calendar.as_of"
+msgstr "Live updates are paused. This is the calendar as of {clock}."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: changed
+msgid "calendar.changed"
+msgstr "The calendar was updated: {changed} changed."
+
+#. js-lingui-explicit-id
+msgid "calendar.new_here"
+msgstr "New post here"
+
+#. js-lingui-explicit-id
+msgid "calendar.add_slot"
+msgstr "Add queue slot"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.filtered"
+msgstr "No posts match these filters"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.title"
+msgstr "Nothing is scheduled for these days"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.action"
+msgstr "New post"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.body"
+msgstr "Schedule a post and it appears here, on its day."
+
+#. js-lingui-explicit-id
+msgid "calendar.forbidden.what"
+msgstr "You cannot see this calendar"
+
+#. js-lingui-explicit-id
+msgid "calendar.forbidden.meaning"
+msgstr "Your role does not include posts. Ask an admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "calendar.truncated"
+msgstr "Only the first 1000 posts of these days are shown. Choose fewer days or a filter to see the rest."
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.status"
+msgstr "Status"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.all"
+msgstr "All"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.scheduled"
+msgstr "Scheduled"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.draft"
+msgstr "Draft"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.published"
+msgstr "Published"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.attention"
+msgstr "Needs attention"
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.channel"
+msgstr "Channel"
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.any_channel"
+msgstr "Any channel"
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.author"
+msgstr "Made by"
+
+#. js-lingui-explicit-id
+msgid "calendar.author.any"
+msgstr "Anyone"
+
+#. js-lingui-explicit-id
+msgid "calendar.author.user"
+msgstr "People"
+
+#. js-lingui-explicit-id
+msgid "calendar.author.service"
+msgstr "Automations"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.press"
+msgstr "pressing the focused button"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.confirm"
+msgstr "confirming a move"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.cancel"
+msgstr "cancelling a move"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.focus"
+msgstr "moving between controls"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.arrows"
+msgstr "moving a post to another day"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.move_key"
+msgstr "Key that starts a move on the calendar"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: job
+msgid "account.calendar.move_key_taken"
+msgstr "That key is used for {job}. Choose another."
+
+#. js-lingui-explicit-id
+msgid "account.calendar.move_key_hint"
+msgstr "One letter, digit or sign. The default is M."
+
+#. js-lingui-explicit-id
+msgid "account.calendar.week_start"
+msgstr "First day of the week"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.week_follow"
+msgstr "Follow the workspace"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.shortcuts"
+msgstr "Single-key shortcuts"
+
+#. js-lingui-explicit-id
+msgid "settings.general.week"
+msgstr "Week"
+
+#. js-lingui-explicit-id
+msgid "settings.general.week_start"
+msgstr "First day of the week"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: first
+msgid "settings.general.week_default"
+msgstr "Language default ({first})"
+
+#. js-lingui-explicit-id
+msgid "settings.general.weekend"
+msgstr "Weekend days"
+
+#. js-lingui-explicit-id
+msgid "settings.general.weekend_default"
+msgstr "These are the language's weekend days. Change one to set your own."
+
+#. js-lingui-explicit-id
+msgid "settings.general.weekend_reset"
+msgstr "Use the language's weekend"
+
+#. js-lingui-explicit-id
+msgid "calendar.grid_label"
+msgstr "Calendar"
+
+#. js-lingui-explicit-id
+msgid "calendar.today"
+msgstr "Today"
+
+#. js-lingui-explicit-id
+msgid "calendar.previous"
+msgstr "Previous"
+
+#. js-lingui-explicit-id
+msgid "calendar.next"
+msgstr "Next"
+
+#. js-lingui-explicit-id
+msgid "calendar.views"
+msgstr "View"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.month"
+msgstr "Month"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.week"
+msgstr "Week"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.day"
+msgstr "Day"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.list"
+msgstr "List"
+
+#. js-lingui-explicit-id
+msgid "calendar.loading"
+msgstr "Loading the calendar"
+
+#. js-lingui-explicit-id
+msgid "calendar.load.what"
+msgstr "We could not load the calendar"
+
+#. js-lingui-explicit-id
+msgid "calendar.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
 msgid "labels.filing.failed.cap"
 msgstr "A post holds at most {perPost} labels. Take one off first."
 

@@ -1,0 +1,45 @@
+/* The calendar library's classic theme reads these variables; every one of them comes from the design tokens, so the dark
+   theme and the contrast of the tokens apply to the grid with no rule here for either. */
+:root {
+  --fc-classic-background: var(--color-surface);
+  --fc-classic-foreground: var(--color-text);
+  --fc-classic-muted-foreground: var(--color-text-muted);
+  --fc-classic-faint-foreground: var(--color-text-muted);
+  --fc-classic-faint: color-mix(in srgb, var(--color-text) 4%, transparent);
+  --fc-classic-muted: color-mix(in srgb, var(--color-text) 8%, transparent);
+  --fc-classic-strong: color-mix(in srgb, var(--color-text) 14%, transparent);
+  --fc-classic-border: var(--color-border);
+  --fc-classic-strong-border: var(--color-border-control);
+  --fc-classic-border-style: solid;
+  --fc-classic-button: var(--color-surface-2);
+  --fc-classic-button-border: var(--color-border-control);
+  --fc-classic-button-strong: var(--color-primary);
+  --fc-classic-button-strong-border: var(--color-border-control);
+  --fc-classic-button-outline: var(--color-focus);
+  --fc-classic-button-foreground: var(--color-text);
+  --fc-classic-primary: var(--color-focus);
+  --fc-classic-primary-foreground: var(--color-bg);
+  --fc-classic-ring-color: var(--color-focus);
+  --fc-classic-event: var(--color-surface-2);
+  --fc-classic-event-contrast: var(--color-text);
+  --fc-classic-background-event: var(--color-success);
+  --fc-classic-background-event-opacity: 15%;
+  --fc-classic-background-event-foreground-opacity: 50%;
+  --fc-classic-highlight: color-mix(in srgb, var(--color-highlight) 60%, transparent);
+  --fc-classic-today: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  --fc-classic-now: var(--color-danger);
+  --fc-classic-small-dot-width: 8px;
+  --fc-classic-large-dot-width: 10px;
+}
+
+/* The weekend of the workspace: a tint, never the only mark of the day. */
+.calendar-weekend {
+  background: var(--color-surface-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-grid * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

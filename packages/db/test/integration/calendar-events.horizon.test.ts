@@ -95,9 +95,16 @@ describe("the floor of a replay and the horizon of an answer", () => {
     "%s ends every answer with the visibility horizon, also when no event matches",
     async (_name, sql, args) => {
       await kit.event(WA, "media.uploaded", null);
-      const horizon = (await kit.rows("SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS h"))[0]?.h;
+      // Transaction ids are cluster-wide and the horizon only moves forward as other databases' transactions end, so the
+      // answer's horizon lies between what the cluster showed before the call and after it, never exactly one reading.
+      const horizonNow = async () =>
+        BigInt(String((await kit.rows("SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS h"))[0]?.h));
+      const before = await horizonNow();
       const seen = await kit.exec(sql === AFTER_HORIZON ? VIEWER : READER, sql, args(await floor()));
-      expect(seen.rows.map((row) => row.horizon)).toEqual([horizon]);
+      const after = await horizonNow();
+      expect(seen.rows).toHaveLength(1);
+      const answered = BigInt(String(seen.rows[0]?.horizon));
+      expect([before <= answered, answered <= after]).toEqual([true, true]);
     },
   );
 

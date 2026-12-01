@@ -82,6 +82,7 @@ const TITLES = {
   post: msg({ id: "posts.detail.title", message: "Post" }),
   media: msg({ id: "media.title", message: "Media" }),
   queues: msg({ id: "queues.title", message: "Queues" }),
+  calendar: msg({ id: "calendar.title", message: "Calendar" }),
   recurring: msg({ id: "recurring.title", message: "Recurring posts" }),
   labels: msg({ id: "labels.title", message: "Labels" }),
   campaigns: msg({ id: "campaigns.title", message: "Campaigns" }),
@@ -274,6 +275,14 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/recurring",
                 handle: titled(TITLES.recurring, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <RecurrencePage />,
+              },
+              {
+                path: "w/:ws/calendar",
+                handle: titled(TITLES.calendar, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                // The calendar library is large, so it loads when the screen is first opened.
+                lazy: async () => ({
+                  Component: (await import("./features/calendar/calendar-page")).CalendarPage,
+                }),
               },
               {
                 path: "w/:ws/media",

@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { createClient, loadFounder, loadMember, signIn } from "../support/journey";
 import { axeViolations, inPage, openScreen, refreshStepUp } from "../support/quality";
-import { expectNoPolicyViolation, fulfilQueues, fulfilRecurring, message, SCREENS } from "../support/screens";
+import {
+  CALENDAR_DATE,
+  CALENDAR_ITEMS,
+  expectNoPolicyViolation,
+  fulfilQueues,
+  fulfilRecurring,
+  message,
+  SCREENS,
+} from "../support/screens";
 import { plantedFlags } from "../support/stack";
 import { nextTotp } from "../support/totp";
 
@@ -392,6 +400,195 @@ test("recurring form previews the next 5 dates in the post zone with the DST not
   await expect(dates.first()).toHaveAttribute("title", /UTC/);
   await expect(dates.first()).toHaveAttribute("datetime", "2027-03-24T08:00:00Z");
   await expect(editor.getByTestId("recurring-dst-note")).toContainText("the post stays at 09:00 local");
+});
+
+// The calendar library draws its grid with styles it sets from script: each of the four views must show the seeded posts
+// with no refusal by the production content policy (`inPage` also checks once more when the page is done).
+test("the calendar draws its seeded posts in all four views under the production content policy", async ({
+  browser,
+}) => {
+  const screen = SCREENS.find((candidate) => candidate.id === "calendar");
+  if (screen === undefined) throw new Error("the catalogue has no calendar screen");
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    await openScreen(page, screen, browser);
+    for (const view of ["month", "week", "day", "list"]) {
+      await page.getByTestId(`calendar-view-${view}`).click();
+      await expect(page.getByTestId("calendar-page")).toHaveAttribute("data-view", view);
+      await expect(page.getByTestId("calendar-card").filter({ hasText: "Launch day teaser" })).toBeVisible();
+      await expectNoPolicyViolation(page);
+    }
+  });
+});
+
+// An item of the grid, not the scrolling region or the page body, which also hold a card and take the keyboard.
+const EVENT = "[data-testid='calendar-grid'] [tabindex]:has([data-testid='calendar-card'])";
+const eventOf = (page: Page) => page.locator(EVENT).first();
+const calendarScreen = () => {
+  const screen = SCREENS.find((candidate) => candidate.id === "calendar");
+  if (screen === undefined) throw new Error("the catalogue has no calendar screen");
+  return screen;
+};
+
+// WCAG 2.1.4: the move key does nothing while single-key shortcuts are off, the remapped key starts a move and the old
+// one does not, and a letter typed in a field is typed.
+test("with single-key shortcuts off, M does nothing; remapped, the new key enters move mode; in a text field it types", async ({
+  browser,
+}) => {
+  const screen = calendarScreen();
+  const settings: Array<[Record<string, string>, string, boolean]> = [
+    [{ "shoutory.shortcuts": "off" }, "m", false],
+    [{ "shoutory.move_key": "j" }, "m", false],
+    [{ "shoutory.move_key": "j" }, "j", true],
+  ];
+  for (const [stored, key, starts] of settings) {
+    await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+      await page.addInitScript((values) => {
+        for (const [name, value] of Object.entries(values)) localStorage.setItem(name, value);
+      }, stored);
+      await openScreen(page, screen, browser);
+      await eventOf(page).focus();
+      await page.keyboard.press(key);
+      const live = page.getByTestId("move-live");
+      if (starts) await expect(live).not.toHaveText("");
+      else await expect(live).toHaveText("");
+    });
+  }
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    await page.goto("/account/profile");
+    const field = page.getByTestId("move-key");
+    await field.fill("");
+    await field.press("x");
+    await expect(field).toHaveValue("x");
+  });
+});
+
+// The whole path from an item to its new time with the keyboard alone, and the item then shows at the new time.
+test("keyboard only: open a post, reschedule it to tomorrow 10:00, and the item moves", async ({
+  browser,
+}) => {
+  const screen = calendarScreen();
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    // What the page sent is what the next read of the calendar holds: the time comes from the request, not from the test.
+    let sent: { local_due: string; due_tz: string; variant_ids: string[] } | null = null;
+    await openScreen(page, screen, browser);
+    await page.route("**/posts/*/schedule", (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            post_id: "post",
+            variant_ids: sent?.variant_ids,
+            due_at: `${sent?.local_due}:00.000Z`,
+            due_tz: sent?.due_tz,
+          },
+        }),
+      });
+    });
+    // A fetch from a route goes to the stack, which holds no posts, not to the screen's own answer; so the answer is the
+    // screen's items with the first one at the time the page sent.
+    await page.route("**/api/v1/workspaces/*/calendar?*", (route) => {
+      const items = CALENDAR_ITEMS.map((item, at) =>
+        at === 0 && sent !== null
+          ? { ...item, due_at: `${sent.local_due}:00.000Z`, local_due: `${sent.local_due}:00` }
+          : item,
+      );
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ data: { items, truncated: false } }),
+      });
+    });
+    const tabTo = async (selector: string) => {
+      for (let step = 0; step < 80; step++) {
+        await page.keyboard.press("Tab");
+        if (await page.evaluate((css) => document.activeElement?.matches(css) ?? false, selector)) return;
+      }
+      throw new Error(`Tab never reached ${selector}`);
+    };
+    await tabTo(EVENT);
+    await page.keyboard.press("Enter");
+    await tabTo("[data-testid='quick-reschedule']");
+    await page.keyboard.press("Enter");
+    await page.getByTestId("schedule-when").fill("2026-12-03T10:00");
+    await tabTo("[data-testid='reschedule-save']");
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("quick-view")).toHaveCount(0);
+    expect(sent).toMatchObject({ local_due: "2026-12-03T10:00", due_tz: "UTC" });
+    const moved = page.getByTestId("calendar-card").filter({ hasText: "Launch day teaser" });
+    await expect(moved.getByTestId("card-time")).toContainText("10:00");
+  });
+});
+
+test("at 320 px the List view is shown and no horizontal scroll appears", async ({ browser }) => {
+  const screen = calendarScreen();
+  const viewport = { width: 320, height: 700 };
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light", viewport }, async (page) => {
+    await openScreen(page, screen, browser);
+    await page.goto(`${new URL(page.url()).pathname}?date=${CALENDAR_DATE}`);
+    await expect(page.getByTestId("calendar-page")).toHaveAttribute("data-view", "list");
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+// A stream that cannot open shows how old the screen is; when the stream is back the next try refreshes it.
+test("SSE pause shows as of {time} and a reconnect refreshes the items", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const screen = calendarScreen();
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    await page.route("**/api/v1/workspaces/*/events", (route) => route.abort());
+    await openScreen(page, screen, browser);
+    await expect(page.getByTestId("calendar-as-of")).toBeVisible({ timeout: 20_000 });
+    await page.unroute("**/api/v1/workspaces/*/events");
+    await expect(page.getByTestId("calendar-as-of")).toBeHidden({ timeout: 45_000 });
+  });
+});
+
+// The screen in Arabic is mirrored by direction, not by copied rules, and its digits stay Latin by default.
+test("Arabic calendar renders mirrored with logical CSS and Latin digits and passes axe in Month, Week, Day and List", async ({
+  browser,
+}) => {
+  const screen = calendarScreen();
+  await inPage(browser, { audience: "founder", locale: "ar", theme: "light" }, async (page) => {
+    await openScreen(page, screen, browser);
+    for (const view of ["month", "week", "day", "list"]) {
+      await page.getByTestId(`calendar-view-${view}`).click();
+      await expect(page.getByTestId("calendar-grid")).toHaveAttribute("dir", "rtl");
+      await expect(page.getByTestId("calendar-heading")).not.toHaveText(/[٠-٩]/);
+      expect(await axeViolations(page)).toEqual([]);
+    }
+  });
+});
+
+// The grid in English, and the week and the list in the dark theme: the scan of each view the screen can show.
+for (const [locale, theme, views] of [
+  ["en", "light", ["month", "week", "day", "list"]],
+  ["en", "dark", ["week", "list"]],
+  ["ar", "dark", ["week", "list"]],
+] as const) {
+  test(`the calendar passes axe in ${views.join(", ")} (${locale}, ${theme})`, async ({ browser }) => {
+    const screen = calendarScreen();
+    await inPage(browser, { audience: "founder", locale, theme }, async (page) => {
+      await openScreen(page, screen, browser);
+      for (const view of views) {
+        await page.getByTestId(`calendar-view-${view}`).click();
+        await expect(page.getByTestId("calendar-card").first()).toBeVisible();
+        expect(await axeViolations(page)).toEqual([]);
+      }
+    });
+  });
+}
+
+test("with reduced motion the calendar shows no animation", async ({ browser }) => {
+  const screen = calendarScreen();
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openScreen(page, screen, browser);
+    await page.getByTestId("calendar-view-month").click();
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+  });
 });
 
 // The one place the chip's name is asserted: the dot never stands alone, the name beside it is the label's own, and the

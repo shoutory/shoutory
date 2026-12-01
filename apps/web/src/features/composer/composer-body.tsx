@@ -35,6 +35,8 @@ export interface Initial {
   postId: string | undefined;
   version: string | null;
   doc: Doc;
+  /** The schedule field's first value, as `YYYY-MM-DDTHH:mm`, when the new post was opened from a time on the calendar. */
+  scheduleFrom?: string;
 }
 
 export interface Refs {
@@ -355,6 +357,7 @@ export function Composer({
         saver={saver}
         workspace={workspace.id}
         zone={refs.zone}
+        scheduleFrom={initial.scheduleFrom}
         channels={channels}
         selected={selected}
         targets={targets}
@@ -372,6 +375,7 @@ function Footer({
   saver,
   workspace,
   zone,
+  scheduleFrom,
   channels,
   selected,
   targets,
@@ -383,6 +387,7 @@ function Footer({
   saver: ReturnType<typeof useSaver>;
   workspace: string;
   zone: string;
+  scheduleFrom: string | undefined;
   channels: Channels;
   selected: readonly string[];
   targets: readonly Target[];
@@ -424,6 +429,7 @@ function Footer({
           workspace={workspace}
           postId={saver.postId}
           zone={zone}
+          {...(scheduleFrom === undefined ? {} : { initialWhen: scheduleFrom })}
           selected={selected}
           targets={targets}
           channelOk={channels.okOf}

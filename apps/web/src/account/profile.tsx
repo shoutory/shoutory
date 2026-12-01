@@ -16,6 +16,7 @@ import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedNumber } from "../ui/localized";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
+import { CalendarPrefs } from "./calendar-prefs";
 import { readDigits, readTheme, readZone, setDigits, setTheme, setZone, type Theme } from "./prefs";
 
 const MAX_NAME = 100;
@@ -152,6 +153,7 @@ function Settings() {
       <p>
         <Trans id="account.profile.sample">Example:</Trans> <LocalizedNumber value={1234} />
       </p>
+      <CalendarPrefs />
     </div>
   );
 }

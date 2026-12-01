@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -104,6 +104,43 @@ describe("the policy served with the built web page", () => {
     const scriptSrc = await directiveServedFrom(out, "script-src");
     expect(scriptSrc).toContain(hashOf(scripts[0] ?? ""));
     expect(scriptSrc).not.toContain("unsafe-inline");
+  });
+
+  // Zod tries `Function("")` when it builds an object schema, which the policy reports even though the probe is caught. The
+  // probe never runs once zod is set to run without code generation, so that setting has to be made where zod is loaded:
+  // a chunk that holds the probe and not the setting would run its schemas first.
+  it("holds zod's code-generation setting in the same chunk as zod's eval probe, so no schema is built before it", () => {
+    const assets = join(out, "assets");
+    const chunks = readdirSync(assets).filter((file) => file.endsWith(".js"));
+    const holding = (pattern: RegExp) =>
+      chunks.filter((file) => pattern.test(readFileSync(join(assets, file), "utf8")));
+    const probe = holding(/Function\(``\)|Function\(""\)/);
+    expect(probe).toHaveLength(1);
+    expect(holding(/jitless:!0/)).toEqual(probe);
+  });
+
+  // The calendar library and its views load with the calendar route only; the entry graph is the entry chunk and every
+  // chunk it imports statically.
+  it("keeps the calendar library and its view code out of the entry's static chunk graph", () => {
+    const assets = join(out, "assets");
+    const text = (file: string) => readFileSync(join(assets, file), "utf8");
+    const seen = new Set<string>();
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const [, next] of text(file).matchAll(/from"\.\/([^"]+\.js)"/g)) visit(next ?? "");
+    };
+    const entry = /src="\/assets\/([^"]+\.js)"/.exec(readFileSync(join(out, "index.html"), "utf8"))?.[1];
+    visit(entry ?? "");
+    expect(seen.size).toBeGreaterThan(1);
+    const calendar = [...seen].filter((file) =>
+      /dayGridMonth|timeGridWeek|listWeek|@full-ui/.test(text(file)),
+    );
+    expect(calendar).toEqual([]);
+    const lazy = readdirSync(assets).filter(
+      (file) => file.startsWith("calendar-page-") && file.endsWith(".js"),
+    );
+    expect(lazy).toHaveLength(1);
   });
 
   it("allows the two style elements React Aria inserts by their hash, and no other inline style", async () => {

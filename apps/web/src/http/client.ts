@@ -82,6 +82,8 @@ export interface RequestInit {
   headers?: Readonly<Record<string, string>>;
   /** For a call that sends a file: a large one needs longer than the default on a slow link. */
   timeoutMs?: number;
+  /** Ends the call early, such as a read the screen no longer wants. */
+  signal?: AbortSignal;
 }
 
 // Only these failures are treated as maintenance; anything else is a bug and is not hidden.
@@ -89,6 +91,11 @@ export interface RequestInit {
 const UNREACHABLE = new Set(["TimeoutError", "AbortError", "EncodingError"]);
 const isNetworkFailure = (error: unknown) =>
   error instanceof TypeError || (error instanceof DOMException && UNREACHABLE.has(error.name));
+
+const limit = (init: RequestInit): AbortSignal => {
+  const timeout = AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS);
+  return init.signal ? AbortSignal.any([timeout, init.signal]) : timeout;
+};
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   const hasBody = init.body !== undefined;
@@ -107,7 +114,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     },
     body: file ?? (hasBody ? JSON.stringify(init.body) : null),
     // The same signal also ends a stalled body read, so the limit covers the whole call.
-    signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
+    signal: limit(init),
   });
 }
 

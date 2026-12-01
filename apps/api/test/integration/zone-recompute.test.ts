@@ -31,6 +31,18 @@ beforeAll(async () => {
 });
 afterAll(() => db.drop());
 
+// The database refuses to move a target whose due time has passed, by its own clock, which a test cannot set. So the
+// fold and the gap are the New York changes of next calendar year (first Sunday of November, second Sunday of March),
+// which are always ahead whatever day the suite runs.
+function sundayOfNextYear(month: number, nth: number): string {
+  const year = new Date().getUTCFullYear() + 1;
+  const firstDay = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const day = 1 + ((7 - firstDay) % 7) + 7 * (nth - 1);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+const FOLD_DAY = sundayOfNextYear(11, 1);
+const GAP_DAY = sundayOfNextYear(3, 2);
+
 interface Planted {
   local?: string;
   zone?: string;
@@ -108,15 +120,15 @@ describe("the nightly zone recompute", () => {
   it("moves due_at to what the zone data says now and keeps local_due, due_tz and the stored choice", async () => {
     await setStored("tz=old");
     const fold = await plant({
-      local: "2027-11-07T01:30",
+      local: `${FOLD_DAY}T01:30`,
       zone: "America/New_York",
       choice: "later",
-      dueAt: "2027-11-07T05:30:00Z",
+      dueAt: `${FOLD_DAY}T05:30:00Z`,
     });
     await run();
-    expect(await dueOf(fold)).toBe("2027-11-07T06:30:00.000Z");
+    expect(await dueOf(fold)).toBe(`${FOLD_DAY}T06:30:00.000Z`);
     expect(await intentOf(fold)).toEqual({
-      local_due: "2027-11-07T01:30",
+      local_due: `${FOLD_DAY}T01:30`,
       due_tz: "America/New_York",
       due_disambiguation: "later",
     });
@@ -141,25 +153,25 @@ describe("the nightly zone recompute", () => {
   it("a fold that appears with no stored choice takes the earlier instant", async () => {
     await setStored("tz=old");
     const fold = await plant({
-      local: "2027-11-07T01:30",
+      local: `${FOLD_DAY}T01:30`,
       zone: "America/New_York",
-      dueAt: "2027-11-07T06:30:00Z",
+      dueAt: `${FOLD_DAY}T06:30:00Z`,
     });
     await run();
-    expect(await dueOf(fold)).toBe("2027-11-07T05:30:00.000Z");
+    expect(await dueOf(fold)).toBe(`${FOLD_DAY}T05:30:00.000Z`);
     expect((await intentOf(fold))?.due_disambiguation).toBeNull();
   });
 
   it("a gap that appears under a stored later shifts forward and keeps later", async () => {
     await setStored("tz=old");
     const gap = await plant({
-      local: "2027-03-14T02:30",
+      local: `${GAP_DAY}T02:30`,
       zone: "America/New_York",
       choice: "later",
-      dueAt: "2027-03-14T12:00:00Z",
+      dueAt: `${GAP_DAY}T12:00:00Z`,
     });
     await run();
-    expect(await dueOf(gap)).toBe("2027-03-14T07:30:00.000Z");
+    expect(await dueOf(gap)).toBe(`${GAP_DAY}T07:30:00.000Z`);
     expect((await intentOf(gap))?.due_disambiguation).toBe("later");
   });
 });

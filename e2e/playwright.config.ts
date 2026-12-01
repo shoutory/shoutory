@@ -8,7 +8,7 @@ import { VISUAL_SNAPSHOT_PATH } from "./support/visual";
 
 // The browser maps the app's `.test` name through its own resolver rules, but the requests a spec makes from Node
 // (`page.request`, `request`, `route.fetch`) are made by Playwright's client, which resolves names with
-// `dns.promises.lookup` (playwright-core 1.64.1, coreBundle.js `dualStackLookup`) and finds no such name. Every worker
+// `dns.promises.lookup` (playwright-core 1.65.1, coreBundle.js `dualStackLookup`) and finds no such name. Every worker
 // loads this file, so each sends the app's name to the loopback address, where the stack's https port is published.
 const resolve = dns.promises.lookup;
 dns.promises.lookup = ((host: string, options?: unknown) =>

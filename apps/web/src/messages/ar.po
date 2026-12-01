@@ -5851,6 +5851,314 @@ msgid "labels.filing.failed.meaning"
 msgstr "لم يتغيّر شيء. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "calendar.card.reconnect"
+msgstr "أعد ربط القناة"
+
+#. js-lingui-explicit-id
+msgid "calendar.title"
+msgstr "التقويم"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.calendar"
+msgstr "التقويم"
+
+#. js-lingui-explicit-id
+msgid "shell.shortcuts.move"
+msgstr "انقل المنشور الذي أنت عليه إلى يوم آخر (التقويم)"
+
+#. js-lingui-explicit-id
+msgid "shell.shortcuts.none"
+msgstr "لا توجد اختصارات لوحة مفاتيح في هذه الشاشة."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.approval"
+msgstr "هذا المنشور يحتاج إلى موافقة فلا يمكن نقله من هنا."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.denied"
+msgstr "لا يمكنك نقل هذا المنشور."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: title
+#. placeholder {1}: city
+msgid "calendar.move.start"
+msgstr "نقل \"{title}\". مفاتيح الأسهم تختار اليوم، وEnter يحفظ، وEscape يلغي. الأوقات بتوقيت {city}."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: when
+msgid "calendar.move.step"
+msgstr "{when}. Enter يحفظ وEscape يلغي."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.past"
+msgstr "هذا الوقت مضى. اختر يومًا لاحقًا."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: when
+msgid "calendar.move.saved"
+msgstr "تم النقل إلى {when}."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.cancelled"
+msgstr "أُلغي النقل. يبقى المنشور حيث كان."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.published"
+msgstr "هذا المنشور نُشر بالفعل فلا يمكن نقله. عدّله بدلًا من ذلك."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.in_flight"
+msgstr "هذا المنشور قيد الإرسال الآن فلا يمكن نقله."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.unknown"
+msgstr "لم نتمكن من تأكيد ما حدث لهذا المنشور فلا يمكن نقله."
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.save"
+msgstr "احفظ الوقت الجديد"
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.title"
+msgstr "انقل إلى وقت آخر"
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule"
+msgstr "إعادة الجدولة"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.title"
+msgstr "منشور مجدول"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.open"
+msgstr "افتح المنشور"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.cancel"
+msgstr "ألغِه من صفحة المنشور"
+
+#. js-lingui-explicit-id
+msgid "calendar.quick.resolve"
+msgstr "عالجه من صفحة المنشور"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: clock
+msgid "calendar.as_of"
+msgstr "التحديثات المباشرة متوقفة. هذا هو التقويم حتى الساعة {clock}."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: changed
+msgid "calendar.changed"
+msgstr "تم تحديث التقويم: تغيّر {changed}."
+
+#. js-lingui-explicit-id
+msgid "calendar.new_here"
+msgstr "منشور جديد هنا"
+
+#. js-lingui-explicit-id
+msgid "calendar.add_slot"
+msgstr "أضف موعدًا إلى قائمة نشر"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.filtered"
+msgstr "لا توجد منشورات تطابق هذه المرشحات"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.title"
+msgstr "لا شيء مجدول في هذه الأيام"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.action"
+msgstr "منشور جديد"
+
+#. js-lingui-explicit-id
+msgid "calendar.empty.body"
+msgstr "جدول منشورًا فيظهر هنا في يومه."
+
+#. js-lingui-explicit-id
+msgid "calendar.forbidden.what"
+msgstr "لا يمكنك رؤية هذا التقويم"
+
+#. js-lingui-explicit-id
+msgid "calendar.forbidden.meaning"
+msgstr "دورك لا يشمل المنشورات. اطلب من مشرف مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "calendar.truncated"
+msgstr "تظهر أول 1000 منشور فقط من هذه الأيام. اختر أيامًا أقل أو مرشحًا لرؤية الباقي."
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.status"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.all"
+msgstr "الكل"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.scheduled"
+msgstr "مجدولة"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.draft"
+msgstr "مسودة"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.published"
+msgstr "منشورة"
+
+#. js-lingui-explicit-id
+msgid "calendar.status.attention"
+msgstr "تحتاج إلى انتباه"
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.channel"
+msgstr "القناة"
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.any_channel"
+msgstr "أي قناة"
+
+#. js-lingui-explicit-id
+msgid "calendar.filter.author"
+msgstr "أنشأه"
+
+#. js-lingui-explicit-id
+msgid "calendar.author.any"
+msgstr "أي شخص"
+
+#. js-lingui-explicit-id
+msgid "calendar.author.user"
+msgstr "أشخاص"
+
+#. js-lingui-explicit-id
+msgid "calendar.author.service"
+msgstr "أتمتة"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.press"
+msgstr "الضغط على الزر المحدد"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.confirm"
+msgstr "تأكيد النقل"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.cancel"
+msgstr "إلغاء النقل"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.focus"
+msgstr "التنقل بين عناصر التحكم"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.owner.arrows"
+msgstr "نقل المنشور إلى يوم آخر"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.move_key"
+msgstr "المفتاح الذي يبدأ النقل في التقويم"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: job
+msgid "account.calendar.move_key_taken"
+msgstr "هذا المفتاح مستخدم لـ{job}. اختر مفتاحًا آخر."
+
+#. js-lingui-explicit-id
+msgid "account.calendar.move_key_hint"
+msgstr "حرف أو رقم أو علامة واحدة. الافتراضي هو M."
+
+#. js-lingui-explicit-id
+msgid "account.calendar.week_start"
+msgstr "أول يوم في الأسبوع"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.week_follow"
+msgstr "اتبع مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "account.calendar.shortcuts"
+msgstr "اختصارات المفتاح الواحد"
+
+#. js-lingui-explicit-id
+msgid "settings.general.week"
+msgstr "الأسبوع"
+
+#. js-lingui-explicit-id
+msgid "settings.general.week_start"
+msgstr "أول يوم في الأسبوع"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: first
+msgid "settings.general.week_default"
+msgstr "الافتراضي للغة ({first})"
+
+#. js-lingui-explicit-id
+msgid "settings.general.weekend"
+msgstr "أيام العطلة"
+
+#. js-lingui-explicit-id
+msgid "settings.general.weekend_default"
+msgstr "هذه أيام العطلة المعتادة للغة. غيّر يومًا لتحدد عطلتك."
+
+#. js-lingui-explicit-id
+msgid "settings.general.weekend_reset"
+msgstr "استخدم عطلة اللغة"
+
+#. js-lingui-explicit-id
+msgid "calendar.grid_label"
+msgstr "جدول التقويم"
+
+#. js-lingui-explicit-id
+msgid "calendar.today"
+msgstr "اليوم"
+
+#. js-lingui-explicit-id
+msgid "calendar.previous"
+msgstr "السابق"
+
+#. js-lingui-explicit-id
+msgid "calendar.next"
+msgstr "التالي"
+
+#. js-lingui-explicit-id
+msgid "calendar.views"
+msgstr "العرض"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.month"
+msgstr "شهر"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.week"
+msgstr "أسبوع"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.day"
+msgstr "يوم"
+
+#. js-lingui-explicit-id
+msgid "calendar.view.list"
+msgstr "قائمة"
+
+#. js-lingui-explicit-id
+msgid "calendar.loading"
+msgstr "جارٍ تحميل التقويم"
+
+#. js-lingui-explicit-id
+msgid "calendar.load.what"
+msgstr "تعذّر تحميل التقويم"
+
+#. js-lingui-explicit-id
+msgid "calendar.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "labels.filing.failed.cap"
 msgstr "يحمل المنشور {perPost} تسميات على الأكثر. أزِل واحدة أولًا."
 

@@ -108,7 +108,7 @@ describe("who may change the workspace settings, and a slug that is taken", () =
 });
 
 describe("workspace profile answers", () => {
-  it("answers GET and PATCH with exactly the nine allowlisted fields", async () => {
+  it("answers GET and PATCH with exactly the eleven allowlisted fields", async () => {
     const answers = [
       await patch({ name: "Allowlist check", colour: "#112233" }),
       await fx.request(workspacePath(workspaceId), { headers: { cookie } }),
@@ -126,6 +126,8 @@ describe("workspace profile answers", () => {
         "name",
         "organization_id",
         "slug",
+        "week_start",
+        "weekend_days",
       ]);
       expect(data.name).toBe("Allowlist check");
     }
@@ -309,5 +311,86 @@ describe("GET /api/v1/workspaces", () => {
     expect(second.data).toHaveLength(10);
     expect(second.meta.next_cursor).toBeNull();
     expect(new Set([...first.data, ...second.data].map((row) => row.id)).size).toBe(110);
+  });
+});
+
+const weekOf = async (id: string) =>
+  (
+    await fx.admin((client) =>
+      client.query("SELECT week_start, weekend_days FROM app.workspaces WHERE id = $1", [id]),
+    )
+  ).rows[0];
+
+describe("the week start and the weekend of a workspace", () => {
+  it("lets an Admin set both and answers both back to every member, a Viewer included", async () => {
+    const id = await fresh();
+    const admin = await signedUser(fx, "week-admin");
+    const viewer = await signedUser(fx, "week-viewer");
+    await addWorkspaceMember(fx, id, admin.id, "admin");
+    await addWorkspaceMember(fx, id, viewer.id, "viewer");
+    const set = await send("PATCH", workspacePath(id), { week_start: 7, weekend_days: [5, 6] }, admin.cookie);
+    expect(set.status).toBe(200);
+    expect(await weekOf(id)).toEqual({ week_start: 7, weekend_days: [5, 6] });
+    const read = await send("GET", workspacePath(id), undefined, viewer.cookie);
+    expect(((await read.json()) as { data: Record<string, unknown> }).data).toMatchObject({
+      week_start: 7,
+      weekend_days: [5, 6],
+    });
+  });
+
+  it("answers null for both until they are set", async () => {
+    const id = await fresh();
+    const read = await send("GET", workspacePath(id));
+    expect(((await read.json()) as { data: Record<string, unknown> }).data).toMatchObject({
+      week_start: null,
+      weekend_days: null,
+    });
+  });
+
+  it("refuses an Admin of workspace A setting the week start of workspace B with 404 and changes nothing", async () => {
+    const mine = await fresh();
+    const admin = await signedUser(fx, "week-admin-a");
+    await addWorkspaceMember(fx, mine, admin.id, "admin");
+    const foreign = await fresh();
+    expect((await send("PATCH", workspacePath(mine), { week_start: 3 }, admin.cookie)).status).toBe(200);
+    const answer = await send("PATCH", workspacePath(foreign), { week_start: 3 }, admin.cookie);
+    expect(answer.status).toBe(404);
+    expect(await weekOf(foreign)).toEqual({ week_start: null, weekend_days: null });
+  });
+});
+
+describe("the bounds of the week settings and who may set them", () => {
+  it.each([
+    ["a week start of 0", { week_start: 0 }, "week_start_out_of_range"],
+    ["a week start of 8", { week_start: 8 }, "week_start_out_of_range"],
+    ["a weekend with day 0", { weekend_days: [0, 6] }, "weekend_days_invalid"],
+    ["a weekend with day 8", { weekend_days: [6, 8] }, "weekend_days_invalid"],
+    ["a weekend that repeats a day", { weekend_days: [6, 6] }, "weekend_days_invalid"],
+    ["a weekend of eight days", { weekend_days: [1, 2, 3, 4, 5, 6, 7, 7] }, "weekend_days_invalid"],
+  ])("refuses %s with 422 and changes nothing", async (_name, body, reason) => {
+    const id = await fresh();
+    const answer = await send("PATCH", workspacePath(id), body);
+    expect(answer.status).toBe(422);
+    expect((await errorOf(answer)).details?.reason).toBe(reason);
+    expect(await weekOf(id)).toEqual({ week_start: null, weekend_days: null });
+  });
+
+  it("stores a weekend sorted, and null clears a setting back to the language's", async () => {
+    const id = await fresh();
+    await send("PATCH", workspacePath(id), { week_start: 6, weekend_days: [6, 5] });
+    expect(await weekOf(id)).toEqual({ week_start: 6, weekend_days: [5, 6] });
+    await send("PATCH", workspacePath(id), { week_start: null, weekend_days: null });
+    expect(await weekOf(id)).toEqual({ week_start: null, weekend_days: null });
+  });
+
+  it("refuses a Viewer and an Editor setting either field with 403 and changes nothing", async () => {
+    const id = await fresh();
+    for (const role of ["viewer", "editor"]) {
+      const member = await signedUser(fx, `week-${role}`);
+      await addWorkspaceMember(fx, id, member.id, role);
+      const answer = await send("PATCH", workspacePath(id), { week_start: 2 }, member.cookie);
+      expect(answer.status).toBe(403);
+    }
+    expect(await weekOf(id)).toEqual({ week_start: null, weekend_days: null });
   });
 });

@@ -207,6 +207,8 @@ export const workspaces = app.table("workspaces", {
   avatar: uuid("avatar"),
   defaultTz: text("default_tz").notNull().default("UTC"),
   latenessTolerance: interval("lateness_tolerance").notNull().default("2 hours"),
+  weekStart: smallint("week_start"),
+  weekendDays: smallint("weekend_days").array(),
   region: text("region").notNull().default("default"),
   deletionRequestedAt: stamp("deletion_requested_at"),
   archivedAt: stamp("archived_at"),

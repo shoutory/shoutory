@@ -35,7 +35,11 @@ export default defineConfig({
     inlineThemeBootstrap(),
   ],
   // Workspace packages are read from `src` through the `source` export condition, as in the tests.
-  resolve: { conditions: [...defaultClientConditions, "source"] },
+  // `zod` resolves to a module that turns off its code generation first (see src/zod-config.ts).
+  resolve: {
+    conditions: [...defaultClientConditions, "source"],
+    alias: [{ find: /^zod$/, replacement: join(import.meta.dirname, "src/zod-config.ts") }],
+  },
   build: {
     // Beside the type output of tsc (dist/tsc), so neither tool empties the other's folder.
     outDir: "dist/client",

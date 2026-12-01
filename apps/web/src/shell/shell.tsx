@@ -93,6 +93,8 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
           }),
         ]
       : []),
+    // Not in the bottom bar: with a fourth link the bar needs a second row at 320 px.
+    own(here("/calendar"), "calendar", t({ id: "shell.nav.calendar", message: "Calendar" })),
     own(here("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
     own(here("/campaigns"), "campaigns", t({ id: "shell.nav.campaigns", message: "Campaigns" })),
     own(here("/queues"), "queues", t({ id: "shell.nav.queues", message: "Queues" })),
@@ -178,7 +180,11 @@ export function Shell() {
         <TopBar />
       </div>
       <Rail />
-      <main id="main" tabIndex={-1} className="flex flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
+      >
         <OfflineBanner />
         <ArchivedBanner />
         <Outlet />

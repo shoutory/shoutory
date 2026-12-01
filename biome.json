@@ -62,6 +62,16 @@
                   "!@better-auth/sso"
                 ],
                 "message": "Only the allowed Better-Auth plugins may be imported."
+              },
+              {
+                "group": [
+                  "@fullcalendar/*",
+                  "@fullcalendar/*/*",
+                  "!@fullcalendar/react",
+                  "!@fullcalendar/react/*",
+                  "@full-ui/*"
+                ],
+                "message": "Only the free FullCalendar views of @fullcalendar/react may be imported; the premium packages are commercial."
               }
             ]
           }

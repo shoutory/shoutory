@@ -70,7 +70,7 @@ const PINS = {
   "@biomejs/biome": "2.6.4",
   turbo: "2.11.10",
   knip: "6.44.1",
-  "@playwright/test": "1.64.1",
+  "@playwright/test": "1.65.1",
   "@stryker-mutator/core": "10.1.1",
   "@stryker-mutator/vitest-runner": "10.1.1",
   "@types/node": "26.6.6",

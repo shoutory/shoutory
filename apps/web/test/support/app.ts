@@ -612,7 +612,8 @@ export function stubApi(api: Api = {}) {
 
 export const SESSION = {
   data: {
-    session: { id: "s1", expiresAt: "2026-12-01T00:00:00Z" },
+    // Far ahead, so no test meets the "your session is ending" dialog because the calendar date passed.
+    session: { id: "s1", expiresAt: "2099-12-01T00:00:00Z" },
     user: {
       id: "u1",
       name: "Person Sample",

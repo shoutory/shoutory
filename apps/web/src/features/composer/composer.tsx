@@ -18,6 +18,7 @@ import {
   EMPTY_DOC,
   profileSchema,
   providerSchema,
+  startingWhen,
   withChannels,
 } from "./composer-data";
 
@@ -65,6 +66,7 @@ function useBoot(
   detail: Loaded<Detail | null>,
   refs: Refs | null,
   wanted: string | null,
+  at: string | null,
 ) {
   const [boot, setBoot] = useState<Initial | null>(null);
   const known = useRef(routeId);
@@ -81,13 +83,19 @@ function useBoot(
     if (boot !== null || refs === null || detail.status !== "done") return;
     const data = detail.data;
     if (routeId === undefined && data === null) {
-      setBoot({ postId: undefined, version: null, doc: startingDoc(refs, wanted) });
+      const scheduleFrom = startingWhen(at, refs.zone, new Date());
+      setBoot({
+        postId: undefined,
+        version: null,
+        doc: startingDoc(refs, wanted),
+        ...(scheduleFrom === undefined ? {} : { scheduleFrom }),
+      });
     }
     if (routeId !== undefined && data?.id === routeId) {
       const doc = docOfDetail(data);
       if (doc) setBoot({ postId: routeId, version: data.current_version_id, doc });
     }
-  }, [boot, routeId, detail, refs, wanted]);
+  }, [boot, routeId, detail, refs, wanted, at]);
   return {
     boot,
     markCreated: (id: string) => {
@@ -135,8 +143,8 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
   const base = `/api/v1/workspaces/${workspace.id}`;
   const { refs, failed } = useRefs(base);
   const { state: detail, refresh } = useDetail(base, postId);
-  const wanted = useSearchParams()[0].get("channel");
-  const { boot, markCreated } = useBoot(postId, detail, refs, wanted);
+  const [query] = useSearchParams();
+  const { boot, markCreated } = useBoot(postId, detail, refs, query.get("channel"), query.get("date"));
   const failure = failed ?? (detail.status === "failed" ? detail : undefined);
   const { canEdit, reason } = useMayEdit(workspace);
   return (

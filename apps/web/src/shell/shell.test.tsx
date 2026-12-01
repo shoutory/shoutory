@@ -44,6 +44,25 @@ describe("the shell frame", () => {
   });
 });
 
+describe("the Calendar link", () => {
+  it("sits after Posts and New post in the rail, goes to the workspace's calendar, and is in More, not the bar", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const rail = [...(host.querySelector("nav")?.querySelectorAll("a") ?? [])].map(
+      (link) => link.textContent,
+    );
+    expect(rail.slice(0, 5)).toEqual(["Home", "Channels", "Posts", "New post", "Calendar"]);
+    const link = [...host.querySelectorAll<HTMLAnchorElement>("nav a")].find(
+      (one) => one.textContent === "Calendar",
+    );
+    expect(link?.getAttribute("href")).toBe("/w/w1/calendar");
+    expect(link?.className).toContain("max-md:hidden");
+    press(host.querySelector('[data-testid="nav-more"]') as HTMLElement, "Enter");
+    await settle();
+    expect(document.querySelector('[data-testid="nav-more-calendar"]')).not.toBeNull();
+  });
+});
+
 describe("the bottom navigation", () => {
   it("More lists the remaining links and opens and closes by keyboard", async () => {
     stubApi();

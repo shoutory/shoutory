@@ -96,6 +96,15 @@ const REFUSED = [
   ["the better-auth react client", web, imp("better-auth/react"), "noRestrictedImports"],
   ["a better-auth client subpath", web, imp("better-auth/client/plugins"), "noRestrictedImports"],
   ["the better-auth vue client", web, imp("better-auth/vue"), "noRestrictedImports"],
+  // The premium calendar parts are commercial; the free views are the subpaths of `@fullcalendar/react`.
+  ...[
+    "@fullcalendar/premium-common",
+    "@fullcalendar/scheduler",
+    "@fullcalendar/react-scheduler",
+    "@fullcalendar/resource-timeline",
+    "@fullcalendar/resource-timeline/index.js",
+    "@full-ui/scheduler",
+  ].map((from) => [`the premium calendar import ${from}`, web, imp(from), "noRestrictedImports"]),
 ];
 
 for (const [label, path, code, rule] of REFUSED) {
@@ -110,6 +119,7 @@ const ALLOWED = [
   ["console in scripts", "scripts/fixture.mjs", 'console.log("x");\n'],
   ["Math.random outside src", "packages/testkit/test/fixture.mjs", "export const n = Math.random();\n"],
   ["the allowed better-auth two-factor plugin", src, imp("better-auth/plugins/two-factor")],
+  ["the free calendar views of @fullcalendar/react", web, imp("@fullcalendar/react/daygrid")],
   ["a text write in the web app", web, "export const f = (el, x) => { el.textContent = x; };\n"],
   ["a catch that handles the error", src, "try { f(); } catch (e) { handle(e); }\n"],
 ];

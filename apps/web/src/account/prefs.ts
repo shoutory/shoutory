@@ -50,17 +50,77 @@ export function setZone(zone: string) {
 }
 
 const listeners = new Set<() => void>();
+const notify = () => {
+  for (const listener of listeners) listener();
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+function remove(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+  }
+}
 
 export const readDigits = (): Digits => (read(DIGITS_KEY) === "arab" ? "arab" : "latn");
 
 export function setDigits(digits: Digits) {
   write(DIGITS_KEY, digits);
-  for (const listener of listeners) listener();
+  notify();
 }
 
 export function useDigits(): Digits {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, readDigits);
+  return useSyncExternalStore(subscribe, readDigits);
 }
+
+// The calendar's own choices, kept on this device like the theme and the digits.
+const WEEK_KEY = "shoutory.week_start";
+const SHORTCUTS_KEY = "shoutory.shortcuts";
+const MOVE_KEY = "shoutory.move_key";
+const VIEW_KEY = "shoutory.calendar_view";
+
+/** The person's own first day of the week (an ISO weekday), or null to follow the workspace and the language. */
+export function readWeekStart(): number | null {
+  const stored = Number(read(WEEK_KEY));
+  return Number.isInteger(stored) && stored >= 1 && stored <= 7 ? stored : null;
+}
+
+export function setWeekStart(day: number | null) {
+  if (day === null) remove(WEEK_KEY);
+  else write(WEEK_KEY, String(day));
+  notify();
+}
+
+export const useWeekStart = (): number | null => useSyncExternalStore(subscribe, readWeekStart);
+
+/** Single-key shortcuts are on until the person turns them off. */
+export const readShortcuts = (): boolean => read(SHORTCUTS_KEY) !== "off";
+
+export function setShortcuts(on: boolean) {
+  write(SHORTCUTS_KEY, on ? "on" : "off");
+  notify();
+}
+
+export const useShortcuts = (): boolean => useSyncExternalStore(subscribe, readShortcuts);
+
+const DEFAULT_MOVE_KEY = "m";
+
+/** The key that starts move mode: one character, the person's own or the default. */
+export function readMoveKey(): string {
+  const stored = read(MOVE_KEY);
+  return stored !== null && [...stored].length === 1 ? stored : DEFAULT_MOVE_KEY;
+}
+
+export function setMoveKey(key: string) {
+  write(MOVE_KEY, key);
+  notify();
+}
+
+export const useMoveKey = (): string => useSyncExternalStore(subscribe, readMoveKey);
+
+export const readCalendarView = (): string | null => read(VIEW_KEY);
+export const setCalendarView = (view: string) => write(VIEW_KEY, view);

@@ -189,4 +189,16 @@ describe("the bound on streams", () => {
     expect(Number(sixth.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(sixth.text()).toContain("too_many_requests");
   });
+
+  it("frees the slot of a client that goes away, so a person who reloads again and again is never locked out", async () => {
+    const person = await signedUser(fx, "events-reload");
+    await addWorkspaceMember(fx, ws, person.id, "viewer");
+    for (let reload = 0; reload < 8; reload += 1) {
+      const stream = await connect(person);
+      expect(stream.status, `stream ${reload}`).toBe(200);
+      stream.close();
+    }
+    const held = await Promise.all(Array.from({ length: 5 }, () => connect(person)));
+    expect(held.map((stream) => stream.status)).toEqual([200, 200, 200, 200, 200]);
+  });
 });

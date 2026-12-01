@@ -202,6 +202,45 @@ export async function fulfilQueues(page: Page, workspace: string): Promise<void>
   await fulfilHub(page, workspace);
 }
 
+// The calendar at a fixed week: a scheduled and a missed post, three in one cell and one short timed post, all in UTC.
+export const CALENDAR_DATE = "2026-12-02";
+const calendarItem = (n: number, due: string, excerpt: string, change: object = {}) => ({
+  variant_id: `0190a000-0000-7000-8000-0000000008a${n}`,
+  post_id: `0190a000-0000-7000-8000-0000000008b${n}`,
+  channel_id: CHANNEL_CARDS[0]?.id,
+  due_at: due,
+  local_due: due.slice(0, 19),
+  due_tz: "UTC",
+  state: "scheduled",
+  hold_reason: null,
+  author_kind: "user",
+  excerpt,
+  labels: [],
+  actions: ["cancel", "move"],
+  move_reason: null,
+  ...change,
+});
+export const CALENDAR_ITEMS = [
+  calendarItem(1, "2026-12-02T09:00:00.000Z", "Launch day teaser"),
+  calendarItem(2, "2026-12-02T10:00:00.000Z", "Photos from the team day", {
+    state: "missed",
+    actions: [],
+  }),
+  calendarItem(3, "2026-12-03T11:00:00.000Z", "First of three in one cell"),
+  calendarItem(4, "2026-12-03T11:00:00.000Z", "Second of three in one cell"),
+  calendarItem(5, "2026-12-03T11:00:00.000Z", "Third of three in one cell"),
+  calendarItem(6, "2026-12-03T14:00:00.000Z", "Short timed post"),
+];
+
+export async function fulfilCalendar(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.clock.setFixedTime(new Date(`${CALENDAR_DATE}T08:00:00Z`));
+  await page.route(`**/api/v1/workspaces/${workspace}/calendar?*`, (route) =>
+    route.fulfill(reply({ data: { items: CALENDAR_ITEMS, truncated: false } })),
+  );
+  await fulfilHub(page, workspace);
+}
+
 // Labels and a campaign in every colour family a screen can show, one with a name that mixes directions.
 export const LABEL_ANSWERS = [
   { id: "0190a000-0000-7000-8000-0000000007a1", name: "Promo", colour: "red", version: 1, post_count: 3 },
@@ -680,6 +719,20 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilQueues(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
+    },
+  },
+  {
+    // The ready signal is the grid on screen: a page that holds a stream open never reaches an idle network.
+    id: "calendar",
+    pattern: "/w/:ws/calendar",
+    audience: "founder",
+    scrollRegions: ["calendar-grid"],
+    open: async (page, context) => {
+      await fulfilCalendar(page, context.workspace);
+      await page.goto(`/w/${context.workspace}/calendar?view=week&date=${CALENDAR_DATE}`);
+      await page.getByTestId("calendar-grid").waitFor();
+      await page.getByTestId("calendar-card").first().waitFor();
+      await expectNoPolicyViolation(page);
     },
   },
   {

@@ -70,6 +70,19 @@ export function wallClock(zone: string, at: Date): string {
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
 
+const instantParam = z.iso.datetime({ offset: true });
+
+/**
+ * The schedule field's first value when the address names a time (an ISO instant): the wall time in the zone, only for a
+ * time still to come. A missing, unreadable or past value gives nothing, and the composer opens as it always did.
+ */
+export function startingWhen(raw: string | null, zone: string, now: Date): string | undefined {
+  const parsed = instantParam.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const at = new Date(parsed.data);
+  return at.getTime() > now.getTime() ? wallClock(zone, at) : undefined;
+}
+
 export const detailSchema = z.object({
   id: z.string(),
   current_version_id: z.string(),

@@ -1,0 +1,28 @@
+// The states a calendar item is shown in: the schedule states and the states of its first publish operation. The calendar
+// read accepts exactly these, and the screen's status filter must place every one in a group.
+export const CALENDAR_STATES = [
+  "draft",
+  "needs_approval",
+  "approved",
+  "scheduled",
+  "held",
+  "in_progress",
+  "settled",
+  "pending",
+  "claimed",
+  "processing",
+  "dispatching",
+  "provider_accepted",
+  "retry_wait",
+  "paused",
+  "blocked_reconnect",
+  "unknown_external_state",
+  "reconciling",
+  "needs_human",
+  "unverified",
+  "published",
+  "failed",
+  "cancelled",
+  "missed",
+  "superseded_after_unknown_outcome",
+] as const;

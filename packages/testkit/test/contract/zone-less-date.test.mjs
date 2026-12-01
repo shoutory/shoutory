@@ -20,6 +20,9 @@ const FOLDERS = [
   "apps/api/src/routes/posts",
   "apps/api/src/routes/operations",
   "apps/web/src/features/composer",
+  "apps/web/src/features/calendar",
+  "apps/api/src/routes/calendar",
+  "apps/api/src/routes/events",
   "apps/web/src/zones",
 ];
 // Each rule is read over the whole file text, so a call split over several lines is still seen; the optional third

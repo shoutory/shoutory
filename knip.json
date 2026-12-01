@@ -11,7 +11,7 @@
       "project": ["src/**", "test/**"]
     },
     "apps/web": {
-      "entry": ["src/theme/bootstrap.js", "scripts/*.mjs"],
+      "entry": ["src/theme/bootstrap.js", "src/zod-config.ts", "scripts/*.mjs"],
       "project": ["src/**", "scripts/**"],
       "ignoreDependencies": ["happy-dom", "@lingui/cli", "cldr-dates-full"]
     },

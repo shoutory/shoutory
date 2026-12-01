@@ -1,0 +1,317 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import type { ApiError } from "../../http/client";
+import { formatDate, tagOf } from "../../i18n/i18n";
+import { NotFoundPage } from "../../pages/system-pages";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
+import { Banner } from "../../ui/banner";
+import { Button } from "../../ui/button";
+import { EmptyState } from "../../ui/empty-state";
+import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
+import { useFormatPrefs } from "../../ui/localized";
+import { useNames } from "../posts/post-names";
+import { refusalWords } from "../posts/post-words";
+import { headingOf, slotOf, stepOf, todayIn } from "./calendar-dates";
+import { CalendarGrid } from "./calendar-grid";
+import { CalendarCard, CLOCK, LINK } from "./card";
+import { CalendarFilters, isFiltered } from "./filters";
+import { VIEWS, type View } from "./query-range";
+import { QuickView } from "./quick-view";
+import { useCalendar } from "./use-calendar";
+import { useMoveMode } from "./use-move-mode";
+
+type Go = (change: { view?: View; date?: string }) => void;
+
+function Toolbar({
+  view,
+  date,
+  zone,
+  heading,
+  onGo,
+}: {
+  view: View;
+  date: string;
+  zone: string;
+  heading: string;
+  onGo: Go;
+}) {
+  const { t } = useLingui();
+  const names: Record<View, string> = {
+    month: t({ id: "calendar.view.month", message: "Month" }),
+    week: t({ id: "calendar.view.week", message: "Week" }),
+    day: t({ id: "calendar.view.day", message: "Day" }),
+    list: t({ id: "calendar.view.list", message: "List" }),
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3" data-testid="calendar-toolbar">
+      <Button data-testid="calendar-today" onPress={() => onGo({ date: todayIn(zone) })}>
+        <Trans id="calendar.today">Today</Trans>
+      </Button>
+      <Button
+        data-testid="calendar-previous"
+        aria-label={t({ id: "calendar.previous", message: "Previous" })}
+        onPress={() => onGo({ date: stepOf(view, date, -1) })}
+      >
+        <span aria-hidden="true">‹</span>
+      </Button>
+      <Button
+        data-testid="calendar-next"
+        aria-label={t({ id: "calendar.next", message: "Next" })}
+        onPress={() => onGo({ date: stepOf(view, date, 1) })}
+      >
+        <span aria-hidden="true">›</span>
+      </Button>
+      <h2 className="font-heading text-xl" data-testid="calendar-heading" aria-live="polite">
+        {heading}
+      </h2>
+      <fieldset className="flex min-w-0 flex-wrap gap-2">
+        <legend className="sr-only">{t({ id: "calendar.views", message: "View" })}</legend>
+        {VIEWS.map((one) => (
+          <Button
+            key={one}
+            data-testid={`calendar-view-${one}`}
+            aria-pressed={view === one}
+            className="aria-pressed:ring-2 aria-pressed:ring-focus"
+            onPress={() => onGo({ view: one })}
+          >
+            {names[one]}
+          </Button>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
+// An empty slot is not a click target (the grid takes no clicks on empty cells), so the two things to do with free time
+// are links beside the grid: a new post at 09:00 of the day shown, and the queue editor. A day that has passed opens the
+// composer with no time.
+function SlotActions({ workspace, date, zone }: { workspace: string; date: string; zone: string }) {
+  const at = slotOf(date, zone, Date.now());
+  return (
+    <p className="flex flex-wrap gap-5" data-testid="calendar-slot-actions">
+      <Link
+        data-testid="calendar-new-here"
+        className={LINK}
+        to={`/w/${workspace}/posts/new${at === null ? "" : `?date=${encodeURIComponent(at)}`}`}
+      >
+        <Trans id="calendar.new_here">New post here</Trans>
+      </Link>
+      <Link data-testid="calendar-add-slot" className={LINK} to={`/w/${workspace}/queues`}>
+        <Trans id="calendar.add_slot">Add queue slot</Trans>
+      </Link>
+    </p>
+  );
+}
+
+function Empty({ filtered, canEdit, onClear }: { filtered: boolean; canEdit: boolean; onClear: () => void }) {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const { ws = "" } = useParams();
+  if (filtered) {
+    return (
+      <EmptyState
+        kind="filtered-out"
+        title={<Trans id="calendar.empty.filtered">No posts match these filters</Trans>}
+        onClearFilters={onClear}
+      />
+    );
+  }
+  return (
+    <EmptyState
+      kind="first-use"
+      title={<Trans id="calendar.empty.title">Nothing is scheduled for these days</Trans>}
+      {...(canEdit
+        ? {
+            action: {
+              label: t({ id: "calendar.empty.action", message: "New post" }),
+              onPress: () => void navigate(`/w/${ws}/posts/new`),
+              testId: "calendar-empty-new",
+            },
+          }
+        : {})}
+    >
+      <Trans id="calendar.empty.body">Schedule a post and it appears here, on its day.</Trans>
+    </EmptyState>
+  );
+}
+
+function Notes({ c, canEdit }: { c: ReturnType<typeof useCalendar>; canEdit: boolean }) {
+  const { state } = c;
+  if (state.status === "loading") {
+    return (
+      <LoadingStatus
+        label={<Trans id="calendar.loading">Loading the calendar</Trans>}
+        retry={c.reload}
+        className="min-h-24"
+      />
+    );
+  }
+  if (state.status === "failed") {
+    const forbidden = state.error.state === "forbidden";
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={state.error}
+        what={
+          forbidden ? (
+            <Trans id="calendar.forbidden.what">You cannot see this calendar</Trans>
+          ) : (
+            <Trans id="calendar.load.what">We could not load the calendar</Trans>
+          )
+        }
+        meaning={
+          forbidden ? (
+            <Trans id="calendar.forbidden.meaning">
+              Your role does not include posts. Ask an admin of this workspace.
+            </Trans>
+          ) : (
+            <Trans id="calendar.load.meaning">Nothing was changed. Try again.</Trans>
+          )
+        }
+        onRetry={c.reload}
+      />
+    );
+  }
+  return (
+    <>
+      {state.truncated ? (
+        <Banner tone="attention">
+          <Trans id="calendar.truncated">
+            Only the first 1000 posts of these days are shown. Choose fewer days or a filter to see the rest.
+          </Trans>
+        </Banner>
+      ) : null}
+      {state.items.length === 0 ? (
+        <Empty filtered={isFiltered(c.chosen)} canEdit={canEdit} onClear={c.clear} />
+      ) : null}
+    </>
+  );
+}
+
+// Shown while updates are paused: the screen is the last answer, and says how old it is.
+function AsOf({ at, zone }: { at: Date; zone: string }) {
+  const clock = formatDate(at, useFormatPrefs(), zone, CLOCK);
+  return (
+    <Banner tone="attention">
+      <span data-testid="calendar-as-of">
+        <Trans id="calendar.as_of">Live updates are paused. This is the calendar as of {clock}.</Trans>
+      </span>
+    </Banner>
+  );
+}
+
+// A move with the keyboard that the server refused: its reason in words, and nothing changed.
+function MoveRefusal({ error }: { error: ApiError }) {
+  const words = refusalWords(error);
+  return <ErrorPanel error={error} what={words.what} meaning={words.meaning} />;
+}
+
+// The grid with a card, drawn from the item an event names, in each of its places.
+function Grid({
+  c,
+  names,
+  onOpen,
+  movingId,
+}: {
+  c: ReturnType<typeof useCalendar>;
+  names: ReturnType<typeof useNames>;
+  onOpen: (id: string) => void;
+  movingId: string | null;
+}) {
+  return (
+    <CalendarGrid
+      view={c.view}
+      date={c.date}
+      zone={c.zone}
+      tag={tagOf(c.prefs)}
+      direction={c.prefs.locale === "ar" ? "rtl" : "ltr"}
+      firstDay={c.week.firstDay}
+      weekend={c.week.weekend}
+      events={c.events}
+      card={(id) => {
+        const found = c.byId.get(id);
+        if (found === undefined) return null;
+        const named = names(found.channel_id);
+        return (
+          <CalendarCard
+            item={found}
+            channel={named.channel}
+            provider={named.provider}
+            reconnect={named.row?.actions.includes("reconnect") ?? false}
+            zone={c.zone}
+            moving={found.variant_id === movingId}
+          />
+        );
+      }}
+      onOpen={onOpen}
+    />
+  );
+}
+
+function Screen({ workspace }: { workspace: string }) {
+  const c = useCalendar(workspace);
+  const names = useNames(workspace);
+  const canEdit = useCanEditPosts(workspace);
+  const [open, setOpen] = useState<string | null>(null);
+  const changed = c.changed;
+  const move = useMoveMode({
+    workspace,
+    byId: c.byId,
+    rtl: c.prefs.locale === "ar",
+    onMoved: c.refetch,
+  });
+  const opened = open === null ? undefined : c.byId.get(open);
+  const kinds = [...new Set(c.items.map((found) => found.author_kind))].sort();
+  return (
+    <section className="flex min-w-0 flex-col gap-4" data-testid="calendar-page" data-view={c.view}>
+      <h1 className="font-heading text-2xl">
+        <Trans id="calendar.title">Calendar</Trans>
+      </h1>
+      <Toolbar
+        view={c.view}
+        date={c.date}
+        zone={c.zone}
+        heading={headingOf(c.view, c.date, c.prefs, c.week.firstDay)}
+        onGo={c.go}
+      />
+      <CalendarFilters workspace={workspace} chosen={c.chosen} kinds={kinds} onChange={c.choose} />
+      {canEdit ? <SlotActions workspace={workspace} date={c.date} zone={c.zone} /> : null}
+      {c.asOf === null ? null : <AsOf at={c.asOf} zone={c.zone} />}
+      <p role="status" className="sr-only" data-testid="calendar-changes">
+        {changed === 0 ? null : (
+          <Trans id="calendar.changed">The calendar was updated: {changed} changed.</Trans>
+        )}
+      </p>
+      <Notes c={c} canEdit={canEdit} />
+      <p role="status" data-testid="move-live" className="sr-only">
+        {move.message}
+      </p>
+      {move.failure === null ? null : <MoveRefusal error={move.failure} />}
+      {c.state.status === "failed" ? null : (
+        <Grid c={c} names={names} onOpen={setOpen} movingId={move.movingId} />
+      )}
+      {opened === undefined ? null : (
+        <QuickView
+          workspace={workspace}
+          item={opened}
+          channel={names(opened.channel_id).channel}
+          provider={names(opened.channel_id).provider}
+          reconnect={names(opened.channel_id).row?.actions.includes("reconnect") ?? false}
+          zone={c.zone}
+          onClose={() => setOpen(null)}
+          onMoved={c.refetch}
+        />
+      )}
+    </section>
+  );
+}
+
+export function CalendarPage() {
+  const { ws = "" } = useParams();
+  const shell = useShellData();
+  if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
+  // Keyed by the workspace, so nothing of one workspace survives on the next.
+  return <Screen key={ws} workspace={ws} />;
+}

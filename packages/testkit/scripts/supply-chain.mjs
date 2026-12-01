@@ -64,6 +64,21 @@ const WORKSPACE_MANIFESTS = [
   /^(apps|packages)\/[^/]+\/package\.json$/,
   /^packages\/providers\/[^/]+\/package\.json$/,
 ];
+// The calendar packages the lockfile may resolve: the free FullCalendar 7 set, named exactly. Every name under the two
+// vendor scopes found anywhere in the lockfile (a package key or a dependency line) must be one of them, so a premium or
+// version 6 package is refused whoever depends on it.
+const CALENDAR_PACKAGES = new Set([
+  "@fullcalendar/react",
+  "@fullcalendar/core",
+  "@full-ui/headless-calendar",
+]);
+export function fullcalendarProblems(lockText) {
+  const names = new Set(lockText.match(/@(?:fullcalendar|full-ui)\/[a-z0-9][a-z0-9.-]*/g) ?? []);
+  return [...names]
+    .filter((name) => !CALENDAR_PACKAGES.has(name))
+    .map((name) => `${name} is not in the free calendar package set`);
+}
+
 export function lockfileChangeProblems(changed) {
   const manifest = changed.some((file) => WORKSPACE_MANIFESTS.some((pattern) => pattern.test(file)));
   return changed.includes("pnpm-lock.yaml") && !manifest
@@ -128,6 +143,7 @@ function main() {
     ...licenceProblems(pnpmLicences(), allowed, allowedPackages),
     ...lockfileChangeProblems(changedFiles()),
     ...lockProblems(readFileSync("pnpm-lock.yaml", "utf8")),
+    ...fullcalendarProblems(readFileSync("pnpm-lock.yaml", "utf8")),
     ...exclusionProblems(readFileSync("pnpm-workspace.yaml", "utf8"), new Date().toISOString().slice(0, 10)),
     ...cardProblems(manifests, readFileSync("docs/dependencies.md", "utf8")),
   ];

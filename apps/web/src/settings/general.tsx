@@ -16,6 +16,7 @@ import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
 import { ArchiveControl } from "./archive";
 import { SWATCHES } from "./swatches";
+import { type WeekDraft, WeekFields } from "./week-fields";
 import { AvatarPicker } from "./workspace-avatar";
 
 const MAX_NAME = 128;
@@ -28,6 +29,8 @@ const profileSchema = z.object({
   colour: z.string().nullable(),
   default_tz: z.string(),
   lateness_tolerance_minutes: z.number().int(),
+  week_start: z.number().int().nullable().default(null),
+  weekend_days: z.array(z.number().int()).nullable().default(null),
 });
 type Profile = z.infer<typeof profileSchema>;
 
@@ -38,6 +41,7 @@ interface Draft {
   zone: string;
   /** Minutes as typed: it stays text so a half-typed or wrong value is shown, not corrected. */
   lateness: string;
+  week: WeekDraft;
 }
 const draftOf = (profile: Profile): Draft => ({
   name: profile.name,
@@ -45,6 +49,7 @@ const draftOf = (profile: Profile): Draft => ({
   colour: profile.colour,
   zone: profile.default_tz,
   lateness: String(profile.lateness_tolerance_minutes),
+  week: { start: profile.week_start, weekend: profile.weekend_days },
 });
 
 const LATENESS_MIN = 5;
@@ -59,8 +64,13 @@ const latenessOf = (text: string): number | null => {
   return minutes >= LATENESS_MIN && minutes <= LATENESS_MAX ? minutes : null;
 };
 
+const sameDays = (a: readonly number[] | null, b: readonly number[] | null) =>
+  a === null || b === null ? a === b : a.length === b.length && a.every((day, at) => day === b[at]);
+
 function changesOf(draft: Draft, saved: Profile) {
-  const changes: Record<string, string | number> = {};
+  const changes: Record<string, string | number | readonly number[] | null> = {};
+  if (draft.week.start !== saved.week_start) changes.week_start = draft.week.start;
+  if (!sameDays(draft.week.weekend, saved.weekend_days)) changes.weekend_days = draft.week.weekend;
   if (draft.name.trim() !== saved.name) changes.name = draft.name.trim();
   if (draft.slug.trim() !== saved.slug) changes.slug = draft.slug.trim();
   if (draft.colour !== null && draft.colour !== saved.colour) changes.colour = draft.colour;
@@ -309,6 +319,7 @@ function GeneralForm({ profile, canEdit }: { profile: Profile; canEdit: boolean 
         onChange={(zone) => g.edit({ zone })}
         isReadOnly={!canEdit}
       />
+      <WeekFields value={g.draft.week} onChange={(week) => g.edit({ week })} readOnly={!canEdit} />
       {canEdit ? (
         <SubmitButton pending={g.save.pending} online={g.save.online}>
           <Trans id="account.profile.save">Save</Trans>

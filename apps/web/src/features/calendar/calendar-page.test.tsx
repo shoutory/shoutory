@@ -1,0 +1,195 @@
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { click, closeApp, json, refusal } from "../../../test/support/app";
+import {
+  answerOf,
+  cardTexts,
+  item,
+  openCalendar,
+  SEEDED,
+  waitForCards,
+} from "../../../test/support/calendar-api";
+import { byId, type Call } from "../../../test/support/composer-api";
+
+// The calendar screen: the four views over the items one read answers, the range in the address, the week and the view it
+// opens with, and what a late or failed read does. The filters, the quick view and the live stream have their own files.
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  closeApp();
+});
+
+const calendarCalls = (calls: Call[]) => calls.filter((call) => call.path === "calendar");
+const WEEK = "/w/w1/calendar?view=week&date=2026-12-02";
+
+describe("the calendar screen", () => {
+  it.each(["month", "week", "day", "list"] as const)(
+    "shows the seeded items in the %s view",
+    async (view) => {
+      const { host } = await openCalendar(`/w/w1/calendar?view=${view}&date=2026-12-02`);
+      await waitForCards();
+      expect(cardTexts()).toEqual(expect.arrayContaining(["Morning launch", "Second post"]));
+      expect(byId("calendar-page")?.getAttribute("data-view")).toBe(view);
+      expect(host.querySelector("h1")?.textContent).toBe("Calendar");
+    },
+  );
+
+  it("reads the instants of the week it shows, in the viewer's zone, from the address", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Riyadh");
+    const { calls } = await openCalendar(WEEK);
+    await waitForCards();
+    const query = calendarCalls(calls)[0]?.query;
+    // Sunday 29 November to Sunday 6 December in Riyadh, +03:00.
+    expect([query?.get("from"), query?.get("to")]).toEqual(["2026-11-28T21:00:00Z", "2026-12-05T21:00:00Z"]);
+  });
+
+  it("moves to the next week on Next and keeps the view and date in the address", async () => {
+    const { calls, router } = await openCalendar(WEEK);
+    await waitForCards();
+    const first = calendarCalls(calls).length;
+    click(byId("calendar-next") as HTMLElement);
+    await vi.waitFor(() => expect(calendarCalls(calls).length).toBe(first + 1));
+    expect(router.state.location.search).toBe("?view=week&date=2026-12-09");
+  });
+});
+
+describe("the week and the view the screen opens with", () => {
+  const profile = (week: Record<string, unknown>) => () =>
+    json({
+      data: {
+        id: "w1",
+        organization_id: "o1",
+        name: "Acme One",
+        slug: "acme-one",
+        colour: null,
+        default_tz: "UTC",
+        lateness_tolerance_minutes: 120,
+        week_start: null,
+        weekend_days: null,
+        ...week,
+      },
+    });
+  const fromOf = async (others: Parameters<typeof openCalendar>[2], user?: string) => {
+    localStorage.setItem("shoutory.zone", "UTC");
+    if (user !== undefined) localStorage.setItem("shoutory.week_start", user);
+    const { calls } = await openCalendar(WEEK, undefined, others);
+    await waitForCards();
+    return calendarCalls(calls)[0]?.query.get("from");
+  };
+
+  it.each([
+    ["the language's first day (Sunday) when the workspace sets none", {}, undefined, "2026-11-29T00:00:00Z"],
+    [
+      "the workspace's first day over the language's",
+      { workspaceProfile: profile({ week_start: 1 }) },
+      undefined,
+      "2026-11-30T00:00:00Z",
+    ],
+    [
+      "the person's own first day over the workspace's",
+      { workspaceProfile: profile({ week_start: 1 }) },
+      "2",
+      "2026-12-01T00:00:00Z",
+    ],
+    [
+      "the language's first day when the workspace read fails",
+      { workspaceProfile: () => refusal("internal_error", 500) },
+      undefined,
+      "2026-11-29T00:00:00Z",
+    ],
+  ])("starts the week on %s", async (_name, others, user, from) => {
+    expect(await fromOf(others, user)).toBe(from);
+  });
+});
+
+describe("what the person chose shows on the screen", () => {
+  it("writes the heading and the card times in the digits the person chose", async () => {
+    localStorage.setItem("shoutory.digits", "arab");
+    localStorage.setItem("shoutory.zone", "UTC");
+    await openCalendar(WEEK);
+    await waitForCards();
+    expect(byId("calendar-heading")?.textContent).toMatch(/[٠-٩]/);
+    expect(byId("calendar-heading")?.textContent).not.toMatch(/[0-9]/);
+    expect(byId("card-time")?.textContent).toMatch(/[٠-٩]/);
+  });
+
+  it("opens in the stored view when the address names none, and stores a view the person picks", async () => {
+    localStorage.setItem("shoutory.calendar_view", "month");
+    await openCalendar("/w/w1/calendar?date=2026-12-02");
+    await waitForCards();
+    expect(byId("calendar-page")?.getAttribute("data-view")).toBe("month");
+    click(byId("calendar-view-day") as HTMLElement);
+    await vi.waitFor(() => expect(byId("calendar-page")?.getAttribute("data-view")).toBe("day"));
+    expect(localStorage.getItem("shoutory.calendar_view")).toBe("day");
+  });
+});
+
+describe("a late or failed read", () => {
+  it("ignores the answer of a range the person has left", async () => {
+    let release: (answer: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const { calls } = await openCalendar(WEEK, (call) =>
+      call.query.get("from")?.startsWith("2026-11-29")
+        ? late
+        : answerOf([item("c", "2026-12-10T09:00:00.000Z", "Next week post")]),
+    );
+    click(byId("calendar-next") as HTMLElement);
+    await vi.waitFor(() => expect(calendarCalls(calls).length).toBe(2));
+    await vi.waitFor(() => expect(cardTexts()).toContain("Next week post"));
+    await act(async () => {
+      release(answerOf(SEEDED));
+    });
+    expect(cardTexts()).not.toContain("Morning launch");
+  });
+});
+
+describe("a read that fails for a new range or workspace", () => {
+  it("shows the error state, not the old week, when the read for the next week fails", async () => {
+    localStorage.setItem("shoutory.zone", "UTC");
+    const { calls } = await openCalendar(WEEK, (call) =>
+      call.query.get("from")?.startsWith("2026-11-29") ? answerOf(SEEDED) : refusal("internal_error", 500),
+    );
+    await waitForCards();
+    click(byId("calendar-next") as HTMLElement);
+    await vi.waitFor(() => expect(calendarCalls(calls).length).toBe(2));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        "We could not load the calendar",
+      ),
+    );
+    expect(byId("calendar-as-of")).toBeNull();
+  });
+
+  it("shows only the error of the new workspace when its read fails with the old one's items loaded", async () => {
+    const { router } = await openCalendar(WEEK);
+    await waitForCards();
+    await act(async () => void (await router.navigate("/w/w2/calendar?view=week&date=2026-12-02")));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        "We could not load the calendar",
+      ),
+    );
+    expect(cardTexts()).toEqual([]);
+  });
+
+  it("says what failed and retries on a server error", async () => {
+    let attempts = 0;
+    await openCalendar(WEEK, () => {
+      attempts += 1;
+      return attempts === 1 ? refusal("internal_error", 500) : answerOf(SEEDED);
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        "We could not load the calendar",
+      ),
+    );
+    click(
+      [...document.querySelectorAll<HTMLElement>("button")].find(
+        (button) => button.textContent === "Retry",
+      ) as HTMLElement,
+    );
+    await waitForCards();
+  });
+});

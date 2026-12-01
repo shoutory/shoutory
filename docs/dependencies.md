@@ -291,6 +291,19 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: shadcn and Radix (React Aria is the chosen accessible component library); hand-written widgets (accessibility behaviour is infrastructure we
   do not reinvent).
 
+## @fullcalendar/react 7.1.5
+
+- Used for: the month, week, day and list views of the calendar screen in `apps/web/src/features/calendar`. Views come from
+  its subpaths (`daygrid`, `timegrid`, `list`), the layout from `skeleton.css` and the look from its `classic` theme subpath,
+  whose `--fc-classic-*` variables our stylesheet sets from the design tokens. No interaction plugin is used (`eventClick`
+  does not need it).
+- Licence: MIT (the package and its two dependencies, `@fullcalendar/core` and `@full-ui/headless-calendar`, the only
+  `@fullcalendar` and `@full-ui` entries of the lockfile; a contract test refuses any other). Published 2026-11-12, more than
+  14 days before adoption. Its install scripts: none. Peer `temporal-polyfill` is already pinned.
+- Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
+- Rejected: the premium scheduler packages (commercial licence); a hand-written calendar grid (the month and week layout with
+  keyboard and zone handling is infrastructure we do not reinvent).
+
 ## @types/react 19.3.0
 
 - Used for: the type declarations of `react` under strict TypeScript in `apps/web` (a development dependency). Types only, no
@@ -422,11 +435,12 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: IANA last segments in English only (an Arabic page would show English cities), a hand-written list of about 80
   cities (drifts from CLDR and the server's zone list).
 
-## @playwright/test 1.64.1
+## @playwright/test 1.65.1
 
 - Used for: the end-to-end specs in `e2e/` (a root development dependency; nothing of it ships). It drives one Chromium
-  against the production image started from the self-host compose file.
-- Licence: Apache-2.0. Published 2026-10-14, more than 14 days before adoption. The package has no install script; the
+  against the production image started from the self-host compose file. 1.65 is the first line whose fake clock answers
+  `Intl.DateTimeFormat().format(0)` with the epoch and not with the clock's time.
+- Licence: Apache-2.0. Published 2026-11-13, more than 14 days before adoption. The package has no install script; the
   browser is fetched only by `playwright install chromium`, at a revision the pinned package fixes, from the Playwright
   download hosts. It runs in CI and on a developer machine, never in the image; the stack it tests is built by compose
   from the digest-pinned base images of the Dockerfile.

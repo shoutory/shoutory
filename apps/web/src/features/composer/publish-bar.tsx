@@ -25,6 +25,8 @@ export interface PublishProps {
   workspace: string;
   postId: string | undefined;
   zone: string;
+  /** The first value of the schedule field for a post that is not scheduled yet. */
+  initialWhen?: string;
   selected: readonly string[];
   targets: readonly Target[];
   channelOk: (channelId: string) => boolean;
@@ -123,7 +125,7 @@ function ZoneFields({
   );
 }
 
-function ScheduleField({
+export function ScheduleField({
   zone,
   onZone,
   value,
@@ -218,7 +220,7 @@ const INLINE = new Set([
   "in_the_past",
 ]);
 
-function problemOf(passed: boolean, reason: string): string | null {
+export function problemOf(passed: boolean, reason: string): string | null {
   if (passed || reason === "in_the_past") return "passed";
   return INLINE.has(reason) ? reason : null;
 }
@@ -252,7 +254,7 @@ function shown(props: PublishProps, error: unknown): unknown {
 // The time being chosen, and whether it has passed or needs a choice between its two occurrences.
 function useWhen(props: PublishProps, clear: () => void) {
   const [first] = useState(() => firstScheduled(props.targets, props.selected, props.zone));
-  const [local, setLocal] = useState(first.local);
+  const [local, setLocal] = useState(first.local || (props.initialWhen ?? ""));
   const [zone, setZone] = useState(first.zone);
   const [fold, setFold] = useState(first.fold);
   const [passed, setPassed] = useState(false);

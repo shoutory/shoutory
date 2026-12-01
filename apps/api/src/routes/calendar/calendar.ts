@@ -1,3 +1,4 @@
+import { CALENDAR_STATES } from "@shoutory/core/calendar";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -11,33 +12,6 @@ import { idList } from "../posts/posts.js";
 const MAX_RANGE_MS = 62 * 86_400_000;
 const MAX_ITEMS = 1000;
 const instant = z.iso.datetime({ offset: true }).transform((text) => new Date(text));
-// The states a target is shown in: the schedule states and the states of its first publish operation.
-const CALENDAR_STATES = [
-  "draft",
-  "needs_approval",
-  "approved",
-  "scheduled",
-  "held",
-  "in_progress",
-  "settled",
-  "pending",
-  "claimed",
-  "processing",
-  "dispatching",
-  "provider_accepted",
-  "retry_wait",
-  "paused",
-  "blocked_reconnect",
-  "unknown_external_state",
-  "reconciling",
-  "needs_human",
-  "unverified",
-  "published",
-  "failed",
-  "cancelled",
-  "missed",
-  "superseded_after_unknown_outcome",
-] as const;
 const states = z
   .string()
   .transform((text) => text.split(","))

@@ -48,7 +48,10 @@ function forwarder(targets: ReadonlyMap<string, URL>, gate: Gate) {
         answer.pipe(outgoing);
       },
     );
-    onward.on("error", () => outgoing.writeHead(502).end());
+    onward.on("error", () => (outgoing.headersSent ? outgoing.destroy() : outgoing.writeHead(502).end()));
+    // A browser that leaves ends the request to the target too; without this an event stream the browser closed keeps
+    // its slot on the app until the app next fails to write to it.
+    outgoing.on("close", () => onward.destroy());
     incoming.pipe(onward);
   };
 }

@@ -40,6 +40,7 @@ vi.mock("../../zones/zone-pair", async (original) => {
 
 afterEach(() => {
   polyfill.fails = false;
+  vi.useRealTimers();
   vi.restoreAllMocks();
   closeApp();
 });
@@ -100,6 +101,9 @@ describe("the zone of a post while choosing the time", () => {
   ] as const)(
     "%s: offers the zone, shows the pair line, and sends due_tz",
     async (locale, label, city, tokyo, cairo) => {
+      // 11:00 in Tokyo is 02:00 UTC, which the real clock passes every day; the picked time must still be ahead.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
       localStorage.setItem("shoutory.zone", "Europe/Berlin");
       const { stub } = await open({}, locale);
       await when("2026-12-01T11:00");
