@@ -1,0 +1,913 @@
+import { randomUUID } from "node:crypto";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
+import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  addWorkspaceMember,
+  seedChannel,
+  seedOrganization,
+  seedWorkspace,
+  signedUser,
+} from "../support/tenancy.js";
+import { type Fixture, PEPPER, startFixture, WEB } from "./auth/harness.js";
+
+// The bulk import routes: what another workspace's ids answer, who may call each route, the key of the commit, what a
+// log never holds, and the rows that fail at validation or at commit because their channel is not connected.
+type User = { id: string; cookie: string };
+const manifest = manifestSchema.parse({
+  ...fixtureOAuthManifest,
+  providerDefault: { max_length: 280, sensitive: false, tag: "x" },
+});
+let fx: Fixture;
+let ws: string;
+let other: string;
+let channel: string;
+let theirChannel: string;
+const users: Record<string, User> = {};
+const user = (name: string): User => {
+  const found = users[name];
+  if (!found) throw new Error(`no user ${name}`);
+  return found;
+};
+const SEATS = ["owner", "admin", "editor", "approver", "viewer"] as const;
+const base = (workspace: string) => `/api/v1/workspaces/${workspace}`;
+let counter = 0;
+// A file travels as raw text, so it goes to the app directly; the fixture's request helper would wrap it in JSON.
+let nextHost = 0;
+const send = (
+  who: User,
+  method: string,
+  path: string,
+  body?: string | Uint8Array,
+  headers: Record<string, string> = {},
+) =>
+  fx.app.request(
+    path,
+    {
+      method,
+      headers: { ...WEB, cookie: who.cookie, ...headers },
+      ...(body === undefined ? {} : { body }),
+    },
+    { incoming: { socket: { remoteAddress: `192.0.2.${(++nextHost % 250) + 1}` } } },
+  );
+const errorOf = async (answer: Response) =>
+  ((await answer.json()) as { error?: { code: string; details?: Record<string, unknown> } }).error;
+const dataOf = async (answer: Response) => ((await answer.json()) as { data: Record<string, unknown> }).data;
+
+const HEADER = "channels,local_date,local_time,text,time_zone,fold,media_ids,labels,campaign";
+const line = (cells: Partial<Record<string, string>>) =>
+  [
+    cells.channels ?? channel,
+    cells.local_date ?? "2031-06-01",
+    cells.local_time ?? "09:00",
+    cells.text ?? "hello",
+    cells.time_zone ?? "",
+    cells.fold ?? "",
+    cells.media_ids ?? "",
+    cells.labels ?? "",
+    cells.campaign ?? "",
+  ].join(",");
+const file = (...lines: string[]) => [HEADER, ...lines].join("\n");
+
+async function upload(who: User, workspace: string, text: string, name = `posts-${++counter}.csv`) {
+  return send(who, "PUT", `${base(workspace)}/imports?file_name=${name}`, text, {
+    "content-type": "text/csv; charset=utf-8",
+    "content-length": String(Buffer.byteLength(text)),
+  });
+}
+async function staged(who: User, workspace: string, text: string): Promise<string> {
+  const made = await upload(who, workspace, text);
+  expect(made.status).toBe(201);
+  return (await dataOf(made)).id as string;
+}
+const validate = (who: User, job: string, workspace = ws) =>
+  send(who, "POST", `${base(workspace)}/imports/${job}/validate`);
+const commit = (
+  who: User,
+  job: string,
+  headers: Record<string, string> = { "idempotency-key": "import-key" },
+) => send(who, "POST", `${base(ws)}/imports/${job}/commit`, undefined, headers);
+const rowsOf = async (who: User, job: string, only = "") => {
+  const answer = await send(who, "GET", `${base(ws)}/imports/${job}/rows${only}`);
+  return ((await answer.json()) as { data: { items: Record<string, unknown>[] } }).data.items;
+};
+
+beforeAll(async () => {
+  fx = await startFixture({
+    channels: {
+      providers: {
+        fixture_oauth: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+          manifest,
+        },
+      },
+      fetch,
+      pepper: new SealedSecret(PEPPER),
+    },
+  });
+  const founder = await signedUser(fx, "import-org");
+  ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  for (const seatName of SEATS) {
+    users[seatName] = await signedUser(fx, `import-${seatName}`);
+    await addWorkspaceMember(fx, ws, user(seatName).id, seatName);
+  }
+  users.foreign = await signedUser(fx, "import-foreign");
+  other = await seedWorkspace(fx, await seedOrganization(fx, user("foreign").id));
+  await addWorkspaceMember(fx, other, user("foreign").id, "owner");
+  channel = await seedChannel(fx, ws, "connected", "import-c1", "fixture_oauth");
+  theirChannel = await seedChannel(fx, other, "connected", "import-c2", "fixture_oauth");
+});
+afterAll(() => fx.close());
+// A workspace holds ten open jobs at most, so each test starts with none.
+afterEach(() =>
+  fx.admin((client) =>
+    client.query("DELETE FROM app.import_jobs WHERE workspace_id = ANY ($1::uuid[])", [[ws, other]]),
+  ),
+);
+
+describe("another workspace's channel, medium, label and campaign", () => {
+  async function theirs() {
+    const ids = { medium: randomUUID(), label: randomUUID(), campaign: randomUUID() };
+    const name = `Theirs ${ids.label}`;
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, source, created_by, state, sha256)
+         VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'theirs.png', 'upload',
+           $3::uuid, 'ready', sha256(convert_to($1::text, 'UTF8')))`,
+        [ids.medium, other, user("foreign").id],
+      );
+      await client.query(
+        "INSERT INTO app.labels (id, workspace_id, name, colour) VALUES ($1, $2, $3, 'red')",
+        [ids.label, other, name],
+      );
+      await client.query(
+        "INSERT INTO app.campaigns (id, workspace_id, name, colour) VALUES ($1, $2, $3, 'green')",
+        [ids.campaign, other, name],
+      );
+    });
+    return { ...ids, name };
+  }
+  const CELLS: [string, string, (t: Awaited<ReturnType<typeof theirs>>) => Record<string, string>][] = [
+    ["channel", "unknown_channel", () => ({ channels: theirChannel })],
+    ["medium", "unknown_media", (t) => ({ media_ids: t.medium })],
+    ["label", "unknown_label", (t) => ({ labels: t.name })],
+    ["campaign", "unknown_campaign", (t) => ({ campaign: t.name })],
+  ];
+  const MISSING: Record<string, Record<string, string>> = {
+    channel: { channels: randomUUID() },
+    medium: { media_ids: randomUUID() },
+    label: { labels: "No such label" },
+    campaign: { campaign: "No such campaign" },
+  };
+  it.each(CELLS)("a foreign %s answers %s, exactly as a missing one", async (what, reason, cells) => {
+    const [foreign, missing] = [
+      await staged(user("editor"), ws, file(line(cells(await theirs())))),
+      await staged(user("editor"), ws, file(line(MISSING[what] ?? {}))),
+    ];
+    await validate(user("editor"), foreign);
+    await validate(user("editor"), missing);
+    const [a, b] = [
+      await rowsOf(user("editor"), foreign, "?only=invalid"),
+      await rowsOf(user("editor"), missing, "?only=invalid"),
+    ];
+    expect(a[0]?.errors).toEqual([{ reason, column: expect.any(String) }]);
+    expect(a[0]?.errors).toEqual(b[0]?.errors);
+  });
+
+  it("the same file uploaded in two workspaces stages two jobs", async () => {
+    const same = file(line({ text: "same file in two workspaces" }));
+    const [mine, theirsJob] = [
+      await upload(user("editor"), ws, same, "same.csv"),
+      await upload(user("foreign"), other, same, "same.csv"),
+    ];
+    expect([mine.status, theirsJob.status]).toEqual([201, 201]);
+    expect((await dataOf(mine)).id).not.toBe((await dataOf(theirsJob)).id);
+  });
+});
+
+interface Route {
+  name: string;
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  path: (job: string) => string;
+  write: boolean;
+}
+const ROUTES: Route[] = [
+  { name: "template", method: "GET", path: () => "/imports/template.csv", write: false },
+  { name: "job", method: "GET", path: (job) => `/imports/${job}`, write: false },
+  { name: "rows", method: "GET", path: (job) => `/imports/${job}/rows`, write: false },
+  { name: "errors file", method: "GET", path: (job) => `/imports/${job}/errors.csv`, write: false },
+  { name: "validate", method: "POST", path: (job) => `/imports/${job}/validate`, write: true },
+  { name: "commit", method: "POST", path: (job) => `/imports/${job}/commit`, write: true },
+  { name: "cancel", method: "DELETE", path: (job) => `/imports/${job}`, write: true },
+];
+const MAY_EDIT: Record<string, boolean> = {
+  owner: true,
+  admin: true,
+  editor: true,
+  approver: false,
+  viewer: false,
+};
+const routeNamed = (name: string): Route => {
+  const found = ROUTES.find((one) => one.name === name);
+  if (!found) throw new Error(`no route ${name}`);
+  return found;
+};
+
+describe("who may call the import routes", () => {
+  it.each(SEATS)("%s may upload only with posts.edit", async (seatName) => {
+    const answered = await upload(user(seatName), ws, file(line({ text: `seat ${seatName}` })));
+    if (MAY_EDIT[seatName]) return expect(answered.status).toBe(201);
+    expect([answered.status, (await errorOf(answered))?.code]).toEqual([403, "forbidden"]);
+  });
+
+  const CASES = ROUTES.flatMap((route) => SEATS.map((seatName) => [route.name, seatName] as const));
+  it.each(CASES)(
+    "%s: %s is allowed or answers 403 by the permission the route needs",
+    async (name, seatName) => {
+      const route = routeNamed(name);
+      const job = await staged(user("owner"), ws, file(line({ text: `${name} ${seatName}` })));
+      await validate(user("owner"), job);
+      const answered = await send(user(seatName), route.method, `${base(ws)}${route.path(job)}`, undefined, {
+        "idempotency-key": `key-${++counter}`,
+      });
+      if (route.write && !MAY_EDIT[seatName]) {
+        expect([answered.status, (await errorOf(answered))?.code]).toEqual([403, "forbidden"]);
+      } else {
+        expect(answered.status).toBeLessThan(300);
+      }
+    },
+  );
+});
+
+describe("a job of another workspace and the key of a commit", () => {
+  const JOB_ROUTES = ROUTES.filter((route) => route.name !== "template").map((route) => route.name);
+  it.each(JOB_ROUTES)("%s answers not_found for a job of another workspace", async (name) => {
+    const route = routeNamed(name);
+    const theirJob = await staged(
+      user("foreign"),
+      other,
+      file(line({ channels: theirChannel, text: `foreign ${name}` })),
+    );
+    const answered = await send(
+      user("owner"),
+      route.method,
+      `${base(ws)}${route.path(theirJob)}`,
+      undefined,
+      {
+        "idempotency-key": `key-${++counter}`,
+      },
+    );
+    expect([answered.status, (await errorOf(answered))?.code]).toEqual([404, "not_found"]);
+    expect((await send(user("foreign"), "GET", `${base(other)}/imports/${theirJob}/rows`)).status).toBe(200);
+  });
+
+  it("a commit without an Idempotency-Key is 400 idempotency_key_required and imports nothing", async () => {
+    const job = await staged(user("owner"), ws, file(line({ text: "no key" })));
+    await validate(user("owner"), job);
+    const refused = await commit(user("owner"), job, {});
+    const error = await errorOf(refused);
+    expect([refused.status, error?.code, error?.details?.reason]).toEqual([
+      400,
+      "validation_failed",
+      "idempotency_key_required",
+    ]);
+    expect((await rowsOf(user("owner"), job))[0]?.post_id).toBeNull();
+  });
+});
+
+describe("what a log never holds", () => {
+  const CANARY = "import-canary-value-0001";
+  const FORMS = [
+    CANARY,
+    encodeURIComponent(CANARY),
+    Buffer.from(CANARY).toString("hex"),
+    Buffer.from(CANARY).toString("base64"),
+    JSON.stringify(CANARY).slice(1, -1),
+  ];
+  it("a cell of a refused file and a cell of a failed request never reach the log", async () => {
+    const refused = await upload(user("editor"), ws, `channels,${CANARY}\nx,y\n`);
+    expect(refused.status).toBe(422);
+    const job = await staged(user("editor"), ws, file(line({ text: CANARY, labels: CANARY })));
+    await validate(user("editor"), job);
+    const failed = await fx.request(
+      `${base(ws)}/imports/${job}/validate`,
+      { method: "POST", headers: { cookie: user("editor").cookie } },
+      fx.appOn("postgres://shoutory_app:none@127.0.0.1:1/none"),
+    );
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    const logged = fx.logged.join("\n");
+    for (const form of FORMS) expect(logged).not.toContain(form);
+  });
+});
+
+describe("a row whose channel is not connected", () => {
+  it("is invalid at validation with channel_not_connected, and the other rows import", async () => {
+    const off = await seedChannel(fx, ws, "disabled", "import-off", "fixture_oauth");
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "on" }), line({ channels: off, text: "off" })),
+    );
+    const answered = await validate(user("editor"), job);
+    expect(await dataOf(answered)).toMatchObject({ state: "validated", total: 2, valid: 1, invalid: 1 });
+    expect((await rowsOf(user("editor"), job, "?only=invalid"))[0]?.errors).toEqual([
+      { reason: "channel_not_connected", column: "channels" },
+    ]);
+    const done = await commit(user("editor"), job);
+    expect(await dataOf(done)).toMatchObject({ state: "done", imported: 1, failed: 0 });
+  });
+
+  it("is marked commit_error when the channel is disabled after validation, and the other rows import", async () => {
+    const soon = await seedChannel(fx, ws, "connected", "import-soon-off", "fixture_oauth");
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "stays" }), line({ channels: soon, text: "goes" })),
+    );
+    await validate(user("editor"), job);
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.channels SET connection_state = 'disabled', state_reason = 'admin_disabled' WHERE id = $1",
+        [soon],
+      ),
+    );
+    const done = await commit(user("editor"), job);
+    expect(await dataOf(done)).toMatchObject({ state: "done", imported: 1, failed: 1 });
+    const items = await rowsOf(user("editor"), job);
+    expect(items.map((item) => [item.post_id === null, item.commit_error])).toEqual([
+      [false, null],
+      [true, "channel_not_connected"],
+    ]);
+  });
+});
+
+const jobsOf = async (workspace = ws) =>
+  (
+    await fx.admin((client) =>
+      client.query("SELECT count(*)::int AS n FROM app.import_jobs WHERE workspace_id = $1", [workspace]),
+    )
+  ).rows[0].n as number;
+const raw = (bytes: Uint8Array | string, name = `raw-${++counter}.csv`, declared?: number) =>
+  send(user("editor"), "PUT", `${base(ws)}/imports?file_name=${name}`, bytes, {
+    "content-type": "text/csv",
+    "content-length": String(declared ?? Buffer.byteLength(bytes)),
+  });
+const refusal = async (answer: Response) => {
+  const error = await errorOf(answer.clone());
+  return [answer.status, error?.code, error?.details?.reason] as const;
+};
+
+describe("the header of the file", () => {
+  const CASES: [string, string, string, string[] | undefined][] = [
+    ["a missing required column", "channels,local_date,local_time", "missing_column", ["text"]],
+    ["an unknown column", `${HEADER},colour`, "unknown_column", ["colour"]],
+    ["a repeated column", `${HEADER},text`, "repeated_column", ["text"]],
+  ];
+  it.each(CASES)(
+    "%s refuses the file, names the expected columns and stages nothing",
+    async (_name, header, reason, columns) => {
+      const answered = await raw(
+        `${header}\n${header
+          .split(",")
+          .map(() => "x")
+          .join(",")}\n`,
+      );
+      expect(await refusal(answered)).toEqual([422, "unprocessable_content", reason]);
+      const details = (await errorOf(answered))?.details;
+      expect(details?.columns).toEqual(columns);
+      expect(details?.expected).toEqual(HEADER.split(","));
+      expect(await jobsOf()).toBe(0);
+    },
+  );
+
+  it.each([
+    ["reordered columns", `text,local_time,local_date,channels\nhello,09:00,2031-06-01,${channel}`],
+    [
+      "differing case and surrounding spaces",
+      ` Channels , LOCAL_DATE,local_time ,TEXT\n${channel},2031-06-01,09:00,hello`,
+    ],
+    [
+      "the error file's last column",
+      `channels,local_date,local_time,text,errors\n${channel},2031-06-01,09:00,hello,in_the_past`,
+    ],
+  ])("%s pass", async (_name, text) => {
+    expect((await raw(text)).status).toBe(201);
+  });
+});
+
+const rowsOf200 = (count: number) => Array.from({ length: count }, (_, at) => line({ text: `row ${at}` }));
+const REFUSED: [string, () => Response | Promise<Response>, [number, string, string | undefined]][] = [
+  [
+    "Windows-1256 text",
+    () => raw(Buffer.from([0x63, 0xc7, 0xe1, 0xe3, 0x0a])),
+    [422, "unprocessable_content", "not_utf8"],
+  ],
+  [
+    "UTF-16 without a byte order mark",
+    () => raw(Buffer.from(file(line({})), "utf16le")),
+    [422, "unprocessable_content", "contains_nul"],
+  ],
+  [
+    "a NUL in a cell",
+    () => raw(file(line({ text: "a\u0000b" }))),
+    [422, "unprocessable_content", "contains_nul"],
+  ],
+  [
+    "a header with no known column",
+    () => raw("foo,bar\n1,2\n"),
+    [422, "unprocessable_content", "no_known_column"],
+  ],
+  ["a header and nothing else", () => raw(`${HEADER}\n`), [422, "unprocessable_content", "no_rows"]],
+  [
+    "a row of control characters that would not fit when stored",
+    () => raw(file(line({ text: "\u0001".repeat(16000) }))),
+    [422, "unprocessable_content", "record_too_large"],
+  ],
+  ["201 rows", () => raw(file(...rowsOf200(201))), [422, "unprocessable_content", "too_many_rows"]],
+  [
+    "a bad row after row 201",
+    () => raw(`${file(...rowsOf200(201))}\n"unclosed,quote`),
+    [422, "unprocessable_content", "too_many_rows"],
+  ],
+  [
+    "2 MiB and one byte",
+    () => raw(Buffer.alloc(2 * 1024 * 1024 + 1, 0x61)),
+    [413, "payload_too_large", undefined],
+  ],
+  [
+    "a body longer than its content-length",
+    () => raw(file(line({ text: "x".repeat(200) })), "lying.csv", 40),
+    [413, "payload_too_large", undefined],
+  ],
+  [
+    "no content-length",
+    () =>
+      send(user("editor"), "PUT", `${base(ws)}/imports?file_name=none.csv`, file(line({})), {
+        "content-type": "text/csv",
+        "content-length": "",
+      }),
+    [400, "validation_failed", undefined],
+  ],
+  [
+    "a file name over 200 characters",
+    () => raw(file(line({})), "n".repeat(201)),
+    [400, "validation_failed", undefined],
+  ],
+];
+
+describe("a file the upload refuses before anything is staged", () => {
+  it.each(REFUSED)("%s", async (_name, send_, expected) => {
+    expect(await refusal(await send_())).toEqual(expected);
+    expect(await jobsOf()).toBe(0);
+  });
+
+  it.each([
+    ["a file with a byte order mark", `﻿${file(line({ text: "with bom" }))}`],
+    ["a file without one", file(line({ text: "without bom" }))],
+  ])("%s is accepted", async (_name, text) => {
+    expect((await raw(text)).status).toBe(201);
+  });
+});
+
+describe("validation and the rows list", () => {
+  it("a file of valid and invalid rows is told row by row, and the counts add up", async () => {
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(
+        line({ text: "fine" }),
+        line({ local_date: "2000-01-01" }),
+        line({ local_date: "2031-1-1" }),
+        line({ labels: "No such label" }),
+      ),
+    );
+    expect(await dataOf(await validate(user("editor"), job))).toMatchObject({
+      state: "validated",
+      total: 4,
+      valid: 1,
+      invalid: 3,
+    });
+    const invalid = await rowsOf(user("editor"), job, "?only=invalid");
+    expect(invalid.map((item) => [item.row_no, item.valid, item.errors])).toEqual([
+      [2, false, [{ reason: "in_the_past", column: "local_time" }]],
+      [3, false, [{ reason: "bad_date", column: "local_date", form: expect.any(String) }]],
+      [4, false, [{ reason: "unknown_label", column: "labels" }]],
+    ]);
+    expect(await postsMade(job)).toBe(0);
+  });
+
+  it("the rows list pages by cursor", async () => {
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "a" }), line({ text: "b" }), line({ text: "c" })),
+    );
+    await validate(user("editor"), job);
+    const first = await send(user("editor"), "GET", `${base(ws)}/imports/${job}/rows?limit=2`);
+    const page = (await dataOf(first)) as { items: { row_no: number }[]; next_cursor: number | null };
+    expect([page.items.map((item) => item.row_no), page.next_cursor]).toEqual([[1, 2], 2]);
+    const second = await send(user("editor"), "GET", `${base(ws)}/imports/${job}/rows?limit=2&cursor=2`);
+    const rest = (await dataOf(second)) as { items: { row_no: number }[]; next_cursor: number | null };
+    expect([rest.items.map((item) => item.row_no), rest.next_cursor]).toEqual([[3], null]);
+  });
+});
+
+const startsWithBom = (bytes: Uint8Array) => bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+const postsMade = async (job: string) =>
+  (
+    await fx.admin((client) =>
+      client.query(
+        "SELECT count(*)::int AS n FROM app.import_rows WHERE job_id = $1 AND post_id IS NOT NULL",
+        [job],
+      ),
+    )
+  ).rows[0].n as number;
+
+describe("the job", () => {
+  it("answers its state, file name and counts to a viewer", async () => {
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "job a" }), line({ local_date: "2000-01-01" })),
+    );
+    const read = async () => dataOf(await send(user("viewer"), "GET", `${base(ws)}/imports/${job}`));
+    expect(await read()).toMatchObject({ id: job, state: "staged", total: 2 });
+    await validate(user("editor"), job);
+    expect(await read()).toMatchObject({ state: "validated", valid: 1, invalid: 1, imported: 0, failed: 0 });
+    expect((await read()).file_name).toMatch(/^posts-\d+\.csv$/);
+  });
+});
+
+describe("the template and the error file", () => {
+  it("the template is a downloadable CSV with a fixed name, no sniffing and a byte order mark", async () => {
+    const answer = await send(user("viewer"), "GET", `${base(ws)}/imports/template.csv`);
+    expect([
+      answer.status,
+      answer.headers.get("content-type"),
+      answer.headers.get("x-content-type-options"),
+      answer.headers.get("content-disposition"),
+    ]).toEqual([
+      200,
+      "text/csv; charset=utf-8",
+      "nosniff",
+      'attachment; filename="shoutory-posts-template.csv"',
+    ]);
+    expect(startsWithBom(new Uint8Array(await answer.arrayBuffer()))).toBe(true);
+  });
+
+  it("the error file has a fixed name, the failing rows with their reasons, and uploads again once fixed", async () => {
+    const job = await staged(user("editor"), ws, file(line({ text: "=SUM(1)", local_date: "2000-01-01" })));
+    await validate(user("editor"), job);
+    const answer = await send(user("editor"), "GET", `${base(ws)}/imports/${job}/errors.csv`);
+    expect([
+      answer.status,
+      answer.headers.get("content-type"),
+      answer.headers.get("x-content-type-options"),
+      answer.headers.get("content-disposition"),
+    ]).toEqual([
+      200,
+      "text/csv; charset=utf-8",
+      "nosniff",
+      'attachment; filename="shoutory-import-errors.csv"',
+    ]);
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    expect(startsWithBom(bytes)).toBe(true);
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain("'=SUM(1)");
+    expect(text).toContain("in_the_past");
+    const again = await upload(user("editor"), ws, text.replace("2000-01-01", "2031-07-01"));
+    expect(again.status).toBe(201);
+    const fixed = (await dataOf(again)).id as string;
+    expect(await dataOf(await validate(user("editor"), fixed))).toMatchObject({ valid: 1, invalid: 0 });
+    expect((await rowsOf(user("editor"), fixed))[0]?.raw).toMatchObject({ text: "=SUM(1)" });
+    expect((await send(user("editor"), "GET", `${base(ws)}/imports/${fixed}/errors.csv`)).status).toBe(200);
+    expect(await dataOf(await commit(user("editor"), fixed))).toMatchObject({ state: "done", imported: 1 });
+  });
+});
+
+describe("how many uploads run at once", () => {
+  it("the third in-flight upload is told to retry shortly", async () => {
+    const held: { finish: () => void; answer: Promise<Response> }[] = [];
+    for (const name of ["slow-1", "slow-2"]) {
+      const open: ReadableStreamDefaultController<Uint8Array>[] = [];
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void open.push(c) });
+      const bytes = new TextEncoder().encode(file(line({ text: name })));
+      held.push({
+        finish: () => {
+          open[0]?.enqueue(bytes);
+          open[0]?.close();
+        },
+        answer: Promise.resolve(
+          fx.app.request(
+            `${base(ws)}/imports?file_name=${name}.csv`,
+            {
+              method: "PUT",
+              headers: {
+                ...WEB,
+                cookie: user("editor").cookie,
+                "content-type": "text/csv",
+                "content-length": String(bytes.length),
+              },
+              body,
+              duplex: "half",
+            } as RequestInit,
+            { incoming: { socket: { remoteAddress: "192.0.2.200" } } },
+          ),
+        ),
+      });
+    }
+    await vi.waitFor(async () => {
+      const third = await upload(user("editor"), ws, file(line({ text: `third ${++counter}` })));
+      expect([third.status, third.headers.get("retry-after") !== null]).toEqual([429, true]);
+    });
+    for (const one of held) one.finish();
+    expect((await Promise.all(held.map((one) => one.answer))).map((answer) => answer.status)).toEqual([
+      201, 201,
+    ]);
+  });
+});
+
+const importedOf = async (job: string) =>
+  (
+    await fx.admin((client) =>
+      client.query(
+        `SELECT r.row_no, r.post_id, r.commit_error, p.origin,
+           (SELECT count(*)::int FROM app.operations o
+             JOIN app.post_variants v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+             WHERE v.post_id = r.post_id) AS operations,
+           (SELECT count(*)::int FROM app.post_variants v WHERE v.post_id = r.post_id AND v.schedule_state = 'scheduled') AS scheduled
+         FROM app.import_rows r LEFT JOIN app.posts p ON p.id = r.post_id
+         WHERE r.job_id = $1 ORDER BY r.row_no`,
+        [job],
+      ),
+    )
+  ).rows as {
+    row_no: number;
+    post_id: string | null;
+    commit_error: string | null;
+    origin: string | null;
+    operations: number;
+    scheduled: number;
+  }[];
+
+describe("committing a job", () => {
+  it("makes a scheduled csv post of each valid row only, creates no operation and adds the counts up", async () => {
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "one" }), line({ local_date: "2000-01-01" }), line({ text: "three" })),
+    );
+    await validate(user("editor"), job);
+    const done = await commit(user("editor"), job);
+    expect(await dataOf(done)).toMatchObject({ state: "done", imported: 2, failed: 0 });
+    expect(
+      (await importedOf(job)).map((row) => [row.row_no, row.origin, row.operations, row.scheduled]),
+    ).toEqual([
+      [1, "csv", 0, 1],
+      [2, null, 0, 0],
+      [3, "csv", 0, 1],
+    ]);
+  });
+
+  it("a second commit answers the same result and makes no post again", async () => {
+    const job = await staged(user("editor"), ws, file(line({ text: "twice a" }), line({ text: "twice b" })));
+    await validate(user("editor"), job);
+    const first = await dataOf(await commit(user("editor"), job));
+    const before = await importedOf(job);
+    expect(await dataOf(await commit(user("editor"), job))).toEqual(first);
+    expect(await importedOf(job)).toEqual(before);
+  });
+});
+
+describe("resuming and racing commits", () => {
+  it("resumes an interrupted commit at the first row that has no post", async () => {
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "kept" }), line({ text: "resume a" }), line({ text: "resume b" })),
+    );
+    await validate(user("editor"), job);
+    const earlier = randomUUID();
+    await fx.admin(async (client) => {
+      await client.query(
+        "INSERT INTO app.posts (id, workspace_id, author_kind, author_id, origin) VALUES ($1, $2, 'user', $3, 'csv')",
+        [earlier, ws, user("editor").id],
+      );
+      await client.query("UPDATE app.import_rows SET post_id = $2 WHERE job_id = $1 AND row_no = 1", [
+        job,
+        earlier,
+      ]);
+      await client.query("UPDATE app.import_jobs SET state = 'importing', imported_rows = 1 WHERE id = $1", [
+        job,
+      ]);
+    });
+    expect(await dataOf(await commit(user("editor"), job))).toMatchObject({
+      state: "done",
+      imported: 3,
+      failed: 0,
+    });
+    const rows = await importedOf(job);
+    expect(rows[0]?.post_id).toBe(earlier);
+    expect(rows.map((row) => row.post_id !== null)).toEqual([true, true, true]);
+  });
+});
+
+describe("a label and a campaign that exist", () => {
+  it("are attached to the post", async () => {
+    const name = `kept-${++counter}`;
+    await fx.admin(async (client) => {
+      await client.query("INSERT INTO app.labels (workspace_id, name, colour) VALUES ($1, $2, 'red')", [
+        ws,
+        name,
+      ]);
+      await client.query("INSERT INTO app.campaigns (workspace_id, name, colour) VALUES ($1, $2, 'green')", [
+        ws,
+        name,
+      ]);
+    });
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "attached", labels: name.toUpperCase(), campaign: name })),
+    );
+    await validate(user("editor"), job);
+    expect(await dataOf(await commit(user("editor"), job))).toMatchObject({ imported: 1, failed: 0 });
+    const [row] = await importedOf(job);
+    const attached = await fx.admin((client) =>
+      client.query(
+        `SELECT (SELECT count(*)::int FROM app.post_labels WHERE post_id = $1) AS labels,
+           (SELECT campaign_id IS NOT NULL FROM app.posts WHERE id = $1) AS campaign`,
+        [row?.post_id],
+      ),
+    );
+    expect(attached.rows[0]).toEqual({ labels: 1, campaign: true });
+  });
+});
+
+describe("the states of a job through the routes", () => {
+  const STATES: [string, (job: string) => Response | Promise<Response>][] = [
+    ["a commit of a job that was not validated", (job) => commit(user("editor"), job)],
+    [
+      "a cancel after a commit",
+      async (job) => {
+        await validate(user("editor"), job);
+        await commit(user("editor"), job);
+        return send(user("editor"), "DELETE", `${base(ws)}/imports/${job}`);
+      },
+    ],
+    [
+      "a validation after a commit",
+      async (job) => {
+        await validate(user("editor"), job);
+        await commit(user("editor"), job);
+        return validate(user("editor"), job);
+      },
+    ],
+  ];
+  it.each(STATES)("%s is refused with wrong_state", async (_name, act) => {
+    const job = await staged(user("editor"), ws, file(line({ text: `state ${++counter}` })));
+    const answered = await act(job);
+    expect(await refusal(answered)).toEqual([409, "conflict", "wrong_state"]);
+  });
+});
+
+describe("the same file, and how many jobs are open", () => {
+  it("a repeated file is refused and points to the earlier job; after a cancel it uploads again", async () => {
+    const text = file(line({ text: "repeat me" }));
+    const first = await staged(user("editor"), ws, text);
+    const again = await upload(user("editor"), ws, text);
+    const error = await errorOf(again);
+    expect([again.status, error?.code, error?.details]).toEqual([
+      409,
+      "conflict",
+      { reason: "duplicate_file", job_id: first },
+    ]);
+    expect((await send(user("editor"), "DELETE", `${base(ws)}/imports/${first}`)).status).toBe(204);
+    expect((await upload(user("editor"), ws, text)).status).toBe(201);
+  });
+
+  it("two uploads of one file at once leave one job", async () => {
+    const text = file(line({ text: "at once" }));
+    const answers = await Promise.all([upload(user("editor"), ws, text), upload(user("owner"), ws, text)]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
+    expect(await jobsOf()).toBe(1);
+  });
+
+  it("jobs left untouched for more than a day no longer count toward the cap", async () => {
+    for (let at = 0; at < 10; at++) await staged(user("editor"), ws, file(line({ text: `idle ${at}` })));
+    expect((await upload(user("editor"), ws, file(line({ text: "idle 10" })))).status).toBe(429);
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.import_jobs SET updated_at = clock_timestamp() - interval '25 hours' WHERE workspace_id = $1",
+        [ws],
+      ),
+    );
+    expect((await upload(user("editor"), ws, file(line({ text: "idle 10" })))).status).toBe(201);
+  });
+
+  it("the eleventh open job is refused with 429, and a finished or cancelled job frees a place", async () => {
+    const jobs: string[] = [];
+    for (let at = 0; at < 10; at++)
+      jobs.push(await staged(user("editor"), ws, file(line({ text: `open ${at}` }))));
+    const eleventh = await upload(user("editor"), ws, file(line({ text: "open 10" })));
+    expect([eleventh.status, (await errorOf(eleventh.clone()))?.details?.reason]).toEqual([
+      429,
+      "open_job_cap",
+    ]);
+    expect(eleventh.headers.get("retry-after")).not.toBeNull();
+    await validate(user("editor"), jobs[0] as string);
+    await commit(user("editor"), jobs[0] as string);
+    expect((await upload(user("editor"), ws, file(line({ text: "open 10" })))).status).toBe(201);
+    expect((await upload(user("editor"), ws, file(line({ text: "open 11" })))).status).toBe(429);
+    await send(user("editor"), "DELETE", `${base(ws)}/imports/${jobs[1]}`);
+    expect((await upload(user("editor"), ws, file(line({ text: "open 11" })))).status).toBe(201);
+  });
+});
+
+async function plantMedium(state: string, mime = "image/png"): Promise<string> {
+  const id = randomUUID();
+  const video = mime.startsWith("video/");
+  await fx.admin(async (client) => {
+    await client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, width, height, byte_size, duration_ms,
+         source, created_by, state, sha256)
+       VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'import.bin', $5, 400, 300, $6, $7,
+         'upload', $3::uuid, $4::text, sha256(convert_to($1::text, 'UTF8')))`,
+      [id, ws, user("owner").id, state, mime, video ? 1000 : null, video ? 1000 : null],
+    );
+    if (state === "ready") {
+      await client.query(
+        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+         VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
+           sha256(convert_to($2::text || 'stripped', 'UTF8')), 1000)`,
+        [ws, id],
+      );
+    }
+  });
+  return id;
+}
+
+// What the server finds out beyond the shape of a row: the channel's rules, the clock and the media.
+const SERVER_REASONS: [string, () => Promise<Partial<Record<string, string>>>, string][] = [
+  [
+    "a local time that does not exist",
+    async () => ({ time_zone: "America/New_York", local_date: "2031-03-09", local_time: "02:30" }),
+    "local_time_nonexistent",
+  ],
+  [
+    "a local time that happens twice, with no fold",
+    async () => ({ time_zone: "America/New_York", local_date: "2031-11-02", local_time: "01:30" }),
+    "local_time_ambiguous",
+  ],
+  ["text over the channel's count", async () => ({ text: "x".repeat(501) }), "text_too_long"],
+  ["no text and no medium", async () => ({ text: "" }), "text_empty"],
+  [
+    "more media than the channel takes",
+    async () => ({
+      media_ids: (await Promise.all([1, 2, 3, 4, 5].map(() => plantMedium("ready")))).join(";"),
+    }),
+    "media_unavailable",
+  ],
+  [
+    "an image and a video in one post",
+    async () => ({
+      media_ids: [await plantMedium("ready"), await plantMedium("ready", "video/mp4")].join(";"),
+    }),
+    "mixed_media",
+  ],
+  [
+    "a kind of post the channel does not take",
+    async () => ({ media_ids: await plantMedium("ready", "video/mp4") }),
+    "post_type_unsupported",
+  ],
+  [
+    "a medium that is not ready",
+    async () => ({ media_ids: await plantMedium("processing") }),
+    "unknown_media",
+  ],
+];
+
+describe("what the server finds wrong in a row", () => {
+  it.each(SERVER_REASONS)("%s makes the row invalid with its reason", async (_name, cells, reason) => {
+    const job = await staged(user("editor"), ws, file(line({ text: "ok", ...(await cells()) })));
+    expect(await dataOf(await validate(user("editor"), job))).toMatchObject({ valid: 0, invalid: 1 });
+    expect((await rowsOf(user("editor"), job, "?only=invalid"))[0]?.errors).toEqual([
+      expect.objectContaining({ reason }),
+    ]);
+  });
+
+  it("a row with two channels in one cell makes one post scheduled on both", async () => {
+    const second = await seedChannel(fx, ws, "connected", `import-two-${++counter}`, "fixture_oauth");
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ channels: `${channel};${second}`, text: "two" })),
+    );
+    await validate(user("editor"), job);
+    expect(await dataOf(await commit(user("editor"), job))).toMatchObject({ imported: 1, failed: 0 });
+    const [row] = await importedOf(job);
+    expect(row?.scheduled).toBe(2);
+  });
+});

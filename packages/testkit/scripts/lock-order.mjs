@@ -18,6 +18,8 @@ export const RANKS = new Map([
   ["recurrence_rules", 1.8],
   ["queues", 1.9],
   ["approval_requests", 2],
+  // The job row guards cancel, validate and commit against each other before any post or label is touched.
+  ["import_jobs", 2.5],
   // A queue slot claim is written only while its post row is held, one claim per post, like a variant under its post.
   ...["post_variants", "reply_targets", "moderation_targets", "posts", "queue_slot_claims"].map((table) => [
     table,
@@ -116,7 +118,7 @@ function writes(text, raw, triggerMap) {
   const found = [];
   for (const pattern of WRITES) {
     for (const match of text.matchAll(pattern)) {
-      found.push([match.index, match[1].toLowerCase()]);
+      found.push([match.index, match[1].toLowerCase(), "write", text.slice(match.index).split(";", 1)[0]]);
       if (pattern === WRITES[0]) found.push(...triggerCalls(text, raw, match, triggerMap));
     }
   }
@@ -147,33 +149,109 @@ function events(body, names, triggerMap) {
     from += statement.length + 1;
   }
   for (const match of text.matchAll(/\b(?:\w+\.)?(\w+)\s*\(/g)) {
-    if (names.has(match[1].toLowerCase())) found.push([match.index, match[1].toLowerCase(), "call"]);
+    if (names.has(match[1].toLowerCase())) {
+      const args = argumentsAfter(text, match.index + match[0].length);
+      found.push([match.index, match[1].toLowerCase(), "call", args]);
+    }
   }
   return found.sort((a, b) => a[0] - b[0]);
 }
 
-function touches(name, bodies, triggers, seen = [], depth = 0) {
+// The text between the parenthesis that opens a call (just before `from`) and the one that closes it.
+function argumentsAfter(text, from) {
+  let depth = 1;
+  for (let at = from; at < text.length; at += 1) {
+    if (text[at] === "(") depth += 1;
+    if (text[at] === ")") depth -= 1;
+    if (depth === 0) return text.slice(from, at);
+  }
+  return text.slice(from);
+}
+
+function splitArguments(args) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at < args.length; at += 1) {
+    if (args[at] === "(" || args[at] === "[") depth += 1;
+    else if (args[at] === ")" || args[at] === "]") depth -= 1;
+    else if (args[at] === "," && depth === 0) {
+      parts.push(args.slice(start, at));
+      start = at + 1;
+    }
+  }
+  return [...parts, args.slice(start)];
+}
+
+// The parameter names of each function, the latest definition winning like the bodies.
+const SIGNATURE =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:\w+\.)?(\w+)\s*\(([\s\S]*?)\)\s*(?:RETURNS|LANGUAGE|AS)\b/gi;
+function signaturesOf(files) {
+  const found = new Map();
+  for (const file of files) {
+    for (const [, name, params] of file.matchAll(SIGNATURE)) {
+      const names = splitArguments(params).map(
+        (param) => /^\s*(?:(?:IN|OUT|INOUT|VARIADIC)\s+)?(\w+)/i.exec(param)?.[1]?.toLowerCase() ?? "",
+      );
+      found.set(name.toLowerCase(), params.trim() === "" ? [] : names);
+    }
+  }
+  return found;
+}
+
+// A post that `post_create` returned into a variable earlier in the same function is not committed yet: no other
+// transaction can see or lock its rows. A write that only touches rows of that post is therefore no lock wait, whatever
+// it has locked before. The post is passed on only as the argument of the callee's `post_id` parameter.
+function bornVariables(text) {
+  const pattern = /\bINTO\s+(\w+)\s+FROM\s+(?:\w+\.)?post_create\s*\(/gi;
+  return [...text.matchAll(pattern)].map((match) => [match[1], match.index]);
+}
+
+function passesNewPost(caller, born, fresh, call, sigs) {
+  const [at, target, , args] = call;
+  const position = sigs.get(target)?.indexOf("post_id") ?? -1;
+  const argument = position < 0 ? undefined : splitArguments(args ?? "")[position]?.trim();
+  if (argument === undefined) return false;
+  if (fresh && new RegExp(`^${caller}\\.post_id$`, "i").test(argument)) return true;
+  return born.some(([name, from]) => from < at && new RegExp(`^${name}\\.post_id$`, "i").test(argument));
+}
+
+function touches(name, context, seen = [], depth = 0, fresh = false) {
   if (depth > CALL_DEPTH || seen.includes(name)) return [];
-  return events(bodies.get(name), bodies, triggers).flatMap(([, target, call]) =>
-    call ? touches(target, bodies, triggers, [...seen, name], depth + 1) : RANKS.has(target) ? [target] : [],
-  );
+  const body = context.bodies.get(name);
+  const born = bornVariables(withoutText(body));
+  return events(body, context.bodies, context.triggers).flatMap((event) => {
+    const [, target, kind, statement] = event;
+    if (kind === "call") {
+      const next = passesNewPost(name, born, fresh, event, context.signatures);
+      return touches(target, context, [...seen, name], depth + 1, next);
+    }
+    if (!RANKS.has(target)) return [];
+    const ownRows = new RegExp(`\\b${name}\\.post_id\\b`, "i");
+    return [
+      {
+        table: target,
+        exempt: fresh && kind === "write" && RANKS.get(target) === 3 && ownRows.test(statement),
+      },
+    ];
+  });
 }
 
 export function lockOrderViolations(files) {
   const bodies = functionBodies(files);
-  const triggers = triggersOf(files);
+  const context = { bodies, triggers: triggersOf(files), signatures: signaturesOf(files) };
   const found = [];
   for (const name of bodies.keys()) {
     const held = new Set();
     let top = "";
-    for (const table of touches(name, bodies, triggers)) {
+    for (const { table, exempt: ownPost } of touches(name, context)) {
       const rank = RANKS.get(table);
       const late = top && rank < RANKS.get(top) && !held.has(table);
-      const exempt = ALLOWED.includes(name) && rank === 10 && RANKS.get(top) === 11;
+      const exempt = ownPost || (ALLOWED.includes(name) && rank === 10 && RANKS.get(top) === 11);
       if (late && !exempt)
         found.push(`${name}: ${table} (rank ${rank}) after ${top} (rank ${RANKS.get(top)})`);
       held.add(table);
-      if (!top || rank > RANKS.get(top)) top = table;
+      if (!ownPost && (!top || rank > RANKS.get(top))) top = table;
     }
   }
   return found;

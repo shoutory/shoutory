@@ -31,6 +31,7 @@ import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
+import { registerImports } from "./routes/imports/imports.js";
 import { registerInstance } from "./routes/instance.js";
 import { registerInvitations } from "./routes/invitations/invitations.js";
 import { registerLabelling } from "./routes/labels/attach.js";
@@ -209,6 +210,19 @@ function registerAdminRoutes(app: App, options: AppOptions): void {
   if (options.storage) registerStorageCheck(app, options.auth, options.storage);
 }
 
+function registerPlanningRoutes(
+  app: App,
+  providers: Readonly<Record<string, HealthProvider>>,
+  options: AppOptions,
+): void {
+  registerPosts(app, providers, options);
+  registerQueues(app, providers, options);
+  registerQueuePost(app, providers, options);
+  registerRecurrence(app, providers, options);
+  registerLabelling(app, options);
+  registerImports(app, providers, options);
+}
+
 export function createApp(options: AppOptions): App {
   // Read once, first: a shell that cannot be hashed refuses the start, and the copy hashed here is the one served.
   const shell = options.webRoot ? readShell(options.webRoot) : undefined;
@@ -236,11 +250,7 @@ export function createApp(options: AppOptions): App {
   const channelRoutes = channelServices(options);
   registerChannels(app, options.auth.ipHmac, channelRoutes?.check);
   const providers = channelRoutes?.check.providers ?? {};
-  registerPosts(app, providers, options);
-  registerQueues(app, providers, options);
-  registerQueuePost(app, providers, options);
-  registerRecurrence(app, providers, options);
-  registerLabelling(app, options);
+  registerPlanningRoutes(app, providers, options);
   registerCalendar(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes.connect, channelRoutes.secrets);
   registerProviders(app, providers, options.publicOrigin);

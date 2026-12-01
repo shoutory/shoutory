@@ -64,6 +64,8 @@ const MIGRATED_TABLES = [
   "app.feature_flag_overrides",
   "app.feature_flags",
   "app.idempotency_keys",
+  "app.import_jobs",
+  "app.import_rows",
   "app.instance_admins",
   "app.instance_settings",
   "app.invitations",

@@ -6169,3 +6169,447 @@ msgstr "A post holds at most {perPost} labels. Take one off first."
 #. js-lingui-explicit-id
 msgid "labels.filing.failed.archived"
 msgstr "That campaign is archived. Choose another."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.import"
+msgstr "Import"
+
+#. js-lingui-explicit-id
+msgid "import.title"
+msgstr "Import posts"
+
+#. js-lingui-explicit-id
+msgid "import.step.upload"
+msgstr "Upload"
+
+#. js-lingui-explicit-id
+msgid "import.step.review"
+msgstr "Review"
+
+#. js-lingui-explicit-id
+msgid "import.step.import"
+msgstr "Import"
+
+#. js-lingui-explicit-id
+msgid "import.upload.intro"
+msgstr "Upload a CSV file of posts. Each row is checked before anything is created, and only valid rows are imported."
+
+#. js-lingui-explicit-id
+msgid "import.template"
+msgstr "Download template"
+
+#. js-lingui-explicit-id
+msgid "import.choose"
+msgstr "Choose CSV file"
+
+#. js-lingui-explicit-id
+msgid "import.reading"
+msgstr "Reading and checking the file"
+
+#. js-lingui-explicit-id
+msgid "import.read_only"
+msgstr "Your role can read this page but cannot import posts."
+
+#. js-lingui-explicit-id
+msgid "import.errors"
+msgstr "Download errors"
+
+#. js-lingui-explicit-id
+msgid "import.cancel"
+msgstr "Cancel import"
+
+#. js-lingui-explicit-id
+msgid "import.importing"
+msgstr "Importing. Do not close this page."
+
+#. js-lingui-explicit-id
+msgid "import.done.calendar"
+msgstr "Open the calendar"
+
+#. js-lingui-explicit-id
+msgid "import.done.again"
+msgstr "Import another file"
+
+#. js-lingui-explicit-id
+msgid "import.done.imported"
+msgstr "{imported, plural, =0 {No post was made} one {1 post was scheduled} other {{importedShown} posts were scheduled}}"
+
+#. js-lingui-explicit-id
+msgid "import.done.skipped"
+msgstr "{skipped, plural, one {1 row was skipped. Download the errors, fix them and upload the file again.} other {{skippedShown} rows were skipped. Download the errors, fix them and upload the file again.}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.valid"
+msgstr "{valid, plural, =0 {No row is valid} one {1 row is valid} other {{validShown} rows are valid}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.invalid"
+msgstr "{invalid, plural, =0 {No row has a problem} one {1 row has a problem and is skipped} other {{invalidShown} rows have problems and are skipped}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.action"
+msgstr "{valid, plural, one {Import 1 valid row} other {Import {validShown} valid rows}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.none_valid"
+msgstr "No row is valid, so there is nothing to import."
+
+#. js-lingui-explicit-id
+msgid "import.review.only_invalid"
+msgstr "Show only rows with problems"
+
+#. js-lingui-explicit-id
+msgid "import.review.undo"
+msgstr "The posts are scheduled when they are made. To take one back, unschedule it from the calendar; there is no undo for the whole file."
+
+#. js-lingui-explicit-id
+msgid "import.review.failed.what"
+msgstr "The import did not finish"
+
+#. js-lingui-explicit-id
+msgid "import.review.failed.meaning"
+msgstr "Rows made so far are kept. Press Import again to continue; no row is made twice."
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_row"
+msgstr "Row"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_when"
+msgstr "Date and time"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_text"
+msgstr "Text"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_result"
+msgstr "Result"
+
+#. js-lingui-explicit-id
+msgid "import.rows.valid"
+msgstr "Valid"
+
+#. js-lingui-explicit-id
+msgid "import.rows.more"
+msgstr "Show more rows"
+
+#. js-lingui-explicit-id
+msgid "import.rows.failed.what"
+msgstr "We could not load the rows"
+
+#. js-lingui-explicit-id
+msgid "import.rows.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "import.file.failed.what"
+msgstr "We could not take this file"
+
+#. js-lingui-explicit-id
+msgid "import.file.failed.meaning"
+msgstr "Nothing was imported. Try again."
+
+#. js-lingui-explicit-id
+msgid "import.file.header.what"
+msgstr "The first row does not match the template"
+
+#. js-lingui-explicit-id
+msgid "import.file.header.meaning"
+msgstr "Nothing was imported. Use the column names of the template, once each, and keep the required ones."
+
+#. js-lingui-explicit-id
+msgid "import.file.not_utf8.what"
+msgstr "This file is not UTF-8"
+
+#. js-lingui-explicit-id
+msgid "import.file.not_utf8.meaning"
+msgstr "Nothing was imported. Save it as CSV UTF-8 and upload it again. In Excel choose Save As, then CSV UTF-8. In Google Sheets choose Download, then Comma-separated values."
+
+#. js-lingui-explicit-id
+msgid "import.file.nul.what"
+msgstr "This file holds a character that cannot be read"
+
+#. js-lingui-explicit-id
+msgid "import.file.nul.meaning"
+msgstr "Nothing was imported. Save the file again as CSV UTF-8 from a spreadsheet and upload it again."
+
+#. js-lingui-explicit-id
+msgid "import.file.malformed.what"
+msgstr "This is not a valid CSV file"
+
+#. js-lingui-explicit-id
+msgid "import.file.malformed.meaning"
+msgstr "Nothing was imported. A quote or the number of cells in a row is wrong. Open the file in a spreadsheet, save it as CSV UTF-8 and upload it again."
+
+#. js-lingui-explicit-id
+msgid "import.file.rows.what"
+msgstr "This file has too many rows"
+
+#. js-lingui-explicit-id
+msgid "import.file.rows.meaning"
+msgstr "Nothing was imported. A file may hold up to 200 rows. Split it and upload the parts one at a time."
+
+#. js-lingui-explicit-id
+msgid "import.file.large.what"
+msgstr "This file is too large"
+
+#. js-lingui-explicit-id
+msgid "import.file.large.meaning"
+msgstr "Nothing was imported. A file may be up to 2 MB. Split it and upload the parts one at a time."
+
+#. js-lingui-explicit-id
+msgid "import.file.duplicate.what"
+msgstr "This file was already uploaded"
+
+#. js-lingui-explicit-id
+msgid "import.file.duplicate.meaning"
+msgstr "Nothing new was imported. Open the earlier import to go on with it, or change the file and upload it again."
+
+#. js-lingui-explicit-id
+msgid "import.file.open_earlier"
+msgstr "Open the earlier import"
+
+#. js-lingui-explicit-id
+msgid "import.file.cap.what"
+msgstr "Too many imports are open"
+
+#. js-lingui-explicit-id
+msgid "import.file.cap.meaning"
+msgstr "Nothing was imported. A workspace keeps up to 10 imports that are not finished. Finish or cancel one, then upload again."
+
+#. js-lingui-explicit-id
+msgid "import.file.busy.what"
+msgstr "Other files are being read right now"
+
+#. js-lingui-explicit-id
+msgid "import.file.busy.meaning"
+msgstr "Nothing was imported. Try again in a moment."
+
+#. js-lingui-explicit-id
+msgid "import.file.offline.what"
+msgstr "The server cannot be reached"
+
+#. js-lingui-explicit-id
+msgid "import.file.offline.meaning"
+msgstr "Nothing was sent. Check your connection and choose the file again."
+
+#. js-lingui-explicit-id
+msgid "import.file.started.what"
+msgstr "This import was already started"
+
+#. js-lingui-explicit-id
+msgid "import.file.started.meaning"
+msgstr "It can no longer be reviewed. Change the file and upload it again."
+
+#. js-lingui-explicit-id
+msgid "import.file.columns_named"
+msgstr "Columns to fix: {named}"
+
+#. js-lingui-explicit-id
+msgid "import.file.columns_expected"
+msgstr "Columns a file may hold: {expected}"
+
+#. js-lingui-explicit-id
+msgid "import.help.title"
+msgstr "How to write the file"
+
+#. js-lingui-explicit-id
+msgid "import.help.save"
+msgstr "Only CSV files are read. In Excel choose Save As, then CSV UTF-8. In Google Sheets choose Download, then Comma-separated values. The first row names the columns, as in the template."
+
+#. js-lingui-explicit-id
+msgid "import.help.col_name"
+msgstr "Column"
+
+#. js-lingui-explicit-id
+msgid "import.help.col_need"
+msgstr "Needed"
+
+#. js-lingui-explicit-id
+msgid "import.help.col_format"
+msgstr "What to write"
+
+#. js-lingui-explicit-id
+msgid "import.help.required"
+msgstr "Required"
+
+#. js-lingui-explicit-id
+msgid "import.help.optional"
+msgstr "Optional"
+
+#. js-lingui-explicit-id
+msgid "import.help.channels"
+msgstr "Channel ids from the list below, with ; between them"
+
+#. js-lingui-explicit-id
+msgid "import.help.date"
+msgstr "The date as YYYY-MM-DD, for example 2030-01-31"
+
+#. js-lingui-explicit-id
+msgid "import.help.time"
+msgstr "The time as HH:MM on a 24-hour clock, for example 09:30"
+
+#. js-lingui-explicit-id
+msgid "import.help.text"
+msgstr "The text of the post"
+
+#. js-lingui-explicit-id
+msgid "import.help.zone"
+msgstr "A time zone name such as Europe/Berlin. Empty means the zone of the workspace."
+
+#. js-lingui-explicit-id
+msgid "import.help.fold"
+msgstr "earlier or later, only for a time that happens twice when the clocks go back"
+
+#. js-lingui-explicit-id
+msgid "import.help.media"
+msgstr "Ids of files in your library, with ; between them"
+
+#. js-lingui-explicit-id
+msgid "import.help.labels"
+msgstr "Label names with ; between them, up to 10. A name that contains ; cannot be used."
+
+#. js-lingui-explicit-id
+msgid "import.help.campaign"
+msgstr "The name of one campaign"
+
+#. js-lingui-explicit-id
+msgid "import.help.channels_title"
+msgstr "Your channels"
+
+#. js-lingui-explicit-id
+msgid "import.help.channels_failed"
+msgstr "We could not load your channels, so their ids are not listed. Reload the page to try again."
+
+#. js-lingui-explicit-id
+msgid "import.help.channels_none"
+msgstr "This workspace has no channels yet. Connect one first."
+
+#. js-lingui-explicit-id
+msgid "import.row.channels_required"
+msgstr "Name at least one channel."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_channel"
+msgstr "A channel id is not in this workspace."
+
+#. js-lingui-explicit-id
+msgid "import.row.channel_not_connected"
+msgstr "A channel is not connected. Reconnect it first."
+
+#. js-lingui-explicit-id
+msgid "import.row.duplicate_channel"
+msgstr "A channel is named twice."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_date"
+msgstr "Write the date as {form}."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_time"
+msgstr "Write the time as {form}."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_zone"
+msgstr "The time zone name is not valid."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_fold"
+msgstr "Write earlier or later, or leave it empty."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_has_nul"
+msgstr "The text holds a character that cannot be stored."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_media"
+msgstr "A file id is not in this workspace's library."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_unavailable"
+msgstr "A file of this row cannot be used any more."
+
+#. js-lingui-explicit-id
+msgid "import.row.mixed_media"
+msgstr "A post cannot mix images and videos."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_label"
+msgstr "A label name does not exist."
+
+#. js-lingui-explicit-id
+msgid "import.row.too_many_labels"
+msgstr "A row can name at most 10 labels."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_campaign"
+msgstr "The campaign name does not exist."
+
+#. js-lingui-explicit-id
+msgid "import.row.campaign_archived"
+msgstr "The campaign is archived."
+
+#. js-lingui-explicit-id
+msgid "import.row.in_the_past"
+msgstr "This time has already passed."
+
+#. js-lingui-explicit-id
+msgid "import.row.nonexistent"
+msgstr "This time does not exist on that day, because the clocks skip it."
+
+#. js-lingui-explicit-id
+msgid "import.row.ambiguous"
+msgstr "This time happens twice on that day. Write earlier or later in the fold column."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_too_long"
+msgstr "The text is longer than a channel allows."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_empty"
+msgstr "The post has no text and no file."
+
+#. js-lingui-explicit-id
+msgid "import.row.type_unsupported"
+msgstr "A channel does not take this kind of post."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_many"
+msgstr "A channel takes fewer files than this row names."
+
+#. js-lingui-explicit-id
+msgid "import.row.provider_unavailable"
+msgstr "A channel cannot be used right now."
+
+#. js-lingui-explicit-id
+msgid "import.row.not_importable"
+msgstr "This row cannot be imported."
+
+#. js-lingui-explicit-id
+msgid "import.file.no_rows.what"
+msgstr "This file has no rows"
+
+#. js-lingui-explicit-id
+msgid "import.file.no_rows.meaning"
+msgstr "Nothing was imported. Add a row under the first row and upload the file again."
+
+#. js-lingui-explicit-id
+msgid "import.file.record.what"
+msgstr "A row of this file is too large"
+
+#. js-lingui-explicit-id
+msgid "import.file.record.meaning"
+msgstr "Nothing was imported. Shorten the text of the longest row, or remove special characters from it, and upload the file again."
+
+#. js-lingui-explicit-id
+msgid "import.rows.caption"
+msgstr "Rows of the file with their results"
+
+#. js-lingui-explicit-id
+msgid "import.rows.shown"
+msgstr "{count, plural, one {1 row shown} other {{shown} rows shown}}"
+
+#. js-lingui-explicit-id
+msgid "import.help.caption"
+msgstr "Columns of the file"

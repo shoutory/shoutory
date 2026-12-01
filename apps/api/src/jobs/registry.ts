@@ -43,6 +43,7 @@ export const RETENTION_CLASSES = [
   "app.rate_buckets",
   "app.worker_heartbeats",
   "app.notifications",
+  "app.import_jobs",
   "auth.user_unverified",
 ] as const;
 

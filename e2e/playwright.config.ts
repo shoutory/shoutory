@@ -22,7 +22,12 @@ const QUALITY = [
 const UX = "ux-acceptance.spec.ts";
 const VISUAL = "rtl-visual.spec.ts";
 // The journeys connect channels and publish in the founder's workspace, so they run after every spec that reads it.
-const PUBLISHING = ["publish-journey.spec.ts", "schedule-journey.spec.ts", "calendar-drag.spec.ts"];
+const PUBLISHING = [
+  "publish-journey.spec.ts",
+  "schedule-journey.spec.ts",
+  "calendar-drag.spec.ts",
+  "import-journey.spec.ts",
+];
 // The restore drill ends with the database restored under the stack, so only a run that asks for it has the project,
 // and that run has no other.
 const RESTORE = "restore-drill.spec.ts";

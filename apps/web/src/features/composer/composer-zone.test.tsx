@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   channelPage,
@@ -36,6 +36,12 @@ vi.mock("../../zones/zone-pair", async (original) => {
     ensureTemporal: () =>
       polyfill.fails ? Promise.reject(new Error("the polyfill could not load")) : real.ensureTemporal(),
   };
+});
+
+// The seeded times are in December 2026: the clock starts before them, so no test depends on the day it runs.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
 });
 
 afterEach(() => {

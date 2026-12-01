@@ -762,6 +762,37 @@ export const postLabels = app.table(
   (table) => [primaryKey({ columns: [table.workspaceId, table.postId, table.labelId] })],
 );
 
+// A bulk import of posts: the job keeps the hash of the uploaded file and its rows, never the file.
+export const importJobs = app.table("import_jobs", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  createdBy: uuid("created_by").notNull(),
+  fileName: text("file_name").notNull(),
+  fileSha256: bytea("file_sha256").notNull(),
+  state: text("state").notNull().default("staged"),
+  totalRows: integer("total_rows").notNull().default(0),
+  validRows: integer("valid_rows").notNull().default(0),
+  invalidRows: integer("invalid_rows").notNull().default(0),
+  importedRows: integer("imported_rows").notNull().default(0),
+  failedRows: integer("failed_rows").notNull().default(0),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const importRows = app.table(
+  "import_rows",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    jobId: uuid("job_id").notNull(),
+    rowNo: integer("row_no").notNull(),
+    raw: jsonb("raw").notNull(),
+    errors: jsonb("errors").notNull().default(sql`'[]'`),
+    postId: uuid("post_id"),
+    commitError: text("commit_error"),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.jobId, table.rowNo] })],
+);
+
 export const idempotencyKeys = app.table(
   "idempotency_keys",
   {

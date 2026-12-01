@@ -1,6 +1,6 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeApp, json, refusal } from "../../../test/support/app";
 import { answerOf, item, openCalendar } from "../../../test/support/calendar-api";
 import { byId, type Call } from "../../../test/support/composer-api";
@@ -17,7 +17,14 @@ vi.mock("./calendar-grid", () => ({
   },
 }));
 
+// The seeded times are in December 2026: the clock starts before them, so no test depends on the day it runs.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   closeApp();
 });

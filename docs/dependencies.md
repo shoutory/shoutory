@@ -50,6 +50,17 @@ Each card records: the package and its exact pin, what it is used for, its licen
 - Rejected: Valibot (one schema library across the project); hand-written validation (parsers are infrastructure we do not
   reinvent).
 
+## csv-parse 7.0.3
+
+- Used for: reading the CSV file of the bulk import in `packages/core` (quoted fields, embedded line breaks, a record size
+  bound, strict column counts), after the server has decoded the bytes as UTF-8 itself.
+- Licence: MIT. Published 2026-09-25, more than 14 days before adoption. It has no runtime dependencies and no install
+  script.
+- Advisories: none reported by `pnpm audit --audit-level=high` at adoption (to be re-read at each upgrade). Open issues
+  that reproduce on this version touch options and encodings the importer does not use.
+- Rejected: papaparse 5.7.1 (its error handling is lenient by default and the importer must refuse a malformed file whole);
+  a hand-written parser (parsers are infrastructure we do not reinvent).
+
 ## pino 10.4.0
 
 - Used for: the structured JSON logger of `apps/api`. Every line passes one scrubber (`hooks.logMethod` and

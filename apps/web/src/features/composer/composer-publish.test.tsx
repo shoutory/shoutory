@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { channelPage, click, closeApp, json, openApp, refusal, settle } from "../../../test/support/app";
 import {
   allById,
@@ -17,7 +17,14 @@ import {
   variantRow,
 } from "../../../test/support/composer-api";
 
+// The seeded times are in December 2026: the clock starts before them, so no test depends on the day it runs.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   closeApp();
 });
@@ -79,7 +86,8 @@ const reasonOf = (id: string) =>
 
 describe("scheduling in the workspace zone", () => {
   it("names the zone, sends the wall time with a key and says when it is scheduled, staying on the page", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
     const { stub, router } = await open();
     expect(document.body.textContent).toContain("Time zone: Cairo");
     const live = byId("publish-live");
@@ -327,7 +335,8 @@ describe("an Undo that came too late", () => {
 
 describe("a change to a scheduled post", () => {
   it("is saved first and then offered as Update schedule for just that variant, keeping the time", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
     const { stub } = await open({
       detail: () =>
         detailOf([variantRow(CH.short, "Short words")], ["schedule", "publish_now", "unschedule"], {

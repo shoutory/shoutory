@@ -6169,3 +6169,447 @@ msgstr "يحمل المنشور {perPost} تسميات على الأكثر. أز
 #. js-lingui-explicit-id
 msgid "labels.filing.failed.archived"
 msgstr "هذه الحملة مؤرشفة. اختر حملة أخرى."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.import"
+msgstr "استيراد"
+
+#. js-lingui-explicit-id
+msgid "import.title"
+msgstr "استيراد المنشورات"
+
+#. js-lingui-explicit-id
+msgid "import.step.upload"
+msgstr "الرفع"
+
+#. js-lingui-explicit-id
+msgid "import.step.review"
+msgstr "المراجعة"
+
+#. js-lingui-explicit-id
+msgid "import.step.import"
+msgstr "الاستيراد"
+
+#. js-lingui-explicit-id
+msgid "import.upload.intro"
+msgstr "ارفع ملف CSV يحتوي على منشورات. يُفحص كل صف قبل إنشاء أي شيء، ولا يُستورد إلا الصفوف الصحيحة."
+
+#. js-lingui-explicit-id
+msgid "import.template"
+msgstr "تنزيل القالب"
+
+#. js-lingui-explicit-id
+msgid "import.choose"
+msgstr "اختيار ملف CSV"
+
+#. js-lingui-explicit-id
+msgid "import.reading"
+msgstr "جارٍ قراءة الملف وفحصه"
+
+#. js-lingui-explicit-id
+msgid "import.read_only"
+msgstr "يمكن لدورك قراءة هذه الصفحة ولا يمكنه استيراد المنشورات."
+
+#. js-lingui-explicit-id
+msgid "import.errors"
+msgstr "تنزيل الأخطاء"
+
+#. js-lingui-explicit-id
+msgid "import.cancel"
+msgstr "إلغاء الاستيراد"
+
+#. js-lingui-explicit-id
+msgid "import.importing"
+msgstr "جارٍ الاستيراد. لا تُغلق هذه الصفحة."
+
+#. js-lingui-explicit-id
+msgid "import.done.calendar"
+msgstr "فتح التقويم"
+
+#. js-lingui-explicit-id
+msgid "import.done.again"
+msgstr "استيراد ملف آخر"
+
+#. js-lingui-explicit-id
+msgid "import.done.imported"
+msgstr "{imported, plural, =0 {لم يُنشأ أي منشور} zero {جُدول {importedShown} منشور} one {جُدول منشور واحد} two {جُدول منشوران} few {جُدولت {importedShown} منشورات} many {جُدول {importedShown} منشورًا} other {جُدول {importedShown} منشور}}"
+
+#. js-lingui-explicit-id
+msgid "import.done.skipped"
+msgstr "{skipped, plural, zero {تُخطي {skippedShown} صف. نزّل الأخطاء وأصلحها ثم ارفع الملف مرة أخرى.} one {تُخطي صف واحد. نزّل الأخطاء وأصلحها ثم ارفع الملف مرة أخرى.} two {تُخطي صفان. نزّل الأخطاء وأصلحها ثم ارفع الملف مرة أخرى.} few {تُخطيت {skippedShown} صفوف. نزّل الأخطاء وأصلحها ثم ارفع الملف مرة أخرى.} many {تُخطي {skippedShown} صفًا. نزّل الأخطاء وأصلحها ثم ارفع الملف مرة أخرى.} other {تُخطي {skippedShown} صف. نزّل الأخطاء وأصلحها ثم ارفع الملف مرة أخرى.}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.valid"
+msgstr "{valid, plural, =0 {لا يوجد صف صحيح} zero {{validShown} صف صحيح} one {صف واحد صحيح} two {صفان صحيحان} few {{validShown} صفوف صحيحة} many {{validShown} صفًا صحيحًا} other {{validShown} صف صحيح}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.invalid"
+msgstr "{invalid, plural, =0 {لا يوجد صف فيه مشكلة} zero {{invalidShown} صف فيه مشكلة وسيُتخطى} one {صف واحد فيه مشكلة وسيُتخطى} two {صفان فيهما مشكلة وسيُتخطيان} few {{invalidShown} صفوف فيها مشكلة وستُتخطى} many {{invalidShown} صفًا فيها مشكلة وستُتخطى} other {{invalidShown} صف فيه مشكلة وسيُتخطى}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.action"
+msgstr "{valid, plural, zero {استيراد {validShown} صف صحيح} one {استيراد صف صحيح واحد} two {استيراد صفين صحيحين} few {استيراد {validShown} صفوف صحيحة} many {استيراد {validShown} صفًا صحيحًا} other {استيراد {validShown} صف صحيح}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.none_valid"
+msgstr "لا يوجد صف صحيح، فلا شيء يُستورد."
+
+#. js-lingui-explicit-id
+msgid "import.review.only_invalid"
+msgstr "عرض الصفوف التي فيها مشكلة فقط"
+
+#. js-lingui-explicit-id
+msgid "import.review.undo"
+msgstr "تُجدول المنشورات عند إنشائها. للتراجع عن منشور ألغِ جدولته من التقويم؛ لا يوجد تراجع عن الملف كله."
+
+#. js-lingui-explicit-id
+msgid "import.review.failed.what"
+msgstr "لم يكتمل الاستيراد"
+
+#. js-lingui-explicit-id
+msgid "import.review.failed.meaning"
+msgstr "تبقى الصفوف التي أُنشئت حتى الآن. اضغط «استيراد» مرة أخرى للمتابعة؛ لا يُنشأ أي صف مرتين."
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_row"
+msgstr "الصف"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_when"
+msgstr "التاريخ والوقت"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_text"
+msgstr "النص"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_result"
+msgstr "النتيجة"
+
+#. js-lingui-explicit-id
+msgid "import.rows.valid"
+msgstr "صحيح"
+
+#. js-lingui-explicit-id
+msgid "import.rows.more"
+msgstr "عرض المزيد من الصفوف"
+
+#. js-lingui-explicit-id
+msgid "import.rows.failed.what"
+msgstr "تعذّر تحميل الصفوف"
+
+#. js-lingui-explicit-id
+msgid "import.rows.failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.failed.what"
+msgstr "تعذّر قبول هذا الملف"
+
+#. js-lingui-explicit-id
+msgid "import.file.failed.meaning"
+msgstr "لم يُستورد شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.header.what"
+msgstr "الصف الأول لا يطابق القالب"
+
+#. js-lingui-explicit-id
+msgid "import.file.header.meaning"
+msgstr "لم يُستورد شيء. استخدم أسماء أعمدة القالب مرة واحدة لكل عمود، وأبقِ الأعمدة المطلوبة."
+
+#. js-lingui-explicit-id
+msgid "import.file.not_utf8.what"
+msgstr "هذا الملف ليس بترميز UTF-8"
+
+#. js-lingui-explicit-id
+msgid "import.file.not_utf8.meaning"
+msgstr "لم يُستورد شيء. احفظه بصيغة CSV UTF-8 ثم ارفعه مرة أخرى. في Excel اختر «حفظ باسم» ثم CSV UTF-8. في Google Sheets اختر «تنزيل» ثم القيم المفصولة بفواصل."
+
+#. js-lingui-explicit-id
+msgid "import.file.nul.what"
+msgstr "يحتوي هذا الملف على حرف لا يمكن قراءته"
+
+#. js-lingui-explicit-id
+msgid "import.file.nul.meaning"
+msgstr "لم يُستورد شيء. احفظ الملف مرة أخرى بصيغة CSV UTF-8 من جدول بيانات ثم ارفعه من جديد."
+
+#. js-lingui-explicit-id
+msgid "import.file.malformed.what"
+msgstr "هذا ليس ملف CSV صالحًا"
+
+#. js-lingui-explicit-id
+msgid "import.file.malformed.meaning"
+msgstr "لم يُستورد شيء. هناك علامة اقتباس أو عدد خلايا في صف غير صحيح. افتح الملف في جدول بيانات واحفظه بصيغة CSV UTF-8 ثم ارفعه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.rows.what"
+msgstr "في هذا الملف صفوف أكثر من المسموح"
+
+#. js-lingui-explicit-id
+msgid "import.file.rows.meaning"
+msgstr "لم يُستورد شيء. يتّسع الملف لـ 200 صف على الأكثر. قسّمه وارفع الأجزاء واحدًا بعد الآخر."
+
+#. js-lingui-explicit-id
+msgid "import.file.large.what"
+msgstr "هذا الملف كبير جدًا"
+
+#. js-lingui-explicit-id
+msgid "import.file.large.meaning"
+msgstr "لم يُستورد شيء. أقصى حجم للملف 2 ميغابايت. قسّمه وارفع الأجزاء واحدًا بعد الآخر."
+
+#. js-lingui-explicit-id
+msgid "import.file.duplicate.what"
+msgstr "سبق رفع هذا الملف"
+
+#. js-lingui-explicit-id
+msgid "import.file.duplicate.meaning"
+msgstr "لم يُستورد شيء جديد. افتح الاستيراد السابق لتتابعه، أو عدّل الملف وارفعه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.open_earlier"
+msgstr "فتح الاستيراد السابق"
+
+#. js-lingui-explicit-id
+msgid "import.file.cap.what"
+msgstr "عدد الاستيرادات المفتوحة كبير جدًا"
+
+#. js-lingui-explicit-id
+msgid "import.file.cap.meaning"
+msgstr "لم يُستورد شيء. تحتفظ مساحة العمل بـ 10 استيرادات غير منتهية على الأكثر. أنهِ أحدها أو ألغِه ثم ارفع الملف مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.busy.what"
+msgstr "تُقرأ ملفات أخرى الآن"
+
+#. js-lingui-explicit-id
+msgid "import.file.busy.meaning"
+msgstr "لم يُستورد شيء. حاول مرة أخرى بعد قليل."
+
+#. js-lingui-explicit-id
+msgid "import.file.offline.what"
+msgstr "تعذّر الوصول إلى الخادم"
+
+#. js-lingui-explicit-id
+msgid "import.file.offline.meaning"
+msgstr "لم يُرسل شيء. تحقق من اتصالك ثم اختر الملف مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.started.what"
+msgstr "بدأ هذا الاستيراد بالفعل"
+
+#. js-lingui-explicit-id
+msgid "import.file.started.meaning"
+msgstr "لم يعد ممكنًا مراجعته. عدّل الملف وارفعه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.columns_named"
+msgstr "أعمدة تحتاج إلى إصلاح: {named}"
+
+#. js-lingui-explicit-id
+msgid "import.file.columns_expected"
+msgstr "الأعمدة المسموح بها في الملف: {expected}"
+
+#. js-lingui-explicit-id
+msgid "import.help.title"
+msgstr "كيف تكتب الملف"
+
+#. js-lingui-explicit-id
+msgid "import.help.save"
+msgstr "تُقرأ ملفات CSV فقط. في Excel اختر «حفظ باسم» ثم CSV UTF-8. في Google Sheets اختر «تنزيل» ثم القيم المفصولة بفواصل. يسمّي الصف الأول الأعمدة كما في القالب."
+
+#. js-lingui-explicit-id
+msgid "import.help.col_name"
+msgstr "العمود"
+
+#. js-lingui-explicit-id
+msgid "import.help.col_need"
+msgstr "الحاجة إليه"
+
+#. js-lingui-explicit-id
+msgid "import.help.col_format"
+msgstr "ماذا تكتب"
+
+#. js-lingui-explicit-id
+msgid "import.help.required"
+msgstr "مطلوب"
+
+#. js-lingui-explicit-id
+msgid "import.help.optional"
+msgstr "اختياري"
+
+#. js-lingui-explicit-id
+msgid "import.help.channels"
+msgstr "معرّفات القنوات من القائمة أدناه، بينها ;"
+
+#. js-lingui-explicit-id
+msgid "import.help.date"
+msgstr "التاريخ بصيغة YYYY-MM-DD، مثل 2030-01-31"
+
+#. js-lingui-explicit-id
+msgid "import.help.time"
+msgstr "الوقت بصيغة HH:MM بنظام 24 ساعة، مثل 09:30"
+
+#. js-lingui-explicit-id
+msgid "import.help.text"
+msgstr "نص المنشور"
+
+#. js-lingui-explicit-id
+msgid "import.help.zone"
+msgstr "اسم منطقة زمنية مثل Europe/Berlin. إن تُرك فارغًا استُخدمت منطقة مساحة العمل."
+
+#. js-lingui-explicit-id
+msgid "import.help.fold"
+msgstr "earlier أو later، لوقت يتكرر مرتين عند إرجاع الساعة فقط"
+
+#. js-lingui-explicit-id
+msgid "import.help.media"
+msgstr "معرّفات ملفات من مكتبتك، بينها ;"
+
+#. js-lingui-explicit-id
+msgid "import.help.labels"
+msgstr "أسماء التسميات بينها ;، حتى 10. لا يمكن استخدام اسم يحتوي على ;."
+
+#. js-lingui-explicit-id
+msgid "import.help.campaign"
+msgstr "اسم حملة واحدة"
+
+#. js-lingui-explicit-id
+msgid "import.help.channels_title"
+msgstr "قنواتك"
+
+#. js-lingui-explicit-id
+msgid "import.help.channels_failed"
+msgstr "تعذّر تحميل قنواتك فلم تُعرض معرّفاتها. أعد تحميل الصفحة وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.help.channels_none"
+msgstr "لا توجد قنوات في مساحة العمل هذه بعد. اربط قناة أولًا."
+
+#. js-lingui-explicit-id
+msgid "import.row.channels_required"
+msgstr "اكتب قناة واحدة على الأقل."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_channel"
+msgstr "معرّف قناة ليس في مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "import.row.channel_not_connected"
+msgstr "إحدى القنوات غير متصلة. أعد ربطها أولًا."
+
+#. js-lingui-explicit-id
+msgid "import.row.duplicate_channel"
+msgstr "ذُكرت قناة مرتين."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_date"
+msgstr "اكتب التاريخ بصيغة {form}."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_time"
+msgstr "اكتب الوقت بصيغة {form}."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_zone"
+msgstr "اسم المنطقة الزمنية غير صالح."
+
+#. js-lingui-explicit-id
+msgid "import.row.bad_fold"
+msgstr "اكتب earlier أو later، أو اترك الخانة فارغة."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_has_nul"
+msgstr "يحتوي النص على حرف لا يمكن حفظه."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_media"
+msgstr "معرّف ملف ليس في مكتبة مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_unavailable"
+msgstr "ملف في هذا الصف لم يعد صالحًا للاستخدام."
+
+#. js-lingui-explicit-id
+msgid "import.row.mixed_media"
+msgstr "لا يمكن للمنشور الواحد الجمع بين الصور ومقاطع الفيديو."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_label"
+msgstr "اسم تسمية غير موجود."
+
+#. js-lingui-explicit-id
+msgid "import.row.too_many_labels"
+msgstr "يمكن للصف أن يذكر 10 تسميات على الأكثر."
+
+#. js-lingui-explicit-id
+msgid "import.row.unknown_campaign"
+msgstr "اسم الحملة غير موجود."
+
+#. js-lingui-explicit-id
+msgid "import.row.campaign_archived"
+msgstr "الحملة مؤرشفة."
+
+#. js-lingui-explicit-id
+msgid "import.row.in_the_past"
+msgstr "هذا الوقت مضى بالفعل."
+
+#. js-lingui-explicit-id
+msgid "import.row.nonexistent"
+msgstr "هذا الوقت غير موجود في ذلك اليوم لأن الساعة تقفز فوقه."
+
+#. js-lingui-explicit-id
+msgid "import.row.ambiguous"
+msgstr "هذا الوقت يتكرر مرتين في ذلك اليوم. اكتب earlier أو later في عمود fold."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_too_long"
+msgstr "النص أطول مما تسمح به إحدى القنوات."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_empty"
+msgstr "لا نص في المنشور ولا ملف."
+
+#. js-lingui-explicit-id
+msgid "import.row.type_unsupported"
+msgstr "إحدى القنوات لا تقبل هذا النوع من المنشورات."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_many"
+msgstr "إحدى القنوات تقبل ملفات أقل مما يذكره هذا الصف."
+
+#. js-lingui-explicit-id
+msgid "import.row.provider_unavailable"
+msgstr "لا يمكن استخدام إحدى القنوات الآن."
+
+#. js-lingui-explicit-id
+msgid "import.row.not_importable"
+msgstr "لا يمكن استيراد هذا الصف."
+
+#. js-lingui-explicit-id
+msgid "import.file.no_rows.what"
+msgstr "لا صفوف في هذا الملف"
+
+#. js-lingui-explicit-id
+msgid "import.file.no_rows.meaning"
+msgstr "لم يُستورد شيء. أضف صفًا تحت الصف الأول ثم ارفع الملف مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.file.record.what"
+msgstr "أحد صفوف هذا الملف كبير جدًا"
+
+#. js-lingui-explicit-id
+msgid "import.file.record.meaning"
+msgstr "لم يُستورد شيء. اختصر نص أطول صف أو أزل منه الرموز الخاصة ثم ارفع الملف مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.rows.caption"
+msgstr "صفوف الملف مع نتائجها"
+
+#. js-lingui-explicit-id
+msgid "import.rows.shown"
+msgstr "{count, plural, zero {يُعرض {shown} صف} one {يُعرض صف واحد} two {يُعرض صفان} few {تُعرض {shown} صفوف} many {يُعرض {shown} صفًا} other {يُعرض {shown} صف}}"
+
+#. js-lingui-explicit-id
+msgid "import.help.caption"
+msgstr "أعمدة الملف"

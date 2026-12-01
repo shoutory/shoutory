@@ -81,6 +81,18 @@
       "source": "./src/errors/codes.ts",
       "default": "./dist/errors/codes.js"
     },
+    "./import/csv": {
+      "source": "./src/import/csv.ts",
+      "default": "./dist/import/csv.js"
+    },
+    "./import/row": {
+      "source": "./src/import/row.ts",
+      "default": "./dist/import/row.js"
+    },
+    "./export/csv": {
+      "source": "./src/export/csv.ts",
+      "default": "./dist/export/csv.js"
+    },
     "./ledger/client": {
       "source": "./src/ledger/client.ts",
       "default": "./dist/ledger/client.js"
@@ -135,6 +147,7 @@
     }
   },
   "dependencies": {
+    "csv-parse": "7.0.3",
     "zod": "4.6.7"
   }
 }

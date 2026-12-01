@@ -80,6 +80,14 @@ async function requireOffered(
 const refusedTime = (reason: string, more: Record<string, string> = {}) =>
   new Refusal("unprocessable_content", `reschedule refused: ${reason}`, { details: { reason, ...more } });
 
+export async function zoneOf(tx: TenantTx, workspaceId: string): Promise<string> {
+  const { rows } = await tx.query<{ default_tz: string }>(
+    "SELECT default_tz FROM app.workspaces WHERE id = $1",
+    [workspaceId],
+  );
+  return rows[0]?.default_tz ?? "UTC";
+}
+
 // A wall time and a zone give the instant; the zone is the one named or else the workspace's, and the database refuses
 // an instant that is not ahead. `chosen` is the side of a fold the person picked, kept only when the time is a fold.
 export async function workspaceDue(
@@ -88,12 +96,10 @@ export async function workspaceDue(
   localDue: string,
   fold: "earlier" | "later" | undefined,
   named?: string,
+  // A caller that maps many times in one request reads the workspace zone once and passes it here.
+  workspaceZone?: string,
 ): Promise<{ local_due: string; due_tz: string; due_at: string; chosen: "earlier" | "later" | null }> {
-  const { rows } = await tx.query<{ default_tz: string }>(
-    "SELECT default_tz FROM app.workspaces WHERE id = $1",
-    [workspaceId],
-  );
-  const zone = named ?? rows[0]?.default_tz ?? "UTC";
+  const zone = named ?? workspaceZone ?? (await zoneOf(tx, workspaceId));
   const resolved = resolveLocal(localDue, zone, { user: fold ?? null });
   if (!resolved.ok) {
     const next = resolved.code === "local_time_nonexistent" ? nextValidLocal(localDue, zone) : null;

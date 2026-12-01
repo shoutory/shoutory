@@ -22,6 +22,10 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["SH409", "recurrence: version_changed", undefined, "conflict", { reason: "version_changed" }],
   ["SH409", "label: label_exists", undefined, "conflict", { reason: "label_exists" }],
   ["SH409", "campaign: campaign_exists", undefined, "conflict", { reason: "campaign_exists" }],
+  ["SH409", "import: duplicate_file", undefined, "conflict", { reason: "duplicate_file" }],
+  ["SH409", "import: wrong_state", undefined, "conflict", { reason: "wrong_state" }],
+  ["SH429", "import: open_job_cap", undefined, "too_many_requests", { reason: "open_job_cap" }],
+  ["42501", "import: refused", undefined, "not_found", undefined],
   ["SH409", "label: version_changed", undefined, "conflict", { reason: "version_changed" }],
   ["SH409", "campaign: version_changed", undefined, "conflict", { reason: "version_changed" }],
   [

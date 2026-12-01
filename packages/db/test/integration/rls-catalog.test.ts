@@ -341,6 +341,18 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "import_stage",
+    args: "workspace_id uuid, file_name text, file_sha256 bytea, raw_rows jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "import_rows_set",
+    args: "workspace_id uuid, job_id uuid, results jsonb",
+    callers: ["shoutory_app"],
+  },
+  { name: "commit_import", args: "workspace_id uuid, job_id uuid, rows jsonb", callers: ["shoutory_app"] },
+  { name: "import_cancel", args: "workspace_id uuid, job_id uuid", callers: ["shoutory_app"] },
+  {
     name: "calendar_events_after",
     args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
     callers: ["shoutory_app"],

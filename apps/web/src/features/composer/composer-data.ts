@@ -1,4 +1,4 @@
-import { type Draft, draftSchema, supportsVariant, type Variant } from "@shoutory/core/content";
+import { type Draft, draftSchema, supportsVariant, typeFor, type Variant } from "@shoutory/core/content";
 import { countingRuleSchema, countText } from "@shoutory/core/counting";
 import { z } from "zod";
 
@@ -202,13 +202,6 @@ export function withChannels(doc: Doc, channelIds: readonly string[]): Doc {
 
 export type MediaRef = Medium;
 type MediaKind = "image" | "video";
-
-// The type that follows from the files, shown in the type field; a provider that does not take it keeps what was chosen.
-function typeFor(media: readonly Medium[], kindOf: (mediaId: string) => MediaKind): PostType {
-  if (media.length === 0) return "text";
-  if (media.some((one) => kindOf(one.media_id) === "video")) return "video";
-  return media.length > 1 ? "multi_image" : "image";
-}
 
 function retyped(
   variant: VariantDoc,

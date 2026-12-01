@@ -99,6 +99,7 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
     own(here("/campaigns"), "campaigns", t({ id: "shell.nav.campaigns", message: "Campaigns" })),
     own(here("/queues"), "queues", t({ id: "shell.nav.queues", message: "Queues" })),
     own(here("/recurring"), "recurring", t({ id: "shell.nav.recurring", message: "Recurring posts" })),
+    own(here("/import"), "import", t({ id: "shell.nav.import", message: "Import" })),
     own(
       here("/notifications"),
       "notifications",

@@ -202,6 +202,71 @@ export async function fulfilQueues(page: Page, workspace: string): Promise<void>
   await fulfilHub(page, workspace);
 }
 
+// The import wizard at each of its steps, from fixed answers: one valid row, one with a wrong date form and one with an
+// unknown label.
+const IMPORT_JOB = "0190a000-0000-7000-8000-0000000009a1";
+const IMPORT_RAW = { channels: "", time_zone: "", fold: "", media_ids: "", labels: "", campaign: "" };
+const IMPORT_ROWS = [
+  { row_no: 1, local_date: "2031-06-01", text: "Launch day", errors: [] as object[] },
+  {
+    row_no: 2,
+    local_date: "2031-6-1",
+    text: "Wrong date form",
+    errors: [{ reason: "bad_date", column: "local_date", form: "YYYY-MM-DD" }],
+  },
+  {
+    row_no: 3,
+    local_date: "2031-06-02",
+    text: "No such label",
+    errors: [{ reason: "unknown_label", column: "labels" }],
+  },
+].map((row) => ({
+  row_no: row.row_no,
+  raw: { ...IMPORT_RAW, local_date: row.local_date, local_time: "09:00", text: row.text },
+  errors: row.errors,
+  valid: row.errors.length === 0,
+  post_id: null,
+  commit_error: null,
+}));
+
+// The column table of the help (upload) and the table of rows (review) scroll sideways on a narrow screen.
+const SCROLL_OF_IMPORT = {
+  upload: ["import-columns-scroll"],
+  review: ["import-rows-scroll"],
+  done: [],
+} as const;
+
+export async function fulfilImport(page: Page, workspace: string): Promise<void> {
+  await fulfilHub(page, workspace);
+  const answers: Record<string, unknown> = {
+    "PUT ": { id: IMPORT_JOB, state: "staged", total: 3 },
+    [`POST ${IMPORT_JOB}/validate`]: { id: IMPORT_JOB, state: "validated", total: 3, valid: 1, invalid: 2 },
+    [`GET ${IMPORT_JOB}/rows`]: { items: IMPORT_ROWS, next_cursor: null },
+    [`POST ${IMPORT_JOB}/commit`]: { id: IMPORT_JOB, state: "done", imported: 1, failed: 0 },
+  };
+  await page.route(new RegExp(`/api/v1/workspaces/${workspace}/imports`), (route) => {
+    const request = route.request();
+    const rest = new URL(request.url()).pathname.split("/imports/")[1] ?? "";
+    const answer = answers[`${request.method()} ${rest}`];
+    return answer === undefined ? route.fallback() : route.fulfill(reply({ data: answer }));
+  });
+}
+
+async function openImport(page: Page, context: Context, step: "upload" | "review" | "done"): Promise<void> {
+  await fulfilImport(page, context.workspace);
+  await visit((c) => `/w/${c.workspace}/import`)(page, context);
+  if (step === "upload") return;
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "posts.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("channels,local_date,local_time,text\nx,2031-06-01,09:00,Launch day\n"),
+  });
+  await page.getByTestId("import-review").waitFor();
+  if (step === "review") return;
+  await page.getByTestId("import-commit").click();
+  await page.getByTestId("import-done").waitFor();
+}
+
 // The calendar at a fixed week: a scheduled and a missed post, three in one cell and one short timed post, all in UTC.
 export const CALENDAR_DATE = "2026-12-02";
 const calendarItem = (n: number, due: string, excerpt: string, change: object = {}) => ({
@@ -721,6 +786,15 @@ export const SCREENS: readonly Screen[] = [
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
     },
   },
+  ...(["upload", "review", "done"] as const).map(
+    (step): Screen => ({
+      id: step === "upload" ? "import" : `import-${step}`,
+      pattern: "/w/:ws/import",
+      audience: "founder",
+      scrollRegions: SCROLL_OF_IMPORT[step],
+      open: (page, context) => openImport(page, context, step),
+    }),
+  ),
   {
     // The ready signal is the grid on screen: a page that holds a stream open never reaches an idle network.
     id: "calendar",

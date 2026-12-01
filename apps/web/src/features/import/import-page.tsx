@@ -1,0 +1,167 @@
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useRef, useState } from "react";
+import { Link, useParams } from "react-router";
+import { z } from "zod";
+import { useLoad } from "../../account/use-load";
+import { requestPages } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
+import { NotFoundPage } from "../../pages/system-pages";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
+import { Button } from "../../ui/button";
+import { useFormatPrefs } from "../../ui/localized";
+import { channelSchema } from "../channels/channel-facts";
+import { type Committed, LINK, type Stage, type Validated } from "./import-data";
+import { ReviewStep } from "./review-step";
+import { UploadStep } from "./upload-step";
+
+// Import posts from a CSV file in three steps: upload, review, import. A viewer reads the help and the template; a
+// member with posts.edit uploads. Nothing is a post until the third step.
+const channelList = z.array(channelSchema);
+
+const STEPS = ["upload", "review", "done"] as const;
+
+function Steps({ current }: { current: Stage["step"] }) {
+  const names = {
+    upload: <Trans id="import.step.upload">Upload</Trans>,
+    review: <Trans id="import.step.review">Review</Trans>,
+    done: <Trans id="import.step.import">Import</Trans>,
+  };
+  return (
+    <ol className="flex flex-wrap gap-5" data-testid="import-steps">
+      {STEPS.map((step, at) => (
+        <li
+          key={step}
+          data-step={step}
+          {...(step === current ? { "aria-current": "step" as const } : {})}
+          className={step === current ? "font-medium" : "text-text-muted"}
+        >
+          {at + 1}. {names[step]}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Done({
+  workspace,
+  job,
+  result,
+  onAgain,
+}: {
+  workspace: string;
+  job: Validated;
+  result: Committed;
+  onAgain: () => void;
+}) {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  const { imported, failed } = result;
+  const importedShown = formatNumber(imported, prefs);
+  const skipped = job.invalid + failed;
+  const skippedShown = formatNumber(skipped, prefs);
+  return (
+    <section className="flex flex-col gap-4" data-testid="import-done">
+      <h2 className="font-heading text-xl" data-testid="import-imported">
+        {t({
+          id: "import.done.imported",
+          message: plural(imported, {
+            0: "No post was made",
+            one: "1 post was scheduled",
+            other: `${importedShown} posts were scheduled`,
+          }),
+        })}
+      </h2>
+      {skipped === 0 ? null : (
+        <p data-testid="import-skipped">
+          {t({
+            id: "import.done.skipped",
+            message: plural(skipped, {
+              one: "1 row was skipped. Download the errors, fix them and upload the file again.",
+              other: `${skippedShown} rows were skipped. Download the errors, fix them and upload the file again.`,
+            }),
+          })}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-5">
+        {skipped === 0 ? null : (
+          <a
+            className={LINK}
+            href={`/api/v1/workspaces/${workspace}/imports/${job.id}/errors.csv`}
+            download
+            data-testid="import-errors"
+          >
+            <Trans id="import.errors">Download errors</Trans>
+          </a>
+        )}
+        <Link className={LINK} to={`/w/${workspace}/calendar`} data-testid="import-calendar">
+          <Trans id="import.done.calendar">Open the calendar</Trans>
+        </Link>
+        <Button data-testid="import-again" onPress={onAgain}>
+          <Trans id="import.done.again">Import another file</Trans>
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function Wizard({ workspace }: { workspace: string }) {
+  const canEdit = useCanEditPosts(workspace);
+  const channels = useLoad(
+    channelList,
+    `/api/v1/workspaces/${workspace}/channels?limit=100`,
+    0,
+    requestPages,
+  );
+  const [stage, setStage] = useState<Stage>({ step: "upload" });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const go = (next: Stage) => {
+    setStage(next);
+    heading.current?.focus();
+  };
+  return (
+    <section className="flex flex-col gap-6" data-testid="import-page">
+      <h1 ref={heading} tabIndex={-1} className="font-heading text-2xl">
+        <Trans id="import.title">Import posts</Trans>
+      </h1>
+      <Steps current={stage.step} />
+      {stage.step === "upload" ? (
+        <UploadStep
+          workspace={workspace}
+          canEdit={canEdit}
+          channels={
+            channels.state.status === "loading"
+              ? undefined
+              : channels.state.status === "done"
+                ? channels.state.data
+                : null
+          }
+          onStage={go}
+        />
+      ) : null}
+      {stage.step === "review" ? (
+        <ReviewStep
+          workspace={workspace}
+          job={stage.job}
+          onCommitted={(result) => go({ step: "done", job: stage.job, result })}
+          onCancelled={() => go({ step: "upload" })}
+        />
+      ) : null}
+      {stage.step === "done" ? (
+        <Done
+          workspace={workspace}
+          job={stage.job}
+          result={stage.result}
+          onAgain={() => go({ step: "upload" })}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+export function ImportPage() {
+  const { ws = "" } = useParams();
+  const shell = useShellData();
+  if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
+  return <Wizard workspace={ws} />;
+}

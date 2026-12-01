@@ -167,6 +167,16 @@ export function supportsVariant(
   return variant.parts.every((part) => rules.followUpRoles.includes(part.kind));
 }
 
+/** The post type that follows from the files; a provider that does not take it keeps what was chosen. */
+export function typeFor(
+  media: readonly { media_id: string }[],
+  kindOf: (mediaId: string) => "image" | "video",
+): Variant["post_type"] {
+  if (media.length === 0) return "text";
+  if (media.some((one) => kindOf(one.media_id) === "video")) return "video";
+  return media.length > 1 ? "multi_image" : "image";
+}
+
 export interface SettingsIssue {
   variant: number;
   key: string;

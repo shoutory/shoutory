@@ -55,6 +55,8 @@ when a row names a category that is not in the list.
 | `app.labels` | `none` |
 | `app.campaigns` | `none` |
 | `app.post_labels` | `none` |
+| `app.import_jobs` | `content` |
+| `app.import_rows` | `content` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

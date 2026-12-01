@@ -27,6 +27,7 @@ import { ChannelDetailPage } from "./features/channels/channel-detail";
 import { ChannelsHubPage } from "./features/channels/channels-hub";
 import { ConnectResultPage } from "./features/channels/connect-result";
 import { ComposerPage } from "./features/composer/composer";
+import { ImportPage } from "./features/import/import-page";
 import { LabelsPage } from "./features/labels/labels-page";
 import { MediaDetailPage } from "./features/media/media-detail";
 import { MediaLibraryPage } from "./features/media/media-library";
@@ -84,6 +85,7 @@ const TITLES = {
   queues: msg({ id: "queues.title", message: "Queues" }),
   calendar: msg({ id: "calendar.title", message: "Calendar" }),
   recurring: msg({ id: "recurring.title", message: "Recurring posts" }),
+  import: msg({ id: "import.title", message: "Import posts" }),
   labels: msg({ id: "labels.title", message: "Labels" }),
   campaigns: msg({ id: "campaigns.title", message: "Campaigns" }),
   composerNew: msg({ id: "composer.title", message: "New post" }),
@@ -260,6 +262,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/queues",
                 handle: titled(TITLES.queues, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <QueuesPage />,
+              },
+              {
+                path: "w/:ws/import",
+                handle: titled(TITLES.import, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ImportPage />,
               },
               {
                 path: "w/:ws/labels",

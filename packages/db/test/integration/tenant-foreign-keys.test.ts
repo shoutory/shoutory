@@ -83,6 +83,23 @@ describe("pg_constraint walk: every FK between tenant tables is composite with w
   });
 });
 
+describe("pg_constraint walk: an import row keeps its workspace when its post is deleted", () => {
+  const clone = useClone();
+
+  it("the key to the post sets only post_id to NULL on delete", async () => {
+    const found = await clone()
+      .pool("owner")
+      .query(
+        `SELECT k.confdeltype AS action,
+         ARRAY(SELECT a.attname::text FROM unnest(k.confdelsetcols) AS u (attnum)
+               JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum) AS set_columns
+       FROM pg_constraint k
+       WHERE k.contype = 'f' AND k.conrelid = 'app.import_rows'::regclass AND k.confrelid = 'app.posts'::regclass`,
+      );
+    expect(found.rows).toEqual([{ action: "n", set_columns: ["post_id"] }]);
+  });
+});
+
 describe("pg_constraint walk: a planted single-column foreign key is reported", () => {
   const clone = useClone(async (admin) => {
     await admin.query("CREATE TABLE app.fx_parent (workspace_id uuid NOT NULL, id uuid PRIMARY KEY)");

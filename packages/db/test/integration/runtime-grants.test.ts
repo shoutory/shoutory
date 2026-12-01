@@ -62,6 +62,8 @@ const EXACT: Record<string, Record<string, string[]>> = {
   labels: { shoutory_app: READ, shoutory_worker: READ },
   campaigns: { shoutory_app: READ, shoutory_worker: READ },
   post_labels: { shoutory_app: READ, shoutory_worker: READ },
+  import_jobs: { shoutory_app: READ },
+  import_rows: { shoutory_app: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
   operation_media: { shoutory_app: READ, shoutory_worker: READ },

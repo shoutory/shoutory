@@ -127,6 +127,42 @@ FIXTURES.push(
     false,
   ],
 );
+// A post that post_create just returned cannot be seen or locked by another transaction, so a write of its own rows
+// after a higher rank waits for no one. The same write keyed on an existing post, or on rows of other posts, does.
+const defineWith = (name, params, body) =>
+  `CREATE FUNCTION app.${name}(${params}) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN ${body} END $$;`;
+const CREATE_POST = defineWith("post_create", "workspace_id uuid", LOCK("media_assets"));
+const OWN_CLAIM = defineWith(
+  "clear_claim",
+  "workspace_id uuid, post_id uuid",
+  "DELETE FROM app.queue_slot_claims AS c WHERE c.post_id = clear_claim.post_id;",
+);
+const QUEUE_CLAIMS = defineWith(
+  "clear_queue",
+  "workspace_id uuid, post_id uuid",
+  "DELETE FROM app.queue_slot_claims AS c WHERE c.queue_id = 1;",
+);
+const BORN = "SELECT c.post_id INTO made FROM app.post_create(1) AS c;";
+FIXTURES.push(
+  [
+    "a claim delete keyed on the post that post_create returned",
+    `${BORN} PERFORM app.clear_claim(1, made.post_id);`,
+    [CREATE_POST, OWN_CLAIM],
+    false,
+  ],
+  [
+    "the same claim delete keyed on an existing post id",
+    `${BORN} PERFORM app.clear_claim(1, existing.post_id);`,
+    [CREATE_POST, OWN_CLAIM],
+    true,
+  ],
+  [
+    "a claim delete of rows that are not the new post's, called with the new post",
+    `${BORN} PERFORM app.clear_queue(1, made.post_id);`,
+    [CREATE_POST, QUEUE_CLAIMS],
+    true,
+  ],
+);
 for (const [title, body, files, flagged] of FIXTURES) {
   test(`the lock-order check ${flagged ? "flags" : "passes"} ${title}`, () => {
     const found = lockOrderViolations([...files, define("fixture", body)]);

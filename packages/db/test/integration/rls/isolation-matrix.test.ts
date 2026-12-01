@@ -535,6 +535,27 @@ REGISTRY["app.post_labels"] = {
   seed: [postLabelRow(WA, PA, LABEL_A), postLabelRow(WB, PB, LABEL_B)],
   insertForB: () => postLabelRow(WB, PB, LABEL_B),
 };
+const JOB_A = randomUUID();
+const JOB_B = randomUUID();
+const jobRow = (id: string, workspace: string, user: string, digest: string) =>
+  `INSERT INTO app.import_jobs (id, workspace_id, created_by, file_name, file_sha256)
+   VALUES ('${id}', '${workspace}', '${user}', 'posts.csv', sha256('${digest}'::bytea))`;
+REGISTRY["app.import_jobs"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [jobRow(JOB_A, WA, UA, "job-a"), jobRow(JOB_B, WB, UB, "job-b")],
+  insertForB: () => jobRow(randomUUID(), WB, UB, "job-b2"),
+};
+const importRowRow = (workspace: string, job: string, rowNo: number) =>
+  `INSERT INTO app.import_rows (workspace_id, job_id, row_no, raw) VALUES ('${workspace}', '${job}', ${rowNo}, '{}')`;
+REGISTRY["app.import_rows"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [importRowRow(WA, JOB_A, 1), importRowRow(WB, JOB_B, 1)],
+  insertForB: () => importRowRow(WB, JOB_B, 2),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -619,6 +640,8 @@ async function seed(admin: Client): Promise<void> {
     "app.labels",
     "app.campaigns",
     "app.post_labels",
+    "app.import_jobs",
+    "app.import_rows",
     "app.idempotency_keys",
     "app.operations",
     "app.operation_media",

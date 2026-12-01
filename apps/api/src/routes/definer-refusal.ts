@@ -40,6 +40,7 @@ const DEFINERS = [
   "recurrence",
   "label",
   "campaign",
+  "import",
   "media",
   "media_register",
   "media_mark_uploaded",
@@ -107,6 +108,9 @@ const REASONS: ReadonlySet<string> = new Set([
   "label_exists",
   "campaign_exists",
   "campaign_archived",
+  "duplicate_file",
+  "wrong_state",
+  "open_job_cap",
 ]);
 
 // The 53400 caps that say which one was hit; the queue and rule caps keep no reason.
@@ -158,8 +162,8 @@ function detailsOf(state: string, message: string, detail: unknown): RefusalDeta
 // Only the invitation, member, channel, resolution, creation and archive definers raise the SH states, and the post writes for
 // their named reasons; the same state under another definer's name is a defect.
 const SH_DEFINERS =
-  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$/;
-const LIMIT_DEFINERS = /^(workspace|organization)_create:/;
+  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$|^import: (duplicate_file|wrong_state|open_job_cap)$/;
+const LIMIT_DEFINERS = /^(workspace|organization)_create:|^import: open_job_cap$/;
 
 // A creation definer's SH429 puts "retry after N seconds" in DETAIL; anything else gives the default Retry-After.
 const RETRY_AFTER = /^retry after (\d{1,9}) seconds$/;
