@@ -32,6 +32,7 @@ import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
+import { registerEvergreen } from "./routes/evergreen/evergreen.js";
 import { registerImports } from "./routes/imports/imports.js";
 import { registerInstance } from "./routes/instance.js";
 import { registerInvitations } from "./routes/invitations/invitations.js";
@@ -226,6 +227,7 @@ function registerPlanningRoutes(
   registerLabelling(app, options);
   registerImports(app, providers, options);
   registerRss(app, options);
+  registerEvergreen(app, providers, options);
 }
 
 export function createApp(options: AppOptions): App {

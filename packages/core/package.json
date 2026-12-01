@@ -133,6 +133,10 @@
       "source": "./src/password/policy.ts",
       "default": "./dist/password/policy.js"
     },
+    "./evergreen/pick": {
+      "source": "./src/evergreen/pick.ts",
+      "default": "./dist/evergreen/pick.js"
+    },
     "./queue": {
       "source": "./src/queue/queue.ts",
       "default": "./dist/queue/queue.js"

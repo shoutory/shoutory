@@ -61,6 +61,8 @@ const MIGRATED_TABLES = [
   "app.connect_challenges",
   "app.email_outbox",
   "app.email_suppressions",
+  "app.evergreen_items",
+  "app.evergreen_pools",
   "app.feature_flag_overrides",
   "app.feature_flags",
   "app.idempotency_keys",

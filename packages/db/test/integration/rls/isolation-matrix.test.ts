@@ -588,6 +588,29 @@ REGISTRY["app.rss_items"] = {
   seed: [feedItemRow(WA, FEED_A, "item-a"), feedItemRow(WB, FEED_B, "item-b")],
   insertForB: () => feedItemRow(WB, FEED_B, "item-b2"),
 };
+const POOL_A = randomUUID();
+const POOL_B = randomUUID();
+const poolRow = (id: string, workspace: string, queue: string, user: string) =>
+  `INSERT INTO app.evergreen_pools (id, workspace_id, queue_id, min_gap_days, created_by)
+   VALUES ('${id}', '${workspace}', '${queue}', 30, '${user}')`;
+REGISTRY["app.evergreen_pools"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [poolRow(POOL_A, WA, QA, UA), poolRow(POOL_B, WB, QB, UB)],
+  insertForB: () => poolRow(randomUUID(), WB, QB, UB),
+};
+const poolItemRow = (workspace: string, pool: string, post: string) =>
+  `INSERT INTO app.evergreen_items (workspace_id, pool_id, post_id, source_version_id, last_used_at)
+   VALUES ('${workspace}', '${pool}', '${post}',
+     (SELECT id FROM app.post_versions WHERE workspace_id = '${workspace}' AND post_id = '${post}' AND version_no = 1), now())`;
+REGISTRY["app.evergreen_items"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [poolItemRow(WA, POOL_A, PA), poolItemRow(WB, POOL_B, PB)],
+  insertForB: () => poolItemRow(WB, POOL_B, PB),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -677,6 +700,8 @@ async function seed(admin: Client): Promise<void> {
     "app.rss_feeds",
     "app.rss_feed_channels",
     "app.rss_items",
+    "app.evergreen_pools",
+    "app.evergreen_items",
     "app.idempotency_keys",
     "app.operations",
     "app.operation_media",

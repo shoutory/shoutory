@@ -102,6 +102,20 @@ const FIXTURES = [
   ["a feed lock, then a rule lock", `${LOCK("rss_feeds")} ${LOCK("recurrence_rules")}`, [], true],
   ["a feed lock, then a queue lock", `${LOCK("rss_feeds")} ${LOCK("queues")}`, [], false],
   [
+    "a queue lock, then a pool lock, then a post lock",
+    `${LOCK("queues")} ${LOCK("evergreen_pools")} ${LOCK("posts")}`,
+    [],
+    false,
+  ],
+  ["a pool lock, then a queue lock", `${LOCK("evergreen_pools")} ${LOCK("queues")}`, [], true],
+  ["a post lock, then a pool lock", `${LOCK("posts")} ${LOCK("evergreen_pools")}`, [], true],
+  [
+    "a workspace lock, then a pool lock",
+    `${LOCK("workspaces", "FOR NO KEY UPDATE")} ${LOCK("evergreen_pools")}`,
+    [],
+    false,
+  ],
+  [
     "a rule lock, then a feed lock, then a post lock",
     `${LOCK("recurrence_rules")} ${LOCK("rss_feeds")} ${LOCK("posts")}`,
     [],

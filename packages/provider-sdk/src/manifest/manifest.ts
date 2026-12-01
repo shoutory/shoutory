@@ -114,6 +114,9 @@ const manifestShape = z.strictObject({
   maxProcessingSeconds: z.int().positive().max(86_400).optional(),
   retryAfterMaxSeconds: z.int().positive().max(86_400),
   dispatchMarginSeconds: z.int().nonnegative().max(3_600),
+  // The days inside which the provider refuses or flags a repeat of text it already carries. Absent means no window is
+  // documented, so only the pool's own minimum gap applies.
+  duplicateContentWindowDays: z.int().positive().max(365).optional(),
   maxInFlightSeconds: z.int().positive().max(86_400),
   readBackGapSeconds: z.int().positive().max(86_400),
   maxAttempts: z.int().positive().max(20),

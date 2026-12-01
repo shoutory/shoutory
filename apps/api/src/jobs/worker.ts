@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ProviderLimits } from "@shoutory/core/evergreen/pick";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { builtInManifests } from "@shoutory/provider-registry";
@@ -13,11 +14,13 @@ import {
   createCredentialService,
   sweepCredentials,
 } from "../channels/credentials.js";
+import { providerLimits } from "../evergreen/facts.js";
 import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import { createBoss } from "./boss.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
 import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
+import { fillPools } from "./evergreen-fill.js";
 import { refuseEgress } from "./ledger/held.js";
 import { subscribePublish } from "./ledger/subscribe.js";
 import { createLedgerTick } from "./ledger/tick.js";
@@ -213,7 +216,7 @@ async function register(
   pool: AppPool,
   logger: Logger,
   media: WorkerOptions["media"],
-  margins: Readonly<Record<string, number>>,
+  limits: ProviderLimits,
 ): Promise<void> {
   const options = { pollingIntervalSeconds: POLL_SECONDS };
   await boss.work("media_gc", options, (jobs) =>
@@ -231,7 +234,13 @@ async function register(
   await boss.work("recurrence_expand", options, (jobs) =>
     logged(logger, "recurrence_expand", async () => {
       for (const job of jobs) parseJobPayload("recurrence_expand", job.data);
-      await expandRecurrences({ pool, logger, margins, now: () => new Date() });
+      await expandRecurrences({ pool, logger, margins: limits.margins, now: () => new Date() });
+    }),
+  );
+  await boss.work("evergreen_fill", options, (jobs) =>
+    logged(logger, "evergreen_fill", async () => {
+      for (const job of jobs) parseJobPayload("evergreen_fill", job.data);
+      await fillPools({ pool, logger, limits, now: () => new Date() });
     }),
   );
   await boss.work("ensure_partitions", options, (jobs) =>
@@ -251,6 +260,7 @@ async function register(
   await boss.schedule("media_gc", JOB_QUEUES.media_gc.cron, {}, missed);
   await boss.schedule("zone_recompute", JOB_QUEUES.zone_recompute.cron, {}, missed);
   await boss.schedule("recurrence_expand", JOB_QUEUES.recurrence_expand.cron, {}, missed);
+  await boss.schedule("evergreen_fill", JOB_QUEUES.evergreen_fill.cron, {}, missed);
   for (const name of RETENTION_CLASSES) {
     await boss.schedule(
       "purge_expired",
@@ -298,7 +308,7 @@ export async function startWorker({
   const sender = createMailSender({ ...mail, pool, logger, intervalMs: mailIntervalMs });
   const egress = { fetchFor, resolveTxt };
   const providers = channelProvidersOf(registry, adapters);
-  const margins = Object.fromEntries(registry.manifests.map((m) => [m.id, m.dispatchMarginSeconds]));
+  const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
   const handlers = {
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
@@ -316,7 +326,7 @@ export async function startWorker({
     await boss.start();
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
-    await register(boss, pool, logger, media, margins);
+    await register(boss, pool, logger, media, limits);
     if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });

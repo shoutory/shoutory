@@ -304,6 +304,9 @@ const OUT_OF_BOUNDS: [string, unknown][] = [
   ["unverifiedHorizonDays", 0],
   ["unverifiedHorizonDays", 3_651],
   ["clockSkewSeconds", 3_601],
+  ["duplicateContentWindowDays", 0],
+  ["duplicateContentWindowDays", 366],
+  ["duplicateContentWindowDays", 1.5],
 ];
 for (const [field, value] of OUT_OF_BOUNDS) {
   REFUSALS.push([
@@ -387,6 +390,14 @@ describe("manifestSchema", () => {
 
   it("gives a manifest that declares no quota an empty list", () => {
     expect(manifestSchema.parse(fixtureManifest()).quotas).toEqual([]);
+  });
+});
+
+describe("manifestSchema: duplicate window", () => {
+  it("keeps a declared window and does not invent one when none is declared", () => {
+    const declared = { ...fixtureManifest(), duplicateContentWindowDays: 30 };
+    expect(manifestSchema.parse(declared).duplicateContentWindowDays).toBe(30);
+    expect(manifestSchema.parse(fixtureManifest())).not.toHaveProperty("duplicateContentWindowDays");
   });
 });
 

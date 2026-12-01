@@ -66,6 +66,23 @@ test("several media files are selected and deleted with the keyboard alone", asy
   });
 });
 
+test("a post is removed from an evergreen pool with the keyboard alone", async ({ browser }) => {
+  const screen = SCREENS.find((entry) => entry.id === "evergreen");
+  if (!screen) throw new Error("no evergreen screen");
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    await openScreen(page, screen, browser);
+    const keys = page.keyboard;
+    // The walk starts at the screen's own heading, so it never depends on how many links the navigation holds.
+    await page.getByTestId("evergreen-heading").focus();
+    await tabTo(page, "evergreen-remove");
+    await keys.press("Enter");
+    await expect(page.getByTestId("evergreen-remove-dialog")).toBeVisible();
+    await keys.press("Escape");
+    await expect(page.getByTestId("evergreen-remove-dialog")).toBeHidden();
+    await expect(page.getByTestId("evergreen-remove")).toBeFocused();
+  });
+});
+
 test("a media file is renamed and deleted with the keyboard alone", async ({ browser }) => {
   const screen = SCREENS.find((entry) => entry.id === "media-detail");
   if (!screen) throw new Error("no media-detail screen");

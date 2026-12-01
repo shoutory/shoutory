@@ -51,6 +51,8 @@ test("keyboard only: sign-in, MFA, workspace switch", async ({ page, browser }) 
   expect(seen.url()).toContain(`/w/${target.id}`);
 
   await seen.goto(`/w/${target.id}/media`);
+  // The walk starts at the screen's own heading, so it never depends on how many links the navigation holds.
+  await seen.getByTestId("media-heading").focus();
   await tabTo(seen, "media-search");
   // The input has no outline of its own: the box around it carries the ring while the input has the focus.
   const ring = await seen

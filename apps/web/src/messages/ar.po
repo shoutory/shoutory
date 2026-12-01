@@ -6925,3 +6925,315 @@ msgstr "تعذّرت قراءة هذا المصدر"
 #. js-lingui-explicit-id
 msgid "rss.refused.failed.meaning"
 msgstr "لم يردّ الموقع في الوقت المناسب أو تعطّلت الشبكة. لم يُحفظ شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.evergreen"
+msgstr "المحتوى الدائم"
+
+#. js-lingui-explicit-id
+msgid "evergreen.title"
+msgstr "مجموعات المحتوى الدائم"
+
+#. js-lingui-explicit-id
+msgid "evergreen.loading"
+msgstr "جارٍ تحميل المجموعات"
+
+#. js-lingui-explicit-id
+msgid "evergreen.load.what"
+msgstr "تعذّر تحميل المجموعات"
+
+#. js-lingui-explicit-id
+msgid "evergreen.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "evergreen.empty.title"
+msgstr "لا مجموعات محتوى دائم بعد"
+
+#. js-lingui-explicit-id
+msgid "evergreen.empty.body"
+msgstr "تحتفظ المجموعة بمنشورات نُشرت من قبل وتعيدها إلى المواعيد الفارغة في قائمة نشر، دون أن تكرّر المنشور نفسه خلال الفاصل الذي تختاره."
+
+#. js-lingui-explicit-id
+msgid "evergreen.add"
+msgstr "إضافة مجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add.title"
+msgstr "إضافة مجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add.queue"
+msgstr "قائمة النشر التي تُملأ"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post"
+msgstr "إضافة منشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post.title"
+msgstr "إضافة منشور سبق نشره"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post.pick"
+msgstr "المنشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post.submit"
+msgstr "إضافة إلى المجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.edit"
+msgstr "تغيير الفاصل"
+
+#. js-lingui-explicit-id
+msgid "evergreen.edit.title"
+msgstr "تغيير الفاصل"
+
+#. js-lingui-explicit-id
+msgid "evergreen.save"
+msgstr "حفظ المجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "evergreen.gap"
+msgstr "عدد الأيام بين استخدامين للمنشور (من 1 إلى 365)"
+
+#. js-lingui-explicit-id
+msgid "evergreen.gap.invalid"
+msgstr "استخدم عددًا صحيحًا من {MIN_GAP} إلى {MAX_GAP}."
+
+#. js-lingui-explicit-id
+msgid "evergreen.gap_line"
+msgstr "{days} أيام على الأقل بين استخدامين للمنشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete"
+msgstr "حذف المجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete.title"
+msgstr "حذف هذه المجموعة؟"
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete.impact"
+msgstr "تُنسى المجموعة وقائمة منشوراتها ولا يُنشأ منها شيء جديد. تبقى المنشورات التي أنشأتها مجدولة. لا يمكن التراجع عن هذا."
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete.confirm"
+msgstr "حذف المجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove"
+msgstr "إزالة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove.title"
+msgstr "إزالة هذا المنشور من المجموعة؟"
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove.impact"
+msgstr "لن تستخدم المجموعة هذا المنشور مرة أخرى. تبقى المنشورات التي أنشأتها منه مجدولة، ولا يُمسّ المنشور الأصلي."
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove.confirm"
+msgstr "إزالة المنشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.read_only"
+msgstr "يمكنك قراءة المجموعات لكن لا يمكنك تغييرها."
+
+#. js-lingui-explicit-id
+msgid "evergreen.never_used"
+msgstr "لم يُستخدم بعد"
+
+#. js-lingui-explicit-id
+msgid "evergreen.table.caption"
+msgstr "منشورات مجموعات مساحة العمل هذه"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.post"
+msgstr "المنشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.pool"
+msgstr "المجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.last"
+msgstr "آخر استخدام"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.uses"
+msgstr "مرات الاستخدام"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.actions"
+msgstr "الإجراءات"
+
+#. js-lingui-explicit-id
+msgid "evergreen.preview.title"
+msgstr "معاينة الاستخدامات القادمة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.queues_loading"
+msgstr "جارٍ تحميل قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "evergreen.queues_failed"
+msgstr "تعذّر تحميل قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "evergreen.queues_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "evergreen.no_queue"
+msgstr "لكل قائمة نشر مجموعة بالفعل، أو لا توجد قائمة نشر في مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_loading"
+msgstr "جارٍ تحميل المنشورات المنشورة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_failed"
+msgstr "تعذّر تحميل منشوراتك المنشورة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "evergreen.no_posts"
+msgstr "لا يوجد منشور سبق نشره يمكن إضافته. لا ينضم المنشور إلى مجموعة إلا بعد أن يُنشر مرة واحدة."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.waiting"
+msgstr "لم تُملأ بعد"
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.unknown"
+msgstr "لم تكتمل آخر عملية ملء"
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.ok"
+msgstr "في كل موعد فارغ هذا الأسبوع منشور."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.pool_empty"
+msgstr "لا منشورات في المجموعة بعد."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.too_soon"
+msgstr "الموعد القادم قريب جدًا من الآن."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.within_gap"
+msgstr "تنتظر بقية المواعيد الفارغة حتى يخرج منشور من فاصله."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.channel_not_in_queue"
+msgstr "لم تعد إحدى قنوات منشور ضمن قائمة النشر."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.channel_not_connected"
+msgstr "إحدى قنوات منشور غير متصلة. أعد توصيلها."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.source_deleted"
+msgstr "حُذف منشور من المجموعة."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.media_unavailable"
+msgstr "لم تعد صورة أو فيديو في أحد المنشورات متاحة."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.author_unavailable"
+msgstr "العضو الذي أنشأ هذه المجموعة لم يعد قادرًا على تعديل المنشورات. احفظ المجموعة بحساب عضو يستطيع ذلك."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.item_unusable"
+msgstr "تعذّر نسخ أحد منشورات المجموعة. أزله أو أضفه من جديد."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.queue_paused"
+msgstr "قائمة النشر متوقفة مؤقتًا. استأنفها لتُملأ المواعيد."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.no_free_slot"
+msgstr "لا موعد فارغًا في قائمة النشر خلال الأيام السبعة القادمة."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.not_published"
+msgstr "لم يُنشر هذا المنشور بعد"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.not_published.meaning"
+msgstr "لا ينضم إلى المجموعة إلا منشور نُشر من قبل. لم يتغيّر شيء. انشره أولًا."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.in_pool"
+msgstr "هذا المنشور في مجموعة بالفعل"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.in_pool.meaning"
+msgstr "المنشور يكون في مجموعة واحدة فقط. لم يتغيّر شيء. أزله من تلك المجموعة أولًا."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.channel"
+msgstr "إحدى قنوات هذا المنشور ليست ضمن قائمة النشر"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.channel.meaning"
+msgstr "يجب أن تنشر القائمة على كل قناة نُشر عليها المنشور. لم يتغيّر شيء. أضف القناة إلى القائمة."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.copy"
+msgstr "أنشأت مجموعة هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.copy.meaning"
+msgstr "أضف المنشور الذي أُنشئ منه بدلًا منه. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.exists"
+msgstr "لهذه القائمة مجموعة بالفعل"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.exists.meaning"
+msgstr "لكل قائمة مجموعة واحدة. لم يتغيّر شيء. غيّر المجموعة الموجودة."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.pool_cap"
+msgstr "في مساحة العمل هذه 20 مجموعة"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.pool_cap.meaning"
+msgstr "هذا أقصى ما تحتمله. لم يتغيّر شيء. احذف مجموعة لم تعد تستخدمها أولًا."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.item_cap"
+msgstr "في هذه المجموعة 500 منشور"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.item_cap.meaning"
+msgstr "هذا أقصى ما تحتمله. لم يتغيّر شيء. أزل منشورًا أولًا."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.changed"
+msgstr "غيّر شخص آخر هذه المجموعة قبلك"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.changed.meaning"
+msgstr "لم يتغيّر شيء. أعد تحميل الصفحة لترى المجموعة كما هي الآن."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.failed"
+msgstr "تعذّر إجراء هذا التغيير"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."

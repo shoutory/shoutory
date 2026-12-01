@@ -3,7 +3,7 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -592,7 +592,15 @@ describe("how many uploads run at once", () => {
     const held: { finish: () => void; answer: Promise<Response> }[] = [];
     for (const name of ["slow-1", "slow-2"]) {
       const open: ReadableStreamDefaultController<Uint8Array>[] = [];
-      const body = new ReadableStream<Uint8Array>({ start: (c) => void open.push(c) });
+      // With no buffer, `pull` runs only when the handler reads the body, which it does after it holds its slot.
+      let reading: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        reading = resolve;
+      });
+      const body = new ReadableStream<Uint8Array>(
+        { start: (c) => void open.push(c), pull: () => reading() },
+        { highWaterMark: 0 },
+      );
       const bytes = new TextEncoder().encode(file(line({ text: name })));
       held.push({
         finish: () => {
@@ -617,11 +625,11 @@ describe("how many uploads run at once", () => {
           ),
         ),
       });
+      // The next request starts only once this one holds its slot, so no request meets a slot a probe is using.
+      await started;
     }
-    await vi.waitFor(async () => {
-      const third = await upload(user("editor"), ws, file(line({ text: `third ${++counter}` })));
-      expect([third.status, third.headers.get("retry-after") !== null]).toEqual([429, true]);
-    });
+    const third = await upload(user("editor"), ws, file(line({ text: `third ${++counter}` })));
+    expect([third.status, third.headers.get("retry-after") !== null]).toEqual([429, true]);
     for (const one of held) one.finish();
     expect((await Promise.all(held.map((one) => one.answer))).map((answer) => answer.status)).toEqual([
       201, 201,

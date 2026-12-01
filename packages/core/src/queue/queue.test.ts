@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { dstNote, instantText, nextOccurrences, occurrenceAt, queueSaveInput, type Slot } from "./queue.js";
+import {
+  dstNote,
+  instantText,
+  nextOccurrences,
+  occurrenceAt,
+  openSlots,
+  queueSaveInput,
+  type Slot,
+} from "./queue.js";
 
 const EVERY_DAY = (localTime: string): Slot[] =>
   [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, localTime }));
@@ -174,5 +182,31 @@ describe("the queue input a member may save", () => {
     ["a zone the city list lacks", { ...VALID, tz: "US/Pacific" }, true],
   ])("%s", (_title, input, ok) => {
     expect(queueSaveInput.safeParse(input).success).toBe(ok);
+  });
+});
+
+describe("the open slots of a queue", () => {
+  const DAILY = EVERY_DAY("09:00");
+  const FROM = "2027-01-10T08:00:00Z";
+  const UNTIL = "2027-01-20T08:00:00Z";
+  const DAY_ONE = "2027-01-11T08:00:00Z";
+  const DAY_TWO = "2027-01-12T08:00:00Z";
+  const DAY_THREE = "2027-01-13T08:00:00Z";
+  const DAY_FOUR = "2027-01-14T08:00:00Z";
+
+  const ROWS: [string, string[], number, string, string[]][] = [
+    ["every slot of the range when none is held", [], 3, UNTIL, [DAY_ONE, DAY_TWO, DAY_THREE]],
+    [
+      "a held slot is skipped, not counted",
+      [DAY_ONE, DAY_THREE],
+      3,
+      UNTIL,
+      [DAY_TWO, DAY_FOUR, "2027-01-15T08:00:00Z"],
+    ],
+    ["nothing after the until instant", [], 5, DAY_TWO, [DAY_ONE, DAY_TWO]],
+    ["a held slot outside the range changes nothing", ["2027-02-01T08:00:00Z"], 2, UNTIL, [DAY_ONE, DAY_TWO]],
+  ];
+  it.each(ROWS)("%s", (_title, held, limit, until, expected) => {
+    expect(openSlots(DAILY, "Europe/Berlin", FROM, until, new Set(held), limit)).toEqual(expected);
   });
 });

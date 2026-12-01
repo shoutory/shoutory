@@ -6925,3 +6925,315 @@ msgstr "We could not read this feed"
 #. js-lingui-explicit-id
 msgid "rss.refused.failed.meaning"
 msgstr "The site did not answer in time or the network failed. Nothing was saved. Try again."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.evergreen"
+msgstr "Evergreen"
+
+#. js-lingui-explicit-id
+msgid "evergreen.title"
+msgstr "Evergreen pools"
+
+#. js-lingui-explicit-id
+msgid "evergreen.loading"
+msgstr "Loading pools"
+
+#. js-lingui-explicit-id
+msgid "evergreen.load.what"
+msgstr "We could not load the pools"
+
+#. js-lingui-explicit-id
+msgid "evergreen.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "evergreen.empty.title"
+msgstr "No evergreen pools yet"
+
+#. js-lingui-explicit-id
+msgid "evergreen.empty.body"
+msgstr "A pool keeps posts that already went out and puts them back into the free slots of a queue, never twice inside the gap you choose."
+
+#. js-lingui-explicit-id
+msgid "evergreen.add"
+msgstr "Add a pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add.title"
+msgstr "Add a pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add.queue"
+msgstr "Queue to refill"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post"
+msgstr "Add a post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post.title"
+msgstr "Add a published post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post.pick"
+msgstr "Published post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.add_post.submit"
+msgstr "Add to pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.edit"
+msgstr "Change the gap"
+
+#. js-lingui-explicit-id
+msgid "evergreen.edit.title"
+msgstr "Change the gap"
+
+#. js-lingui-explicit-id
+msgid "evergreen.save"
+msgstr "Save pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "evergreen.gap"
+msgstr "Days between two uses of a post (1 to 365)"
+
+#. js-lingui-explicit-id
+msgid "evergreen.gap.invalid"
+msgstr "Use a whole number from {MIN_GAP} to {MAX_GAP}."
+
+#. js-lingui-explicit-id
+msgid "evergreen.gap_line"
+msgstr "At least {days} days between two uses of a post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete"
+msgstr "Delete pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete.title"
+msgstr "Delete this pool?"
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete.impact"
+msgstr "The pool and its list of posts are forgotten and nothing new is made from it. Posts it already made stay scheduled. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "evergreen.delete.confirm"
+msgstr "Delete pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove.title"
+msgstr "Remove this post from the pool?"
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove.impact"
+msgstr "The post is not used again by this pool. Posts it already made stay scheduled, and the original is not touched."
+
+#. js-lingui-explicit-id
+msgid "evergreen.remove.confirm"
+msgstr "Remove post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.read_only"
+msgstr "You can read pools but cannot change them."
+
+#. js-lingui-explicit-id
+msgid "evergreen.never_used"
+msgstr "Not used yet"
+
+#. js-lingui-explicit-id
+msgid "evergreen.table.caption"
+msgstr "Posts in the pools of this workspace"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.post"
+msgstr "Post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.pool"
+msgstr "Pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.last"
+msgstr "Last used"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.uses"
+msgstr "Uses"
+
+#. js-lingui-explicit-id
+msgid "evergreen.col.actions"
+msgstr "Actions"
+
+#. js-lingui-explicit-id
+msgid "evergreen.preview.title"
+msgstr "Preview of the next uses"
+
+#. js-lingui-explicit-id
+msgid "evergreen.queues_loading"
+msgstr "Loading queues"
+
+#. js-lingui-explicit-id
+msgid "evergreen.queues_failed"
+msgstr "We could not load your queues"
+
+#. js-lingui-explicit-id
+msgid "evergreen.queues_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "evergreen.no_queue"
+msgstr "Every queue has a pool already, or this workspace has no queue."
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_loading"
+msgstr "Loading published posts"
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_failed"
+msgstr "We could not load your published posts"
+
+#. js-lingui-explicit-id
+msgid "evergreen.posts_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "evergreen.no_posts"
+msgstr "No published post is left to add. A post joins a pool only after it went out once."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.waiting"
+msgstr "Not filled yet"
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.unknown"
+msgstr "The last fill did not finish"
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.ok"
+msgstr "Every free slot of the week has a post."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.pool_empty"
+msgstr "The pool has no post yet."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.too_soon"
+msgstr "The next slot is too close to now."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.within_gap"
+msgstr "The other free slots wait until a post is outside its gap."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.channel_not_in_queue"
+msgstr "A channel of a post is no longer in the queue."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.channel_not_connected"
+msgstr "A channel of a post is not connected. Reconnect it."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.source_deleted"
+msgstr "A post in the pool was deleted."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.media_unavailable"
+msgstr "A picture or video of a post is no longer available."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.author_unavailable"
+msgstr "The member who made this pool can no longer edit posts. Save the pool as a member who can."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.item_unusable"
+msgstr "A post in the pool could not be copied. Remove it or add it again."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.queue_paused"
+msgstr "The queue is paused. Resume it to fill slots."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.no_free_slot"
+msgstr "The queue has no free slot in the next 7 days."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.not_published"
+msgstr "This post has not gone out yet"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.not_published.meaning"
+msgstr "Only a post that was published can join a pool. Nothing was changed. Publish it first."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.in_pool"
+msgstr "This post is already in a pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.in_pool.meaning"
+msgstr "A post sits in one pool. Nothing was changed. Remove it from that pool first."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.channel"
+msgstr "A channel of this post is not in the queue"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.channel.meaning"
+msgstr "The queue must post to every channel the post went to. Nothing was changed. Add the channel to the queue."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.copy"
+msgstr "A pool made this post"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.copy.meaning"
+msgstr "Add the post it was made from instead. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.exists"
+msgstr "This queue already has a pool"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.exists.meaning"
+msgstr "A queue has one pool. Nothing was changed. Change the pool it has."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.pool_cap"
+msgstr "This workspace has 20 pools"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.pool_cap.meaning"
+msgstr "That is the most it can hold. Nothing was changed. Delete a pool you no longer use first."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.item_cap"
+msgstr "This pool has 500 posts"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.item_cap.meaning"
+msgstr "That is the most it can hold. Nothing was changed. Remove a post first."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.changed"
+msgstr "Someone changed this pool first"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.changed.meaning"
+msgstr "Nothing was changed. Reload the page to see the pool as it is now."
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.failed"
+msgstr "We could not make this change"
+
+#. js-lingui-explicit-id
+msgid "evergreen.refused.failed.meaning"
+msgstr "Nothing was changed. Try again."

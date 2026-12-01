@@ -380,6 +380,39 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_worker"],
   },
   {
+    name: "evergreen_pool_save",
+    args: "workspace_id uuid, target_pool uuid, queue_id uuid, min_gap_days integer, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "evergreen_pool_delete", args: "workspace_id uuid, pool_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "evergreen_item_add",
+    args: "workspace_id uuid, pool_id uuid, post_id uuid",
+    callers: ["shoutory_app"],
+  },
+  { name: "evergreen_item_remove", args: "workspace_id uuid, item_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "evergreen_pools_page",
+    args: "p_limit integer, p_held_seconds integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "evergreen_pool_preview",
+    args: "p_workspace uuid, p_pool uuid, p_held_seconds integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "evergreen_pool_facts",
+    args: "p_workspace uuid, p_pool uuid, p_limit integer, p_held_seconds integer",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "evergreen_fill_apply",
+    args: "p_workspace uuid, p_pool uuid, p_version integer, p_picks jsonb, p_status text",
+    callers: ["shoutory_worker"],
+  },
+  {
     name: "calendar_events_after",
     args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
     callers: ["shoutory_app"],

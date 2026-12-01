@@ -29,9 +29,14 @@ audit:
 # packages. `typed-rest-client` pins qs 6.15.1 exactly: GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26,
 # GHSA-x5fp-wj9c-mxmx (fixed by 6.16.1). Stryker core takes minimatch 10.2.6: GHSA-g3hv-75wg-m249 (fixed in 11.0.1).
 # Remove each override when Stryker ships the fixed version.
+#
+# 2026-12-01: two more transitive advisories. Stryker core's minimatch 11.0.4: GHSA-c859-jr93-m5j4, GHSA-cf2h-pxjq-68xw,
+# GHSA-hqmv-qgp3-jx75 (fixed in 11.0.9, published 2026-11-16). happy-dom's ws 8.22.1: GHSA-37g9-w4hg-h9qr (fixed in 8.23.0,
+# published 2026-11-12; 8.23.1 is under the 14-day rule). Remove each override when its parent ships the fixed version.
 overrides:
   "typed-rest-client>qs": 6.16.2
-  "@stryker-mutator/core>minimatch": 11.0.4
+  "@stryker-mutator/core>minimatch": 11.0.9
+  "happy-dom>ws": 8.23.0
 
 # Packages allowed to run install scripts.
 allowBuilds:

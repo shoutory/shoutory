@@ -68,6 +68,9 @@ const EXACT: Record<string, Record<string, string[]>> = {
   rss_feeds: { shoutory_worker: READ },
   rss_feed_channels: { shoutory_app: READ, shoutory_worker: READ },
   rss_items: { shoutory_app: READ, shoutory_worker: READ },
+  // The worker reads a pool only through the definer that pages them.
+  evergreen_pools: { shoutory_app: READ },
+  evergreen_items: { shoutory_app: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
   operation_media: { shoutory_app: READ, shoutory_worker: READ },

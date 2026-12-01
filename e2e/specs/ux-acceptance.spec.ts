@@ -373,6 +373,23 @@ test("queue screen previews 10 slots with UTC on hover and warns on a DST gap", 
   await expect(page.getByTestId("queue-dst-note")).toContainText("the slot stays at 02:30 local");
 });
 
+// A dialog that is taller than the window is bounded by it and scrolls inside, so its last button stays reachable: the queue
+// editor with seven weekly slots in a window of 560 px.
+test("a dialog taller than the viewport scrolls inside and reaches its last button", async ({ page }) => {
+  const { workspace } = await loadFounder();
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await fulfilQueues(page, workspace.id);
+  await page.goto(`/w/${workspace.id}/queues`);
+  await page.getByTestId("queue-new").click();
+  for (let slot = 0; slot < 7; slot += 1) await page.getByTestId("queue-add-slot").click();
+  const save = page.getByTestId("queue-save");
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport();
+  const dialog = page.getByRole("dialog");
+  const box = await dialog.boundingBox();
+  expect(box?.height ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(560);
+});
+
 // The recurring posts screen from fixed answers, with the browser's date fixed four days before the Berlin spring-forward:
 // the form for the rule previews its next five dates in the rule's zone with the UTC instant on hover, and says the post
 // stays at its local time across the clock change.

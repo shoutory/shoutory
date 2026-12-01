@@ -611,6 +611,7 @@ export const posts = app.table("posts", {
   recurrenceRuleId: uuid("recurrence_rule_id"),
   occurrenceLocal: localStamp("occurrence_local"),
   campaignId: uuid("campaign_id"),
+  evergreenItemId: uuid("evergreen_item_id"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -843,6 +844,32 @@ export const rssItems = app.table(
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.feedId, table.guidHash] })],
 );
+
+// A pool of published posts that refills the free slots of one queue, and the posts in it. Written only through the
+// evergreen definers.
+export const evergreenPools = app.table("evergreen_pools", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  queueId: uuid("queue_id").notNull(),
+  minGapDays: integer("min_gap_days").notNull(),
+  createdBy: uuid("created_by").notNull(),
+  version: integer("version").notNull().default(1),
+  lastFillAt: stamp("last_fill_at"),
+  lastFillStatus: text("last_fill_status"),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const evergreenItems = app.table("evergreen_items", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  poolId: uuid("pool_id").notNull(),
+  postId: uuid("post_id").notNull(),
+  sourceVersionId: uuid("source_version_id").notNull(),
+  lastUsedAt: stamp("last_used_at").notNull(),
+  uses: integer("uses").notNull().default(0),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
 
 export const idempotencyKeys = app.table(
   "idempotency_keys",

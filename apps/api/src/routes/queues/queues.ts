@@ -1,7 +1,7 @@
 import { LIST_BOUND } from "@shoutory/core/channels/disconnect";
 import {
   instantText,
-  nextOccurrences,
+  openSlots,
   QUEUE_LIMITS,
   queueSaveInput,
   type Slot,
@@ -100,15 +100,14 @@ export async function freeSlots(
     [workspaceId, queue.id, from, until, post ?? null],
   );
   const held = new Set(taken.rows.map((row) => instantText(row.slot_at)));
-  // At most a claim per slot inside the horizon, so this many occurrences always include the first free ones.
-  const listed = nextOccurrences(
+  return openSlots(
     slotsOfRow(queue),
     queue.tz,
     from.toISOString(),
-    held.size + QUEUE_LIMITS.candidates,
     instantText(until),
+    held,
+    QUEUE_LIMITS.candidates,
   );
-  return listed.filter((instant) => !held.has(instant)).slice(0, QUEUE_LIMITS.candidates);
 }
 
 const audited = (tx: TenantTx, action: string, id: string, c: { requestId: string; ip: Buffer }, meta = {}) =>

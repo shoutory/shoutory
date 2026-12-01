@@ -60,6 +60,8 @@ when a row names a category that is not in the list.
 | `app.rss_feeds` | `content` |
 | `app.rss_feed_channels` | `none` |
 | `app.rss_items` | `content` |
+| `app.evergreen_pools` | `none` |
+| `app.evergreen_items` | `none` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

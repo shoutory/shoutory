@@ -88,6 +88,8 @@ function ChannelBoxes({
       {channels.map((channel) => (
         <Checkbox
           key={channel.id}
+          data-testid="queue-channel"
+          data-channel={channel.id}
           isSelected={chosen.includes(channel.id)}
           onChange={(on) => onChange(on ? [...chosen, channel.id] : chosen.filter((id) => id !== channel.id))}
           className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"

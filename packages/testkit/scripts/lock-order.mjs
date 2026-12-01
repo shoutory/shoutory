@@ -19,6 +19,8 @@ export const RANKS = new Map([
   // The feed row guards recording, failure, pause and delete against each other before any post or variant is touched.
   ["rss_feeds", 1.85],
   ["queues", 1.9],
+  // The fill takes the queue, then the pool, then the posts it makes; a pool save, delete and item change take the pool alone.
+  ["evergreen_pools", 1.95],
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.
   ["import_jobs", 2.5],

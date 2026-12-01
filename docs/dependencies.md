@@ -504,8 +504,10 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   (CC-BY-4.0, browser-support data, reached through Babel and listed once Stryker joined) is on the licence allowlist.
 - Install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none at adoption. Two transitive packages are held at fixed versions
-  by overrides in `pnpm-workspace.yaml` (`qs` 6.16.2 under `typed-rest-client`, `minimatch` 11.0.4); each is removed when
-  Stryker ships the fixed version.
+  by overrides in `pnpm-workspace.yaml` (`qs` 6.16.2 under `typed-rest-client`, `minimatch` 11.0.9, published 2026-11-16);
+  each is removed when Stryker ships the fixed version. A third override holds `ws` 8.23.0 (published 2026-11-12, past the
+  14-day rule; 8.23.1 is not) under `happy-dom`, a development dependency of the web tests, for GHSA-37g9-w4hg-h9qr; it is
+  removed when `happy-dom` ships the fixed version.
 - Rejected: running the suite once per mutant through a command (it cannot map tests to mutants, so a run takes hours); a
   hosted mutation service (it would receive the source).
 

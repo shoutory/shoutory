@@ -91,6 +91,22 @@ export function nextOccurrences(
   return until === undefined ? found : found.filter((instant) => millis(instant) <= millis(until));
 }
 
+/**
+ * The slots after `from` up to `until` that no claim holds, in order, at most `limit`. A held slot inside the range
+ * costs one occurrence, so asking for that many more always reaches the first open ones.
+ */
+export function openSlots(
+  slots: readonly Slot[],
+  tz: string,
+  from: string,
+  until: string,
+  held: ReadonlySet<string>,
+  limit: number,
+): string[] {
+  const listed = nextOccurrences(slots, tz, from, held.size + limit, until);
+  return listed.filter((instant) => !held.has(instant)).slice(0, limit);
+}
+
 /** An instant as the expander writes it (`2026-12-01T08:00:00Z`), from a text or a date. */
 export const instantText = (at: string | Date): string =>
   typeof at === "string"
