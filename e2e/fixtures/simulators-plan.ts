@@ -7,9 +7,13 @@ export const MASTODON_HOST = "social.test";
 // the config file again, so a change the setup makes to the loaded config never reaches it, while the environment does.
 export const BROWSER_ARGS_VARIABLE = "SHOUTORY_E2E_BROWSER_ARGS";
 
+// The feed the app reads is served here over https: a name the member types as a feed address.
+export const FEED_HOST = "feeds.test";
+
 // The Bluesky simulator's documents name these hosts themselves (its handle, PDS, authorization server and web DID), and
 // the adapter follows what they say, so the names cannot be chosen here.
 export const SIMULATOR_HOSTS = {
+  feeds: [FEED_HOST],
   telegram: ["api.telegram.org"],
   discord: ["discord.com"],
   mastodon: [MASTODON_HOST],

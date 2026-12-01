@@ -42,6 +42,7 @@ describe("the notice mail copy", () => {
     ["unverified", "escalation_2"],
     ["held_media", "held"],
     ["drafts_day_30", "30d"],
+    ["feed_failing", "s0"],
   ] as const;
 
   it.each(CASES)("%s is its own text in both languages, has no link and names the channel", (name, level) => {

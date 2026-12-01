@@ -36,6 +36,7 @@ import { PostDetailPage } from "./features/posts/post-detail";
 import { PostsPage } from "./features/posts/posts-list";
 import { QueuesPage } from "./features/queues/queues-page";
 import { RecurrencePage } from "./features/recurrence/recurrence-page";
+import { RssPage } from "./features/rss/rss-page";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
@@ -86,6 +87,7 @@ const TITLES = {
   calendar: msg({ id: "calendar.title", message: "Calendar" }),
   recurring: msg({ id: "recurring.title", message: "Recurring posts" }),
   import: msg({ id: "import.title", message: "Import posts" }),
+  rss: msg({ id: "rss.title", message: "Feeds" }),
   labels: msg({ id: "labels.title", message: "Labels" }),
   campaigns: msg({ id: "campaigns.title", message: "Campaigns" }),
   composerNew: msg({ id: "composer.title", message: "New post" }),
@@ -267,6 +269,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/import",
                 handle: titled(TITLES.import, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <ImportPage />,
+              },
+              {
+                path: "w/:ws/rss",
+                handle: titled(TITLES.rss, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <RssPage />,
               },
               {
                 path: "w/:ws/labels",

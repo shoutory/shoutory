@@ -6613,3 +6613,315 @@ msgstr "{count, plural, one {1 row shown} other {{shown} rows shown}}"
 #. js-lingui-explicit-id
 msgid "import.help.caption"
 msgstr "Columns of the file"
+
+#. js-lingui-explicit-id
+msgid "notices.feed_failing"
+msgstr "The feed {who} has stopped posting. Open feeds to see why."
+
+#. js-lingui-explicit-id
+msgid "notices.open_feeds"
+msgstr "Open feeds"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.rss"
+msgstr "Feeds"
+
+#. js-lingui-explicit-id
+msgid "rss.title"
+msgstr "Feeds"
+
+#. js-lingui-explicit-id
+msgid "rss.loading"
+msgstr "Loading feeds"
+
+#. js-lingui-explicit-id
+msgid "rss.load.what"
+msgstr "We could not load the feeds"
+
+#. js-lingui-explicit-id
+msgid "rss.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "rss.empty.title"
+msgstr "No feeds yet"
+
+#. js-lingui-explicit-id
+msgid "rss.empty.body"
+msgstr "Add the address of an RSS or Atom feed. Each new item becomes a draft on the channels you choose; nothing is scheduled or published for you."
+
+#. js-lingui-explicit-id
+msgid "rss.add"
+msgstr "Add a feed"
+
+#. js-lingui-explicit-id
+msgid "rss.read_only"
+msgstr "You can read feeds but cannot change them."
+
+#. js-lingui-explicit-id
+msgid "rss.table.caption"
+msgstr "Feeds of this workspace"
+
+#. js-lingui-explicit-id
+msgid "rss.col.feed"
+msgstr "Feed"
+
+#. js-lingui-explicit-id
+msgid "rss.col.channels"
+msgstr "Drafts go to"
+
+#. js-lingui-explicit-id
+msgid "rss.col.status"
+msgstr "Last read"
+
+#. js-lingui-explicit-id
+msgid "rss.col.when"
+msgstr "When"
+
+#. js-lingui-explicit-id
+msgid "rss.col.actions"
+msgstr "Actions"
+
+#. js-lingui-explicit-id
+msgid "rss.every"
+msgstr "Every {every} minutes"
+
+#. js-lingui-explicit-id
+msgid "rss.never"
+msgstr "Never"
+
+#. js-lingui-explicit-id
+msgid "rss.counts"
+msgstr "{made} drafts made of {listed} items listed"
+
+#. js-lingui-explicit-id
+msgid "rss.pause"
+msgstr "Pause"
+
+#. js-lingui-explicit-id
+msgid "rss.resume"
+msgstr "Resume"
+
+#. js-lingui-explicit-id
+msgid "rss.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "rss.confirm.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "rss.change.failed"
+msgstr "We could not change this feed"
+
+#. js-lingui-explicit-id
+msgid "rss.change.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "rss.pause.title"
+msgstr "Pause this feed?"
+
+#. js-lingui-explicit-id
+msgid "rss.pause.impact"
+msgstr "Nothing new is read while it is paused. Drafts already made stay in your posts."
+
+#. js-lingui-explicit-id
+msgid "rss.pause.confirm"
+msgstr "Pause feed"
+
+#. js-lingui-explicit-id
+msgid "rss.delete.title"
+msgstr "Delete this feed?"
+
+#. js-lingui-explicit-id
+msgid "rss.delete.impact"
+msgstr "The feed stops and its list of items seen is forgotten. Drafts already made stay in your posts. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "rss.delete.confirm"
+msgstr "Delete feed"
+
+#. js-lingui-explicit-id
+msgid "rss.status.ok"
+msgstr "Read normally"
+
+#. js-lingui-explicit-id
+msgid "rss.status.not_modified"
+msgstr "Unchanged since the last read"
+
+#. js-lingui-explicit-id
+msgid "rss.status.address"
+msgstr "This address is not allowed"
+
+#. js-lingui-explicit-id
+msgid "rss.status.too_large"
+msgstr "The feed is too large"
+
+#. js-lingui-explicit-id
+msgid "rss.status.error_status"
+msgstr "The site answered with an error"
+
+#. js-lingui-explicit-id
+msgid "rss.status.encoded"
+msgstr "The site sent a form we do not read"
+
+#. js-lingui-explicit-id
+msgid "rss.status.not_a_feed"
+msgstr "The address no longer gives a feed"
+
+#. js-lingui-explicit-id
+msgid "rss.status.unreachable"
+msgstr "The site could not be reached"
+
+#. js-lingui-explicit-id
+msgid "rss.status.channels_unavailable"
+msgstr "Paused: none of its channels is connected. Reconnect one, then resume."
+
+#. js-lingui-explicit-id
+msgid "rss.status.author_unavailable"
+msgstr "Paused: the member who added it can no longer edit posts. Resume it as a member who can."
+
+#. js-lingui-explicit-id
+msgid "rss.status.paused"
+msgstr "Paused by a member"
+
+#. js-lingui-explicit-id
+msgid "rss.status.waiting"
+msgstr "Not read yet"
+
+#. js-lingui-explicit-id
+msgid "rss.status.unknown"
+msgstr "The last read did not finish"
+
+#. js-lingui-explicit-id
+msgid "rss.status.partial"
+msgstr "{failed, plural, one {1 item could not be made into a draft.} other {{shown} items could not be made into drafts.}}"
+
+#. js-lingui-explicit-id
+msgid "rss.add.title"
+msgstr "Add a feed"
+
+#. js-lingui-explicit-id
+msgid "rss.add.url"
+msgstr "Feed address"
+
+#. js-lingui-explicit-id
+msgid "rss.add.interval"
+msgstr "Check every (minutes, 15 to 1440)"
+
+#. js-lingui-explicit-id
+msgid "rss.add.interval.invalid"
+msgstr "Use a whole number from {MIN_INTERVAL} to {MAX_INTERVAL}."
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels"
+msgstr "Post drafts to"
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels_loading"
+msgstr "Loading channels"
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels_failed"
+msgstr "We could not load your channels"
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "rss.add.no_channels"
+msgstr "A feed posts to channels, and this workspace has none."
+
+#. js-lingui-explicit-id
+msgid "rss.add.connect"
+msgstr "Connect a channel"
+
+#. js-lingui-explicit-id
+msgid "rss.add.baseline"
+msgstr "Items already in the feed are not posted. Each new item becomes a draft."
+
+#. js-lingui-explicit-id
+msgid "rss.add.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "rss.add.submit"
+msgstr "Add feed"
+
+#. js-lingui-explicit-id
+msgid "rss.add.checking"
+msgstr "Reading the feed"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.address"
+msgstr "This address is not allowed"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.address.meaning"
+msgstr "Feeds can only be read from public https addresses. Nothing was saved. Check the address and try again."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.http"
+msgstr "This address does not use https"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.http.meaning"
+msgstr "Only secure addresses are read. Nothing was saved. Use the https address of the feed."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.not_a_feed"
+msgstr "This address is not a feed"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.not_a_feed.meaning"
+msgstr "It answered, but not with an RSS or Atom feed. Nothing was saved. Open the page's feed link and use that address."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.encoded"
+msgstr "The site sent the feed in a form we do not read"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.encoded.meaning"
+msgstr "It compressed the answer although we asked for plain text. Nothing was saved. Try another address."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.too_large"
+msgstr "The feed is too large"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.too_large.meaning"
+msgstr "Feeds over 2 MiB are not read. Nothing was saved. Use a smaller feed."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.error_status"
+msgstr "The site answered with an error"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.error_status.meaning"
+msgstr "It did not give the feed. Nothing was saved. Try again later."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.duplicate"
+msgstr "This feed is already added"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.duplicate.meaning"
+msgstr "Another member added this address. Nothing was changed. Ask them or pick another feed."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.cap"
+msgstr "This workspace has 20 feeds"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.cap.meaning"
+msgstr "That is the most it can hold. Nothing was saved. Delete a feed you no longer use first."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.failed"
+msgstr "We could not read this feed"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.failed.meaning"
+msgstr "The site did not answer in time or the network failed. Nothing was saved. Try again."

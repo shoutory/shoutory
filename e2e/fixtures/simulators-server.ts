@@ -56,6 +56,25 @@ function forwarder(targets: ReadonlyMap<string, URL>, gate: Gate) {
   };
 }
 
+const FEED_XML = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>Fixture news</title>
+<item><title>First story</title><link>https://news.test/first</link><guid>story-1</guid></item>
+<item><title>Second story</title><link>https://news.test/second</link><guid>story-2</guid></item>
+</channel></rss>`;
+
+// One fixed feed document, so the journey that adds a feed reads the same thing on every run.
+function startFeedServer(): Promise<{ url: string }> {
+  const server = createPlain((_request, response) => {
+    response.writeHead(200, { "content-type": "application/rss+xml; charset=utf-8" }).end(FEED_XML);
+  });
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve({ url: `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}` });
+    }),
+  );
+}
+
 async function main(): Promise<void> {
   const token = process.env.SHOUTORY_E2E_CONTROL_TOKEN;
   if (!token) throw new Error("the control token is not set");
@@ -65,8 +84,9 @@ async function main(): Promise<void> {
   const bluesky = await startBlueskySimulator({ now });
   const targets = new Map<string, URL>([[APP_HOST, new URL(APP_TARGET)]]);
   const behind = { telegram, discord, mastodon, bluesky };
+  const upstreams = { ...behind, feeds: await startFeedServer() };
   for (const [name, hosts] of Object.entries(SIMULATOR_HOSTS)) {
-    for (const host of hosts) targets.set(host, new URL(behind[name as keyof typeof behind].url));
+    for (const host of hosts) targets.set(host, new URL(upstreams[name as keyof typeof upstreams].url));
   }
   const gate = createGate();
   const server = createServer(

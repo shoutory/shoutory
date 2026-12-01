@@ -6613,3 +6613,315 @@ msgstr "{count, plural, zero {يُعرض {shown} صف} one {يُعرض صف وا
 #. js-lingui-explicit-id
 msgid "import.help.caption"
 msgstr "أعمدة الملف"
+
+#. js-lingui-explicit-id
+msgid "notices.feed_failing"
+msgstr "توقّف المصدر {who} عن النشر. افتح المصادر لترى السبب."
+
+#. js-lingui-explicit-id
+msgid "notices.open_feeds"
+msgstr "فتح المصادر"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.rss"
+msgstr "المصادر"
+
+#. js-lingui-explicit-id
+msgid "rss.title"
+msgstr "المصادر"
+
+#. js-lingui-explicit-id
+msgid "rss.loading"
+msgstr "جارٍ تحميل المصادر"
+
+#. js-lingui-explicit-id
+msgid "rss.load.what"
+msgstr "تعذّر تحميل المصادر"
+
+#. js-lingui-explicit-id
+msgid "rss.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "rss.empty.title"
+msgstr "لا مصادر بعد"
+
+#. js-lingui-explicit-id
+msgid "rss.empty.body"
+msgstr "أضف عنوان مصدر RSS أو Atom. يتحوّل كل عنصر جديد إلى مسوّدة على القنوات التي تختارها، ولا يُجدول شيء ولا يُنشر نيابةً عنك."
+
+#. js-lingui-explicit-id
+msgid "rss.add"
+msgstr "إضافة مصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.read_only"
+msgstr "يمكنك قراءة المصادر لكن لا يمكنك تغييرها."
+
+#. js-lingui-explicit-id
+msgid "rss.table.caption"
+msgstr "مصادر مساحة العمل هذه"
+
+#. js-lingui-explicit-id
+msgid "rss.col.feed"
+msgstr "المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.col.channels"
+msgstr "تذهب المسوّدات إلى"
+
+#. js-lingui-explicit-id
+msgid "rss.col.status"
+msgstr "آخر قراءة"
+
+#. js-lingui-explicit-id
+msgid "rss.col.when"
+msgstr "الوقت"
+
+#. js-lingui-explicit-id
+msgid "rss.col.actions"
+msgstr "الإجراءات"
+
+#. js-lingui-explicit-id
+msgid "rss.every"
+msgstr "كل {every} دقيقة"
+
+#. js-lingui-explicit-id
+msgid "rss.never"
+msgstr "لم يُقرأ بعد"
+
+#. js-lingui-explicit-id
+msgid "rss.counts"
+msgstr "أُنشئت {made} مسوّدة من {listed} عنصرًا في المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.pause"
+msgstr "إيقاف مؤقت"
+
+#. js-lingui-explicit-id
+msgid "rss.resume"
+msgstr "استئناف"
+
+#. js-lingui-explicit-id
+msgid "rss.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "rss.confirm.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "rss.change.failed"
+msgstr "تعذّر تغيير هذا المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.change.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "rss.pause.title"
+msgstr "إيقاف هذا المصدر مؤقتًا؟"
+
+#. js-lingui-explicit-id
+msgid "rss.pause.impact"
+msgstr "لا يُقرأ شيء جديد أثناء الإيقاف. تبقى المسوّدات التي أُنشئت في منشوراتك."
+
+#. js-lingui-explicit-id
+msgid "rss.pause.confirm"
+msgstr "إيقاف المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.delete.title"
+msgstr "حذف هذا المصدر؟"
+
+#. js-lingui-explicit-id
+msgid "rss.delete.impact"
+msgstr "يتوقف المصدر وتُنسى قائمة العناصر التي رآها. تبقى المسوّدات التي أُنشئت في منشوراتك. لا يمكن التراجع عن هذا."
+
+#. js-lingui-explicit-id
+msgid "rss.delete.confirm"
+msgstr "حذف المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.status.ok"
+msgstr "قُرئ بشكل طبيعي"
+
+#. js-lingui-explicit-id
+msgid "rss.status.not_modified"
+msgstr "لم يتغيّر منذ آخر قراءة"
+
+#. js-lingui-explicit-id
+msgid "rss.status.address"
+msgstr "هذا العنوان غير مسموح"
+
+#. js-lingui-explicit-id
+msgid "rss.status.too_large"
+msgstr "المصدر كبير جدًا"
+
+#. js-lingui-explicit-id
+msgid "rss.status.error_status"
+msgstr "ردّ الموقع بخطأ"
+
+#. js-lingui-explicit-id
+msgid "rss.status.encoded"
+msgstr "أرسل الموقع المصدر بصيغة لا نقرؤها"
+
+#. js-lingui-explicit-id
+msgid "rss.status.not_a_feed"
+msgstr "لم يعد العنوان يعطي مصدرًا"
+
+#. js-lingui-explicit-id
+msgid "rss.status.unreachable"
+msgstr "تعذّر الوصول إلى الموقع"
+
+#. js-lingui-explicit-id
+msgid "rss.status.channels_unavailable"
+msgstr "متوقف: لا قناة متصلة من قنواته. أعد ربط واحدة ثم استأنف."
+
+#. js-lingui-explicit-id
+msgid "rss.status.author_unavailable"
+msgstr "متوقف: لم يعد بإمكان العضو الذي أضافه تحرير المنشورات. استأنفه بعضو يستطيع ذلك."
+
+#. js-lingui-explicit-id
+msgid "rss.status.paused"
+msgstr "أوقفه أحد الأعضاء مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "rss.status.waiting"
+msgstr "لم يُقرأ بعد"
+
+#. js-lingui-explicit-id
+msgid "rss.status.unknown"
+msgstr "لم تكتمل آخر قراءة"
+
+#. js-lingui-explicit-id
+msgid "rss.status.partial"
+msgstr "{failed, plural, =0 {} zero {تعذّر تحويل {shown} عنصر إلى مسوّدات.} one {تعذّر تحويل عنصر واحد إلى مسوّدة.} two {تعذّر تحويل عنصرين إلى مسوّدات.} few {تعذّر تحويل {shown} عناصر إلى مسوّدات.} many {تعذّر تحويل {shown} عنصرًا إلى مسوّدات.} other {تعذّر تحويل {shown} عنصر إلى مسوّدات.}}"
+
+#. js-lingui-explicit-id
+msgid "rss.add.title"
+msgstr "إضافة مصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.add.url"
+msgstr "عنوان المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.add.interval"
+msgstr "الفحص كل (دقائق، من 15 إلى 1440)"
+
+#. js-lingui-explicit-id
+msgid "rss.add.interval.invalid"
+msgstr "استخدم عددًا صحيحًا من {MIN_INTERVAL} إلى {MAX_INTERVAL}."
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels"
+msgstr "إرسال المسوّدات إلى"
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels_loading"
+msgstr "جارٍ تحميل القنوات"
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels_failed"
+msgstr "تعذّر تحميل قنواتك"
+
+#. js-lingui-explicit-id
+msgid "rss.add.channels_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "rss.add.no_channels"
+msgstr "ينشر المصدر إلى قنوات، ولا قنوات في مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "rss.add.connect"
+msgstr "ربط قناة"
+
+#. js-lingui-explicit-id
+msgid "rss.add.baseline"
+msgstr "العناصر الموجودة في المصدر الآن لا تُنشر. يتحوّل كل عنصر جديد إلى مسوّدة."
+
+#. js-lingui-explicit-id
+msgid "rss.add.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "rss.add.submit"
+msgstr "إضافة المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.add.checking"
+msgstr "جارٍ قراءة المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.address"
+msgstr "هذا العنوان غير مسموح"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.address.meaning"
+msgstr "لا تُقرأ المصادر إلا من عناوين https عامة. لم يُحفظ شيء. تحقّق من العنوان وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.http"
+msgstr "هذا العنوان لا يستخدم https"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.http.meaning"
+msgstr "لا تُقرأ إلا العناوين الآمنة. لم يُحفظ شيء. استخدم عنوان https للمصدر."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.not_a_feed"
+msgstr "هذا العنوان ليس مصدرًا"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.not_a_feed.meaning"
+msgstr "ردّ الموقع لكن ليس بمصدر RSS أو Atom. لم يُحفظ شيء. افتح رابط المصدر في الصفحة واستخدم ذلك العنوان."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.encoded"
+msgstr "أرسل الموقع المصدر بصيغة لا نقرؤها"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.encoded.meaning"
+msgstr "ضغط الموقع الردّ مع أننا طلبنا نصًّا عاديًّا. لم يُحفظ شيء. جرّب عنوانًا آخر."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.too_large"
+msgstr "المصدر كبير جدًا"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.too_large.meaning"
+msgstr "لا تُقرأ المصادر التي تزيد على 2 ميبيبايت. لم يُحفظ شيء. استخدم مصدرًا أصغر."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.error_status"
+msgstr "ردّ الموقع بخطأ"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.error_status.meaning"
+msgstr "لم يعطِ الموقع المصدر. لم يُحفظ شيء. حاول لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.duplicate"
+msgstr "هذا المصدر مضاف بالفعل"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.duplicate.meaning"
+msgstr "أضاف عضو آخر هذا العنوان. لم يتغيّر شيء. اسأله أو اختر مصدرًا آخر."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.cap"
+msgstr "في مساحة العمل هذه 20 مصدرًا"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.cap.meaning"
+msgstr "هذا أقصى ما تتّسع له. لم يُحفظ شيء. احذف أولًا مصدرًا لم تعد تستخدمه."
+
+#. js-lingui-explicit-id
+msgid "rss.refused.failed"
+msgstr "تعذّرت قراءة هذا المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.failed.meaning"
+msgstr "لم يردّ الموقع في الوقت المناسب أو تعطّلت الشبكة. لم يُحفظ شيء. حاول مرة أخرى."

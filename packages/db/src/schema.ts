@@ -793,6 +793,57 @@ export const importRows = app.table(
   (table) => [primaryKey({ columns: [table.workspaceId, table.jobId, table.rowNo] })],
 );
 
+// A feed whose new items become draft posts, the channels it posts to and the items it has listed. Written only through
+// the feed definers.
+export const rssFeeds = app.table("rss_feeds", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  url: text("url").notNull(),
+  mode: text("mode").notNull().default("plain"),
+  intervalMinutes: integer("interval_minutes").notNull().default(60),
+  etag: text("etag"),
+  lastModified: text("last_modified"),
+  failures: integer("failures").notNull().default(0),
+  nextFetchAt: stamp("next_fetch_at").notNull().default(sql`clock_timestamp()`),
+  claimedUntil: stamp("claimed_until"),
+  claimToken: uuid("claim_token"),
+  lastFetchedAt: stamp("last_fetched_at"),
+  lastStatus: text("last_status"),
+  lastCounts: jsonb("last_counts"),
+  active: boolean("active").notNull().default(true),
+  pauseReason: text("pause_reason"),
+  noticeStreak: integer("notice_streak").notNull().default(0),
+  createdBy: uuid("created_by").notNull(),
+  version: integer("version").notNull().default(1),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const rssFeedChannels = app.table(
+  "rss_feed_channels",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    feedId: uuid("feed_id").notNull(),
+    channelId: uuid("channel_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.feedId, table.channelId] })],
+);
+
+export const rssItems = app.table(
+  "rss_items",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    feedId: uuid("feed_id").notNull(),
+    guidHash: bytea("guid_hash").notNull(),
+    link: text("link"),
+    linkNorm: text("link_norm"),
+    lastSeenAt: stamp("last_seen_at").notNull().default(sql`clock_timestamp()`),
+    postId: uuid("post_id"),
+    skipReason: text("skip_reason"),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.feedId, table.guidHash] })],
+);
+
 export const idempotencyKeys = app.table(
   "idempotency_keys",
   {

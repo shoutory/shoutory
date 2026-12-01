@@ -26,6 +26,10 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["SH409", "import: wrong_state", undefined, "conflict", { reason: "wrong_state" }],
   ["SH429", "import: open_job_cap", undefined, "too_many_requests", { reason: "open_job_cap" }],
   ["42501", "import: refused", undefined, "not_found", undefined],
+  ["42501", "rss: refused", undefined, "not_found", undefined],
+  ["SH409", "rss: stale", undefined, "conflict", { reason: "stale" }],
+  ["SH409", "rss: duplicate_address", undefined, "conflict", { reason: "duplicate_address" }],
+  ["SH429", "rss: feed_cap", undefined, "too_many_requests", { reason: "feed_cap" }],
   ["SH409", "label: version_changed", undefined, "conflict", { reason: "version_changed" }],
   ["SH409", "campaign: version_changed", undefined, "conflict", { reason: "version_changed" }],
   [

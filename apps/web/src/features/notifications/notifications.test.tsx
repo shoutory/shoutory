@@ -115,6 +115,13 @@ describe("one sentence and one next step per kind", () => {
       /Posts held for .*Acme Page.* are back in your drafts/,
       `${home}/posts/${SUBJECT}`,
     ],
+    [
+      "feed_failing",
+      "s0",
+      { name: "feed.example.test" },
+      /The feed .*feed\.example\.test.* has stopped posting/,
+      `${home}/rss`,
+    ],
   ])("%s at level %s", async (kind, level, vars, words, href) => {
     const { host } = await visit({ notices: () => page([notice(1, { kind, level, vars })]) });
     const [row] = rows(host);

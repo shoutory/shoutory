@@ -372,6 +372,29 @@ export async function fulfilRecurring(page: Page, workspace: string): Promise<vo
   await fulfilHub(page, workspace);
 }
 
+const FEED_ANSWER = {
+  id: "0190a000-0000-7000-8000-0000000007f1",
+  url: "https://news.example.test/feeds/all-items-with-a-long-address.xml",
+  interval_minutes: 60,
+  active: true,
+  pause_reason: null,
+  failures: 0,
+  last_status: "ok",
+  last_counts: { created: 2, failed: 0, listed: 10 },
+  last_fetched_at: "2026-11-27T10:00:00.000Z",
+  next_fetch_at: "2026-11-27T11:00:00.000Z",
+  version: 1,
+  channels: [{ id: "0190a000-0000-7000-8000-0000000007c1", name: "Shop page" }],
+};
+
+export async function fulfilFeeds(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(`**/api/v1/workspaces/${workspace}/rss-feeds`, (route) =>
+    route.fulfill(reply({ data: { items: [FEED_ANSWER] } })),
+  );
+  await fulfilHub(page, workspace);
+}
+
 // The image has no posts, so a list of three in different states is shown from fixed answers.
 const POST_ID = (n: number) => `0190a000-0000-7000-8000-0000000005a${n}`;
 const VARIANT_ID = (n: number) => `0190a000-0000-7000-8000-0000000005e${n}`;
@@ -834,6 +857,16 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilRecurring(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/recurring`)(page, context);
+    },
+  },
+  {
+    id: "rss",
+    pattern: "/w/:ws/rss",
+    audience: "founder",
+    scrollRegions: ["rss-feeds-scroll"],
+    open: async (page, context) => {
+      await fulfilFeeds(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/rss`)(page, context);
     },
   },
   {

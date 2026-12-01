@@ -50,6 +50,8 @@ test("several media files are selected and deleted with the keyboard alone", asy
   await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
     await openScreen(page, screen, browser);
     const keys = page.keyboard;
+    // The walk starts at the screen's own heading, so it never depends on how many links the navigation holds.
+    await page.getByTestId("media-heading").focus();
     await tabTo(page, "media-tile");
     await keys.press("Space");
     await keys.press("ControlOrMeta+A");
@@ -70,6 +72,7 @@ test("a media file is renamed and deleted with the keyboard alone", async ({ bro
   await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
     await openScreen(page, screen, browser);
     const keys = page.keyboard;
+    await page.locator("h1").first().focus();
     await tabTo(page, "detail-edit");
     await keys.press("Enter");
     await tabTo(page, "edit-name");

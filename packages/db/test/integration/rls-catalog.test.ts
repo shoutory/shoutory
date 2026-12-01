@@ -353,6 +353,33 @@ const DEFINERS: Definer[] = [
   { name: "commit_import", args: "workspace_id uuid, job_id uuid, rows jsonb", callers: ["shoutory_app"] },
   { name: "import_cancel", args: "workspace_id uuid, job_id uuid", callers: ["shoutory_app"] },
   {
+    name: "rss_feed_save",
+    args: "workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "rss_feed_pause",
+    args: "workspace_id uuid, feed_id uuid, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "rss_feed_resume",
+    args: "workspace_id uuid, feed_id uuid, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "rss_feed_delete", args: "workspace_id uuid, feed_id uuid", callers: ["shoutory_app"] },
+  { name: "rss_feeds_claim", args: "p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "record_feed_items",
+    args: "workspace_id uuid, feed_id uuid, claim_token uuid, result jsonb",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "rss_feed_failed",
+    args: "workspace_id uuid, feed_id uuid, claim_token uuid, reason text, next_fetch_at timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
     name: "calendar_events_after",
     args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
     callers: ["shoutory_app"],

@@ -556,6 +556,38 @@ REGISTRY["app.import_rows"] = {
   seed: [importRowRow(WA, JOB_A, 1), importRowRow(WB, JOB_B, 1)],
   insertForB: () => importRowRow(WB, JOB_B, 2),
 };
+const FEED_A = randomUUID();
+const FEED_B = randomUUID();
+const feedRow = (id: string, workspace: string, user: string, url: string) =>
+  `INSERT INTO app.rss_feeds (id, workspace_id, url, created_by) VALUES ('${id}', '${workspace}', '${url}', '${user}')`;
+REGISTRY["app.rss_feeds"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    feedRow(FEED_A, WA, UA, "https://a.example.test/rss"),
+    feedRow(FEED_B, WB, UB, "https://b.example.test/rss"),
+  ],
+  insertForB: () => feedRow(randomUUID(), WB, UB, "https://b2.example.test/rss"),
+};
+const feedChannelRow = (workspace: string, feed: string, channel: string) =>
+  `INSERT INTO app.rss_feed_channels (workspace_id, feed_id, channel_id) VALUES ('${workspace}', '${feed}', '${channel}')`;
+REGISTRY["app.rss_feed_channels"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [feedChannelRow(WA, FEED_A, CA), feedChannelRow(WB, FEED_B, CB)],
+  insertForB: () => feedChannelRow(WB, FEED_B, CB),
+};
+const feedItemRow = (workspace: string, feed: string, label: string) =>
+  `INSERT INTO app.rss_items (workspace_id, feed_id, guid_hash) VALUES ('${workspace}', '${feed}', sha256('${label}'::bytea))`;
+REGISTRY["app.rss_items"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [feedItemRow(WA, FEED_A, "item-a"), feedItemRow(WB, FEED_B, "item-b")],
+  insertForB: () => feedItemRow(WB, FEED_B, "item-b2"),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -642,6 +674,9 @@ async function seed(admin: Client): Promise<void> {
     "app.post_labels",
     "app.import_jobs",
     "app.import_rows",
+    "app.rss_feeds",
+    "app.rss_feed_channels",
+    "app.rss_items",
     "app.idempotency_keys",
     "app.operations",
     "app.operation_media",

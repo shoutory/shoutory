@@ -5,6 +5,7 @@ import { builtInManifests } from "@shoutory/provider-registry";
 import type { AdapterContext, AdapterMap } from "@shoutory/provider-sdk/adapter";
 import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { createRegistry, type Registry } from "@shoutory/provider-sdk/registry";
+import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import type { PgBoss } from "pg-boss";
 import {
   type CredentialService,
@@ -12,6 +13,7 @@ import {
   createCredentialService,
   sweepCredentials,
 } from "../channels/credentials.js";
+import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import { createBoss } from "./boss.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
@@ -28,6 +30,7 @@ import { mediaUploadedHandler } from "./media/uploaded.js";
 import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from "./outbox-relay.js";
 import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
+import { fetchDueFeeds } from "./rss-fetch.js";
 import { recomputeZones } from "./zone-recompute.js";
 
 export interface WorkerOptions {
@@ -44,6 +47,8 @@ export interface WorkerOptions {
     "keys" | "pepper" | "smtpUrl" | "from" | "marketingFrom" | "publicOrigin"
   >;
   readonly registry?: Registry;
+  /** The egress client feeds are read with (a user URL under the operator policy); absent, no feed is read. */
+  readonly feedFetch?: FeedFetch;
   // A provider with no adapter is admitted but never dispatched (its rows fail).
   readonly adapters?: AdapterMap;
   readonly fetchFor?: (manifest: Manifest, instanceHost: string | undefined) => typeof fetch;
@@ -112,6 +117,24 @@ async function scheduleSweep(boss: PgBoss, logger: Logger, partsRoot: string | u
     }),
   );
   await boss.schedule("sweep_upload_parts", JOB_QUEUES.sweep_upload_parts.cron, {}, { missed: "once" });
+}
+
+async function scheduleFeeds(
+  boss: PgBoss,
+  options: { pool: AppPool; logger: Logger; registry: Registry; getFeed: FeedFetch },
+): Promise<void> {
+  const { pool, logger, registry, getFeed } = options;
+  await boss.work("rss_fetch", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(logger, "rss_fetch", async () => {
+      for (const job of jobs) parseJobPayload("rss_fetch", job.data);
+      const now = new Date();
+      const manifestDigests = Object.fromEntries(
+        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).manifestDigest]),
+      );
+      await fetchDueFeeds({ pool, logger, getFeed, now: () => new Date(), manifestDigests });
+    }),
+  );
+  await boss.schedule("rss_fetch", JOB_QUEUES.rss_fetch.cron, {}, { missed: "once" });
 }
 
 async function scheduleRefresh(
@@ -258,6 +281,7 @@ export async function startWorker({
   media,
   mail,
   registry = createRegistry(builtInManifests),
+  feedFetch,
   adapters = {},
   fetchFor = refuseEgress,
   resolveTxt,
@@ -293,6 +317,7 @@ export async function startWorker({
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
     await register(boss, pool, logger, media, margins);
+    if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
     await beat();

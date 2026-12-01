@@ -98,6 +98,15 @@ const FIXTURES = [
   ],
   ["a queue lock, then a rule lock", `${LOCK("queues")} ${LOCK("recurrence_rules")}`, [], true],
   ["a post lock, then a queue lock", `${LOCK("posts")} ${LOCK("queues")}`, [], true],
+  ["a post lock, then a feed lock", `${LOCK("posts")} ${LOCK("rss_feeds")}`, [], true],
+  ["a feed lock, then a rule lock", `${LOCK("rss_feeds")} ${LOCK("recurrence_rules")}`, [], true],
+  ["a feed lock, then a queue lock", `${LOCK("rss_feeds")} ${LOCK("queues")}`, [], false],
+  [
+    "a rule lock, then a feed lock, then a post lock",
+    `${LOCK("recurrence_rules")} ${LOCK("rss_feeds")} ${LOCK("posts")}`,
+    [],
+    false,
+  ],
   [
     "a post lock, then a claim delete, then the post update",
     `${LOCK("posts")} DELETE FROM app.queue_slot_claims WHERE post_id = 1; UPDATE app.posts AS p SET queue_id = NULL WHERE p.id = 1;`,

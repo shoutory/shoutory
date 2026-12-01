@@ -16,6 +16,8 @@ export const RANKS = new Map([
   // The claim of a bot is taken before anything else of a connect, and a challenge after the credentials it ends with.
   ["bot_claims", 1.7],
   ["recurrence_rules", 1.8],
+  // The feed row guards recording, failure, pause and delete against each other before any post or variant is touched.
+  ["rss_feeds", 1.85],
   ["queues", 1.9],
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.

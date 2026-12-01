@@ -96,6 +96,9 @@ const daysOf = (locale: MailLocale, vars: NoticeVars): string =>
   daysIn(locale, vars.days ?? (Number.parseInt(vars.level, 10) || 1));
 const channelOf = (locale: MailLocale, vars: NoticeVars): string =>
   vars.name === undefined ? (locale === "en" ? "a channel" : "قناة") : isolate(vars.name);
+// The name of a feed notice is the host of its address, never the title of its items.
+const feedOf = (locale: MailLocale, vars: NoticeVars): string =>
+  vars.name === undefined ? (locale === "en" ? "a feed" : "مصدر") : isolate(vars.name);
 // The first reminder of an unclear post carries no prefix; each later step is a reminder.
 const isReminder = (vars: NoticeVars): boolean => {
   const step = /^escalation_(\d+)$/.exec(vars.level)?.[1];
@@ -193,6 +196,18 @@ const NOTICE_TEMPLATES = {
       subject: (v) => `عادت المنشورات المنتظرة للقناة ${channelOf("ar", v)} إلى مسوداتك`,
       text: (v) =>
         `لم تُعد ربط القناة ${channelOf("ar", v)} خلال 30 يوماً، فعادت المنشورات المنتظرة لها إلى مسوداتك. لم يُحذف شيء. اختر قناة أخرى، أو أعد ربطها وجدول المنشورات من جديد.`,
+    },
+  }),
+  feed_failing: notice({
+    en: {
+      subject: (v) => `The feed ${feedOf("en", v)} has stopped posting`,
+      text: (v) =>
+        `The feed ${feedOf("en", v)} could not be read five times in a row, or it has no connected channel or member left to post for. Open the Feeds page to see why and start it again.`,
+    },
+    ar: {
+      subject: (v) => `توقّف المصدر ${feedOf("ar", v)} عن النشر`,
+      text: (v) =>
+        `تعذّرت قراءة المصدر ${feedOf("ar", v)} خمس مرات متتالية، أو لم تبقَ له قناة متصلة أو عضو ينشر باسمه. افتح صفحة المصادر لترى السبب وشغّله من جديد.`,
     },
   }),
 } as const;

@@ -164,6 +164,11 @@ function useSentence() {
           id: "notices.drafts_day_30",
           message: `Posts held for ${who} are back in your drafts. Nothing was deleted.`,
         });
+      case "feed_failing":
+        return t({
+          id: "notices.feed_failing",
+          message: `The feed ${who} has stopped posting. Open feeds to see why.`,
+        });
       default:
         return t({ id: "notices.unknown", message: "Something needs your attention." });
     }
@@ -172,7 +177,10 @@ function useSentence() {
 
 // The subject of a token or reconnect notice is a credential and of a post notice an operation or a variant, so only a
 // day-30 notice, whose subject is the post, links to one post.
-function nextStep(notice: Notice, ws: string): { to: string; label: "channels" | "posts" | "post" } | null {
+function nextStep(
+  notice: Notice,
+  ws: string,
+): { to: string; label: "channels" | "posts" | "post" | "feeds" } | null {
   switch (notice.kind) {
     case "token_expiry":
     case "reconnect_deadline":
@@ -183,6 +191,8 @@ function nextStep(notice: Notice, ws: string): { to: string; label: "channels" |
       return { to: `/w/${ws}/posts`, label: "posts" };
     case "drafts_day_30":
       return { to: `/w/${ws}/posts/${notice.subject_id}`, label: "post" };
+    case "feed_failing":
+      return { to: `/w/${ws}/rss`, label: "feeds" };
     default:
       return null;
   }
@@ -192,6 +202,7 @@ const STEP_WORDS = {
   channels: <Trans id="notices.open_channels">Open channels</Trans>,
   posts: <Trans id="notices.open_posts">Open posts</Trans>,
   post: <Trans id="notices.open_post">Open the post</Trans>,
+  feeds: <Trans id="notices.open_feeds">Open feeds</Trans>,
 };
 
 function Row({ notice, ws, sentence }: { notice: Notice; ws: string; sentence: (notice: Notice) => string }) {

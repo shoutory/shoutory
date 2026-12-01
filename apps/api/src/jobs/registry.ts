@@ -9,6 +9,8 @@ export const JOB_QUEUES = {
   media_gc: { payload: z.strictObject({}), cron: "11 3 * * *" },
   zone_recompute: { payload: z.strictObject({}), cron: "17 3 * * *" },
   recurrence_expand: { payload: z.strictObject({}), cron: "* * * * *" },
+  // Scheduled only by a worker that was given the egress client the feeds are read with.
+  rss_fetch: { payload: z.strictObject({}), cron: "* * * * *" },
   // Scheduled only for the filesystem driver.
   sweep_upload_parts: { payload: z.strictObject({}), cron: "23 3 * * *" },
   credential_refresh: { payload: z.strictObject({}), cron: "* * * * *" },
@@ -44,6 +46,7 @@ export const RETENTION_CLASSES = [
   "app.worker_heartbeats",
   "app.notifications",
   "app.import_jobs",
+  "app.rss_items",
   "auth.user_unverified",
 ] as const;
 

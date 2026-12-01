@@ -189,6 +189,8 @@ export function uuidv7(now = Date.now()): string {
 interface KeyedOptions {
   method?: string;
   headers?: Readonly<Record<string, string>>;
+  /** Ends the call early, such as a save whose screen was closed. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -202,7 +204,7 @@ export function keyedPost() {
     schema: ZodType<T>,
     path: string,
     body: unknown,
-    { method = "POST", headers }: KeyedOptions = {},
+    { method = "POST", headers, signal }: KeyedOptions = {},
   ): Promise<T> => {
     const identity = JSON.stringify([method, path, body, headers]);
     if (last?.identity !== identity) last = { identity, key: uuidv7() };
@@ -212,6 +214,7 @@ export function keyedPost() {
         body,
         idempotencyKey: last.key,
         ...(headers ? { headers } : {}),
+        ...(signal ? { signal } : {}),
       });
       last = null;
       return answer;

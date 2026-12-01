@@ -61,6 +61,19 @@ Each card records: the package and its exact pin, what it is used for, its licen
 - Rejected: papaparse 5.7.1 (its error handling is lenient by default and the importer must refuse a malformed file whole);
   a hand-written parser (parsers are infrastructure we do not reinvent).
 
+## sax 1.6.1
+
+- Used for: tokenizing RSS and Atom documents in `packages/core`. Our own code maps the events to feed items; the tokenizer
+  runs in strict mode with the named entities of HTML that feeds use, reports a DOCTYPE as an event (which the reader
+  turns into a refusal, so a document never defines an entity), and fetches nothing. It takes a string, so the reader decodes the bytes itself.
+- Licence: BlueOak-1.0.0, on the allowlist. Published 2026-07-24, more than 14 days before adoption. It has no runtime
+  dependencies and no install script (its `postversion` and `postpublish` scripts run only for its maintainers).
+- Advisories: none reported at adoption (to be re-read at each upgrade). The package ships no types, so the few members
+  the reader uses are declared in `packages/core/src/rss/sax.d.ts`.
+- Rejected: fast-xml-parser (builds a whole object tree and has had entity-expansion advisories); rss-parser (fetches by
+  itself and follows redirects outside the egress policy); a hand-written XML parser (parsers are infrastructure we do not
+  reinvent).
+
 ## pino 10.4.0
 
 - Used for: the structured JSON logger of `apps/api`. Every line passes one scrubber (`hooks.logMethod` and

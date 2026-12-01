@@ -187,7 +187,11 @@ async function startServer(config: Config, logger: Logger): Promise<RunningServe
     const auth = createServerAuth(config, publicOrigin, { pool, authPool }, logger);
     // The library starts asynchronously; a bad configuration refuses the start here, not on the first request.
     await auth.library.$context;
-    const stores = { ...storageOptions(config.storage), mediaImportFetch: importFetch(config) };
+    const stores = {
+      ...storageOptions(config.storage),
+      mediaImportFetch: importFetch(config),
+      feedFetch: importFetch(config),
+    };
     opened = stores.storage;
     // The profile picture is decoded in this process, so its scratch folder is swept here as the worker sweeps its own.
     await sweepScratch(config.scratchDir);
@@ -275,6 +279,7 @@ async function startWorkerRole(
       adapters: createBuiltInAdapters(),
       fetchFor: providerFetch(config),
       resolveTxt: providerTxt(config),
+      feedFetch: importFetch(config),
     });
     logger.info({ role }, "worker started");
     return {

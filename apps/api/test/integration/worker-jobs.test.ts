@@ -90,6 +90,27 @@ describe("the scheduled upkeep of the worker role", () => {
       await worker.close();
     }
   });
+});
+
+describe("the feed read of the worker role", () => {
+  it("schedules the feed read only for a worker that has the egress client to read with", async () => {
+    const fresh = await cloneTemplate(env, inject("shoutoryTemplate"));
+    const worker = await startWorker({
+      ...options(fresh),
+      feedFetch: async () => {
+        throw new Error("not called in this test");
+      },
+    });
+    try {
+      const names = await adminOf(() => fresh)(async (a) =>
+        (await a.query("SELECT name FROM pgboss.schedule WHERE name = 'rss_fetch'")).rows.map((r) => r.name),
+      );
+      expect(names).toEqual(["rss_fetch"]);
+    } finally {
+      await worker.close();
+      await fresh.drop();
+    }
+  });
 
   it("purges a class in batches until none is left", async () => {
     await admin((a) =>

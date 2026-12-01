@@ -279,6 +279,8 @@ export interface FixtureOptions {
   readonly multipart?: AppOptions["multipart"];
   /** The egress fetch of the import of media by URL; absent, the app has no import route. */
   readonly mediaImportFetch?: AppOptions["mediaImportFetch"];
+  /** The egress fetch the feed routes read a feed URL with at save time; absent, the app has no feed routes. */
+  readonly feedFetch?: AppOptions["feedFetch"];
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number;
   /** The folder the profile picture decoder works in; absent, the app has no profile picture routes. */
@@ -383,6 +385,7 @@ function buildOn({ logger, hibp, authPool, appPool, options, hub }: Parts, libra
   const signer = options.presigner ? { presigner: options.presigner } : {};
   const parts = options.multipart ? { multipart: options.multipart } : {};
   const imports = options.mediaImportFetch ? { mediaImportFetch: options.mediaImportFetch } : {};
+  const feeds = options.feedFetch ? { feedFetch: options.feedFetch } : {};
   const limits = options.entitlements ? { entitlements: options.entitlements } : {};
   const channels = options.channels ? { channels: options.channels } : {};
   const cap = options.mediaWorkspaceMaxBytes
@@ -402,6 +405,7 @@ function buildOn({ logger, hibp, authPool, appPool, options, hub }: Parts, libra
     ...signer,
     ...parts,
     ...imports,
+    ...feeds,
     ...limits,
     ...channels,
     ...cap,

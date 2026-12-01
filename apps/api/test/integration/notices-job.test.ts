@@ -213,6 +213,18 @@ const KINDS: [string, () => Promise<string>, Person[]][] = [
     },
     ["editor"],
   ],
+  [
+    "feed_failing",
+    async () =>
+      (
+        await rows(
+          `INSERT INTO app.rss_feeds (workspace_id, url, created_by, failures, next_fetch_at)
+           VALUES ($1, $2, $3, 5, now() + interval '2 hours') RETURNING id`,
+          [ws, `https://feed-${randomUUID()}.example.test/rss`, people.editor],
+        )
+      )[0]?.id as string,
+    ["editor"],
+  ],
 ];
 
 describe("who gets each notice, and in which language", () => {

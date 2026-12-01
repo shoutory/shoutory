@@ -27,6 +27,7 @@ const PUBLISHING = [
   "schedule-journey.spec.ts",
   "calendar-drag.spec.ts",
   "import-journey.spec.ts",
+  "feed-journey.spec.ts",
 ];
 // The restore drill ends with the database restored under the stack, so only a run that asks for it has the project,
 // and that run has no other.

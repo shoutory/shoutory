@@ -89,6 +89,18 @@
       "source": "./src/import/row.ts",
       "default": "./dist/import/row.js"
     },
+    "./rss/parse": {
+      "source": "./src/rss/parse.ts",
+      "default": "./dist/rss/parse.js"
+    },
+    "./rss/item": {
+      "source": "./src/rss/item.ts",
+      "default": "./dist/rss/item.js"
+    },
+    "./rss/schedule": {
+      "source": "./src/rss/schedule.ts",
+      "default": "./dist/rss/schedule.js"
+    },
     "./export/csv": {
       "source": "./src/export/csv.ts",
       "default": "./dist/export/csv.js"
@@ -148,6 +160,7 @@
   },
   "dependencies": {
     "csv-parse": "7.0.3",
+    "sax": "1.6.1",
     "zod": "4.6.7"
   }
 }
