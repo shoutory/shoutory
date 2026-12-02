@@ -35,7 +35,7 @@ export async function openTx(pool: Pool, ctx: TenantCtx | null): Promise<PoolCli
   return client;
 }
 
-async function waitsForLock(rows: Rows, pid: number, waitMs: number): Promise<void> {
+export async function waitsForLock(rows: Rows, pid: number, waitMs: number): Promise<void> {
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
     if ((await rows("SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted", [pid])).length) return;

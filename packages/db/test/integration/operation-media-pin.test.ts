@@ -9,7 +9,7 @@ import {
   withAdminClient,
 } from "../../src/testing/template.js";
 import { asUser, attempt, digestOf, seedMembers, U, WA, WB } from "../support/members-seed.js";
-import { holdThenRace, openTx } from "../support/race.js";
+import { holdThenRace, openTx, waitsForLock } from "../support/race.js";
 
 const env = readTestEnv();
 
@@ -332,18 +332,6 @@ describe("a medium that is not ready at admission leaves the target scheduled, a
 // How long a writer of a race has to be seen waiting: well under the 5 s limit of a test, so that a writer that never
 // waits fails with the lock-wait error and not with the test's timeout.
 const WAIT_MS = 3_000;
-async function untilWaiting(count: number): Promise<void> {
-  const deadline = Date.now() + WAIT_MS;
-  while (Date.now() < deadline) {
-    const waiting = await rows(
-      `SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = $1`,
-      [db.name],
-    );
-    if (waiting.length >= count) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error("the second writer never waited for the lock");
-}
 
 describe("the pin and the collection of one medium are serialized, whichever comes first (race, floor)", () => {
   it("a take that holds the medium makes admission wait, and then leave the target scheduled with no operation and no pin", async () => {
@@ -404,24 +392,30 @@ describe("a post attach joins the race of the pin and the collection (race, floo
   it("a take, an admission and a post attach meeting on one medium end with the medium deleted, the target scheduled and the attach refused", async () => {
     const medium = await plantMedium({ ageDays: 31 });
     const target = await plantTarget({ media: [medium] });
+    const draft = await plantDraftVariant(target.channel);
     const taker = await openTx(db.pool("worker"), job([WA]));
     const admitter = await openTx(db.pool("worker"), LEDGER);
     let admitted: Promise<unknown> = Promise.resolve();
     let attachError: unknown;
     try {
       await taker.query("SELECT object_key FROM app.media_gc_take($1, $2, 'unreferenced')", [WA, medium.id]);
+      const admitterPid = (await admitter.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number;
       admitted = admitter.query(admitSql, [JSON.stringify({ [target.provider]: LEASE })]).then(
         () => admitter.query("COMMIT"),
         (error: unknown) => error,
       );
+      // The admission waits for the medium before the attach starts, and the attach is on a variant of its own, so
+      // it contends on the medium alone: neither writer can skip the other's row and finish without waiting.
+      await waitsForLock(rows, admitterPid, WAIT_MS);
       attachError = await admin(async (client) => {
+        const attachPid = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number;
         const result = client
           .query(
             "INSERT INTO app.post_media (workspace_id, variant_id, position, media_id) VALUES ($1, $2, 0, $3)",
-            [WA, target.variant, medium.id],
+            [WA, draft, medium.id],
           )
           .catch((error: unknown) => error);
-        await untilWaiting(2);
+        await waitsForLock(rows, attachPid, WAIT_MS);
         await taker.query("COMMIT");
         return result;
       });
@@ -440,6 +434,22 @@ describe("a post attach joins the race of the pin and the collection (race, floo
     );
   });
 });
+
+// A variant that is no target of the admission: a draft in a post of its own.
+async function plantDraftVariant(channel: string): Promise<string> {
+  const post = (
+    await rows(
+      "INSERT INTO app.posts (workspace_id, author_kind, author_id, status) VALUES ($1, 'user', $2, 'draft') RETURNING id",
+      [WA, U.editor],
+    )
+  )[0]?.id as string;
+  return (
+    await rows(
+      "INSERT INTO app.post_variants (workspace_id, post_id, channel_id) VALUES ($1, $2, $3) RETURNING id",
+      [WA, post, channel],
+    )
+  )[0]?.id as string;
+}
 
 async function plantOperation(target: Planted, state: string, effect: string): Promise<string> {
   await rows("UPDATE app.post_variants SET schedule_state = 'in_progress' WHERE id = $1", [target.variant]);
