@@ -14,6 +14,7 @@ const item = (change: Record<string, unknown>) => ({
   variant_id: "variant-1",
   post_id: "post-1",
   channel_id: "channel-1",
+  locale: null,
   due_at: "2026-12-01T09:00:00.000Z",
   local_due: "2026-12-01T10:00:00",
   due_tz: "Europe/Berlin",
@@ -34,6 +35,21 @@ function render(element: unknown) {
   act(() => createRoot(host).render(<I18nProvider i18n={i18n}>{element as never}</I18nProvider>));
   return host;
 }
+
+describe("the language of a target on the card", () => {
+  it.each([
+    ["ar", "ar"],
+    ["fr-CA", "fr-CA"],
+  ])("shows %s as the language tag", (locale, shown) => {
+    const host = render(<CalendarCard item={item({ locale })} channel="Acme Page" />);
+    expect(host.querySelector("[data-testid=target-locale]")?.textContent).toBe(shown);
+  });
+
+  it("shows no language for a target that has none", () => {
+    const host = render(<CalendarCard item={item({ locale: null })} channel="Acme Page" />);
+    expect(host.querySelector("[data-testid=target-locale]")).toBeNull();
+  });
+});
 
 describe("the calendar card shows member text safely", () => {
   it.each([

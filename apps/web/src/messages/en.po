@@ -7893,3 +7893,155 @@ msgstr "New posts keep their long links. Short links already in scheduled posts 
 #. js-lingui-explicit-id
 msgid "links.shortener.delete.confirm"
 msgstr "Remove shortener"
+
+#. js-lingui-explicit-id
+msgid "composer.language.label"
+msgstr "Language"
+
+#. js-lingui-explicit-id
+msgid "composer.language.default"
+msgstr "Default"
+
+#. js-lingui-explicit-id
+msgid "composer.language.invalid"
+msgstr "Enter a language tag such as en, ar or fr-CA."
+
+#. js-lingui-explicit-id
+msgid "composer.language.taken"
+msgstr "This channel already has a variant in that language."
+
+#. js-lingui-explicit-id
+msgid "composer.language.locked"
+msgstr "This variant has a posting record, so its language cannot change."
+
+#. js-lingui-explicit-id
+msgid "composer.language.refused"
+msgstr "The language was not changed: this variant has a posting record."
+
+#. js-lingui-explicit-id
+msgid "composer.language.add_label"
+msgstr "New language"
+
+#. js-lingui-explicit-id
+msgid "composer.language.add"
+msgstr "Add a language"
+
+#. js-lingui-explicit-id
+msgid "composer.language.full"
+msgstr "A post holds at most {cap} variants, so no language can be added."
+
+#. js-lingui-explicit-id
+msgid "posts.search.label"
+msgstr "Search posts"
+
+#. js-lingui-explicit-id
+msgid "posts.search.clear"
+msgstr "Clear the search"
+
+#. js-lingui-explicit-id
+msgid "posts.search.submit"
+msgstr "Search"
+
+#. js-lingui-explicit-id
+msgid "posts.empty.search"
+msgstr "No posts match your search"
+
+#. js-lingui-explicit-id
+msgid "posts.empty.search_meaning"
+msgstr "Try other words, or fewer of them."
+
+#. js-lingui-explicit-id
+msgid "search.clear"
+msgstr "Clear the search"
+
+#. js-lingui-explicit-id
+msgid "search.submit"
+msgstr "Search"
+
+#. js-lingui-explicit-id
+msgid "labels.search.label"
+msgstr "Search labels"
+
+#. js-lingui-explicit-id
+msgid "labels.search.empty"
+msgstr "No labels match your search"
+
+#. js-lingui-explicit-id
+msgid "labels.search.empty_meaning"
+msgstr "Try other words, or fewer of them."
+
+#. js-lingui-explicit-id
+msgid "campaigns.search.label"
+msgstr "Search campaigns"
+
+#. js-lingui-explicit-id
+msgid "campaigns.search.empty"
+msgstr "No campaigns match your search"
+
+#. js-lingui-explicit-id
+msgid "campaigns.search.empty_meaning"
+msgstr "Try other words, or fewer of them."
+
+#. js-lingui-explicit-id
+msgid "ideas.search.label"
+msgstr "Search ideas"
+
+#. js-lingui-explicit-id
+msgid "ideas.search.empty"
+msgstr "No ideas match your search"
+
+#. js-lingui-explicit-id
+msgid "ideas.search.empty_meaning"
+msgstr "Try other words, or fewer of them."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.search"
+msgstr "Search templates"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.search_empty"
+msgstr "No templates match your search."
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.text"
+msgstr "Its text for this channel"
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.files"
+msgstr "Files attached: <0/>"
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.unscheduled"
+msgstr "It is not scheduled."
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.scheduled"
+msgstr "It no longer goes out at <0/>."
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_ask"
+msgstr "Remove this language from the post? This goes with it:"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_confirm"
+msgstr "Remove this language"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_cancel"
+msgstr "Keep it"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_locked"
+msgstr "This variant has a posting record, so it cannot be removed."
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove"
+msgstr "Remove this language"
+
+#. js-lingui-explicit-id
+msgid "composer.language.removed"
+msgstr "The language was removed from the post."
+
+#. js-lingui-explicit-id
+msgid "composer.language.undo"
+msgstr "Undo"

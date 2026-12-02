@@ -6,7 +6,7 @@ import { useLoad } from "../../account/use-load";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
-import { type Doc, fromDraft, textOf } from "./composer-data";
+import { type Doc, fromDraft, textOf, variantKey } from "./composer-data";
 
 const versionSchema = z.object({ draft: draftSchema });
 
@@ -31,7 +31,7 @@ export function DraftView({
         </p>
       ) : (
         doc.variants.map((variant) => (
-          <p key={variant.channelId} className="flex flex-col text-start">
+          <p key={variantKey(variant)} className="flex flex-col text-start">
             <span className="text-sm text-text-muted">
               <DirText>{nameOf(variant.channelId)}</DirText>
             </span>

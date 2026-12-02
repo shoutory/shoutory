@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  canonicalLocale,
   countersOf,
   type Doc,
   hashtagWarningsOf,
   issuesOf,
+  localeOnlyChange,
+  MAX_VARIANTS,
   type Provider,
+  revertLocales,
   substitute,
   type VariantDoc,
+  variantKey,
+  withLanguage,
 } from "./composer-data";
 
 const provider = (change: Partial<Provider> = {}): Provider => ({
@@ -86,8 +92,14 @@ describe("what blocks scheduling because of a variable", () => {
     const doc = docOf("Hi {{name}}", variant({ threadParts: ["Bye {{shop}} {{name}} {{shop}}"] }));
     const issues = issuesOf(substitute(doc, {}), only(provider({ limits: { text_length: 500 } })));
     expect(issues.filter((issue) => issue.reason === "variable_unresolved")).toEqual([
-      { channelId: "c1", key: "text", reason: "variable_unresolved", names: ["name"] },
-      { channelId: "c1", key: "parts.0", reason: "variable_unresolved", names: ["shop", "name"] },
+      { channelId: "c1", variant: "c1", key: "text", reason: "variable_unresolved", names: ["name"] },
+      {
+        channelId: "c1",
+        variant: "c1",
+        key: "parts.0",
+        reason: "variable_unresolved",
+        names: ["shop", "name"],
+      },
     ]);
   });
 
@@ -96,7 +108,7 @@ describe("what blocks scheduling because of a variable", () => {
     const long = { name: "x".repeat(40) };
     expect(issuesOf(substitute(doc, { name: "Sara" }), only(provider()))).toEqual([]);
     expect(issuesOf(substitute(doc, long), only(provider()))).toEqual([
-      { channelId: "c1", key: "text", reason: "too_long", over: 13 },
+      { channelId: "c1", variant: "c1", key: "text", reason: "too_long", over: 13 },
     ]);
   });
 });
@@ -105,7 +117,9 @@ describe("the hashtag cap of a channel", () => {
   const capped = provider({ limits: { text_length: 500, hashtag_max_count: 2 } });
   it("names the channel, the count and the cap when the text holds more, and never blocks", () => {
     const doc = docOf("#a #b #c");
-    expect(hashtagWarningsOf(doc, only(capped))).toEqual([{ channelId: "c1", count: 3, cap: 2 }]);
+    expect(hashtagWarningsOf(doc, only(capped))).toEqual([
+      { channelId: "c1", variant: "c1", count: 3, cap: 2 },
+    ]);
     expect(issuesOf(doc, only(capped))).toEqual([]);
   });
 
@@ -122,6 +136,93 @@ describe("the hashtag cap of a channel", () => {
 
   it("counts the text of the variant as it is written, in each channel on its own", () => {
     const doc = docOf("#a", variant({ channelId: "c1", override: "#a #b #c" }), variant({ channelId: "c2" }));
-    expect(hashtagWarningsOf(doc, only(capped))).toEqual([{ channelId: "c1", count: 3, cap: 2 }]);
+    expect(hashtagWarningsOf(doc, only(capped))).toEqual([
+      { channelId: "c1", variant: "c1", count: 3, cap: 2 },
+    ]);
+  });
+});
+
+describe("the languages of one channel", () => {
+  it.each([
+    ["en", "en"],
+    ["EN-us", "en-US"],
+    ["ar", "ar"],
+    ["fr-ca", "fr-CA"],
+    ["fr_CA!", undefined],
+    ["e", undefined],
+    ["", undefined],
+    ["en us", undefined],
+  ])("reads %j as the language tag %j", (typed, expected) => {
+    expect(canonicalLocale(typed)).toBe(expected);
+  });
+});
+
+describe("the variants of one channel", () => {
+  it("keeps two variants of one channel apart by language, and a variant with no language by the channel alone", () => {
+    expect(variantKey(variant())).toBe("c1");
+    expect(variantKey(variant({ locale: "ar" }))).not.toBe(variantKey(variant({ locale: "en" })));
+  });
+
+  it("adds a variant of the same channel in another language, and never the same language twice", () => {
+    const once = withLanguage(
+      docOf(
+        "Hi",
+        variant({
+          locale: "en",
+          postType: "video",
+          settings: { a: 1 },
+          mediaOverride: [{ media_id: "m", alt_text: null, crop: null }],
+        }),
+      ),
+      "c1~en",
+      "ar",
+    );
+    expect(once.variants.map((one) => [one.channelId, one.locale])).toEqual([
+      ["c1", "en"],
+      ["c1", "ar"],
+    ]);
+    expect(withLanguage(once, "c1~en", "ar")).toBe(once);
+    const added = once.variants[1];
+    expect([added?.override, added?.mediaOverride, added?.settings, added?.postType]).toEqual([
+      "",
+      [],
+      {},
+      "text",
+    ]);
+  });
+
+  it("adds no variant past the cap", () => {
+    const full = docOf(
+      "Hi",
+      ...Array.from({ length: MAX_VARIANTS }, (_, at) => variant({ channelId: `c${at}` })),
+    );
+    expect(withLanguage(full, "c0", "ar")).toBe(full);
+  });
+
+  it("puts the saved languages back by the saved keys, whatever the order, and leaves the text as typed", () => {
+    const saved = JSON.stringify(docOf("Hi", variant({ locale: "en" }), variant({ channelId: "c2" })));
+    const typed = docOf(
+      "Hi",
+      variant({ channelId: "c2", locale: "ar" }),
+      variant({ locale: "fr", override: "Salut" }),
+    );
+    const back = revertLocales(typed, saved);
+    expect(back.variants.map((one) => [one.channelId, one.locale, one.override])).toEqual([
+      ["c2", null, null],
+      ["c1", "en", "Salut"],
+    ]);
+  });
+});
+
+describe("a change of language alone", () => {
+  it.each([
+    ["a language changed", [variant({ locale: "fr" })], true],
+    ["nothing changed", [variant({ locale: "en" })], false],
+    ["a channel removed", [], false],
+    ["a channel added", [variant({ locale: "en" }), variant({ channelId: "c2" })], false],
+    ["a language added", [variant({ locale: "en" }), variant({ locale: "ar" })], false],
+  ])("tells a change of language alone from other changes: %s", (_name, now, only) => {
+    const saved = JSON.stringify(docOf("Hi", variant({ locale: "en" })));
+    expect(localeOnlyChange({ base: "Hi", baseMedia: [], variants: now }, saved)).toBe(only);
   });
 });

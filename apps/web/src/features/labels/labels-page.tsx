@@ -13,6 +13,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { ImpactDialog } from "./impact-dialog";
@@ -117,17 +118,35 @@ function DeleteDialog({
 function LabelList({
   labels,
   canEdit,
+  searched,
+  onClearSearch,
   onNew,
   onEdit,
   onDelete,
 }: {
   labels: Label[];
   canEdit: boolean;
+  /** The words the list was searched for; the list is empty because nothing matched them. */
+  searched: boolean;
+  onClearSearch: () => void;
   onNew: () => void;
   onEdit: (label: Label) => void;
   onDelete: (label: Label) => void;
 }) {
   const { t } = useLingui();
+  if (labels.length === 0 && searched) {
+    return (
+      <EmptyState
+        kind="filtered-out"
+        title={<Trans id="labels.search.empty">No labels match your search</Trans>}
+        onClearFilters={onClearSearch}
+      >
+        <span data-testid="labels-search-empty">
+          <Trans id="labels.search.empty_meaning">Try other words, or fewer of them.</Trans>
+        </span>
+      </EmptyState>
+    );
+  }
   if (labels.length === 0) {
     return (
       <EmptyState
@@ -164,23 +183,76 @@ function LabelList({
   );
 }
 
+function FullNote({ count }: { count: number }) {
+  const limit = LABEL_LIMITS.perWorkspace;
+  if (count < limit) return null;
+  return (
+    <p role="status" data-testid="labels-full" className="text-text-muted">
+      <Trans id="labels.full">This workspace has reached its limit of {limit} labels.</Trans>
+    </p>
+  );
+}
+
+type LabelSearch = { q: string; pending: boolean; onSearch: (q: string) => void };
+
+// The list, with the search above it once there is something to search or a search is on.
+function SearchedList({
+  labels,
+  canEdit,
+  search,
+  onNew,
+  onEdit,
+  onDelete,
+}: {
+  labels: Label[];
+  canEdit: boolean;
+  search: LabelSearch;
+  onNew: () => void;
+  onEdit: (label: Label) => void;
+  onDelete: (label: Label) => void;
+}) {
+  const { t } = useLingui();
+  const list = (
+    <LabelList
+      labels={labels}
+      canEdit={canEdit}
+      searched={search.q !== ""}
+      onClearSearch={() => search.onSearch("")}
+      onNew={onNew}
+      onEdit={onEdit}
+      onDelete={onDelete}
+    />
+  );
+  if (labels.length === 0 && search.q === "") return list;
+  return (
+    <ListSearch
+      label={t({ id: "labels.search.label", message: "Search labels" })}
+      testId="labels-search"
+      {...search}
+    >
+      {list}
+    </ListSearch>
+  );
+}
+
 function Labels({
   workspace,
   labels,
   canEdit,
+  search,
   onChange,
   onStale,
 }: {
   workspace: string;
   labels: Label[];
   canEdit: boolean;
+  search: LabelSearch;
   onChange: (labels: Label[]) => void;
   /** The label being edited was changed by someone else: read the list again. */
   onStale: () => void;
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<Label | null>(null);
-  const limit = LABEL_LIMITS.perWorkspace;
   // The editor follows the list: after a reload it holds the label as it now is, and closes when the label is gone.
   const item = labels.find((one) => one.id === editing?.id) ?? null;
   return (
@@ -195,14 +267,11 @@ function Labels({
           </Button>
         ) : null}
       </div>
-      {labels.length >= limit ? (
-        <p role="status" data-testid="labels-full" className="text-text-muted">
-          <Trans id="labels.full">This workspace has reached its limit of {limit} labels.</Trans>
-        </p>
-      ) : null}
-      <LabelList
+      <FullNote count={labels.length} />
+      <SearchedList
         labels={labels}
         canEdit={canEdit}
+        search={search}
         onNew={() => setEditing({ id: null })}
         onEdit={(label) => setEditing({ id: label.id })}
         onDelete={setDeleting}
@@ -252,12 +321,17 @@ export function LabelsPage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
   const canEdit = useCanEditPosts(ws);
+  const { t } = useLingui();
   // The label list is bounded by its cap, so one read holds all of it.
-  const labels = useLoad(labelList, `/api/v1/workspaces/${ws}/labels`);
+  const [q, setQ] = useState("");
+  const labels = useLoad(
+    labelList,
+    `/api/v1/workspaces/${ws}/labels${q === "" ? "" : `?q=${encodeURIComponent(q)}`}`,
+  );
   if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
   if (labels.state.status === "failed") {
     if (labels.state.error.state === "forbidden") return <ForbiddenPage />;
-    return (
+    const failure = (
       <ErrorPanel
         focusOnMount
         error={labels.state.error}
@@ -265,6 +339,18 @@ export function LabelsPage() {
         meaning={<Trans id="labels.load.meaning">Nothing was changed. Try again.</Trans>}
         onRetry={labels.reload}
       />
+    );
+    if (q === "") return failure;
+    return (
+      <ListSearch
+        label={t({ id: "labels.search.label", message: "Search labels" })}
+        testId="labels-search"
+        q={q}
+        pending={labels.pending}
+        onSearch={setQ}
+      >
+        {failure}
+      </ListSearch>
     );
   }
   if (labels.state.status === "loading") {
@@ -281,6 +367,7 @@ export function LabelsPage() {
       workspace={ws}
       labels={labels.state.data}
       canEdit={canEdit}
+      search={{ q, pending: labels.pending, onSearch: setQ }}
       onChange={labels.replace}
       onStale={labels.refresh}
     />

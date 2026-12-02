@@ -88,6 +88,7 @@ export function HelpersBar({
   const shown = formatNumber(utmLinks ?? 0, useFormatPrefs());
   const lookupChannels = doc.variants
     .filter((variant) => channels.providerOf(variant.channelId)?.capabilities.includes("mentions_lookup"))
+    .filter((variant, at, all) => all.findIndex((one) => one.channelId === variant.channelId) === at)
     .map((variant) => ({ id: variant.channelId, name: channels.nameOf(variant.channelId) }));
   const insert = (text: string) => {
     const done = insertAt(doc, cursor.current, tab, text);

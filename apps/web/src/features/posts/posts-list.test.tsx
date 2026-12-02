@@ -9,6 +9,7 @@ import {
   settle,
   uuidWorkspaces,
 } from "../../../test/support/app";
+import { typeInto } from "../../../test/support/composer-api";
 import {
   CHANNEL_ONE,
   CHANNEL_TWO,
@@ -59,6 +60,80 @@ describe("the posts list rows", () => {
     expect(row?.textContent).toContain("Member");
     expect(row?.textContent).toContain("Acme Page");
     expect(row?.textContent).toContain("Published");
+  });
+});
+
+const search = async (host: HTMLElement, text: string) => {
+  typeInto(byId(host, "posts-search") as HTMLInputElement, text);
+  click(byId(host, "posts-search-submit") as HTMLElement);
+  await settle();
+};
+
+describe("the search field of the posts list", () => {
+  it("sends the folded-word query as typed and keeps it in the address, so a reload shows the same list", async () => {
+    const { stub, host } = await visit({
+      postList: (query) => page(query.get("q") === null ? [listRow(1), listRow(2)] : [listRow(2)]),
+    });
+    await search(host, "أحمد");
+    expect(listCalls(stub).map((url) => url.searchParams.get("q"))).toEqual([null, "أحمد"]);
+    expect(all(host, "post-row")).toHaveLength(1);
+  });
+
+  it("opens with the search the address holds, in the field and in the first read", async () => {
+    const { stub, host } = await visit({ postList: () => page([listRow(1)]) }, "en", `${PATH}?q=launch`);
+    expect(listCalls(stub).map((url) => url.searchParams.get("q"))).toEqual(["launch"]);
+    expect((byId(host, "posts-search") as HTMLInputElement).value).toBe("launch");
+  });
+
+  it.each([
+    ["is trimmed", "%20%20launch%20", "launch"],
+    ["is cut to 64 characters", `${"x".repeat(70)}`, "x".repeat(64)],
+    ["of blanks only is no search", "%20%20", null],
+  ])("a search in the address that %s is read that way", async (_what, raw, sent) => {
+    const { stub } = await visit({ postList: () => page([listRow(1)]) }, "en", `${PATH}?q=${raw}`);
+    expect(listCalls(stub).map((url) => url.searchParams.get("q"))).toEqual([sent]);
+  });
+
+  it("shows the list again when the search is cleared", async () => {
+    const { stub, host } = await visit({ postList: () => page([listRow(1)]) });
+    await search(host, "launch");
+    click(byId(host, "posts-search-clear") as HTMLElement);
+    await settle();
+    expect(listCalls(stub).map((url) => url.searchParams.get("q"))).toEqual([null, "launch", null]);
+  });
+
+  it.each(["en", "ar"] as const)(
+    "shows its loading, no-match and error states with their own words, in %s",
+    async (language) => {
+      let answer: () => Promise<Response> | Response = () => page([listRow(1)]);
+      const { host } = await visit({ postList: () => answer() as Response }, language);
+      answer = () => new Promise<Response>(() => undefined);
+      await search(host, "xyz");
+      expect(state(host)).toBe("loading");
+      answer = () => page([]);
+      await search(host, "no-such-word");
+      expect(state(host)).toBe("filtered");
+      expect(byId(host, "posts-search-empty")).not.toBeNull();
+      expect(host.textContent).toContain(
+        language === "en" ? "No posts match your search" : "لا توجد منشورات تطابق بحثك",
+      );
+      answer = () => refusal("internal_error", 500);
+      await search(host, "boom");
+      expect(state(host)).toBe("failed");
+      expect((byId(host, "posts-search") as HTMLInputElement).value).toBe("boom");
+    },
+  );
+});
+
+describe("the language of a target in the list", () => {
+  it("shows the language of a target that has one, beside its channel, and nothing for one that has none", async () => {
+    const { host } = await visit({
+      postList: () =>
+        page([listRow(1, { targets: [target(1, { locale: "ar" }), target(2, { locale: null })] })]),
+    });
+    const [arabic, plain] = all(host, "post-target");
+    expect(byId(arabic as HTMLElement, "target-locale")?.textContent).toBe("ar");
+    expect(byId(plain as HTMLElement, "target-locale")).toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@ import { useFormatPrefs } from "../../ui/localized";
 import { cityOf } from "../../zones/zone-picker";
 import type { Colour } from "../labels/label-data";
 import { wordOf } from "../posts/post-facts";
-import { TargetLabel } from "../posts/post-words";
+import { LocaleTag, TargetLabel } from "../posts/post-words";
 import { type CalendarItem, colourOf } from "./calendar-data";
 import { factsOfItem, needsAttention } from "./status-groups";
 
@@ -85,6 +85,7 @@ export function CalendarCard({
         {channel === undefined ? null : (
           <span className="min-w-0 text-xs wrap-anywhere">
             <DirText>{channel}</DirText>
+            <LocaleTag locale={item.locale} />
           </span>
         )}
       </div>

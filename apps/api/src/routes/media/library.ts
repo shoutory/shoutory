@@ -5,7 +5,7 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../define-route.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { boundSearch, foldedMatch, pageAnswer, pageQuery, printable, searchText } from "../input.js";
 import { channelFit, type Providers, readyMediaOf } from "../posts/resolve.js";
 import {
   assetOf,
@@ -24,16 +24,9 @@ const ANSWER = `a.id, a.file_name, a.mime, a.byte_size::float8 AS byte_size, a.w
   (SELECT coalesce(jsonb_object_agg(d.profile, d.state), '{}') FROM app.media_derivatives AS d
     WHERE d.workspace_id = a.workspace_id AND d.media_id = a.id) AS derivatives`;
 
-const printable = (max: number) =>
-  z
-    .string()
-    .min(1)
-    .max(max)
-    .regex(/^[^\p{Cc}]+$/u);
-
 const listQuery = z.strictObject({
   ...pageQuery.shape,
-  q: printable(255).optional(),
+  q: searchText(255).optional(),
   type: z.enum(["image", "video"]).optional(),
   state: z.enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"]).optional(),
   tag: printable(64).optional(),
@@ -51,14 +44,12 @@ const metadataBody = z
 
 const derivativeParams = z.strictObject({ ...mediaParams.shape, profile: z.enum(["thumb", "stripped"]) });
 
-// LIKE characters in the search are matched as themselves.
-const literal = (text: string) => text.replace(/[\\%_]/g, (found) => `\\${found}`);
-
 async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof listQuery>) {
+  await boundSearch(tx, query.q);
   const found = await tx.query(
     `SELECT ${ANSWER} FROM app.media_assets AS a
      WHERE a.workspace_id = $1 AND a.state <> 'deleted' AND ($2::uuid IS NULL OR a.id < $2::uuid)
-       AND ($3::text IS NULL OR a.file_name ILIKE '%' || $3 || '%')
+       AND ${foldedMatch("$3", "app.search_fold(a.file_name)")}
        AND ($4::text IS NULL OR a.mime LIKE $4 || '/%')
        AND ($5::text IS NULL OR a.state = $5)
        AND ($6::text IS NULL OR $6 = ANY (a.tags))
@@ -67,7 +58,7 @@ async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof lis
     [
       workspaceId,
       query.cursor ?? null,
-      query.q === undefined ? null : literal(query.q),
+      query.q ?? null,
       query.type ?? null,
       query.state ?? null,
       query.tag ?? null,

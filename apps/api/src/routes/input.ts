@@ -1,3 +1,4 @@
+import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
@@ -22,6 +23,29 @@ export const pageQuery = z.strictObject({
     .pipe(z.number().int().min(1).max(MAX_LIMIT))
     .default(DEFAULT_LIMIT),
 });
+
+/** Visible text of 1 to `max` characters: no control character, so a NUL never reaches the database. */
+export const printable = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\p{Cc}]+$/u);
+
+/** The `q` of a list: trimmed, then 1 to `max` printable characters. */
+export const searchText = (max = 64) => z.string().trim().pipe(printable(max));
+
+/**
+ * The condition of a search over one expression that is already folded; `param` is the SQL parameter holding q, NULL
+ * for no search. A needle that folds to nothing matches nothing, and the needle is a plain string, so `%` and `_` in it
+ * are ordinary characters.
+ */
+export const foldedMatch = (param: string, folded: string): string =>
+  `(${param}::text IS NULL OR (app.search_fold(${param}::text) <> '' AND position(app.search_fold(${param}::text) IN ${folded}) > 0))`;
+
+/** A search is bounded in time, whatever the size of the workspace. */
+export const boundSearch = (tx: TenantTx, q: string | undefined) =>
+  q === undefined ? undefined : tx.query("SET LOCAL statement_timeout = '5s'");
 
 const createKeySchema = z
   .uuid({ version: "v7" })

@@ -352,6 +352,12 @@ describe("reading the post", () => {
     expect(byId(host, "not-found")).not.toBeNull();
   });
 
+  it("shows the language of each target beside its channel", async () => {
+    const { host } = await visit(showing(target(1, { locale: "en" }), target(2, { locale: "ar" })));
+    const tags = all(host, "target-locale").map((one) => one.textContent);
+    expect(tags).toEqual(["en", "ar"]);
+  });
+
   it("names the channel and the platform of each target, never an id", async () => {
     const { host } = await visit(showing(target(1), target(2, { channel_id: CHANNEL_TWO })));
     const rows = all(host, "post-target").map((one) => one.textContent ?? "");

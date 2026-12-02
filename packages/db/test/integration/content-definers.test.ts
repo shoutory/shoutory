@@ -776,6 +776,21 @@ describe("autosave retention", () => {
   });
 });
 
+describe("the language of a variant with a record", () => {
+  it("a save that changes it answers variant_has_history and the target keeps its id and language", async () => {
+    const one = await createPost([variant(CH1, { locale: "en" })], "language");
+    const [target] = await variantsOf(one.post);
+    await rows("UPDATE app.post_variants SET schedule_state = 'settled', published_at = $2 WHERE id = $1", [
+      target?.id,
+      DUE,
+    ]);
+    await plantOperation(WA, target?.id as string, CH1, "published");
+    const change = write("post_save", one.post, one.version, [variant(CH1, { locale: "ar" })], "language ar");
+    expect((await run(EDITOR, change)).error).toMatchObject(refusal("variant_has_history"));
+    expect(await variantsOf(one.post)).toEqual([{ ...target, locale: "en" }]);
+  });
+});
+
 describe("the language tag migration", () => {
   const MIGRATION = join(migrationsDir, "0033_variant_locale_case.sql");
   const apply = async () => {
@@ -810,12 +825,12 @@ describe("the language tag migration", () => {
   });
 
   it("fails loudly on a stored tag that is not well formed and rewrites nothing", async () => {
-    const post = await plantLocales(["fr-ca", "fr_CA!"]);
+    const post = await plantLocales(["fr-ca", "abcdef"]);
     await expect(apply()).rejects.toMatchObject({ code: "23514" });
     const stored = await rows("SELECT locale FROM app.post_variants WHERE post_id = $1 AND channel_id = $2", [
       post,
       CH2,
     ]);
-    expect(stored.map((row) => row.locale).sort()).toEqual(["fr-ca", "fr_CA!"]);
+    expect(stored.map((row) => row.locale).sort()).toEqual(["abcdef", "fr-ca"]);
   });
 });

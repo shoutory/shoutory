@@ -10,6 +10,7 @@ export const item = (id: string, due: string, excerpt: string, change: Record<st
   variant_id: id,
   post_id: `post-${id}`,
   channel_id: CHANNEL,
+  locale: null,
   due_at: due,
   local_due: due.slice(0, 19),
   due_tz: "UTC",

@@ -7,6 +7,21 @@ import { DirText } from "../../ui/dir-text";
 import { LocalizedDateTime, LocalizedNumber, useFormatPrefs } from "../../ui/localized";
 import { type EvidenceLine, type Headline, type HeadlineKey, safeLink, type WordKey } from "./post-facts";
 
+/** The language of a target beside its channel; a target with no language shows nothing. */
+export function LocaleTag({ locale }: { locale: string | null }) {
+  if (locale === null) return null;
+  return (
+    <>
+      {" "}
+      <span data-testid="target-locale" className="text-text-muted">
+        <DirText dir="ltr" lang={locale}>
+          {locale}
+        </DirText>
+      </span>
+    </>
+  );
+}
+
 const PAUSE_REASONS = [
   "quota",
   "entitlement",

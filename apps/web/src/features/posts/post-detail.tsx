@@ -34,6 +34,7 @@ import {
   HeadlineWord,
   HeldMediaWords,
   HeldQueueWords,
+  LocaleTag,
   PostLink,
   Summary,
   TargetLabel,
@@ -265,6 +266,7 @@ function TargetRow({ target, variant, named, place }: RowProps) {
     >
       <h3 ref={heading} tabIndex={-1} data-testid="target-heading" className="font-medium">
         <DirText>{named.channel}</DirText>
+        <LocaleTag locale={target.locale} />
       </h3>
       <TargetSummary target={target} named={named} />
       <p className="whitespace-pre-wrap text-sm">

@@ -45,7 +45,7 @@ const calendarQuery = z
 const ITEMS = `
   SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
     v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
-    v.operation_state, v.operation_effect
+    v.operation_state, v.operation_effect, v.locale
   FROM app.calendar_items_v AS v
   WHERE v.workspace_id = $1 AND v.due_at >= $2 AND v.due_at < $3
     AND ($4::uuid[] IS NULL OR v.channel_id = ANY ($4))
@@ -76,6 +76,7 @@ interface Row {
   published_at: Date | null;
   operation_state: string | null;
   operation_effect: string | null;
+  locale: string | null;
 }
 
 // The provider and the author stay out of the answer: a screen works from the actions, not from who the provider is.
@@ -107,6 +108,7 @@ function itemOf(
     variant_id: row.variant_id,
     post_id: row.post_id,
     channel_id: row.channel_id,
+    locale: row.locale,
     due_at: row.due_at.toISOString(),
     local_due: row.local_due,
     due_tz: row.due_tz,

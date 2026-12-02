@@ -47,6 +47,43 @@ const press = async (id: string) => {
 };
 const rows = () => document.querySelectorAll('[data-testid="campaign-row"]');
 
+describe("the search of the campaigns", () => {
+  it("sends the words with the archived choice, keeps the list busy until the server answers, and says when nothing matches", async () => {
+    let answer: (call: Call) => Response | Promise<Response> = () => json({ data: [campaign()] });
+    const stub = await open({ campaigns: (call) => answer(call) });
+    let release: (response: Response) => void = () => undefined;
+    answer = () => new Promise<Response>((resolve) => (release = resolve));
+    typeInto(byId("campaigns-search") as HTMLInputElement, "إطلاق");
+    await press("campaigns-search-submit");
+    expect(byId("campaigns-search-results")?.getAttribute("aria-busy")).toBe("true");
+    expect(rows()).toHaveLength(1);
+    await act(async () => release(json({ data: [] })));
+    await settle();
+    expect(byId("campaigns-search-results")?.getAttribute("aria-busy")).toBe("false");
+    expect(byId("campaigns-search-empty")).not.toBeNull();
+    expect(byId("campaign-new-empty")).toBeNull();
+    expect(callsOf(stub, "GET", "campaigns?q=").length).toBe(1);
+  });
+});
+
+describe("a failed search of the campaigns", () => {
+  it.each(["en"] as const)("keeps the search field and the words, and asks again on retry", async () => {
+    let failing = false;
+    await open({
+      campaigns: () => (failing ? refusal("service_unavailable", 503) : json({ data: [campaign()] })),
+    });
+    failing = true;
+    typeInto(byId("campaigns-search") as HTMLInputElement, "launch");
+    await press("campaigns-search-submit");
+    expect(byId("campaigns-search-results")?.querySelector("[role=alert]")).not.toBeNull();
+    failing = false;
+    await click(document.querySelector<HTMLElement>("[role=alert] button") as HTMLElement);
+    await settle();
+    expect((byId("campaigns-search") as HTMLInputElement).value).toBe("launch");
+    expect(rows()).toHaveLength(1);
+  });
+});
+
 describe("the states of the campaigns screen", () => {
   it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
     await open({ campaigns: () => new Promise<Response>(() => undefined) });

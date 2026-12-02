@@ -18,10 +18,13 @@ import {
   hashtagWarningsOf,
   type Issue,
   issuesOf,
+  localeOnlyChange,
   type Provider,
+  revertLocales,
   substitute,
   type Target,
   toDraft,
+  variantKey,
   withChannels,
 } from "./composer-data";
 import { useSaver } from "./composer-save";
@@ -67,8 +70,34 @@ function useChannelFacts({ providers, channels }: Refs): Channels {
   }, [providers, channels]);
 }
 
+const LOCALE_REFUSAL = "variant_has_history";
+
+// A save the server refused because a variant with a posting record changed its language: the language it had comes back,
+// on the same tab, and the field says why.
+function useLocaleRefusal(
+  saver: ReturnType<typeof useSaver>,
+  now: { doc: Doc; tab: string },
+  actions: { setDoc: (doc: Doc) => void; setTab: (tab: string) => void },
+) {
+  const [refused, setRefused] = useState(false);
+  const latest = useRef({ saver, now, actions });
+  latest.current = { saver, now, actions };
+  const failure = saver.failure;
+  useEffect(() => {
+    if (failure?.details?.reason !== LOCALE_REFUSAL) return;
+    const { saver: current, now: shown, actions: act } = latest.current;
+    if (!localeOnlyChange(shown.doc, current.savedJson())) return;
+    const back = revertLocales(shown.doc, current.savedJson());
+    setRefused(true);
+    act.setDoc(back);
+    const was = back.variants[shown.doc.variants.findIndex((one) => variantKey(one) === shown.tab)];
+    if (was) act.setTab(variantKey(was));
+  }, [failure]);
+  return { refused, clear: () => setRefused(false) };
+}
+
 // The tab being edited, and the jump from a check to the field it names.
-function useFields(doc: Doc, selected: readonly string[]) {
+function useFields(doc: Doc, saver: ReturnType<typeof useSaver>, setDoc: (doc: Doc) => void) {
   const [tab, setTab] = useState("all");
   const [focus, setFocus] = useState<string | null>(null);
   useEffect(() => {
@@ -77,36 +106,43 @@ function useFields(doc: Doc, selected: readonly string[]) {
     setFocus(null);
   }, [focus]);
   const go = (issue: Issue) => {
-    const variant = doc.variants.find((one) => one.channelId === issue.channelId);
+    const variant = doc.variants.find((one) => variantKey(one) === issue.variant);
     const own = issue.key !== "text" || variant?.override !== null;
-    setTab(own ? issue.channelId : "all");
-    setFocus(own ? `${issue.key}:${issue.channelId}` : "text:all");
+    setTab(own ? issue.variant : "all");
+    setFocus(own ? `${issue.key}:${issue.variant}` : "text:all");
   };
-  return { tab: tab === "all" || selected.includes(tab) ? tab : "all", setTab, go };
+  const active = tab === "all" || doc.variants.some((one) => variantKey(one) === tab) ? tab : "all";
+  const locale = useLocaleRefusal(saver, { doc, tab: active }, { setDoc, setTab });
+  return { tab: active, setTab, go, locale, savedAt: saver.savedAt?.getTime() ?? 0 };
 }
 
 function SaveSurface({
   saver,
   workspace,
   doc,
-  nameOf,
+  channels,
+  hide,
 }: {
   saver: ReturnType<typeof useSaver>;
   workspace: string;
   doc: Doc;
-  nameOf: (id: string) => string;
+  channels: Channels;
+  /** A refused change of language is shown at the field, not as a failed save. */
+  hide: boolean;
 }) {
   return (
     <>
       <RestoreOffer offer={saver.offer} onRestore={saver.restore} onDiscard={saver.discard} />
-      {saver.failure ? <SaveFailure error={saver.failure} onRetry={() => void saver.saveNow()} /> : null}
+      {saver.failure && !(hide && saver.failure.details?.reason === LOCALE_REFUSAL) ? (
+        <SaveFailure error={saver.failure} onRetry={() => void saver.saveNow()} />
+      ) : null}
       {saver.conflict !== null && saver.postId ? (
         <ConflictDialog
           base={`/api/v1/workspaces/${workspace}`}
           postId={saver.postId}
           theirs={saver.conflict}
           mine={doc}
-          nameOf={nameOf}
+          nameOf={channels.nameOf}
           onKeepMine={() => saver.keepMine(saver.conflict ?? "")}
           onUseTheirs={(theirs) => saver.adopt(theirs, saver.conflict ?? "")}
         />
@@ -193,6 +229,7 @@ function Fields({
   channels,
   view,
   refused,
+  targets,
   issues,
   warnings,
   onChanged,
@@ -208,8 +245,15 @@ function Fields({
   onUpdate: (change: (doc: Doc) => Doc) => void;
   onChannels: (ids: string[]) => void;
   channels: Channels;
-  view: { tab: string; setTab: (tab: string) => void; go: (issue: Issue) => void };
+  view: {
+    tab: string;
+    setTab: (tab: string) => void;
+    go: (issue: Issue) => void;
+    locale: { refused: boolean; clear: () => void };
+    savedAt: number;
+  };
   refused: readonly Issue[];
+  targets: readonly Target[];
   issues: readonly Issue[];
   warnings: readonly HashtagWarning[];
   /** A saved row of the drawer changed, so the values of the variables are read again. */
@@ -242,13 +286,19 @@ function Fields({
         />
         <VariantEditor
           doc={doc}
-          onDoc={onDoc}
+          onDoc={(next) => {
+            view.locale.clear();
+            onDoc(next);
+          }}
           onUpdate={onUpdate}
           workspace={workspace}
           channels={channels}
           tab={view.tab}
           onTab={view.setTab}
           refused={refused}
+          targets={targets}
+          localeRefused={view.locale.refused}
+          savedAt={view.savedAt}
           readOnly={readOnly}
           onBlur={onBlur}
         />
@@ -288,7 +338,22 @@ function useDroppedOnce(): readonly string[] {
   return dropped;
 }
 
-function DroppedNote({ ids, nameOf }: { ids: readonly string[]; nameOf: (id: string) => string }) {
+// The labels and campaign of a saved post; a post that was never saved has none.
+function Filing({
+  workspace,
+  postId,
+  canEdit,
+}: {
+  workspace: string;
+  postId: string | undefined;
+  canEdit: boolean;
+}) {
+  if (postId === undefined) return null;
+  return <SavedPostFiling workspace={workspace} postId={postId} canEdit={canEdit} />;
+}
+
+function DroppedNote({ nameOf }: { nameOf: (id: string) => string }) {
+  const ids = useDroppedOnce();
   const [open, setOpen] = useState(true);
   if (ids.length === 0 || !open) return null;
   const names = ids.map((id) => isolate(nameOf(id))).join(", ");
@@ -344,7 +409,11 @@ function useComposerState(args: {
     draft.setDoc(next);
     setRefused([]);
   };
-  return { ...draft, ...checks, values, reread, refused, setRefused, changeDoc };
+  const updateDoc = (change: (now: Doc) => Doc) => {
+    draft.setDoc(change);
+    setRefused([]);
+  };
+  return { ...draft, ...checks, values, reread, refused, setRefused, changeDoc, updateDoc };
 }
 
 export function Composer({
@@ -376,54 +445,53 @@ export function Composer({
     onCreated,
     onRefresh,
   });
-  const { doc, setDoc, saver, editing, values, reread, refused, setRefused, issues, warnings, changeDoc } =
-    state;
+  const { doc, setDoc, saver, editing, values } = state;
   const copy = useDuplicate(workspace.id, doc, initial.postId);
-  const dropped = useDroppedOnce();
-  const selected = doc.variants.map((variant) => variant.channelId);
-  const { tab: activeTab, setTab, go } = useFields(doc, selected);
+  const view = useFields(doc, saver, setDoc);
   return (
     <VariablesProvider value={values}>
       <div className="flex flex-col gap-6">
         <ReadOnlyNote reason={reason} />
-        <DroppedNote ids={dropped} nameOf={channels.nameOf} />
-        <SaveSurface saver={saver} workspace={workspace.id} doc={doc} nameOf={channels.nameOf} />
+        <DroppedNote nameOf={channels.nameOf} />
+        <SaveSurface
+          saver={saver}
+          workspace={workspace.id}
+          doc={doc}
+          channels={channels}
+          hide={view.locale.refused}
+        />
         <Fields
           workspace={workspace.id}
           postId={initial.postId}
           refs={refs}
           doc={doc}
-          onDoc={changeDoc}
-          onUpdate={(change) => {
-            setDoc(change);
-            setRefused([]);
-          }}
+          onDoc={state.changeDoc}
+          targets={targets}
+          onUpdate={state.updateDoc}
           onChannels={(ids) => setDoc((now) => withChannels(now, ids))}
           channels={channels}
-          view={{ tab: activeTab, setTab, go }}
-          refused={refused}
-          issues={issues}
-          warnings={warnings}
-          onChanged={reread}
+          view={view}
+          refused={state.refused}
+          issues={state.issues}
+          warnings={state.warnings}
+          onChanged={state.reread}
           readOnly={!canEdit}
           onBlur={() => void saver.saveNow()}
         />
         {copy.failure ? <CopyFailure error={copy.failure} /> : null}
-        {initial.postId === undefined ? null : (
-          <SavedPostFiling workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
-        )}
+        <Filing workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
         <Footer
           saver={saver}
           workspace={workspace.id}
           zone={refs.zone}
           scheduleFrom={initial.scheduleFrom}
           channels={channels}
-          selected={selected}
+          selected={doc.variants.map(variantKey)}
           targets={targets}
-          issues={issues}
+          issues={state.issues}
           canEdit={canEdit}
           edit={editing ? { doc, loaded: initial.doc } : null}
-          actions={{ onIssues: setRefused, onDuplicate: copy.duplicate, onRefresh }}
+          actions={{ onIssues: state.setRefused, onDuplicate: copy.duplicate, onRefresh }}
         />
       </div>
     </VariablesProvider>

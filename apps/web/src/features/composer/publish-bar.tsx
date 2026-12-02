@@ -15,7 +15,7 @@ import { ensureTemporal, zonePair } from "../../zones/zone-pair";
 import { cityOf, ZonePicker } from "../../zones/zone-picker";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
-import { type Issue, type Target, wallClock } from "./composer-data";
+import { type Issue, type Target, variantKey, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
@@ -50,9 +50,11 @@ export interface PublishProps {
   onChanged: () => void;
 }
 
+const keyOfTarget = (target: Target) => variantKey({ channelId: target.channel_id, locale: target.locale });
+
 function eligible(props: PublishProps, action: string): Target[] {
-  return props.selected.flatMap((channel) => {
-    const target = props.targets.find((one) => one.channel_id === channel);
+  return props.selected.flatMap((key) => {
+    const target = props.targets.find((one) => keyOfTarget(one) === key);
     return target?.actions.includes(action) ? [target] : [];
   });
 }
@@ -65,7 +67,9 @@ function useAvailability(props: PublishProps): (action: string) => Availability 
   const { t } = useLingui();
   return (action) => {
     const to = (reason: string): Availability => ({ ids: [], reason });
-    const covered = props.selected.every((id) => props.targets.some((target) => target.channel_id === id));
+    const covered = props.selected.every((key) =>
+      props.targets.some((target) => keyOfTarget(target) === key),
+    );
     if (!props.online)
       return to(t({ id: "auth.offline", message: "You are offline. This needs the server." }));
     if (props.postId === undefined || !covered || props.saveState !== "saved") {
@@ -84,7 +88,7 @@ function useAvailability(props: PublishProps): (action: string) => Availability 
     if (blocking > 0) {
       return to(t({ id: "composer.publish.fix", message: `Fix ${blocking} problems in the checks first.` }));
     }
-    return { ids: usable.map((target) => target.variant_id), reason: null };
+    return { ids: [...new Set(usable.map((target) => target.variant_id))], reason: null };
   };
 }
 
@@ -211,7 +215,7 @@ export function ScheduleField({
 // "Update schedule" keeps all three; an older row without the stored wall time falls back to the instant.
 function firstScheduled(targets: readonly Target[], selected: readonly string[], zone: string) {
   const due = targets.find(
-    (target) => selected.includes(target.channel_id) && target.due_at && target.due_tz,
+    (target) => selected.includes(keyOfTarget(target)) && target.due_at && target.due_tz,
   );
   if (!due?.due_at || !due.due_tz) return { local: "", zone, fold: "" };
   return {
@@ -249,11 +253,12 @@ function issuesOfRefusal(error: ApiError, order: readonly Target[]): Issue[] {
   const list = issueSchema.safeParse(error.lists?.issues);
   if (error.details?.reason !== "variant_invalid" || !list.success) return [];
   return list.data.flatMap((one) => {
-    const channelId = order[one.variant]?.channel_id;
-    return channelId
+    const named = order[one.variant];
+    return named
       ? [
           {
-            channelId,
+            channelId: named.channel_id,
+            variant: variantKey({ channelId: named.channel_id, locale: named.locale }),
             key: one.key,
             reason: one.reason,
             ...(one.names === undefined ? {} : { names: one.names }),

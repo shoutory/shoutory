@@ -4,6 +4,7 @@ import { chipSchema, filingSchema } from "../labels/label-data";
 const listTargetSchema = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  locale: z.string().nullable().default(null),
   schedule_state: z.string(),
   due_at: z.string().nullable(),
   due_tz: z.string().nullable(),
@@ -59,6 +60,7 @@ const attemptSchema = z.object({
 const targetSchema = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  locale: z.string().nullable().default(null),
   schedule_state: z.string(),
   presence: z.string(),
   published_at: z.string().nullable(),

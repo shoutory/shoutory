@@ -279,6 +279,8 @@ export function useSaver(args: Args) {
       patch({ conflict: null, state: "saved", pending, savedAt: new Date() });
       args.onReplace(doc);
     },
+    /** The document the server last held, as the page saved it. */
+    savedJson: () => baseline.current.json,
     /** The version the next save is made against. */
     currentVersion: () => baseline.current.version,
   };

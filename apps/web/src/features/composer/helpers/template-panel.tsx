@@ -6,6 +6,7 @@ import { ApiError, keyedPost, request, requestPages, uuidv7 } from "../../../htt
 import { Button } from "../../../ui/button";
 import { DirText } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { ListSearch } from "../../../ui/list-search";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { TextField } from "../../../ui/text-field";
 import { filingSchema } from "../../labels/label-data";
@@ -120,7 +121,9 @@ function useTemplates(
   onChanged: () => void,
 ) {
   const base = `${helperBase(workspace)}/templates`;
-  const { state, reload } = useLoad(templateList, `${base}?limit=100`, 0, requestPages);
+  const [q, setQ] = useState("");
+  const query = new URLSearchParams({ limit: "100", ...(q === "" ? {} : { q }) });
+  const { state, reload, pending } = useLoad(templateList, `${base}?${query}`, 0, requestPages);
   const [post] = useState(keyedPost);
   const [using, setUsing] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiError | null>(null);
@@ -160,7 +163,17 @@ function useTemplates(
     await request(deletedAnswer, `${base}/${row.id}`, { method: "DELETE" });
     changed();
   };
-  return { state, reload, using, failure, use, rename, create, remove };
+  return {
+    state,
+    reload,
+    using,
+    failure,
+    use,
+    rename,
+    create,
+    remove,
+    search: { q, pending, onSearch: setQ },
+  };
 }
 
 // A template being renamed or asked about before it is deleted; either way the list comes back when it is done.
@@ -233,7 +246,19 @@ export function TemplatePanel({
       <LoadingStatus label={<Trans id="composer.helpers.loading">Loading</Trans>} retry={templates.reload} />
     );
   }
-  if (state.status === "failed") return <LoadFailure error={state.error} onRetry={templates.reload} />;
+  if (state.status === "failed") {
+    const failure = <LoadFailure error={state.error} onRetry={templates.reload} />;
+    if (templates.search.q === "") return failure;
+    return (
+      <ListSearch
+        label={t({ id: "composer.helpers.template.search", message: "Search templates" })}
+        testId="templates-search"
+        {...templates.search}
+      >
+        {failure}
+      </ListSearch>
+    );
+  }
   return (
     <div className="flex flex-col gap-4">
       {templates.failure ? (
@@ -243,8 +268,9 @@ export function TemplatePanel({
           meaning={<Trans id="composer.helpers.apply_failed.meaning">No draft was made. Try again.</Trans>}
         />
       ) : null}
-      <Rows
+      <SearchedRows
         rows={state.data}
+        search={templates.search}
         canEdit={canEdit}
         using={templates.using}
         on={{
@@ -264,14 +290,35 @@ export function TemplatePanel({
   );
 }
 
+// The rows, with the search above them once there is something to search or a search is on.
+function SearchedRows(props: Omit<Parameters<typeof Rows>[0], "searched"> & { search: TemplateSearch }) {
+  const { t } = useLingui();
+  const { search, ...rest } = props;
+  if (rest.rows.length === 0 && search.q === "") return <Rows {...rest} searched={false} />;
+  return (
+    <ListSearch
+      label={t({ id: "composer.helpers.template.search", message: "Search templates" })}
+      testId="templates-search"
+      {...search}
+    >
+      <Rows {...rest} searched={search.q !== ""} />
+    </ListSearch>
+  );
+}
+
+type TemplateSearch = { q: string; pending: boolean; onSearch: (q: string) => void };
+
 function Rows({
   rows,
   canEdit,
+  searched,
   using,
   on,
 }: {
   rows: readonly TemplateRow[];
   canEdit: boolean;
+  /** The list was searched, so an empty list means nothing matched. */
+  searched: boolean;
   using: string | null;
   on: {
     use: (row: TemplateRow) => void;
@@ -280,6 +327,13 @@ function Rows({
   };
 }) {
   const { t } = useLingui();
+  if (rows.length === 0 && searched) {
+    return (
+      <p data-testid="templates-search-empty">
+        <Trans id="composer.helpers.template.search_empty">No templates match your search.</Trans>
+      </p>
+    );
+  }
   if (rows.length === 0) {
     return (
       <p data-testid="helper-empty">

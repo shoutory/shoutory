@@ -1,6 +1,6 @@
 import { findUrls } from "@shoutory/core/counting";
 import { mergeUtm, type UtmValues } from "@shoutory/core/links";
-import { type Doc, textOf, withVariant } from "../composer-data";
+import { type Doc, textOf, variantKey, withVariant } from "../composer-data";
 
 /** Where the person's caret was in a field of the composer, saved when the field lost focus. */
 export interface Cursor {
@@ -24,13 +24,13 @@ function valueIn(doc: Doc, field: string): string | undefined {
   if (field === "text:all") return doc.base;
   const part = PART.exec(field);
   if (part) {
-    const variant = doc.variants.find((one) => one.channelId === part[2]);
+    const variant = doc.variants.find((one) => variantKey(one) === part[2]);
     const at = Number(part[1]);
     if (!variant || at > variant.threadParts.length) return undefined;
     // The field after the last thread part is the first comment.
     return at === variant.threadParts.length ? variant.firstComment : (variant.threadParts[at] ?? "");
   }
-  const variant = doc.variants.find((one) => `text:${one.channelId}` === field);
+  const variant = doc.variants.find((one) => `text:${variantKey(one)}` === field);
   return variant ? textOf(doc, variant) : undefined;
 }
 
@@ -38,7 +38,7 @@ function withValue(doc: Doc, field: string, text: string): Doc {
   if (field === "text:all") return { ...doc, base: text };
   const part = PART.exec(field);
   if (part) {
-    const variant = doc.variants.find((one) => one.channelId === part[2]);
+    const variant = doc.variants.find((one) => variantKey(one) === part[2]);
     const at = Number(part[1]);
     const parts = [...(variant?.threadParts ?? [])];
     if (at === parts.length) return withVariant(doc, part[2] ?? "", { firstComment: text });
@@ -54,7 +54,7 @@ function withValue(doc: Doc, field: string, text: string): Doc {
  */
 export function withUtm(doc: Doc, tab: string, utm: UtmValues): Doc {
   if (tab === "all") return { ...doc, base: mergeUtm(doc.base, utm) };
-  const variant = doc.variants.find((one) => one.channelId === tab);
+  const variant = doc.variants.find((one) => variantKey(one) === tab);
   if (!variant) return doc;
   const text = mergeUtm(textOf(doc, variant), utm);
   return withVariant(doc, tab, {
@@ -66,7 +66,7 @@ export function withUtm(doc: Doc, tab: string, utm: UtmValues): Doc {
 
 /** How many links of the tab being edited the preset would change: a link that already has every parameter is not one. */
 export function utmLinkCount(doc: Doc, tab: string, utm: UtmValues): number {
-  const variant = tab === "all" ? undefined : doc.variants.find((one) => one.channelId === tab);
+  const variant = tab === "all" ? undefined : doc.variants.find((one) => variantKey(one) === tab);
   if (tab !== "all" && !variant) return 0;
   const texts =
     variant === undefined ? [doc.base] : [textOf(doc, variant), ...variant.threadParts, variant.firstComment];

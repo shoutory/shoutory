@@ -11,21 +11,29 @@ import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
+import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
 import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
 import { LabelChip } from "../labels/label-chip";
-import { type Narrow, NarrowFilters } from "../labels/narrow-filters";
+import { NarrowFilters } from "../labels/narrow-filters";
 import { Late } from "../media/media-library";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
 import { type Names, useNames } from "./post-names";
-import { HeadlineWord, Summary, TargetLabel } from "./post-words";
+import { HeadlineWord, LocaleTag, Summary, TargetLabel } from "./post-words";
 
 const pageSchema = z.object({
   data: z.array(listRowSchema),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
 type Page = z.infer<typeof pageSchema>;
+
+// What the list is narrowed to: a label and a campaign, and the words searched for (empty when it is not searched).
+interface Narrowed {
+  label: string | null;
+  campaign: string | null;
+  q: string;
+}
 
 // Needs attention has no server filter that covers a missed or media-held target, so it reads the newest posts in
 // pages up to this bound and keeps the rows that need a person.
@@ -66,13 +74,14 @@ const showOf = (value: string | null): Show =>
     ? (value as Show)
     : "all";
 
-const narrowed = (narrow: Narrow, query: URLSearchParams): URLSearchParams => {
+const narrowed = (narrow: Narrowed, query: URLSearchParams): URLSearchParams => {
   if (narrow.label !== null) query.set("labels", narrow.label);
   if (narrow.campaign !== null) query.set("campaigns", narrow.campaign);
+  if (narrow.q !== "") query.set("q", narrow.q);
   return query;
 };
 
-async function readAttention(ws: string, narrow: Narrow): Promise<Ready> {
+async function readAttention(ws: string, narrow: Narrowed): Promise<Ready> {
   const rows: ListRow[] = [];
   let cursor: string | null = null;
   let read = 0;
@@ -89,7 +98,7 @@ async function readAttention(ws: string, narrow: Narrow): Promise<Ready> {
   return { status: "ready", rows, next: null, more: "idle", checked: cursor === null ? null : loaded };
 }
 
-async function readFirst(ws: string, show: Show, narrow: Narrow): Promise<Ready> {
+async function readFirst(ws: string, show: Show, narrow: Narrowed): Promise<Ready> {
   if (show === "attention") return readAttention(ws, narrow);
   const page = await readPage(
     ws,
@@ -98,8 +107,8 @@ async function readFirst(ws: string, show: Show, narrow: Narrow): Promise<Ready>
   return { status: "ready", rows: page.data, next: page.meta.next_cursor, more: "idle", checked: null };
 }
 
-function useList(ws: string, show: Show, narrow: Narrow) {
-  const { label, campaign } = narrow;
+function useList(ws: string, show: Show, narrow: Narrowed) {
+  const { label, campaign, q } = narrow;
   const [state, setState] = useState<ListState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const moreBusy = useRef(false);
@@ -113,7 +122,7 @@ function useList(ws: string, show: Show, narrow: Narrow) {
     generation.current += 1;
     moreBusy.current = false;
     setState({ status: "loading" });
-    readFirst(ws, show, { label, campaign }).then(
+    readFirst(ws, show, { label, campaign, q }).then(
       (ready) => live && setState(ready),
       (error: unknown) => {
         if (!(error instanceof ApiError)) throw error;
@@ -125,7 +134,7 @@ function useList(ws: string, show: Show, narrow: Narrow) {
     return () => {
       live = false;
     };
-  }, [ws, show, label, campaign, attempt]);
+  }, [ws, show, label, campaign, q, attempt]);
 
   const loadMore = () => {
     if (state.status !== "ready" || state.next === null || moreBusy.current) return;
@@ -238,6 +247,7 @@ function Row({ row, ws, names }: { row: ListRow; ws: string; names: (id: string)
           return (
             <li key={one.variant_id} data-testid="post-target">
               <DirText>{named.channel}</DirText>
+              <LocaleTag locale={one.locale} />
               {": "}
               <TargetLabel
                 word={wordOf(factsOfList(one))}
@@ -282,14 +292,31 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
   );
 }
 
+function PostSearch({ initial, onSearch }: { initial: string; onSearch: (q: string) => void }) {
+  const { t } = useLingui();
+  return (
+    <SearchBox
+      label={t({ id: "posts.search.label", message: "Search posts" })}
+      clearLabel={t({ id: "posts.search.clear", message: "Clear the search" })}
+      submitLabel={t({ id: "posts.search.submit", message: "Search" })}
+      testId="posts-search"
+      initial={initial}
+      maxLength={64}
+      onSearch={onSearch}
+    />
+  );
+}
+
 function Empty({
   show,
   narrowedDown,
+  searched,
   canCompose,
   clear,
 }: {
   show: Show;
   narrowedDown: boolean;
+  searched: boolean;
   canCompose: boolean;
   clear: () => void;
 }) {
@@ -300,6 +327,19 @@ function Empty({
     return (
       <EmptyState kind="cleared" title={<Trans id="posts.empty.cleared">Nothing needs you</Trans>}>
         <Trans id="posts.empty.cleared_meaning">No post is waiting for your check right now.</Trans>
+      </EmptyState>
+    );
+  }
+  if (searched) {
+    return (
+      <EmptyState
+        kind="filtered-out"
+        title={<Trans id="posts.empty.search">No posts match your search</Trans>}
+        onClearFilters={clear}
+      >
+        <span data-testid="posts-search-empty">
+          <Trans id="posts.empty.search_meaning">Try other words, or fewer of them.</Trans>
+        </span>
       </EmptyState>
     );
   }
@@ -393,20 +433,28 @@ const stateName = (state: ListState, show: Show, narrowedDown: boolean) => {
   return show === "all" && !narrowedDown ? "empty" : "filtered";
 };
 
+// The longest search the API accepts.
+const SEARCH_MAX = 64;
+
 function Posts({ ws }: { ws: string }) {
   const [params, setParams] = useSearchParams();
   const show = showOf(params.get("show"));
-  const narrow: Narrow = { label: params.get("label"), campaign: params.get("campaign") };
+  const narrow: Narrowed = {
+    label: params.get("label"),
+    campaign: params.get("campaign"),
+    q: (params.get("q") ?? "").trim().slice(0, SEARCH_MAX),
+  };
   const { state, loadMore, retry } = useList(ws, show, narrow);
   const canCompose = useCanEditPosts(ws);
   if (state.status === "failed" && state.error.state === "forbidden") return <ForbiddenPage />;
-  const choose = (next: Show, to: Narrow = narrow) =>
+  const choose = (next: Show, to: Narrowed = narrow) =>
     setParams({
       ...(next === "all" ? {} : { show: next }),
       ...(to.label === null ? {} : { label: to.label }),
       ...(to.campaign === null ? {} : { campaign: to.campaign }),
+      ...(to.q === "" ? {} : { q: to.q }),
     });
-  const narrowedDown = narrow.label !== null || narrow.campaign !== null;
+  const narrowedDown = narrow.label !== null || narrow.campaign !== null || narrow.q !== "";
   return (
     <div
       data-testid="posts-state"
@@ -418,7 +466,8 @@ function Posts({ ws }: { ws: string }) {
       </h1>
       <div className="flex flex-wrap items-end gap-5">
         <Filter show={show} onChange={(next) => choose(next)} />
-        <NarrowFilters workspace={ws} narrow={narrow} onChange={(to) => choose(show, to)} />
+        <NarrowFilters workspace={ws} narrow={narrow} onChange={(to) => choose(show, { ...narrow, ...to })} />
+        <PostSearch initial={narrow.q} onSearch={(q) => choose(show, { ...narrow, q })} />
         {canCompose ? (
           <Link
             to={`/w/${ws}/posts/new`}
@@ -436,7 +485,8 @@ function Posts({ ws }: { ws: string }) {
           show={show}
           narrowedDown={narrowedDown}
           canCompose={canCompose}
-          clear={() => choose("all", { label: null, campaign: null })}
+          searched={narrow.q !== ""}
+          clear={() => choose("all", { label: null, campaign: null, q: "" })}
         />
       ) : null}
       {state.status === "ready" && state.rows.length > 0 ? (

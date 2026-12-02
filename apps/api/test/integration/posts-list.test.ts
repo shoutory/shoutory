@@ -288,6 +288,7 @@ describe("the targets of a posts list row", () => {
         "due_tz",
         "hold_reason",
         "local_due",
+        "locale",
         "operation_state",
         "presence",
         "published_at",

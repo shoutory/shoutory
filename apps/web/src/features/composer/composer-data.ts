@@ -46,6 +46,7 @@ const detailVariant = z.object({
 const target = z.object({
   variant_id: z.string(),
   channel_id: z.string(),
+  locale: z.string().nullable().default(null),
   schedule_state: z.string(),
   published_at: z.string().nullable(),
   due_at: z.string().nullable(),
@@ -58,6 +59,9 @@ const target = z.object({
 });
 
 export type Target = z.infer<typeof target>;
+
+/** Whether the server holds a posting record for the target: a sending was made, or the post went out. */
+export const hasRecord = (one: Target): boolean => one.operation !== null || one.published_at !== null;
 
 export const profileSchema = z.object({ default_tz: z.string() });
 
@@ -114,6 +118,13 @@ export interface Doc {
   baseMedia: Medium[];
   variants: VariantDoc[];
 }
+
+/**
+ * The identity of a variant in the editor: its channel, and its language when it has one. It is safe in an element id and
+ * a field name, which the server key of a channel and locale is not.
+ */
+export const variantKey = (variant: Pick<VariantDoc, "channelId" | "locale">): string =>
+  variant.locale === null ? variant.channelId : `${variant.channelId}~${variant.locale}`;
 
 export const EMPTY_DOC: Doc = { base: "", baseMedia: [], variants: [] };
 
@@ -206,6 +217,75 @@ export function withChannels(doc: Doc, channelIds: readonly string[]): Doc {
   return { ...doc, variants: [...kept, ...added] };
 }
 
+/** The most variants a post holds, the same cap the server applies. */
+export const MAX_VARIANTS = 100;
+
+const LOCALE_SHAPE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
+
+/** A language tag in the case the server stores it, or nothing when the text is not a BCP 47 tag. */
+export function canonicalLocale(text: string): string | undefined {
+  if (!LOCALE_SHAPE.test(text) || text.length > 35) return undefined;
+  try {
+    return Intl.getCanonicalLocales(text)[0];
+  } catch (error) {
+    if (error instanceof RangeError) return undefined;
+    throw error;
+  }
+}
+
+/** A variant of the same channel in another language: its own text to write, no files, and the default settings. */
+export function withLanguage(doc: Doc, key: string, locale: string): Doc {
+  const source = doc.variants.find((variant) => variantKey(variant) === key);
+  if (!source || doc.variants.length >= MAX_VARIANTS) return doc;
+  const added: VariantDoc = { ...newVariant(source.channelId), locale, override: "", mediaOverride: [] };
+  return doc.variants.some((one) => variantKey(one) === variantKey(added))
+    ? doc
+    : { ...doc, variants: [...doc.variants, added] };
+}
+
+const savedLocales = z.object({
+  variants: z.array(z.object({ channelId: z.string(), locale: z.string().nullable() })),
+});
+
+// The saved variants whose key no variant on screen has, by channel: what a changed language was before.
+function unmatchedSaved(doc: Doc, saved: string): Map<string, (string | null)[]> {
+  const kept = savedLocales.safeParse(JSON.parse(saved));
+  const here = new Set(doc.variants.map(variantKey));
+  const left = new Map<string, (string | null)[]>();
+  for (const was of kept.success ? kept.data.variants : []) {
+    if (!here.has(variantKey(was))) left.set(was.channelId, [...(left.get(was.channelId) ?? []), was.locale]);
+  }
+  return left;
+}
+
+/** Whether the saved document and this one differ by the language of variants alone: the same channels, other languages. */
+export function localeOnlyChange(doc: Doc, saved: string): boolean {
+  const kept = savedLocales.safeParse(JSON.parse(saved));
+  if (!kept.success || kept.data.variants.length !== doc.variants.length) return false;
+  const channels = (ids: readonly string[]) => ids.toSorted().join(",");
+  const same =
+    channels(kept.data.variants.map((one) => one.channelId)) ===
+    channels(doc.variants.map((one) => one.channelId));
+  return (
+    same &&
+    doc.variants.some((variant) => !kept.data.variants.some((was) => variantKey(was) === variantKey(variant)))
+  );
+}
+
+/** The languages the server last saved, put back on the variants whose key it does not hold; text and files stay as typed. */
+export function revertLocales(doc: Doc, saved: string): Doc {
+  const left = unmatchedSaved(doc, saved);
+  const savedKeys = new Set((savedLocales.safeParse(JSON.parse(saved)).data?.variants ?? []).map(variantKey));
+  return {
+    ...doc,
+    variants: doc.variants.map((variant) => {
+      if (savedKeys.has(variantKey(variant))) return variant;
+      const was = left.get(variant.channelId);
+      return was && was.length > 0 ? { ...variant, locale: was.shift() ?? null } : variant;
+    }),
+  };
+}
+
 export type MediaRef = Medium;
 type MediaKind = "image" | "video";
 
@@ -240,18 +320,18 @@ export function withMedia(
   return {
     ...doc,
     variants: doc.variants.map((variant) =>
-      variant.channelId === tab
-        ? { ...retyped(variant, media, how.kindOf, how.providerOf(tab)), mediaOverride: media }
+      variantKey(variant) === tab
+        ? { ...retyped(variant, media, how.kindOf, how.providerOf(variant.channelId)), mediaOverride: media }
         : variant,
     ),
   };
 }
 
-export function withVariant(doc: Doc, channelId: string, change: Partial<VariantDoc>): Doc {
+export function withVariant(doc: Doc, key: string, change: Partial<VariantDoc>): Doc {
   return {
     ...doc,
     variants: doc.variants.map((variant) =>
-      variant.channelId === channelId ? { ...variant, ...change } : variant,
+      variantKey(variant) === key ? { ...variant, ...change } : variant,
     ),
   };
 }
@@ -315,6 +395,8 @@ export const overBy = (counters: readonly Counter[]): number =>
 
 export interface Issue {
   channelId: string;
+  /** The variant the check names, by its key. */
+  variant: string;
   key: string;
   reason: string;
   over?: number;
@@ -323,19 +405,33 @@ export interface Issue {
 }
 
 // The names left in the text and in each part, which the server refuses to send.
-function variableIssues(channelId: string, sent: Variant): Issue[] {
+function variableIssues(channelId: string, variant: string, sent: Variant): Issue[] {
   const found = [sent.text, ...sent.parts.map((part) => part.text)].map(unresolvedVariables);
   return found.flatMap((names, at): Issue[] =>
     names.length === 0
       ? []
-      : [{ channelId, key: at === 0 ? "text" : `parts.${at - 1}`, reason: "variable_unresolved", names }],
+      : [
+          {
+            channelId,
+            variant,
+            key: at === 0 ? "text" : `parts.${at - 1}`,
+            reason: "variable_unresolved",
+            names,
+          },
+        ],
   );
 }
 
 function variantIssues(doc: Doc, variant: VariantDoc, sent: Variant, provider: Provider): Issue[] {
-  const issues: Issue[] = variableIssues(variant.channelId, sent);
+  const issues: Issue[] = variableIssues(variant.channelId, variantKey(variant), sent);
   const add = (key: string, reason: string, over?: number) =>
-    issues.push({ channelId: variant.channelId, key, reason, ...(over === undefined ? {} : { over }) });
+    issues.push({
+      channelId: variant.channelId,
+      variant: variantKey(variant),
+      key,
+      reason,
+      ...(over === undefined ? {} : { over }),
+    });
   const rules = { capabilities: provider.capabilities, followUpRoles: provider.follow_up_roles };
   if (!supportsVariant(sent, rules)) add("post_type", "unsupported");
   const textOver = overBy(countersOf(provider, sent.text));
@@ -362,6 +458,7 @@ export function issuesOf(doc: Doc, providerOf: (channelId: string) => Provider |
 
 export interface HashtagWarning {
   channelId: string;
+  variant: string;
   count: number;
   cap: number;
 }
@@ -374,6 +471,8 @@ export function hashtagWarningsOf(
   return doc.variants.flatMap((variant): HashtagWarning[] => {
     const cap = providerOf(variant.channelId)?.limits.hashtag_max_count;
     const count = hashtagCount(textOf(doc, variant));
-    return cap !== undefined && count > cap ? [{ channelId: variant.channelId, count, cap }] : [];
+    return cap !== undefined && count > cap
+      ? [{ channelId: variant.channelId, variant: variantKey(variant), count, cap }]
+      : [];
   });
 }

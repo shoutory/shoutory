@@ -225,6 +225,26 @@ describe("what an item is and carries", () => {
   });
 });
 
+describe("the language of a target", () => {
+  it("carries the language of the target, null when it has none", async () => {
+    const [arabic, plain] = [
+      await plantTarget(fx, ws, channel, user("owner").id),
+      await plantTarget(fx, ws, channel, user("owner").id),
+    ];
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET locale = 'ar' WHERE id = $1", [arabic.variant]),
+    );
+    const seen = new Map(
+      (
+        (await (await read(user("viewer"))).json()) as {
+          data: { items: { variant_id: string; locale: string | null }[] };
+        }
+      ).data.items.map((item) => [item.variant_id, item.locale]),
+    );
+    expect([seen.get(arabic.variant), seen.get(plain.variant)]).toEqual(["ar", null]);
+  });
+});
+
 describe("the filters that name a state or an author", () => {
   it.each([["published"], ["missed,published"], ["scheduled"], ["unknown_external_state"]])(
     "states=%s is a known value",

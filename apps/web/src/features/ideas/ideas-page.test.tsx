@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../../test/support/app";
 import {
@@ -59,6 +60,56 @@ describe("the states of the ideas screen", () => {
     );
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("We could not load the ideas");
     expect(byId("ideas-add")).toBeNull();
+  });
+});
+
+describe("the search of the ideas", () => {
+  it.each(["en", "ar"] as const)(
+    "sends the words, keeps the list busy until the server answers, and says when nothing matches, in %s",
+    async (language) => {
+      let release: (response: Response) => void = () => undefined;
+      const { stub } = await open(
+        [IDEA],
+        (call) =>
+          call.method === "GET" && call.path === "ideas" && call.query.get("q") !== null
+            ? new Promise<Response>((resolve) => (release = resolve))
+            : undefined,
+        "owner",
+        language,
+      );
+      typeInto(field("ideas-search"), "أحمد");
+      await click(byId("ideas-search-submit") as HTMLElement);
+      await settle();
+      expect(byId("ideas-search-results")?.getAttribute("aria-busy")).toBe("true");
+      expect(allById("idea")).toHaveLength(1);
+      await act(async () => release(page([])));
+      await settle();
+      expect(byId("ideas-search-results")?.getAttribute("aria-busy")).toBe("false");
+      expect(byId("ideas-search-empty")).not.toBeNull();
+      expect(byId("ideas-add")).not.toBeNull();
+      expect(callsOf(stub, "GET", "ideas?").some((call) => call !== undefined)).toBe(true);
+    },
+  );
+});
+
+describe("a failed search of the ideas", () => {
+  it("keeps the search field and the words, and asks again on retry", async () => {
+    let failing = false;
+    await open([IDEA], (call) =>
+      call.method === "GET" && call.path === "ideas" && failing
+        ? refusal("service_unavailable", 503)
+        : undefined,
+    );
+    failing = true;
+    typeInto(field("ideas-search"), "launch");
+    await click(byId("ideas-search-submit") as HTMLElement);
+    await settle();
+    expect(byId("ideas-search-results")?.querySelector("[role=alert]")).not.toBeNull();
+    failing = false;
+    await click(document.querySelector<HTMLElement>("[role=alert] button") as HTMLElement);
+    await settle();
+    expect(field("ideas-search").value).toBe("launch");
+    expect(allById("idea")).toHaveLength(1);
   });
 });
 

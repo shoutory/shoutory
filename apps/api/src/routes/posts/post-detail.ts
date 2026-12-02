@@ -25,7 +25,7 @@ export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.med
 export const TARGETS_COLUMN = `
     coalesce((SELECT jsonb_agg(t.obj ORDER BY t.id) FROM (
       SELECT s.id, jsonb_build_object(
-          'variant_id', s.id, 'channel_id', s.channel_id, 'provider_id', c.provider_id,
+          'variant_id', s.id, 'channel_id', s.channel_id, 'locale', s.locale, 'provider_id', c.provider_id,
           'schedule_state', s.schedule_state, 'presence', s.presence, 'published_at', s.published_at,
           'due_at', s.due_at, 'due_tz', s.due_tz, 'settings', s.settings,
           'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'), 'due_disambiguation', s.due_disambiguation,

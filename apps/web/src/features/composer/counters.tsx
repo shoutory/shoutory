@@ -91,7 +91,7 @@ export function Warnings({
       {warnings.map((warning) => {
         const [channel, cap, count] = [isolate(nameOf(warning.channelId)), warning.cap, warning.count];
         return (
-          <li key={warning.channelId} data-testid="check-warning" className="flex items-center gap-3">
+          <li key={warning.variant} data-testid="check-warning" className="flex items-center gap-3">
             <Warning />
             <span>
               {t({
@@ -130,7 +130,7 @@ export function ValidationPanel({
           <ul className="flex flex-col gap-2">
             {issues.map((issue) => (
               <li
-                key={`${issue.channelId}-${issue.key}-${issue.reason}`}
+                key={`${issue.variant}-${issue.key}-${issue.reason}`}
                 data-testid="check-issue"
                 className="flex flex-wrap items-center gap-3"
               >

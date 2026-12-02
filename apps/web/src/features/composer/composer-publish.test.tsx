@@ -84,6 +84,52 @@ const disabled = (id: string) => byId(id)?.getAttribute("aria-disabled") === "tr
 const reasonOf = (id: string) =>
   document.getElementById(byId(id)?.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
 
+const TARGET_EN = "0190a000-0000-7000-8000-00000000e011";
+const TARGET_AR = "0190a000-0000-7000-8000-00000000e012";
+const twoLanguages = () => {
+  const targets = [
+    [TARGET_EN, "en"],
+    [TARGET_AR, "ar"],
+  ].map(([id, locale]) => ({
+    variant_id: id,
+    channel_id: CH.short,
+    locale,
+    schedule_state: "draft",
+    published_at: null,
+    due_at: null,
+    due_tz: null,
+    hold_reason: null,
+    actions: ["schedule", "publish_now", "duplicate"],
+  }));
+  return json({
+    data: {
+      id: POST,
+      status: "draft",
+      current_version_id: VERSION_2,
+      variants: [
+        variantRow(CH.short, "English words", { locale: "en" }),
+        variantRow(CH.short, "كلمات عربية", { locale: "ar" }),
+      ],
+      targets,
+    },
+  });
+};
+
+describe("a post in two languages of one channel", () => {
+  it.each(["schedule", "publish"] as const)("%s sends the target of each language", async (action) => {
+    const { stub } = await open({ detail: twoLanguages });
+    if (action === "schedule") {
+      await when("2026-12-01T11:00");
+      await press("schedule-submit");
+    } else {
+      await press("publish-now");
+    }
+    const [call] = callsOf(stub, "POST", `/posts/${POST}/${action}`);
+    const sent = call?.body as { variant_ids: string[] } | undefined;
+    expect(sent?.variant_ids.toSorted()).toEqual([TARGET_EN, TARGET_AR]);
+  });
+});
+
 describe("scheduling in the workspace zone", () => {
   it("names the zone, sends the wall time with a key and says when it is scheduled, staying on the page", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });

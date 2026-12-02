@@ -7893,3 +7893,155 @@ msgstr "تبقى المنشورات الجديدة بروابطها الطويل
 #. js-lingui-explicit-id
 msgid "links.shortener.delete.confirm"
 msgstr "إزالة المقصِّر"
+
+#. js-lingui-explicit-id
+msgid "composer.language.label"
+msgstr "اللغة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.default"
+msgstr "الافتراضية"
+
+#. js-lingui-explicit-id
+msgid "composer.language.invalid"
+msgstr "أدخل رمز لغة مثل en أو ar أو fr-CA."
+
+#. js-lingui-explicit-id
+msgid "composer.language.taken"
+msgstr "لدى هذه القناة نسخة بهذه اللغة بالفعل."
+
+#. js-lingui-explicit-id
+msgid "composer.language.locked"
+msgstr "لهذه النسخة سجل نشر، لذلك لا يمكن تغيير لغتها."
+
+#. js-lingui-explicit-id
+msgid "composer.language.refused"
+msgstr "لم تتغير اللغة: لهذه النسخة سجل نشر."
+
+#. js-lingui-explicit-id
+msgid "composer.language.add_label"
+msgstr "لغة جديدة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.add"
+msgstr "إضافة لغة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.full"
+msgstr "يحتوي المنشور على {cap} نسخة كحد أقصى، لذلك لا يمكن إضافة لغة."
+
+#. js-lingui-explicit-id
+msgid "posts.search.label"
+msgstr "ابحث في المنشورات"
+
+#. js-lingui-explicit-id
+msgid "posts.search.clear"
+msgstr "مسح البحث"
+
+#. js-lingui-explicit-id
+msgid "posts.search.submit"
+msgstr "بحث"
+
+#. js-lingui-explicit-id
+msgid "posts.empty.search"
+msgstr "لا توجد منشورات تطابق بحثك"
+
+#. js-lingui-explicit-id
+msgid "posts.empty.search_meaning"
+msgstr "جرّب كلمات أخرى أو كلمات أقل."
+
+#. js-lingui-explicit-id
+msgid "search.clear"
+msgstr "مسح البحث"
+
+#. js-lingui-explicit-id
+msgid "search.submit"
+msgstr "بحث"
+
+#. js-lingui-explicit-id
+msgid "labels.search.label"
+msgstr "ابحث في التسميات"
+
+#. js-lingui-explicit-id
+msgid "labels.search.empty"
+msgstr "لا توجد تسميات تطابق بحثك"
+
+#. js-lingui-explicit-id
+msgid "labels.search.empty_meaning"
+msgstr "جرّب كلمات أخرى أو كلمات أقل."
+
+#. js-lingui-explicit-id
+msgid "campaigns.search.label"
+msgstr "ابحث في الحملات"
+
+#. js-lingui-explicit-id
+msgid "campaigns.search.empty"
+msgstr "لا توجد حملات تطابق بحثك"
+
+#. js-lingui-explicit-id
+msgid "campaigns.search.empty_meaning"
+msgstr "جرّب كلمات أخرى أو كلمات أقل."
+
+#. js-lingui-explicit-id
+msgid "ideas.search.label"
+msgstr "ابحث في الأفكار"
+
+#. js-lingui-explicit-id
+msgid "ideas.search.empty"
+msgstr "لا توجد أفكار تطابق بحثك"
+
+#. js-lingui-explicit-id
+msgid "ideas.search.empty_meaning"
+msgstr "جرّب كلمات أخرى أو كلمات أقل."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.search"
+msgstr "ابحث في القوالب"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.search_empty"
+msgstr "لا توجد قوالب تطابق بحثك."
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.text"
+msgstr "نصه لهذه القناة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.files"
+msgstr "الملفات المرفقة: <0/>"
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.unscheduled"
+msgstr "غير مجدولة."
+
+#. js-lingui-explicit-id
+msgid "composer.language.impact.scheduled"
+msgstr "لن تُنشر بعد الآن في <0/>."
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_ask"
+msgstr "هل تزيل هذه اللغة من المنشور؟ سيزول معها:"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_confirm"
+msgstr "إزالة هذه اللغة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_cancel"
+msgstr "إبقاؤها"
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove_locked"
+msgstr "لهذه النسخة سجل نشر، لذلك لا يمكن إزالتها."
+
+#. js-lingui-explicit-id
+msgid "composer.language.remove"
+msgstr "إزالة هذه اللغة"
+
+#. js-lingui-explicit-id
+msgid "composer.language.removed"
+msgstr "أُزيلت اللغة من المنشور."
+
+#. js-lingui-explicit-id
+msgid "composer.language.undo"
+msgstr "تراجع"

@@ -1,5 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { Select } from "../../ui/select";
@@ -7,18 +9,22 @@ import { TextArea } from "../../ui/text-area";
 import {
   countersOf,
   type Doc,
+  hasRecord,
   type Issue,
   type PostType,
   type Provider,
   postTypesOf,
+  type Target,
   textOf,
   type VariantDoc,
+  variantKey,
   withVariant,
 } from "./composer-data";
 import { CounterLine, useIssueWords } from "./counters";
 import { useShown } from "./helpers/variables-context";
 import { MediaSection } from "./media-picker";
 import { FirstComment, PartsBuilder } from "./parts-builder";
+import { AddLanguage, RemoveLanguage, VariantLanguage } from "./variant-language";
 
 export interface Channels {
   nameOf: (channelId: string) => string;
@@ -38,6 +44,14 @@ export interface EditorProps {
   readOnly: boolean;
   onBlur: () => void;
   workspace: string;
+  /** What the server holds for each target, which says whether a variant has a posting record. */
+  targets: readonly Target[];
+  /** When the newest save was made, so an Undo lasts only until the next one. */
+  savedAt: number;
+  /** The server refused to change the language of a variant that has a posting record. */
+  localeRefused: boolean;
+  /** Takes the variant of this key out of the post; the editor keeps the Undo. */
+  onRemoveLanguage: (key: string) => void;
   /** A change made on the newest document, for work that ends later (an upload). */
   onUpdate: (change: (doc: Doc) => Doc) => void;
 }
@@ -69,7 +83,7 @@ function BaseTab(props: EditorProps) {
   const words = useIssueWords();
   const shared = doc.variants.filter((variant) => variant.override === null);
   const error = inlineText(
-    refused.filter((issue) => shared.some((variant) => variant.channelId === issue.channelId)),
+    refused.filter((issue) => shared.some((variant) => variantKey(variant) === issue.variant)),
     "text",
     words,
     channels.nameOf,
@@ -87,7 +101,7 @@ function BaseTab(props: EditorProps) {
         rows={6}
         aria-describedby={shared
           .filter((variant) => channels.providerOf(variant.channelId))
-          .map((variant) => `counter-${variant.channelId}`)
+          .map((variant) => `counter-${variantKey(variant)}`)
           .join(" ")}
         {...(error === "" ? {} : { errorMessage: error })}
       />
@@ -95,11 +109,12 @@ function BaseTab(props: EditorProps) {
         {doc.variants.map((variant) => {
           const provider = channels.providerOf(variant.channelId);
           return (
-            <div key={variant.channelId} className="flex flex-wrap gap-x-3">
+            <div key={variantKey(variant)} className="flex flex-wrap gap-x-3">
               <DirText>{channels.nameOf(variant.channelId)}</DirText>
+              {variant.locale === null ? null : <DirText dir="ltr">{variant.locale}</DirText>}
               {provider ? (
                 <TextCounter
-                  testId={`counter-${variant.channelId}`}
+                  testId={`counter-${variantKey(variant)}`}
                   provider={provider}
                   text={textOf(doc, variant)}
                 />
@@ -126,6 +141,33 @@ function TextCounter({ testId, provider, text }: { testId: string; provider: Pro
   return <CounterLine testId={testId} counters={countersOf(provider, shown(text))} />;
 }
 
+// The language of the variant and the way to add another one; the language is fixed once the variant has a record.
+function LanguageRow({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
+  const { doc, onDoc, onTab, readOnly } = props;
+  const key = variantKey(variant);
+  const target = props.targets.find(
+    (one) => variantKey({ channelId: one.channel_id, locale: one.locale }) === key,
+  );
+  const language = { variant, doc, onDoc, onTab, readOnly };
+  return (
+    <>
+      <VariantLanguage
+        {...language}
+        locked={target !== undefined && hasRecord(target)}
+        refused={props.localeRefused}
+      />
+      <AddLanguage {...language} />
+      <RemoveLanguage
+        variant={variant}
+        doc={doc}
+        target={target}
+        readOnly={readOnly}
+        onRemove={() => props.onRemoveLanguage(key)}
+      />
+    </>
+  );
+}
+
 function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
   const { t } = useLingui();
   const typeWords = usePostTypeWords();
@@ -135,13 +177,14 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
   const overridden = variant.override !== null;
   const types = provider ? postTypesOf(provider) : [];
   const error = inlineText(
-    refused.filter((issue) => issue.channelId === variant.channelId),
+    refused.filter((issue) => issue.variant === variantKey(variant)),
     "text",
     words,
     channels.nameOf,
   );
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" lang={variant.locale ?? undefined}>
+      <LanguageRow variant={variant} props={props} />
       <p data-testid="variant-badge" data-overridden={overridden}>
         {overridden ? (
           <Trans id="composer.variant.overridden">Overridden</Trans>
@@ -152,9 +195,9 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
       <TextArea
         label={t({ id: "composer.variant.label", message: "Text for this channel" })}
         testId="composer-variant-text"
-        field={`text:${variant.channelId}`}
+        field={`text:${variantKey(variant)}`}
         value={textOf(doc, variant)}
-        onChange={(override) => onDoc(withVariant(doc, variant.channelId, { override }))}
+        onChange={(override) => onDoc(withVariant(doc, variantKey(variant), { override }))}
         onBlur={onBlur}
         isReadOnly={readOnly}
         {...(provider ? { "aria-describedby": "variant-counter" } : {})}
@@ -167,7 +210,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
         <div>
           <Button
             data-testid="variant-reset"
-            onPress={() => onDoc(withVariant(doc, variant.channelId, { override: null }))}
+            onPress={() => onDoc(withVariant(doc, variantKey(variant), { override: null }))}
           >
             <Trans id="composer.variant.reset">Reset to base</Trans>
           </Button>
@@ -179,7 +222,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
         value={variant.postType}
         options={types.map((type) => ({ value: type, label: typeWords[type] ?? type }))}
         onChange={(postType) =>
-          onDoc(withVariant(doc, variant.channelId, { postType: postType as PostType }))
+          onDoc(withVariant(doc, variantKey(variant), { postType: postType as PostType }))
         }
         unavailable={readOnly}
       />
@@ -187,7 +230,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
         workspace={props.workspace}
         doc={doc}
         onUpdate={props.onUpdate}
-        tab={variant.channelId}
+        tab={variantKey(variant)}
         channels={channels}
         readOnly={readOnly}
       />
@@ -212,7 +255,7 @@ function FollowUps({
     provider,
     readOnly,
     onBlur,
-    onChange: (change: Partial<VariantDoc>) => onDoc(withVariant(doc, variant.channelId, change)),
+    onChange: (change: Partial<VariantDoc>) => onDoc(withVariant(doc, variantKey(variant), change)),
   };
   return (
     <>
@@ -222,41 +265,80 @@ function FollowUps({
   );
 }
 
-export function VariantEditor(props: EditorProps) {
+// A panel keeps its place when its variant changes language: it is the nth variant of its channel, whatever the language.
+const panelKey = (doc: Doc, at: number) => {
+  const channel = doc.variants[at]?.channelId;
+  return `${channel}#${doc.variants.slice(0, at).filter((one) => one.channelId === channel).length}`;
+};
+
+export function VariantEditor(shown: Omit<EditorProps, "onRemoveLanguage">) {
   const { t } = useLingui();
-  const { doc, channels, tab, onTab } = props;
+  const { doc, channels, tab, onTab, onDoc } = shown;
+  const [undo, setUndo] = useState<{ doc: Doc; at: number } | null>(null);
+  const props: EditorProps = {
+    ...shown,
+    onRemoveLanguage: (key) => {
+      setUndo({ doc, at: shown.savedAt });
+      onDoc({ ...doc, variants: doc.variants.filter((one) => variantKey(one) !== key) });
+      onTab("all");
+    },
+  };
   return (
-    <Tabs selectedKey={tab} onSelectionChange={(key) => onTab(String(key))} className="flex flex-col gap-4">
-      <TabList
-        aria-label={t({ id: "composer.tabs.label", message: "Text and files by channel" })}
-        className="flex flex-wrap gap-2"
-      >
-        <Tab
-          id="all"
-          data-testid="tab-all"
-          className="min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-4 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+    <>
+      {undo !== null && undo.at === shown.savedAt ? (
+        <Banner tone="info">
+          <div className="flex flex-wrap items-center gap-3">
+            <Trans id="composer.language.removed">The language was removed from the post.</Trans>
+            <Button
+              data-testid="variant-remove-undo"
+              onPress={() => {
+                onDoc(undo.doc);
+                setUndo(null);
+              }}
+            >
+              <Trans id="composer.language.undo">Undo</Trans>
+            </Button>
+          </div>
+        </Banner>
+      ) : null}
+      <Tabs selectedKey={tab} onSelectionChange={(key) => onTab(String(key))} className="flex flex-col gap-4">
+        <TabList
+          aria-label={t({ id: "composer.tabs.label", message: "Text and files by channel" })}
+          className="flex flex-wrap gap-2"
         >
-          <Trans id="composer.tabs.all">All channels</Trans>
-        </Tab>
-        {doc.variants.map((variant) => (
           <Tab
-            key={variant.channelId}
-            id={variant.channelId}
-            data-testid="tab-channel"
+            id="all"
+            data-testid="tab-all"
             className="min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-4 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
           >
-            <DirText>{channels.nameOf(variant.channelId)}</DirText>
+            <Trans id="composer.tabs.all">All channels</Trans>
           </Tab>
-        ))}
-      </TabList>
-      <TabPanel id="all">
-        <BaseTab {...props} />
-      </TabPanel>
-      {doc.variants.map((variant) => (
-        <TabPanel key={variant.channelId} id={variant.channelId}>
-          <ChannelTab variant={variant} props={props} />
+          {doc.variants.map((variant) => (
+            <Tab
+              key={variantKey(variant)}
+              id={variantKey(variant)}
+              data-testid="tab-channel"
+              className="min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-4 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+            >
+              <DirText>{channels.nameOf(variant.channelId)}</DirText>
+              {variant.locale === null ? null : (
+                <>
+                  {" "}
+                  <DirText dir="ltr">{variant.locale}</DirText>
+                </>
+              )}
+            </Tab>
+          ))}
+        </TabList>
+        <TabPanel id="all">
+          <BaseTab {...props} />
         </TabPanel>
-      ))}
-    </Tabs>
+        {doc.variants.map((variant, at) => (
+          <TabPanel key={panelKey(doc, at)} id={variantKey(variant)}>
+            <ChannelTab variant={variant} props={props} />
+          </TabPanel>
+        ))}
+      </Tabs>
+    </>
   );
 }

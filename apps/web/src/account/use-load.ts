@@ -16,6 +16,8 @@ export function useLoad<T>(
 ) {
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
   const [version, setVersion] = useState(0);
+  // The path the answer on screen belongs to: a path that changed has its answer still to come.
+  const [answered, setAnswered] = useState(path);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   useEffect(() => {
@@ -23,10 +25,15 @@ export function useLoad<T>(
     void version;
     void stamp;
     read(schema, path).then(
-      (data) => current && setState({ status: "done", data }),
+      (data) => {
+        if (!current) return;
+        setState({ status: "done", data });
+        setAnswered(path);
+      },
       (error: unknown) => {
         if (!(error instanceof ApiError)) throw error;
         if (!current) return;
+        setAnswered(path);
         if (error.state === "session_expired") {
           void navigate(`/sign-in?return-to=${encodeURIComponent(pathname + search)}`);
         } else {
@@ -40,6 +47,8 @@ export function useLoad<T>(
   }, [schema, path, version, stamp, read, navigate, pathname, search]);
   return {
     state,
+    /** The path changed and its answer has not come: the data on screen is the answer to the one before. */
+    pending: answered !== path,
     replace: (data: T) => setState({ status: "done", data }),
     refresh: () => setVersion((now) => now + 1),
     reload: () => {

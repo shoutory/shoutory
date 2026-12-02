@@ -5,7 +5,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { TextField } from "../../ui/text-field";
 import { fitWords, hasThumb, kindOf, REASON_WORDS, reasonOf } from "../media/media";
-import { type Doc, type MediaRef, mediaOf, withMedia, withVariant } from "./composer-data";
+import { type Doc, type MediaRef, mediaOf, variantKey, withMedia, withVariant } from "./composer-data";
 import { LibraryDialog } from "./library-dialog";
 import { type Entry, type Facts, useFits, useMediaFacts, useStateWord, useUploader } from "./media-state";
 import type { Channels } from "./variant-editor";
@@ -129,9 +129,9 @@ interface FilesArgs {
 // each file fits and what the channel's limit leaves.
 function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
   const { t, i18n } = useLingui();
-  const variant = doc.variants.find((one) => one.channelId === tab);
+  const variant = doc.variants.find((one) => variantKey(one) === tab);
   const listIn = (now: Doc): MediaRef[] => {
-    const own = now.variants.find((one) => one.channelId === tab);
+    const own = now.variants.find((one) => variantKey(one) === tab);
     return own ? mediaOf(now, own) : now.baseMedia;
   };
   const list = listIn(doc);
@@ -213,7 +213,7 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
   const { t } = useLingui();
   const { workspace, doc, onUpdate, readOnly } = props;
   const [browsing, setBrowsing] = useState(false);
-  const variant = doc.variants.find((one) => one.channelId === props.tab);
+  const variant = doc.variants.find((one) => variantKey(one) === props.tab);
   const files = useFiles(props);
   const uploader = useUploader(workspace, files.add);
   const full = files.full
@@ -252,7 +252,9 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
           {variant && variant.mediaOverride !== null ? (
             <Button
               data-testid="media-reset"
-              onPress={() => onUpdate((now) => withVariant(now, variant.channelId, { mediaOverride: null }))}
+              onPress={() =>
+                onUpdate((now) => withVariant(now, variantKey(variant), { mediaOverride: null }))
+              }
             >
               <Trans id="composer.media.reset">Use the base files</Trans>
             </Button>

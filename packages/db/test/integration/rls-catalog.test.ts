@@ -82,6 +82,32 @@ describe("row security catalog: helpers", () => {
     const found = await owner().query(`${GRANTEES} AND p.proname = $2`, ["app", name]);
     expect(found.rows.map((row) => row.grantee).sort()).toEqual([...POLICY_ROLES].sort());
   });
+});
+
+describe("row security catalog: search functions and privileges", () => {
+  const owner = useOwnerPool();
+
+  it.each(["search_fold", "variant_search_text"])(
+    "%s is IMMUTABLE, not LEAKPROOF, not SECURITY DEFINER, pins search_path and is executable by the policy roles",
+    async (name) => {
+      const found = await owner().query(
+        `SELECT provolatile, proleakproof, prosecdef, proparallel, proconfig FROM pg_proc
+       WHERE pronamespace = 'app'::regnamespace AND proname = $1`,
+        [name],
+      );
+      expect(found.rows).toEqual([
+        {
+          provolatile: "i",
+          proleakproof: false,
+          prosecdef: false,
+          proparallel: "s",
+          proconfig: ["search_path=pg_catalog, pg_temp"],
+        },
+      ]);
+      const grants = await owner().query(`${GRANTEES} AND p.proname = $2`, ["app", name]);
+      expect(grants.rows.map((row) => row.grantee).sort()).toEqual([...POLICY_ROLES].sort());
+    },
+  );
 
   it("apply_rls_template is executable by the owner alone", async () => {
     const found = await owner().query(`${GRANTEES} AND p.proname = 'apply_rls_template'`, ["app"]);

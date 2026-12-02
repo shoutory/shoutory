@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { renderMentions } from "@shoutory/core/content/mentions";
 import { DirText } from "../../ui/dir-text";
-import { type Doc, mentionSyntaxOf, type Provider, textOf } from "./composer-data";
+import { type Doc, mentionSyntaxOf, type Provider, textOf, variantKey } from "./composer-data";
 import { useShown } from "./helpers/variables-context";
 
 export function Preview({
@@ -15,7 +15,7 @@ export function Preview({
   providerOf: (channelId: string) => Provider | undefined;
   tab: string;
 }) {
-  const shown = doc.variants.filter((variant) => tab === "all" || variant.channelId === tab);
+  const shown = doc.variants.filter((variant) => tab === "all" || variantKey(variant) === tab);
   const written = useShown();
   return (
     <aside aria-labelledby="composer-preview" className="flex flex-col gap-3">
@@ -29,7 +29,8 @@ export function Preview({
       ) : (
         shown.map((variant) => (
           <article
-            key={variant.channelId}
+            key={variantKey(variant)}
+            lang={variant.locale ?? undefined}
             data-testid="preview-card"
             className="flex flex-col gap-2 rounded-md border border-border bg-surface p-4"
           >
@@ -38,6 +39,12 @@ export function Preview({
             </p>
             <p className="font-medium">
               <DirText>{nameOf(variant.channelId)}</DirText>
+              {variant.locale === null ? null : (
+                <>
+                  {" "}
+                  <DirText dir="ltr">{variant.locale}</DirText>
+                </>
+              )}
             </p>
             {renderMentions(written(textOf(doc, variant)), mentionSyntaxOf(providerOf(variant.channelId)))
               .split("\n")

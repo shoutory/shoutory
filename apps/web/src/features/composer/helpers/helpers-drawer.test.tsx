@@ -255,6 +255,68 @@ describe("a template", () => {
   });
 });
 
+describe("the search of the templates", () => {
+  it.each(["en", "ar"] as const)(
+    "sends the words, keeps the list busy until the server answers, and says when nothing matches, in %s",
+    async (language) => {
+      let release: (response: Response) => void = () => undefined;
+      await open(
+        {
+          templates: [
+            { id: "t1", name: "Weekly", version: 1, variant_count: 1, text_preview: "Weekly news" },
+          ],
+          answer: (call) =>
+            call.method === "GET" && call.path === "templates" && call.query.get("q") !== null
+              ? new Promise<Response>((resolve) => (release = resolve))
+              : undefined,
+        },
+        "owner",
+        language,
+      );
+      await pick(CH.short);
+      await openDrawer("template");
+      typeInto(field("templates-search"), "أحمد");
+      await click(byId("templates-search-submit") as HTMLElement);
+      await settle();
+      expect(byId("templates-search-results")?.getAttribute("aria-busy")).toBe("true");
+      expect(allById("template-use")).toHaveLength(1);
+      await act(async () => release(page([])));
+      await settle();
+      expect(byId("templates-search-results")?.getAttribute("aria-busy")).toBe("false");
+      expect(byId("templates-search-empty")).not.toBeNull();
+    },
+  );
+});
+
+describe("a failed search of the templates", () => {
+  it("keeps the search field and the words, and asks again on retry", async () => {
+    let failing = false;
+    await open({
+      templates: [{ id: "t1", name: "Weekly", version: 1, variant_count: 1, text_preview: "Weekly news" }],
+      answer: (call) =>
+        call.method === "GET" && call.path === "templates" && failing
+          ? refusal("service_unavailable", 503)
+          : undefined,
+    });
+    await pick(CH.short);
+    await openDrawer("template");
+    failing = true;
+    typeInto(field("templates-search"), "weekly");
+    await click(byId("templates-search-submit") as HTMLElement);
+    await settle();
+    expect(byId("templates-search-results")?.querySelector("[role=alert]")).not.toBeNull();
+    failing = false;
+    await click(
+      document.querySelector<HTMLElement>(
+        "[data-testid=templates-search-results] [role=alert] button",
+      ) as HTMLElement,
+    );
+    await settle();
+    expect(field("templates-search").value).toBe("weekly");
+    expect(allById("template-use")).toHaveLength(1);
+  });
+});
+
 describe("a template made from a saved post", () => {
   it("keeps the labels the post carries", async () => {
     const { stub } = await open({

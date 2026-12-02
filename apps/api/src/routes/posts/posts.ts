@@ -8,7 +8,7 @@ import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText } from "../input.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
   confirmingOperations,
@@ -102,6 +102,7 @@ const listQuery = pageQuery.extend({
   status: z.enum(POST_STATUSES).optional(),
   labels: idList,
   campaigns: idList,
+  q: searchText().optional(),
 });
 
 // One row per post: the excerpt comes from the current version's draft, and a target carries only its schedule facts,
@@ -116,7 +117,8 @@ const LIST_POSTS = `
   LEFT JOIN app.posts AS c ON c.workspace_id = $1 AND c.id = $3
   CROSS JOIN LATERAL (
     SELECT coalesce(jsonb_agg(jsonb_build_object(
-        'variant_id', s.id, 'channel_id', s.channel_id, 'schedule_state', s.schedule_state, 'due_at', s.due_at,
+        'variant_id', s.id, 'channel_id', s.channel_id, 'locale', s.locale, 'schedule_state', s.schedule_state,
+        'due_at', s.due_at,
         'due_tz', s.due_tz, 'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI'),
         'due_disambiguation', s.due_disambiguation, 'published_at', s.published_at, 'presence', s.presence, 'hold_reason', ${HOLD_REASON},
         'operation_state', (SELECT o.state FROM app.operations AS o
@@ -129,6 +131,8 @@ const LIST_POSTS = `
     AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
       WHERE j.workspace_id = p.workspace_id AND j.post_id = p.id AND j.label_id = ANY ($5)))
     AND ($6::uuid[] IS NULL OR p.campaign_id = ANY ($6))
+    AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM app.post_variants AS m
+      WHERE m.workspace_id = p.workspace_id AND m.post_id = p.id AND ${foldedMatch("$7", "m.search_text")}))
   ORDER BY p.updated_at DESC, p.id DESC
   LIMIT $2`;
 
@@ -141,6 +145,7 @@ function registerList(app: App): void {
     params: workspaceParams,
     query: listQuery,
     handler: async ({ c, tx, scope, query }) => {
+      await boundSearch(tx, query.q);
       const found = await tx.query(LIST_POSTS, [
         scope.workspaceId,
         query.limit,
@@ -148,6 +153,7 @@ function registerList(app: App): void {
         query.status ?? null,
         query.labels ?? null,
         query.campaigns ?? null,
+        query.q ?? null,
       ]);
       return pageAnswer(c, found.rows, query.limit);
     },

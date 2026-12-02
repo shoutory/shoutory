@@ -23,7 +23,7 @@ const label = (change: Record<string, unknown> = {}) => ({
 });
 
 interface Setup {
-  labels?: () => Response | Promise<Response>;
+  labels?: (q: string | null) => Response | Promise<Response>;
   role?: string;
   answer?: (call: Call) => Response | undefined;
 }
@@ -32,7 +32,7 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
     ...(setup.role === undefined ? {} : { workspaces: roleOf(setup.role) }),
     answer: (call) => {
       if (call.method === "GET" && call.path === "labels")
-        return (setup.labels ?? (() => json({ data: [label()] })))();
+        return (setup.labels ?? (() => json({ data: [label()] })))(call.query.get("q"));
       return setup.answer?.(call);
     },
   });
@@ -45,6 +45,52 @@ const press = async (id: string) => {
   await settle();
 };
 const rows = () => document.querySelectorAll('[data-testid="label-row"]');
+
+describe("the search of the labels", () => {
+  const search = async (text: string) => {
+    typeInto(byId("labels-search") as HTMLInputElement, text);
+    await press("labels-search-submit");
+  };
+
+  it.each(["en", "ar"] as const)(
+    "sends the words, keeps the list busy until the server answers, and says when nothing matches, in %s",
+    async (language) => {
+      let answer: (q: string | null) => Response | Promise<Response> = () => json({ data: [label()] });
+      const stub = await open({ labels: (q) => answer(q) }, language);
+      let release: (response: Response) => void = () => undefined;
+      answer = () => new Promise<Response>((resolve) => (release = resolve));
+      await search("أحمد");
+      expect(byId("labels-search-results")?.getAttribute("aria-busy")).toBe("true");
+      expect(rows()).toHaveLength(1);
+      await act(async () => release(json({ data: [] })));
+      await settle();
+      expect(byId("labels-search-results")?.getAttribute("aria-busy")).toBe("false");
+      expect(byId("labels-search-empty")).not.toBeNull();
+      expect(byId("label-new-empty")).toBeNull();
+      expect(stub.mock.calls.some(([url]) => url.includes("labels?q="))).toBe(true);
+    },
+  );
+
+  it.each(["en", "ar"] as const)(
+    "keeps the search field and the words when the search fails, and asks again on retry, in %s",
+    async (language) => {
+      let failing = false;
+      const stub = await open(
+        { labels: () => (failing ? refusal("service_unavailable", 503) : json({ data: [label()] })) },
+        language,
+      );
+      failing = true;
+      await search("promo");
+      expect(byId("labels-search")).not.toBeNull();
+      expect(byId("labels-search-results")?.querySelector("[role=alert]")).not.toBeNull();
+      failing = false;
+      await click(document.querySelector<HTMLElement>('[role="alert"] button') as HTMLElement);
+      await settle();
+      expect((byId("labels-search") as HTMLInputElement).value).toBe("promo");
+      expect(callsOf(stub, "GET", "labels").length).toBeGreaterThan(2);
+    },
+  );
+});
 
 describe("the states of the labels screen", () => {
   it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {

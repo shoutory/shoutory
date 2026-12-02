@@ -7,7 +7,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText } from "../input.js";
 import { audited, type IpHmac } from "../labels/labels.js";
 import type { Providers } from "../posts/resolve.js";
 import { registerDrafts } from "./drafts.js";
@@ -23,6 +23,9 @@ const listQuery = z.strictObject({
   cursor: pageQuery.shape.cursor,
   limit: pageQuery.shape.limit.removeDefault().default(50),
 });
+// Templates and ideas can be searched; snippets and hashtag groups refuse a `q`.
+const searchableQuery = listQuery.extend({ q: searchText().optional() });
+const unsearchableQuery = listQuery.extend({ q: z.never().optional() });
 const version = z.int().positive();
 const name = z.string().trim().min(1).max(60);
 
@@ -75,6 +78,8 @@ interface Kind<B extends z.ZodType> {
   readonly body: B;
   readonly update: z.ZodType;
   readonly preview: string;
+  /** The expression a list search matches, already folded; a kind without one has no search. */
+  readonly search?: string;
   readonly full: string;
   readonly save: (
     workspaceId: string,
@@ -125,6 +130,11 @@ const KINDS = {
     update: templateBody.extend({ draft: draftSchema.optional(), version }),
     preview: `id, name, version, updated_at, jsonb_array_length(snapshot -> 'variants') AS variant_count,
       left(coalesce(snapshot #>> '{variants,0,text}', ''), 200) AS text_preview`,
+    // The name, then each variant's text and the texts of its parts.
+    search: `app.search_fold(name || ' ' || coalesce((SELECT string_agg(
+        (v ->> 'text') || ' ' || coalesce((SELECT string_agg(part ->> 'text', ' ')
+          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v -> 'parts') = 'array' THEN v -> 'parts' ELSE '[]' END) AS part), ''),
+        ' ') FROM jsonb_array_elements(snapshot -> 'variants') AS v), ''))`,
     full: `id, name, version, updated_at, jsonb_build_object('variants', snapshot -> 'variants') AS draft,
       coalesce(snapshot -> 'label_ids', '[]'::jsonb) AS label_ids`,
     save: (ws, target, one, expected) => {
@@ -143,6 +153,7 @@ const KINDS = {
     body: ideaBody,
     update: ideaBody.extend({ version }),
     preview: "id, title, left(body, 200) AS body_preview, status, version, updated_at",
+    search: "search_text",
     full: "id, title, body, status, version, updated_at",
     save: (ws, target, one, expected) => [
       "SELECT * FROM app.idea_save($1, $2, $3, $4, $5)",
@@ -223,12 +234,20 @@ function registerReads<B extends z.ZodType>(app: App, kind: Kind<B>): void {
     policy: "session",
     access: VIEW,
     params: workspaceParams,
-    query: listQuery,
+    query: kind.search === undefined ? unsearchableQuery : searchableQuery,
     handler: async ({ c, tx, scope, query }) => {
+      const q = query.q;
+      await boundSearch(tx, q);
+      const match = kind.search === undefined ? "" : `AND ${foldedMatch("$4", kind.search)}`;
       const rows = await tx.query(
         `SELECT ${kind.preview} FROM app.${kind.table}
-          WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id < $2::uuid) ORDER BY id DESC LIMIT $3`,
-        [scope.workspaceId, query.cursor ?? null, query.limit],
+          WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id < $2::uuid) ${match} ORDER BY id DESC LIMIT $3`,
+        [
+          scope.workspaceId,
+          query.cursor ?? null,
+          query.limit,
+          ...(kind.search === undefined ? [] : [q ?? null]),
+        ],
       );
       return pageAnswer(c, rows.rows, query.limit);
     },

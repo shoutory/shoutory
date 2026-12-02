@@ -10,6 +10,7 @@ const item = (state: string, holdReason: string | null = null): CalendarItem => 
   variant_id: "v",
   post_id: "p",
   channel_id: "c",
+  locale: null,
   due_at: "2026-12-01T09:00:00.000Z",
   local_due: "2026-12-01T10:00:00",
   due_tz: "UTC",

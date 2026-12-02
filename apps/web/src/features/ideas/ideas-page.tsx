@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { type Channel, channelSchema } from "../channels/channel-facts";
 import { type Idea, ideaList } from "./ideas-data";
@@ -131,18 +132,108 @@ function Questions({
   );
 }
 
+type IdeaSearch = { q: string; pending: boolean; onSearch: (q: string) => void };
+
+function IdeaList({
+  ideas,
+  canEdit,
+  searched,
+  onClearSearch,
+  onAsk,
+}: {
+  ideas: Idea[];
+  canEdit: boolean;
+  searched: boolean;
+  onClearSearch: () => void;
+  onAsk: (asking: Asking) => void;
+}) {
+  const { t } = useLingui();
+  if (ideas.length === 0 && searched) {
+    return (
+      <EmptyState
+        kind="filtered-out"
+        title={<Trans id="ideas.search.empty">No ideas match your search</Trans>}
+        onClearFilters={onClearSearch}
+      >
+        <span data-testid="ideas-search-empty">
+          <Trans id="ideas.search.empty_meaning">Try other words, or fewer of them.</Trans>
+        </span>
+      </EmptyState>
+    );
+  }
+  if (ideas.length === 0) {
+    return (
+      <EmptyState
+        kind="first-use"
+        title={<Trans id="ideas.empty.title">No ideas yet</Trans>}
+        {...(canEdit
+          ? {
+              action: {
+                label: t({ id: "ideas.add", message: "Add an idea" }),
+                onPress: () => onAsk({ kind: "new" }),
+                testId: "ideas-add",
+              },
+            }
+          : {})}
+      >
+        <Trans id="ideas.empty.body">
+          Keep a thought for later. When you are ready, make a draft from it for the channels you pick.
+        </Trans>
+      </EmptyState>
+    );
+  }
+  return (
+    <ul className="flex flex-col gap-4">
+      {ideas.map((idea) => (
+        <IdeaCard key={idea.id} idea={idea} canEdit={canEdit} onAsk={onAsk} />
+      ))}
+    </ul>
+  );
+}
+
+// The list, with the search above it once there is something to search or a search is on.
+function SearchedIdeas(props: {
+  ideas: Idea[];
+  canEdit: boolean;
+  search: IdeaSearch;
+  onAsk: (asking: Asking) => void;
+}) {
+  const { t } = useLingui();
+  const { ideas, canEdit, search, onAsk } = props;
+  const list = (
+    <IdeaList
+      ideas={ideas}
+      canEdit={canEdit}
+      searched={search.q !== ""}
+      onClearSearch={() => search.onSearch("")}
+      onAsk={onAsk}
+    />
+  );
+  if (ideas.length === 0 && search.q === "") return list;
+  return (
+    <ListSearch
+      label={t({ id: "ideas.search.label", message: "Search ideas" })}
+      testId="ideas-search"
+      {...search}
+    >
+      {list}
+    </ListSearch>
+  );
+}
+
 function Loaded({
   workspace,
   ideas,
   canEdit,
+  search,
   onChanged,
 }: {
   workspace: string;
   ideas: Idea[];
   canEdit: boolean;
+  search: IdeaSearch;
   onChanged: () => void;
 }) {
-  const { t } = useLingui();
   const gate = useGate(canEdit);
   const [asking, setAsking] = useState<Asking>(null);
   return (
@@ -151,37 +242,13 @@ function Loaded({
         <h1 tabIndex={-1} data-testid="ideas-heading" className="font-heading text-2xl outline-none">
           <Trans id="ideas.title">Ideas</Trans>
         </h1>
-        {ideas.length > 0 ? (
+        {ideas.length > 0 || search.q !== "" ? (
           <Button data-testid="ideas-add" onPress={() => setAsking({ kind: "new" })} {...gate}>
             <Trans id="ideas.add">Add an idea</Trans>
           </Button>
         ) : null}
       </div>
-      {ideas.length === 0 ? (
-        <EmptyState
-          kind="first-use"
-          title={<Trans id="ideas.empty.title">No ideas yet</Trans>}
-          {...(canEdit
-            ? {
-                action: {
-                  label: t({ id: "ideas.add", message: "Add an idea" }),
-                  onPress: () => setAsking({ kind: "new" }),
-                  testId: "ideas-add",
-                },
-              }
-            : {})}
-        >
-          <Trans id="ideas.empty.body">
-            Keep a thought for later. When you are ready, make a draft from it for the channels you pick.
-          </Trans>
-        </EmptyState>
-      ) : (
-        <ul className="flex flex-col gap-4">
-          {ideas.map((idea) => (
-            <IdeaCard key={idea.id} idea={idea} canEdit={canEdit} onAsk={setAsking} />
-          ))}
-        </ul>
-      )}
+      <SearchedIdeas ideas={ideas} canEdit={canEdit} search={search} onAsk={setAsking} />
       {asking === null ? null : (
         <Questions
           workspace={workspace}
@@ -202,7 +269,9 @@ export function IdeasPage() {
   const shell = useShellData();
   const canEdit = useCanEditPosts(ws);
   // A workspace holds at most 1000 ideas, so every page is read.
-  const ideas = useLoad(ideaList, `/api/v1/workspaces/${ws}/ideas?limit=100`, 0, requestPages);
+  const [q, setQ] = useState("");
+  const query = new URLSearchParams({ limit: "100", ...(q === "" ? {} : { q }) });
+  const ideas = useLoad(ideaList, `/api/v1/workspaces/${ws}/ideas?${query}`, 0, requestPages);
   if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
   if (ideas.state.status === "failed") {
     return (
@@ -218,5 +287,13 @@ export function IdeasPage() {
   if (ideas.state.status === "loading") {
     return <LoadingStatus label={<Trans id="ideas.loading">Loading ideas</Trans>} retry={ideas.reload} />;
   }
-  return <Loaded workspace={ws} ideas={ideas.state.data} canEdit={canEdit} onChanged={ideas.refresh} />;
+  return (
+    <Loaded
+      workspace={ws}
+      ideas={ideas.state.data}
+      canEdit={canEdit}
+      search={{ q, pending: ideas.pending, onSearch: setQ }}
+      onChanged={ideas.refresh}
+    />
+  );
 }

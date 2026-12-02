@@ -13,6 +13,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { ListSearch } from "../../ui/list-search";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
@@ -120,17 +121,35 @@ function ArchiveDialog({
 function CampaignList({
   campaigns,
   canEdit,
+  searched,
+  onClearSearch,
   onNew,
   onEdit,
   onArchive,
 }: {
   campaigns: Campaign[];
   canEdit: boolean;
+  /** The words the list was searched for; the list is empty because nothing matched them. */
+  searched: boolean;
+  onClearSearch: () => void;
   onNew: () => void;
   onEdit: (campaign: Campaign) => void;
   onArchive: (campaign: Campaign) => void;
 }) {
   const { t } = useLingui();
+  if (campaigns.length === 0 && searched) {
+    return (
+      <EmptyState
+        kind="filtered-out"
+        title={<Trans id="campaigns.search.empty">No campaigns match your search</Trans>}
+        onClearFilters={onClearSearch}
+      >
+        <span data-testid="campaigns-search-empty">
+          <Trans id="campaigns.search.empty_meaning">Try other words, or fewer of them.</Trans>
+        </span>
+      </EmptyState>
+    );
+  }
   if (campaigns.length === 0) {
     return (
       <EmptyState
@@ -167,6 +186,48 @@ function CampaignList({
   );
 }
 
+type CampaignSearch = { q: string; pending: boolean; onSearch: (q: string) => void };
+
+// The list, with the search above it once there is something to search or a search is on.
+function SearchedList({
+  campaigns,
+  canEdit,
+  search,
+  onNew,
+  onEdit,
+  onArchive,
+}: {
+  campaigns: Campaign[];
+  canEdit: boolean;
+  search: CampaignSearch;
+  onNew: () => void;
+  onEdit: (campaign: Campaign) => void;
+  onArchive: (campaign: Campaign) => void;
+}) {
+  const { t } = useLingui();
+  const list = (
+    <CampaignList
+      campaigns={campaigns}
+      canEdit={canEdit}
+      searched={search.q !== ""}
+      onClearSearch={() => search.onSearch("")}
+      onNew={onNew}
+      onEdit={onEdit}
+      onArchive={onArchive}
+    />
+  );
+  if (campaigns.length === 0 && search.q === "") return list;
+  return (
+    <ListSearch
+      label={t({ id: "campaigns.search.label", message: "Search campaigns" })}
+      testId="campaigns-search"
+      {...search}
+    >
+      {list}
+    </ListSearch>
+  );
+}
+
 const withSaved = (campaigns: Campaign[], saved: Campaign) =>
   campaigns.some((one) => one.id === saved.id)
     ? campaigns.map((one) => (one.id === saved.id ? saved : one))
@@ -177,6 +238,7 @@ function Campaigns({
   campaigns,
   canEdit,
   showArchived,
+  search,
   onShowArchived,
   onChange,
   onStale,
@@ -184,6 +246,7 @@ function Campaigns({
   workspace: string;
   campaigns: Campaign[];
   canEdit: boolean;
+  search: CampaignSearch;
   showArchived: boolean;
   onShowArchived: (on: boolean) => void;
   onChange: (campaigns: Campaign[]) => void;
@@ -212,9 +275,10 @@ function Campaigns({
         isSelected={showArchived}
         onChange={onShowArchived}
       />
-      <CampaignList
+      <SearchedList
         campaigns={campaigns}
         canEdit={canEdit}
+        search={search}
         onNew={() => setEditing({ id: null })}
         onEdit={(campaign) => setEditing({ id: campaign.id })}
         onArchive={setArchiving}
@@ -262,9 +326,14 @@ export function CampaignsPage() {
   const canEdit = useCanEditPosts(ws);
   const [showArchived, setShowArchived] = useState(false);
   // The campaign list is bounded by its cap, so one read holds all of it.
+  const [q, setQ] = useState("");
+  const query = new URLSearchParams({
+    ...(showArchived ? { archived: "true" } : {}),
+    ...(q === "" ? {} : { q }),
+  });
   const campaigns = useLoad(
     campaignList,
-    `/api/v1/workspaces/${ws}/campaigns${showArchived ? "?archived=true" : ""}`,
+    `/api/v1/workspaces/${ws}/campaigns${query.size > 0 ? `?${query}` : ""}`,
   );
   if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
   if (campaigns.state.status === "failed") {
@@ -294,6 +363,7 @@ export function CampaignsPage() {
       campaigns={campaigns.state.data}
       canEdit={canEdit}
       showArchived={showArchived}
+      search={{ q, pending: campaigns.pending, onSearch: setQ }}
       onShowArchived={setShowArchived}
       onChange={campaigns.replace}
       onStale={campaigns.refresh}

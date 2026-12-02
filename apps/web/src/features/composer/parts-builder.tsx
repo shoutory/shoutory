@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { TextArea } from "../../ui/text-area";
-import { countersOf, type Provider, type VariantDoc } from "./composer-data";
+import { countersOf, type Provider, type VariantDoc, variantKey } from "./composer-data";
 import { CounterLine } from "./counters";
 import { useShown } from "./helpers/variables-context";
 
@@ -74,8 +74,8 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
   const { root, said, move, remove } = usePartEdits(parts, set);
   const full = parts.length >= MAX_PARTS;
   return (
-    <section ref={root} aria-labelledby={`parts-${variant.channelId}`} className="flex flex-col gap-3">
-      <h3 id={`parts-${variant.channelId}`} className="font-medium">
+    <section ref={root} aria-labelledby={`parts-${variantKey(variant)}`} className="flex flex-col gap-3">
+      <h3 id={`parts-${variantKey(variant)}`} className="font-medium">
         <Trans id="composer.parts.title">Thread parts</Trans>
       </h3>
       <p role="status" data-testid="parts-live" className="sr-only">
@@ -91,7 +91,7 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
             <TextArea
               label={t({ id: "composer.parts.label", message: `Part ${at + 1}` })}
               testId="part-text"
-              field={`parts.${at}:${variant.channelId}`}
+              field={`parts.${at}:${variantKey(variant)}`}
               value={text}
               rows={3}
               isReadOnly={readOnly}
@@ -152,7 +152,7 @@ export function FirstComment({ variant, provider, readOnly, onChange, onBlur }: 
       <TextArea
         label={t({ id: "composer.comment.label", message: "First comment" })}
         testId="first-comment"
-        field={`parts.${variant.threadParts.length}:${variant.channelId}`}
+        field={`parts.${variant.threadParts.length}:${variantKey(variant)}`}
         value={variant.firstComment}
         rows={3}
         isReadOnly={readOnly}

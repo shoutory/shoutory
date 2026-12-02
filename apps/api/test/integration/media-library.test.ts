@@ -251,6 +251,17 @@ describe("the library list", () => {
   const listed = async (filter: string) =>
     idsOf(await send(user("viewer"), "GET", `${base(ws)}?tag=${TAG}${filter}`));
 
+  it("a search finds a file name whatever its Arabic spelling and the case of its letters", async () => {
+    const arabic = await plant({ file_name: "أَحْمَد-Final.png", tags: ["list-arabic"] });
+    for (const q of ["احمد", "أحمد", "FINAL", "ـاحـمد"]) {
+      expect(
+        await idsOf(
+          await send(user("viewer"), "GET", `${base(ws)}?tag=list-arabic&q=${encodeURIComponent(q)}`),
+        ),
+      ).toEqual([arabic]);
+    }
+  });
+
   it.each([
     ["no other filter lists every medium but the deleted one", "", ["image", "video", "rejected", "pending"]],
     ["a search matches % and _ as themselves", `&q=${encodeURIComponent("_100%")}`, ["image"]],

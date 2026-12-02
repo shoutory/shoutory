@@ -6,6 +6,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
+import { boundSearch, foldedMatch, searchText } from "../input.js";
 
 // Labels are coloured names a post carries. Reads need posts.view and every write posts.edit; the definers write and check
 // the caller again. Each write audits after the definer, so the audit lock comes last.
@@ -25,7 +26,9 @@ const LABELS = `SELECT l.id, l.name, l.colour, l.version,
       JOIN app.posts AS p ON p.workspace_id = j.workspace_id AND p.id = j.post_id AND p.deleted_at IS NULL
       WHERE j.workspace_id = l.workspace_id AND j.label_id = l.id) AS post_count
   FROM app.labels AS l WHERE l.workspace_id = $1 AND ($2::uuid IS NULL OR l.id = $2::uuid)
+    AND ${foldedMatch("$3", "app.search_fold(l.name)")}
   ORDER BY lower(l.name), l.id LIMIT 100`;
+const listQuery = z.strictObject({ q: searchText().optional() });
 
 export const audited = (
   tx: TenantTx,
@@ -43,7 +46,7 @@ export const audited = (
   ]);
 
 async function readLabel(tx: TenantTx, workspaceId: string, labelId: string) {
-  const row = (await tx.query(LABELS, [workspaceId, labelId])).rows[0];
+  const row = (await tx.query(LABELS, [workspaceId, labelId, null])).rows[0];
   if (row === undefined) throw new Refusal("not_found", "label row not visible");
   return row;
 }
@@ -111,7 +114,10 @@ export function registerLabels(app: App, options: LabelOptions): void {
     policy: "session",
     access: VIEW,
     params: workspaceParams,
-    handler: async ({ c, tx, scope }) =>
-      c.json({ data: (await tx.query(LABELS, [scope.workspaceId, null])).rows }),
+    query: listQuery,
+    handler: async ({ c, tx, scope, query }) => {
+      await boundSearch(tx, query.q);
+      return c.json({ data: (await tx.query(LABELS, [scope.workspaceId, null, query.q ?? null])).rows });
+    },
   });
 }
