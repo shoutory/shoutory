@@ -214,6 +214,26 @@ describe("a time that needs a choice, and a strict answer", () => {
     });
   });
 
+  it("a variable the server found left in the text is named under that channel's text", async () => {
+    await open({
+      schedule: () =>
+        withLists(
+          {
+            reason: "variant_invalid",
+            issues: [{ variant: 0, key: "text", reason: "variable_unresolved", names: ["shop", "name"] }],
+          },
+          422,
+          "unprocessable_content",
+        ),
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    await click(allById("tab-channel")[0] as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain("shop");
+    expect(document.body.textContent).toContain("name");
+  });
+
   it("the strict answer for a variant shows under the text of that channel", async () => {
     await open({
       schedule: () => withLists({ reason: "variant_invalid", issues }, 422, "unprocessable_content"),

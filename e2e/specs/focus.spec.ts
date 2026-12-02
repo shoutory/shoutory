@@ -83,6 +83,24 @@ test("a post is removed from an evergreen pool with the keyboard alone", async (
   });
 });
 
+test("an idea is asked about before it is deleted, with the keyboard alone", async ({ browser }) => {
+  const screen = SCREENS.find((entry) => entry.id === "ideas");
+  if (!screen) throw new Error("no ideas screen");
+  await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    await openScreen(page, screen, browser);
+    const keys = page.keyboard;
+    // The walk starts at the screen's own heading, so it never depends on how many links the navigation holds.
+    await page.getByTestId("ideas-heading").focus();
+    await tabTo(page, "idea-delete");
+    await keys.press("Enter");
+    await expect(page.getByTestId("ideas-delete-dialog")).toBeVisible();
+    await keys.press("Escape");
+    await expect(page.getByTestId("ideas-delete-dialog")).toBeHidden();
+    // The walk reached the first idea's button, and other specs of the shared stack add ideas of their own.
+    await expect(page.getByTestId("idea-delete").first()).toBeFocused();
+  });
+});
+
 test("a media file is renamed and deleted with the keyboard alone", async ({ browser }) => {
   const screen = SCREENS.find((entry) => entry.id === "media-detail");
   if (!screen) throw new Error("no media-detail screen");

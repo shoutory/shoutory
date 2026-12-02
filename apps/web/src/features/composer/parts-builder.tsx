@@ -4,6 +4,7 @@ import { Button } from "../../ui/button";
 import { TextArea } from "../../ui/text-area";
 import { countersOf, type Provider, type VariantDoc } from "./composer-data";
 import { CounterLine } from "./counters";
+import { useShown } from "./helpers/variables-context";
 
 const MAX_PARTS = 25;
 
@@ -67,6 +68,7 @@ function usePartEdits(parts: readonly string[], set: (next: string[]) => void) {
 /** Ordered parts of a thread; each one is its own field, so each reads in its own direction. */
 export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: Props) {
   const { t } = useLingui();
+  const shown = useShown();
   const parts = variant.threadParts;
   const set = (next: string[]) => onChange({ threadParts: next });
   const { root, said, move, remove } = usePartEdits(parts, set);
@@ -97,7 +99,7 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
               onBlur={onBlur}
               onChange={(value) => set(parts.map((one, place) => (place === at ? value : one)))}
             />
-            <CounterLine testId={`part-counter-${at}`} counters={countersOf(provider, text)} />
+            <CounterLine testId={`part-counter-${at}`} counters={countersOf(provider, shown(text))} />
             {readOnly ? null : (
               <div className="flex flex-wrap gap-2">
                 <Button data-testid="part-up" aria-disabled={at === 0} onPress={() => move(at, -1)}>
@@ -144,6 +146,7 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
 /** The comment posted under the post, only for channels whose network takes one. */
 export function FirstComment({ variant, provider, readOnly, onChange, onBlur }: Props) {
   const { t } = useLingui();
+  const shown = useShown();
   return (
     <div className="flex flex-col gap-2">
       <TextArea
@@ -157,7 +160,7 @@ export function FirstComment({ variant, provider, readOnly, onChange, onBlur }: 
         onBlur={onBlur}
         onChange={(firstComment) => onChange({ firstComment })}
       />
-      <CounterLine testId="comment-counter" counters={countersOf(provider, variant.firstComment)} />
+      <CounterLine testId="comment-counter" counters={countersOf(provider, shown(variant.firstComment))} />
     </div>
   );
 }

@@ -80,6 +80,9 @@ const snapshotSchema = z.object({
         channel_id: z.string(),
         locale: z.string().nullable(),
         settings: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+        // The text as the provider writes it; a version frozen before it existed has none and sends the draft text.
+        text: z.string().optional(),
+        parts: z.array(z.object({ text: z.string() })).optional(),
       }),
     ),
   }),
@@ -124,10 +127,12 @@ export async function frozenFacts(pool: AppPool, held: Held): Promise<Frozen> {
   const part = operation.part_index;
   const followUp = part === 0 ? undefined : variant.parts[part - 1];
   if (part > 0 && followUp === undefined) return { reason: "frozen_snapshot_unreadable" };
+  const resolved = snapshot.resolved.variants.find(ours);
+  const written = part === 0 ? resolved?.text : resolved?.parts?.[part - 1]?.text;
   return {
-    text: followUp?.text ?? variant.text,
+    text: written ?? followUp?.text ?? variant.text,
     alts: followUp === undefined ? variant.media.map((medium) => medium.alt_text) : [],
-    settings: snapshot.resolved.variants.find(ours)?.settings ?? {},
+    settings: resolved?.settings ?? {},
     locale: variant.locale,
     replyToPart: followUp === undefined ? null : replyTarget(variant.parts, part),
   };

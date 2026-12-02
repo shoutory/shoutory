@@ -6,7 +6,9 @@ import {
   targetOf,
   type Variant,
 } from "@shoutory/core/content";
+import { renderMentions } from "@shoutory/core/content/mentions";
 import { buildSnapshot, type Resolved, snapshotHash } from "@shoutory/core/content/snapshot";
+import { unresolvedVariables } from "@shoutory/core/content/variables";
 import { countText } from "@shoutory/core/counting";
 import { mediaFits, type RejectReason } from "@shoutory/core/media";
 import type { TenantTx } from "@shoutory/db/context";
@@ -137,7 +139,28 @@ interface VariantIssue {
   variant: number;
   key: string;
   reason: string;
+  /** The variables still in the text, for `variable_unresolved`. */
+  names?: string[];
 }
+
+// The text and each part that still hold a `{{name}}`, which no provider is ever sent.
+function variableIssues(variant: Variant, index: number): VariantIssue[] {
+  const texts = [variant.text, ...variant.parts.map((part) => part.text)];
+  return texts.flatMap((text, at): VariantIssue[] => {
+    const names = unresolvedVariables(text);
+    const key = at === 0 ? "text" : `parts.${at - 1}`;
+    return names.length === 0 ? [] : [{ variant: index, key, reason: "variable_unresolved", names }];
+  });
+}
+
+const refuseVariants = (issues: VariantIssue[]): Refusal =>
+  new Refusal("unprocessable_content", "draft refused: variant", {
+    details: {
+      reason: "variant_invalid",
+      issues: issues.slice(0, MAX_ISSUES),
+      ...(issues.length > MAX_ISSUES ? { truncated: true } : {}),
+    },
+  });
 
 // What a provider refuses of one variant: the text it cannot hold, a post type it does not take, nothing to send and
 // more media than it allows. A draft may hold all of these; scheduling may not.
@@ -148,7 +171,8 @@ function variantIssues(
 ): VariantIssue[] {
   const issues: VariantIssue[] = [];
   const limit = manifest.limits.textLength?.value;
-  const long = (text: string) => limit !== undefined && countText(manifest.counting, text) > limit;
+  const long = (text: string) =>
+    limit !== undefined && countText(manifest.counting, renderMentions(text, manifest.mentionSyntax)) > limit;
   if (!supportsVariant(variant, manifest))
     issues.push({ variant: index, key: "post_type", reason: "unsupported" });
   if (long(variant.text)) issues.push({ variant: index, key: "text", reason: "too_long" });
@@ -158,6 +182,7 @@ function variantIssues(
   if (variant.text.trim() === "" && variant.media.length === 0) {
     issues.push({ variant: index, key: "text", reason: "empty" });
   }
+  issues.push(...variableIssues(variant, index));
   const most = manifest.limits.mediaMaxCount?.value;
   if (most !== undefined && variant.media.length > most) {
     issues.push({ variant: index, key: "media", reason: "too_many" });
@@ -193,16 +218,33 @@ export async function checkVariants(
     const manifest = channels.get(variant.channel_id.toLowerCase())?.manifest;
     return manifest ? variantIssues(variant, index, manifest) : [];
   });
-  if (issues.length > 0) {
-    throw new Refusal("unprocessable_content", "draft refused: variant", {
-      details: {
-        reason: "variant_invalid",
-        issues: issues.slice(0, MAX_ISSUES),
-        ...(issues.length > MAX_ISSUES ? { truncated: true } : {}),
-      },
-    });
-  }
+  if (issues.length > 0) throw refuseVariants(issues);
   await requireUsableMedia(tx, workspaceId, draft);
+}
+
+const STORED_VERSION = {
+  current: "SELECT current_version_id AS id FROM app.posts WHERE workspace_id = $1 AND id = $2",
+  published: `SELECT frozen_version_id AS id FROM app.post_variants
+    WHERE workspace_id = $1 AND post_id = $2 AND published_at IS NOT NULL AND frozen_version_id IS NOT NULL
+    ORDER BY published_at DESC, id LIMIT 1`,
+} as const;
+
+/**
+ * Refuses a post whose stored text still holds a variable, as scheduling does: the current version of a template
+ * post, or the version a published post went out with. A post with no such version is left to the caller's own refusal.
+ */
+export async function requireNoVariables(
+  tx: TenantTx,
+  workspaceId: string,
+  postId: string,
+  which: keyof typeof STORED_VERSION,
+): Promise<void> {
+  const found = await tx.query<{ id: string | null }>(STORED_VERSION[which], [workspaceId, postId]);
+  const versionId = found.rows[0]?.id;
+  if (versionId == null) return;
+  const draft = await recordedDraft(tx, workspaceId, postId, versionId);
+  const issues = draft.variants.flatMap((variant, index) => variableIssues(variant, index));
+  if (issues.length > 0) throw refuseVariants(issues);
 }
 
 /**
@@ -278,11 +320,20 @@ export async function resolveDraft(
   );
   checkSettings(draft, defaults);
   const resolved: Resolved = {
-    variants: draft.variants.map((variant) => ({
-      channel_id: variant.channel_id.toLowerCase(),
-      locale: variant.locale,
-      settings: { ...defaults[variant.channel_id.toLowerCase()], ...variant.settings },
-    })),
+    variants: draft.variants.map((variant) => {
+      const syntax = channels.get(variant.channel_id.toLowerCase())?.manifest.mentionSyntax;
+      const text = renderMentions(variant.text, syntax);
+      const parts = variant.parts.map((part) => ({ text: renderMentions(part.text, syntax) }));
+      const partsDiffer = parts.some((part, at) => part.text !== variant.parts[at]?.text);
+      return {
+        channel_id: variant.channel_id.toLowerCase(),
+        locale: variant.locale,
+        settings: { ...defaults[variant.channel_id.toLowerCase()], ...variant.settings },
+        // Written only where a mention changed the text, so a post with none carries no second copy of it.
+        ...(text === variant.text ? {} : { text }),
+        ...(partsDiffer ? { parts } : {}),
+      };
+    }),
     media,
     manifestDigest: Object.fromEntries(
       [...channels].map(([id, provider]) => [id, snapshotOf(provider.manifest, now).manifestDigest]),

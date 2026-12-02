@@ -33,6 +33,8 @@ import { type ChannelCheck, registerChannels } from "./routes/channels/channels.
 import { registerConnect } from "./routes/connect/connect.js";
 import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
 import { registerEvergreen } from "./routes/evergreen/evergreen.js";
+import { registerHelpers } from "./routes/helpers/helpers.js";
+import { registerMentions } from "./routes/helpers/mentions.js";
 import { registerImports } from "./routes/imports/imports.js";
 import { registerInstance } from "./routes/instance.js";
 import { registerInvitations } from "./routes/invitations/invitations.js";
@@ -228,6 +230,7 @@ function registerPlanningRoutes(
   registerImports(app, providers, options);
   registerRss(app, options);
   registerEvergreen(app, providers, options);
+  registerHelpers(app, providers, options);
 }
 
 export function createApp(options: AppOptions): App {
@@ -260,6 +263,7 @@ export function createApp(options: AppOptions): App {
   registerPlanningRoutes(app, providers, options);
   registerCalendar(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes.connect, channelRoutes.secrets);
+  if (channelRoutes) registerMentions(app, channelRoutes.check);
   registerProviders(app, providers, options.publicOrigin);
   registerProviderMetadata(app, providers, options.publicOrigin, {
     ...options,

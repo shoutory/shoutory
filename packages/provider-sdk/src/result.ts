@@ -55,8 +55,17 @@ export interface RegisteredApp {
   readonly clientSecret: SealedSecret;
 }
 
+/** An account a lookup found, as the picker lists it: the provider's id, the handle a mention token carries, and a name. */
+export interface Mention {
+  readonly providerUserId: string;
+  readonly handle: string;
+  readonly displayName: string;
+}
+
 export interface ProviderResult {
   readonly ok: boolean;
+  /** Present on a successful mention lookup, in the provider's order. */
+  readonly mentions?: readonly Mention[];
   readonly app?: RegisteredApp;
   /** Present on a successful identity or channel read of a provider whose instances state their own limits. */
   readonly limits?: Readonly<Record<string, ReadLimit>>;

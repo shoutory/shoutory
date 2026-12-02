@@ -871,6 +871,77 @@ export const evergreenItems = app.table("evergreen_items", {
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });
 
+// Saved text, templates, ideas and the mention lookup cache. Written only through their definers.
+export const snippets = app.table("snippets", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  kind: text("kind").notNull(),
+  name: text("name").notNull(),
+  body: text("body").notNull(),
+  version: integer("version").notNull().default(1),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const hashtagGroups = app.table("hashtag_groups", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),
+  tags: text("tags").array().notNull(),
+  version: integer("version").notNull().default(1),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const templates = app.table("templates", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),
+  snapshot: jsonb("snapshot").notNull(),
+  version: integer("version").notNull().default(1),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const ideas = app.table("ideas", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  status: text("status").notNull().default("open"),
+  version: integer("version").notNull().default(1),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const ideaPosts = app.table(
+  "idea_posts",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    ideaId: uuid("idea_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.ideaId, table.postId] })],
+);
+
+export const mentionCache = app.table(
+  "mention_cache",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    channelId: uuid("channel_id").notNull(),
+    providerUserId: text("provider_user_id").notNull(),
+    handle: text("handle").notNull(),
+    displayName: text("display_name").notNull().default(""),
+    fetchedAt: stamp("fetched_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.channelId, table.providerUserId] })],
+);
+
 export const idempotencyKeys = app.table(
   "idempotency_keys",
   {

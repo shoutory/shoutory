@@ -165,7 +165,7 @@ function useAdd(
           ? { queue_id: chosen.id, slot_at: slot }
           : { queue_id: chosen.id };
     try {
-      if (!(await props.saveNow())) return setBusy(false);
+      if (!(await props.saveNow(true))) return setBusy(false);
       setAdded(await post(addedSchema, `/api/v1/workspaces/${props.workspace}/posts/${postId}/queue`, body));
       props.onChanged();
     } catch (error) {

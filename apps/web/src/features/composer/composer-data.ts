@@ -1,4 +1,7 @@
 import { type Draft, draftSchema, supportsVariant, typeFor, type Variant } from "@shoutory/core/content";
+import { hashtagCount } from "@shoutory/core/content/hashtags";
+import { renderMentions } from "@shoutory/core/content/mentions";
+import { resolveVariables, unresolvedVariables } from "@shoutory/core/content/variables";
 import { countingRuleSchema, countText } from "@shoutory/core/counting";
 import { z } from "zod";
 
@@ -15,8 +18,11 @@ export const providerSchema = z.object({
     text_length: z.number().optional(),
     text_bytes: z.number().optional(),
     media_max_count: z.number().optional(),
+    hashtag_max_count: z.number().optional(),
   }),
   follow_up_roles: z.array(z.string()),
+  /** How the channel writes a mention, with {handle} in it; none when the plain handle is written. */
+  mention_syntax: z.string().nullable().default(null),
 });
 export type Provider = z.infer<typeof providerSchema>;
 
@@ -271,7 +277,28 @@ export interface Counter {
 
 const encoder = new TextEncoder();
 
-export function countersOf(provider: Provider, text: string): Counter[] {
+/** The text of a variant with the values of its variables written in; a name with no value stays as it is. */
+export function substitute(doc: Doc, values: Readonly<Record<string, string>>): Doc {
+  const put = (text: string) => resolveVariables(text, values);
+  return {
+    ...doc,
+    base: put(doc.base),
+    variants: doc.variants.map((variant) => ({
+      ...variant,
+      override: variant.override === null ? null : put(variant.override),
+      threadParts: variant.threadParts.map(put),
+      firstComment: put(variant.firstComment),
+    })),
+  };
+}
+
+/** How the channel's provider writes a mention; none when it writes the plain handle. */
+export const mentionSyntaxOf = (provider: Provider | undefined) =>
+  provider?.mention_syntax == null ? undefined : { template: provider.mention_syntax };
+
+/** What the channel's provider is sent, counted as the server counts it: each mention written in the provider's form. */
+export function countersOf(provider: Provider, shown: string): Counter[] {
+  const text = renderMentions(shown, mentionSyntaxOf(provider));
   const { text_length: length, text_bytes: bytes } = provider.limits;
   return [
     ...(length === undefined
@@ -291,10 +318,22 @@ export interface Issue {
   key: string;
   reason: string;
   over?: number;
+  /** The variables still in the text, for `variable_unresolved`. */
+  names?: string[];
+}
+
+// The names left in the text and in each part, which the server refuses to send.
+function variableIssues(channelId: string, sent: Variant): Issue[] {
+  const found = [sent.text, ...sent.parts.map((part) => part.text)].map(unresolvedVariables);
+  return found.flatMap((names, at): Issue[] =>
+    names.length === 0
+      ? []
+      : [{ channelId, key: at === 0 ? "text" : `parts.${at - 1}`, reason: "variable_unresolved", names }],
+  );
 }
 
 function variantIssues(doc: Doc, variant: VariantDoc, sent: Variant, provider: Provider): Issue[] {
-  const issues: Issue[] = [];
+  const issues: Issue[] = variableIssues(variant.channelId, sent);
   const add = (key: string, reason: string, over?: number) =>
     issues.push({ channelId: variant.channelId, key, reason, ...(over === undefined ? {} : { over }) });
   const rules = { capabilities: provider.capabilities, followUpRoles: provider.follow_up_roles };
@@ -318,5 +357,23 @@ export function issuesOf(doc: Doc, providerOf: (channelId: string) => Provider |
     const provider = providerOf(variant.channelId);
     const one = sent[at];
     return provider && one ? variantIssues(doc, variant, one, provider) : [];
+  });
+}
+
+export interface HashtagWarning {
+  channelId: string;
+  count: number;
+  cap: number;
+}
+
+/** The channels whose text holds more hashtags than the provider documents; a warning, never a block. */
+export function hashtagWarningsOf(
+  doc: Doc,
+  providerOf: (channelId: string) => Provider | undefined,
+): HashtagWarning[] {
+  return doc.variants.flatMap((variant): HashtagWarning[] => {
+    const cap = providerOf(variant.channelId)?.limits.hashtag_max_count;
+    const count = hashtagCount(textOf(doc, variant));
+    return cap !== undefined && count > cap ? [{ channelId: variant.channelId, count, cap }] : [];
   });
 }

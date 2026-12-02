@@ -73,9 +73,18 @@ function harness(): MatrixHarness {
 }
 
 describe("the Mastodon provider passes the fault matrix", () => {
-  it("declares a manifest the schema accepts, with text, image, video, edit, delete, thread and first comment", () => {
+  it("declares a manifest the schema accepts, with text, image, video, edit, delete, thread, first comment and mention lookup", () => {
     expect(manifestSchema.parse(mastodonManifest)).toMatchObject({
-      capabilities: ["text", "image", "video", "edit", "delete", "thread", "first_comment"],
+      capabilities: [
+        "text",
+        "image",
+        "video",
+        "edit",
+        "delete",
+        "thread",
+        "first_comment",
+        "mentions_lookup",
+      ],
       followUpRoles: ["thread_reply", "first_comment"],
     });
   });

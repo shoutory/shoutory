@@ -507,3 +507,44 @@ describe("what the list says an edit or a pause would remove", () => {
     expect(rows.some((row) => row.id === foreignRule)).toBe(false);
   });
 });
+
+describe("a template that still holds a variable", () => {
+  it.each(["create", "update"])(
+    "%s of a rule answers 422 variant_invalid naming the variables and saves nothing",
+    async (route) => {
+      const target = await makeRule(ws, user("owner"), channel);
+      const variant = {
+        channel_id: channel,
+        locale: null,
+        post_type: "text",
+        text: "Hello {{name}} {{shop}}",
+        parts: [],
+        settings: {},
+        media: [],
+      };
+      const made = await send(user("editor"), "POST", `${base(ws)}/posts`, {
+        draft: { variants: [variant] },
+      });
+      const template = (await dataOf(made)).id as string;
+      const answered =
+        route === "create"
+          ? await send(user("editor"), "POST", `${base(ws)}/recurrence-rules`, ruleBody(template), {
+              "idempotency-key": key(),
+            })
+          : await send(user("editor"), "PUT", `${base(ws)}/recurrence-rules/${target}`, {
+              ...ruleBody(template),
+              version: 1,
+            });
+      const error = await errorOf(answered);
+      expect([answered.status, error?.details?.reason, error?.details?.issues]).toEqual([
+        422,
+        "variant_invalid",
+        [{ variant: 0, key: "text", reason: "variable_unresolved", names: ["name", "shop"] }],
+      ]);
+      const stored = await fx.admin((c) =>
+        c.query("SELECT template_post_id FROM app.recurrence_rules WHERE id = $1", [target]),
+      );
+      expect(stored.rows[0].template_post_id).not.toBe(template);
+    },
+  );
+});

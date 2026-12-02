@@ -164,7 +164,13 @@ export interface ThreadPart {
   kind: "thread_reply" | "first_comment";
   text: string;
 }
-const SNAPSHOT = (channel: string, parts: readonly ThreadPart[] = []) => ({
+// A snapshot written before the rendered text existed has no `text` or `parts` in its resolved variants.
+const SNAPSHOT = (
+  channel: string,
+  parts: readonly ThreadPart[] = [],
+  rendered?: Rendered,
+  stale = false,
+) => ({
   version: 1,
   draft: {
     variants: [
@@ -180,11 +186,15 @@ const SNAPSHOT = (channel: string, parts: readonly ThreadPart[] = []) => ({
     ],
   },
   resolved: {
-    variants: [{ channel_id: channel, locale: null, settings: {} }],
+    variants: [{ channel_id: channel, locale: null, settings: {}, ...rendered }],
     media: {},
-    manifestDigest: {},
+    manifestDigest: stale ? { [channel]: "digest-of-an-older-manifest" } : {},
   },
 });
+export interface Rendered {
+  text: string;
+  parts: readonly { text: string }[];
+}
 export interface Plant {
   state?: string;
   effect?: string;
@@ -210,6 +220,10 @@ export interface Plant {
   admitted?: true;
   /** Follow-up parts of the frozen version. */
   parts?: readonly ThreadPart[];
+  /** The text the frozen version carries as rendered for the provider, part by part. */
+  rendered?: Rendered;
+  /** The version was frozen under a manifest digest the live manifest no longer has. */
+  staleDigest?: true;
 }
 const plantExtras = (o: Plant): Record<string, unknown> => ({
   ...(o.attempts === undefined ? {} : { attempt_count: o.attempts }),
@@ -231,7 +245,9 @@ const plantVersion = async (o: Plant, post: string, channel: string): Promise<st
         [
           o.workspace ?? state.ws,
           post,
-          JSON.stringify(o.unreadable ? { version: 1 } : SNAPSHOT(channel, o.parts)),
+          JSON.stringify(
+            o.unreadable ? { version: 1 } : SNAPSHOT(channel, o.parts, o.rendered, o.staleDigest === true),
+          ),
           randomUUID(),
         ],
       )

@@ -19,6 +19,18 @@ const limitSchema = z.strictObject({
 
 const retrySafetySchema = z.enum(["safe", "read_back_first", "never"]);
 
+// How the provider writes a mention in the text of a post: a template with `{handle}` once, and where that was read.
+const mentionSyntaxSchema = z.strictObject({
+  template: z
+    .string()
+    .max(32)
+    .refine((template) => template.split("{handle}").length === 2, {
+      message: "the template holds {handle} once",
+    }),
+  source: httpsUrl,
+  checked: date,
+});
+
 const apiVersionSchema = z.strictObject({
   version: name,
   introduced: date,
@@ -38,6 +50,8 @@ const CAPABILITIES = [
   "edit",
   "delete",
   "refresh",
+  // The adapter can look accounts up by name for the mention picker.
+  "mentions_lookup",
 ] as const;
 
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -117,6 +131,8 @@ const manifestShape = z.strictObject({
   // The days inside which the provider refuses or flags a repeat of text it already carries. Absent means no window is
   // documented, so only the pool's own minimum gap applies.
   duplicateContentWindowDays: z.int().positive().max(365).optional(),
+  // Absent means a mention is written as the plain `@handle`.
+  mentionSyntax: mentionSyntaxSchema.optional(),
   maxInFlightSeconds: z.int().positive().max(86_400),
   readBackGapSeconds: z.int().positive().max(86_400),
   maxAttempts: z.int().positive().max(20),
@@ -226,6 +242,12 @@ function capabilityIssues(manifest: ManifestShape): CrossFieldIssue[] {
     if (capabilities.includes(capability) && !followUpRoles.includes(role)) {
       issues.push({ path: ["followUpRoles"], message: `${capability} needs the ${role} follow-up role` });
     }
+  }
+  if (capabilities.includes("mentions_lookup") && manifest.mentionSyntax === undefined) {
+    issues.push({
+      path: ["mentionSyntax"],
+      message: "a mentions_lookup capability needs the mentionSyntax that writes the handles it finds",
+    });
   }
   if (capabilities.includes("image") && limits.imageMaxBytes === undefined) {
     issues.push({

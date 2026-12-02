@@ -13,6 +13,10 @@ const resolvedSchema = z.strictObject({
       // Matched to the draft by key only, so it takes no bound of its own.
       locale: z.string().nullable(),
       settings: z.record(z.string(), z.unknown()),
+      // What the provider is sent where it differs from the draft (a mention written in the provider's form): the
+      // text, and every follow-up part in the draft's order. Absent, the draft text is what is sent.
+      text: z.string().optional(),
+      parts: z.array(z.strictObject({ text: z.string() })).optional(),
     }),
   ),
   media: z.record(z.guid(), z.string().regex(/^[0-9a-f]{64}$/)),
@@ -60,6 +64,13 @@ export function buildSnapshot(draft: Draft, resolved: Resolved): BuildResult {
   const given = new Set(checked.variants.map(targetOf));
   if (checked.variants.length !== wanted.size || ![...wanted].every((target) => given.has(target)))
     throw new Error("the resolved block does not match the variants of the draft");
+  const partsOf = new Map(draft.variants.map((variant) => [targetOf(variant), variant.parts.length]));
+  if (
+    checked.variants.some(
+      (variant) => variant.parts !== undefined && variant.parts.length !== partsOf.get(targetOf(variant)),
+    )
+  )
+    throw new Error("the resolved parts do not match the parts of the draft");
   const snapshot: Snapshot = { version: 1, draft, resolved: checked };
   const bytes = jsonbBytes(snapshot, Number.POSITIVE_INFINITY);
   if (bytes === undefined) throw new Error("a snapshot holds plain JSON only");

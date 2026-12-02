@@ -1,4 +1,4 @@
-import { type Draft, draftSchema } from "@shoutory/core/content";
+import { draftSchema } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
@@ -6,6 +6,7 @@ import { type App, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { livePost } from "./preconditions.js";
+import { withoutUnreachable } from "./reachable.js";
 import { type Providers, recordedDraft, resolveDraft } from "./resolve.js";
 
 // A copy is a new draft of the source's current version, or of the body the composer sends when the source has unsaved
@@ -16,21 +17,6 @@ const params = z.strictObject({
   post_id: z.uuid().transform((id) => id.toLowerCase()),
 });
 const body = z.strictObject({ draft: draftSchema.optional() });
-const UNREACHABLE = ["disabled", "disconnected", "revoked_by_provider"];
-
-async function withoutUnreachable(tx: TenantTx, workspaceId: string, draft: Draft) {
-  const ids = [...new Set(draft.variants.map((variant) => variant.channel_id.toLowerCase()))];
-  const found = await tx.query<{ id: string }>(
-    `SELECT id FROM app.channels WHERE workspace_id = $1 AND id = ANY ($2::uuid[]) AND connection_state = ANY ($3::text[])`,
-    [workspaceId, ids, UNREACHABLE],
-  );
-  const gone = new Set(found.rows.map((row) => row.id));
-  const kept: Draft = {
-    variants: draft.variants.filter((variant) => !gone.has(variant.channel_id.toLowerCase())),
-  };
-  return { kept, dropped: ids.filter((id) => gone.has(id)) };
-}
-
 // The labels, and the campaign while it is active, of the source go to the copy through the same definers as an attach.
 async function copyAttributes(tx: TenantTx, workspaceId: string, from: string, to: string): Promise<void> {
   try {

@@ -424,6 +424,31 @@ export async function fulfilEvergreen(page: Page, workspace: string): Promise<vo
   await fulfilHub(page, workspace);
 }
 
+// Two ideas, one whose title mixes directions and one a draft was already made from.
+const IDEAS_ANSWER = [
+  {
+    id: "0190a000-0000-7000-8000-0000000009a1",
+    title: "إطلاق الموسم Spring launch",
+    body_preview: "Tell everyone about the new range, with a line long enough to wrap in a narrow column",
+    status: "open",
+    version: 1,
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000009a2",
+    title: "Behind the scenes",
+    body_preview: "",
+    status: "converted",
+    version: 1,
+  },
+];
+
+export async function fulfilIdeas(page: Page, workspace: string): Promise<void> {
+  await page.route(`**/api/v1/workspaces/${workspace}/ideas?*`, (route) =>
+    route.fulfill(reply({ data: IDEAS_ANSWER, meta: { next_cursor: null } })),
+  );
+  await fulfilHub(page, workspace);
+}
+
 // The image has no posts, so a list of three in different states is shown from fixed answers.
 const POST_ID = (n: number) => `0190a000-0000-7000-8000-0000000005a${n}`;
 const VARIANT_ID = (n: number) => `0190a000-0000-7000-8000-0000000005e${n}`;
@@ -650,10 +675,12 @@ async function fulfilLibrary(page: Page, workspace: string): Promise<void> {
 }
 
 // The composer reads the channels, what each provider counts and allows, and, for a saved draft, the post itself.
-const DRAFT_ID = "0190a000-0000-7000-8000-0000000003a1";
-const DRAFT_VERSION = "0190a000-0000-7000-8000-0000000003b1";
+export const DRAFT_ID = "0190a000-0000-7000-8000-0000000003a1";
+export const DRAFT_VERSION = "0190a000-0000-7000-8000-0000000003b1";
+/** The one connected channel of the mocked composer, to pick when an idea becomes a draft. */
+export const CONNECTED_CHANNEL = CHANNEL_CARDS[0]?.id ?? "";
 
-async function fulfilComposer(page: Page, workspace: string, saved: boolean): Promise<void> {
+export async function fulfilComposer(page: Page, workspace: string, saved: boolean): Promise<void> {
   const base = `**/api/v1/workspaces/${workspace}`;
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(`${base}/channels?*`, (route) =>
@@ -906,6 +933,15 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilEvergreen(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/evergreen`)(page, context);
+    },
+  },
+  {
+    id: "ideas",
+    pattern: "/w/:ws/ideas",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilIdeas(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/ideas`)(page, context);
     },
   },
   {

@@ -89,6 +89,7 @@ const RETAINED = [
   ["auth.user", "auth.user_unverified"],
   ["app.import_jobs", "app.import_jobs"],
   ["app.rss_items", "app.rss_items"],
+  ["app.mention_cache", "app.mention_cache"],
 ] as const;
 
 describe("a row dated past the last leaf", () => {

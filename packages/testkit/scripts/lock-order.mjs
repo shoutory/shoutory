@@ -29,8 +29,11 @@ export const RANKS = new Map([
     table,
     3,
   ]),
+  // Saved text and ideas: a save takes the workspace row for its cap, then its own row; a convert holds the post first.
+  ...["snippets", "hashtag_groups", "templates", "ideas", "idea_posts"].map((table) => [table, 3.5]),
   ["approval_grants", 4],
   ["channels", 5],
+  ["mention_cache", 5.5],
   ["operations", 6],
   ...["operation_attempts", "operation_media", "operation_evidence", "operation_resolutions"].map((table) => [
     table,

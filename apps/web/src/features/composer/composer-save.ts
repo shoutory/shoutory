@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, request } from "../../http/client";
 import { useOnline } from "../../shell/offline-banner";
 import { useSignIn } from "../channels/channels-hub";
-import { type Doc, toDraft } from "./composer-data";
+import { type Doc, substitute, toDraft } from "./composer-data";
 
 export type SaveState = "saved" | "saving" | "unsaved" | "paused";
 
@@ -57,6 +57,8 @@ interface Args {
   version: string | null;
   doc: Doc;
   canSave: boolean;
+  /** The values of the workspace's variables; with none, a variable is sent as typed. */
+  values?: Readonly<Record<string, string>>;
   onCreated: (id: string) => void;
   onReplace: (doc: Doc) => void;
 }
@@ -125,16 +127,10 @@ function useRefusal({ held, patch }: Core, signIn: () => void, retry: () => void
   );
 }
 
-function useSend(args: Args, core: Core) {
-  const { workspace } = args;
-  const { baseline, docRef, held, patch } = core;
-  const signIn = useSignIn();
-  const latest = useRef({ args, signIn });
-  latest.current = { args, signIn };
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const again = useRef<() => void>(() => undefined);
-
-  const settle = useCallback(
+// What a save that went through leaves behind: the version the next save is made against, and the state of the screen.
+function useSettle(workspace: string, core: Core, onCreated: () => (id: string) => void) {
+  const { baseline, docRef, patch } = core;
+  return useCallback(
     (answer: Answer, json: string) => {
       const was = baseline.current.postId;
       baseline.current = { json, version: answer.version_id, postId: answer.id };
@@ -144,44 +140,73 @@ function useSend(args: Args, core: Core) {
         savedAt: new Date(),
         state: JSON.stringify(docRef.current) === json ? "saved" : "unsaved",
       });
-      if (was === undefined) latest.current.args.onCreated(answer.id);
+      if (was === undefined) onCreated()(answer.id);
     },
-    [workspace, baseline, docRef, patch],
+    [workspace, baseline, docRef, patch, onCreated],
   );
+}
+
+function useSend(args: Args, core: Core) {
+  const { workspace } = args;
+  const { baseline, docRef, held, patch } = core;
+  const signIn = useSignIn();
+  const latest = useRef({ args, signIn });
+  latest.current = { args, signIn };
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const again = useRef<() => void>(() => undefined);
+  const created = useCallback(() => latest.current.args.onCreated, []);
+  const settle = useSettle(workspace, core, created);
 
   const signInNow = useCallback(() => latest.current.signIn(), []);
   const retryNow = useCallback(() => again.current(), []);
   const refuse = useRefusal(core, signInNow, retryNow);
 
-  const run = useCallback(async (): Promise<boolean> => {
-    const json = JSON.stringify(docRef.current);
-    const now = baseline.current;
-    if (json === now.json) return true;
-    const { args: current } = latest.current;
-    if (held.current || !current.canSave || docRef.current.variants.length === 0 || !navigator.onLine) {
-      patch({ state: "unsaved" });
-      return false;
-    }
-    patch({ state: "saving", failure: null });
-    try {
-      settle(await send(`/api/v1/workspaces/${workspace}`, now, docRef.current), json);
-      return true;
-    } catch (error) {
-      if (!(error instanceof ApiError)) throw error;
-      refuse(error);
-      return false;
-    }
-  }, [workspace, baseline, docRef, held, patch, settle, refuse]);
+  // `resolve` writes the values of the variables into the text that is sent, for a schedule or a publish; the document on
+  // screen keeps its tokens, so what is saved as the person types is never changed by it.
+  const run = useCallback(
+    async (resolve = false): Promise<boolean> => {
+      const json = JSON.stringify(docRef.current);
+      const now = baseline.current;
+      const { args: current } = latest.current;
+      const sending = resolve ? substitute(docRef.current, current.values ?? {}) : docRef.current;
+      if (json === now.json && JSON.stringify(sending) === json) return true;
+      if (held.current || !current.canSave || docRef.current.variants.length === 0 || !navigator.onLine) {
+        patch({ state: "unsaved" });
+        return false;
+      }
+      patch({ state: "saving", failure: null });
+      try {
+        settle(await send(`/api/v1/workspaces/${workspace}`, now, sending), json);
+        return true;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        refuse(error);
+        return false;
+      }
+    },
+    [workspace, baseline, docRef, held, patch, settle, refuse],
+  );
 
-  return useCallback((): Promise<boolean> => {
-    const next = chain.current.then(run, run) as Promise<boolean>;
-    chain.current = next;
-    again.current = () => void next.then(() => run());
-    return next;
-  }, [run]);
+  return useCallback(
+    (resolve = false): Promise<boolean> => {
+      const next = chain.current.then(
+        () => run(resolve),
+        () => run(resolve),
+      );
+      chain.current = next;
+      again.current = () => void next.then(() => run());
+      return next;
+    },
+    [run],
+  );
 }
 
-function useAutosave(args: Args, core: Core, saveNow: () => Promise<boolean>, locked: boolean) {
+function useAutosave(
+  args: Args,
+  core: Core,
+  saveNow: (resolve?: boolean) => Promise<boolean>,
+  locked: boolean,
+) {
   const online = useOnline();
   const { baseline, patch } = core;
   const json = JSON.stringify(args.doc);

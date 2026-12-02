@@ -62,6 +62,12 @@ when a row names a category that is not in the list.
 | `app.rss_items` | `content` |
 | `app.evergreen_pools` | `none` |
 | `app.evergreen_items` | `none` |
+| `app.snippets` | `content` |
+| `app.hashtag_groups` | `content` |
+| `app.templates` | `content` |
+| `app.ideas` | `content` |
+| `app.idea_posts` | `none` |
+| `app.mention_cache` | `platform-data` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

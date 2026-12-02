@@ -929,6 +929,60 @@ describe("the strict check at schedule and publish now", () => {
   );
 });
 
+describe("a variable left in a draft at schedule and publish now", () => {
+  const ROOT = variantOf("", "Hello {{name}}");
+  const CLEAN = variantOf("", "Hello");
+  const PART = { ...CLEAN, parts: [{ kind: "thread_reply", text: "Bye {{shop}} {{name}} {{shop}}" }] };
+  const ARABIC = { ...variantOf("", "مرحبا {{name}}"), locale: "ar" };
+  type Issue = { variant: number; key: string; reason: string; names: string[] };
+  // [case, the variants, the issues the answer lists]
+  const CASES: [string, Record<string, unknown>[], Issue[]][] = [
+    ["the text", [ROOT], [{ variant: 0, key: "text", reason: "variable_unresolved", names: ["name"] }]],
+    [
+      "a part, each name once in order",
+      [PART],
+      [{ variant: 0, key: "parts.0", reason: "variable_unresolved", names: ["shop", "name"] }],
+    ],
+    [
+      "a variant override of another locale",
+      [CLEAN, ARABIC],
+      [{ variant: 1, key: "text", reason: "variable_unresolved", names: ["name"] }],
+    ],
+  ];
+  it.each(CASES.flatMap((row) => ["schedule", "publish"].map((route) => [route, ...row] as const)))(
+    "%s: %s answers 422 variant_invalid naming the variables and changes nothing",
+    async (route, _name, variants, issues) => {
+      const made = await send(user("author"), "POST", base(ws), {
+        draft: { variants: variants.map((variant) => ({ ...variant, channel_id: channel })) },
+      });
+      const created = await dataOf(made);
+      const p: Planted = {
+        post: created.id as string,
+        version: created.version_id as string,
+        variant: "",
+        workspace: ws,
+        channel,
+      };
+      p.variant = (await rowsOf("SELECT id FROM app.post_variants WHERE post_id = $1", [p.post]))[0]?.id;
+      const before = await stateOf(p);
+      const answered = await scheduleVia(route, p);
+      const error = await errorOf(answered);
+      expect([answered.status, error?.details?.reason, error?.details?.issues]).toEqual([
+        422,
+        "variant_invalid",
+        issues,
+      ]);
+      expect(await stateOf(p)).toEqual(before);
+    },
+  );
+
+  it("a draft with the value written in schedules", async () => {
+    const p = await planted("Hello Sara");
+    const answered = await scheduleVia("schedule", p);
+    expect(answered.status).toBe(200);
+  });
+});
+
 describe("the strict check at an edit", () => {
   // [case, the edited text, the issue the answer lists]
   const EDITS: [string, string, { variant: number; key: string; reason: string }][] = [

@@ -7237,3 +7237,379 @@ msgstr "تعذّر إجراء هذا التغيير"
 #. js-lingui-explicit-id
 msgid "evergreen.refused.failed.meaning"
 msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save_failed.what"
+msgstr "تعذّر حفظ هذا"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save_failed.conflict"
+msgstr "هذا الاسم مستخدم بالفعل أو غيّره شخص آخر. لم يتغيّر شيء. استخدم اسمًا آخر."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save_failed.meaning"
+msgstr "لم يتغيّر شيء. راجع الحقول وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.load_failed.what"
+msgstr "تعذّر تحميل هذه القائمة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.load_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete.ask"
+msgstr "هل تريد حذف <0>{name}</0>؟ المنشورات التي تستخدمه تحتفظ بنصها."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete_failed.what"
+msgstr "تعذّر الحذف"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.open"
+msgstr "النصوص المحفوظة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.title"
+msgstr "النصوص المحفوظة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.close"
+msgstr "إغلاق"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tabs"
+msgstr "أنواع النصوص المحفوظة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.snippet"
+msgstr "المقتطفات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.signature"
+msgstr "التوقيعات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.variable"
+msgstr "المتغيّرات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.group"
+msgstr "الوسوم"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.template"
+msgstr "القوالب"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.mention"
+msgstr "الإشارات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.what"
+msgstr "تعذّر البحث عن الأشخاص"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.meaning"
+msgstr "لم يردّ المزوّد. لم يُدرج شيء. حاول بعد قليل."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.limited"
+msgstr "عدد كبير من عمليات البحث على هذه القناة الآن. لم يُدرج شيء. انتظر قليلًا ثم حاول مجددًا."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.disconnected"
+msgstr "هذه القناة غير متصلة. لم يُدرج شيء. أعد ربطها ثم حاول مجددًا."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.none"
+msgstr "لا أحد يطابق ذلك."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.insert"
+msgstr "إدراج"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.unavailable"
+msgstr "لا تستطيع أي قناة من قنوات هذا المنشور البحث عن الأشخاص. اختر قناة تستطيع ذلك ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.loading"
+msgstr "جارٍ البحث"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.results"
+msgstr "الأشخاص الذين وُجدوا"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.channel"
+msgstr "ابحث في"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.search"
+msgstr "ابحث بالاسم"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.use"
+msgstr "ابدأ مسودة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.rename"
+msgstr "إعادة تسمية"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.loading"
+msgstr "جارٍ التحميل"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.apply_failed.what"
+msgstr "تعذّر بدء المسودة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.apply_failed.meaning"
+msgstr "لم تُنشأ أي مسودة. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.empty"
+msgstr "لا شيء محفوظ هنا بعد."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.list"
+msgstr "القوالب"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.new"
+msgstr "احفظ هذا المنشور كقالب باسم"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.edit"
+msgstr "تغيير"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.use_failed.what"
+msgstr "تعذّرت قراءة هذا"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.use_failed.meaning"
+msgstr "لم يُدرج شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.add"
+msgstr "إضافة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.snippet.list"
+msgstr "المقتطفات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.signature.list"
+msgstr "التوقيعات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.variable.list"
+msgstr "المتغيّرات"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.group.list"
+msgstr "مجموعات الوسوم"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.text.body"
+msgstr "النص"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.variable.value"
+msgstr "القيمة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.group.tags"
+msgstr "الوسوم، افصل بينها بمسافات"
+
+#. js-lingui-explicit-id
+msgid "composer.issue.variable_unresolved"
+msgstr "نص {channel} ما زال يحوي متغيّرات بلا قيمة محفوظة: {names}. أضف قيمة ضمن المتغيّرات أو احذف الأقواس المزدوجة؛ لا يمكن إرسال أقواس مزدوجة حرفية."
+
+#. js-lingui-explicit-id
+msgid "composer.warning.hashtags"
+msgstr "{channel} تقبل {cap} وسمًا وهذا النص فيه {count}. يمكن جدولته مع ذلك."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.ideas"
+msgstr "الأفكار"
+
+#. js-lingui-explicit-id
+msgid "ideas.title"
+msgstr "الأفكار"
+
+#. js-lingui-explicit-id
+msgid "ideas.loading"
+msgstr "جارٍ تحميل الأفكار"
+
+#. js-lingui-explicit-id
+msgid "ideas.load.what"
+msgstr "تعذّر تحميل الأفكار"
+
+#. js-lingui-explicit-id
+msgid "ideas.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "ideas.read_only"
+msgstr "يمكنك قراءة الأفكار لكن لا يمكنك تغييرها."
+
+#. js-lingui-explicit-id
+msgid "ideas.add"
+msgstr "إضافة فكرة"
+
+#. js-lingui-explicit-id
+msgid "ideas.empty.title"
+msgstr "لا أفكار بعد"
+
+#. js-lingui-explicit-id
+msgid "ideas.empty.body"
+msgstr "احتفظ بفكرة لوقت لاحق. وحين تكون جاهزًا، حوّلها إلى مسودة للقنوات التي تختارها."
+
+#. js-lingui-explicit-id
+msgid "ideas.converted"
+msgstr "أُنشئت مسودة من هذه الفكرة."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert"
+msgstr "إنشاء مسودة"
+
+#. js-lingui-explicit-id
+msgid "ideas.edit"
+msgstr "تغيير"
+
+#. js-lingui-explicit-id
+msgid "ideas.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "ideas.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "ideas.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "ideas.new.title"
+msgstr "فكرة جديدة"
+
+#. js-lingui-explicit-id
+msgid "ideas.edit.title"
+msgstr "تغيير هذه الفكرة"
+
+#. js-lingui-explicit-id
+msgid "ideas.field.title"
+msgstr "العنوان"
+
+#. js-lingui-explicit-id
+msgid "ideas.field.body"
+msgstr "الملاحظات"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.title"
+msgstr "إنشاء مسودة"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.explain"
+msgstr "تُنشأ مسودة من <0>{0}</0> لكل قناة تختارها. تبقى الفكرة، ويمكنك إنشاء مسودة أخرى منها لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.confirm"
+msgstr "أنشئ المسودة"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.no_channels"
+msgstr "اربط قناة أولًا. تحتاج المسودة إلى قناة واحدة على الأقل."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.load.what"
+msgstr "تعذّر تحميل القنوات"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.load.meaning"
+msgstr "لم تُنشأ مسودة. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.loading"
+msgstr "جارٍ تحميل القنوات"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.channels"
+msgstr "القنوات التي تُنشأ لها المسودة"
+
+#. js-lingui-explicit-id
+msgid "ideas.delete.title"
+msgstr "هل تريد حذف هذه الفكرة؟"
+
+#. js-lingui-explicit-id
+msgid "ideas.delete.impact"
+msgstr "تُنسى <0>{0}</0>. تبقى المسودات التي أُنشئت منها كما هي. لا يمكن التراجع عن هذا."
+
+#. js-lingui-explicit-id
+msgid "ideas.delete.confirm"
+msgstr "حذف الفكرة"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.changed"
+msgstr "غيّر شخص آخر هذه الفكرة قبلك"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.changed.meaning"
+msgstr "لم يتغيّر شيء. أعد تحميل الصفحة لترى الفكرة كما هي الآن."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.cap"
+msgstr "في مساحة العمل هذه ١٠٠٠ فكرة"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.cap.meaning"
+msgstr "هذا أقصى ما تتسع له. لم يتغيّر شيء. احذف فكرة لم تعد تحتاجها أولًا."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.no_channel"
+msgstr "لا يمكن الوصول إلى أي قناة من القنوات التي اخترتها"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.no_channel.meaning"
+msgstr "لم تُنشأ أي مسودة. اختر قناة متصلة أو أعد ربط واحدة."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.gone"
+msgstr "لم تعد هذه الفكرة موجودة"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.gone.meaning"
+msgstr "لم يتغيّر شيء. أغلق هذه النافذة وأعد تحميل الصفحة."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.failed"
+msgstr "تعذّر إجراء هذا التغيير"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."

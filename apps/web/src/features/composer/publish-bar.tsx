@@ -19,7 +19,14 @@ import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
 import { QueueAdd } from "./queue-add";
 
-const issueSchema = z.array(z.object({ variant: z.number(), key: z.string(), reason: z.string() }));
+const issueSchema = z.array(
+  z.object({
+    variant: z.number(),
+    key: z.string(),
+    reason: z.string(),
+    names: z.array(z.string()).optional(),
+  }),
+);
 
 export interface PublishProps {
   workspace: string;
@@ -34,7 +41,7 @@ export interface PublishProps {
   saveState: SaveState;
   online: boolean;
   pending: readonly string[];
-  saveNow: () => Promise<boolean>;
+  saveNow: (resolve?: boolean) => Promise<boolean>;
   onIssues: (issues: Issue[]) => void;
   onEdit: () => void;
   onDuplicate: () => void;
@@ -239,7 +246,16 @@ function issuesOfRefusal(error: ApiError, order: readonly Target[]): Issue[] {
   if (error.details?.reason !== "variant_invalid" || !list.success) return [];
   return list.data.flatMap((one) => {
     const channelId = order[one.variant]?.channel_id;
-    return channelId ? [{ channelId, key: one.key, reason: one.reason }] : [];
+    return channelId
+      ? [
+          {
+            channelId,
+            key: one.key,
+            reason: one.reason,
+            ...(one.names === undefined ? {} : { names: one.names }),
+          },
+        ]
+      : [];
   });
 }
 
@@ -299,7 +315,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
   const schedule = () =>
     call.run("schedule", async () => {
       if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
-      if (!(await props.saveNow())) return;
+      if (!(await props.saveNow(true))) return;
       const body = scheduleBody(props.pending, availability("schedule").ids, when);
       const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
         throw shown(props, error);
@@ -309,7 +325,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
 
   const publish = () =>
     call.run("publish", async () => {
-      if (!(await props.saveNow())) return;
+      if (!(await props.saveNow(true))) return;
       const body = { variant_ids: availability("publish_now").ids };
       const done = await post(idsSchema, `${base}/publish`, body);
       setSent({ ids: done.variant_ids, started: false });

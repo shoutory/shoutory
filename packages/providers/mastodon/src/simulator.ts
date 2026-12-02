@@ -63,6 +63,8 @@ export interface MastodonSimulator extends Simulator {
   revokeApps(): void;
   issueToken(): string;
   arm(operation: MatrixOperation | "upload" | "poll", fault: MatrixFault): void;
+  /** The accounts `GET /api/v1/accounts/search` finds among. */
+  seedDirectory(accounts: readonly DirectoryAccount[]): void;
   stored(): readonly StoredPost[];
   media(): readonly UploadedMedium[];
 }
@@ -117,6 +119,14 @@ interface State {
   uploads: UploadedMedium[];
   reads: Map<string, number>;
   ready: Set<string>;
+  directory: readonly DirectoryAccount[];
+}
+
+export interface DirectoryAccount {
+  readonly id: string;
+  readonly username: string;
+  readonly acct: string;
+  readonly display_name: string;
 }
 
 function discovery(state: State, host: string | undefined): SimReply {
@@ -263,6 +273,22 @@ const verifyCredentials =
     return state.tokens.includes(held)
       ? { status: 200, body: accountBody }
       : fail(401, "The access token is invalid");
+  };
+
+// https://docs.joinmastodon.org/methods/accounts/ (read 2026-12-02): `q` matches the username or the display name, `limit`
+// defaults to 40 and is at most 80, and the answer is an array of accounts.
+const searchAccounts =
+  (state: State): Handler =>
+  (request) => {
+    const refused = refusedToken(state, request);
+    if (refused) return refused;
+    const query = (request.query.get("q") ?? "").toLowerCase();
+    if (query === "") return fail(422, "Validation failed: q is required");
+    const limit = Math.min(Number(request.query.get("limit") ?? 40) || 40, 80);
+    const found = state.directory.filter(
+      (one) => one.username.toLowerCase().includes(query) || one.display_name.toLowerCase().includes(query),
+    );
+    return { status: 200, body: found.slice(0, limit) };
   };
 
 const instance =
@@ -566,6 +592,7 @@ const emptyState = (settings: SimulatorSettings): Omit<State, "now"> => ({
   uploads: [],
   reads: new Map(),
   ready: new Set(),
+  directory: [],
 });
 
 export async function startMastodonSimulator(options: MastodonSimulatorOptions): Promise<MastodonSimulator> {
@@ -577,6 +604,7 @@ export async function startMastodonSimulator(options: MastodonSimulatorOptions):
     "POST /oauth/token": token(state),
     "POST /oauth/revoke": revokeToken(state),
     "GET /api/v1/accounts/verify_credentials": verifyCredentials(state),
+    "GET /api/v1/accounts/search": searchAccounts(state),
     "GET /api/v2/instance": instance(state),
     [ROUTES.upload]: uploadMedia(state),
     [ROUTES.poll]: readMedium(state),
@@ -610,6 +638,9 @@ export async function startMastodonSimulator(options: MastodonSimulatorOptions):
       // follows a 404 on a delete finds it gone too (a test that wants a 404 over a live post arms `faults` directly).
       if (operation === "delete" && fault.kind === "respond" && fault.status === 404) state.statuses.clear();
       simulator.faults.failNext(ROUTES[operation], answerTo(fault));
+    },
+    seedDirectory(accounts): void {
+      state.directory = accounts;
     },
     stored: () => [...state.statuses.values()],
     media: () => state.uploads,

@@ -1,0 +1,222 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { z } from "zod";
+import { useLoad } from "../../account/use-load";
+import { requestPages } from "../../http/client";
+import { NotFoundPage } from "../../pages/system-pages";
+import { useOnline } from "../../shell/offline-banner";
+import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
+import { Button } from "../../ui/button";
+import { DirText } from "../../ui/dir-text";
+import { EmptyState } from "../../ui/empty-state";
+import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
+import { type Channel, channelSchema } from "../channels/channel-facts";
+import { type Idea, ideaList } from "./ideas-data";
+import { ConvertDialog, DeleteDialog, IdeaDialog } from "./ideas-dialogs";
+
+// The workspace's ideas: a title and notes kept for later, each able to become a draft. A viewer reads; a member with
+// posts.edit also adds, changes, deletes and makes drafts.
+type Asking =
+  | { kind: "new" }
+  | { kind: "edit"; idea: Idea }
+  | { kind: "convert"; idea: Idea }
+  | { kind: "delete"; idea: Idea }
+  | null;
+
+const channelList = z.array(channelSchema);
+
+function useGate(canEdit: boolean) {
+  const { t } = useLingui();
+  const online = useOnline();
+  if (!canEdit) {
+    return {
+      "aria-disabled": true as const,
+      reason: t({ id: "ideas.read_only", message: "You can read ideas but cannot change them." }),
+    };
+  }
+  return online
+    ? {}
+    : {
+        "aria-disabled": true as const,
+        reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }),
+      };
+}
+
+function IdeaCard({
+  idea,
+  canEdit,
+  onAsk,
+}: {
+  idea: Idea;
+  canEdit: boolean;
+  onAsk: (asking: Asking) => void;
+}) {
+  const gate = useGate(canEdit);
+  return (
+    <li data-testid="idea" className="flex flex-col gap-3 rounded-md border border-border p-4">
+      <h2 className="font-heading text-xl">
+        <DirText>{idea.title}</DirText>
+      </h2>
+      {idea.body_preview === "" ? null : (
+        <p className="text-text-muted wrap-anywhere" dir="auto">
+          {idea.body_preview}
+        </p>
+      )}
+      {idea.status === "converted" ? (
+        <p data-testid="idea-converted" className="text-sm text-text-muted">
+          <Trans id="ideas.converted">A draft was made from this idea.</Trans>
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-3">
+        <Button data-testid="idea-convert" onPress={() => onAsk({ kind: "convert", idea })} {...gate}>
+          <Trans id="ideas.convert">Make a draft</Trans>
+        </Button>
+        <Button data-testid="idea-edit" onPress={() => onAsk({ kind: "edit", idea })} {...gate}>
+          <Trans id="ideas.edit">Change</Trans>
+        </Button>
+        <Button data-testid="idea-delete" onPress={() => onAsk({ kind: "delete", idea })} {...gate}>
+          <Trans id="ideas.delete">Delete</Trans>
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+function Questions({
+  workspace,
+  asking,
+  onClose,
+  onDone,
+}: {
+  workspace: string;
+  asking: NonNullable<Asking>;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const navigate = useNavigate();
+  const channels = useLoad(
+    channelList,
+    `/api/v1/workspaces/${workspace}/channels?limit=100`,
+    0,
+    requestPages,
+  );
+  if (asking.kind === "new" || asking.kind === "edit") {
+    return (
+      <IdeaDialog
+        workspace={workspace}
+        idea={asking.kind === "edit" ? asking.idea : null}
+        onClose={onClose}
+        onSaved={onDone}
+      />
+    );
+  }
+  if (asking.kind === "delete") {
+    return <DeleteDialog workspace={workspace} idea={asking.idea} onClose={onClose} onDone={onDone} />;
+  }
+  const rows: readonly Channel[] | null = channels.state.status === "done" ? channels.state.data : null;
+  return (
+    <ConvertDialog
+      workspace={workspace}
+      idea={asking.idea}
+      channels={rows}
+      failure={channels.state.status === "failed" ? channels.state.error : null}
+      onRetry={channels.reload}
+      onClose={onClose}
+      onMade={(made) =>
+        void navigate(`/w/${workspace}/posts/${made.id}/edit`, { state: { dropped: made.dropped } })
+      }
+    />
+  );
+}
+
+function Loaded({
+  workspace,
+  ideas,
+  canEdit,
+  onChanged,
+}: {
+  workspace: string;
+  ideas: Idea[];
+  canEdit: boolean;
+  onChanged: () => void;
+}) {
+  const { t } = useLingui();
+  const gate = useGate(canEdit);
+  const [asking, setAsking] = useState<Asking>(null);
+  return (
+    <section className="flex flex-col gap-6" data-testid="ideas-page">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 tabIndex={-1} data-testid="ideas-heading" className="font-heading text-2xl outline-none">
+          <Trans id="ideas.title">Ideas</Trans>
+        </h1>
+        {ideas.length > 0 ? (
+          <Button data-testid="ideas-add" onPress={() => setAsking({ kind: "new" })} {...gate}>
+            <Trans id="ideas.add">Add an idea</Trans>
+          </Button>
+        ) : null}
+      </div>
+      {ideas.length === 0 ? (
+        <EmptyState
+          kind="first-use"
+          title={<Trans id="ideas.empty.title">No ideas yet</Trans>}
+          {...(canEdit
+            ? {
+                action: {
+                  label: t({ id: "ideas.add", message: "Add an idea" }),
+                  onPress: () => setAsking({ kind: "new" }),
+                  testId: "ideas-add",
+                },
+              }
+            : {})}
+        >
+          <Trans id="ideas.empty.body">
+            Keep a thought for later. When you are ready, make a draft from it for the channels you pick.
+          </Trans>
+        </EmptyState>
+      ) : (
+        <ul className="flex flex-col gap-4">
+          {ideas.map((idea) => (
+            <IdeaCard key={idea.id} idea={idea} canEdit={canEdit} onAsk={setAsking} />
+          ))}
+        </ul>
+      )}
+      {asking === null ? null : (
+        <Questions
+          workspace={workspace}
+          asking={asking}
+          onClose={() => setAsking(null)}
+          onDone={() => {
+            setAsking(null);
+            onChanged();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+export function IdeasPage() {
+  const { ws = "" } = useParams();
+  const shell = useShellData();
+  const canEdit = useCanEditPosts(ws);
+  // A workspace holds at most 1000 ideas, so every page is read.
+  const ideas = useLoad(ideaList, `/api/v1/workspaces/${ws}/ideas?limit=100`, 0, requestPages);
+  if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
+  if (ideas.state.status === "failed") {
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={ideas.state.error}
+        what={<Trans id="ideas.load.what">We could not load the ideas</Trans>}
+        meaning={<Trans id="ideas.load.meaning">Nothing was changed. Try again.</Trans>}
+        onRetry={ideas.reload}
+      />
+    );
+  }
+  if (ideas.state.status === "loading") {
+    return <LoadingStatus label={<Trans id="ideas.loading">Loading ideas</Trans>} retry={ideas.reload} />;
+  }
+  return <Loaded workspace={ws} ideas={ideas.state.data} canEdit={canEdit} onChanged={ideas.refresh} />;
+}

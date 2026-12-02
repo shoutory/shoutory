@@ -11,6 +11,14 @@ export const telegramManifest = manifestSchema.parse({
   auth: { method: "bot_token" },
   scopes: [],
   capabilities: ["text", "image", "edit", "delete"],
+  // A mention is `@username`, a `mention` entity of a message (core.telegram.org/bots/api#messageentity, read
+  // 2026-12-02). VERIFY: the sendMessage text rule for a username that names no member; no user search exists to look
+  // one up.
+  mentionSyntax: {
+    template: "@{handle}",
+    source: "https://core.telegram.org/bots/api#messageentity",
+    checked: "2026-12-02",
+  },
   // A send has no id to look for after a lost answer, so an unknown outcome is never sent again.
   readBackMode: "E",
   idempotency: { mechanism: "none", keyWindowSeconds: 0, resendAfterUnknown: "read_back_only" },

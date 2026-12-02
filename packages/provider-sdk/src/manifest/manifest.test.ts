@@ -435,6 +435,44 @@ describe("manifestSchema: token refresh", () => {
   });
 });
 
+describe("manifestSchema: mentions", () => {
+  const SYNTAX = {
+    template: "@{handle}",
+    source: "https://docs.fixture.example/mentions",
+    checked: "2026-12-02",
+  };
+  const withSyntax = (change: Record<string, unknown> = {}) => {
+    const manifest = fixtureManifest();
+    manifest.mentionSyntax = { ...SYNTAX, ...change };
+    return manifest;
+  };
+
+  it("accepts a syntax with its source, and a lookup capability next to one", () => {
+    const lookup = withSyntax();
+    lookup.capabilities = ["text", "mentions_lookup"];
+    expect([withSyntax(), lookup].map((m) => manifestSchema.safeParse(m).success)).toEqual([true, true]);
+  });
+
+  it.each([
+    ["a template with no {handle}", { template: "@name" }, "mentionSyntax.template"],
+    ["a template with {handle} twice", { template: "{handle}{handle}" }, "mentionSyntax.template"],
+    ["a template over 32 characters", { template: `${"x".repeat(32)}{handle}` }, "mentionSyntax.template"],
+    ["a syntax with no source", { source: undefined }, "mentionSyntax.source"],
+    ["a syntax with no checked date", { checked: undefined }, "mentionSyntax.checked"],
+  ])("refuses %s", (_title, change, path) => {
+    const result = manifestSchema.safeParse(withSyntax(change));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain(path);
+  });
+
+  it("refuses a lookup capability with no syntax to write the handles it finds", () => {
+    const manifest = fixtureManifest();
+    manifest.capabilities = ["text", "mentions_lookup"];
+    const result = manifestSchema.safeParse(manifest);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain("mentionSyntax");
+  });
+});
+
 describe("manifestSchema: capabilities with what they need", () => {
   it("accepts image, thread, first_comment and refresh together with their role and limit", () => {
     const manifest = fixtureManifest({

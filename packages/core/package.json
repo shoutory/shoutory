@@ -57,6 +57,18 @@
       "source": "./src/content/snapshot.ts",
       "default": "./dist/content/snapshot.js"
     },
+    "./content/hashtags": {
+      "source": "./src/content/hashtags.ts",
+      "default": "./dist/content/hashtags.js"
+    },
+    "./content/mentions": {
+      "source": "./src/content/mentions.ts",
+      "default": "./dist/content/mentions.js"
+    },
+    "./content/variables": {
+      "source": "./src/content/variables.ts",
+      "default": "./dist/content/variables.js"
+    },
     "./counting": {
       "source": "./src/counting/count-text.ts",
       "default": "./dist/counting/count-text.js"

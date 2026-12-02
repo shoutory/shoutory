@@ -53,6 +53,42 @@ const evidenceOf = (id: string) =>
     id,
   ]);
 
+describe("a version frozen under an older manifest digest", () => {
+  it("still dispatches and nothing is held", async () => {
+    const e = await makeEnv();
+    try {
+      const id = await plant(e, { staleDigest: true });
+      expect(await e.turn()).toMatchObject({ kind: "dispatched", id, to: "published" });
+      expect(e.sim.effects()).toBe(1);
+    } finally {
+      await e.close();
+    }
+  }, 30_000);
+});
+
+describe("the text a frozen version carries for the provider", () => {
+  it("an edit sends the rendered text, and a version written before that field sends its draft text", async () => {
+    const e = await makeEnv();
+    try {
+      const rendered = await remote(e);
+      const old = await remote(e);
+      await plant(e, {
+        action: { kind: "edit", externalId: rendered },
+        rendered: { text: "hello @alice", parts: [] },
+      });
+      expect(await e.turn()).toMatchObject({ kind: "dispatched", to: "published" });
+      await plant(e, { action: { kind: "edit", externalId: old } });
+      expect(await e.turn()).toMatchObject({ kind: "dispatched", to: "published" });
+      expect(e.sim.stored()).toEqual([
+        { externalId: rendered, text: "hello @alice" },
+        { externalId: old, text: "hello dispatch" },
+      ]);
+    } finally {
+      await e.close();
+    }
+  }, 30_000);
+});
+
 describe("an edit operation of a settled variant (floor)", () => {
   it("is claimed, calls adapter edit once with the frozen text and publishes with edit_applied; the simulator holds one status", async () => {
     const calls = counter();

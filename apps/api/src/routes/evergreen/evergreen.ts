@@ -9,6 +9,7 @@ import { factsOf, type PoolRow, providerLimits } from "../../evergreen/facts.js"
 import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
+import { requireNoVariables } from "../posts/resolve.js";
 
 // A pool of published posts that refills the free slots of one queue. Reads need posts.view and every write posts.edit;
 // the definers write and check the caller again. The preview of a pool's next picks is planned by the code the worker
@@ -182,6 +183,7 @@ function registerItemWrites(app: App, ipHmac: IpHmac): void {
     status: 201,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
       requireIdempotencyKey(c);
+      await requireNoVariables(tx, scope.workspaceId, body.post_id, "published");
       const added = await callDefiner<{ id: string }>(tx, "SELECT app.evergreen_item_add($1, $2, $3) AS id", [
         scope.workspaceId,
         params.pool_id,

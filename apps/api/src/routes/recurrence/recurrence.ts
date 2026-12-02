@@ -9,6 +9,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
+import { requireNoVariables } from "../posts/resolve.js";
 
 /** The dispatch margin in seconds of each provider the registry lists; one that is not listed has none. */
 type Margins = Readonly<Record<string, number>>;
@@ -129,6 +130,7 @@ function registerCreate(app: App, deps: Deps): void {
     handler: async ({ c, tx, scope, body, clientAddress }) => {
       requireIdempotencyKey(c);
       checkStart(body.starts_on, now);
+      await requireNoVariables(tx, scope.workspaceId, body.template_post_id, "current");
       const margin = await marginOf(tx, scope.workspaceId, body.template_post_id, margins);
       const done = await saved(tx, [
         scope.workspaceId,
@@ -167,6 +169,7 @@ function registerUpdate(app: App, deps: Deps): void {
         [scope.workspaceId, params.rule_id],
       );
       if (stored.rows[0]?.starts_on !== body.starts_on) checkStart(body.starts_on, now);
+      await requireNoVariables(tx, scope.workspaceId, body.template_post_id, "current");
       const margin = await marginOf(tx, scope.workspaceId, body.template_post_id, margins);
       const done = await saved(tx, [
         scope.workspaceId,

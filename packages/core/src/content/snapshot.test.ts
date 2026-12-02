@@ -16,8 +16,8 @@ const variant = (change: object = {}) => ({
   ...change,
 });
 const draft = (...variants: object[]) => ({ variants }) as Draft;
-const resolved = (settings: Record<string, unknown> = {}): Resolved => ({
-  variants: [{ channel_id: CH, locale: null, settings }],
+const resolved = (settings: Record<string, unknown> = {}, rendered: object = {}): Resolved => ({
+  variants: [{ channel_id: CH, locale: null, settings, ...rendered }],
   media: {},
   manifestDigest: { [CH]: "digest-1" },
 });
@@ -76,6 +76,7 @@ describe("snapshotHash", () => {
 
   const CHANGES: [string, Draft, Resolved][] = [
     ["a text", draft(variant({ text: "héllo ✗" })), resolved()],
+    ["a rendered text", draft(variant()), resolved({}, { text: "héllo @alice" })],
     ["a media id", draft(variant({ media: [{ media_id: MEDIA, alt_text: null, crop: null }] })), resolved()],
     ["an alt text", draft(variant({ media: [{ media_id: MEDIA, alt_text: "a", crop: null }] })), resolved()],
     ["a setting", draft(variant({ settings: { n: 1 } })), resolved({ n: 1 })],
@@ -88,6 +89,12 @@ describe("snapshotHash", () => {
   ];
   it.each(CHANGES)("changes with %s", (_what, value, extra) => {
     expect(hashOf(value, extra)).not.toBe(hashOf(draft(variant())));
+  });
+
+  it("changes with only the rendered text of a part", () => {
+    const withPart = draft(variant({ parts: [{ kind: "thread_reply", text: "{{mention:alice}}" }] }));
+    const hashWith = (text: string) => hashOf(withPart, resolved({}, { parts: [{ text }] }));
+    expect(hashWith("@alice")).not.toBe(hashWith("<alice>"));
   });
 
   const REFUSED: [string, unknown][] = [
@@ -129,6 +136,7 @@ describe("buildSnapshot", () => {
         variants: [...resolved().variants, { channel_id: MEDIA, locale: null, settings: {} }],
       },
     ],
+    ["a rendered part the draft does not have", resolved({}, { parts: [{ text: "x" }] })],
     ["a missing variant", { ...resolved(), variants: [] }],
     ["a variant listed twice", { ...resolved(), variants: [...resolved().variants, ...resolved().variants] }],
     ["another locale", { ...resolved(), variants: [{ channel_id: CH, locale: "ar", settings: {} }] }],

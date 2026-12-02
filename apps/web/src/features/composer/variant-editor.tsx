@@ -16,6 +16,7 @@ import {
   withVariant,
 } from "./composer-data";
 import { CounterLine, useIssueWords } from "./counters";
+import { useShown } from "./helpers/variables-context";
 import { MediaSection } from "./media-picker";
 import { FirstComment, PartsBuilder } from "./parts-builder";
 
@@ -97,9 +98,10 @@ function BaseTab(props: EditorProps) {
             <div key={variant.channelId} className="flex flex-wrap gap-x-3">
               <DirText>{channels.nameOf(variant.channelId)}</DirText>
               {provider ? (
-                <CounterLine
+                <TextCounter
                   testId={`counter-${variant.channelId}`}
-                  counters={countersOf(provider, textOf(doc, variant))}
+                  provider={provider}
+                  text={textOf(doc, variant)}
                 />
               ) : null}
             </div>
@@ -116,6 +118,12 @@ function BaseTab(props: EditorProps) {
       />
     </div>
   );
+}
+
+// The counters of a text as it will be sent: the values of its variables written in.
+function TextCounter({ testId, provider, text }: { testId: string; provider: Provider; text: string }) {
+  const shown = useShown();
+  return <CounterLine testId={testId} counters={countersOf(provider, shown(text))} />;
 }
 
 function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
@@ -153,7 +161,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
         {...(error === "" ? {} : { errorMessage: error })}
       />
       {provider ? (
-        <CounterLine testId="variant-counter" counters={countersOf(provider, textOf(doc, variant))} />
+        <TextCounter testId="variant-counter" provider={provider} text={textOf(doc, variant)} />
       ) : null}
       {overridden && !readOnly ? (
         <div>

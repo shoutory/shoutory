@@ -16,5 +16,8 @@
     "@shoutory/provider-mastodon": "workspace:*",
     "@shoutory/provider-sdk": "workspace:*",
     "@shoutory/provider-telegram": "workspace:*"
+  },
+  "devDependencies": {
+    "@shoutory/core": "workspace:*"
   }
 }

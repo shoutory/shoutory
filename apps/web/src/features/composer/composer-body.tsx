@@ -14,9 +14,12 @@ import { duplicated } from "../posts/post-effects";
 import { ChannelPicker } from "./channel-picker";
 import {
   type Doc,
+  type HashtagWarning,
+  hashtagWarningsOf,
   type Issue,
   issuesOf,
   type Provider,
+  substitute,
   type Target,
   toDraft,
   withChannels,
@@ -25,6 +28,9 @@ import { useSaver } from "./composer-save";
 import { ConflictDialog } from "./conflict-dialog";
 import { ValidationPanel } from "./counters";
 import { EditBar } from "./edit-bar";
+import { HelpersBar } from "./helpers/helpers-bar";
+import { useVariables } from "./helpers/use-variables";
+import { VariablesProvider } from "./helpers/variables-context";
 import { Preview } from "./preview";
 import { PublishBar } from "./publish-bar";
 import { RestoreOffer, SaveFailure, SaveIndicator } from "./save-status";
@@ -145,6 +151,7 @@ function useDraft(args: {
   initial: Initial;
   canEdit: boolean;
   targets: readonly Target[];
+  values: Readonly<Record<string, string>>;
   onCreated: (id: string) => void;
   onRefresh: () => void;
 }) {
@@ -158,6 +165,7 @@ function useDraft(args: {
     version: args.initial.version,
     doc,
     canSave: args.canEdit && !editing,
+    values: args.values,
     onCreated: (id) => {
       args.onCreated(id);
       void navigate(`/w/${args.workspace}/posts/${id}/edit`, { replace: true });
@@ -176,6 +184,7 @@ function useDraft(args: {
 
 function Fields({
   workspace,
+  postId,
   refs,
   doc,
   onDoc,
@@ -185,10 +194,14 @@ function Fields({
   view,
   refused,
   issues,
+  warnings,
+  onChanged,
   readOnly,
   onBlur,
 }: {
   workspace: string;
+  /** The saved post on screen, whose labels a template made from it keeps; none for a new post. */
+  postId: string | undefined;
   refs: Refs;
   doc: Doc;
   onDoc: (doc: Doc) => void;
@@ -198,6 +211,9 @@ function Fields({
   view: { tab: string; setTab: (tab: string) => void; go: (issue: Issue) => void };
   refused: readonly Issue[];
   issues: readonly Issue[];
+  warnings: readonly HashtagWarning[];
+  /** A saved row of the drawer changed, so the values of the variables are read again. */
+  onChanged: () => void;
   readOnly: boolean;
   onBlur: () => void;
 }) {
@@ -212,6 +228,18 @@ function Fields({
           onChange={onChannels}
           readOnly={readOnly}
         />
+        <HelpersBar
+          workspace={workspace}
+          postId={postId}
+          canEdit={!readOnly}
+          doc={doc}
+          tab={view.tab}
+          channels={channels}
+          warnings={warnings}
+          onDoc={onDoc}
+          onTab={view.setTab}
+          onChanged={onChanged}
+        />
         <VariantEditor
           doc={doc}
           onDoc={onDoc}
@@ -224,9 +252,9 @@ function Fields({
           readOnly={readOnly}
           onBlur={onBlur}
         />
-        <ValidationPanel issues={issues} nameOf={channels.nameOf} onGo={view.go} />
+        <ValidationPanel issues={issues} warnings={warnings} nameOf={channels.nameOf} onGo={view.go} />
       </div>
-      <Preview doc={doc} nameOf={channels.nameOf} tab={view.tab} />
+      <Preview doc={doc} nameOf={channels.nameOf} providerOf={channels.providerOf} tab={view.tab} />
     </div>
   );
 }
@@ -290,6 +318,35 @@ function CopyFailure({ error }: { error: ApiError }) {
   );
 }
 
+// What is checked and counted is the text as it will be sent: the values of the variables written in.
+function useChecks(doc: Doc, values: Readonly<Record<string, string>>, channels: Channels) {
+  const shown = useMemo(() => substitute(doc, values), [doc, values]);
+  const issues = useMemo(() => issuesOf(shown, channels.providerOf), [shown, channels]);
+  const warnings = useMemo(() => hashtagWarningsOf(shown, channels.providerOf), [shown, channels]);
+  return { issues, warnings };
+}
+
+// The document, its saves, the values of the variables and what the text as it will be sent is checked against.
+function useComposerState(args: {
+  workspace: string;
+  initial: Initial;
+  canEdit: boolean;
+  targets: readonly Target[];
+  channels: Channels;
+  onCreated: (id: string) => void;
+  onRefresh: () => void;
+}) {
+  const [refused, setRefused] = useState<Issue[]>([]);
+  const { values, reread } = useVariables(args.workspace);
+  const draft = useDraft({ ...args, values });
+  const checks = useChecks(draft.doc, values, args.channels);
+  const changeDoc = (next: Doc) => {
+    draft.setDoc(next);
+    setRefused([]);
+  };
+  return { ...draft, ...checks, values, reread, refused, setRefused, changeDoc };
+}
+
 export function Composer({
   workspace,
   refs,
@@ -309,64 +366,67 @@ export function Composer({
   onCreated: (id: string) => void;
   onRefresh: () => void;
 }) {
-  const [refused, setRefused] = useState<Issue[]>([]);
   const channels = useChannelFacts(refs);
-  const { doc, setDoc, saver, editing } = useDraft({
+  const state = useComposerState({
     workspace: workspace.id,
     initial,
     canEdit,
     targets,
+    channels,
     onCreated,
     onRefresh,
   });
+  const { doc, setDoc, saver, editing, values, reread, refused, setRefused, issues, warnings, changeDoc } =
+    state;
   const copy = useDuplicate(workspace.id, doc, initial.postId);
   const dropped = useDroppedOnce();
-  const issues = useMemo(() => issuesOf(doc, channels.providerOf), [doc, channels]);
   const selected = doc.variants.map((variant) => variant.channelId);
   const { tab: activeTab, setTab, go } = useFields(doc, selected);
   return (
-    <div className="flex flex-col gap-6">
-      <ReadOnlyNote reason={reason} />
-      <DroppedNote ids={dropped} nameOf={channels.nameOf} />
-      <SaveSurface saver={saver} workspace={workspace.id} doc={doc} nameOf={channels.nameOf} />
-      <Fields
-        workspace={workspace.id}
-        refs={refs}
-        doc={doc}
-        onDoc={(next) => {
-          setDoc(next);
-          setRefused([]);
-        }}
-        onUpdate={(change) => {
-          setDoc(change);
-          setRefused([]);
-        }}
-        onChannels={(ids) => setDoc((now) => withChannels(now, ids))}
-        channels={channels}
-        view={{ tab: activeTab, setTab, go }}
-        refused={refused}
-        issues={issues}
-        readOnly={!canEdit}
-        onBlur={() => void saver.saveNow()}
-      />
-      {copy.failure ? <CopyFailure error={copy.failure} /> : null}
-      {initial.postId === undefined ? null : (
-        <SavedPostFiling workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
-      )}
-      <Footer
-        saver={saver}
-        workspace={workspace.id}
-        zone={refs.zone}
-        scheduleFrom={initial.scheduleFrom}
-        channels={channels}
-        selected={selected}
-        targets={targets}
-        issues={issues}
-        canEdit={canEdit}
-        edit={editing ? { doc, loaded: initial.doc } : null}
-        actions={{ onIssues: setRefused, onDuplicate: copy.duplicate, onRefresh }}
-      />
-    </div>
+    <VariablesProvider value={values}>
+      <div className="flex flex-col gap-6">
+        <ReadOnlyNote reason={reason} />
+        <DroppedNote ids={dropped} nameOf={channels.nameOf} />
+        <SaveSurface saver={saver} workspace={workspace.id} doc={doc} nameOf={channels.nameOf} />
+        <Fields
+          workspace={workspace.id}
+          postId={initial.postId}
+          refs={refs}
+          doc={doc}
+          onDoc={changeDoc}
+          onUpdate={(change) => {
+            setDoc(change);
+            setRefused([]);
+          }}
+          onChannels={(ids) => setDoc((now) => withChannels(now, ids))}
+          channels={channels}
+          view={{ tab: activeTab, setTab, go }}
+          refused={refused}
+          issues={issues}
+          warnings={warnings}
+          onChanged={reread}
+          readOnly={!canEdit}
+          onBlur={() => void saver.saveNow()}
+        />
+        {copy.failure ? <CopyFailure error={copy.failure} /> : null}
+        {initial.postId === undefined ? null : (
+          <SavedPostFiling workspace={workspace.id} postId={initial.postId} canEdit={canEdit} />
+        )}
+        <Footer
+          saver={saver}
+          workspace={workspace.id}
+          zone={refs.zone}
+          scheduleFrom={initial.scheduleFrom}
+          channels={channels}
+          selected={selected}
+          targets={targets}
+          issues={issues}
+          canEdit={canEdit}
+          edit={editing ? { doc, loaded: initial.doc } : null}
+          actions={{ onIssues: setRefused, onDuplicate: copy.duplicate, onRefresh }}
+        />
+      </div>
+    </VariablesProvider>
   );
 }
 

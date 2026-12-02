@@ -1,3 +1,4 @@
+import { isMentionHandle } from "@shoutory/core/content/mentions";
 import { type CountingRule, countText } from "@shoutory/core/counting";
 import { SealedSecret } from "@shoutory/core/crypto";
 import {
@@ -10,6 +11,7 @@ import {
   type ExchangeInput,
   type IdentityInput,
   type InspectInput,
+  type LookupInput,
   type MediaFile,
   type MediaItem,
   MediaReadError,
@@ -94,7 +96,7 @@ type Found<T> =
 const MAX_ANSWER_BYTES = 512 * 1024;
 
 // A body longer than the bound, or one that is not JSON, is no answer: the caller classes it as unusable, never as a status.
-async function answerJson(response: Response): Promise<unknown> {
+async function answerJson(response: Response, maxBytes: number): Promise<unknown> {
   const reader = response.body?.getReader();
   if (reader === undefined) return undefined;
   const chunks: Uint8Array[] = [];
@@ -103,7 +105,7 @@ async function answerJson(response: Response): Promise<unknown> {
     const part = await reader.read();
     if (part.done) break;
     size += part.value.byteLength;
-    if (size > MAX_ANSWER_BYTES) {
+    if (size > maxBytes) {
       await reader.cancel();
       return undefined;
     }
@@ -207,10 +209,11 @@ async function call(
   path: string,
   init: CallInit = {},
   sent = false,
+  maxBytes = MAX_ANSWER_BYTES,
 ): Promise<Reply> {
   try {
     const response = await context.fetch(`https://${host}${path}`, init);
-    const json = await answerJson(response);
+    const json = await answerJson(response, maxBytes);
     if (response.ok) return { ok: true, status: response.status, json };
     const code = sent ? undefined : oauthCodeOf(json);
     const result = failureOf(response.status, response.headers, context.now(), sent, code);
@@ -365,6 +368,44 @@ async function inspect(context: AdapterContext, input: InspectInput): Promise<Pr
   if (!who.found) return who.result;
   const limits = await instanceLimits(context, input.instanceHost);
   return { ok: true, ...NO_EFFECT, health: "ok", ...(limits.found ? limits.value : {}) };
+}
+
+// Built from https://docs.joinmastodon.org/methods/accounts/ (GET /api/v1/accounts/search with `q`, `limit` and `resolve`,
+// a user token with read:accounts, an array of accounts), read 2026-12-02. `resolve` stays false: no lookup of another
+// server on the query's behalf. An account whose handle a mention token cannot carry is left out, and a lost or odd answer
+// is a failed read, never an empty list.
+const LOOKUP_MAX_BYTES = 256 * 1024;
+const searchResult = z.array(
+  z.object({
+    id: z.string().min(1).max(64),
+    username: z.string().max(256),
+    acct: z.string().max(512),
+    display_name: z.string().max(512).optional(),
+  }),
+);
+
+async function lookupMentions(context: AdapterContext, input: LookupInput): Promise<ProviderResult> {
+  if (input.instanceHost === undefined) throw new Error("a mention lookup needs the instance host");
+  const query = new URLSearchParams({ q: input.query, limit: String(input.limit), resolve: "false" });
+  const answer = await call(
+    context,
+    input.instanceHost,
+    `/api/v1/accounts/search?${query}`,
+    { headers: bearer(input.accessToken) },
+    false,
+    LOOKUP_MAX_BYTES,
+  );
+  if (!answer.ok) return answer.result;
+  const found = searchResult.safeParse(answer.json);
+  if (!found.success) return unusable();
+  const mentions = found.data
+    .filter((one) => isMentionHandle(one.acct))
+    .map((one) => ({
+      providerUserId: one.id,
+      handle: one.acct,
+      displayName: one.display_name || one.username,
+    }));
+  return { ok: true, ...NO_EFFECT, mentions };
 }
 
 // Built from https://docs.joinmastodon.org/methods/oauth/ (POST /oauth/revoke with client_id, client_secret and token;
@@ -767,6 +808,7 @@ export function createMastodonAdapter(): ProviderAdapter {
     edit,
     delete: remove,
     inspect,
+    lookupMentions,
     revoke,
     connect,
   };

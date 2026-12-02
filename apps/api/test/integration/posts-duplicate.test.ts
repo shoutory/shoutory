@@ -270,6 +270,42 @@ describe("the channels a duplicate drops", () => {
     expect(copy.dropped).toEqual(dropped ? [target] : []);
     expect(kept).toEqual((dropped ? [live] : [live, target]).sort());
   });
+});
+
+describe("the channels a duplicate cannot reach", () => {
+  it("a channel of another workspace in the body is dropped and named, and never read", async () => {
+    const live = await seedChannel(fx, ws, "connected", "dup-own", "fixture_oauth");
+    const post = await makePost(user("editor"), ws, [variantOf(live)]);
+    const foreign = await seedChannel(fx, other, "connected", "dup-foreign", "fixture_oauth");
+    const made = await send(
+      user("editor"),
+      "POST",
+      `${base(ws)}/posts/${post}/duplicate`,
+      {
+        draft: { variants: [variantOf(live), variantOf(foreign)] },
+      },
+      { "idempotency-key": `dup-foreign-${foreign}` },
+    );
+    expect(made.status).toBe(201);
+    expect(((await dataOf(made)) as { dropped: string[] }).dropped).toEqual([foreign]);
+  });
+
+  it("a channel deleted since is dropped and named", async () => {
+    const live = await seedChannel(fx, ws, "connected", "dup-live-gone", "fixture_oauth");
+    const post = await makePost(user("editor"), ws, [variantOf(live)]);
+    const gone = randomUUID();
+    const made = await send(
+      user("editor"),
+      "POST",
+      `${base(ws)}/posts/${post}/duplicate`,
+      {
+        draft: { variants: [variantOf(live), variantOf(gone)] },
+      },
+      { "idempotency-key": `dup-gone-${gone}` },
+    );
+    expect(made.status).toBe(201);
+    expect(((await dataOf(made)) as { dropped: string[] }).dropped).toEqual([gone]);
+  });
 
   it("none left is 422 no_channel_left and no draft is made", async () => {
     const dead = await seedChannel(fx, ws, "disabled", "dup-dead", "fixture_oauth");

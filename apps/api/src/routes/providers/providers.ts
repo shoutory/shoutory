@@ -22,11 +22,12 @@ const needsInstanceHost = ({ manifest }: HealthProvider) => manifest.egressHostS
 const needsLoginHint = ({ manifest }: HealthProvider) => manifest.egressHostSource === "open";
 
 function composerLimits({ manifest }: HealthProvider) {
-  const { textLength, textBytes, mediaMaxCount } = manifest.limits;
+  const { textLength, textBytes, mediaMaxCount, hashtagMaxCount } = manifest.limits;
   return {
     ...(textLength && { text_length: textLength.value }),
     ...(textBytes && { text_bytes: textBytes.value }),
     ...(mediaMaxCount && { media_max_count: mediaMaxCount.value }),
+    ...(hashtagMaxCount && { hashtag_max_count: hashtagMaxCount.value }),
   };
 }
 
@@ -75,6 +76,7 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
         counting: provider.manifest.counting,
         limits: composerLimits(provider),
         follow_up_roles: provider.manifest.followUpRoles,
+        mention_syntax: provider.manifest.mentionSyntax?.template ?? null,
       })),
   });
   defineRoute(app, {

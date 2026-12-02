@@ -7237,3 +7237,379 @@ msgstr "We could not make this change"
 #. js-lingui-explicit-id
 msgid "evergreen.refused.failed.meaning"
 msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save_failed.what"
+msgstr "We could not save this"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save_failed.conflict"
+msgstr "This name is already used, or it was changed by someone else. Nothing was changed. Use another name."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save_failed.meaning"
+msgstr "Nothing was changed. Check the fields and try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.load_failed.what"
+msgstr "We could not load this list"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.load_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete.ask"
+msgstr "Delete <0>{name}</0>? Posts that already use it keep their text."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete_failed.what"
+msgstr "We could not delete this"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.open"
+msgstr "Saved text"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.title"
+msgstr "Saved text"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.close"
+msgstr "Close"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tabs"
+msgstr "Kinds of saved text"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.snippet"
+msgstr "Snippets"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.signature"
+msgstr "Signatures"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.variable"
+msgstr "Variables"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.group"
+msgstr "Hashtags"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.template"
+msgstr "Templates"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.mention"
+msgstr "Mentions"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.what"
+msgstr "We could not look people up"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.meaning"
+msgstr "The provider did not answer. Nothing was inserted. Try again in a moment."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.limited"
+msgstr "Too many lookups on this channel just now. Nothing was inserted. Wait a little, then try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.failed.disconnected"
+msgstr "This channel is not connected. Nothing was inserted. Reconnect it, then try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.none"
+msgstr "No one matches that."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.insert"
+msgstr "Insert"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.unavailable"
+msgstr "None of the channels of this post can look people up. Pick a channel that can, then try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.loading"
+msgstr "Searching"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.results"
+msgstr "People found"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.channel"
+msgstr "Look up on"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.mention.search"
+msgstr "Search by name"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.use"
+msgstr "Start a draft"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.rename"
+msgstr "Rename"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.loading"
+msgstr "Loading"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.apply_failed.what"
+msgstr "We could not start the draft"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.apply_failed.meaning"
+msgstr "No draft was made. Try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.empty"
+msgstr "Nothing saved here yet."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.list"
+msgstr "Templates"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.template.new"
+msgstr "Save this post as a template named"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.edit"
+msgstr "Change"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.use_failed.what"
+msgstr "We could not read this"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.use_failed.meaning"
+msgstr "Nothing was inserted. Try again."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.add"
+msgstr "Add"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.snippet.list"
+msgstr "Snippets"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.signature.list"
+msgstr "Signatures"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.variable.list"
+msgstr "Variables"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.group.list"
+msgstr "Hashtag groups"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.text.body"
+msgstr "Text"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.variable.value"
+msgstr "Value"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.group.tags"
+msgstr "Hashtags, separated by spaces"
+
+#. js-lingui-explicit-id
+msgid "composer.issue.variable_unresolved"
+msgstr "The text for {channel} still has variables with no saved value: {names}. Add a value under Variables or remove the double braces; a literal pair of braces cannot be sent."
+
+#. js-lingui-explicit-id
+msgid "composer.warning.hashtags"
+msgstr "{channel} takes {cap} hashtags and this text has {count}. It can still be scheduled."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.ideas"
+msgstr "Ideas"
+
+#. js-lingui-explicit-id
+msgid "ideas.title"
+msgstr "Ideas"
+
+#. js-lingui-explicit-id
+msgid "ideas.loading"
+msgstr "Loading ideas"
+
+#. js-lingui-explicit-id
+msgid "ideas.load.what"
+msgstr "We could not load the ideas"
+
+#. js-lingui-explicit-id
+msgid "ideas.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "ideas.read_only"
+msgstr "You can read ideas but cannot change them."
+
+#. js-lingui-explicit-id
+msgid "ideas.add"
+msgstr "Add an idea"
+
+#. js-lingui-explicit-id
+msgid "ideas.empty.title"
+msgstr "No ideas yet"
+
+#. js-lingui-explicit-id
+msgid "ideas.empty.body"
+msgstr "Keep a thought for later. When you are ready, make a draft from it for the channels you pick."
+
+#. js-lingui-explicit-id
+msgid "ideas.converted"
+msgstr "A draft was made from this idea."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert"
+msgstr "Make a draft"
+
+#. js-lingui-explicit-id
+msgid "ideas.edit"
+msgstr "Change"
+
+#. js-lingui-explicit-id
+msgid "ideas.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "ideas.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "ideas.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "ideas.new.title"
+msgstr "New idea"
+
+#. js-lingui-explicit-id
+msgid "ideas.edit.title"
+msgstr "Change this idea"
+
+#. js-lingui-explicit-id
+msgid "ideas.field.title"
+msgstr "Title"
+
+#. js-lingui-explicit-id
+msgid "ideas.field.body"
+msgstr "Notes"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.title"
+msgstr "Make a draft"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.explain"
+msgstr "A draft is made from <0>{0}</0> for each channel you pick. The idea stays, and you can make another draft from it later."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.confirm"
+msgstr "Make the draft"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.no_channels"
+msgstr "Connect a channel first. A draft needs at least one."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.load.what"
+msgstr "We could not load the channels"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.load.meaning"
+msgstr "No draft was made. Try again."
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.loading"
+msgstr "Loading channels"
+
+#. js-lingui-explicit-id
+msgid "ideas.convert.channels"
+msgstr "Channels to make the draft for"
+
+#. js-lingui-explicit-id
+msgid "ideas.delete.title"
+msgstr "Delete this idea?"
+
+#. js-lingui-explicit-id
+msgid "ideas.delete.impact"
+msgstr "<0>{0}</0> is forgotten. Drafts already made from it stay as they are. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "ideas.delete.confirm"
+msgstr "Delete idea"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.changed"
+msgstr "Someone changed this idea first"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.changed.meaning"
+msgstr "Nothing was changed. Reload the page to see the idea as it is now."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.cap"
+msgstr "This workspace has 1000 ideas"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.cap.meaning"
+msgstr "That is the most it can hold. Nothing was changed. Delete an idea you no longer need first."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.no_channel"
+msgstr "None of the channels you picked can be reached"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.no_channel.meaning"
+msgstr "No draft was made. Pick a channel that is connected, or reconnect one."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.gone"
+msgstr "This idea no longer exists"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.gone.meaning"
+msgstr "Nothing was changed. Close this and reload the page."
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.failed"
+msgstr "We could not make this change"
+
+#. js-lingui-explicit-id
+msgid "ideas.refused.failed.meaning"
+msgstr "Nothing was changed. Try again."

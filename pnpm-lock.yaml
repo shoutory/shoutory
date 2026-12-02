@@ -432,6 +432,10 @@ importers:
       '@shoutory/provider-telegram':
         specifier: workspace:*
         version: link:../providers/telegram
+    devDependencies:
+      '@shoutory/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/provider-sdk:
     dependencies:

@@ -7,7 +7,8 @@ import { type ApiError, keyedPost } from "../../http/client";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
-import { type Doc, type Issue, type Target, toDraft } from "./composer-data";
+import { type Doc, type Issue, substitute, type Target, toDraft } from "./composer-data";
+import { useValues } from "./helpers/variables-context";
 import { PublishRefusal } from "./publish-refusal";
 
 const answerSchema = z.object({ id: z.string(), operation_ids: z.array(z.string()) });
@@ -41,7 +42,10 @@ export function EditBar(props: EditProps) {
   const call = useActions();
   const [post] = useState(keyedPost);
   const [sent, setSent] = useState(false);
+  const values = useValues();
   const draft = editableDraft(props.doc, props.targets);
+  // The checks ran on the text with its variables written in, so that is the text the edit sends.
+  const sending = editableDraft(substitute(props.doc, values), props.targets);
   const changed = JSON.stringify(draft) !== JSON.stringify(editableDraft(props.loaded, props.targets));
   const channels = new Set(draft.variants.map((variant) => variant.channel_id.toLowerCase()));
   const blocking = props.issues.filter((issue) => channels.has(issue.channelId)).length;
@@ -59,7 +63,7 @@ export function EditBar(props: EditProps) {
   const submit = () =>
     call.run("edit", async () => {
       const path = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}/edit`;
-      await post(answerSchema, path, { draft }, { headers: { "If-Match": `"${props.version()}"` } });
+      await post(answerSchema, path, { draft: sending }, { headers: { "If-Match": `"${props.version()}"` } });
       setSent(true);
     });
   return (

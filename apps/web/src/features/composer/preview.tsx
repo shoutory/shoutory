@@ -1,17 +1,22 @@
 import { Trans } from "@lingui/react/macro";
+import { renderMentions } from "@shoutory/core/content/mentions";
 import { DirText } from "../../ui/dir-text";
-import { type Doc, textOf } from "./composer-data";
+import { type Doc, mentionSyntaxOf, type Provider, textOf } from "./composer-data";
+import { useShown } from "./helpers/variables-context";
 
 export function Preview({
   doc,
   nameOf,
+  providerOf,
   tab,
 }: {
   doc: Doc;
   nameOf: (channelId: string) => string;
+  providerOf: (channelId: string) => Provider | undefined;
   tab: string;
 }) {
   const shown = doc.variants.filter((variant) => tab === "all" || variant.channelId === tab);
+  const written = useShown();
   return (
     <aside aria-labelledby="composer-preview" className="flex flex-col gap-3">
       <h2 id="composer-preview" className="font-heading text-xl">
@@ -34,7 +39,7 @@ export function Preview({
             <p className="font-medium">
               <DirText>{nameOf(variant.channelId)}</DirText>
             </p>
-            {textOf(doc, variant)
+            {renderMentions(written(textOf(doc, variant)), mentionSyntaxOf(providerOf(variant.channelId)))
               .split("\n")
               .map((line, at) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: lines have no identity

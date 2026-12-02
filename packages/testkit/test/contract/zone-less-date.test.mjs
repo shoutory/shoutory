@@ -20,6 +20,8 @@ const FOLDERS = [
   "apps/api/src/evergreen",
   "apps/api/src/routes/evergreen",
   "apps/web/src/features/evergreen",
+  "apps/web/src/features/ideas",
+  "apps/api/src/routes/helpers",
   "apps/api/src/jobs",
   "apps/api/src/routes/posts",
   "apps/api/src/routes/operations",

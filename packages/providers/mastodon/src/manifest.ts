@@ -13,7 +13,14 @@ export const mastodonManifest = manifestSchema.parse({
   // read:accounts for verify_credentials, read:statuses so a read-back sees private and direct posts, write:statuses to
   // post and delete, write:media for uploads.
   scopes: ["read:accounts", "read:statuses", "write:statuses", "write:media"],
-  capabilities: ["text", "image", "video", "edit", "delete", "thread", "first_comment"],
+  capabilities: ["text", "image", "video", "edit", "delete", "thread", "first_comment", "mentions_lookup"],
+  // A mention is `@name`, with `@server` after it for an account of another server (docs.joinmastodon.org/user/posting/,
+  // read 2026-12-02); the picker searches `GET /api/v1/accounts/search`, which read:accounts allows.
+  mentionSyntax: {
+    template: "@{handle}",
+    source: "https://docs.joinmastodon.org/user/posting/",
+    checked: "2026-12-02",
+  },
   readBackMode: "A",
   // The native Idempotency-Key (docs.joinmastodon.org/methods/statuses/, "stored for up to 1 hour"). VERIFY: the window is
   // measured on a live instance before a resend is ever allowed, so a resend after an unknown outcome waits for a

@@ -283,6 +283,7 @@ export class CredentialService {
     workspaceId: string,
     channelId: string,
     provider: ChannelProvider,
+    timeoutMs: number | undefined = this.#deps.providerTimeoutMs,
   ): Promise<{ fetch: typeof fetch; resolveTxt: AdapterContext["resolveTxt"]; instanceHost?: string }> {
     const host =
       provider.manifest.egressHostSource === "channel"
@@ -290,7 +291,7 @@ export class CredentialService {
         : undefined;
     const egress = this.#deps.fetchFor?.(provider.manifest, host) ?? this.#deps.fetch;
     return {
-      fetch: deadlineFetch(egress, this.#deps.providerTimeoutMs),
+      fetch: deadlineFetch(egress, timeoutMs),
       resolveTxt: this.#deps.resolveTxt,
       ...(host === undefined ? {} : { instanceHost: host }),
     };

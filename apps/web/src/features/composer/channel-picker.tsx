@@ -7,7 +7,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { CapabilityChips, type Channel, RECONNECTABLE, useWords } from "../channels/channel-facts";
 import type { Provider } from "./composer-data";
 
-function Box() {
+export function Box() {
   return (
     <span
       aria-hidden="true"

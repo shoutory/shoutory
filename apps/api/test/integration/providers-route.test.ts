@@ -30,6 +30,7 @@ const ALLOWLIST = [
   "id",
   "lifecycle",
   "limits",
+  "mention_syntax",
   "needs_instance_host",
   "needs_login_hint",
   "needs_public_origin",
@@ -41,6 +42,7 @@ const COMPOSER = {
   counting: fixtureOAuthManifest.counting,
   follow_up_roles: [...fixtureOAuthManifest.followUpRoles],
   limits: { text_length: 500, media_max_count: 4 },
+  mention_syntax: null,
 };
 const { textLength: _length, ...limitsWithoutLength } = fixtureOAuthManifest.limits;
 const manifestOf = (id: string, displayName: string, lifecycle: "beta" | "ga") =>
@@ -74,9 +76,15 @@ beforeAll(async () => {
             id: "fixture_secret",
             displayName: "Secret Network",
             auth: { method: "bot_token" },
+            mentionSyntax: {
+              template: "<{handle}>",
+              source: "https://docs.fixture.example/mentions",
+              checked: "2026-12-02",
+            },
             limits: {
               ...limitsWithoutLength,
               textBytes: { ...fixtureOAuthManifest.limits.textLength, value: 1000 },
+              hashtagMaxCount: { ...fixtureOAuthManifest.limits.textLength, value: 30 },
             },
           }),
         },
@@ -185,7 +193,8 @@ describe("what the providers route answers", () => {
   it("states a limit as a number only where the manifest has it, and leaves any other limit out", async () => {
     const body = (await (await providers(user("admin"))).json()) as { data: Array<Record<string, unknown>> };
     const secret = body.data.find((row) => row.id === "fixture_secret");
-    expect(secret?.limits).toEqual({ text_bytes: 1000, media_max_count: 4 });
+    expect(secret?.limits).toEqual({ text_bytes: 1000, media_max_count: 4, hashtag_max_count: 30 });
+    expect(secret?.mention_syntax).toBe("<{handle}>");
   });
 });
 

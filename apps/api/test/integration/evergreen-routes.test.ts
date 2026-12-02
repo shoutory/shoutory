@@ -78,7 +78,12 @@ async function makeQueue(workspace: string, who: User, channels: string[]): Prom
   return (await dataOf(made)).id as string;
 }
 // A post that went out once, which is the only kind a pool takes.
-async function publishedPost(workspace: string, author: User, target: string): Promise<string> {
+async function publishedPost(
+  workspace: string,
+  author: User,
+  target: string,
+  text = "evergreen",
+): Promise<string> {
   return fx.admin(async (client) => {
     const post = await client.query(
       `INSERT INTO app.posts (workspace_id, author_kind, author_id, status, published_at)
@@ -88,7 +93,7 @@ async function publishedPost(workspace: string, author: User, target: string): P
     const snapshot = JSON.stringify({
       draft: {
         variants: [
-          { channel_id: target, post_type: "text", text: "evergreen", parts: [], settings: {}, media: [] },
+          { channel_id: target, locale: null, post_type: "text", text, parts: [], settings: {}, media: [] },
         ],
       },
     });
@@ -320,6 +325,27 @@ describe("what the evergreen routes answer for another workspace's ids", () => {
     expect(((await dataOf(listed)) as unknown as { id: string }[]).map((row) => row.id)).toEqual([
       theirs.pool,
     ]);
+  });
+});
+
+describe("a published post that still holds a variable", () => {
+  it("add item answers 422 variant_invalid naming the variables and adds nothing", async () => {
+    const world = await plant();
+    const post = await publishedPost(ws, user("owner"), channel, "Hello {{name}}");
+    const answered = await send(
+      user("owner"),
+      "POST",
+      `${pools(ws)}/${world.pool}/items`,
+      { post_id: post },
+      { "idempotency-key": key() },
+    );
+    const error = await errorOf(answered);
+    expect([answered.status, error?.details?.reason, error?.details?.issues]).toEqual([
+      422,
+      "variant_invalid",
+      [{ variant: 0, key: "text", reason: "variable_unresolved", names: ["name"] }],
+    ]);
+    expect((await poolState(world.pool))?.items).toBe(1);
   });
 });
 

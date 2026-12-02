@@ -31,13 +31,15 @@ export const audited = (
   tx: TenantTx,
   request: { c: Context<AppEnv>; ipHmac: IpHmac; address: string },
   [resource, action, id]: readonly [string, string, string],
+  details: Record<string, string> = {},
 ) =>
-  tx.query("SELECT app.audit_insert($1, $2, $3, $4, $5, '{}'::jsonb)", [
+  tx.query("SELECT app.audit_insert($1, $2, $3, $4, $5, $6::jsonb)", [
     action,
     resource,
     id,
     request.c.get("requestId"),
     request.ipHmac(request.address),
+    JSON.stringify(details),
   ]);
 
 async function readLabel(tx: TenantTx, workspaceId: string, labelId: string) {

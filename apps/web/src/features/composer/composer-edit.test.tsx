@@ -38,6 +38,7 @@ interface Setup {
   edit?: (call: Call) => Response;
   both?: boolean;
   state?: unknown;
+  variables?: unknown[];
 }
 
 async function open(setup: Setup = {}) {
@@ -45,6 +46,9 @@ async function open(setup: Setup = {}) {
   if (setup.both) parts.push(live(CH.thread, "Other words", ["duplicate"]));
   const stub = stubComposerApi({
     answer: (call) => {
+      if (call.method === "GET" && call.path === "snippets" && setup.variables) {
+        return json({ data: setup.variables, meta: { next_cursor: null } });
+      }
       if (call.method === "GET" && call.path === `posts/${POST}`) {
         return json({
           data: {
@@ -106,6 +110,17 @@ describe("editing a post that is live", () => {
     ]);
     expect(byId("edit-sent")?.textContent).toContain("Sent to the queue");
     expect(document.body.textContent).not.toContain("Published");
+  });
+
+  it("sends a variable with its value written in, as the checks counted it", async () => {
+    const { stub } = await open({
+      variables: [{ id: "v1", kind: "variable", name: "shop", body_preview: "Joe", version: 1 }],
+    });
+    await change("Hi {{shop}}");
+    await save();
+    const [call] = callsOf(stub, "POST", `/posts/${POST}/edit`);
+    const body = call?.body as { draft: { variants: { text: string }[] } };
+    expect(body.draft.variants.map((one) => one.text)).toEqual(["Hi Joe"]);
   });
 });
 

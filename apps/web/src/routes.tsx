@@ -28,6 +28,7 @@ import { ChannelsHubPage } from "./features/channels/channels-hub";
 import { ConnectResultPage } from "./features/channels/connect-result";
 import { ComposerPage } from "./features/composer/composer";
 import { EvergreenPage } from "./features/evergreen/evergreen-page";
+import { IdeasPage } from "./features/ideas/ideas-page";
 import { ImportPage } from "./features/import/import-page";
 import { LabelsPage } from "./features/labels/labels-page";
 import { MediaDetailPage } from "./features/media/media-detail";
@@ -90,6 +91,7 @@ const TITLES = {
   import: msg({ id: "import.title", message: "Import posts" }),
   rss: msg({ id: "rss.title", message: "Feeds" }),
   evergreen: msg({ id: "evergreen.title", message: "Evergreen pools" }),
+  ideas: msg({ id: "ideas.title", message: "Ideas" }),
   labels: msg({ id: "labels.title", message: "Labels" }),
   campaigns: msg({ id: "campaigns.title", message: "Campaigns" }),
   composerNew: msg({ id: "composer.title", message: "New post" }),
@@ -281,6 +283,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/evergreen",
                 handle: titled(TITLES.evergreen, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <EvergreenPage />,
+              },
+              {
+                path: "w/:ws/ideas",
+                handle: titled(TITLES.ideas, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <IdeasPage />,
               },
               {
                 path: "w/:ws/labels",

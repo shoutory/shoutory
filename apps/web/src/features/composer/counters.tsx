@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { Button as PlainButton } from "react-aria-components";
-import { DirText } from "../../ui/dir-text";
+import { DirText, isolate } from "../../ui/dir-text";
 import { LocalizedNumber } from "../../ui/localized";
-import { type Counter, type Issue, overBy } from "./composer-data";
+import { type Counter, type HashtagWarning, type Issue, overBy } from "./composer-data";
 
 function Warning() {
   return (
@@ -63,18 +63,57 @@ export function useIssueWords() {
         return t({ id: "composer.issue.too_many", message: `There are too many files for ${channel}` });
       case "unsupported":
         return t({ id: "composer.issue.unsupported", message: `${channel} cannot post this type` });
+      case "variable_unresolved": {
+        const names = (issue.names ?? []).map(isolate).join(", ");
+        return t({
+          id: "composer.issue.variable_unresolved",
+          message: `The text for ${channel} still has variables with no saved value: ${names}. Add a value under Variables or remove the double braces; a literal pair of braces cannot be sent.`,
+        });
+      }
       default:
         return t({ id: "composer.issue.other", message: `This does not fit ${channel}` });
     }
   };
 }
 
+/** A hashtag count over what the provider documents: said, never a reason to refuse the post. */
+export function Warnings({
+  warnings,
+  nameOf,
+}: {
+  warnings: readonly HashtagWarning[];
+  nameOf: (channelId: string) => string;
+}) {
+  const { t } = useLingui();
+  if (warnings.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-2" data-testid="check-warnings">
+      {warnings.map((warning) => {
+        const [channel, cap, count] = [isolate(nameOf(warning.channelId)), warning.cap, warning.count];
+        return (
+          <li key={warning.channelId} data-testid="check-warning" className="flex items-center gap-3">
+            <Warning />
+            <span>
+              {t({
+                id: "composer.warning.hashtags",
+                message: `${channel} takes ${cap} hashtags and this text has ${count}. It can still be scheduled.`,
+              })}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ValidationPanel({
   issues,
+  warnings,
   nameOf,
   onGo,
 }: {
   issues: readonly Issue[];
+  warnings: readonly HashtagWarning[];
   nameOf: (channelId: string) => string;
   onGo: (issue: Issue) => void;
 }) {
@@ -118,6 +157,7 @@ export function ValidationPanel({
             ))}
           </ul>
         )}
+        <Warnings warnings={warnings} nameOf={nameOf} />
       </div>
     </section>
   );

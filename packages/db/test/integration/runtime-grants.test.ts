@@ -71,6 +71,12 @@ const EXACT: Record<string, Record<string, string[]>> = {
   // The worker reads a pool only through the definer that pages them.
   evergreen_pools: { shoutory_app: READ },
   evergreen_items: { shoutory_app: READ },
+  snippets: { shoutory_app: READ },
+  hashtag_groups: { shoutory_app: READ },
+  templates: { shoutory_app: READ },
+  ideas: { shoutory_app: READ },
+  idea_posts: { shoutory_app: READ },
+  mention_cache: { shoutory_app: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
   operation_media: { shoutory_app: READ, shoutory_worker: READ },

@@ -407,8 +407,9 @@ function uploadRowsFor(kind: UploadKind): FaultRow[] {
 }
 
 // Capabilities whose faults are not played through a publish call: text and delete are the base rows, refresh is
-// covered by the oauth fake's contract test, and a provider that plays uploads has the image and video rows of its own.
-const PLAYED_ELSEWHERE = new Set(["text", "delete", "refresh"]);
+// covered by the oauth fake's contract test, a lookup is a read covered by the adapter's own simulator test, and a
+// provider that plays uploads has the image and video rows of its own.
+const PLAYED_ELSEWHERE = new Set(["text", "delete", "refresh", "mentions_lookup"]);
 
 function capabilityRows(capabilities: readonly string[], uploads: boolean): FaultRow[] {
   const rows: [string, FaultRow][] = [

@@ -611,6 +611,68 @@ REGISTRY["app.evergreen_items"] = {
   seed: [poolItemRow(WA, POOL_A, PA), poolItemRow(WB, POOL_B, PB)],
   insertForB: () => poolItemRow(WB, POOL_B, PB),
 };
+const SNIPPET_A = randomUUID();
+const SNIPPET_B = randomUUID();
+const snippetRow = (id: string, workspace: string, user: string, name: string) =>
+  `INSERT INTO app.snippets (id, workspace_id, kind, name, body, created_by)
+   VALUES ('${id}', '${workspace}', 'snippet', '${name}', 'body', '${user}')`;
+REGISTRY["app.snippets"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [snippetRow(SNIPPET_A, WA, UA, "snippet-a"), snippetRow(SNIPPET_B, WB, UB, "snippet-b")],
+  insertForB: () => snippetRow(randomUUID(), WB, UB, "snippet-b2"),
+};
+const groupRow = (workspace: string, user: string, name: string) =>
+  `INSERT INTO app.hashtag_groups (workspace_id, name, tags, created_by)
+   VALUES ('${workspace}', '${name}', ARRAY['launch'], '${user}')`;
+REGISTRY["app.hashtag_groups"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [groupRow(WA, UA, "group-a"), groupRow(WB, UB, "group-b")],
+  insertForB: () => groupRow(WB, UB, "group-b2"),
+};
+const templateRow = (workspace: string, user: string, name: string) =>
+  `INSERT INTO app.templates (workspace_id, name, snapshot, created_by)
+   VALUES ('${workspace}', '${name}', '{"variants": []}'::jsonb, '${user}')`;
+REGISTRY["app.templates"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [templateRow(WA, UA, "template-a"), templateRow(WB, UB, "template-b")],
+  insertForB: () => templateRow(WB, UB, "template-b2"),
+};
+const IDEA_A = randomUUID();
+const IDEA_B = randomUUID();
+const ideaRow = (id: string, workspace: string, user: string) =>
+  `INSERT INTO app.ideas (id, workspace_id, title, created_by) VALUES ('${id}', '${workspace}', 'idea', '${user}')`;
+REGISTRY["app.ideas"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [ideaRow(IDEA_A, WA, UA), ideaRow(IDEA_B, WB, UB)],
+  insertForB: () => ideaRow(randomUUID(), WB, UB),
+};
+const ideaPostRow = (workspace: string, idea: string, post: string) =>
+  `INSERT INTO app.idea_posts (workspace_id, idea_id, post_id) VALUES ('${workspace}', '${idea}', '${post}')`;
+REGISTRY["app.idea_posts"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [ideaPostRow(WA, IDEA_A, PA), ideaPostRow(WB, IDEA_B, PB)],
+  insertForB: () => ideaPostRow(WB, IDEA_B, PB),
+};
+const cacheRow = (workspace: string, channel: string, user: string) =>
+  `INSERT INTO app.mention_cache (workspace_id, channel_id, provider_user_id, handle)
+   VALUES ('${workspace}', '${channel}', '${user}', 'handle')`;
+REGISTRY["app.mention_cache"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [cacheRow(WA, CA, "user-a"), cacheRow(WB, CB, "user-b")],
+  insertForB: () => cacheRow(WB, CB, "user-b2"),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -663,54 +725,61 @@ async function inTransaction(pool: Pool, settings: Settings, sql: string, before
   }
 }
 
+// Parents first: the tables that others point at.
+const SEED_ORDER = [
+  "app.organizations",
+  "app.organization_members",
+  "app.workspaces",
+  "app.roles",
+  "app.workspace_members",
+  "app.invitations",
+  "app.audit_logs",
+  "app.channels",
+  "app.channel_capability_snapshots",
+  "app.sync_cursors",
+  "app.media_assets",
+  "app.media_derivatives",
+  "app.media_uploads",
+  "app.posts",
+  "app.post_versions",
+  "app.post_variants",
+  "app.post_media",
+  "app.queues",
+  "app.queue_channels",
+  "app.queue_slots",
+  "app.queue_slot_claims",
+  "app.recurrence_rules",
+  "app.labels",
+  "app.campaigns",
+  "app.post_labels",
+  "app.import_jobs",
+  "app.import_rows",
+  "app.rss_feeds",
+  "app.rss_feed_channels",
+  "app.rss_items",
+  "app.evergreen_pools",
+  "app.evergreen_items",
+  "app.snippets",
+  "app.hashtag_groups",
+  "app.templates",
+  "app.ideas",
+  "app.idea_posts",
+  "app.mention_cache",
+  "app.idempotency_keys",
+  "app.operations",
+  "app.operation_media",
+  "app.operation_attempts",
+  "app.operation_evidence",
+  "app.operation_resolutions",
+  "app.notifications",
+];
+
 async function seed(admin: Client): Promise<void> {
   await admin.query(
     `INSERT INTO auth."user" (id, name, email) VALUES
        ('${UA}', 'matrix-a', 'matrix-a@example.test'), ('${UB}', 'matrix-b', 'matrix-b@example.test')`,
   );
-  // Parents first: the tables that others point at.
-  const order = [
-    "app.organizations",
-    "app.organization_members",
-    "app.workspaces",
-    "app.roles",
-    "app.workspace_members",
-    "app.invitations",
-    "app.audit_logs",
-    "app.channels",
-    "app.channel_capability_snapshots",
-    "app.sync_cursors",
-    "app.media_assets",
-    "app.media_derivatives",
-    "app.media_uploads",
-    "app.posts",
-    "app.post_versions",
-    "app.post_variants",
-    "app.post_media",
-    "app.queues",
-    "app.queue_channels",
-    "app.queue_slots",
-    "app.queue_slot_claims",
-    "app.recurrence_rules",
-    "app.labels",
-    "app.campaigns",
-    "app.post_labels",
-    "app.import_jobs",
-    "app.import_rows",
-    "app.rss_feeds",
-    "app.rss_feed_channels",
-    "app.rss_items",
-    "app.evergreen_pools",
-    "app.evergreen_items",
-    "app.idempotency_keys",
-    "app.operations",
-    "app.operation_media",
-    "app.operation_attempts",
-    "app.operation_evidence",
-    "app.operation_resolutions",
-    "app.notifications",
-  ];
-  for (const table of order) for (const sql of REGISTRY[table]?.seed ?? []) await admin.query(sql);
+  for (const table of SEED_ORDER) for (const sql of REGISTRY[table]?.seed ?? []) await admin.query(sql);
   const viewer = await admin.query("SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'viewer'");
   viewerRole = viewer.rows[0].id;
 }

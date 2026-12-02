@@ -413,6 +413,36 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_worker"],
   },
   {
+    name: "snippet_save",
+    args: "workspace_id uuid, target_snippet uuid, kind text, name text, body text, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "snippet_delete", args: "workspace_id uuid, snippet_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "hashtag_group_save",
+    args: "workspace_id uuid, target_group uuid, name text, tags text[], expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "hashtag_group_delete", args: "workspace_id uuid, group_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "template_save",
+    args: "workspace_id uuid, target_template uuid, name text, snapshot jsonb, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "template_delete", args: "workspace_id uuid, template_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "idea_save",
+    args: "workspace_id uuid, target_idea uuid, title text, body text, expected_version integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "idea_delete", args: "workspace_id uuid, idea_id uuid", callers: ["shoutory_app"] },
+  { name: "idea_link", args: "workspace_id uuid, idea_id uuid, post_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "mention_cache_put",
+    args: "workspace_id uuid, channel_id uuid, entries jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "calendar_events_after",
     args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
     callers: ["shoutory_app"],
