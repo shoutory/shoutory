@@ -95,6 +95,20 @@ const TABLES: readonly SealedTable[] = [
     aadOf: instanceAppAad,
   },
   {
+    batch: "instance_settings_reseal_batch",
+    write: "instance_settings_reseal_write",
+    prefix: "",
+    generationOf: (row) => row.generation as number,
+    // The settings key is the row id: each provider's secret is bound to its own name.
+    aadOf: (row, generation) => ({
+      formatVersion: FORMAT_VERSION,
+      scopeId: NIL_SCOPE,
+      ownerId: row.id,
+      credentialKind: "social_client_secret",
+      generation,
+    }),
+  },
+  {
     batch: "provider_apps_reseal_batch",
     write: "provider_apps_reseal_write",
     prefix: "secret_",

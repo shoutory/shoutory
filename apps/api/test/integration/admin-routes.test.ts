@@ -9,6 +9,7 @@ import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.j
 const FLAGS = "/api/v1/admin/flags";
 const SETTINGS = "/api/v1/admin/settings";
 const SIGNUP = `${SETTINGS}/signup_enabled`;
+const SOCIAL = "/api/v1/admin/social-providers/google";
 const override = (key: string) => `${FLAGS}/${key}/override`;
 const OFF = "admin-flag-off";
 const SET = "admin-flag-set";
@@ -94,6 +95,7 @@ const ROUTES: ["GET" | "PUT", string, unknown][] = [
   ["GET", SETTINGS, undefined],
   ["PUT", override(OFF), { on: true }],
   ["PUT", SIGNUP, { value: false }],
+  ["PUT", SOCIAL, {}],
 ];
 
 describe("admin routes: who may reach them", () => {
@@ -110,6 +112,7 @@ describe("admin routes: who may reach them", () => {
   it.each([
     ["PUT", override(OFF), { on: true }],
     ["PUT", SIGNUP, { value: false }],
+    ["PUT", SOCIAL, {}],
   ] as const)("%s %s answers 404 to a non-admin whose step-up is stale", async (method, path, body) => {
     await fx.admin((client) =>
       client.query("UPDATE app.session_step_ups SET at = at - interval '11 minutes' WHERE user_id = $1", [
@@ -123,6 +126,7 @@ describe("admin routes: who may reach them", () => {
   it.each([
     ["PUT", override(OFF), { on: true }],
     ["PUT", SIGNUP, { value: false }],
+    ["PUT", SOCIAL, {}],
   ] as const)(
     "%s %s without a recent step-up answers 403 step_up_required and changes nothing",
     async (method, path, body) => {

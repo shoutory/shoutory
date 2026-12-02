@@ -15,13 +15,23 @@ import type { Logger } from "../logging/logger.js";
 import { enqueueMail, type MailDeps, type MailInput } from "../mail/enqueue.js";
 import { type MailLocale, requestLocale } from "../mail/templates.js";
 import type { RouteAuth } from "../routes/define-route.js";
-import { SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
+import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
 import { DISABLED_PATHS } from "./paths.js";
 import { readSession } from "./session-check.js";
 import { digestSessionTokens } from "./session-token.js";
 import { signupAllowed } from "./signup-gate.js";
+import {
+  noteAccountCreated,
+  noteUserCreated,
+  type Deps as SocialDeps,
+  socialProviders,
+  socialSignupOpen,
+  withoutProviderTokens,
+} from "./social.js";
+import { createSocialAccounts, type SocialAccounts } from "./social-accounts.js";
+import { createSocialCredentials, type SocialCredentials } from "./social-credentials.js";
 import { createStepUp, type StepUp } from "./step-up.js";
 import { createThrottle, type Throttle } from "./throttle.js";
 import { secondFactorThrottle } from "./two-factor.js";
@@ -53,6 +63,8 @@ export interface AuthOptions {
   /** The `shoutory_app` role: a user reads their own re-check mark through it. */
   readonly appPool: AppPool;
   readonly fetch: (request: EgressRequest) => Promise<EgressResponse>;
+  /** Bound to the GitHub API host: the profile and address calls of a GitHub sign-in. */
+  readonly githubFetch: (request: EgressRequest) => Promise<EgressResponse>;
   readonly logger: Logger;
   readonly now?: () => number;
 }
@@ -66,6 +78,10 @@ export interface AuthService extends RouteAuth {
   readonly mail: MailDeps;
   readonly stepUp: StepUp;
   readonly passwords: PasswordGuard;
+  /** The operator's Google and GitHub credentials, cached for a short time. */
+  readonly social: SocialCredentials;
+  readonly logger: Logger;
+  readonly socialAccounts: SocialAccounts;
   /** The first verified user becomes instance owner; the call is idempotent. */
   claimOwner(userId: string): Promise<void>;
   signupGate(email: string): Promise<boolean>;
@@ -85,9 +101,11 @@ export interface AuthService extends RouteAuth {
 }
 
 export interface AuditEntry {
-  readonly action: "auth.sign_in" | "auth.step_up";
+  readonly action: "auth.sign_in" | "auth.step_up" | "auth.social_link" | "auth.social_unlink";
   readonly userId: string;
-  readonly method: "password" | "totp" | "backup_code" | "magic_link";
+  readonly method: "password" | "totp" | "backup_code" | "magic_link" | "social";
+  /** The provider of a social sign-in, link or unlink. */
+  readonly provider?: string;
   readonly requestId: string;
   readonly clientAddress: string;
 }
@@ -113,6 +131,7 @@ const ADVANCED = {
   cookies: {
     session_token: { name: SESSION_COOKIE, attributes: COOKIE },
     two_factor: { name: TWO_FACTOR_COOKIE, attributes: COOKIE },
+    state: { name: OAUTH_STATE_COOKIE, attributes: COOKIE },
   },
   ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
 } satisfies BetterAuthOptions["advanced"];
@@ -207,7 +226,19 @@ function magicLinkPlugin(options: AuthOptions, { queue }: Effects) {
   });
 }
 
-function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttle) {
+// An existing account takes a provider only through an address both sides have verified, never by a trusted-provider
+// shortcut, and never with a different address.
+const ACCOUNT = {
+  accountLinking: {
+    enabled: true,
+    trustedProviders: [],
+    allowDifferentEmails: false,
+    requireLocalEmailVerified: true,
+  },
+  updateAccountOnSignIn: false,
+} satisfies BetterAuthOptions["account"];
+
+function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttle, social: SocialDeps) {
   return betterAuth({
     baseURL: options.publicOrigin,
     secret: options.secret,
@@ -224,6 +255,8 @@ function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttl
     hooks: { before: secondFactorThrottle(throttle), after: linkSecondFactor },
     verification: { storeIdentifier: "hashed" },
     session: SESSION,
+    socialProviders: socialProviders(social),
+    account: ACCOUNT,
     rateLimit: { enabled: false },
     telemetry: { enabled: false },
     onAPIError: { throw: true },
@@ -231,9 +264,20 @@ function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttl
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => (signupAllowed(user.email) ? undefined : false),
-          after: async (user, context) => writeLocale(effects, user.id, context),
+          before: async (user) =>
+            signupAllowed(user.email) || socialSignupOpen(user.email) ? undefined : false,
+          after: async (user, context) => {
+            noteUserCreated();
+            await writeLocale(effects, user.id, context);
+          },
         },
+      },
+      account: {
+        create: {
+          before: async (account) => withoutProviderTokens(account),
+          after: async (account) => noteAccountCreated(account.userId),
+        },
+        update: { before: async (account) => withoutProviderTokens(account) },
       },
       session: {
         create: {
@@ -266,6 +310,15 @@ const notices = ({ queue }: Effects, link: string) => ({
     queue({ recipient, template: "magic_link_unknown_notice", locale, link }),
 });
 
+const signupGateOf = (pool: AuthOptions["pool"]) => async (email: string) => {
+  const answer = await pool.query("SELECT app.signup_gate($1) AS open", [email]);
+  return answer.rows[0]?.open === true;
+};
+
+// Its own purpose keeps this digest apart from the `session_ip` one.
+const auditIpHmac = (pepper: AuthOptions["pepper"]) => (address: string) =>
+  Buffer.from(pepperDigest(pepper, "audit_ip", address), "hex");
+
 export function createAuth(options: AuthOptions): AuthService {
   const deps = { keys: options.keys, pepper: options.pepper };
   const effects: Effects = {
@@ -280,11 +333,18 @@ export function createAuth(options: AuthOptions): AuthService {
     },
   };
   const throttle = createThrottle(options.pool, options.pepper);
-  const library = createLibrary(options, effects, throttle);
-  const stepUp = createStepUp(options.pool);
   const now = options.now ?? Date.now;
-  // Its own purpose keeps this digest apart from the `session_ip` one.
-  const ipHmac = (address: string) => Buffer.from(pepperDigest(options.pepper, "audit_ip", address), "hex");
+  const social = createSocialCredentials(options.pool, options.keys, options.logger, now);
+  const signupGate = signupGateOf(options.pool);
+  const library = createLibrary(options, effects, throttle, {
+    credentials: social,
+    githubFetch: options.githubFetch,
+    gate: signupGate,
+    now,
+    publicOrigin: options.publicOrigin,
+  });
+  const stepUp = createStepUp(options.pool);
+  const ipHmac = auditIpHmac(options.pepper);
   return {
     library,
     publicOrigin: options.publicOrigin,
@@ -292,25 +352,25 @@ export function createAuth(options: AuthOptions): AuthService {
     mail: deps,
     stepUp,
     passwords: createPasswordGuard(options),
+    social,
+    logger: options.logger,
+    socialAccounts: createSocialAccounts(options.pool),
     resolveSession: (headers) => readSession(library, headers, now),
     requireStepUp: (session) => stepUp.require(session),
     claimOwner: effects.claimOwner,
-    signupGate: async (email) => {
-      const answer = await options.pool.query("SELECT app.signup_gate($1) AS open", [email]);
-      return answer.rows[0]?.open === true;
-    },
+    signupGate,
     ...notices(effects, `${options.publicOrigin}/auth/sign-in`),
     ipHmac,
     now,
     bucketKey: (scope, subject) => pepperDigest(options.pepper, scope, subject),
-    audit: async ({ action, userId, method, requestId, clientAddress }) => {
+    audit: async ({ action, userId, method, provider, requestId, clientAddress }) => {
       try {
         await options.pool.query("SELECT app.audit_insert_instance($1, 'user', $2, $3, $4, $5)", [
           action,
           userId,
           requestId,
           ipHmac(clientAddress),
-          JSON.stringify({ method }),
+          JSON.stringify(provider === undefined ? { method } : { method, provider }),
         ]);
       } catch (error) {
         throw new Refusal("service_unavailable", "the audit write failed", {

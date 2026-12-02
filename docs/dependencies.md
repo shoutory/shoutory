@@ -182,7 +182,9 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Used for: email and password sign-up and sign-in, database sessions, email verification, password reset and change,
   and the second factor (the `better-auth/plugins/two-factor` entry: TOTP, backup codes in the `encrypted` mode),
   and sign-in by a mailed link (the `better-auth/plugins/magic-link` entry: its token store is bound to the browser's
-  nonce, its own routes are disabled and it is called in process only), behind our own route mount in
+  nonce, its own routes are disabled and it is called in process only), and sign-in with Google or GitHub (the library's
+  social providers, called in process; account linking only through a verified email on both sides, no provider token
+  kept, and the library's own social routes disabled), behind our own route mount in
   `apps/api/src/auth/`. The email OTP endpoints of the second-factor plugin are disabled. Our adapter
   wrapper stores session tokens as digests, and its built-in rate limit and telemetry are off. The breached-password
   plugin is not used: it fails closed, so `apps/api/src/auth/hibp.ts` is ours.

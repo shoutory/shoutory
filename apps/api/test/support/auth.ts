@@ -14,5 +14,6 @@ export const testAuth = (pool: AppPool, keys: KeyProvider, logger: Logger, publi
     pool,
     appPool: pool,
     fetch: () => Promise.reject(new TypeError("these tests never reach the network")),
+    githubFetch: () => Promise.reject(new TypeError("these tests never reach the network")),
     logger,
   });

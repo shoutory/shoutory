@@ -69,7 +69,7 @@ afterAll(() => db.drop());
 
 const fresh = () =>
   sql(`DELETE FROM app.channel_credentials; DELETE FROM app.channels; DELETE FROM app.provider_instance_apps;
-       DELETE FROM app.provider_apps;
+       DELETE FROM app.provider_apps; DELETE FROM app.instance_settings WHERE key LIKE 'social_%';
        DELETE FROM app.oauth_flows; DELETE FROM app.email_outbox; DELETE FROM app.link_shortener_configs`);
 
 const sealedColumns = (s: StoredSecret) => [
@@ -133,6 +133,45 @@ async function plantInstanceApp(): Promise<string> {
     [id, PROVIDER, HOST, SCOPES, ...sealedColumns(sealed)],
   );
   return id;
+}
+
+// The operator's social sign-in secret: a sealed envelope in the instance settings, bound to its own key name.
+const SOCIAL_KEY = "social_google_client_secret";
+const SOCIAL_SECRET = "rotation-social-secret-canary-1";
+async function plantSocialSecret(): Promise<void> {
+  const sealed = seal(SOCIAL_SECRET, aadOf(NIL_SCOPE, SOCIAL_KEY, "social_client_secret", 1), OLD);
+  const b64 = (value: Buffer) => value.toString("base64");
+  await sql("INSERT INTO app.instance_settings (key, value) VALUES ($1, $2::jsonb)", [
+    SOCIAL_KEY,
+    JSON.stringify({
+      formatVersion: sealed.formatVersion,
+      keyId: sealed.keyId,
+      iv: b64(sealed.iv),
+      ciphertext: b64(sealed.ciphertext),
+      tag: b64(sealed.tag),
+      wrapIv: b64(sealed.wrapIv),
+      wrapTag: b64(sealed.wrapTag),
+      wrappedDek: b64(sealed.wrappedDek),
+      generation: 1,
+    }),
+  ]);
+}
+
+async function storedSocial() {
+  const [row] = await sql("SELECT value FROM app.instance_settings WHERE key = $1", [SOCIAL_KEY]);
+  const value = row?.value as Record<string, string | number>;
+  const bytes = (field: string) => Buffer.from(String(value[field]), "base64");
+  const stored: StoredSecret = {
+    formatVersion: Number(value.formatVersion),
+    keyId: String(value.keyId),
+    iv: bytes("iv"),
+    ciphertext: bytes("ciphertext"),
+    tag: bytes("tag"),
+    wrapIv: bytes("wrapIv"),
+    wrapTag: bytes("wrapTag"),
+    wrappedDek: bytes("wrappedDek"),
+  };
+  return { value, stored };
 }
 
 async function plantProviderApp(): Promise<string> {
@@ -201,6 +240,7 @@ describe("a key rotation", () => {
     channel = await plantOne();
     appId = await plantInstanceApp();
     providerAppId = await plantProviderApp();
+    await plantSocialSecret();
     await plantFlowAndLink();
   });
 
@@ -242,6 +282,20 @@ describe("a key rotation", () => {
     expect([row?.key_key_id, row?.generation]).toEqual(["k2", 2]);
     const opened = open(storedOf(row ?? {}, "key_"), shortenerKeyAad(WS, shortenerId, 2), NEW, salts.get(WS));
     expect(opened.expose()).toBe(SHORTENER_KEY);
+  });
+});
+
+// Runs after the rotation above, which planted and resealed the secret.
+describe("the social sign-in secret in the instance settings after a rotation", () => {
+  it("stays readable with the old key gone, one generation on, and bound to its own key name", async () => {
+    const { value, stored } = await storedSocial();
+    expect([value.keyId, value.generation]).toEqual(["k2", 2]);
+    expect(open(stored, aadOf(NIL_SCOPE, SOCIAL_KEY, "social_client_secret", 2), NEW).expose()).toBe(
+      SOCIAL_SECRET,
+    );
+    expect(() =>
+      open(stored, aadOf(NIL_SCOPE, "social_github_client_secret", "social_client_secret", 2), NEW),
+    ).toThrow(EnvelopeError);
   });
 });
 

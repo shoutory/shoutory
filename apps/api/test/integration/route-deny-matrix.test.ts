@@ -271,10 +271,15 @@ const PUBLIC = [
   "/api/auth/two-factor/verify-backup-code",
   "/api/auth/two-factor/verify-totp",
   "/api/auth/verify-email",
+  "/api/auth/callback/{id}",
+  "/api/auth/social/providers",
+  "/api/auth/social/start",
 ];
 
 const STEP_UP = [
   "/api/auth/change-password",
+  "/api/auth/social/link",
+  "/api/auth/social/unlink",
   "/api/auth/two-factor/disable",
   "/api/auth/two-factor/enable",
   "/api/auth/two-factor/generate-backup-codes",

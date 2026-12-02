@@ -21,6 +21,7 @@ import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
 import { RANGE_HOST } from "./auth/hibp.js";
+import { GITHUB_API_HOST } from "./auth/social-credentials.js";
 import type { HealthProvider } from "./channels/health.js";
 import { type CliIo, run } from "./cli/main.js";
 import { refuseEgress } from "./jobs/ledger/held.js";
@@ -84,6 +85,12 @@ function operatorOf(config: Config): OperatorPolicy {
 function boundEgress(config: Config) {
   const operator = operatorOf(config);
   const request = { kind: "provider", egressHosts: [RANGE_HOST] } as const;
+  return (req: EgressRequest) => egressFetch(req, { request, operator });
+}
+
+function githubEgress(config: Config) {
+  const operator = operatorOf(config);
+  const request = { kind: "provider", egressHosts: [GITHUB_API_HOST] } as const;
   return (req: EgressRequest) => egressFetch(req, { request, operator });
 }
 
@@ -167,6 +174,7 @@ function createServerAuth(
     pool: pools.authPool,
     appPool: pools.pool,
     fetch: boundEgress(config),
+    githubFetch: githubEgress(config),
     logger,
   });
 }

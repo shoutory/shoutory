@@ -91,7 +91,7 @@ export function StartError({ failure, testId }: { failure: StartFailure; testId:
 }
 
 // The browser is sent only to an https address from the server's answer, never one from a query, prop or storage.
-function httpsAddress(value: string): string | null {
+export function httpsAddress(value: string): string | null {
   try {
     const url = new URL(value);
     return url.protocol === "https:" ? url.href : null;

@@ -34,10 +34,16 @@ export interface ErrorPage {
 export const EXEMPT: Readonly<Record<string, string>> = {
   admin: "the admin frame; its index only redirects to the flags screen",
   "auth/sign-in": "a redirect to the sign-in screen, for the link in a mailed message",
+  "auth/social/done": "a moment of text before it sends the browser on to the start page",
 };
 
 // The mailed-link part the pages accept in shape: they open and consume nothing, so any 43 base64url characters show
 // the screen.
+const SOCIAL = [
+  { id: "google", name: "Google" },
+  { id: "github", name: "GitHub" },
+];
+
 const LINK_PART = "e2e-quality-link-0123456789-ABCDEFGHIJKLMNO";
 
 // A refusal the person never sees still means the page is not as built. Events are recorded by `setPreferences`.
@@ -806,6 +812,18 @@ export const SCREENS: readonly Screen[] = [
       await page.getByTestId("link-email").waitFor();
     },
   },
+  {
+    id: "sign-in-social",
+    pattern: "/sign-in",
+    audience: "signed-out",
+    open: async (page, context) => {
+      // The image has no provider credentials, so the list is fixed to show both buttons.
+      await page.route("**/api/auth/social/providers", (route) => route.fulfill({ json: SOCIAL }));
+      await visit(() => "/sign-in")(page, context);
+      await page.getByTestId("social-google").waitFor();
+    },
+  },
+  signedOut("social-error", "/auth/social/error", "/auth/social/error?reason=not_linked"),
   signedOut("invite", "/invite/:token", `/invite/${LINK_PART}`),
   signedOut("session-expired", "/session-expired"),
   signedOut("about", "/about"),
@@ -813,6 +831,31 @@ export const SCREENS: readonly Screen[] = [
   founder("start", "/", () => "/"),
   founder("profile", "/account/profile", () => "/account/profile"),
   founder("security", "/account/security", () => "/account/security", ["sessions-scroll"]),
+  {
+    id: "security-providers",
+    pattern: "/account/security",
+    audience: "founder",
+    scrollRegions: ["sessions-scroll"],
+    open: async (page, context) => {
+      await page.route("**/api/auth/social/providers", (route) => route.fulfill({ json: SOCIAL }));
+      await page.route("**/api/auth/social/accounts", (route) =>
+        route.fulfill({
+          json: {
+            accounts: [
+              {
+                id: "0190a000-0000-7000-8000-0000000000e1",
+                provider: "github",
+                linked_at: "2026-11-20T10:00:00Z",
+              },
+            ],
+            can_unlink: true,
+          },
+        }),
+      );
+      await visit(() => "/account/security")(page, context);
+      await page.locator("#linked-heading").waitFor();
+    },
+  },
   founder("two-factor-setup", "/account/security/two-factor", () => "/account/security/two-factor"),
   founder("workspace", "/w/:ws", (c) => `/w/${c.workspace}`),
   {
@@ -1013,6 +1056,33 @@ export const SCREENS: readonly Screen[] = [
   founder("system", "/admin/system", () => "/admin/system"),
   founder("releases", "/admin/releases", () => "/admin/releases"),
   founder("providers", "/admin/providers", () => "/admin/providers"),
+  {
+    id: "providers-configured",
+    pattern: "/admin/providers",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.route("**/api/v1/admin/social-providers", (route) =>
+        route.fulfill({
+          json: {
+            data: [
+              {
+                id: "google",
+                configured: true,
+                redirect_uri: "https://app.example.test/api/auth/callback/google",
+              },
+              {
+                id: "github",
+                configured: false,
+                redirect_uri: "https://app.example.test/api/auth/callback/github",
+              },
+            ],
+          },
+        }),
+      );
+      await visit(() => "/admin/providers")(page, context);
+      await page.getByTestId("social-state-google").waitFor();
+    },
+  },
   founder("signup-switch", "/admin/signup", () => "/admin/signup"),
 ];
 

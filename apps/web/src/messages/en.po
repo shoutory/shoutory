@@ -2709,7 +2709,7 @@ msgstr "Reference"
 
 #. js-lingui-explicit-id
 msgid "admin.providers.intro"
-msgstr "Register each provider's app with the redirect URI below. This screen changes nothing."
+msgstr "Register each provider's app with the redirect URI below. Only the sign-in credentials can be saved here."
 
 #. js-lingui-explicit-id
 msgid "media.state.rejected"
@@ -8089,3 +8089,187 @@ msgstr "Use a password instead"
 #. js-lingui-explicit-id
 msgid "auth.sign_in.by_link"
 msgstr "Email me a sign-in link"
+
+#. js-lingui-explicit-id
+msgid "auth.social.continue"
+msgstr "Continue with <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "auth.social.heading"
+msgstr "Or sign in with"
+
+#. js-lingui-explicit-id
+msgid "auth.social.unverified.what"
+msgstr "That email is not verified with the provider"
+
+#. js-lingui-explicit-id
+msgid "auth.social.unverified.meaning"
+msgstr "Verify the email address there and try again, or sign in another way."
+
+#. js-lingui-explicit-id
+msgid "auth.social.not_linked.what"
+msgstr "That sign-in could not be connected to an account"
+
+#. js-lingui-explicit-id
+msgid "auth.social.not_linked.meaning"
+msgstr "If you already have an account with this email, confirm the email with the link we sent you or reset your password, then try again."
+
+#. js-lingui-explicit-id
+msgid "auth.social.closed.what"
+msgstr "Sign-up is closed on this installation"
+
+#. js-lingui-explicit-id
+msgid "auth.social.closed.meaning"
+msgstr "Ask the person who runs it for an invitation."
+
+#. js-lingui-explicit-id
+msgid "auth.social.state.what"
+msgstr "Your sign-in expired"
+
+#. js-lingui-explicit-id
+msgid "auth.social.state.meaning"
+msgstr "Start again from the sign-in page."
+
+#. js-lingui-explicit-id
+msgid "auth.social.denied.what"
+msgstr "The sign-in was cancelled"
+
+#. js-lingui-explicit-id
+msgid "auth.social.denied.meaning"
+msgstr "Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "auth.social.refused.what"
+msgstr "The provider did not accept the sign-in"
+
+#. js-lingui-explicit-id
+msgid "auth.social.refused.meaning"
+msgstr "Nothing was changed. Try again, or sign in another way."
+
+#. js-lingui-explicit-id
+msgid "auth.social.done.title"
+msgstr "Finishing up"
+
+#. js-lingui-explicit-id
+msgid "account.social.linked_notice"
+msgstr "The provider is linked to your account."
+
+#. js-lingui-explicit-id
+msgid "auth.social.done.body"
+msgstr "One moment."
+
+#. js-lingui-explicit-id
+msgid "auth.social.error.title"
+msgstr "We could not sign you in"
+
+#. js-lingui-explicit-id
+msgid "auth.social.error.back"
+msgstr "Back to sign in"
+
+#. js-lingui-explicit-id
+msgid "account.social.title"
+msgstr "Sign in with a provider"
+
+#. js-lingui-explicit-id
+msgid "account.social.confirm"
+msgstr "Linking or removing a provider asks you to confirm your password. If you signed up with a provider and have no password yet, <0>set one with a reset email</0> first. A provider links only when its email is the same as this account's."
+
+#. js-lingui-explicit-id
+msgid "account.social.list"
+msgstr "Linked providers"
+
+#. js-lingui-explicit-id
+msgid "account.social.link"
+msgstr "Link <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "account.social.only_method"
+msgstr "This is your only way to sign in. Set a password or link another provider first."
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink_title"
+msgstr "Remove <0>{name}</0> sign-in"
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink_confirm"
+msgstr "Remove sign-in"
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink_body"
+msgstr "You will no longer be able to sign in with <0>{name}</0>. Your account, your data and your other ways to sign in stay as they are."
+
+#. js-lingui-explicit-id
+msgid "account.social.last_method.what"
+msgstr "This is your only way to sign in"
+
+#. js-lingui-explicit-id
+msgid "account.social.last_method.meaning"
+msgstr "Set a password or link another provider first. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "account.social.not_unlinkable.what"
+msgstr "That sign-in method cannot be removed"
+
+#. js-lingui-explicit-id
+msgid "account.social.not_unlinkable.meaning"
+msgstr "Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "admin.social.title"
+msgstr "Sign in with a provider"
+
+#. js-lingui-explicit-id
+msgid "admin.social.github_note"
+msgstr "Register an OAuth App, not a GitHub App, and ask for the user:email permission only."
+
+#. js-lingui-explicit-id
+msgid "admin.social.client_id"
+msgstr "Client ID"
+
+#. js-lingui-explicit-id
+msgid "admin.social.client_secret"
+msgstr "Client secret"
+
+#. js-lingui-explicit-id
+msgid "admin.social.save"
+msgstr "Save credentials"
+
+#. js-lingui-explicit-id
+msgid "admin.social.replace"
+msgstr "Replace credentials"
+
+#. js-lingui-explicit-id
+msgid "admin.social.saved"
+msgstr "Saved. The secret is stored sealed and is not shown again."
+
+#. js-lingui-explicit-id
+msgid "admin.social.is_set"
+msgstr "Set. People can sign in with it."
+
+#. js-lingui-explicit-id
+msgid "admin.social.not_set"
+msgstr "Not set. The sign-in page does not offer it."
+
+#. js-lingui-explicit-id
+msgid "admin.social.redirect"
+msgstr "Redirect URI to register:"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear"
+msgstr "Remove credentials"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear_title"
+msgstr "Remove <0>{name}</0> credentials"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear_confirm"
+msgstr "Remove credentials"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear_body"
+msgstr "Sign-in with <0>{name}</0> stops being offered. People already linked keep their account and their other ways to sign in."

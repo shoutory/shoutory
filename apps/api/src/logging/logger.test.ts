@@ -151,6 +151,15 @@ describe("every redacted key (authorization, cookie, token and the rest) is reda
     "currentPassword",
     "totpURI",
     "backupCodes",
+    "state",
+    "access_token",
+    "accessToken",
+    "refresh_token",
+    "refreshToken",
+    "id_token",
+    "idToken",
+    "client_secret",
+    "clientSecret",
   ];
   const variants = (key: string) => [
     key,

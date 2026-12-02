@@ -4,6 +4,7 @@ import { useLoad } from "../account/use-load";
 import { Listed } from "../settings/member-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
+import { SocialCredentials } from "./social-credentials";
 
 const providerSchema = z.object({
   id: z.string(),
@@ -102,9 +103,11 @@ export function ProvidersPage() {
       </h1>
       <p className="max-w-prose text-sm">
         <Trans id="admin.providers.intro">
-          Register each provider's app with the redirect URI below. This screen changes nothing.
+          Register each provider's app with the redirect URI below. Only the sign-in credentials can be saved
+          here.
         </Trans>
       </p>
+      <SocialCredentials />
       <Listed state={state} reload={reload}>
         {(providers) =>
           providers.length === 0 ? (

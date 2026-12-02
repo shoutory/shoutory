@@ -77,8 +77,16 @@ export const audit = (
   action: AuditEntry["action"],
   userId: string,
   method: AuditEntry["method"],
+  provider?: string,
 ): Promise<void> =>
-  ctx.auth.audit({ action, userId, method, requestId: ctx.c.get("requestId"), clientAddress: ctx.ip });
+  ctx.auth.audit({
+    action,
+    userId,
+    method,
+    ...(provider === undefined ? {} : { provider }),
+    requestId: ctx.c.get("requestId"),
+    clientAddress: ctx.ip,
+  });
 
 export const pass = async (ctx: Ctx): Promise<Response> => {
   const { data, cookies } = await forward(ctx);

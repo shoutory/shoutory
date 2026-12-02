@@ -187,8 +187,24 @@ describe("the fill job makes what the plan says in the week ahead", () => {
 describe("how many pools a tick looks at", () => {
   const checked = async () =>
     (await rows("SELECT id FROM app.evergreen_pools WHERE last_fill_at IS NOT NULL")).length;
+  // Eleven queues with a slot a day and an empty pool each, in one statement.
+  const plantEleven = () =>
+    rows(
+      `WITH queues AS (
+         INSERT INTO app.queues (workspace_id, name, tz)
+         SELECT $1, 'job-queue', 'UTC' FROM generate_series(1, 11) RETURNING id
+       ), linked AS (
+         INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM queues
+       ), slots AS (
+         INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
+         SELECT $1, id, d, '09:00' FROM queues, generate_series(1, 7) AS d
+       )
+       INSERT INTO app.evergreen_pools (workspace_id, queue_id, min_gap_days, created_by)
+       SELECT $1, id, 30, $3 FROM queues`,
+      [ws, channel, author],
+    );
   it("looks at ten and leaves the eleventh for the next tick, which looks at the one left", async () => {
-    for (let made = 0; made < 11; made++) await plantPool(await plantQueue(), []);
+    await plantEleven();
     await run();
     expect(await checked()).toBe(10);
     await run();

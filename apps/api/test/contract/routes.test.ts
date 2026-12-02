@@ -36,10 +36,11 @@ describe("route registration", () => {
     const registered = registeredRoutes(app);
     expect(registered.length).toBeGreaterThanOrEqual(3);
     for (const route of registered) expect(POLICIES, `${route.method} ${route.path}`).toContain(route.policy);
-    // Only the SPA shell route may opt out of the strict query schema.
+    // Only the SPA shell route and the provider sign-in callback (a provider adds its own parameters) may opt out of
+    // the strict query schema.
     expect(
       registered.filter((route) => route.looseQuery).map((route) => `${route.method} ${route.path}`),
-    ).toEqual(["GET /*"]);
+    ).toEqual(["GET /api/auth/callback/:id", "GET /*"]);
     // A route added straight to the Hono instance is visible in app.routes but not in the registry.
     const handlers = app.routes.filter((route) => route.method !== "ALL");
     const keys = new Set(registered.map((route) => `${route.method} ${route.path}`));

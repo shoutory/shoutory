@@ -30,6 +30,7 @@ export function withoutForgedSession(headers: Headers): Headers {
 
 export const TWO_FACTOR_COOKIE = "__Host-shoutory_two_factor";
 export const LINK_NONCE_COOKIE = "__Host-shoutory_link_nonce";
+export const OAUTH_STATE_COOKIE = "__Host-shoutory_oauth_state";
 
 export function cookieValue(headers: Headers, name: string): string | undefined {
   for (const pair of (headers.get("cookie") ?? "").split(";")) {
@@ -39,11 +40,11 @@ export function cookieValue(headers: Headers, name: string): string | undefined 
   return undefined;
 }
 
-/** Only our two cookies leave a library answer: it also expires cookies of features we do not use. */
+const AUTH_COOKIES = [SESSION_COOKIE, TWO_FACTOR_COOKIE, OAUTH_STATE_COOKIE];
+
+/** Only our own cookies leave a library answer: it also expires cookies of features we do not use. */
 export const authCookies = (headers: Headers): string[] =>
-  headers
-    .getSetCookie()
-    .filter((line) => line.startsWith(`${SESSION_COOKIE}=`) || line.startsWith(`${TWO_FACTOR_COOKIE}=`));
+  headers.getSetCookie().filter((line) => AUTH_COOKIES.some((name) => line.startsWith(`${name}=`)));
 
 export const sessionCookies = (headers: Headers): string[] =>
   headers.getSetCookie().filter((line) => line.startsWith(`${SESSION_COOKIE}=`));

@@ -83,8 +83,12 @@ describe("the provider apps screen", () => {
     expect(fixed.textContent).toContain(ADMIN_PROVIDERS[0]?.redirect_uri);
     expect(fixed.querySelector('[dir="ltr"]')?.textContent).toBe(ADMIN_PROVIDERS[0]?.redirect_uri);
     expect(rowOf(host, "Instance Network").textContent).toMatch(/registers itself on each server/i);
-    expect(host.querySelector("main button, main input")).toBeNull();
-    expect(adminCalls(stub).map(([url]) => url)).toEqual(["/api/v1/admin/providers"]);
+    expect(host.querySelector('[data-testid="providers-scroll"] :is(button, input)')).toBeNull();
+    // The channel-provider table is read-only; the sign-in credentials above it read their own list.
+    expect(adminCalls(stub).map(([url]) => url)).toEqual([
+      "/api/v1/admin/social-providers",
+      "/api/v1/admin/providers",
+    ]);
   });
 
   it("scrolls inside a named region that takes focus, so a keyboard can reach a table wider than the screen", async () => {
@@ -126,6 +130,6 @@ describe("the provider apps screen", () => {
     click(byText(host.querySelector("main") as HTMLElement, "button", "Retry"));
     await settle();
     expect(rowOf(host, "Fixture Network")).not.toBeNull();
-    expect(adminCalls(stub)).toHaveLength(2);
+    expect(adminCalls(stub).filter(([url]) => url === "/api/v1/admin/providers")).toHaveLength(2);
   });
 });

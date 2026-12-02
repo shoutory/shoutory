@@ -12,6 +12,16 @@ const CENSORED_KEYS: ReadonlySet<string> = new Set([
   "apikey",
   "newpassword",
   "currentpassword",
+  // The sign-in state ties a browser to its provider round trip; the provider's tokens and client secret never log.
+  "state",
+  "access_token",
+  "accesstoken",
+  "refresh_token",
+  "refreshtoken",
+  "id_token",
+  "idtoken",
+  "client_secret",
+  "clientsecret",
   // The user's own TOTP URI and backup codes appear once, in the enrolment answers, and never in a log.
   "totpuri",
   "backupcodes",

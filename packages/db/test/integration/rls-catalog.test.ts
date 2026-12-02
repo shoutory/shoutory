@@ -286,6 +286,23 @@ const DEFINERS: Definer[] = [
   { name: "signup_gate", args: "email text", callers: ["shoutory_auth"] },
   { name: "signup_open", args: "", callers: ["shoutory_auth", "shoutory_app"] },
   { name: "instance_settings_read", args: "", callers: ["shoutory_app"] },
+  {
+    name: "social_provider_set",
+    args: "p_provider text, p_client_id text, p_secret jsonb, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "social_secret_generation", args: "p_provider text", callers: ["shoutory_app"] },
+  { name: "social_providers_runtime", args: "", callers: ["shoutory_auth"] },
+  {
+    name: "instance_settings_reseal_batch",
+    args: "lim integer, active_key_id text, after_id text",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "instance_settings_reseal_write",
+    args: RESEAL_WRITE.replace("p_id uuid", "p_id text"),
+    callers: ["shoutory_worker"],
+  },
   { name: "audit_chain_check", args: "day date", callers: ["shoutory_owner"] },
   { name: "worker_heartbeat", args: "worker_id text, role text", callers: ["shoutory_worker"] },
   { name: "zone_recompute_candidates", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },

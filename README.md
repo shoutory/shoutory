@@ -330,6 +330,23 @@ code and cannot manage the second factor until they have a code of the app again
 Changing `SHOUTORY_SESSION_SECRET` signs every person out at once, and every second-factor enrolment stops working,
 because the secret that sealed it can no longer open it: each person must enrol the authenticator app again. Rotate it only after a leak, and tell people first.
 
+### Sign in with Google or GitHub
+
+Neither provider is on until the operator saves its credentials: an instance admin opens Admin, Provider apps, and enters
+the client ID and client secret of an app registered with that provider. The redirect addresses to register are
+`<SHOUTORY_PUBLIC_ORIGIN>/api/auth/callback/google` and `<SHOUTORY_PUBLIC_ORIGIN>/api/auth/callback/github` (the screen
+shows them). For GitHub register an OAuth App, not a GitHub App, and request the `user:email` permission only. The secret
+is sealed under the active key, never shown again and moved by `shoutory secrets reseal`; clearing it switches the provider
+off. A change takes effect on the instance that served it at once and on others within 30 seconds.
+
+A provider signs a person in only with an email address it vouches for (Google's verified flag; GitHub's primary and
+verified address). A provider identity is attached to an existing account only when both emails are verified and equal;
+an unverified local account is never linked or signed in this way. A new person can sign up with a provider only where
+sign-up is open or they were invited. The provider's access tokens are not kept. An account with two-step verification
+still asks for its code after the provider returns. Linking and removing a provider ask for an identity check, and the last
+way to sign in cannot be removed; a person who signed up with a provider has no password and sets one through the password
+reset email to pass an identity check.
+
 ### Mail
 
 A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Marketing mail is a

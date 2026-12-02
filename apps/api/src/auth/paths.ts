@@ -1,6 +1,7 @@
 import { passwordPolicy } from "@shoutory/core/password";
 import { z } from "zod";
 import { nameOf } from "../names.js";
+import { SOCIAL_PROVIDERS } from "./social-credentials.js";
 
 export const AUTH_BASE = "/api/auth";
 
@@ -11,6 +12,7 @@ const userOut = z.object({ name: z.string(), email: z.string(), emailVerified: z
 const status = z.object({ status: z.boolean() });
 const personName = nameOf(100);
 const code = z.string().regex(/^\d{6}$/);
+const socialProvider = z.enum(SOCIAL_PROVIDERS);
 
 type AuthPolicy = "public" | "session" | "step_up";
 
@@ -24,6 +26,8 @@ export interface AuthPath {
   /** Allowlist of the library's 2xx answer: unknown keys, `token` among them, are dropped. */
   readonly answer?: z.ZodType<unknown>;
   readonly forced?: Readonly<Record<string, unknown>>;
+  /** A provider adds its own query parameters to the address it sends the browser back to. */
+  readonly looseQuery?: boolean;
 }
 
 const sessionOut = z.object({ user: userOut.extend({ id: z.string() }) });
@@ -154,6 +158,30 @@ export const AUTH_PATHS: readonly AuthPath[] = [
     ours: true,
     body: z.strictObject({ name: personName }),
   },
+  { method: "GET", path: `${AUTH_BASE}/social/providers`, policy: "public", ours: true },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/social/start`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({ provider: socialProvider }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/social/link`,
+    policy: "step_up",
+    ours: true,
+    body: z.strictObject({ provider: socialProvider }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/social/unlink`,
+    policy: "step_up",
+    ours: true,
+    body: z.strictObject({ accountId: z.uuid() }),
+  },
+  { method: "GET", path: `${AUTH_BASE}/social/accounts`, policy: "session", ours: true },
+  { method: "GET", path: `${AUTH_BASE}/callback/{id}`, policy: "public", ours: true, looseQuery: true },
   { method: "GET", path: `${AUTH_BASE}/two-factor/status`, policy: "session", ours: true },
   { method: "GET", path: `${AUTH_BASE}/sessions`, policy: "session", ours: true },
   {

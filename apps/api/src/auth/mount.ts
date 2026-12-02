@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
 import { requestLocale } from "../mail/templates.js";
 import { type App, defineRoute } from "../routes/define-route.js";
@@ -21,6 +22,7 @@ import { LINK_HANDLERS } from "./link-handlers.js";
 import { AUTH_BASE, AUTH_PATHS } from "./paths.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.js";
 import { allowSignup } from "./signup-gate.js";
+import { SOCIAL_HANDLERS } from "./social-handlers.js";
 
 /**
  * A closed instance without an invitation for the address: the same throttles, password screen and one password hash
@@ -152,6 +154,7 @@ const revokeOthers: Handler = async (ctx) => {
 const HANDLERS: Readonly<Record<string, Handler>> = {
   ...CREDENTIAL_HANDLERS,
   ...LINK_HANDLERS,
+  ...SOCIAL_HANDLERS,
   [`POST ${AUTH_BASE}/sign-up/email`]: signUp,
   [`POST ${AUTH_BASE}/sign-in/email`]: signIn,
   [`POST ${AUTH_BASE}/sign-out`]: pass,
@@ -175,6 +178,9 @@ export function registerAuthRoutes(app: App, auth: AuthService): void {
       policy: row.policy,
       access: row.policy === "public" ? "none" : "user",
       cookieOnly: true,
+      ...(row.looseQuery
+        ? { looseQuery: true, query: z.object({}), params: z.strictObject({ id: z.string().max(32) }) }
+        : {}),
       ...(row.body ? { body: row.body } : {}),
       handler: ({ body, c, clientAddress, inUserTx }) =>
         handler({ auth, row, body: (body ?? {}) as Record<string, unknown>, c, ip: clientAddress, inUserTx }),

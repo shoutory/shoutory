@@ -11,6 +11,7 @@ import { TextField } from "../ui/text-field";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
 import { EmailLinkForm } from "./link";
+import { SocialButtons } from "./social";
 
 const answer = z.union([
   z.object({ user: z.object({ id: z.string() }) }),
@@ -141,6 +142,7 @@ export function SignInPage() {
       <Button data-testid="sign-in-by-link" onPress={() => setByLink(true)}>
         <Trans id="auth.sign_in.by_link">Email me a sign-in link</Trans>
       </Button>
+      <SocialButtons returnTo={returnTo} />
       {failure?.code === "email_not_verified" ? <ResendLink email={email} /> : null}
       {failure?.code === "password_reset_required" ? (
         <Link to="/forgot" className="text-link underline">

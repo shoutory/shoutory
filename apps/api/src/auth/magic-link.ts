@@ -5,10 +5,12 @@ import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { createAuthMiddleware } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { MAGIC_LINK_MINUTES } from "../mail/templates.js";
+import { noteTwoFactor } from "./social.js";
 
 export const MAGIC_LINK_SECONDS = MAGIC_LINK_MINUTES * 60;
 const CHALLENGE_SECONDS = 10 * 60;
 const VERIFY_PATH = "/magic-link/verify";
+const CALLBACK_PATH = "/callback/:id";
 
 // The browser that asked for a link holds a nonce in a cookie. The stored digest of the token covers the nonce, so
 // another browser, or a mail scanner with no cookie, computes a different digest and finds no link.
@@ -29,7 +31,7 @@ export function boundTokenDigest(pepper: SealedSecret, token: string): string {
  * signed cookie and its two verification rows, which the code check then reads.
  */
 export const linkSecondFactor = createAuthMiddleware(async (ctx) => {
-  if (ctx.path !== VERIFY_PATH) return;
+  if (ctx.path !== VERIFY_PATH && ctx.path !== CALLBACK_PATH) return;
   const signedIn = ctx.context.newSession;
   if (!signedIn?.user.twoFactorEnabled) return;
   deleteSessionCookie(ctx, true);
@@ -49,5 +51,10 @@ export const linkSecondFactor = createAuthMiddleware(async (ctx) => {
     expiresAt,
   });
   await ctx.setSignedCookie(cookie.name, identifier, ctx.context.secret, cookie.attributes);
+  // A provider callback answers with a redirect the handler builds, so it only learns the challenge was set.
+  if (ctx.path === CALLBACK_PATH) {
+    noteTwoFactor();
+    return;
+  }
   return ctx.json({ twoFactorRedirect: true });
 });

@@ -144,6 +144,13 @@ export interface Api {
   mailTest?: Answer;
   adminSystem?: Answer;
   adminProviders?: Answer;
+  socialProviders?: Answer;
+  adminSocial?: Answer;
+  socialAccounts?: Answer;
+  socialStart?: Answer;
+  socialLink?: Answer;
+  socialUnlink?: Answer;
+  setSocial?: Answer;
   channel?: Answer;
   channelList?: (query: URLSearchParams, workspace: string) => Response | Promise<Response>;
   providers?: Answer;
@@ -582,6 +589,29 @@ function moreAnswers(api: Api): Record<string, Answer> {
   };
 }
 
+export const adminSocialRows = (configured: string[]) =>
+  ["google", "github"].map((id) => ({
+    id,
+    configured: configured.includes(id),
+    redirect_uri: `https://app.example.test/api/auth/callback/${id}`,
+  }));
+
+// The social routes answer bare, like the library's; the admin write is in our envelope.
+function socialAnswers(api: Api): Record<string, Answer> {
+  const toProvider = () => json({ url: "https://accounts.example.test/auth" });
+  const configured = () => json({ data: { configured: true } });
+  return {
+    "/api/auth/social/providers": api.socialProviders ?? (() => json([])),
+    "/api/v1/admin/social-providers:GET": api.adminSocial ?? (() => json({ data: adminSocialRows([]) })),
+    "/api/auth/social/accounts": api.socialAccounts ?? (() => json({ accounts: [], can_unlink: false })),
+    "/api/auth/social/start": api.socialStart ?? toProvider,
+    "/api/auth/social/link": api.socialLink ?? toProvider,
+    "/api/auth/social/unlink": api.socialUnlink ?? (() => json({ status: true })),
+    "/api/v1/admin/social-providers/google:PUT": api.setSocial ?? configured,
+    "/api/v1/admin/social-providers/github:PUT": api.setSocial ?? configured,
+  };
+}
+
 export function stubApi(api: Api = {}) {
   const answers: Record<string, Answer> = {
     "/api/auth/get-session": api.session ?? (() => json(SESSION)),
@@ -595,6 +625,7 @@ export function stubApi(api: Api = {}) {
     "/api/auth/verify-password": api.verifyPassword ?? (() => json({ status: true })),
     "/api/auth/send-verification-email": api.resend ?? (() => json({ status: true })),
     ...moreAnswers(api),
+    ...socialAnswers(api),
     ...securityAnswers(api),
   };
   const stub = vi.fn((path: string, init?: RequestInit) => {

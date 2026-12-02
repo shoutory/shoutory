@@ -13,6 +13,7 @@ import { type AuthService, createAuth } from "../../../src/auth/auth.js";
 import { createLogger } from "../../../src/logging/logger.js";
 import { emailLinkAad } from "../../../src/mail/enqueue.js";
 import { createEventHub, type EventHub } from "../../../src/realtime/hub.js";
+import { SocialFake } from "./social-fake.js";
 
 export const env = readTestEnv();
 export const ORIGIN = "https://app.example.test";
@@ -23,6 +24,9 @@ export const SAMPLE: Record<string, unknown> = {
   "/api/auth/sign-up/email": { name: "Test", email: "table-1@example.test", password: PASSWORD },
   "/api/auth/sign-in/email": { email: "table-1@example.test", password: PASSWORD },
   "/api/auth/sign-in/magic-link": { email: "table-1@example.test" },
+  "/api/auth/social/start": { provider: "google" },
+  "/api/auth/social/link": { provider: "google" },
+  "/api/auth/social/unlink": { accountId: "00000000-0000-7000-8000-000000000001" },
   "/api/auth/magic-link/confirm": { token: "token-sample-1" },
   "/api/auth/sign-out": {},
   "/api/auth/send-verification-email": { email: "table-1@example.test" },
@@ -94,6 +98,7 @@ export interface Fixture {
   admin<T>(run: (client: AdminClient) => Promise<T>): Promise<T>;
   signedIn(email: string, peer?: string): Promise<string>;
   readonly hibp: HibpFake;
+  readonly social: SocialFake;
   enrolled(email: string): Promise<Enrolled>;
   /** Signs in a user with a second factor and returns the jar that holds only the challenge cookie. */
   challenged(email: string): Promise<{ jar: Jar; answer: Response }>;
@@ -363,13 +368,17 @@ const openSignup = (database: string) =>
 interface Parts {
   readonly logger: ReturnType<typeof createLogger>;
   readonly hibp: HibpFake;
+  readonly social: SocialFake;
   readonly authPool: ReturnType<TestDatabase["pool"]>;
   readonly appPool: ReturnType<TestDatabase["pool"]>;
   readonly options: FixtureOptions;
   readonly hub: EventHub | undefined;
 }
 
-function buildOn({ logger, hibp, authPool, appPool, options, hub }: Parts, libraryPool: Parts["authPool"]) {
+function buildOn(
+  { logger, hibp, social, authPool, appPool, options, hub }: Parts,
+  libraryPool: Parts["authPool"],
+) {
   // The same clock serves the app's caches and the session cap; absent, both read the system clock.
   const authClock = options.now ? { now: options.now } : {};
   const auth = createAuth({
@@ -382,6 +391,7 @@ function buildOn({ logger, hibp, authPool, appPool, options, hub }: Parts, libra
     pool: authPool,
     appPool,
     fetch: hibp.fetch,
+    githubFetch: social.githubFetch,
     logger,
   });
   const clock = options.now ? { now: options.now } : {};
@@ -430,7 +440,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
   });
   const authPool = db.pool("auth");
   const appPool = db.pool("app");
-  const hibp = createHibpFake();
+  const [hibp, social] = [createHibpFake(), new SocialFake()];
   const hub = options.events
     ? createEventHub({
         pool: appPool,
@@ -447,7 +457,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
   const make = (libraryUrl: string | undefined) => {
     const libraryPool = libraryUrl ? createAppPool(libraryUrl, () => undefined) : authPool;
     if (libraryUrl) extraPools.push(libraryPool);
-    return buildOn({ logger, hibp, authPool, appPool, options, hub }, libraryPool);
+    return buildOn({ logger, hibp, social, authPool, appPool, options, hub }, libraryPool);
   };
   const buildApp = (libraryUrl: string | undefined) => make(libraryUrl).app;
   const { app, auth } = make(undefined);
@@ -468,6 +478,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
     admin,
     signedIn,
     hibp,
+    social,
     ...accountHelpers({ request, admin, signedIn }),
     close: async () => {
       await hub?.close();

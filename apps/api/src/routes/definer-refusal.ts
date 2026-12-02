@@ -32,6 +32,8 @@ const DEFINERS = [
   "feature_flag_override_set",
   "instance_setting_set",
   "instance_settings_read",
+  "social_provider_set",
+  "social_secret_generation",
   "resolve_operation",
   "operation_cancel",
   // The post definers, and the principal check they share with the media definers (`media: refused`).

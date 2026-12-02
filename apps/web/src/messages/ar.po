@@ -2709,7 +2709,7 @@ msgstr "المرجع"
 
 #. js-lingui-explicit-id
 msgid "admin.providers.intro"
-msgstr "سجّل تطبيق كل مزوّد بعنوان إعادة التوجيه أدناه. هذه الشاشة لا تغيّر شيئاً."
+msgstr "سجّل تطبيق كل مزوّد بعنوان إعادة التوجيه أدناه. يمكن هنا حفظ بيانات تسجيل الدخول فقط."
 
 #. js-lingui-explicit-id
 msgid "media.state.rejected"
@@ -8089,3 +8089,187 @@ msgstr "استخدم كلمة المرور بدلًا من ذلك"
 #. js-lingui-explicit-id
 msgid "auth.sign_in.by_link"
 msgstr "أرسل لي رابط تسجيل دخول بالبريد"
+
+#. js-lingui-explicit-id
+msgid "auth.social.continue"
+msgstr "المتابعة عبر <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "auth.social.heading"
+msgstr "أو سجّل الدخول عبر"
+
+#. js-lingui-explicit-id
+msgid "auth.social.unverified.what"
+msgstr "هذا البريد غير موثّق لدى المزوّد"
+
+#. js-lingui-explicit-id
+msgid "auth.social.unverified.meaning"
+msgstr "وثّق عنوان البريد هناك ثم حاول مجدداً، أو سجّل الدخول بطريقة أخرى."
+
+#. js-lingui-explicit-id
+msgid "auth.social.not_linked.what"
+msgstr "تعذّر ربط تسجيل الدخول هذا بحساب"
+
+#. js-lingui-explicit-id
+msgid "auth.social.not_linked.meaning"
+msgstr "إن كان لديك حساب بهذا البريد، فأكّد البريد بالرابط الذي أرسلناه إليك أو أعد تعيين كلمة المرور، ثم حاول مجدداً."
+
+#. js-lingui-explicit-id
+msgid "auth.social.closed.what"
+msgstr "التسجيل مغلق في هذا التثبيت"
+
+#. js-lingui-explicit-id
+msgid "auth.social.closed.meaning"
+msgstr "اطلب دعوة ممّن يشغّله."
+
+#. js-lingui-explicit-id
+msgid "auth.social.state.what"
+msgstr "انتهت صلاحية تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "auth.social.state.meaning"
+msgstr "ابدأ من جديد من صفحة تسجيل الدخول."
+
+#. js-lingui-explicit-id
+msgid "auth.social.denied.what"
+msgstr "أُلغي تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "auth.social.denied.meaning"
+msgstr "لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "auth.social.refused.what"
+msgstr "لم يقبل المزوّد تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "auth.social.refused.meaning"
+msgstr "لم يتغيّر شيء. حاول مجدداً، أو سجّل الدخول بطريقة أخرى."
+
+#. js-lingui-explicit-id
+msgid "auth.social.done.title"
+msgstr "جارٍ الإنهاء"
+
+#. js-lingui-explicit-id
+msgid "account.social.linked_notice"
+msgstr "تم ربط المزوّد بحسابك."
+
+#. js-lingui-explicit-id
+msgid "auth.social.done.body"
+msgstr "لحظة من فضلك."
+
+#. js-lingui-explicit-id
+msgid "auth.social.error.title"
+msgstr "تعذّر تسجيل دخولك"
+
+#. js-lingui-explicit-id
+msgid "auth.social.error.back"
+msgstr "العودة إلى تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "account.social.title"
+msgstr "تسجيل الدخول عبر مزوّد"
+
+#. js-lingui-explicit-id
+msgid "account.social.confirm"
+msgstr "ربط مزوّد أو إزالته يطلب منك تأكيد كلمة المرور. إن سجّلت عبر مزوّد وليس لديك كلمة مرور بعد، فـ<0>عيّن واحدة برسالة إعادة التعيين</0> أولاً. لا يُربط المزوّد إلا إذا كان بريده هو بريد هذا الحساب."
+
+#. js-lingui-explicit-id
+msgid "account.social.list"
+msgstr "المزوّدون المرتبطون"
+
+#. js-lingui-explicit-id
+msgid "account.social.link"
+msgstr "ربط <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink"
+msgstr "إزالة"
+
+#. js-lingui-explicit-id
+msgid "account.social.only_method"
+msgstr "هذه طريقتك الوحيدة لتسجيل الدخول. عيّن كلمة مرور أو اربط مزوّداً آخر أولاً."
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink_title"
+msgstr "إزالة تسجيل الدخول عبر <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink_confirm"
+msgstr "إزالة تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "account.social.unlink_body"
+msgstr "لن تتمكن بعد الآن من تسجيل الدخول عبر <0>{name}</0>. يبقى حسابك وبياناتك وطرق تسجيل الدخول الأخرى كما هي."
+
+#. js-lingui-explicit-id
+msgid "account.social.last_method.what"
+msgstr "هذه طريقتك الوحيدة لتسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "account.social.last_method.meaning"
+msgstr "عيّن كلمة مرور أو اربط مزوّداً آخر أولاً. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "account.social.not_unlinkable.what"
+msgstr "لا يمكن إزالة طريقة تسجيل الدخول هذه"
+
+#. js-lingui-explicit-id
+msgid "account.social.not_unlinkable.meaning"
+msgstr "لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "admin.social.title"
+msgstr "تسجيل الدخول عبر مزوّد"
+
+#. js-lingui-explicit-id
+msgid "admin.social.github_note"
+msgstr "سجّل تطبيق OAuth وليس تطبيق GitHub، واطلب إذن user:email فقط."
+
+#. js-lingui-explicit-id
+msgid "admin.social.client_id"
+msgstr "معرّف العميل"
+
+#. js-lingui-explicit-id
+msgid "admin.social.client_secret"
+msgstr "سر العميل"
+
+#. js-lingui-explicit-id
+msgid "admin.social.save"
+msgstr "حفظ البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.social.replace"
+msgstr "استبدال البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.social.saved"
+msgstr "تم الحفظ. السر مخزّن مختوماً ولن يُعرض مجدداً."
+
+#. js-lingui-explicit-id
+msgid "admin.social.is_set"
+msgstr "معيّن. يمكن للناس تسجيل الدخول به."
+
+#. js-lingui-explicit-id
+msgid "admin.social.not_set"
+msgstr "غير معيّن. صفحة تسجيل الدخول لا تعرضه."
+
+#. js-lingui-explicit-id
+msgid "admin.social.redirect"
+msgstr "عنوان إعادة التوجيه الذي يُسجَّل:"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear"
+msgstr "إزالة البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear_title"
+msgstr "إزالة بيانات <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear_confirm"
+msgstr "إزالة البيانات"
+
+#. js-lingui-explicit-id
+msgid "admin.social.clear_body"
+msgstr "يتوقف عرض تسجيل الدخول عبر <0>{name}</0>. من ربطوه سابقاً يحتفظون بحسابهم وبطرق تسجيل الدخول الأخرى."

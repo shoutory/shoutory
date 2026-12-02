@@ -3,9 +3,11 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { SOCIAL_PROVIDERS, sealClientSecret, socialRedirectUri } from "../../auth/social-credentials.js";
 import { Refusal } from "../../errors/refusal.js";
 import { loadFlags } from "../../flags/load.js";
 import { type App, type AppEnv, defineRoute, type InUserTx, type RouteAuth } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 
 const flagParams = z.strictObject({
   key: z
@@ -110,7 +112,75 @@ function registerWrites(app: App, auth: AuthService): void {
   });
 }
 
+// An empty body removes the provider's credentials; otherwise both fields are given.
+const socialParams = z.strictObject({ id: z.enum(SOCIAL_PROVIDERS) });
+const socialBody = z
+  .strictObject({
+    client_id: z.string().min(1).max(512).optional(),
+    client_secret: z.string().min(1).max(1024).optional(),
+  })
+  .refine((body) => (body.client_id === undefined) === (body.client_secret === undefined));
+
+function registerSocialProviders(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/v1/admin/social-providers",
+    policy: "session",
+    access: "user",
+    handler: ({ inUserTx }) =>
+      asAdmin(inUserTx, async () => {
+        await auth.social.refresh();
+        const on = auth.social.configured();
+        return SOCIAL_PROVIDERS.map((id) => ({
+          id,
+          configured: on.includes(id),
+          redirect_uri: socialRedirectUri(auth.publicOrigin, id),
+        }));
+      }),
+  });
+  defineRoute(app, {
+    method: "put",
+    path: "/api/v1/admin/social-providers/{id}",
+    policy: "session",
+    access: "user",
+    params: socialParams,
+    body: socialBody,
+    handler: async ({ c, params, body, clientAddress, inUserTx }) => {
+      const saving = body.client_id !== undefined && body.client_secret !== undefined;
+      const configured = await asAdminWrite(auth, c, inUserTx, async (tx) => {
+        const generation = saving
+          ? (
+              await callDefiner<{ generation: number }>(
+                tx,
+                "SELECT app.social_secret_generation($1) AS generation",
+                [params.id],
+              )
+            ).generation
+          : 0;
+        const sealed = saving
+          ? sealClientSecret(auth.mail.keys, params.id, body.client_secret ?? "", generation)
+          : null;
+        const saved = await callDefiner<{ configured: boolean }>(
+          tx,
+          "SELECT app.social_provider_set($1, $2, $3::jsonb, $4, $5) AS configured",
+          [
+            params.id,
+            body.client_id ?? null,
+            sealed && JSON.stringify(sealed),
+            c.get("requestId"),
+            auth.ipHmac(clientAddress),
+          ],
+        );
+        return saved.configured;
+      });
+      auth.social.invalidate();
+      return { configured };
+    },
+  });
+}
+
 export function registerAdmin(app: App, auth: AuthService): void {
+  registerSocialProviders(app, auth);
   registerReads(app);
   registerWrites(app, auth);
 }
