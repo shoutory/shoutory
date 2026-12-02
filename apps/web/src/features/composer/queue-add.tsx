@@ -11,6 +11,8 @@ import { DirText } from "../../ui/dir-text";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { LinkNote } from "../links/link-note";
+import { keptLong } from "../links/links-data";
 import { addedSchema, freeSlotsSchema, type Queue, queueSchema } from "../queues/queue-data";
 import type { PublishProps } from "./publish-bar";
 
@@ -239,6 +241,7 @@ function Panel({ props, onClose }: { props: PublishProps; onClose: (changed: boo
     return (
       <div className="flex flex-col gap-3">
         <Result added={added} queue={chosen} zone={props.zone} />
+        <LinkNote count={keptLong(added.warnings)} />
         <Button onPress={() => onClose(true)}>
           <Trans id="composer.queue.done">Done</Trans>
         </Button>

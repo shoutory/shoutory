@@ -61,6 +61,9 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["SH409", "hashtag_group: hashtag_group_exists", undefined, "conflict", { reason: "hashtag_group_exists" }],
   ["SH409", "template: template_exists", undefined, "conflict", { reason: "template_exists" }],
   ["SH409", "snippet: version_changed", undefined, "conflict", { reason: "version_changed" }],
+  ["SH409", "link_shortener: version_changed", undefined, "conflict", { reason: "version_changed" }],
+  ["SH409", "utm_preset: utm_preset_exists", undefined, "conflict", { reason: "utm_preset_exists" }],
+  ["53400", "utm_preset: preset_cap", undefined, "limit_reached", { reason: "preset_cap" }],
   ["SH409", "idea: version_changed", undefined, "conflict", { reason: "version_changed" }],
   [
     "SH409",

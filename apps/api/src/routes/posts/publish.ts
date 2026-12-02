@@ -8,7 +8,8 @@ import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { workspaceDue } from "../operations/operations.js";
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
-import { checkForSchedule, checkVariants, resolveDraft } from "./resolve.js";
+import { checkVariants, resolveDraft } from "./resolve.js";
+import { type LinkDeps, type LinkWarning, post, withShortLinks } from "./short-links.js";
 
 // Schedule, Update schedule, publish now, unschedule (the Undo), edit and delete. The permission is posts.edit for all
 // of them; the definers check the post, its targets and their channels under the post lock.
@@ -45,85 +46,134 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
     method: "post",
     path: `${BASE}/schedule`,
     policy: "session",
-    access: EDIT,
+    access: EDIT_SPLIT,
     params: postParams,
     body: scheduleBody,
+    handler: async ({ c, scoped, params, body, clientAddress }) => {
+      requireIdempotencyKey(c);
+      const precheck = async (tx: TenantTx, scope: { workspaceId: string }) => {
+        const due = await workspaceDue(tx, scope.workspaceId, body.local_due, body.fold, body.due_tz);
+        const past = await tx.query<{ past: boolean }>(
+          "SELECT $1::timestamptz <= clock_timestamp() AS past",
+          [due.due_at],
+        );
+        if (past.rows[0]?.past) throw post("in_the_past", "SH422");
+      };
+      const input = { postId: params.post_id, variantIds: body.variant_ids, precheck, ...deps };
+      const { result, warnings } = await withShortLinks(
+        scoped,
+        deps.links,
+        input,
+        async (tx, scope, version) => {
+          const { chosen, ...due } = await workspaceDue(
+            tx,
+            scope.workspaceId,
+            body.local_due,
+            body.fold,
+            body.due_tz,
+          );
+          const ids = await callSchedule(tx, [
+            scope.workspaceId,
+            params.post_id,
+            body.variant_ids ?? null,
+            due.local_due,
+            due.due_tz,
+            due.due_at,
+            version,
+            chosen,
+          ]);
+          await tx.query("SELECT app.audit_insert('post.scheduled', 'post', $1, $2, $3, $4::jsonb)", [
+            params.post_id,
+            c.get("requestId"),
+            ipHmac(clientAddress),
+            JSON.stringify({ variants: ids }),
+          ]);
+          return { post_id: params.post_id, variant_ids: ids, ...due, due_disambiguation: chosen };
+        },
+      );
+      return withWarnings(result, warnings);
+    },
+  });
+}
+
+const EDIT_SPLIT = { ...EDIT, split: true } as const;
+const withWarnings = <T extends object>(result: T, warnings: LinkWarning[]) =>
+  warnings.length === 0 ? result : { ...result, warnings };
+
+function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/publish`,
+    policy: "session",
+    access: EDIT_SPLIT,
+    params: postParams,
+    body: targetsBody,
+    handler: async ({ c, scoped, params, body, clientAddress }) => {
+      requireIdempotencyKey(c);
+      const input = { postId: params.post_id, variantIds: body.variant_ids, ...deps };
+      const { result, warnings } = await withShortLinks(
+        scoped,
+        deps.links,
+        input,
+        async (tx, scope, version) => {
+          const done = await tx
+            .query<{ ids: string[] }>("SELECT app.post_publish_now($1, $2, $3::uuid[], $4) AS ids", [
+              scope.workspaceId,
+              params.post_id,
+              body.variant_ids ?? null,
+              version,
+            ])
+            .catch((error: unknown) => {
+              throw definerRefusal(error) ?? error;
+            });
+          const ids = done.rows[0]?.ids ?? [];
+          await tx.query("SELECT app.audit_insert('post.publish_now', 'post', $1, $2, $3, $4::jsonb)", [
+            params.post_id,
+            c.get("requestId"),
+            ipHmac(clientAddress),
+            JSON.stringify({ variants: ids }),
+          ]);
+          return { post_id: params.post_id, variant_ids: ids };
+        },
+      );
+      return withWarnings(result, warnings);
+    },
+  });
+}
+
+function registerUnschedule(app: App, ipHmac: IpHmac): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/unschedule`,
+    policy: "session",
+    access: EDIT,
+    params: postParams,
+    body: targetsBody,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
       requireIdempotencyKey(c);
-      await livePost(tx, scope, params.post_id);
-      const version = await checkForSchedule(
-        tx,
-        scope.workspaceId,
-        params.post_id,
-        body.variant_ids,
-        deps.providers,
-      );
-      const { chosen, ...due } = await workspaceDue(
-        tx,
-        scope.workspaceId,
-        body.local_due,
-        body.fold,
-        body.due_tz,
-      );
-      const ids = await callSchedule(tx, [
-        scope.workspaceId,
-        params.post_id,
-        body.variant_ids ?? null,
-        due.local_due,
-        due.due_tz,
-        due.due_at,
-        version,
-        chosen,
-      ]);
-      await tx.query("SELECT app.audit_insert('post.scheduled', 'post', $1, $2, $3, $4::jsonb)", [
+      const done = await tx
+        .query<{ ids: string[] }>("SELECT app.post_unschedule($1, $2, $3::uuid[]) AS ids", [
+          scope.workspaceId,
+          params.post_id,
+          body.variant_ids ?? null,
+        ])
+        .catch((error: unknown) => {
+          throw definerRefusal(error) ?? error;
+        });
+      const ids = done.rows[0]?.ids ?? [];
+      await tx.query("SELECT app.audit_insert('post.unscheduled', 'post', $1, $2, $3, $4::jsonb)", [
         params.post_id,
         c.get("requestId"),
         ipHmac(clientAddress),
         JSON.stringify({ variants: ids }),
       ]);
-      return { post_id: params.post_id, variant_ids: ids, ...due, due_disambiguation: chosen };
+      return { post_id: params.post_id, variant_ids: ids };
     },
   });
 }
 
-function registerMarks(app: App, deps: Deps, ipHmac: IpHmac): void {
-  for (const [name, sql, action] of [
-    ["publish", "SELECT app.post_publish_now($1, $2, $3::uuid[], $4) AS ids", "post.publish_now"],
-    ["unschedule", "SELECT app.post_unschedule($1, $2, $3::uuid[]) AS ids", "post.unscheduled"],
-  ] as const) {
-    defineRoute(app, {
-      method: "post",
-      path: `${BASE}/${name}`,
-      policy: "session",
-      access: EDIT,
-      params: postParams,
-      body: targetsBody,
-      handler: async ({ c, tx, scope, params, body, clientAddress }) => {
-        requireIdempotencyKey(c);
-        const args: unknown[] = [scope.workspaceId, params.post_id, body.variant_ids ?? null];
-        if (name === "publish") {
-          await livePost(tx, scope, params.post_id);
-          args.push(
-            await checkForSchedule(tx, scope.workspaceId, params.post_id, body.variant_ids, deps.providers),
-          );
-        }
-        const done = await tx.query<{ ids: string[] }>(sql, args).catch((error: unknown) => {
-          throw definerRefusal(error) ?? error;
-        });
-        await tx.query("SELECT app.audit_insert($1, 'post', $2, $3, $4, $5::jsonb)", [
-          action,
-          params.post_id,
-          c.get("requestId"),
-          ipHmac(clientAddress),
-          JSON.stringify({ variants: done.rows[0]?.ids ?? [] }),
-        ]);
-        return { post_id: params.post_id, variant_ids: done.rows[0]?.ids ?? [] };
-      },
-    });
-  }
-}
-
 interface Deps {
+  readonly links: LinkDeps | undefined;
   readonly providers: Providers;
   readonly now: () => Date;
 }
@@ -218,7 +268,8 @@ function registerDelete(app: App, deps: Deps, ipHmac: IpHmac): void {
 
 export function registerPublish(app: App, ipHmac: IpHmac, deps: Deps): void {
   registerSchedule(app, deps, ipHmac);
-  registerMarks(app, deps, ipHmac);
+  registerPublishNow(app, deps, ipHmac);
+  registerUnschedule(app, ipHmac);
   registerEdit(app, deps, ipHmac);
   registerDelete(app, deps, ipHmac);
 }

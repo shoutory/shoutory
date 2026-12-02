@@ -73,10 +73,13 @@ export const useShellData = (): ShellData => {
   return data;
 };
 
-/** Whether the person's role in this workspace may write posts, and so what groups them. */
-export function useCanEditPosts(workspace: string): boolean {
+/** Whether the person's role in this workspace holds the permission. */
+export function useCan(workspace: string, permission: string): boolean {
   const data = useShellData();
   const role = "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.role;
   const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  return role !== undefined && (permissions[role]?.includes("posts.edit") ?? false);
+  return role !== undefined && (permissions[role]?.includes(permission) ?? false);
 }
+
+/** Whether the person's role in this workspace may write posts, and so what groups them. */
+export const useCanEditPosts = (workspace: string): boolean => useCan(workspace, "posts.edit");

@@ -13,6 +13,8 @@ import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { ensureTemporal, zonePair } from "../../zones/zone-pair";
 import { cityOf, ZonePicker } from "../../zones/zone-picker";
+import { LinkNote } from "../links/link-note";
+import { keptLong } from "../links/links-data";
 import { type Issue, type Target, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { idsSchema, scheduledSchema } from "./publish-calls";
@@ -233,11 +235,13 @@ export function problemOf(passed: boolean, reason: string): string | null {
 }
 
 // `started` is set when an Undo found that the sending had begun.
-type Sent = { ids: string[]; started: boolean } | null;
+type Sent = { ids: string[]; started: boolean; keptLong: number } | null;
 
 interface Scheduled {
   at: Date;
   zone: string;
+  /** How many links the shortener left as written. */
+  keptLong: number;
 }
 
 // The checks the server's strict answer names, by variant position in the order the targets were sent.
@@ -320,7 +324,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
         throw shown(props, error);
       });
-      setScheduled({ at: new Date(done.due_at), zone: done.due_tz });
+      setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
     });
 
   const publish = () =>
@@ -328,7 +332,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       if (!(await props.saveNow(true))) return;
       const body = { variant_ids: availability("publish_now").ids };
       const done = await post(idsSchema, `${base}/publish`, body);
-      setSent({ ids: done.variant_ids, started: false });
+      setSent({ ids: done.variant_ids, started: false, keptLong: keptLong(done.warnings) });
     });
 
   // Sending that has begun cannot be undone here; the refusal is an answer, shown with the Cancel the server lists.
@@ -377,12 +381,23 @@ function Result({ scheduled, open }: { scheduled: Scheduled; open: () => void })
         <Button data-testid="schedule-open" onPress={open}>
           <Trans id="composer.publish.open">Open post</Trans>
         </Button>
+        <LinkNote count={scheduled.keptLong} />
       </div>
     </Banner>
   );
 }
 
-function Sending({ actions, started, open }: { actions: Actions; started: boolean; open: () => void }) {
+function Sending({
+  actions,
+  started,
+  keptLong,
+  open,
+}: {
+  actions: Actions;
+  started: boolean;
+  keptLong: number;
+  open: () => void;
+}) {
   const { call } = actions;
   return (
     <Banner tone="info" announce={false}>
@@ -415,6 +430,7 @@ function Sending({ actions, started, open }: { actions: Actions; started: boolea
         <Button data-testid="publish-open" onPress={open}>
           <Trans id="composer.publish.open">Open post</Trans>
         </Button>
+        <LinkNote count={keptLong} />
       </div>
     </Banner>
   );
@@ -501,7 +517,7 @@ export function PublishBar(props: PublishProps) {
       <div role="status" data-testid="publish-live">
         {scheduled !== null ? <Result scheduled={scheduled} open={open} /> : null}
         {scheduled === null && sent !== null ? (
-          <Sending actions={actions} started={sent.started} open={open} />
+          <Sending actions={actions} started={sent.started} keptLong={sent.keptLong} open={open} />
         ) : null}
       </div>
       {scheduled === null && sent === null ? (

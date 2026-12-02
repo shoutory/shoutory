@@ -367,3 +367,58 @@ describe("the drawer in Arabic", () => {
     expect(byId("helpers-drawer")?.textContent).toContain("المقتطفات");
   });
 });
+
+describe("a UTM preset", () => {
+  const PRESET = {
+    id: "u1",
+    name: "Newsletter",
+    source: "newsletter",
+    medium: "email",
+    campaign: "launch",
+    content: null,
+    term: null,
+  };
+  const presets = (items: unknown[]) => (call: Call) =>
+    call.method === "GET" && call.path === "utm-presets" ? json({ data: { items } }) : undefined;
+
+  it("adds its parameters to the links of the text and keeps a parameter the link already has", async () => {
+    await open({ answer: presets([PRESET]) });
+    await pick(CH.short);
+    await write("Read https://example.com/a and https://example.com/b?utm_source=x");
+    await openDrawer("utm");
+    await click(byId("utm-use") as HTMLElement);
+    await settle();
+    expect(field("composer-base").value).toBe(
+      "Read https://example.com/a?utm_source=newsletter&utm_medium=email&utm_campaign=launch and https://example.com/b?utm_source=x&utm_medium=email&utm_campaign=launch",
+    );
+  });
+
+  it.each([
+    ["two links changed", "Read https://example.com/a and https://example.com/b", "2 links"],
+    ["one link changed", "Read https://example.com/a", "1 link"],
+    ["no link to change", "Read this", "No link"],
+  ])("announces how many links it changed: %s", async (_what, text, said) => {
+    await open({ answer: presets([PRESET]) });
+    await pick(CH.short);
+    await write(text);
+    await openDrawer("utm");
+    await click(byId("utm-use") as HTMLElement);
+    await settle();
+    expect(byId("utm-result")?.textContent).toContain(said);
+  });
+
+  it("says there are none yet, and a failed list is an error panel with no empty note", async () => {
+    await open({ answer: presets([]) });
+    await pick(CH.short);
+    await openDrawer("utm");
+    expect(byId("utm-empty")).not.toBeNull();
+    closeApp();
+    await open({
+      answer: (call) => (call.path === "utm-presets" ? refusal("internal_error", 500) : undefined),
+    });
+    await pick(CH.short);
+    await openDrawer("utm");
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    expect(byId("utm-empty")).toBeNull();
+  });
+});

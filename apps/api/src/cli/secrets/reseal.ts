@@ -11,6 +11,7 @@ import {
 } from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
 import type { AppPool } from "@shoutory/db/pool";
+import { shortenerKeyAad } from "../../links/shortener.js";
 import { emailLinkAad } from "../../mail/enqueue.js";
 import type { CliIo } from "../main.js";
 import { openCustody } from "./check.js";
@@ -76,6 +77,14 @@ const TABLES: readonly SealedTable[] = [
       credentialKind: credentialKindOf(row),
       generation,
     }),
+    saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
+  },
+  {
+    batch: "link_shortener_configs_reseal_batch",
+    write: "link_shortener_configs_reseal_write",
+    prefix: "key_",
+    generationOf: (row) => row.generation as number,
+    aadOf: (row, generation) => shortenerKeyAad(row.workspace_id as string, row.id, generation),
     saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
   },
   {

@@ -1,12 +1,16 @@
-import { Trans } from "@lingui/react/macro";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { formatNumber } from "../../../i18n/i18n";
 import { Button } from "../../../ui/button";
+import { useFormatPrefs } from "../../../ui/localized";
+import type { Preset } from "../../links/links-data";
 import { type Doc, type HashtagWarning, toDraft } from "../composer-data";
 import { Warnings } from "../counters";
 import type { Channels } from "../variant-editor";
 import { HelpersDrawer } from "./helpers-drawer";
-import { type Cursor, insertAt } from "./insert";
+import { type Cursor, insertAt, utmLinkCount, withUtm } from "./insert";
 import type { Made } from "./template-panel";
 
 // The tab a field lives on: the base text is on the first tab, a channel's text and parts on the channel's own.
@@ -79,6 +83,9 @@ export function HelpersBar({
   const restore = useRestoreCaret();
   const [open, setOpen] = useState(false);
   const [inserted, setInserted] = useState(false);
+  const [utmLinks, setUtmLinks] = useState<number | null>(null);
+  const { t } = useLingui();
+  const shown = formatNumber(utmLinks ?? 0, useFormatPrefs());
   const lookupChannels = doc.variants
     .filter((variant) => channels.providerOf(variant.channelId)?.capabilities.includes("mentions_lookup"))
     .map((variant) => ({ id: variant.channelId, name: channels.nameOf(variant.channelId) }));
@@ -91,6 +98,11 @@ export function HelpersBar({
     setInserted(true);
     setOpen(false);
   };
+  const addUtm = (preset: Preset) => {
+    setUtmLinks(utmLinkCount(doc, tab, preset));
+    onDoc(withUtm(doc, tab, preset));
+    setOpen(false);
+  };
   const applied = (made: Made) =>
     void navigate(`/w/${workspace}/posts/${made.id}/edit`, { state: { dropped: made.dropped } });
   return (
@@ -101,6 +113,18 @@ export function HelpersBar({
       <div role="status" data-testid="helpers-warnings">
         {inserted ? <Warnings warnings={warnings} nameOf={channels.nameOf} /> : null}
       </div>
+      <div role="status" data-testid="utm-result">
+        {utmLinks === null
+          ? null
+          : t({
+              id: "composer.helpers.utm.done",
+              message: plural(utmLinks, {
+                0: "No link in this text needed UTM parameters.",
+                one: "UTM parameters were added to 1 link.",
+                other: `UTM parameters were added to ${shown} links.`,
+              }),
+            })}
+      </div>
       {open ? (
         <HelpersDrawer
           workspace={workspace}
@@ -109,6 +133,7 @@ export function HelpersBar({
           draft={doc.variants.length > 0 ? toDraft(doc) : null}
           lookupChannels={lookupChannels}
           onInsert={insert}
+          onUtm={addUtm}
           onApplied={applied}
           onChanged={onChanged}
           onClose={() => setOpen(false)}

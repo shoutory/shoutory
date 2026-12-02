@@ -191,6 +191,7 @@ async function startServer(config: Config, logger: Logger): Promise<RunningServe
       ...storageOptions(config.storage),
       mediaImportFetch: importFetch(config),
       feedFetch: importFetch(config),
+      shortenerFetch: importFetch(config),
     };
     opened = stores.storage;
     // The profile picture is decoded in this process, so its scratch folder is swept here as the worker sweeps its own.

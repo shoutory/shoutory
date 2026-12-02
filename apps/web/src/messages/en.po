@@ -7613,3 +7613,283 @@ msgstr "We could not make this change"
 #. js-lingui-explicit-id
 msgid "ideas.refused.failed.meaning"
 msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.utm_presets"
+msgstr "UTM presets"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.link_shortener"
+msgstr "Link shortener"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.utm"
+msgstr "UTM"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.loading"
+msgstr "Loading UTM presets"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.hint"
+msgstr "Adds the preset's parameters to the links in the text you are editing. A link that already has a utm_ parameter keeps it."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.empty"
+msgstr "There are no UTM presets yet. Create one on the <0>UTM presets page</0>."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.use"
+msgstr "Use <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "composer.publish.links_kept"
+msgstr "Some links could not be shortened and stay as written. The post is scheduled."
+
+#. js-lingui-explicit-id
+msgid "links.presets.title"
+msgstr "UTM presets"
+
+#. js-lingui-explicit-id
+msgid "links.presets.loading"
+msgstr "Loading UTM presets"
+
+#. js-lingui-explicit-id
+msgid "links.presets.load.what"
+msgstr "We could not load the UTM presets"
+
+#. js-lingui-explicit-id
+msgid "links.presets.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "links.presets.new"
+msgstr "New preset"
+
+#. js-lingui-explicit-id
+msgid "links.presets.empty.title"
+msgstr "No UTM presets yet"
+
+#. js-lingui-explicit-id
+msgid "links.presets.empty.body"
+msgstr "A preset adds the same tracking parameters to the links of a post, so you can tell where visits came from."
+
+#. js-lingui-explicit-id
+msgid "links.presets.empty.action"
+msgstr "Create a preset"
+
+#. js-lingui-explicit-id
+msgid "links.presets.editor.new"
+msgstr "New UTM preset"
+
+#. js-lingui-explicit-id
+msgid "links.presets.editor.edit"
+msgstr "Edit UTM preset"
+
+#. js-lingui-explicit-id
+msgid "links.presets.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "links.presets.source"
+msgstr "Source"
+
+#. js-lingui-explicit-id
+msgid "links.presets.medium"
+msgstr "Medium"
+
+#. js-lingui-explicit-id
+msgid "links.presets.campaign"
+msgstr "Campaign"
+
+#. js-lingui-explicit-id
+msgid "links.presets.content"
+msgstr "Content (optional)"
+
+#. js-lingui-explicit-id
+msgid "links.presets.term"
+msgstr "Term (optional)"
+
+#. js-lingui-explicit-id
+msgid "links.presets.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.what"
+msgstr "We could not save this preset"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.conflict"
+msgstr "A preset with this name already exists. Nothing was changed. Use another name."
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.cap"
+msgstr "This workspace has reached the limit of 100 presets. Delete one to add another."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.done"
+msgstr "{utmLinks, plural, =0 {No link in this text needed UTM parameters.} one {UTM parameters were added to 1 link.} other {UTM parameters were added to {shown} links.}}"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.meaning"
+msgstr "Nothing was changed. Check the fields and try again."
+
+#. js-lingui-explicit-id
+msgid "links.presets.row.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "links.presets.row.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "links.presets.delete.title"
+msgstr "Delete <0>{0}</0>?"
+
+#. js-lingui-explicit-id
+msgid "links.presets.delete.impact"
+msgstr "Posts keep the links they already have. Only the preset is removed."
+
+#. js-lingui-explicit-id
+msgid "links.presets.delete.confirm"
+msgstr "Delete preset"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.title"
+msgstr "Link shortener"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.intro"
+msgstr "Links in a post are replaced by short links when the post is scheduled. The draft keeps the link as you wrote it."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.loading"
+msgstr "Loading shortener settings"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.load.what"
+msgstr "We could not load the shortener settings"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.endpoint"
+msgstr "Shortener address (https)"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key"
+msgstr "Key"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key.saved"
+msgstr "A key is saved and is never shown. Enter a key to replace it."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key.new"
+msgstr "The key is stored sealed and is never shown again."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.auth"
+msgstr "How the key is sent"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.auth.bearer"
+msgstr "Authorization: Bearer"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.auth.api_key"
+msgstr "X-API-Key"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.url_field"
+msgstr "Field that holds the long link"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.response_path"
+msgstr "Where the short link is in the answer"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.fail_safe"
+msgstr "If the shortener fails, the post is still scheduled and keeps its long link."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.saved"
+msgstr "Saved. Press Test to check it."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.save_failed.what"
+msgstr "We could not save the shortener"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.save_failed.meaning"
+msgstr "Nothing was changed. Check the address, which must be https with no query, and try again."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test"
+msgstr "Test"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.ok"
+msgstr "The shortener answered with a link. It is ready to use."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.failed"
+msgstr "The test did not get a short link"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.bad_status"
+msgstr "The shortener refused the request. Check the key."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.bad_path"
+msgstr "The answer had no link at the answer path. Check the field and the answer path."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.timeout"
+msgstr "The shortener did not answer in time. Try again later."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.refused"
+msgstr "This address cannot be reached from here. Use a public https address."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.safe"
+msgstr "Posts are still scheduled with their long links while this is not working."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test_error.what"
+msgstr "We could not run the test"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test_error.slow"
+msgstr "Too many tests. Wait a few minutes and try again."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test_error.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete"
+msgstr "Remove shortener"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete.title"
+msgstr "Remove the shortener?"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete.impact"
+msgstr "New posts keep their long links. Short links already in scheduled posts stay."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete.confirm"
+msgstr "Remove shortener"

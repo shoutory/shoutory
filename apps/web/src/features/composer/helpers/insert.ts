@@ -1,3 +1,5 @@
+import { findUrls } from "@shoutory/core/counting";
+import { mergeUtm, type UtmValues } from "@shoutory/core/links";
 import { type Doc, textOf, withVariant } from "../composer-data";
 
 /** Where the person's caret was in a field of the composer, saved when the field lost focus. */
@@ -44,6 +46,34 @@ function withValue(doc: Doc, field: string, text: string): Doc {
     return withVariant(doc, part[2] ?? "", { threadParts: parts });
   }
   return withVariant(doc, field.slice("text:".length), { override: text });
+}
+
+/**
+ * The preset's parameters added to the links of the tab being edited: the base text on the first tab, and on a channel's
+ * tab its text, thread parts and first comment. A channel that follows the base keeps following it unless a link changed.
+ */
+export function withUtm(doc: Doc, tab: string, utm: UtmValues): Doc {
+  if (tab === "all") return { ...doc, base: mergeUtm(doc.base, utm) };
+  const variant = doc.variants.find((one) => one.channelId === tab);
+  if (!variant) return doc;
+  const text = mergeUtm(textOf(doc, variant), utm);
+  return withVariant(doc, tab, {
+    ...(text === textOf(doc, variant) ? {} : { override: text }),
+    threadParts: variant.threadParts.map((part) => mergeUtm(part, utm)),
+    firstComment: mergeUtm(variant.firstComment, utm),
+  });
+}
+
+/** How many links of the tab being edited the preset would change: a link that already has every parameter is not one. */
+export function utmLinkCount(doc: Doc, tab: string, utm: UtmValues): number {
+  const variant = tab === "all" ? undefined : doc.variants.find((one) => one.channelId === tab);
+  if (tab !== "all" && !variant) return 0;
+  const texts =
+    variant === undefined ? [doc.base] : [textOf(doc, variant), ...variant.threadParts, variant.firstComment];
+  return texts.reduce(
+    (total, text) => total + findUrls(text).filter(({ url }) => mergeUtm(url, utm) !== url).length,
+    0,
+  );
 }
 
 /**

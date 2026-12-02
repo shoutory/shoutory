@@ -69,6 +69,10 @@
       "source": "./src/content/variables.ts",
       "default": "./dist/content/variables.js"
     },
+    "./links": {
+      "source": "./src/links/links.ts",
+      "default": "./dist/links/links.js"
+    },
     "./counting": {
       "source": "./src/counting/count-text.ts",
       "default": "./dist/counting/count-text.js"

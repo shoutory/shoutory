@@ -4,9 +4,11 @@ import { useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { Button } from "../../../ui/button";
 import { Dialog } from "../../../ui/dialog";
+import type { Preset } from "../../links/links-data";
 import { type LookupChannel, MentionPanel } from "./mention-panel";
 import { type Made, TemplatePanel } from "./template-panel";
 import { type TextKind, TextPanel } from "./text-panel";
+import { UtmPanel } from "./utm-panel";
 
 const TAB =
   "min-h-10 pointer-coarse:min-h-11 cursor-default rounded-md border border-border px-3 py-2 outline-offset-2 data-[selected]:bg-highlight data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus";
@@ -20,6 +22,7 @@ function useTabWords(): Record<string, string> {
     variable: t({ id: "composer.helpers.tab.variable", message: "Variables" }),
     group: t({ id: "composer.helpers.tab.group", message: "Hashtags" }),
     template: t({ id: "composer.helpers.tab.template", message: "Templates" }),
+    utm: t({ id: "composer.helpers.tab.utm", message: "UTM" }),
     mention: t({ id: "composer.helpers.tab.mention", message: "Mentions" }),
   };
 }
@@ -35,6 +38,8 @@ export interface DrawerProps {
   /** The channels of the post whose provider can look accounts up. */
   lookupChannels: readonly LookupChannel[];
   onInsert: (text: string) => void;
+  /** Add a UTM preset to the links of the text being edited. */
+  onUtm: (preset: Preset) => void;
   onApplied: (made: Made) => void;
   /** A saved row changed, so a value the text is written with may have moved. */
   onChanged: () => void;
@@ -62,7 +67,7 @@ export function HelpersDrawer(props: DrawerProps) {
             aria-label={t({ id: "composer.helpers.tabs", message: "Kinds of saved text" })}
             className="flex flex-wrap gap-2"
           >
-            {[...TEXT_KINDS, "template", "mention"].map((id) => (
+            {[...TEXT_KINDS, "template", "utm", "mention"].map((id) => (
               <Tab key={id} id={id} data-testid={`helpers-tab-${id}`} className={TAB}>
                 {words[id]}
               </Tab>
@@ -88,6 +93,9 @@ export function HelpersDrawer(props: DrawerProps) {
               onApplied={props.onApplied}
               onChanged={props.onChanged}
             />
+          </TabPanel>
+          <TabPanel id="utm">
+            <UtmPanel workspace={props.workspace} onUse={props.onUtm} />
           </TabPanel>
           <TabPanel id="mention">
             <MentionPanel

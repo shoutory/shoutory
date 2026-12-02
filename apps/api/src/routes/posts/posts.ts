@@ -21,6 +21,7 @@ import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
 import { registerReschedule } from "./reschedule.js";
 import { recordedDraft, resolveDraft } from "./resolve.js";
+import type { LinkDeps } from "./short-links.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });
@@ -304,7 +305,11 @@ function registerRestore(app: App, providers: Providers, now: () => Date): void 
 export function registerPosts(
   app: App,
   providers: Providers,
-  options: { now?: () => number; auth: { throttle: Throttle; ipHmac: (address: string) => Buffer } },
+  options: {
+    now?: () => number;
+    links: LinkDeps | undefined;
+    auth: { throttle: Throttle; ipHmac: (address: string) => Buffer };
+  },
 ): void {
   const now = () => new Date(options.now?.() ?? Date.now());
   const { throttle } = options.auth;
@@ -317,6 +322,6 @@ export function registerPosts(
   registerChange(app, providers, now, "save", throttle);
   registerRestore(app, providers, now);
   registerDuplicate(app, providers, now);
-  registerPublish(app, options.auth.ipHmac, { providers, now });
+  registerPublish(app, options.auth.ipHmac, { providers, now, links: options.links });
   registerReschedule(app, options.auth.ipHmac);
 }

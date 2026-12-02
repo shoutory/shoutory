@@ -8,6 +8,7 @@ export const CREDENTIAL_KINDS = [
   "email_link",
   "oauth_flow",
   "provider_instance_app",
+  "shortener_key",
   "webhook_url",
 ] as const;
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number];
@@ -19,6 +20,7 @@ export const CREDENTIAL_SALT_POLICY: Readonly<Record<CredentialKind, "salted" | 
   email_link: "unsalted",
   oauth_flow: "salted",
   provider_instance_app: "unsalted",
+  shortener_key: "salted",
   webhook_url: "salted",
 };
 

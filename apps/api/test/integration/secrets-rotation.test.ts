@@ -6,6 +6,7 @@ import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { readApp } from "../../src/channels/instance-app.js";
 import { run } from "../../src/cli/main.js";
+import { shortenerKeyAad } from "../../src/links/shortener.js";
 import { emailLinkAad } from "../../src/mail/enqueue.js";
 import { leaks } from "../support/canary.js";
 
@@ -20,7 +21,8 @@ const TOKEN = "rotation-token-canary-1";
 const CLIENT_SECRET = "rotation-client-secret-canary-1";
 const VERIFIER = "rotation-verifier-canary-1";
 const LINK = "https://app.example.test/auth/verify#token=rotation-link-canary-1";
-const CANARIES = [TOKEN, CLIENT_SECRET, VERIFIER, LINK];
+const SHORTENER_KEY = "rotation-shortener-key-canary-1";
+const CANARIES = [TOKEN, CLIENT_SECRET, VERIFIER, LINK, SHORTENER_KEY];
 const WS = randomUUID();
 const OTHER_WS = randomUUID();
 const USER = randomUUID();
@@ -68,7 +70,7 @@ afterAll(() => db.drop());
 const fresh = () =>
   sql(`DELETE FROM app.channel_credentials; DELETE FROM app.channels; DELETE FROM app.provider_instance_apps;
        DELETE FROM app.provider_apps;
-       DELETE FROM app.oauth_flows; DELETE FROM app.email_outbox`);
+       DELETE FROM app.oauth_flows; DELETE FROM app.email_outbox; DELETE FROM app.link_shortener_configs`);
 
 const sealedColumns = (s: StoredSecret) => [
   s.formatVersion,
@@ -146,6 +148,18 @@ async function plantProviderApp(): Promise<string> {
   return id;
 }
 
+async function plantShortener(): Promise<string> {
+  const id = randomUUID();
+  const sealed = seal(SHORTENER_KEY, shortenerKeyAad(WS, id, 1), OLD, salts.get(WS));
+  await sql(
+    `INSERT INTO app.link_shortener_configs (id, workspace_id, endpoint, url_field, key_format_version, key_key_id,
+       key_iv, key_ciphertext, key_auth_tag, key_wrap_iv, key_wrap_tag, key_wrapped_dek, created_by)
+     VALUES ($1, $2, 'https://sho.example.test/s', 'link_field', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [id, WS, ...sealedColumns(sealed), USER],
+  );
+  return id;
+}
+
 async function plantFlowAndLink(): Promise<void> {
   const flow = randomUUID();
   const verifier = JSON.stringify({ code_verifier: VERIFIER });
@@ -180,8 +194,10 @@ describe("a key rotation", () => {
   let channel = "";
   let appId = "";
   let providerAppId = "";
+  let shortenerId = "";
   beforeAll(async () => {
     await fresh();
+    shortenerId = await plantShortener();
     channel = await plantOne();
     appId = await plantInstanceApp();
     providerAppId = await plantProviderApp();
@@ -219,6 +235,13 @@ describe("a key rotation", () => {
     expect([provider?.secret_key_id, provider?.secret_generation]).toEqual(["k2", 2]);
     const aad = aadOf(NIL_SCOPE, providerAppId, "provider_instance_app", 2);
     expect(open(storedOf(provider ?? {}, "secret_"), aad, NEW).expose()).toBe(CLIENT_SECRET);
+  });
+
+  it("moves the shortener key to the new key one generation on", async () => {
+    const [row] = await sql("SELECT * FROM app.link_shortener_configs WHERE id = $1", [shortenerId]);
+    expect([row?.key_key_id, row?.generation]).toEqual(["k2", 2]);
+    const opened = open(storedOf(row ?? {}, "key_"), shortenerKeyAad(WS, shortenerId, 2), NEW, salts.get(WS));
+    expect(opened.expose()).toBe(SHORTENER_KEY);
   });
 });
 

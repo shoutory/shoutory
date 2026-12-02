@@ -673,6 +673,38 @@ REGISTRY["app.mention_cache"] = {
   seed: [cacheRow(WA, CA, "user-a"), cacheRow(WB, CB, "user-b")],
   insertForB: () => cacheRow(WB, CB, "user-b2"),
 };
+const presetRow = (workspace: string, user: string, name: string) =>
+  `INSERT INTO app.utm_presets (workspace_id, name, source, medium, campaign, created_by)
+   VALUES ('${workspace}', '${name}', 'news', 'email', 'launch', '${user}')`;
+REGISTRY["app.utm_presets"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [presetRow(WA, UA, "preset-a"), presetRow(WB, UB, "preset-b")],
+  insertForB: () => presetRow(WB, UB, "preset-b2"),
+};
+const configRow = (workspace: string, user: string) =>
+  `INSERT INTO app.link_shortener_configs (workspace_id, endpoint, url_field, key_format_version, key_key_id, key_iv,
+     key_ciphertext, key_auth_tag, key_wrap_iv, key_wrap_tag, key_wrapped_dek, created_by)
+   VALUES ('${workspace}', 'https://sho.example.test/s', 'link_field', 1, 'k1', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00',
+     '${user}')`;
+REGISTRY["app.link_shortener_configs"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [configRow(WA, UA), configRow(WB, UB)],
+  insertForB: () => configRow(WB, UB).replace("'https://sho.example.test/s'", "'https://sho.example.test/t'"),
+};
+const shortRow = (workspace: string, post: string, variant: string, url: string) =>
+  `INSERT INTO app.short_links (workspace_id, post_id, variant_id, original, shortened)
+   VALUES ('${workspace}', '${post}', '${variant}', '${url}', 'https://sho.example.test/x')`;
+REGISTRY["app.short_links"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [shortRow(WA, PA, VA, "https://a.example.test/1"), shortRow(WB, PB, VB, "https://b.example.test/1")],
+  insertForB: () => shortRow(WB, PB, VB, "https://b.example.test/2"),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -765,6 +797,9 @@ const SEED_ORDER = [
   "app.ideas",
   "app.idea_posts",
   "app.mention_cache",
+  "app.utm_presets",
+  "app.link_shortener_configs",
+  "app.short_links",
   "app.idempotency_keys",
   "app.operations",
   "app.operation_media",

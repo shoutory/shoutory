@@ -9,7 +9,8 @@ import {
 import { renderMentions } from "@shoutory/core/content/mentions";
 import { buildSnapshot, type Resolved, snapshotHash } from "@shoutory/core/content/snapshot";
 import { unresolvedVariables } from "@shoutory/core/content/variables";
-import { countText } from "@shoutory/core/counting";
+import { countText, findUrls } from "@shoutory/core/counting";
+import { shortenText } from "@shoutory/core/links";
 import { mediaFits, type RejectReason } from "@shoutory/core/media";
 import type { TenantTx } from "@shoutory/db/context";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
@@ -295,12 +296,34 @@ export async function recordedDraft(
   return draft.data;
 }
 
+/** The long-to-short links of each target, by `targetOf`. */
+export type ShortUrls = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+/** The distinct links of each target's text and parts as a provider receives them, after the mention render. */
+export async function renderedLinks(
+  tx: TenantTx,
+  workspaceId: string,
+  draft: Draft,
+  providers: Providers,
+): Promise<Map<string, string[]>> {
+  const channels = await providersOfChannels(tx, workspaceId, draft, providers);
+  return new Map(
+    draft.variants.map((variant) => {
+      const syntax = channels.get(variant.channel_id.toLowerCase())?.manifest.mentionSyntax;
+      const texts = [variant.text, ...variant.parts.map((part) => part.text)];
+      const found = texts.flatMap((text) => findUrls(renderMentions(text, syntax)).map((one) => one.url));
+      return [targetOf(variant), [...new Set(found)]];
+    }),
+  );
+}
+
 export async function resolveDraft(
   tx: TenantTx,
   workspaceId: string,
   draft: Draft,
   providers: Providers,
   now: Date,
+  shortUrls?: ShortUrls,
 ) {
   const channels = await providersOfChannels(tx, workspaceId, draft, providers);
   // A provider that declares no capability at all (its publishing has not shipped) can take no post.
@@ -321,9 +344,14 @@ export async function resolveDraft(
   checkSettings(draft, defaults);
   const resolved: Resolved = {
     variants: draft.variants.map((variant) => {
-      const syntax = channels.get(variant.channel_id.toLowerCase())?.manifest.mentionSyntax;
-      const text = renderMentions(variant.text, syntax);
-      const parts = variant.parts.map((part) => ({ text: renderMentions(part.text, syntax) }));
+      const manifest = channels.get(variant.channel_id.toLowerCase())?.manifest;
+      const shorts = shortUrls?.get(targetOf(variant));
+      const render = (source: string) => {
+        const rendered = renderMentions(source, manifest?.mentionSyntax);
+        return manifest && shorts ? shortenText(manifest.counting, rendered, shorts) : rendered;
+      };
+      const text = render(variant.text);
+      const parts = variant.parts.map((part) => ({ text: render(part.text) }));
       const partsDiffer = parts.some((part, at) => part.text !== variant.parts[at]?.text);
       return {
         channel_id: variant.channel_id.toLowerCase(),

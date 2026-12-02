@@ -82,12 +82,15 @@ function countSegment(rule: CountingRule, text: string): number {
   }
 }
 
+/** Every link in `text`, in order, with the trailing punctuation and an unbalanced `)` left out. */
+export function findUrls(text: string): { readonly start: number; readonly url: string }[] {
+  return [...text.matchAll(URL_PATTERN)].map((match) => ({ start: match.index, url: trimUrl(match[0]) }));
+}
+
 export function countText(rule: CountingRule, text: string): number {
   let total = 0;
   let cursor = 0;
-  for (const match of text.matchAll(URL_PATTERN)) {
-    const url = trimUrl(match[0]);
-    const start = match.index;
+  for (const { start, url } of findUrls(text)) {
     total += countPlain(rule, text.slice(cursor, start));
     total += rule.urlWeight ?? countSegment(rule, url);
     cursor = start + url.length;

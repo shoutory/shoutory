@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, VariantDoc } from "../composer-data";
-import { insertAt } from "./insert";
+import { insertAt, utmLinkCount, withUtm } from "./insert";
 
 const variant = (change: Partial<VariantDoc> = {}): VariantDoc => ({
   channelId: "c1",
@@ -100,6 +100,79 @@ describe("insertAt", () => {
     const done = insertAt(doc, cursor, tab, "[X]");
     expect(done.doc).toEqual({ ...doc, ...after });
     expect(done.caret).toBe(caret);
+  });
+});
+
+const UTM = { source: "news", medium: "email", campaign: "may" };
+const TAGGED = "utm_source=news&utm_medium=email&utm_campaign=may";
+
+describe("withUtm", () => {
+  const ROWS_UTM: [string, Doc, string, Doc][] = [
+    [
+      "the base text on the first tab",
+      docOf("See https://a.test/x now"),
+      "all",
+      docOf(`See https://a.test/x?${TAGGED} now`),
+    ],
+    [
+      "a channel's own text",
+      docOf("base", variant({ override: "Go https://a.test/" })),
+      "c1",
+      docOf("base", variant({ override: `Go https://a.test/?${TAGGED}` })),
+    ],
+    [
+      "a thread part and the first comment of the channel",
+      docOf("base", variant({ threadParts: ["https://a.test/p"], firstComment: "https://a.test/c" })),
+      "c1",
+      docOf(
+        "base",
+        variant({
+          threadParts: [`https://a.test/p?${TAGGED}`],
+          firstComment: `https://a.test/c?${TAGGED}`,
+        }),
+      ),
+    ],
+    [
+      "a channel that follows the base text, which then becomes its own",
+      docOf("Read https://a.test/", variant()),
+      "c1",
+      docOf("Read https://a.test/", variant({ override: `Read https://a.test/?${TAGGED}` })),
+    ],
+    ["a channel with no links keeps following the base", docOf("no links"), "c1", docOf("no links")],
+  ];
+  it.each(ROWS_UTM)("adds the preset to %s", (_what, doc, tab, after) => {
+    expect(withUtm(doc, tab, UTM)).toEqual(after);
+  });
+
+  it("changes nothing for a tab with no channel", () => {
+    const doc = docOf("https://a.test/");
+    expect(withUtm(doc, "gone", UTM)).toBe(doc);
+  });
+});
+
+describe("utmLinkCount", () => {
+  const FULL = `https://a.test/y?${TAGGED}`;
+  it.each([
+    ["no link", docOf("no links"), "all", 0],
+    ["two links on the base tab", docOf("https://a.test/1 https://a.test/2"), "all", 2],
+    ["a link that already has every parameter", docOf(`see ${FULL}`), "all", 0],
+    ["one of two links tagged already", docOf(`${FULL} https://a.test/x`), "all", 1],
+    [
+      "the text, a part and the comment of a channel",
+      docOf(
+        "base",
+        variant({
+          override: "https://a.test/t",
+          threadParts: ["https://a.test/p"],
+          firstComment: "https://a.test/c",
+        }),
+      ),
+      "c1",
+      3,
+    ],
+    ["a tab with no channel", docOf("https://a.test/"), "gone", 0],
+  ])("counts %s", (_what, doc, tab, count) => {
+    expect(utmLinkCount(doc, tab, UTM)).toBe(count);
   });
 });
 

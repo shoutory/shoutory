@@ -7613,3 +7613,283 @@ msgstr "تعذّر إجراء هذا التغيير"
 #. js-lingui-explicit-id
 msgid "ideas.refused.failed.meaning"
 msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.utm_presets"
+msgstr "إعدادات UTM الجاهزة"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.link_shortener"
+msgstr "مُقصِّر الروابط"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.tab.utm"
+msgstr "وسوم UTM"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.loading"
+msgstr "جارٍ تحميل إعدادات UTM الجاهزة"
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.hint"
+msgstr "تضيف معاملات الإعداد الجاهز إلى الروابط في النص الذي تحرّره. الرابط الذي فيه معامل utm_ يحتفظ به كما هو."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.empty"
+msgstr "لا توجد إعدادات UTM جاهزة بعد. أنشئ واحدًا من <0>صفحة إعدادات UTM الجاهزة</0>."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.use"
+msgstr "استخدم <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "composer.publish.links_kept"
+msgstr "تعذّر تقصير بعض الروابط وبقيت كما كُتبت. المنشور مجدول."
+
+#. js-lingui-explicit-id
+msgid "links.presets.title"
+msgstr "إعدادات UTM الجاهزة"
+
+#. js-lingui-explicit-id
+msgid "links.presets.loading"
+msgstr "جارٍ تحميل إعدادات UTM الجاهزة"
+
+#. js-lingui-explicit-id
+msgid "links.presets.load.what"
+msgstr "تعذّر تحميل إعدادات UTM الجاهزة"
+
+#. js-lingui-explicit-id
+msgid "links.presets.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.presets.new"
+msgstr "إعداد جديد"
+
+#. js-lingui-explicit-id
+msgid "links.presets.empty.title"
+msgstr "لا توجد إعدادات UTM جاهزة بعد"
+
+#. js-lingui-explicit-id
+msgid "links.presets.empty.body"
+msgstr "الإعداد الجاهز يضيف نفس معاملات التتبع إلى روابط المنشور، فتعرف من أين جاءت الزيارات."
+
+#. js-lingui-explicit-id
+msgid "links.presets.empty.action"
+msgstr "أنشئ إعدادًا جاهزًا"
+
+#. js-lingui-explicit-id
+msgid "links.presets.editor.new"
+msgstr "إعداد UTM جديد"
+
+#. js-lingui-explicit-id
+msgid "links.presets.editor.edit"
+msgstr "تعديل إعداد UTM"
+
+#. js-lingui-explicit-id
+msgid "links.presets.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "links.presets.source"
+msgstr "المصدر"
+
+#. js-lingui-explicit-id
+msgid "links.presets.medium"
+msgstr "الوسيط"
+
+#. js-lingui-explicit-id
+msgid "links.presets.campaign"
+msgstr "الحملة"
+
+#. js-lingui-explicit-id
+msgid "links.presets.content"
+msgstr "المحتوى (اختياري)"
+
+#. js-lingui-explicit-id
+msgid "links.presets.term"
+msgstr "الكلمة المفتاحية (اختياري)"
+
+#. js-lingui-explicit-id
+msgid "links.presets.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.what"
+msgstr "تعذّر حفظ هذا الإعداد"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.conflict"
+msgstr "يوجد إعداد بهذا الاسم من قبل. لم يتغيّر شيء. استخدم اسمًا آخر."
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.cap"
+msgstr "وصلت مساحة العمل إلى حد 100 إعداد. احذف إعدادًا لإضافة آخر."
+
+#. js-lingui-explicit-id
+msgid "composer.helpers.utm.done"
+msgstr "{utmLinks, plural, =0 {لا يحتاج أي رابط في هذا النص إلى معاملات UTM.} zero {أُضيفت معاملات UTM إلى {shown} رابط.} one {أُضيفت معاملات UTM إلى رابط واحد.} two {أُضيفت معاملات UTM إلى رابطين.} few {أُضيفت معاملات UTM إلى {shown} روابط.} many {أُضيفت معاملات UTM إلى {shown} رابطًا.} other {أُضيفت معاملات UTM إلى {shown} رابط.}}"
+
+#. js-lingui-explicit-id
+msgid "links.presets.save_failed.meaning"
+msgstr "لم يتغيّر شيء. راجع الحقول وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.presets.row.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "links.presets.row.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "links.presets.delete.title"
+msgstr "حذف <0>{0}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "links.presets.delete.impact"
+msgstr "تبقى الروابط التي في المنشورات كما هي. يُحذف الإعداد وحده."
+
+#. js-lingui-explicit-id
+msgid "links.presets.delete.confirm"
+msgstr "حذف الإعداد"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.title"
+msgstr "مُقصِّر الروابط"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.intro"
+msgstr "تُستبدل روابط المنشور بروابط قصيرة عند جدولته. تبقى المسودة بالرابط الذي كتبته."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.loading"
+msgstr "جارٍ تحميل إعدادات المقصِّر"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.load.what"
+msgstr "تعذّر تحميل إعدادات المقصِّر"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.endpoint"
+msgstr "عنوان المقصِّر (https)"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key"
+msgstr "المفتاح"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key.saved"
+msgstr "يوجد مفتاح محفوظ ولا يُعرض أبدًا. أدخل مفتاحًا لاستبداله."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.key.new"
+msgstr "يُحفظ المفتاح مشفّرًا ولا يُعرض مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.auth"
+msgstr "طريقة إرسال المفتاح"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.auth.bearer"
+msgstr "ترويسة Authorization بصيغة Bearer"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.auth.api_key"
+msgstr "ترويسة X-API-Key"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.url_field"
+msgstr "الحقل الذي يحمل الرابط الطويل"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.response_path"
+msgstr "موضع الرابط القصير في الرد"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.fail_safe"
+msgstr "إن فشل المقصِّر يُجدول المنشور مع ذلك ويحتفظ برابطه الطويل."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.saved"
+msgstr "تم الحفظ. اضغط «اختبار» للتحقق منه."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.save_failed.what"
+msgstr "تعذّر حفظ المقصِّر"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.save_failed.meaning"
+msgstr "لم يتغيّر شيء. راجع العنوان، فيجب أن يكون https بلا استعلام، وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test"
+msgstr "اختبار"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.ok"
+msgstr "ردّ المقصِّر برابط. هو جاهز للاستخدام."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.failed"
+msgstr "لم يعطِ الاختبار رابطًا قصيرًا"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.bad_status"
+msgstr "رفض المقصِّر الطلب. راجع المفتاح."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.bad_path"
+msgstr "لا يوجد رابط في موضع الرد المحدد. راجع الحقل وموضع الرد."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.timeout"
+msgstr "لم يردّ المقصِّر في الوقت المحدد. حاول لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.refused"
+msgstr "لا يمكن الوصول إلى هذا العنوان من هنا. استخدم عنوان https عامًّا."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test.safe"
+msgstr "تُجدول المنشورات بروابطها الطويلة ما دام هذا لا يعمل."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test_error.what"
+msgstr "تعذّر إجراء الاختبار"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test_error.slow"
+msgstr "اختبارات كثيرة. انتظر بضع دقائق وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.test_error.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete"
+msgstr "إزالة المقصِّر"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete.title"
+msgstr "إزالة المقصِّر؟"
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete.impact"
+msgstr "تبقى المنشورات الجديدة بروابطها الطويلة. الروابط القصيرة الموجودة في منشورات مجدولة تبقى."
+
+#. js-lingui-explicit-id
+msgid "links.shortener.delete.confirm"
+msgstr "إزالة المقصِّر"

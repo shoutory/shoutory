@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CountingRule, countingRuleSchema, countText } from "./count-text.js";
+import { type CountingRule, countingRuleSchema, countText, findUrls } from "./count-text.js";
 
 // Counts worked out by hand from the Unicode data, never produced by the counter. Every invisible, combining or
 // astral character is written as an escape. Columns: text, UTF-16 code units, graphemes, UTF-8 bytes.
@@ -182,5 +182,17 @@ describe("countText mentions", () => {
     ["full", false],
   ])("the mentions setting %s is accepted: %s", (mentions, accepted) => {
     expect(countingRuleSchema.safeParse({ unit: "graphemes", mentions }).success).toBe(accepted);
+  });
+});
+
+describe("findUrls", () => {
+  it.each([
+    ["a link before a closing bracket", "(see https://a.test/x)", ["https://a.test/x"]],
+    ["a Markdown link", "[t](https://a.test/x_y)", ["https://a.test/x_y"]],
+    ["a balanced bracket in the path", "https://a.test/a_(b)", ["https://a.test/a_(b)"]],
+    ["trailing punctuation", "https://a.test/x.", ["https://a.test/x"]],
+    ["a link after a word character", "xhttps://a.test/x", []],
+  ])("%s", (_what, text, found) => {
+    expect(findUrls(text).map((one) => one.url)).toEqual(found);
   });
 });

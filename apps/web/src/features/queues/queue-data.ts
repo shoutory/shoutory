@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { linkWarnings } from "../links/links-data";
 
 // A queue as the API answers it; its slots are the weekly (weekday, local time) pairs of its one zone.
 export const queueSchema = z.object({
@@ -27,6 +28,7 @@ export const addedSchema = z.object({
   slot_at: z.string().nullable(),
   variant_ids: z.array(z.string()),
   due_at: z.string().nullable(),
+  warnings: linkWarnings,
 });
 
 /** 1 is Monday and 7 is Sunday, as the server counts. A fixed Monday gives each day its own name in any language. */

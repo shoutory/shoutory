@@ -31,6 +31,8 @@ import { EvergreenPage } from "./features/evergreen/evergreen-page";
 import { IdeasPage } from "./features/ideas/ideas-page";
 import { ImportPage } from "./features/import/import-page";
 import { LabelsPage } from "./features/labels/labels-page";
+import { PresetsPage } from "./features/links/presets-page";
+import { ShortenerPage } from "./features/links/shortener-page";
 import { MediaDetailPage } from "./features/media/media-detail";
 import { MediaLibraryPage } from "./features/media/media-library";
 import { NotificationsPage } from "./features/notifications/notifications";
@@ -99,6 +101,8 @@ const TITLES = {
   connectResult: msg({ id: "connect.result.title", message: "Connection result" }),
   clients: msg({ id: "org.clients.title", message: "Clients" }),
   general: msg({ id: "settings.general.title", message: "General" }),
+  utmPresets: msg({ id: "links.presets.title", message: "UTM presets" }),
+  shortener: msg({ id: "links.shortener.title", message: "Link shortener" }),
   billing: msg({ id: "billing.title", message: "Billing" }),
   members: msg({ id: "members.title", message: "Members" }),
   admin: msg({ id: "admin.title", message: "Admin" }),
@@ -350,6 +354,16 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/general",
                 handle: titled(TITLES.general, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <GeneralPage />,
+              },
+              {
+                path: "w/:ws/utm-presets",
+                handle: titled(TITLES.utmPresets, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <PresetsPage />,
+              },
+              {
+                path: "w/:ws/settings/link-shortener",
+                handle: titled(TITLES.shortener, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ShortenerPage />,
               },
               {
                 path: "w/:ws/settings/members",

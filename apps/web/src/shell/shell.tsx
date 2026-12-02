@@ -13,7 +13,7 @@ import { AccountMenu } from "./account-menu";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { type MoreLink, MoreMenu } from "./more-menu";
 import { OfflineBanner } from "./offline-banner";
-import { useCanEditPosts, useShellData } from "./shell-data";
+import { useCan, useCanEditPosts, useShellData } from "./shell-data";
 import { Switchers } from "./switcher";
 
 const HELP_URL = "https://docs.shoutory.com";
@@ -96,6 +96,7 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
     // Not in the bottom bar: with a fourth link the bar needs a second row at 320 px.
     own(here("/calendar"), "calendar", t({ id: "shell.nav.calendar", message: "Calendar" })),
     own(here("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
+    own(here("/utm-presets"), "utm-presets", t({ id: "shell.nav.utm_presets", message: "UTM presets" })),
     own(here("/campaigns"), "campaigns", t({ id: "shell.nav.campaigns", message: "Campaigns" })),
     own(here("/queues"), "queues", t({ id: "shell.nav.queues", message: "Queues" })),
     own(here("/recurring"), "recurring", t({ id: "shell.nav.recurring", message: "Recurring posts" })),
@@ -119,6 +120,7 @@ function useRailLinks(): RailLink[] {
   const { t } = useLingui();
   const data = useShellData();
   const canCompose = useCanEditPosts(ws ?? "");
+  const canManage = useCan(ws ?? "", "settings.manage");
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
@@ -138,6 +140,15 @@ function useRailLinks(): RailLink[] {
       : []),
     ...(lists?.admin === true
       ? [own("/admin", "admin", t({ id: "shell.nav.admin", message: "Admin" }))]
+      : []),
+    ...(ws && canManage
+      ? [
+          own(
+            `/w/${ws}/settings/link-shortener`,
+            "link-shortener",
+            t({ id: "shell.nav.link_shortener", message: "Link shortener" }),
+          ),
+        ]
       : []),
     ...(ws
       ? [own(`/w/${ws}/settings/general`, "settings", t({ id: "shell.nav.settings", message: "Settings" }))]

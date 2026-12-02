@@ -18,6 +18,7 @@ import { SecretConnect } from "./channels/secret-connect.js";
 import { errorResponse, Refusal, toRefusal } from "./errors/refusal.js";
 import type { FeedFetch } from "./feeds/read.js";
 import { registerHealth } from "./health/health.js";
+import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
 import type { EventHub } from "./realtime/hub.js";
 import { registerAdmin } from "./routes/admin/admin.js";
@@ -39,6 +40,8 @@ import { registerImports } from "./routes/imports/imports.js";
 import { registerInstance } from "./routes/instance.js";
 import { registerInvitations } from "./routes/invitations/invitations.js";
 import { registerLabelling } from "./routes/labels/attach.js";
+import { registerShortenerConfig } from "./routes/links/shortener-config.js";
+import { registerUtmPresets } from "./routes/links/utm-presets.js";
 import { registerUserAvatar } from "./routes/me/avatar.js";
 import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
@@ -82,6 +85,8 @@ export interface AppOptions {
   readonly mediaImportFetch?: ImportFetch;
   /** The egress fetch the feed routes read a feed address with at save time (a user URL under the operator policy); absent, there are no feed routes. */
   readonly feedFetch?: FeedFetch;
+  /** The egress fetch the link shortener is called with (a member-chosen URL under the operator policy); absent, there are no shortener routes and no link is shortened. */
+  readonly shortenerFetch?: ShortenerFetch;
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number | undefined;
   /** The folder the profile picture decoder works in; with `storage`, the app has the profile picture routes. */
@@ -222,15 +227,22 @@ function registerPlanningRoutes(
   providers: Readonly<Record<string, HealthProvider>>,
   options: AppOptions,
 ): void {
-  registerPosts(app, providers, options);
+  const links = options.shortenerFetch
+    ? { fetch: options.shortenerFetch, keys: options.keys, logger: options.logger }
+    : undefined;
+  registerPosts(app, providers, { ...options, links });
   registerQueues(app, providers, options);
-  registerQueuePost(app, providers, options);
+  registerQueuePost(app, providers, { ...options, links });
   registerRecurrence(app, providers, options);
   registerLabelling(app, options);
   registerImports(app, providers, options);
   registerRss(app, options);
   registerEvergreen(app, providers, options);
   registerHelpers(app, providers, options);
+  registerUtmPresets(app, options);
+  if (options.shortenerFetch) {
+    registerShortenerConfig(app, { ...options, shortenerFetch: options.shortenerFetch });
+  }
 }
 
 export function createApp(options: AppOptions): App {

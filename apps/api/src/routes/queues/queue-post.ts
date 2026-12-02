@@ -7,8 +7,7 @@ import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { workspaceDue } from "../operations/operations.js";
-import { livePost } from "../posts/preconditions.js";
-import { checkForSchedule } from "../posts/resolve.js";
+import { type LinkDeps, withShortLinks } from "../posts/short-links.js";
 import { freeSlots, marginSeconds, readQueue, slotsOfRow } from "./queues.js";
 
 // Adds a post to a queue: at the next free slot, at a slot the member named from the offered ones, or at a date of the
@@ -106,51 +105,53 @@ const SECOND_MS = 1000;
 export function registerQueuePost(
   app: App,
   providers: Providers,
-  options: { now?: () => number; auth: { ipHmac: (address: string) => Buffer } },
+  options: { now?: () => number; links: LinkDeps | undefined; auth: { ipHmac: (address: string) => Buffer } },
 ): void {
+  const now = () => new Date(options.now?.() ?? Date.now());
   defineRoute(app, {
     method: "post",
     path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/queue",
     policy: "session",
-    access: EDIT,
+    access: { ...EDIT, split: true },
     params,
     body,
-    handler: async ({ c, tx, scope, params: ids, body: given, clientAddress }) => {
+    handler: async ({ c, scoped, params: ids, body: given, clientAddress }) => {
       requireIdempotencyKey(c);
-      await livePost(tx, scope, ids.post_id);
-      const version = await checkForSchedule(
-        tx,
-        scope.workspaceId,
-        ids.post_id,
-        given.variant_ids,
-        providers,
+      const input = { postId: ids.post_id, variantIds: given.variant_ids, providers, now };
+      const { result, warnings } = await withShortLinks(
+        scoped,
+        options.links,
+        input,
+        async (tx, scope, version) => {
+          const lead = await marginSeconds(tx, scope.workspaceId, ids.post_id, providers);
+          const from = new Date(now().getTime() + lead * SECOND_MS);
+          const plan = await planOf(tx, { workspaceId: scope.workspaceId, postId: ids.post_id, given, from });
+          const done = await allocate(tx, {
+            workspaceId: scope.workspaceId,
+            given,
+            postId: ids.post_id,
+            plan,
+            lead,
+            version,
+          });
+          const slot = done.slot_at ? instantText(done.slot_at) : null;
+          await tx.query("SELECT app.audit_insert('post.queued', 'post', $1, $2, $3, $4::jsonb)", [
+            ids.post_id,
+            c.get("requestId"),
+            options.auth.ipHmac(clientAddress),
+            JSON.stringify({ queue_id: given.queue_id, slot_at: slot, variants: done.picked }),
+          ]);
+          const due = plan.date === undefined ? null : instantText(new Date(plan.date.due_at));
+          return {
+            post_id: ids.post_id,
+            queue_id: given.queue_id,
+            slot_at: slot,
+            variant_ids: done.picked,
+            due_at: slot ?? due,
+          };
+        },
       );
-      const lead = await marginSeconds(tx, scope.workspaceId, ids.post_id, providers);
-      const from = new Date((options.now?.() ?? Date.now()) + lead * SECOND_MS);
-      const plan = await planOf(tx, { workspaceId: scope.workspaceId, postId: ids.post_id, given, from });
-      const done = await allocate(tx, {
-        workspaceId: scope.workspaceId,
-        given,
-        postId: ids.post_id,
-        plan,
-        lead,
-        version,
-      });
-      const slot = done.slot_at ? instantText(done.slot_at) : null;
-      await tx.query("SELECT app.audit_insert('post.queued', 'post', $1, $2, $3, $4::jsonb)", [
-        ids.post_id,
-        c.get("requestId"),
-        options.auth.ipHmac(clientAddress),
-        JSON.stringify({ queue_id: given.queue_id, slot_at: slot, variants: done.picked }),
-      ]);
-      const due = plan.date === undefined ? null : instantText(new Date(plan.date.due_at));
-      return {
-        post_id: ids.post_id,
-        queue_id: given.queue_id,
-        slot_at: slot,
-        variant_ids: done.picked,
-        due_at: slot ?? due,
-      };
+      return warnings.length === 0 ? result : { ...result, warnings };
     },
   });
 }

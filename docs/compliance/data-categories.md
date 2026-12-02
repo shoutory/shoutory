@@ -68,6 +68,9 @@ when a row names a category that is not in the list.
 | `app.ideas` | `content` |
 | `app.idea_posts` | `none` |
 | `app.mention_cache` | `platform-data` |
+| `app.utm_presets` | `none` |
+| `app.link_shortener_configs` | `channel-credentials` |
+| `app.short_links` | `content` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

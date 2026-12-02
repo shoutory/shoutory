@@ -789,6 +789,12 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   founder("general", "/w/:ws/settings/general", (c) => `/w/${c.workspace}/settings/general`),
+  founder("utm-presets", "/w/:ws/utm-presets", (c) => `/w/${c.workspace}/utm-presets`),
+  founder(
+    "link-shortener",
+    "/w/:ws/settings/link-shortener",
+    (c) => `/w/${c.workspace}/settings/link-shortener`,
+  ),
   founder("members", "/w/:ws/settings/members", (c) => `/w/${c.workspace}/settings/members`, [
     "members-scroll",
     "invitations-scroll",

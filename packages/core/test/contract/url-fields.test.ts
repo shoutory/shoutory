@@ -16,6 +16,7 @@ const FIELD_IDS = [
   "media-import",
   "provider-issuer",
   "rss-feed-url",
+  "link-shortener-endpoint",
   "s3-endpoint",
   "s3-public-endpoint",
   "clamav-host",
@@ -62,9 +63,15 @@ describe("every URL field names a guard route", () => {
 
   it("routes the user-supplied fields through egress and the operator-configured drivers to exception rows", () => {
     const route = (id: string) => URL_FIELDS.find((field) => field.id === id)?.route;
-    expect(["server-instance-url", "media-import", "provider-issuer", "rss-feed-url"].map(route)).toEqual(
-      Array(4).fill("egress"),
-    );
+    expect(
+      [
+        "server-instance-url",
+        "media-import",
+        "provider-issuer",
+        "rss-feed-url",
+        "link-shortener-endpoint",
+      ].map(route),
+    ).toEqual(Array(5).fill("egress"));
     expect(
       ["s3-endpoint", "s3-public-endpoint", "clamav-host", "smtp-url", "otlp-endpoint", "mail-check-dns"].map(
         route,

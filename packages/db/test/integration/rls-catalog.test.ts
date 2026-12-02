@@ -443,6 +443,34 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "utm_preset_save",
+    args: "workspace_id uuid, target_preset uuid, name text, source text, medium text, campaign text, content text, term text",
+    callers: ["shoutory_app"],
+  },
+  { name: "utm_preset_delete", args: "workspace_id uuid, preset_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "link_shortener_config_put",
+    args: "workspace_id uuid, config_id uuid, endpoint text, url_field text, auth_header text, response_path text, generation integer, key_format_version integer, key_key_id text, key_iv bytea, key_ciphertext bytea, key_auth_tag bytea, key_wrap_iv bytea, key_wrap_tag bytea, key_wrapped_dek bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "link_shortener_config_delete", args: "workspace_id uuid", callers: ["shoutory_app"] },
+  { name: "link_shortener_key_open", args: "workspace_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "short_link_record",
+    args: "workspace_id uuid, post_id uuid, variant_id uuid, links jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "link_shortener_configs_reseal_batch",
+    args: "lim integer, active_key_id text, after_id uuid",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "link_shortener_configs_reseal_write",
+    args: "p_id uuid, p_generation integer, p_ciphertext bytea, p_iv bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_key_id text, p_format_version integer",
+    callers: ["shoutory_worker"],
+  },
+  {
     name: "calendar_events_after",
     args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
     callers: ["shoutory_app"],

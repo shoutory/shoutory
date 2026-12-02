@@ -21,6 +21,7 @@ export const URL_FIELDS: readonly UrlField[] = [
   egress("media-import", "apps/api/src/main.ts"),
   egress("provider-issuer", "apps/api/src/main.ts"),
   egress("rss-feed-url", "apps/api/src/main.ts"),
+  egress("link-shortener-endpoint", "apps/api/src/main.ts"),
   exception("s3-endpoint", "s3-driver"),
   exception("s3-public-endpoint", "s3-driver"),
   exception("clamav-host", "media-scan"),

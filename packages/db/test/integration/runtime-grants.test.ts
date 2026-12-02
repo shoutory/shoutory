@@ -77,6 +77,9 @@ const EXACT: Record<string, Record<string, string[]>> = {
   ideas: { shoutory_app: READ },
   idea_posts: { shoutory_app: READ },
   mention_cache: { shoutory_app: READ },
+  utm_presets: { shoutory_app: READ },
+  link_shortener_configs: {},
+  short_links: { shoutory_app: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
   operation_media: { shoutory_app: READ, shoutory_worker: READ },
@@ -130,6 +133,20 @@ const COLUMN_GRANTS = [
     "created_at",
     "updated_at",
   ].map((column) => `shoutory_app rss_feeds.${column} SELECT`),
+  // The sealed key of the link shortener is the one set of columns the app role never reads.
+  ...[
+    "id",
+    "workspace_id",
+    "kind",
+    "endpoint",
+    "url_field",
+    "auth_header",
+    "response_path",
+    "generation",
+    "created_by",
+    "created_at",
+    "updated_at",
+  ].map((column) => `shoutory_app link_shortener_configs.${column} SELECT`),
   // The digest of an invitation is the one column the app role never reads.
   ...[
     "id",
