@@ -391,8 +391,7 @@ describe("the constraints of the schedule migration", () => {
     expect(await validated("workspaces_avatar_fkey")).toBe(true);
   });
 
-  it("the fold choice check exists and is left unvalidated for the later validation file", async () => {
-    expect(await validated("post_variants_due_disambiguation_check")).toBe(false);
+  it("the fold choice check refuses a value that is not earlier or later", async () => {
     const planted = await plantVariant();
     await expect(
       rows("UPDATE app.post_variants SET due_disambiguation = 'sooner' WHERE id = $1", [planted.id]),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAGIC_LINK_SECONDS } from "../auth/magic-link.js";
 import { mailLocale, requestLocale, TEMPLATE_NAMES, TEMPLATES } from "./templates.js";
 
 const LINK = "https://app.example.test/auth/verify#token=copy-1";
@@ -12,6 +13,23 @@ describe("verify_email copy", () => {
     const { text } = TEMPLATES.verify_email.render("en", LINK, {});
     expect(text).toContain("An account was created with this email address");
     expect(text).toContain("do not open the link");
+  });
+});
+
+describe("the sign-in link mails", () => {
+  it.each([
+    ["en", "minutes", "newest"],
+    ["ar", "دقيقة", "الأحدث"],
+  ] as const)("magic_link in %s names the link's lifetime and the newest link", (locale, unit, newest) => {
+    const { text } = TEMPLATES.magic_link.render(locale, LINK, {});
+    expect(text).toContain(`${MAGIC_LINK_SECONDS / 60} ${unit}`);
+    expect(text).toContain(newest);
+  });
+
+  it("the unknown-address notice says no account uses the address and nothing was done", () => {
+    const { text } = TEMPLATES.magic_link_unknown_notice.render("en", LINK, {});
+    expect(text).toContain("no account");
+    expect(text).toContain("nothing was done");
   });
 });
 

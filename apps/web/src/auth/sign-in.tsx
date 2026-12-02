@@ -10,6 +10,7 @@ import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
+import { EmailLinkForm } from "./link";
 
 const answer = z.union([
   z.object({ user: z.object({ id: z.string() }) }),
@@ -93,6 +94,7 @@ export function SignInPage() {
   const returnTo = params.get("return-to");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [byLink, setByLink] = useState(false);
   const submit = useRef<HTMLButtonElement>(null);
 
   const signIn = useAction(
@@ -102,8 +104,16 @@ export function SignInPage() {
   );
 
   const failure = signIn.failure;
+  const title = <Trans id="system.sign_in.title">Sign in</Trans>;
+  if (byLink) {
+    return (
+      <AuthFrame title={title} step="link">
+        <EmailLinkForm email={email} onEmail={setEmail} onBack={() => setByLink(false)} />
+      </AuthFrame>
+    );
+  }
   return (
-    <AuthFrame title={<Trans id="system.sign_in.title">Sign in</Trans>}>
+    <AuthFrame title={title}>
       <Form
         onSubmit={(event) => {
           event.preventDefault();
@@ -128,6 +138,9 @@ export function SignInPage() {
           {...authCopy("sign-in", failure)}
         />
       ) : null}
+      <Button data-testid="sign-in-by-link" onPress={() => setByLink(true)}>
+        <Trans id="auth.sign_in.by_link">Email me a sign-in link</Trans>
+      </Button>
       {failure?.code === "email_not_verified" ? <ResendLink email={email} /> : null}
       {failure?.code === "password_reset_required" ? (
         <Link to="/forgot" className="text-link underline">

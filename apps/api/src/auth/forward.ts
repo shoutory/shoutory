@@ -22,13 +22,18 @@ export const text = (ctx: Ctx, key: string): string => String(ctx.body[key]);
 
 // The client's copy of the internal address header is dropped and ours put in its place; `Origin` is the public origin
 // because our own check has already accepted the request.
-function libraryRequest(ctx: Ctx): Request {
+export function libraryHeaders(ctx: Ctx): Headers {
   const headers = new Headers(withoutForgedSession(ctx.c.req.raw.headers));
   headers.delete(CLIENT_IP_HEADER);
   headers.delete("content-length");
   headers.set(CLIENT_IP_HEADER, ctx.ip);
   headers.set("origin", ctx.auth.publicOrigin);
   headers.set("content-type", "application/json");
+  return headers;
+}
+
+function libraryRequest(ctx: Ctx): Request {
+  const headers = libraryHeaders(ctx);
   const method = ctx.row.method;
   return new Request(ctx.c.req.url, {
     method,

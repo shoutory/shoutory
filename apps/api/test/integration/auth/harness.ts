@@ -22,6 +22,8 @@ export const PASSWORD = "password-test-1234";
 export const SAMPLE: Record<string, unknown> = {
   "/api/auth/sign-up/email": { name: "Test", email: "table-1@example.test", password: PASSWORD },
   "/api/auth/sign-in/email": { email: "table-1@example.test", password: PASSWORD },
+  "/api/auth/sign-in/magic-link": { email: "table-1@example.test" },
+  "/api/auth/magic-link/confirm": { token: "token-sample-1" },
   "/api/auth/sign-out": {},
   "/api/auth/send-verification-email": { email: "table-1@example.test" },
   "/api/auth/verify-email": { token: "token-sample-1" },

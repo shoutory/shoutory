@@ -263,6 +263,8 @@ const GUARDED = AUTH_PATHS.filter((row) => row.policy !== "public");
 const PUBLIC = [
   "/api/auth/send-verification-email",
   "/api/auth/sign-in/email",
+  "/api/auth/sign-in/magic-link",
+  "/api/auth/magic-link/confirm",
   "/api/auth/sign-up/email",
   "/api/auth/request-password-reset",
   "/api/auth/reset-password",

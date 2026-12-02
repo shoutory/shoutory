@@ -17,6 +17,7 @@ import {
   text,
   userIdByEmail,
 } from "./forward.js";
+import { LINK_HANDLERS } from "./link-handlers.js";
 import { AUTH_BASE, AUTH_PATHS } from "./paths.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.js";
 import { allowSignup } from "./signup-gate.js";
@@ -150,6 +151,7 @@ const revokeOthers: Handler = async (ctx) => {
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
   ...CREDENTIAL_HANDLERS,
+  ...LINK_HANDLERS,
   [`POST ${AUTH_BASE}/sign-up/email`]: signUp,
   [`POST ${AUTH_BASE}/sign-in/email`]: signIn,
   [`POST ${AUTH_BASE}/sign-out`]: pass,

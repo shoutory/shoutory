@@ -8,6 +8,7 @@ import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egres
 import type { BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { betterAuth } from "better-auth/minimal";
+import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
@@ -16,6 +17,7 @@ import { type MailLocale, requestLocale } from "../mail/templates.js";
 import type { RouteAuth } from "../routes/define-route.js";
 import { SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
+import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
 import { DISABLED_PATHS } from "./paths.js";
 import { readSession } from "./session-check.js";
 import { digestSessionTokens } from "./session-token.js";
@@ -72,6 +74,8 @@ export interface AuthService extends RouteAuth {
    * to the address owner instead.
    */
   notifySignupClosed(email: string, locale: MailLocale): Promise<void>;
+  /** A sign-in link was asked for an address no account uses: the address owner is told, and nothing else happens. */
+  notifyNoAccount(email: string, locale: MailLocale): Promise<void>;
   /** The keyed digest the audit log stores, never the address itself. */
   ipHmac(clientAddress: string): Buffer;
   now(): number;
@@ -83,7 +87,7 @@ export interface AuthService extends RouteAuth {
 export interface AuditEntry {
   readonly action: "auth.sign_in" | "auth.step_up";
   readonly userId: string;
-  readonly method: "password" | "totp" | "backup_code";
+  readonly method: "password" | "totp" | "backup_code" | "magic_link";
   readonly requestId: string;
   readonly clientAddress: string;
 }
@@ -138,9 +142,13 @@ const afterCommit = (queue: Effects["queue"], mail: QueuedMail): Promise<void> =
 
 // The token rides in the link's fragment, so it never reaches a server log. The library passes the request
 // when one caused the mail; without one the mail is in English.
-function mailOptions({ queue, claimOwner }: Effects, publicOrigin: string) {
-  const pageLink = (path: string, token?: string): string =>
+const pageLinkOn =
+  (publicOrigin: string) =>
+  (path: string, token?: string): string =>
     `${publicOrigin}${path}${token ? `#token=${token}` : ""}`;
+
+function mailOptions({ queue, claimOwner }: Effects, publicOrigin: string) {
+  const pageLink = pageLinkOn(publicOrigin);
   return {
     emailAndPassword: {
       enabled: true,
@@ -183,6 +191,22 @@ function mailOptions({ queue, claimOwner }: Effects, publicOrigin: string) {
   };
 }
 
+// No sign-up of its own: a link for an unknown address is never minted, and the plugin creates no user.
+function magicLinkPlugin(options: AuthOptions, { queue }: Effects) {
+  return magicLink({
+    expiresIn: MAGIC_LINK_SECONDS,
+    disableSignUp: true,
+    storeToken: { type: "custom-hasher", hash: async (token) => boundTokenDigest(options.pepper, token) },
+    sendMagicLink: async ({ email, token }, context?: HookContext) =>
+      queue({
+        recipient: email,
+        template: "magic_link",
+        locale: requestLocale(context?.request?.headers ?? context?.headers),
+        link: pageLinkOn(options.publicOrigin)("/auth/link", token),
+      }),
+  });
+}
+
 function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttle) {
   return betterAuth({
     baseURL: options.publicOrigin,
@@ -193,8 +217,11 @@ function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttl
     ),
     disabledPaths: [...DISABLED_PATHS],
     ...mailOptions(effects, options.publicOrigin),
-    plugins: [twoFactor({ issuer: ISSUER, backupCodeOptions: { storeBackupCodes: "encrypted" } })],
-    hooks: { before: secondFactorThrottle(throttle) },
+    plugins: [
+      twoFactor({ issuer: ISSUER, backupCodeOptions: { storeBackupCodes: "encrypted" } }),
+      magicLinkPlugin(options, effects),
+    ],
+    hooks: { before: secondFactorThrottle(throttle), after: linkSecondFactor },
     verification: { storeIdentifier: "hashed" },
     session: SESSION,
     rateLimit: { enabled: false },
@@ -231,6 +258,14 @@ function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttl
   });
 }
 
+// Mails with no secret in them: the link is the sign-in screen.
+const notices = ({ queue }: Effects, link: string) => ({
+  notifySignupClosed: (recipient: string, locale: MailLocale) =>
+    queue({ recipient, template: "signup_closed_notice", locale, link }),
+  notifyNoAccount: (recipient: string, locale: MailLocale) =>
+    queue({ recipient, template: "magic_link_unknown_notice", locale, link }),
+});
+
 export function createAuth(options: AuthOptions): AuthService {
   const deps = { keys: options.keys, pepper: options.pepper };
   const effects: Effects = {
@@ -264,13 +299,7 @@ export function createAuth(options: AuthOptions): AuthService {
       const answer = await options.pool.query("SELECT app.signup_gate($1) AS open", [email]);
       return answer.rows[0]?.open === true;
     },
-    notifySignupClosed: (email, locale) =>
-      effects.queue({
-        recipient: email,
-        template: "signup_closed_notice",
-        locale,
-        link: `${options.publicOrigin}/auth/sign-in`,
-      }),
+    ...notices(effects, `${options.publicOrigin}/auth/sign-in`),
     ipHmac,
     now,
     bucketKey: (scope, subject) => pepperDigest(options.pepper, scope, subject),

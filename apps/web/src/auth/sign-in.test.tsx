@@ -160,6 +160,56 @@ describe("the sign-in button", () => {
   });
 });
 
+describe("sign in by an emailed link", () => {
+  const linkCalls = (stub: ReturnType<typeof stubApi>) =>
+    stub.mock.calls.filter(([path]) => path.includes("/api/auth/sign-in/magic-link"));
+  async function ask(api: Parameters<typeof stubApi>[0] = {}) {
+    const stub = stubApi(api);
+    const opened = await openApp("/sign-in");
+    click(byText(opened.host, "button", "Email me a sign-in link"));
+    await settle();
+    fill(opened.host, "email", "person@example.test");
+    click(byText(opened.host, "button", "Send the link"));
+    await settle();
+    return { ...opened, stub };
+  }
+
+  it("asks for the email only, sends {email} and says the same words whatever the address", async () => {
+    const { host, stub } = await ask();
+    expect(field(host, "password")).toBeNull();
+    expect(JSON.parse(String(linkCalls(stub)[0]?.[1]?.body))).toEqual({ email: "person@example.test" });
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("If an account exists");
+  });
+
+  it("editing the address after a send clears the sent line and offers the first button again", async () => {
+    const { host } = await ask();
+    fill(host, "email", "other@example.test");
+    await settle();
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("");
+    expect(byText(host, "button", "Send the link")).not.toBeNull();
+  });
+
+  it("sends the link again from the same screen", async () => {
+    const { host, stub } = await ask();
+    click(byText(host, "button", "Send it again"));
+    await settle();
+    expect(linkCalls(stub)).toHaveLength(2);
+  });
+
+  it("too many requests says to wait a few minutes", async () => {
+    const { host } = await ask({ magicLink: () => refusal("too_many_requests", 429) });
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/few minutes/i);
+  });
+
+  it("goes back to the password form with the email kept", async () => {
+    const { host } = await ask();
+    click(byText(host, "button", "Use a password instead"));
+    await settle();
+    expect(field(host, "password")).not.toBeNull();
+    expect(field(host, "email")?.value).toBe("person@example.test");
+  });
+});
+
 describe("the auth routes", () => {
   it.each([
     ["/sign-in", "/sign-in"],

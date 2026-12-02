@@ -96,6 +96,9 @@ describe("bucket_take: the connect scopes and every earlier limit", () => {
     ["tenant_create", 10, 8640],
     ["connect_start", 10, 60],
     ["connect_callback", 20, 30],
+    ["magic_link_send_email", 5, 720],
+    ["magic_link_send_ip", 20, 180],
+    ["magic_link_guess_ip", 10, 90],
   ];
   it.each(LIMITS)("%s holds %i tokens and refills one per %i seconds", async (scope, capacity, seconds) => {
     const key = fresh();

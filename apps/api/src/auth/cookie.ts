@@ -29,6 +29,15 @@ export function withoutForgedSession(headers: Headers): Headers {
 }
 
 export const TWO_FACTOR_COOKIE = "__Host-shoutory_two_factor";
+export const LINK_NONCE_COOKIE = "__Host-shoutory_link_nonce";
+
+export function cookieValue(headers: Headers, name: string): string | undefined {
+  for (const pair of (headers.get("cookie") ?? "").split(";")) {
+    const [key = "", ...rest] = pair.trim().split("=");
+    if (key === name && rest.length > 0) return rest.join("=");
+  }
+  return undefined;
+}
 
 /** Only our two cookies leave a library answer: it also expires cookies of features we do not use. */
 export const authCookies = (headers: Headers): string[] =>

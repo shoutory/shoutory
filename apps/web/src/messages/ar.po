@@ -8045,3 +8045,47 @@ msgstr "أُزيلت اللغة من المنشور."
 #. js-lingui-explicit-id
 msgid "composer.language.undo"
 msgstr "تراجع"
+
+#. js-lingui-explicit-id
+msgid "auth.link.title"
+msgstr "تسجيل الدخول من رابطك"
+
+#. js-lingui-explicit-id
+msgid "auth.link.submit"
+msgstr "تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "auth.link.ready"
+msgstr "استخدم المتصفح الذي طلبت منه هذا الرابط، ثم اضغط تسجيل الدخول."
+
+#. js-lingui-explicit-id
+msgid "auth.link.new"
+msgstr "أرسل رابطًا جديدًا"
+
+#. js-lingui-explicit-id
+msgid "auth.link.other_browser.what"
+msgstr "افتح هذا الرابط في المتصفح الذي طلبته منه"
+
+#. js-lingui-explicit-id
+msgid "auth.link.other_browser.meaning"
+msgstr "يعمل رابط تسجيل الدخول في المتصفح الذي طلبه فقط. عد إلى ذلك المتصفح، أو اطلب رابطًا جديدًا من هنا."
+
+#. js-lingui-explicit-id
+msgid "auth.link.again"
+msgstr "أرسله مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "auth.link.send"
+msgstr "أرسل الرابط"
+
+#. js-lingui-explicit-id
+msgid "auth.link.sent"
+msgstr "إن كان لهذا العنوان حساب، أرسلنا رابط تسجيل دخول. افتحه في هذا المتصفح. لا يعمل إلا أحدث رابط."
+
+#. js-lingui-explicit-id
+msgid "auth.link.back"
+msgstr "استخدم كلمة المرور بدلًا من ذلك"
+
+#. js-lingui-explicit-id
+msgid "auth.sign_in.by_link"
+msgstr "أرسل لي رابط تسجيل دخول بالبريد"

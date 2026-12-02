@@ -1,4 +1,5 @@
 import { APIError } from "better-auth";
+import { isAPIError } from "better-auth/api";
 import { isUnavailable, Refusal, toRefusal } from "../errors/refusal.js";
 
 // A wrong password or a wrong second-factor code. The challenge cookie's own error is not here: it stays
@@ -45,7 +46,25 @@ export function refusalFromThrown(error: unknown): Refusal {
   return toRefusal(error);
 }
 
+// The sign-in link's verify throws a redirect that names the error in its address. A used, expired or unknown token
+// cannot be told apart there, and the screen offers the same new link for all of them.
+function refusalFromRedirect(error: unknown): Refusal | undefined {
+  // Its redirect is built by the router library, not by the auth package, so `instanceof APIError` misses it.
+  if (!isAPIError(error) || error.statusCode !== 302) return undefined;
+  const location = new Headers(error.headers).get("location");
+  if (location === null) return undefined;
+  const named = new URL(location, "https://redirect.invalid").searchParams.get("error");
+  if (named === "failed_to_create_session") {
+    return new Refusal("service_unavailable", "the link's session could not be written");
+  }
+  return new Refusal("link_unusable", `the link was rejected: ${named ?? "unnamed"}`, {
+    details: { reason: "unusable" },
+  });
+}
+
 export function refusalFromLinkError(error: unknown): Refusal {
+  const redirected = refusalFromRedirect(error);
+  if (redirected) return redirected;
   const code = error instanceof APIError ? (error.body as { code?: unknown } | undefined)?.code : undefined;
   if (typeof code === "string" && BAD_LINK_CODES.has(code)) {
     return new Refusal("link_unusable", `the link was rejected: ${code}`);

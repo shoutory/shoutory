@@ -770,6 +770,42 @@ export const SCREENS: readonly Screen[] = [
   signedOut("forgot", "/forgot"),
   signedOut("verify", "/auth/verify", `/auth/verify#${LINK_PART}`),
   signedOut("reset", "/auth/reset", `/auth/reset#${LINK_PART}`),
+  signedOut("link", "/auth/link", `/auth/link#token=${LINK_PART}`),
+  signedOut("link-dead", "/auth/link"),
+  {
+    id: "link-other-browser",
+    pattern: "/auth/link",
+    audience: "signed-out",
+    open: async (page, context) => {
+      // The answer is fixed so that opening the screen in every cell never spends the server's guess bucket.
+      await page.route("**/api/auth/magic-link/confirm", (route) =>
+        route.fulfill({
+          status: 400,
+          json: {
+            error: {
+              code: "link_unusable",
+              message: "-",
+              requestId: "req-1",
+              details: { reason: "no_nonce" },
+            },
+          },
+        }),
+      );
+      await visit(() => `/auth/link#token=${LINK_PART}`)(page, context);
+      await page.getByTestId("link-confirm").click();
+      await page.locator("h2").first().waitFor();
+    },
+  },
+  {
+    id: "sign-in-by-link",
+    pattern: "/sign-in",
+    audience: "signed-out",
+    open: async (page, context) => {
+      await visit(() => "/sign-in")(page, context);
+      await page.getByTestId("sign-in-by-link").click();
+      await page.getByTestId("link-email").waitFor();
+    },
+  },
   signedOut("invite", "/invite/:token", `/invite/${LINK_PART}`),
   signedOut("session-expired", "/session-expired"),
   signedOut("about", "/about"),

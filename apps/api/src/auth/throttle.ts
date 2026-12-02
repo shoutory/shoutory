@@ -16,7 +16,10 @@ type Scope =
   | "unsubscribe"
   | "connect_start"
   | "connect_callback"
-  | "post_autosave";
+  | "post_autosave"
+  | "magic_link_send_email"
+  | "magic_link_send_ip"
+  | "magic_link_guess_ip";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;

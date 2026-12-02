@@ -25,6 +25,25 @@ describe("the mailed-link answers", () => {
   });
 });
 
+// The plugin's verify answers a bad token with a redirect that carries the error in its address, not with a coded error.
+describe("the verify redirects of the sign-in link", () => {
+  const redirect = (error: string) =>
+    new APIError("FOUND", undefined, { Location: `https://app.example.test/?error=${error}` });
+  it.each([
+    [
+      "an unknown, used or expired token, a missing account or a vanished user",
+      ["INVALID_TOKEN", "new_user_signup_disabled", "user_not_found"],
+      ["link_unusable", "unusable"],
+    ],
+    ["a session that could not be written", ["failed_to_create_session"], ["service_unavailable", undefined]],
+  ])("%s is refused with its own code", (_name, errors, expected) => {
+    for (const error of errors) {
+      const refusal = refusalFromLinkError(redirect(error));
+      expect([refusal.code, refusal.details?.reason], error).toEqual(expected);
+    }
+  });
+});
+
 // A wrong second-factor code is a wrong credential; only the challenge cookie's own error reads as a login that has
 // ended.
 describe("the auth answer table", () => {

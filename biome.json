@@ -51,7 +51,11 @@
                 "message": "React Router runs in library mode."
               },
               {
-                "group": ["better-auth/plugins/*", "!better-auth/plugins/two-factor"],
+                "group": [
+                  "better-auth/plugins/*",
+                  "!better-auth/plugins/two-factor",
+                  "!better-auth/plugins/magic-link"
+                ],
                 "message": "Only the allowed Better-Auth plugins may be imported."
               },
               {

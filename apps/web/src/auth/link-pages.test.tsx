@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, openApp, refusal, stubApi, type } from "../../test/support/app";
+import { byText, click, closeApp, json, openApp, refusal, stubApi, type } from "../../test/support/app";
 
 afterEach(closeApp);
 
@@ -22,6 +22,7 @@ describe("a page opened from a mailed link (security floor)", () => {
   it.each([
     ["verify", `/auth/verify#token=${TOKEN}`, "verify-email", "Confirm my email"],
     ["reset", `/auth/reset#token=${TOKEN}`, "reset-password", "Set new password"],
+    ["link", `/auth/link#token=${TOKEN}`, "magic-link/confirm", "Sign in"],
   ])(
     "%s: no request on load, one POST on press, and the token is in no URL, title or link",
     async (_n, path, route, press) => {
@@ -46,6 +47,7 @@ describe("a page opened from a mailed link (security floor)", () => {
     ["verify", "/auth/verify", "Confirm my email"],
     ["reset", "/auth/reset", "Set new password"],
     ["verify with an empty token", "/auth/verify#token=", "Confirm my email"],
+    ["link", "/auth/link", "Sign in"],
   ])("%s without a token shows the bad-link state and sends nothing", async (_name, path, press) => {
     const stub = stubApi();
     const { host } = await openApp(path);
@@ -93,6 +95,92 @@ describe("the email-verify page", () => {
     click(byText(host, "button", "Confirm my email"));
     await settle();
     expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/few minutes/i);
+  });
+});
+
+const openLink = async (api: Parameters<typeof stubApi>[0] = {}) => {
+  const stub = stubApi(api);
+  const opened = await openApp(`/auth/link#token=${TOKEN}`);
+  return { ...opened, stub };
+};
+const pressSignIn = async (host: HTMLElement) => {
+  click(byText(host, "button", "Sign in"));
+  await settle();
+};
+
+describe("the sign-in link page", () => {
+  const open = openLink;
+  const press = pressSignIn;
+
+  it("signs in and leaves the page", async () => {
+    const { host, router } = await open();
+    await press(host);
+    expect(router.state.location.pathname).toBe("/w/w1");
+  });
+
+  it("shows its button and a dead link in Arabic", async () => {
+    stubApi({ magicConfirm: () => refusal("link_unusable", 400, { reason: "no_nonce" }) });
+    const { host } = await openApp(`/auth/link#token=${TOKEN}`, "ar");
+    click(byText(host, "button", "تسجيل الدخول"));
+    await settle();
+    expect(host.textContent).toContain("افتح هذا الرابط في المتصفح الذي طلبته منه");
+  });
+
+  it.each([
+    ["en", "Use the browser where you asked for this link"],
+    ["ar", "استخدم المتصفح الذي طلبت منه هذا الرابط"],
+  ] as const)(
+    "says in %s, before the press, to use the browser that asked for the link",
+    async (locale, words) => {
+      stubApi();
+      const { host } = await openApp(`/auth/link#token=${TOKEN}`, locale);
+      expect(host.textContent).toContain(words);
+    },
+  );
+
+  it("goes to the code step when the account has a second factor", async () => {
+    const { host, router } = await open({ magicConfirm: () => json({ twoFactorRedirect: true }) });
+    await press(host);
+    expect(router.state.location.pathname).toBe("/mfa");
+  });
+});
+
+describe("the sign-in link page: refusals", () => {
+  const open = openLink;
+  const press = pressSignIn;
+
+  it("a dead link offers a new one at the sign-in page", async () => {
+    const { host } = await open({
+      magicConfirm: () => refusal("link_unusable", 400, { reason: "unusable" }),
+    });
+    await press(host);
+    expect(host.textContent).toContain("This link cannot be used");
+    expect(byText(host, "a", "Send a new link").getAttribute("href")).toBe("/sign-in");
+    expect(host.textContent).not.toContain("in the browser where you asked");
+  });
+
+  it("a link opened in another browser says to open it where it was asked for", async () => {
+    const { host } = await open({
+      magicConfirm: () => refusal("link_unusable", 400, { reason: "no_nonce" }),
+    });
+    await press(host);
+    expect(host.textContent).toContain("in the browser where you asked for it");
+    expect(byText(host, "a", "Send a new link").getAttribute("href")).toBe("/sign-in");
+  });
+
+  it("too many attempts says to wait a few minutes and keeps the button", async () => {
+    const { host } = await open({ magicConfirm: () => refusal("too_many_requests", 429) });
+    await press(host);
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/few minutes/i);
+    expect(byText(host, "button", "Sign in")).toBeTruthy();
+  });
+
+  it("is aria-disabled while offline and sends nothing", async () => {
+    const { host, stub } = await open();
+    act(() => void window.dispatchEvent(new Event("offline")));
+    await press(host);
+    expect(byText(host, "button", "Sign in").getAttribute("aria-disabled")).toBe("true");
+    expect(callsTo(stub, "magic-link/confirm")).toHaveLength(0);
   });
 });
 
@@ -189,9 +277,12 @@ describe("the reset page", () => {
 });
 
 describe("the auth pages of 11d2", () => {
-  it.each(["/sign-up", "/forgot", "/auth/verify", "/auth/reset"])("%s asks for no session", async (path) => {
-    const stub = stubApi();
-    await openApp(path);
-    expect(stub.mock.calls.some(([url]) => url.includes("get-session"))).toBe(false);
-  });
+  it.each(["/sign-up", "/forgot", "/auth/verify", "/auth/reset", "/auth/link"])(
+    "%s asks for no session",
+    async (path) => {
+      const stub = stubApi();
+      await openApp(path);
+      expect(stub.mock.calls.some(([url]) => url.includes("get-session"))).toBe(false);
+    },
+  );
 });

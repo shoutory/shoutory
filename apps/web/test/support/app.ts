@@ -106,6 +106,8 @@ export interface Api {
   signUpMode?: Answer;
   signUp?: Answer;
   verifyEmail?: Answer;
+  magicLink?: Answer;
+  magicConfirm?: Answer;
   requestReset?: Answer;
   resetPassword?: Answer;
   enable?: Answer;
@@ -571,6 +573,10 @@ function moreAnswers(api: Api): Record<string, Answer> {
       api.signUp ?? (() => json({ user: { name: "T", email: "new@example.test", emailVerified: false } })),
     // The verify route answers in our envelope; the reset routes are library answers, bare.
     "/api/auth/verify-email": api.verifyEmail ?? (() => json({ data: { verified: true } })),
+    "/api/auth/sign-in/magic-link": api.magicLink ?? (() => json({ status: true })),
+    "/api/auth/magic-link/confirm":
+      api.magicConfirm ??
+      (() => json({ user: { id: "u-1", name: "T", email: "t@example.test", emailVerified: true } })),
     "/api/auth/request-password-reset": api.requestReset ?? (() => json({ status: true })),
     "/api/auth/reset-password": api.resetPassword ?? (() => json({ status: true })),
   };

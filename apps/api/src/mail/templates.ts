@@ -74,6 +74,8 @@ const roleLabel = (locale: MailLocale, key: string) =>
 const IGNORE = "If you did not expect this message, you can ignore it.";
 const IGNORE_AR = "إن لم تكن تتوقع هذه الرسالة فيمكنك تجاهلها.";
 const NO_VARS = z.strictObject({});
+/** The lifetime of a sign-in link, which its mail names. */
+export const MAGIC_LINK_MINUTES = 15;
 const invitationVars = z.strictObject({
   workspaceName: z.string().min(1).max(128),
   role: z.string().min(1).max(32),
@@ -256,6 +258,38 @@ const LINK_TEMPLATES = {
         subject: () => "لديك حساب بالفعل",
         text: ({ link }) =>
           `حاول أحدهم التسجيل بهذا العنوان، لكن لهذا العنوان حساباً بالفعل. لتسجيل الدخول افتح:\n\n${link}\n\n${IGNORE_AR}\n`,
+      },
+    },
+  }),
+  magic_link: template({
+    class: "transactional",
+    vars: NO_VARS,
+    copy: {
+      en: {
+        subject: () => "Your sign-in link",
+        text: ({ link }) =>
+          `Open this link in the browser where you asked for it, then press Sign in. It works once and for ${MAGIC_LINK_MINUTES} minutes. If you asked for more than one link, only the newest works:\n\n${link}\n\n${IGNORE}\n`,
+      },
+      ar: {
+        subject: () => "رابط تسجيل الدخول",
+        text: ({ link }) =>
+          `افتح هذا الرابط في المتصفح الذي طلبته منه، ثم اضغط تسجيل الدخول. يعمل مرة واحدة ولمدة ${MAGIC_LINK_MINUTES} دقيقة. إن طلبت أكثر من رابط فلا يعمل إلا الأحدث:\n\n${link}\n\n${IGNORE_AR}\n`,
+      },
+    },
+  }),
+  magic_link_unknown_notice: template({
+    class: "transactional",
+    vars: NO_VARS,
+    copy: {
+      en: {
+        subject: () => "No account uses this address",
+        text: ({ link }) =>
+          `Someone asked for a sign-in link for this address, but no account uses it, so nothing was done. To sign in to an account you already have, open:\n\n${link}\n\n${IGNORE}\n`,
+      },
+      ar: {
+        subject: () => "لا حساب بهذا العنوان",
+        text: ({ link }) =>
+          `طلب أحدهم رابط تسجيل دخول لهذا العنوان، لكن لا حساب يستخدمه، فلم يُنفَّذ شيء. لتسجيل الدخول إلى حساب لديك بالفعل افتح:\n\n${link}\n\n${IGNORE_AR}\n`,
       },
     },
   }),
