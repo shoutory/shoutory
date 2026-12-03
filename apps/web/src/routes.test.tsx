@@ -12,7 +12,7 @@ import { routes } from "./routes";
 const catalogs = import.meta.glob<{ messages: Messages }>("./messages/*.po", { eager: true });
 const SESSION = {
   data: {
-    session: { id: "s1", expiresAt: "2026-12-01T00:00:00Z" },
+    session: { id: "s1", expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() },
     user: {
       id: "u1",
       name: "Person Sample",

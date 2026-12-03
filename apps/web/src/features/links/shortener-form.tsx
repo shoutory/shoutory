@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type FormEvent, type ReactNode, useState } from "react";
+import { useStepUp } from "../../auth/step-up";
 import { ApiError, request } from "../../http/client";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
@@ -107,6 +108,7 @@ function useSave(
   clear: () => void,
 ) {
   const online = useOnline();
+  const stepUp = useStepUp();
   const [form, setForm] = useState(fieldsOf(saved));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -118,16 +120,18 @@ function useSave(
     setBusy(true);
     setFailure(null);
     try {
-      const answer = await request(shortenerSchema, shortenerPath(workspace), {
-        method: "PUT",
-        body: {
-          endpoint: form.endpoint.trim(),
-          key: form.key,
-          url_field: form.urlField.trim(),
-          auth_header: form.authHeader,
-          response_path: form.responsePath.trim(),
-        },
-      });
+      const answer = await stepUp(() =>
+        request(shortenerSchema, shortenerPath(workspace), {
+          method: "PUT",
+          body: {
+            endpoint: form.endpoint.trim(),
+            key: form.key,
+            url_field: form.urlField.trim(),
+            auth_header: form.authHeader,
+            response_path: form.responsePath.trim(),
+          },
+        }),
+      );
       onSaved(answer);
       setForm({ ...fieldsOf(answer), key: "" });
       setDone(true);

@@ -262,4 +262,26 @@ describe("the mention cache write", () => {
       { provider_user_id: "u-2", display_name: "Alice" },
     ]);
   });
+
+  it("purges a row not fetched for 30 days and keeps one fetched inside them", async () => {
+    await put(channelA, [entry, { ...entry, provider_user_id: "u-2", handle: "bob" }]);
+    await rows(
+      "UPDATE app.mention_cache SET fetched_at = now() - CASE provider_user_id WHEN 'u-1' THEN interval '31 days' ELSE interval '29 days' END",
+    );
+    const client = await openTx(db.pool("worker"), {
+      principalKind: "job",
+      principalId: randomUUID(),
+      jobPurpose: "maintenance",
+    });
+    try {
+      await client.query("SELECT app.purge_expired('app.mention_cache')");
+      await client.query("COMMIT");
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+    expect(
+      (await rows("SELECT provider_user_id FROM app.mention_cache")).map((row) => row.provider_user_id),
+    ).toEqual(["u-2"]);
+  });
 });

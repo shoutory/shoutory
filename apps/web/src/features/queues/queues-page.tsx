@@ -30,6 +30,8 @@ function QueueList({
   channelsFailed,
   canEdit,
   onReplace,
+  onRemove,
+  onReload,
 }: {
   workspace: string;
   queues: Queue[];
@@ -37,6 +39,8 @@ function QueueList({
   channelsFailed: boolean;
   canEdit: boolean;
   onReplace: (saved: Queue) => void;
+  onRemove: (id: string) => void;
+  onReload: () => void;
 }) {
   const { t } = useLingui();
   const [editing, setEditing] = useState<Editing>(null);
@@ -88,6 +92,8 @@ function QueueList({
               canEdit={canEdit}
               onEdit={() => setEditing({ queue })}
               onChanged={onReplace}
+              onRemoved={onRemove}
+              onReload={onReload}
             />
           ))}
         </ul>
@@ -153,6 +159,8 @@ export function QueuesPage() {
             : [...list, saved],
         )
       }
+      onReload={queues.refresh}
+      onRemove={(id) => queues.replace(list.filter((one) => one.id !== id))}
     />
   );
 }

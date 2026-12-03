@@ -326,3 +326,51 @@ describe("the key of apply and convert", () => {
     },
   );
 });
+
+describe("a template applied while one of its labels is deleted", () => {
+  it("is 409 version_changed and leaves no draft", async () => {
+    const editor = user("editor");
+    const labelMade = await send(
+      editor,
+      "POST",
+      `${base(ws)}/labels`,
+      { name: "Template race label", colour: "red" },
+      { "idempotency-key": key() },
+    );
+    const label = (await dataOf(labelMade)).id as string;
+    const template = await send(
+      editor,
+      "POST",
+      `${base(ws)}/templates`,
+      { name: "Labelled", draft: draftFor(channel), label_ids: [label] },
+      { "idempotency-key": key() },
+    );
+    const id = (await dataOf(template)).id as string;
+    const before = await count("posts");
+    const refused = await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("DELETE FROM app.labels WHERE id = $1", [label]);
+      const pending = send(
+        editor,
+        "POST",
+        `${base(ws)}/templates/${id}/apply`,
+        {},
+        { "idempotency-key": key() },
+      );
+      for (let tries = 0; tries < 100; tries++) {
+        const waiting = await client.query("SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted");
+        if (waiting.rows[0].n > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await client.query("COMMIT");
+      return pending;
+    });
+    const error = await errorOf(refused);
+    expect([refused.status, error?.code, error?.details?.reason]).toEqual([
+      409,
+      "conflict",
+      "version_changed",
+    ]);
+    expect(await count("posts")).toBe(before);
+  });
+});

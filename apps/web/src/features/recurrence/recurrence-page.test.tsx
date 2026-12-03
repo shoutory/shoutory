@@ -93,6 +93,7 @@ describe("the states of the recurring posts screen", () => {
   it("shows a viewer the rules and leaves each change unavailable, with the reason", async () => {
     await open({ role: "viewer" });
     expect(byId("recurring-card")).not.toBeNull();
+    expect(byId("recurring-delete")).toBeNull();
     for (const id of ["recurring-edit", "recurring-pause"]) {
       const control = byId(id) as HTMLElement;
       expect(control.getAttribute("aria-disabled")).toBe("true");
@@ -232,6 +233,74 @@ describe("pausing and resuming", () => {
     expect(callsOf(stub, "POST", "/resume")).toHaveLength(1);
     expect(byId("recurring-paused")).toBeNull();
     expect(byId("recurring-notice")?.textContent).toContain("within a minute");
+  });
+});
+
+const removing = (remove: () => Response) => (call: Call) =>
+  call.method === "DELETE" && call.path === "recurrence-rules/rule-1" ? remove() : undefined;
+
+describe("deleting a rule says what it removes first", () => {
+  it("says how many posts go, sends the version and removes the rule from the list", async () => {
+    const stub = await open({
+      rules: () => json({ data: [rule({ replaceable_count: 3, version: 5 })] }),
+      answer: removing(() => new Response(null, { status: 204 })),
+    });
+    await press("recurring-delete");
+    expect(byId("recurring-delete-count")?.textContent).toContain("3 scheduled posts will be removed");
+    expect(byId("recurring-delete-dialog")?.textContent).toContain("The draft stays a draft");
+    await press("recurring-delete-confirm");
+    expect(callsOf(stub, "DELETE", "/recurrence-rules/rule-1")[0]?.headers["If-Match"]).toBe('"5"');
+    expect(byId("recurring-card")).toBeNull();
+    expect(byId("recurring-notice")?.textContent).toBe("Recurring post deleted.");
+  });
+
+  it("a rule deleted elsewhere is gone from the list after the second delete", async () => {
+    await open({ answer: removing(() => refusal("not_found", 404)) });
+    await press("recurring-delete");
+    await press("recurring-delete-confirm");
+    expect(byId("recurring-card")).toBeNull();
+  });
+});
+
+describe("a rule delete that cannot finish", () => {
+  it.each([
+    ["busy", "Nothing was deleted. Try again."],
+    ["version_changed", "changed since you opened it"],
+  ])("a refusal for %s says nothing was deleted and keeps the rule and the dialog", async (reason, words) => {
+    await open({ answer: removing(() => refusal("conflict", 409, { reason })) });
+    await press("recurring-delete");
+    await press("recurring-delete-confirm");
+    expect(byId("recurring-delete-dialog")?.textContent).toContain(words);
+    expect(byId("recurring-card")).not.toBeNull();
+  });
+
+  it("after a stale version, Reload closes the dialog and shows the rule as it is now", async () => {
+    let reads = 0;
+    await open({
+      rules: () => json({ data: [rule(reads++ === 0 ? {} : { name: "Friday news", version: 2 })] }),
+      answer: removing(() => refusal("conflict", 409, { reason: "version_changed" })),
+    });
+    await press("recurring-delete");
+    await press("recurring-delete-confirm");
+    await press("recurring-delete-reload");
+    expect(byId("recurring-delete-dialog")).toBeNull();
+    expect(byId("recurring-card")?.textContent).toContain("Friday news");
+  });
+
+  it("offline, the delete cannot be confirmed and sends nothing", async () => {
+    const stub = await open({ answer: removing(() => new Response(null, { status: 204 })) });
+    await press("recurring-delete");
+    act(() => void window.dispatchEvent(new Event("offline")));
+    await click(byId("recurring-delete-confirm") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "DELETE", "/recurrence-rules/rule-1")).toHaveLength(0);
+  });
+
+  it("asks in Arabic with the rule name isolated", async () => {
+    await open({ answer: removing(() => new Response(null, { status: 204 })) }, "ar");
+    await press("recurring-delete");
+    expect(document.querySelector("[role='alertdialog'] bdi")?.textContent).toBe("Monday news");
+    expect(byId("recurring-delete-confirm")?.textContent).toBe("حذف المنشور المتكرر");
   });
 });
 

@@ -139,6 +139,8 @@ interface Definer {
   args: string;
   callers: string[];
   helper?: true;
+  /** A function that waits for row locks gives up after this long, set on the function itself. */
+  lockTimeout?: string;
 }
 const AUTH_APP_WORKER = ["shoutory_auth", "shoutory_app", "shoutory_worker"];
 const SEALED_LINK =
@@ -321,6 +323,12 @@ const DEFINERS: Definer[] = [
   { name: "pause_queue", args: "workspace_id uuid, queue_id uuid", callers: ["shoutory_app"] },
   { name: "resume_queue", args: "workspace_id uuid, queue_id uuid", callers: ["shoutory_app"] },
   {
+    name: "queue_delete",
+    args: "workspace_id uuid, queue_id uuid, expected_version integer",
+    callers: ["shoutory_app"],
+    lockTimeout: "2s",
+  },
+  {
     name: "allocate_queue_slot",
     args: "workspace_id uuid, queue_id uuid, post_id uuid, mode text, candidates timestamp with time zone[], lead_seconds integer, expected_version uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_disambiguation text",
     callers: ["shoutory_app"],
@@ -348,6 +356,12 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "recurrence_resume", args: "workspace_id uuid, rule_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "recurrence_delete",
+    args: "workspace_id uuid, rule_id uuid, expected_version integer, margin_seconds integer",
+    callers: ["shoutory_app"],
+    lockTimeout: "2s",
+  },
   {
     name: "recurrence_clear",
     args: "workspace_id uuid, rule_id uuid, margin_seconds integer",
@@ -1030,7 +1044,10 @@ describe("row security catalog: definers", () => {
         {
           args: d.args,
           prosecdef: d.helper !== true,
-          proconfig: [`search_path=${d.helper ? "pg_catalog, pg_temp" : "pg_catalog, app, pg_temp"}`],
+          proconfig: [
+            `search_path=${d.helper ? "pg_catalog, pg_temp" : "pg_catalog, app, pg_temp"}`,
+            ...(d.lockTimeout === undefined ? [] : [`lock_timeout=${d.lockTimeout}`]),
+          ],
         },
       ]);
     },

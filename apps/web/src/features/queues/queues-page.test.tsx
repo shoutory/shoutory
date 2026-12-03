@@ -78,7 +78,12 @@ describe("the states of the queues screen", () => {
   it("shows a viewer the queues and offers no change", async () => {
     await open({ role: "viewer" });
     expect(byId("queue-card")).not.toBeNull();
-    expect([byId("queue-edit"), byId("queue-toggle"), byId("queue-new")]).toEqual([null, null, null]);
+    expect([byId("queue-edit"), byId("queue-toggle"), byId("queue-delete"), byId("queue-new")]).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 
   it("a viewer of an empty workspace is told so and offered no create action", async () => {
@@ -218,6 +223,96 @@ describe("pausing and resuming show what they change first", () => {
     await press("queue-toggle");
     await press("queue-impact-confirm");
     expect(byId("queue-impact")?.textContent).toContain("Nothing was changed");
+  });
+});
+
+const impactAnswer = (change: Record<string, unknown> = {}) =>
+  json({ data: { held: 3, would_miss: [], truncated: false, ...change } });
+const MISSED = [{ variant_id: "v1", post_id: "p1", due_at: "2026-11-01T09:00:00Z" }];
+const answering =
+  (remove: () => Response, change: Record<string, unknown> = {}) =>
+  (call: Call) => {
+    if (call.path === "queues/queue-1/impact") return impactAnswer(change);
+    return call.method === "DELETE" && call.path === "queues/queue-1" ? remove() : undefined;
+  };
+
+describe("deleting a queue says what happens to its posts first", () => {
+  it("keeps the posts, lists the ones a paused queue would miss, sends the version and removes the card", async () => {
+    const stub = await open({
+      queues: () => json({ data: [queue({ paused: true, version: 4 })] }),
+      answer: answering(() => new Response(null, { status: 204 }), { would_miss: MISSED }),
+    });
+    await press("queue-delete");
+    const dialog = byId("queue-impact")?.textContent ?? "";
+    expect(dialog).toContain("3 posts are scheduled in this queue.");
+    expect(dialog).toContain("stay Scheduled at their times as ordinary posts");
+    expect(byId("queue-would-miss")?.querySelectorAll("li")).toHaveLength(1);
+    await press("queue-impact-confirm");
+    expect(callsOf(stub, "DELETE", "/queues/queue-1")[0]?.headers["If-Match"]).toBe('"4"');
+    expect(byId("queue-card")).toBeNull();
+  });
+
+  it("does not talk about missed posts when the queue is running", async () => {
+    await open({ answer: answering(() => new Response(null, { status: 204 }), { would_miss: MISSED }) });
+    await press("queue-delete");
+    expect(byId("queue-would-miss")).toBeNull();
+  });
+
+  it("a queue deleted elsewhere is gone from the list after the second delete", async () => {
+    await open({ answer: answering(() => refusal("not_found", 404)) });
+    await press("queue-delete");
+    await press("queue-impact-confirm");
+    expect(byId("queue-card")).toBeNull();
+  });
+});
+
+describe("a refused queue delete", () => {
+  it.each([
+    ["has_pool", "conflict", 409, "has an evergreen pool"],
+    ["busy", "conflict", 409, "Nothing was deleted. Try again."],
+    ["version_changed", "conflict", 409, "changed since you opened it"],
+  ])("a refusal for %s keeps the queue and says nothing was deleted", async (reason, code, status, words) => {
+    await open({ answer: answering(() => refusal(code, status, { reason })) });
+    await press("queue-delete");
+    await press("queue-impact-confirm");
+    expect(byId("queue-impact")?.textContent).toContain(words);
+    expect(byId("queue-card")).not.toBeNull();
+  });
+
+  it("after a stale version, Reload closes the dialog and shows the queue as it is now", async () => {
+    let reads = 0;
+    await open({
+      queues: () => json({ data: [queue(reads++ === 0 ? {} : { name: "Evening posts", version: 2 })] }),
+      answer: answering(() => refusal("conflict", 409, { reason: "version_changed" })),
+    });
+    await press("queue-delete");
+    await press("queue-impact-confirm");
+    await press("queue-delete-reload");
+    expect(byId("queue-impact")).toBeNull();
+    expect(byId("queue-card")?.textContent).toContain("Evening posts");
+  });
+});
+
+describe("the delete dialog offline and in Arabic", () => {
+  const answering = (call: Call) =>
+    call.path === "queues/queue-1/impact"
+      ? json({ data: { held: 3, would_miss: [], truncated: false } })
+      : undefined;
+
+  it("offline, the delete cannot be confirmed and sends nothing", async () => {
+    const stub = await open({ answer: answering });
+    await press("queue-delete");
+    act(() => void window.dispatchEvent(new Event("offline")));
+    await click(byId("queue-impact-confirm") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "DELETE", "/queues/queue-1")).toHaveLength(0);
+  });
+
+  it("asks in Arabic with the queue name isolated", async () => {
+    await open({ answer: answering }, "ar");
+    await press("queue-delete");
+    expect(document.querySelector("[role='alertdialog'] bdi")?.textContent).toBe("Morning posts");
+    expect(byId("queue-impact-confirm")?.textContent).toBe("حذف القائمة");
   });
 });
 

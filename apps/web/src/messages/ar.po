@@ -5047,6 +5047,46 @@ msgid "queues.impact.cancel"
 msgstr "إلغاء"
 
 #. js-lingui-explicit-id
+msgid "queues.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.title"
+msgstr "حذف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.effect"
+msgstr "تبقى «مجدولة» في أوقاتها كمنشورات عادية وتخرج من القائمة. تُحذف مواعيدها. لا يمكن التراجع عن ذلك."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.paused"
+msgstr "القائمة متوقفة مؤقتًا: المنشور الذي تجاوز وقته نافذة التأخير يصبح «فائتًا»."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.confirm"
+msgstr "حذف القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.what"
+msgstr "تعذّر حذف هذه القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.pool"
+msgstr "لم يُحذف شيء. لهذه القائمة مجموعة محتوى دائم؛ أزل المجموعة أولًا."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.meaning"
+msgstr "لم يُحذف شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.stale"
+msgstr "لم يُحذف شيء. تغيّرت هذه القائمة منذ فتحتها. أعد التحميل لترى التغيير."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.reload"
+msgstr "إعادة التحميل"
+
+#. js-lingui-explicit-id
 msgid "queues.pause.confirm"
 msgstr "إيقاف القائمة مؤقتًا"
 
@@ -5361,6 +5401,50 @@ msgstr "لم يتغيّر شيء. حاول مرة أخرى."
 #. js-lingui-explicit-id
 msgid "recurring.pause.cancel"
 msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.title"
+msgstr "حذف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.count"
+msgstr "{count, plural, =0 {لن يُحذف أي منشور مجدول.} zero {سيُحذف {shown} منشور مجدول.} one {سيُحذف منشور مجدول واحد.} two {سيُحذف منشوران مجدولان.} few {ستُحذف {shown} منشورات مجدولة.} many {سيُحذف {shown} منشورًا مجدولًا.} other {سيُحذف {shown} منشور مجدول.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.effect"
+msgstr "المنشورات التي عدّلتها أو نقلتها، والمنشورات قيد الإرسال أو المنشورة، تبقى كمنشورات عادية. تبقى المسودة مسودة. لا يمكن التراجع عن ذلك."
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.confirm"
+msgstr "حذف المنشور المتكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.refused.what"
+msgstr "تعذّر حذف هذا المنشور المتكرر"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.refused.meaning"
+msgstr "لم يُحذف شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.refused.stale"
+msgstr "لم يُحذف شيء. تغيّر هذا المنشور المتكرر منذ فتحته. أعد التحميل لترى التغيير."
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.reload"
+msgstr "إعادة التحميل"
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.deleted"
+msgstr "تم حذف المنشور المتكرر."
 
 #. js-lingui-explicit-id
 msgid "recurring.pause.confirm"
@@ -5985,6 +6069,10 @@ msgid "calendar.empty.body"
 msgstr "جدول منشورًا فيظهر هنا في يومه."
 
 #. js-lingui-explicit-id
+msgid "calendar.empty.queues"
+msgstr "أو أنشئ قائمة نشر لملء الأوقات الفارغة."
+
+#. js-lingui-explicit-id
 msgid "calendar.forbidden.what"
 msgstr "لا يمكنك رؤية هذا التقويم"
 
@@ -6376,7 +6464,7 @@ msgstr "عدد الاستيرادات المفتوحة كبير جدًا"
 
 #. js-lingui-explicit-id
 msgid "import.file.cap.meaning"
-msgstr "لم يُستورد شيء. تحتفظ مساحة العمل بـ 10 استيرادات غير منتهية على الأكثر. أنهِ أحدها أو ألغِه ثم ارفع الملف مرة أخرى."
+msgstr "لم يُستورد شيء. تحتفظ مساحة العمل بـ 10 استيرادات غير منتهية على الأكثر. أنهِ استيرادًا مفتوحًا أو ألغِه، أو انتظر 24 ساعة بعد آخر تغيير فيه، ثم ارفع الملف مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "import.file.busy.what"

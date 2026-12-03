@@ -62,7 +62,7 @@ function registerSave(app: App, keys: KeyProvider, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "put",
     path: BASE,
-    policy: "session",
+    policy: "step_up",
     access: MANAGE,
     params,
     body: putBody,

@@ -104,6 +104,17 @@ describe("a paused queue holds the first admission of its posts", () => {
     expect((await operationsOf(variant)).map((op) => op.state)).toEqual(["missed"]);
   });
 
+  it("deleting the paused queue frees its held posts: one inside the lateness window is sent, one past it is missed", async () => {
+    const queue = await makeQueue(true);
+    const [recent, stale] = [await planted(queue, -5), await planted(queue, -3 * 3600)];
+    await admit();
+    expect(await operationsOf(recent)).toEqual([]);
+    await run("app", EDITOR, "SELECT * FROM app.queue_delete($1, $2, 1)", [WA, queue]);
+    await admit();
+    expect((await operationsOf(recent)).map((op) => op.state)).toEqual(["pending"]);
+    expect((await operationsOf(stale)).map((op) => op.state)).toEqual(["missed"]);
+  });
+
   it("does not hold a post of a running queue or of no queue", async () => {
     const running = await makeQueue(false);
     const [inQueue, alone] = [await planted(running, -5), await planted(null, -5)];

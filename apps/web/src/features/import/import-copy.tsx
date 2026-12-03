@@ -120,8 +120,8 @@ export const FILE_WORDS: Readonly<Record<string, Words>> = {
     what: <Trans id="import.file.cap.what">Too many imports are open</Trans>,
     meaning: (
       <Trans id="import.file.cap.meaning">
-        Nothing was imported. A workspace keeps up to 10 imports that are not finished. Finish or cancel one,
-        then upload again.
+        Nothing was imported. A workspace keeps up to 10 imports that are not finished. Finish or cancel an
+        open import, or wait 24 hours after its last change, then upload again.
       </Trans>
     ),
   },

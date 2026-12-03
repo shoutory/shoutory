@@ -42,7 +42,7 @@ export const channels = () =>
         id: CHANNEL_THREE,
         display_name: "Acme Blog",
         connection_state: "needs_reconnect",
-        reconnect_deadline: "2026-12-01T00:00:00.000Z",
+        reconnect_deadline: new Date(Date.now() + 30 * 86_400_000).toISOString(),
         actions: ["reconnect"],
       }),
     ],

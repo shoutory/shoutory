@@ -543,6 +543,37 @@ const brokenMedium = async (): Promise<string> =>
     )
   )[0]?.id as string;
 
+const readyMedium = async (): Promise<string> =>
+  (
+    await rows(
+      `INSERT INTO app.media_assets (workspace_id, object_key, file_name, source, created_by, state, sha256)
+       VALUES ($1, $2, 'gone.png', 'upload', $3, 'ready', decode(repeat('cd', 32), 'hex')) RETURNING id`,
+      [WA, `ws/${WA}/${randomUUID()}/1/original`, U.editor],
+    )
+  )[0]?.id as string;
+
+describe("a fill whose item carries a ready medium", () => {
+  it("makes the post and attaches the same medium to its variants", async () => {
+    const queue = await plantQueue();
+    const pool = await newPool(queue);
+    const medium = await readyMedium();
+    const item = await joined(
+      pool,
+      (await plantPublished([{ channel: channelA, daysAgo: 60, version: 1 }], { media: medium })).post,
+    );
+    const planned = [
+      { slot: daysFromNow(1), item_id: item, last_used_at: (await itemOf(item)).last_ms, uses: 0 },
+    ];
+    const answer = await mustRun(JOB, APPLY, [WA, pool, 1, JSON.stringify(planned), "ok"], "worker");
+    expect(answer[0]?.created).toBe(1);
+    const attached = await rows(
+      `SELECT m.media_id FROM app.post_media m JOIN app.post_variants v ON v.id = m.variant_id
+       JOIN app.posts p ON p.id = v.post_id WHERE p.origin = 'evergreen'`,
+    );
+    expect(attached.map((row) => row.media_id)).toEqual([medium]);
+  });
+});
+
 describe("a fill that cannot be made", () => {
   it("makes nothing for a pool whose author can no longer write, and records why", async () => {
     const fill = await plantFill();

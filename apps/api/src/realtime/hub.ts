@@ -6,11 +6,13 @@ import { startListener } from "./listener.js";
 
 // The live-update hub of one process. One reader follows the outbox for every workspace under the system purpose of the
 // calendar and hands each event to the streams of its workspace in memory; a stream never reads the database for events.
-// The caps are per instance: the per-person cap is that many streams on each instance, the total is the instance's.
+// The caps are per instance: the per-person caps are that many streams on each instance, the total is the instance's.
+// A person holds at most 5 streams in one workspace and 10 across all of them.
 export const PAGE = 500;
 // More than one page of the reader, so a burst that fills a whole page reaches a stream that keeps up.
 const QUEUE_LIMIT = 512;
 const PER_USER_PER_WORKSPACE = 5;
+const PER_USER = 10;
 const PER_PROCESS = 1000;
 const SAFETY_READ_MS = 5_000;
 const TICK_MS = 15_000;
@@ -129,11 +131,21 @@ class Stream implements Subscription {
 function registry() {
   const byWorkspace = new Map<string, Set<Stream>>();
   const perPerson = new Map<string, number>();
+  const perUser = new Map<string, number>();
   let total = 0;
   const key = (workspaceId: string, userId: string) => `${workspaceId}/${userId}`;
+  const release = (counts: Map<string, number>, at: string) => {
+    const left = (counts.get(at) ?? 1) - 1;
+    if (left <= 0) counts.delete(at);
+    else counts.set(at, left);
+  };
   return {
     open(workspaceId: string, userId: string): Stream {
-      if (total >= PER_PROCESS || (perPerson.get(key(workspaceId, userId)) ?? 0) >= PER_USER_PER_WORKSPACE) {
+      if (
+        total >= PER_PROCESS ||
+        (perPerson.get(key(workspaceId, userId)) ?? 0) >= PER_USER_PER_WORKSPACE ||
+        (perUser.get(userId) ?? 0) >= PER_USER
+      ) {
         throw new Refusal("too_many_requests", "too many open streams", {
           retryAfterSeconds: RETRY_AFTER_SECONDS,
         });
@@ -141,6 +153,7 @@ function registry() {
       const stream = new Stream(workspaceId, userId, (done) => this.close(done));
       byWorkspace.set(workspaceId, (byWorkspace.get(workspaceId) ?? new Set()).add(stream));
       perPerson.set(key(workspaceId, userId), (perPerson.get(key(workspaceId, userId)) ?? 0) + 1);
+      perUser.set(userId, (perUser.get(userId) ?? 0) + 1);
       total += 1;
       return stream;
     },
@@ -148,10 +161,8 @@ function registry() {
       const set = byWorkspace.get(stream.workspaceId);
       if (!set?.delete(stream)) return;
       if (set.size === 0) byWorkspace.delete(stream.workspaceId);
-      const at = key(stream.workspaceId, stream.userId);
-      const left = (perPerson.get(at) ?? 1) - 1;
-      if (left <= 0) perPerson.delete(at);
-      else perPerson.set(at, left);
+      release(perPerson, key(stream.workspaceId, stream.userId));
+      release(perUser, stream.userId);
       total -= 1;
     },
     of: (workspaceId: string): ReadonlySet<Stream> => byWorkspace.get(workspaceId) ?? new Set(),

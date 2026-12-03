@@ -29,6 +29,21 @@ export function expectedVersion(c: Context<AppEnv>): string {
   return (found[1] as string).toLowerCase();
 }
 
+const QUOTED_NUMBER = /^"([1-9][0-9]{0,8})"$/;
+
+// The version a queue or a rule was read at, as a quoted whole number.
+export function expectedNumber(c: Context<AppEnv>): number {
+  const header = c.req.header("if-match");
+  if (header === undefined) throw new Refusal("precondition_required", "If-Match is missing");
+  const found = QUOTED_NUMBER.exec(header);
+  if (!found) {
+    throw new Refusal("validation_failed", "If-Match is not one quoted version number", {
+      details: { target: "if-match" },
+    });
+  }
+  return Number(found[1]);
+}
+
 // A write whose version no longer is the post's current one changes nothing and says which version is.
 export function staleRefusal(version: string): Refusal {
   return new Refusal("precondition_failed", "the post has moved on", {

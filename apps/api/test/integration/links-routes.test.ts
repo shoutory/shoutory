@@ -378,6 +378,27 @@ describe("the key never leaves the server", () => {
   });
 });
 
+describe("the step-up of the key save", () => {
+  it("a save without a recent step-up is 403 step_up_required and stores nothing", async () => {
+    const owner = user("owner");
+    await fx.admin((client) =>
+      client.query("UPDATE app.session_step_ups SET at = at - interval '11 minutes' WHERE user_id = $1", [
+        owner.id,
+      ]),
+    );
+    try {
+      const refused = await send(owner, "PUT", CONFIG(ws), { endpoint: ENDPOINT, key: KEY_CANARY });
+      expect([refused.status, (await errorOf(refused))?.code]).toEqual([403, "step_up_required"]);
+      const rows = await fx.admin((client) => client.query("SELECT 1 FROM app.link_shortener_configs"));
+      expect(rows.rowCount).toBe(0);
+    } finally {
+      await fx.admin((client) =>
+        client.query("UPDATE app.session_step_ups SET at = now() WHERE user_id = $1", [owner.id]),
+      );
+    }
+  });
+});
+
 describe("the shortener is reached only through the egress policy", () => {
   it.each([
     ["a loopback address", "https://127.0.0.1/shorten"],

@@ -2,7 +2,8 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type ParsedRule, parseRule } from "@shoutory/core/time/rrule";
 import { useState } from "react";
-import { ApiError, keyedPost } from "../../http/client";
+import { z } from "zod";
+import { ApiError, keyedPost, request } from "../../http/client";
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
@@ -246,6 +247,145 @@ function PauseDialog({
   );
 }
 
+function DeleteBody({
+  rule,
+  busy,
+  refused,
+  onClose,
+  onConfirm,
+  onReload,
+}: {
+  rule: Rule;
+  busy: boolean;
+  refused: ApiError | null;
+  onClose: () => void;
+  onConfirm: () => void;
+  onReload: () => void;
+}) {
+  const { t } = useLingui();
+  const online = useOnline();
+  const count = rule.replaceable_count;
+  const shown = formatNumber(count, useFormatPrefs());
+  const stale = refused?.details?.reason === "version_changed";
+  return (
+    <div className="flex flex-col gap-3" data-testid="recurring-delete-dialog">
+      <p data-testid="recurring-delete-count">
+        {t({
+          id: "recurring.delete.count",
+          message: plural(count, {
+            0: "No scheduled posts will be removed.",
+            one: "1 scheduled post will be removed.",
+            other: `${shown} scheduled posts will be removed.`,
+          }),
+        })}
+      </p>
+      <p>
+        <Trans id="recurring.delete.effect">
+          Posts you edited or moved, and posts already sending or published, stay as ordinary posts. The draft
+          stays a draft. This cannot be undone.
+        </Trans>
+      </p>
+      {refused === null ? null : (
+        <ErrorPanel
+          focusOnMount
+          error={refused}
+          what={<Trans id="recurring.delete.refused.what">We could not delete this recurring post</Trans>}
+          meaning={
+            stale ? (
+              <Trans id="recurring.delete.refused.stale">
+                Nothing was deleted. This recurring post changed since you opened it. Reload to see the
+                change.
+              </Trans>
+            ) : (
+              <Trans id="recurring.delete.refused.meaning">Nothing was deleted. Try again.</Trans>
+            )
+          }
+        />
+      )}
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button onPress={onClose}>
+          <Trans id="recurring.delete.cancel">Cancel</Trans>
+        </Button>
+        {stale ? (
+          <Button data-testid="recurring-delete-reload" onPress={onReload}>
+            <Trans id="recurring.delete.reload">Reload</Trans>
+          </Button>
+        ) : (
+          <Button
+            data-testid="recurring-delete-confirm"
+            busy={busy}
+            aria-disabled={!online || busy}
+            {...(online
+              ? {}
+              : { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) })}
+            onPress={onConfirm}
+          >
+            <Trans id="recurring.delete.confirm">Delete recurring post</Trans>
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// A second delete finds the rule gone, which is what was asked for.
+function DeleteDialog({
+  workspace,
+  rule,
+  onClose,
+  onDone,
+  onReload,
+}: {
+  workspace: string;
+  rule: Rule;
+  onClose: () => void;
+  onDone: () => void;
+  onReload: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<ApiError | null>(null);
+  const { name } = rule;
+  const confirm = async () => {
+    setBusy(true);
+    setRefused(null);
+    try {
+      await request(z.undefined(), `/api/v1/workspaces/${workspace}/recurrence-rules/${rule.id}`, {
+        method: "DELETE",
+        envelope: false,
+        headers: { "If-Match": `"${rule.version}"` },
+      });
+      onDone();
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "not_found") return onDone();
+      setRefused(error);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      isOpen
+      role="alertdialog"
+      locked={busy}
+      onOpenChange={(open) => !open && onClose()}
+      title={
+        <Trans id="recurring.delete.title">
+          Delete <DirText>{name}</DirText>?
+        </Trans>
+      }
+    >
+      <DeleteBody
+        rule={rule}
+        busy={busy}
+        refused={refused}
+        onClose={onClose}
+        onConfirm={() => void confirm()}
+        onReload={onReload}
+      />
+    </Dialog>
+  );
+}
+
 function useResume(workspace: string, rule: Rule, onResumed: (saved: Rule) => void) {
   const [resuming, setResuming] = useState(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
@@ -274,6 +414,7 @@ function Actions({
   onEdit,
   onPause,
   onResume,
+  onDelete,
 }: {
   rule: Rule;
   canEdit: boolean;
@@ -281,6 +422,7 @@ function Actions({
   onEdit: () => void;
   onPause: () => void;
   onResume: () => void;
+  onDelete: () => void;
 }) {
   const { t } = useLingui();
   const online = useOnline();
@@ -316,6 +458,11 @@ function Actions({
           <Trans id="recurring.resume">Resume</Trans>
         </Button>
       )}
+      {canEdit ? (
+        <Button data-testid="recurring-delete" onPress={onDelete}>
+          <Trans id="recurring.delete">Delete</Trans>
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -327,6 +474,8 @@ export function RecurrenceCard({
   onEdit,
   onPaused,
   onResumed,
+  onRemoved,
+  onReload,
 }: {
   workspace: string;
   rule: Rule;
@@ -334,8 +483,11 @@ export function RecurrenceCard({
   onEdit: () => void;
   onPaused: (saved: Rule, removed: number) => void;
   onResumed: (saved: Rule) => void;
+  onRemoved: (id: string) => void;
+  onReload: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const { resuming, failure, resume } = useResume(workspace, rule, onResumed);
   return (
     <li
@@ -379,7 +531,20 @@ export function RecurrenceCard({
         onEdit={onEdit}
         onPause={() => setAsking(true)}
         onResume={() => void resume()}
+        onDelete={() => setDeleting(true)}
       />
+      {deleting ? (
+        <DeleteDialog
+          workspace={workspace}
+          rule={rule}
+          onClose={() => setDeleting(false)}
+          onDone={() => onRemoved(rule.id)}
+          onReload={() => {
+            setDeleting(false);
+            onReload();
+          }}
+        />
+      ) : null}
       {asking ? (
         <PauseDialog
           workspace={workspace}

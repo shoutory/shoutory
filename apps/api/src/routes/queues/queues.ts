@@ -14,6 +14,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
+import { expectedNumber } from "../posts/preconditions.js";
 
 // A queue is weekly slots in one zone for a set of channels. Reads need posts.view and every write posts.edit; the
 // definers write and check the caller again. Each write audits after the definer, so the audit lock comes last.
@@ -180,6 +181,37 @@ function registerWrites(app: App, ipHmac: (address: string) => Buffer): void {
   });
 }
 
+function registerDelete(app: App, ipHmac: (address: string) => Buffer): void {
+  defineRoute(app, {
+    method: "delete",
+    path: `${BASE}/{queue_id}`,
+    policy: "session",
+    access: EDIT,
+    params: queueParams,
+    handler: async ({ c, tx, scope, params, clientAddress }) => {
+      const version = expectedNumber(c);
+      const done = await tx
+        .query<{ name: string; unlinked: number }>("SELECT * FROM app.queue_delete($1, $2, $3)", [
+          scope.workspaceId,
+          params.queue_id,
+          version,
+        ])
+        .catch((error: unknown) => {
+          throw definerRefusal(error) ?? error;
+        });
+      const row = done.rows[0];
+      await audited(
+        tx,
+        "queue.deleted",
+        params.queue_id,
+        { requestId: c.get("requestId"), ip: ipHmac(clientAddress) },
+        { name: row?.name, unlinked: row?.unlinked },
+      );
+      return new Response(null, { status: 204 });
+    },
+  });
+}
+
 function registerPause(app: App, ipHmac: (address: string) => Buffer): void {
   for (const [name, past] of [
     ["pause", "paused"],
@@ -300,6 +332,7 @@ export function registerQueues(
 ): void {
   const now = () => new Date(options.now?.() ?? Date.now());
   registerWrites(app, options.auth.ipHmac);
+  registerDelete(app, options.auth.ipHmac);
   registerPause(app, options.auth.ipHmac);
   registerList(app);
   registerImpact(app);

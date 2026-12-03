@@ -9,6 +9,8 @@ import {
   fulfilQueues,
   fulfilRecurring,
   message,
+  QUEUE_ANSWER,
+  RULE_ANSWER,
   SCREENS,
 } from "../support/screens";
 import { plantedFlags } from "../support/stack";
@@ -359,18 +361,70 @@ for (const locale of ["en", "ar"] as const) {
   });
 }
 
+// The Sunday Europe springs forward in the next year, at 00:00 UTC: always ahead of today, so a clock fixed a few days
+// before it never goes stale.
+const FORWARD = (() => {
+  const year = new Date().getUTCFullYear() + 1;
+  const lastDay = new Date(Date.UTC(year, 2, 31));
+  return new Date(Date.UTC(year, 2, 31 - lastDay.getUTCDay()));
+})();
+const daysBefore = (days: number) => new Date(FORWARD.getTime() - days * 86_400_000);
+const dayOf = (at: Date) => at.toISOString().slice(0, 10);
+
 // The queue screen from fixed answers, with the browser's date fixed a week before the Berlin spring-forward: the ten
 // slots show in the queue's zone with their UTC instant on hover, and the slot that sits in the gap is warned about.
 test("queue screen previews 10 slots with UTC on hover and warns on a DST gap", async ({ page }) => {
   const { workspace } = await loadFounder();
-  await page.clock.setFixedTime(new Date("2027-03-20T00:00:00Z"));
+  const fixed = daysBefore(8);
+  await page.clock.setFixedTime(fixed);
   await fulfilQueues(page, workspace.id);
   await page.goto(`/w/${workspace.id}/queues`);
   const slots = page.getByTestId("queue-preview").locator("li time");
   await expect(slots).toHaveCount(10);
   await expect(slots.first()).toHaveAttribute("title", /UTC/);
-  await expect(slots.first()).toHaveAttribute("datetime", "2027-03-20T01:30:00Z");
+  await expect(slots.first()).toHaveAttribute("datetime", `${dayOf(fixed)}T01:30:00Z`);
   await expect(page.getByTestId("queue-dst-note")).toContainText("the slot stays at 02:30 local");
+});
+
+// Deleting from each screen: the dialog says what happens to the posts, the confirm sends the version read, and the card
+// is gone without a reload.
+test("a queue is deleted from its dialog and leaves the list", async ({ page }) => {
+  const { workspace } = await loadFounder();
+  const base = `**/api/v1/workspaces/${workspace.id}/queues/${QUEUE_ANSWER.id}`;
+  await fulfilQueues(page, workspace.id);
+  await page.route(`${base}/impact`, (route) =>
+    route.fulfill({ json: { data: { held: 2, would_miss: [], truncated: false } } }),
+  );
+  let sentVersion: string | undefined;
+  await page.route(base, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    sentVersion = route.request().headers()["if-match"];
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`/w/${workspace.id}/queues`);
+  await page.getByTestId("queue-delete").click();
+  await expect(page.getByTestId("queue-impact")).toContainText("ordinary posts");
+  await page.getByTestId("queue-impact-confirm").click();
+  await expect(page.getByTestId("queue-card")).toHaveCount(0);
+  expect(sentVersion).toBe(`"${QUEUE_ANSWER.version}"`);
+});
+
+test("a recurring post is deleted from its dialog and leaves the list", async ({ page }) => {
+  const { workspace } = await loadFounder();
+  const base = `**/api/v1/workspaces/${workspace.id}/recurrence-rules/${RULE_ANSWER.id}`;
+  await fulfilRecurring(page, workspace.id);
+  let sentVersion: string | undefined;
+  await page.route(base, (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    sentVersion = route.request().headers()["if-match"];
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`/w/${workspace.id}/recurring`);
+  await page.getByTestId("recurring-delete").click();
+  await expect(page.getByTestId("recurring-delete-dialog")).toContainText("This cannot be undone");
+  await page.getByTestId("recurring-delete-confirm").click();
+  await expect(page.getByTestId("recurring-card")).toHaveCount(0);
+  expect(sentVersion).toBe(`"${RULE_ANSWER.version}"`);
 });
 
 // A dialog that is taller than the window is bounded by it and scrolls inside, so its last button stays reachable: the queue
@@ -395,7 +449,8 @@ test("a dialog taller than the viewport scrolls inside and reaches its last butt
 // stays at its local time across the clock change.
 test("recurring form previews the next 5 dates in the post zone with the DST note", async ({ page }) => {
   const { workspace } = await loadFounder();
-  await page.clock.setFixedTime(new Date("2027-03-24T00:00:00Z"));
+  const fixed = daysBefore(4);
+  await page.clock.setFixedTime(fixed);
   // The real session ends before the fixed date, so the "session is about to end" dialog would cover the screen and take
   // every click; the session answer is given an end after it.
   await page.route("**/api/auth/get-session", async (route) => {
@@ -405,7 +460,7 @@ test("recurring form previews the next 5 dates in the post zone with the DST not
       data?: { session?: { expiresAt: string } };
     };
     const session = body.session ?? body.data?.session;
-    if (session) session.expiresAt = "2028-01-01T00:00:00.000Z";
+    if (session) session.expiresAt = new Date(FORWARD.getTime() + 365 * 86_400_000).toISOString();
     await route.fulfill({ response: answer, json: body });
   });
   await fulfilRecurring(page, workspace.id);
@@ -415,7 +470,7 @@ test("recurring form previews the next 5 dates in the post zone with the DST not
   const dates = editor.getByTestId("recurring-preview").locator("li time");
   await expect(dates).toHaveCount(5);
   await expect(dates.first()).toHaveAttribute("title", /UTC/);
-  await expect(dates.first()).toHaveAttribute("datetime", "2027-03-24T08:00:00Z");
+  await expect(dates.first()).toHaveAttribute("datetime", `${dayOf(fixed)}T08:00:00Z`);
   await expect(editor.getByTestId("recurring-dst-note")).toContainText("the post stays at 09:00 local");
 });
 

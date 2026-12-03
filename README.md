@@ -313,11 +313,17 @@ which nginx honours; for other proxies turn response buffering off for this path
 seconds, because the app writes a comment every 15 seconds to keep the connection open. A stream is closed after one hour
 and the browser connects again on its own.
 
-The limits are per instance, not per cluster: 5 open streams for each person in each workspace and 1000 in the process. A
-stream beyond them is answered 429 with `Retry-After`, so with several instances the per-person limit is 5 times the number
-of instances. A stream that stops reading is closed once 256 events wait for it; its client reconnects and receives what it
+The limits are per instance, not per cluster: 5 open streams for each person in each workspace, 10 for each person across
+all workspaces, and 1000 in the process. A stream beyond them is answered 429 with `Retry-After`, so with several
+instances the per-person limits are multiplied by the number of instances. A stream that stops reading is closed once 256 events wait for it; its client reconnects and receives what it
 missed. Once a minute the log carries one `event_stream_lag` line with the longest delay between a change and its delivery,
 the events delivered and the open streams. On shutdown the process ends every stream first, then stops accepting requests.
+
+### RSS feeds
+
+A feed's new items become draft posts. Each instance reads at most 10 due feeds a minute, five at a time, so with many
+feeds a read can start later than its interval. A late read is postponed, never lost. A feed address can carry a token, so
+members who cannot edit see it without its query.
 
 ### Identity checks
 

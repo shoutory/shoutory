@@ -356,6 +356,26 @@ describe("what a log, an audit row and an answer never hold", () => {
   });
 });
 
+describe("the address a feed list shows", () => {
+  it.each(SEATS)("reads a feed address as %s", async (seatName) => {
+    const saved = await create(user("editor"), `https://feed.example.test/rss?token=${CANARY}#frag`);
+    expect(saved.status).toBe(201);
+    const listed = await send(user(seatName), "GET", base(ws));
+    expect(listed.status).toBe(200);
+    const text = await listed.text();
+    const items = (JSON.parse(text) as { data: { items: { url: string }[] } }).data.items;
+    expect(items).toHaveLength(1);
+    if (MAY_EDIT[seatName]) {
+      expect(items[0]?.url).toContain(`token=${CANARY}`);
+      return;
+    }
+    expect(items[0]?.url).toBe("https://feed.example.test/rss");
+    for (const form of [CANARY, encodeURIComponent(CANARY), Buffer.from(CANARY).toString("base64")]) {
+      expect(text).not.toContain(form);
+    }
+  });
+});
+
 const answer = (over: Partial<EgressResponse>) => async (): Promise<EgressResponse> => ({
   status: 200,
   headers: { "content-type": "application/rss+xml" },

@@ -283,7 +283,7 @@ const CASES: [string, () => Answer, string][] = [
   [
     "the open-job cap",
     () => failure(429, "too_many_requests", { reason: "open_job_cap" }),
-    "Too many imports are open",
+    "or wait 24 hours after its last change",
   ],
   ["other files being read", () => failure(429, "too_many_requests", {}), "Other files are being read"],
   ["an unknown refusal", () => failure(500, "internal_error", {}), "We could not take this file"],

@@ -35,10 +35,17 @@ describe("the states of the calendar", () => {
     expect(byId("calendar-empty-new")).not.toBeNull();
   });
 
-  it("offers a viewer no new post", async () => {
+  it("links the empty calendar to the queues screen for a member who may create queues", async () => {
+    await openCalendar(WEEK, () => answerOf([]));
+    await vi.waitFor(() => expect(byId("calendar-empty-queues")).not.toBeNull());
+    expect(byId("calendar-empty-queues")?.getAttribute("href")).toMatch(/\/queues$/);
+  });
+
+  it("offers a viewer no new post and no queue link", async () => {
     await openCalendar(WEEK, () => answerOf([]), { workspaces: roleOf("viewer") });
     await vi.waitFor(() => expect(text()).toContain("Nothing is scheduled for these days"));
     expect(byId("calendar-empty-new")).toBeNull();
+    expect(byId("calendar-empty-queues")).toBeNull();
     expect(byId("calendar-slot-actions")).toBeNull();
   });
 

@@ -760,3 +760,265 @@ describe("20 sessions ask for a slot at once", () => {
     expect((await claimsOf(queue)).length).toBe(1);
   });
 });
+
+const DELETE_QUEUE = "SELECT * FROM app.queue_delete($1, $2, $3)";
+const POOL_SAVE = "SELECT * FROM app.evergreen_pool_save($1, $2, $3, $4, $5)";
+const queueCount = async () => Number((await rows("SELECT count(*) AS n FROM app.queues"))[0]?.n);
+// The state guards refuse a status move no endpoint makes, so the plant turns them off for one statement.
+async function plantRaw(sql: string, params: unknown[]): Promise<void> {
+  await admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(sql, params);
+    await client.query("COMMIT");
+  });
+}
+// What a delete must leave alone on a post: its variants, its version and the operations that name it.
+const untouchedOf = async (post: string) =>
+  (
+    await rows(
+      `SELECT p.current_version_id, p.status, p.updated_at,
+         (SELECT jsonb_agg(jsonb_build_array(v.id, v.schedule_state, v.due_at, v.updated_at) ORDER BY v.id)
+            FROM app.post_variants v WHERE v.post_id = p.id) AS variants,
+         (SELECT count(*) FROM app.operations o JOIN app.post_variants v ON v.id = o.variant_id
+            WHERE v.post_id = p.id)::int AS operations
+       FROM app.posts p WHERE p.id = $1`,
+      [post],
+    )
+  )[0];
+const PLACEMENTS: [string, (queue: string, planted: Planted) => Promise<void>][] = [
+  [
+    "slot",
+    async (queue, planted) => {
+      expect(
+        (await exec(EDITOR, ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version])).error,
+      ).toBeUndefined();
+    },
+  ],
+  [
+    "date-mode",
+    async (queue, planted) => {
+      await rows("UPDATE app.posts SET queue_id = $2 WHERE id = $1", [planted.post, queue]);
+    },
+  ],
+  [
+    "moved",
+    async (queue, planted) => {
+      await rows("UPDATE app.posts SET queue_id = $2, queue_slot_at = $3 WHERE id = $1", [
+        planted.post,
+        queue,
+        days(1)[0],
+      ]);
+    },
+  ],
+  [
+    "claimed in-flight",
+    async (queue, planted) => {
+      expect(
+        (await exec(EDITOR, ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version])).error,
+      ).toBeUndefined();
+      await plantRaw("UPDATE app.post_variants SET schedule_state = 'in_progress' WHERE post_id = $1", [
+        planted.post,
+      ]);
+    },
+  ],
+  [
+    "published",
+    async (queue, planted) => {
+      await plantRaw("UPDATE app.posts SET queue_id = $2, status = 'published' WHERE id = $1", [
+        planted.post,
+        queue,
+      ]);
+      await plantRaw("UPDATE app.post_variants SET schedule_state = 'settled' WHERE post_id = $1", [
+        planted.post,
+      ]);
+    },
+  ],
+];
+
+describe("deleting a queue", () => {
+  it.each(PLACEMENTS)("keeps a %s post as an ordinary post", async (_what, place) => {
+    const queue = await makeQueue();
+    const planted = await plantPost(WA, [channelA]);
+    await place(queue, planted);
+    const before = await untouchedOf(planted.post);
+    const answer = await exec(EDITOR, DELETE_QUEUE, [WA, queue, 1]);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows[0]).toMatchObject({ unlinked: 1 });
+    expect(await untouchedOf(planted.post)).toEqual(before);
+    const [post] = await rows("SELECT queue_id, queue_slot_at FROM app.posts WHERE id = $1", [planted.post]);
+    expect(post).toEqual({ queue_id: null, queue_slot_at: null });
+    expect(await queueCount()).toBe(0);
+    expect(await claimsOf(queue)).toEqual([]);
+    expect(await rows("SELECT 1 FROM app.queue_slots WHERE queue_id = $1", [queue])).toEqual([]);
+    expect(await rows("SELECT 1 FROM app.queue_channels WHERE queue_id = $1", [queue])).toEqual([]);
+  });
+
+  it("leaves another queue, its post and its claim alone", async () => {
+    const doomed = await makeQueue();
+    const kept = await makeQueue();
+    const mine = await plantPost(WA, [channelA]);
+    const theirs = await plantPost(WA, [channelA]);
+    await exec(EDITOR, ALLOCATE, [WA, doomed, mine.post, days(3), 0, mine.version]);
+    await exec(EDITOR, ALLOCATE, [WA, kept, theirs.post, days(3), 0, theirs.version]);
+    expect((await exec(EDITOR, DELETE_QUEUE, [WA, doomed, 1])).error).toBeUndefined();
+    expect((await rows("SELECT id FROM app.queues")).map((row) => row.id)).toEqual([kept]);
+    expect((await claimsOf(kept)).map((claim) => claim.post_id)).toEqual([theirs.post]);
+    expect((await rows("SELECT queue_id FROM app.posts WHERE id = $1", [theirs.post]))[0]?.queue_id).toBe(
+      kept,
+    );
+  });
+});
+
+describe("who may delete a queue", () => {
+  it.each([
+    ["a viewer", VIEWER, WA],
+    ["a portal contact", PORTAL, WA],
+    ["an editor of another workspace", OUTSIDER, WA],
+    ["an editor of another workspace naming its own workspace", OUTSIDER, WB],
+  ])("refuses %s and changes nothing", async (_who, ctx, workspace) => {
+    const queue = await makeQueue();
+    const planted = await plantPost(WA, [channelA]);
+    await exec(EDITOR, ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version]);
+    const answer = await exec(ctx, DELETE_QUEUE, [workspace, queue, 1]);
+    expect(answer.error?.code).toBe("42501");
+    expect(await queueCount()).toBe(1);
+    expect((await claimsOf(queue)).length).toBe(1);
+  });
+});
+
+describe("what a queue delete refuses and what it frees", () => {
+  it("a stale version is SH409 and nothing changes", async () => {
+    const queue = await makeQueue();
+    const answer = await exec(EDITOR, DELETE_QUEUE, [WA, queue, 9]);
+    expect(answer.error?.code).toBe("SH409");
+    expect(await queueCount()).toBe(1);
+  });
+
+  it("a second delete of the same queue is refused as gone", async () => {
+    const queue = await makeQueue();
+    expect((await exec(EDITOR, DELETE_QUEUE, [WA, queue, 1])).error).toBeUndefined();
+    expect((await exec(EDITOR, DELETE_QUEUE, [WA, queue, 1])).error?.code).toBe("42501");
+  });
+
+  it("a queue with an evergreen pool is refused as has_pool and the pool stays", async () => {
+    const queue = await makeQueue();
+    await rows(
+      "INSERT INTO app.evergreen_pools (workspace_id, queue_id, min_gap_days, created_by) VALUES ($1, $2, 30, $3)",
+      [WA, queue, U.editor],
+    );
+    const answer = await exec(EDITOR, DELETE_QUEUE, [WA, queue, 1]);
+    expect([answer.error?.code, answer.error?.message]).toEqual(["SH409", "queue: has_pool"]);
+    expect(await queueCount()).toBe(1);
+    expect(await rows("SELECT 1 FROM app.evergreen_pools")).toHaveLength(1);
+  });
+
+  it("the 51st queue saves after one is deleted", async () => {
+    await rows(
+      `INSERT INTO app.queues (workspace_id, name, tz)
+       SELECT $1, 'filler ' || n, 'UTC' FROM generate_series(1, 50) AS n`,
+      [WA],
+    );
+    const over = [WA, null, "One more", "UTC", null, "[]", []];
+    expect((await exec(EDITOR, SAVE, over)).error?.code).toBe("53400");
+    const [victim] = await rows("SELECT id FROM app.queues LIMIT 1");
+    expect((await exec(EDITOR, DELETE_QUEUE, [WA, victim?.id, 1])).error).toBeUndefined();
+    expect((await exec(EDITOR, SAVE, over)).error).toBeUndefined();
+  });
+
+  it("a stale pick after the delete answers not found", async () => {
+    const queue = await makeQueue();
+    const planted = await plantPost(WA, [channelA]);
+    expect((await exec(EDITOR, DELETE_QUEUE, [WA, queue, 1])).error).toBeUndefined();
+    const late = await exec(EDITOR, ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version]);
+    expect(late.error?.code).toBe("42501");
+  });
+});
+
+describe("a delete behind a post another session holds", () => {
+  it("answers busy within the lock timeout and leaves the queue and the placed post as they were", async () => {
+    const queue = await makeQueue();
+    const planted = await plantPost(WA, [channelA]);
+    expect((await exec(EDITOR, ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version])).error).toBe(
+      undefined,
+    );
+    const placed = () =>
+      rows("SELECT queue_id, queue_slot_at, updated_at FROM app.posts WHERE id = $1", [planted.post]);
+    const placedBefore = await placed();
+    const answer = await admin(async (holder) => {
+      await holder.query("BEGIN");
+      try {
+        await holder.query("SELECT id FROM app.posts WHERE id = $1 FOR UPDATE", [planted.post]);
+        return await exec(EDITOR, DELETE_QUEUE, [WA, queue, 1]);
+      } finally {
+        await holder.query("ROLLBACK");
+      }
+    });
+    expect([answer.error?.code, answer.error?.message]).toEqual(["SH409", "queue: busy"]);
+    expect(await queueCount()).toBe(1);
+    expect(await placed()).toEqual(placedBefore);
+  });
+});
+
+describe("a delete racing the writers of its queue", () => {
+  it("an allocation that waits behind the delete answers not found and never deadlocks", async () => {
+    const queue = await makeQueue();
+    const planted = await plantPost(WA, [channelA]);
+    const [first, second] = [await openTx(db.pool("app"), EDITOR), await openTx(db.pool("app"), EDITOR)];
+    const outcome = await holdThenRace(
+      rows,
+      first,
+      second,
+      async (client: PoolClient, n) => {
+        if (n === 1) await client.query(DELETE_QUEUE, [WA, queue, 1]);
+        else await client.query(ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version]);
+      },
+      3_000,
+    );
+    expect((outcome.secondError as { code?: string }).code).toBe("42501");
+    expect(await queueCount()).toBe(0);
+    expect(
+      (await rows("SELECT queue_id FROM app.posts WHERE id = $1", [planted.post]))[0]?.queue_id,
+    ).toBeNull();
+  });
+
+  it("a delete that waits behind an allocation unlinks the post it placed, with no deadlock", async () => {
+    const queue = await makeQueue();
+    const planted = await plantPost(WA, [channelA]);
+    const [first, second] = [await openTx(db.pool("app"), EDITOR), await openTx(db.pool("app"), EDITOR)];
+    const outcome = await holdThenRace(
+      rows,
+      first,
+      second,
+      async (client: PoolClient, n) => {
+        if (n === 1) await client.query(ALLOCATE, [WA, queue, planted.post, days(3), 0, planted.version]);
+        else await client.query(DELETE_QUEUE, [WA, queue, 1]);
+      },
+      3_000,
+    );
+    expect(outcome.secondError).toBeUndefined();
+    expect(await queueCount()).toBe(0);
+    expect(
+      (await rows("SELECT queue_id FROM app.posts WHERE id = $1", [planted.post]))[0]?.queue_id,
+    ).toBeNull();
+  });
+});
+
+describe("a delete racing the pool save of its queue", () => {
+  it("a pool save that waits behind the delete answers not found, never a raw foreign-key error", async () => {
+    const queue = await makeQueue();
+    const [first, second] = [await openTx(db.pool("app"), EDITOR), await openTx(db.pool("app"), EDITOR)];
+    const outcome = await holdThenRace(
+      rows,
+      first,
+      second,
+      async (client: PoolClient, n) => {
+        if (n === 1) await client.query(DELETE_QUEUE, [WA, queue, 1]);
+        else await client.query(POOL_SAVE, [WA, null, queue, 30, null]);
+      },
+      3_000,
+    );
+    expect((outcome.secondError as { code?: string }).code).toBe("42501");
+    expect(await rows("SELECT 1 FROM app.evergreen_pools")).toEqual([]);
+  });
+});

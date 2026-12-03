@@ -9,6 +9,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
+import { expectedNumber } from "../posts/preconditions.js";
 import { requireNoVariables } from "../posts/resolve.js";
 
 /** The dispatch margin in seconds of each provider the registry lists; one that is not listed has none. */
@@ -251,6 +252,37 @@ function registerPause(app: App, deps: Deps): void {
   });
 }
 
+function registerDelete(app: App, deps: Deps): void {
+  const { margins, ipHmac } = deps;
+  defineRoute(app, {
+    method: "delete",
+    path: `${BASE}/{rule_id}`,
+    policy: "session",
+    access: EDIT,
+    params: ruleParams,
+    handler: async ({ c, tx, scope, params, clientAddress }) => {
+      const version = expectedNumber(c);
+      const rule = await readRule(tx, scope.workspaceId, params.rule_id, margins);
+      const margin = await marginOf(tx, scope.workspaceId, rule.template_post_id, margins);
+      const done = await tx
+        .query<{ name: string; removed: number; kept: number }>(
+          "SELECT * FROM app.recurrence_delete($1, $2, $3, $4)",
+          [scope.workspaceId, params.rule_id, version, margin],
+        )
+        .catch(refused);
+      const row = done.rows[0];
+      await audited(
+        tx,
+        "recurrence.deleted",
+        params.rule_id,
+        { requestId: c.get("requestId"), ip: ipHmac(clientAddress) },
+        { name: row?.name, removed: row?.removed, kept: row?.kept },
+      );
+      return new Response(null, { status: 204 });
+    },
+  });
+}
+
 function registerList(app: App, margins: Margins): void {
   defineRoute(app, {
     method: "get",
@@ -286,5 +318,6 @@ export function registerRecurrence(
   registerCreate(app, deps);
   registerUpdate(app, deps);
   registerPause(app, deps);
+  registerDelete(app, deps);
   registerList(app, margins);
 }

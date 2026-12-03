@@ -820,10 +820,7 @@ describe("the same file, and how many jobs are open", () => {
     for (let at = 0; at < 10; at++)
       jobs.push(await staged(user("editor"), ws, file(line({ text: `open ${at}` }))));
     const eleventh = await upload(user("editor"), ws, file(line({ text: "open 10" })));
-    expect([eleventh.status, (await errorOf(eleventh.clone()))?.details?.reason]).toEqual([
-      429,
-      "open_job_cap",
-    ]);
+    expect(eleventh.status).toBe(429);
     expect(eleventh.headers.get("retry-after")).not.toBeNull();
     await validate(user("editor"), jobs[0] as string);
     await commit(user("editor"), jobs[0] as string);

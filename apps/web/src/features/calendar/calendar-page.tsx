@@ -136,6 +136,11 @@ function Empty({ filtered, canEdit, onClear }: { filtered: boolean; canEdit: boo
         : {})}
     >
       <Trans id="calendar.empty.body">Schedule a post and it appears here, on its day.</Trans>
+      {canEdit ? (
+        <Link data-testid="calendar-empty-queues" className={`${LINK} ms-1`} to={`/w/${ws}/queues`}>
+          <Trans id="calendar.empty.queues">Or set up a queue to fill free times.</Trans>
+        </Link>
+      ) : null}
     </EmptyState>
   );
 }

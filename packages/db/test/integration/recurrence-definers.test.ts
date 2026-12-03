@@ -487,6 +487,125 @@ describe("an edit or a pause removes the replaceable set and nothing else", () =
   });
 });
 
+const DELETE_RULE = "SELECT * FROM app.recurrence_delete($1, $2, $3, $4)";
+const ruleCount = async () => Number((await rows("SELECT count(*) AS n FROM app.recurrence_rules"))[0]?.n);
+
+describe("deleting a rule", () => {
+  const KEPT: [string, Occurrence][] = [
+    ["edited", { versions: 2 }],
+    ["moved", { moved: true }],
+    ["admitted", { operation: true }],
+    ["inside the margin", { dueInSeconds: MARGIN - 60 }],
+    ["published", { state: "settled" }],
+  ];
+  it.each(KEPT)(
+    "keeps a %s occurrence as an ordinary post and removes the rule",
+    async (_what, occurrence) => {
+      const rule = await plantRule();
+      const kept = await plantOccurrence(rule, "2099-01-05 09:00", occurrence);
+      const answer = await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN]);
+      expect(answer.error).toBeUndefined();
+      expect(answer.rows[0]).toMatchObject({ removed: 0, kept: 1 });
+      expect(await ruleCount()).toBe(0);
+      const [post] = await rows(
+        "SELECT recurrence_rule_id, origin, occurrence_local IS NOT NULL AS has_local FROM app.posts WHERE id = $1",
+        [kept.post],
+      );
+      expect(post).toEqual({ recurrence_rule_id: null, origin: "recurrence", has_local: true });
+    },
+  );
+
+  it("removes an occurrence nothing touched, keeps the template a draft and frees the rule for a new one", async () => {
+    const template = await plantTemplate();
+    const rule = await plantRule({ template: template.post });
+    const untouched = await plantOccurrence(rule, "2099-01-05 09:00");
+    const answer = await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN]);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows[0]).toMatchObject({ removed: 1, kept: 0 });
+    expect(await rows("SELECT 1 FROM app.posts WHERE id = $1", [untouched.post])).toEqual([]);
+    expect((await rows("SELECT status FROM app.posts WHERE id = $1", [template.post]))[0]?.status).toBe(
+      "draft",
+    );
+    expect((await saveNew(EDITOR, template.post)).error).toBeUndefined();
+  });
+
+  it("the 51st rule saves after one is deleted", async () => {
+    const template = (await plantTemplate()).post;
+    await rows(
+      `INSERT INTO app.recurrence_rules (workspace_id, template_post_id, name, rule, local_time, tz, starts_on, created_by)
+       SELECT $1, $2, 'Daily ' || n, 'FREQ=DAILY', '09:00', 'UTC', current_date + n, $3 FROM generate_series(1, 50) AS n`,
+      [WA, template, U.editor],
+    );
+    expect((await saveNew(EDITOR, template, { name: "Over" })).error?.code).toBe("53400");
+    const [victim] = await rows("SELECT id FROM app.recurrence_rules LIMIT 1");
+    expect((await exec(EDITOR, DELETE_RULE, [WA, victim?.id, 1, MARGIN])).error).toBeUndefined();
+    expect((await saveNew(EDITOR, template, { name: "Fits" })).error).toBeUndefined();
+  });
+});
+
+describe("what a rule delete refuses", () => {
+  it.each([
+    ["a viewer", VIEWER],
+    ["an editor of another workspace", OUTSIDER],
+    ["a portal contact", PORTAL],
+  ])("refuses %s and changes nothing", async (_who, ctx) => {
+    const rule = await plantRule();
+    const occurrence = await plantOccurrence(rule, "2099-01-05 09:00");
+    const answer = await exec(ctx, DELETE_RULE, [WA, rule, 1, MARGIN]);
+    expect(answer.error?.code).toBe("42501");
+    expect(await ruleCount()).toBe(1);
+    expect(await postsOf(rule)).toEqual([occurrence.post]);
+  });
+
+  it("refuses a rule of another workspace named through the caller's own and a rule that is gone", async () => {
+    const rule = await plantRule();
+    const foreign = await exec(seat(U.bOwner, WB), DELETE_RULE, [WB, rule, 1, MARGIN]);
+    expect(foreign.error?.code).toBe("42501");
+    expect(await ruleCount()).toBe(1);
+    expect((await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN])).error).toBeUndefined();
+    expect((await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN])).error?.code).toBe("42501");
+  });
+
+  it("a stale version is SH409 and nothing is removed", async () => {
+    const rule = await plantRule();
+    await plantOccurrence(rule, "2099-01-05 09:00");
+    const answer = await exec(EDITOR, DELETE_RULE, [WA, rule, 7, MARGIN]);
+    expect(answer.error?.code).toBe("SH409");
+    expect(await ruleCount()).toBe(1);
+    expect(await postsOf(rule)).toHaveLength(1);
+  });
+});
+
+describe("what a rule delete waits for and what it leaves", () => {
+  it("an occurrence another session holds answers busy within the lock timeout and nothing is half done", async () => {
+    const rule = await plantRule();
+    const plain = await plantOccurrence(rule, "2099-01-05 09:00");
+    const held = await plantOccurrence(rule, "2099-01-06 09:00");
+    const holder = new Client({ connectionString: withDatabase(env.adminUrl, db.name) });
+    await holder.connect();
+    await holder.query("BEGIN");
+    try {
+      await holder.query("SELECT id FROM app.post_variants WHERE post_id = $1 FOR UPDATE", [held.post]);
+      const answer = await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN]);
+      expect(answer.error?.message).toContain("busy");
+      expect(answer.error?.code).toBe("SH409");
+    } finally {
+      await holder.query("ROLLBACK");
+      await holder.end();
+    }
+    expect(await ruleCount()).toBe(1);
+    expect((await postsOf(rule)).sort()).toEqual([plain.post, held.post].sort());
+  });
+
+  it("an expansion that read the rule before the delete creates nothing", async () => {
+    const rule = await plantRule();
+    expect((await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN])).error).toBeUndefined();
+    const created = await apply(rule, {});
+    expect(created.rows[0]?.created ?? 0).toBe(0);
+    expect(await rows("SELECT 1 FROM app.posts WHERE origin = 'recurrence'")).toEqual([]);
+  });
+});
+
 const instants = (count: number) =>
   Array.from({ length: count }, (_, at) => {
     const due = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + (at + 1) * 86_400_000);

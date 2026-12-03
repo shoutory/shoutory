@@ -126,9 +126,10 @@ afterEach(() =>
 
 interface Route {
   readonly name: string;
-  readonly method: "GET" | "POST" | "PUT";
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
   readonly path: (queueId: string, post: string) => string;
   readonly body?: (queueId: string, post: string) => unknown;
+  readonly headers?: Record<string, string>;
   readonly write: boolean;
 }
 const ROUTES: readonly Route[] = [
@@ -154,6 +155,13 @@ const ROUTES: readonly Route[] = [
     body: () => queueBody([channel], 1),
     write: true,
   },
+  {
+    name: "delete queue",
+    method: "DELETE",
+    path: (q) => `/queues/${q}`,
+    headers: { "if-match": '"1"' },
+    write: true,
+  },
   { name: "pause queue", method: "POST", path: (q) => `/queues/${q}/pause`, body: () => ({}), write: true },
   { name: "resume queue", method: "POST", path: (q) => `/queues/${q}/resume`, body: () => ({}), write: true },
   {
@@ -172,6 +180,7 @@ const routeNamed = (name: string): Route => {
 const call = (who: User, route: Route, workspace: string, queueId: string, post: string, headers = {}) =>
   send(who, route.method, `${base(workspace)}${route.path(queueId, post)}`, route.body?.(queueId, post), {
     ...(route.method === "POST" ? { "idempotency-key": key() } : {}),
+    ...route.headers,
     ...headers,
   });
 
@@ -259,6 +268,72 @@ describe("the Idempotency-Key check of the POST routes", () => {
       "idempotency_key_required",
     ]);
     expect(await stored(target)).toEqual(before);
+  });
+});
+
+const remove = (who: User, id: string, headers: Record<string, string> = { "if-match": '"1"' }) =>
+  send(who, "DELETE", `${base(ws)}/queues/${id}`, undefined, headers);
+const auditRows = (id: string) =>
+  fx.admin(
+    async (client) =>
+      (
+        await client.query(
+          "SELECT metadata FROM app.audit_logs WHERE action = 'queue.deleted' AND resource_id = $1",
+          [id],
+        )
+      ).rows,
+  );
+
+describe("deleting a queue", () => {
+  it("no session is 401 and the queue stays", async () => {
+    const target = await makeQueue(ws, user("owner"), [channel]);
+    const answered = await fx.request(`${base(ws)}/queues/${target}`, {
+      method: "DELETE",
+      headers: { "if-match": '"1"' },
+    });
+    expect(answered.status).toBe(401);
+    expect(await stored(target)).toBeDefined();
+  });
+
+  it("an editor deletes it: 204, one audit row with the name and the unlinked count, and a replay is 404", async () => {
+    const target = await makeQueue(ws, user("owner"), [channel]);
+    const post = await makePost(ws, user("editor"), channel);
+    await fx.admin((client) =>
+      client.query("UPDATE app.posts SET queue_id = $2 WHERE id = $1", [post, target]),
+    );
+    const done = await remove(user("editor"), target);
+    expect(done.status).toBe(204);
+    expect(await stored(target)).toBeUndefined();
+    expect((await auditRows(target)).map((row) => row.metadata)).toEqual([
+      { name: "Morning posts", unlinked: 1 },
+    ]);
+    const again = await remove(user("editor"), target);
+    expect([again.status, (await errorOf(again))?.code]).toEqual([404, "not_found"]);
+  });
+});
+
+describe("what a queue delete refuses", () => {
+  it("a stale version is 409 version_changed and the queue stays; a missing If-Match is 428", async () => {
+    const target = await makeQueue(ws, user("owner"), [channel]);
+    const stale = await remove(user("editor"), target, { "if-match": '"7"' });
+    const error = await errorOf(stale);
+    expect([stale.status, error?.code, error?.details?.reason]).toEqual([409, "conflict", "version_changed"]);
+    const bare = await remove(user("editor"), target, {});
+    expect(bare.status).toBe(428);
+    expect(await stored(target)).toBeDefined();
+  });
+
+  it("a queue with an evergreen pool is 409 has_pool and nothing is deleted", async () => {
+    const target = await makeQueue(ws, user("owner"), [channel]);
+    await fx.admin((client) =>
+      client.query(
+        "INSERT INTO app.evergreen_pools (workspace_id, queue_id, min_gap_days, created_by) VALUES ($1, $2, 30, $3)",
+        [ws, target, user("owner").id],
+      ),
+    );
+    const refused = await remove(user("editor"), target);
+    expect([refused.status, (await errorOf(refused))?.details?.reason]).toEqual([409, "has_pool"]);
+    expect(await stored(target)).toBeDefined();
   });
 });
 

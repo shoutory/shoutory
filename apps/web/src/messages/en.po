@@ -5047,6 +5047,46 @@ msgid "queues.impact.cancel"
 msgstr "Cancel"
 
 #. js-lingui-explicit-id
+msgid "queues.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.title"
+msgstr "Delete <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.effect"
+msgstr "They stay Scheduled at their times as ordinary posts and leave the queue. Its slots are deleted. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.paused"
+msgstr "The queue is paused: a post whose time has passed by more than the lateness window becomes Missed."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.confirm"
+msgstr "Delete queue"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.what"
+msgstr "We could not delete this queue"
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.pool"
+msgstr "Nothing was deleted. This queue has an evergreen pool; remove the pool first."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.meaning"
+msgstr "Nothing was deleted. Try again."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.refused.stale"
+msgstr "Nothing was deleted. This queue changed since you opened it. Reload to see the change."
+
+#. js-lingui-explicit-id
+msgid "queues.delete.reload"
+msgstr "Reload"
+
+#. js-lingui-explicit-id
 msgid "queues.pause.confirm"
 msgstr "Pause queue"
 
@@ -5361,6 +5401,50 @@ msgstr "Nothing was changed. Try again."
 #. js-lingui-explicit-id
 msgid "recurring.pause.cancel"
 msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.title"
+msgstr "Delete <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.count"
+msgstr "{count, plural, =0 {No scheduled posts will be removed.} one {1 scheduled post will be removed.} other {{shown} scheduled posts will be removed.}}"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.effect"
+msgstr "Posts you edited or moved, and posts already sending or published, stay as ordinary posts. The draft stays a draft. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.confirm"
+msgstr "Delete recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.refused.what"
+msgstr "We could not delete this recurring post"
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.refused.meaning"
+msgstr "Nothing was deleted. Try again."
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.refused.stale"
+msgstr "Nothing was deleted. This recurring post changed since you opened it. Reload to see the change."
+
+#. js-lingui-explicit-id
+msgid "recurring.delete.reload"
+msgstr "Reload"
+
+#. js-lingui-explicit-id
+msgid "recurring.notice.deleted"
+msgstr "Recurring post deleted."
 
 #. js-lingui-explicit-id
 msgid "recurring.pause.confirm"
@@ -5985,6 +6069,10 @@ msgid "calendar.empty.body"
 msgstr "Schedule a post and it appears here, on its day."
 
 #. js-lingui-explicit-id
+msgid "calendar.empty.queues"
+msgstr "Or set up a queue to fill free times."
+
+#. js-lingui-explicit-id
 msgid "calendar.forbidden.what"
 msgstr "You cannot see this calendar"
 
@@ -6376,7 +6464,7 @@ msgstr "Too many imports are open"
 
 #. js-lingui-explicit-id
 msgid "import.file.cap.meaning"
-msgstr "Nothing was imported. A workspace keeps up to 10 imports that are not finished. Finish or cancel one, then upload again."
+msgstr "Nothing was imported. A workspace keeps up to 10 imports that are not finished. Finish or cancel an open import, or wait 24 hours after its last change, then upload again."
 
 #. js-lingui-explicit-id
 msgid "import.file.busy.what"

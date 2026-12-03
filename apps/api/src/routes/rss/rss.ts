@@ -189,8 +189,18 @@ function registerRead(app: App): void {
     policy: "session",
     access: VIEW,
     params: workspaceParams,
-    handler: async ({ tx, scope }) => ({ items: await readRows(tx, scope.workspaceId, null) }),
+    handler: async ({ tx, scope }) => {
+      const rows = await readRows(tx, scope.workspaceId, null);
+      if (scope.permissions.has("posts.edit")) return { items: rows };
+      return { items: rows.map((row) => ({ ...row, url: withoutSecrets(String(row.url)) })) };
+    },
   });
+}
+
+// A feed address can carry a token in its query, so a reader who cannot edit sees only where it points.
+function withoutSecrets(address: string): string {
+  const parsed = URL.parse(address);
+  return parsed === null ? "" : `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
 }
 
 function registerChange(app: App, ipHmac: IpHmac): void {

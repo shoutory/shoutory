@@ -1,6 +1,15 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, roleOf, settle } from "../../../test/support/app";
+import {
+  click,
+  closeApp,
+  confirmPassword,
+  json,
+  openApp,
+  refusal,
+  roleOf,
+  settle,
+} from "../../../test/support/app";
 import { byId, type Call, callsOf, stubComposerApi, typeInto } from "../../../test/support/composer-api";
 
 // The UTM presets screen (M-05) and the link shortener settings (T-07): loading, empty first use, failed, a member
@@ -232,6 +241,28 @@ describe("the states of the link shortener settings", () => {
     expect(byId("shortener-saved")).not.toBeNull();
     expect((byId("shortener-key") as HTMLInputElement).value).toBe("");
     expect(document.body.textContent).not.toContain("shortener-key-test-1");
+  });
+});
+
+describe("saving the key after a password check", () => {
+  it("the key save retries after the step-up dialog and says saved only after the retry", async () => {
+    const sent: unknown[] = [];
+    await open("/w/w1/settings/link-shortener", {
+      shortener: () => json({ data: { configured: false } }),
+      answer: (call) => {
+        if (call.method !== "PUT") return undefined;
+        sent.push(call.body);
+        return sent.length === 1 ? refusal("step_up_required", 403) : json({ data: CONFIGURED });
+      },
+    });
+    typeInto(byId("shortener-endpoint") as HTMLInputElement, CONFIGURED.endpoint);
+    typeInto(byId("shortener-key") as HTMLInputElement, "shortener-key-test-2");
+    await press("shortener-save");
+    expect(byId("shortener-saved")).toBeNull();
+    await confirmPassword();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(byId("shortener-saved")).not.toBeNull();
   });
 });
 

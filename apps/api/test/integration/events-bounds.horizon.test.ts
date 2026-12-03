@@ -107,6 +107,29 @@ describe("the caps of the hub", () => {
     }
     expect(hub().streams()).toBe(0);
   });
+
+  it("refuses the 11th stream of one person across two workspaces and a release frees a slot", () => {
+    const held: Subscription[] = [];
+    const person = randomUUID();
+    try {
+      for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(randomUUID(), person));
+      for (let seat = 0; seat < 5; seat += 1) held.push(hub().subscribe(randomUUID(), person));
+      let refusal: unknown;
+      try {
+        held.push(hub().subscribe(randomUUID(), person));
+      } catch (error) {
+        refusal = error;
+      }
+      expect(refusal).toBeInstanceOf(Refusal);
+      expect((refusal as Refusal).code).toBe("too_many_requests");
+      expect((refusal as Refusal).retryAfterSeconds).toBeGreaterThan(0);
+      held.pop()?.release();
+      expect(() => hub().subscribe(randomUUID(), person).release()).not.toThrow();
+    } finally {
+      for (const one of held) one.release();
+    }
+    expect(hub().streams()).toBe(0);
+  });
 });
 
 const variantsOf = async (operations: string[]) =>

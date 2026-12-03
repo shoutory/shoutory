@@ -140,9 +140,10 @@ afterEach(() =>
 
 interface Route {
   readonly name: string;
-  readonly method: "GET" | "POST" | "PUT";
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
   readonly path: (rule: string) => string;
   readonly body?: (rule: string, template: string) => unknown;
+  readonly headers?: Record<string, string>;
   readonly write: boolean;
 }
 const ROUTES: readonly Route[] = [
@@ -159,6 +160,13 @@ const ROUTES: readonly Route[] = [
     method: "PUT",
     path: (rule) => `/recurrence-rules/${rule}`,
     body: (_rule, template) => ({ ...ruleBody(template), version: 1 }),
+    write: true,
+  },
+  {
+    name: "delete rule",
+    method: "DELETE",
+    path: (rule) => `/recurrence-rules/${rule}`,
+    headers: { "if-match": '"1"' },
     write: true,
   },
   {
@@ -184,6 +192,7 @@ const routeNamed = (name: string): Route => {
 const call = (who: User, route: Route, workspace: string, rule: string, template: string, headers = {}) =>
   send(who, route.method, `${base(workspace)}${route.path(rule)}`, route.body?.(rule, template), {
     ...(route.method === "POST" ? { "idempotency-key": key() } : {}),
+    ...route.headers,
     ...headers,
   });
 
@@ -225,7 +234,7 @@ describe("who may call the recurrence routes", () => {
 });
 
 describe("another workspace's rule", () => {
-  const OWNED = ["update rule", "pause rule", "resume rule"];
+  const OWNED = ["update rule", "delete rule", "pause rule", "resume rule"];
   it.each(OWNED)("%s: answers not_found like a missing id and changes nothing", async (name) => {
     const route = routeNamed(name);
     const template = await makePost(ws, user("editor"), channel);
@@ -237,6 +246,52 @@ describe("another workspace's rule", () => {
     expect(foreign).toEqual(gone);
     expect(foreign[0]).toBe(404);
     expect(await stored(foreignRule)).toEqual(before);
+  });
+});
+
+describe("deleting a rule", () => {
+  const remove = (who: User, id: string, headers: Record<string, string> = { "if-match": '"1"' }) =>
+    send(who, "DELETE", `${base(ws)}/recurrence-rules/${id}`, undefined, headers);
+  const auditRows = (id: string) =>
+    fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            "SELECT metadata FROM app.audit_logs WHERE action = 'recurrence.deleted' AND resource_id = $1",
+            [id],
+          )
+        ).rows,
+    );
+
+  it("no session is 401 and the rule stays", async () => {
+    const target = await makeRule(ws, user("owner"), channel);
+    const answered = await fx.request(`${base(ws)}/recurrence-rules/${target}`, {
+      method: "DELETE",
+      headers: { "if-match": '"1"' },
+    });
+    expect(answered.status).toBe(401);
+    expect(await stored(target)).toBeDefined();
+  });
+
+  it("an editor deletes it: 204, one audit row with the name and the counts, and a replay is 404", async () => {
+    const target = await makeRule(ws, user("owner"), channel);
+    const done = await remove(user("editor"), target);
+    expect(done.status).toBe(204);
+    expect(await stored(target)).toBeUndefined();
+    expect((await auditRows(target)).map((row) => row.metadata)).toEqual([
+      { name: "Monday news", removed: 0, kept: 0 },
+    ]);
+    const again = await remove(user("editor"), target);
+    expect([again.status, (await errorOf(again))?.code]).toEqual([404, "not_found"]);
+  });
+
+  it("a stale version is 409 version_changed and the rule stays; a missing If-Match is 428", async () => {
+    const target = await makeRule(ws, user("owner"), channel);
+    const stale = await remove(user("editor"), target, { "if-match": '"7"' });
+    const error = await errorOf(stale);
+    expect([stale.status, error?.code, error?.details?.reason]).toEqual([409, "conflict", "version_changed"]);
+    expect((await remove(user("editor"), target, {})).status).toBe(428);
+    expect(await stored(target)).toBeDefined();
   });
 });
 

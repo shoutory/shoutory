@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ahead } from "../support/ahead.js";
 import { plantMany, plantTarget } from "../support/calendar-plant.js";
 import {
   addWorkspaceMember,
@@ -177,15 +178,15 @@ describe("what an item is and carries", () => {
   it("carries the instant, the post's own zone and the wall time it was set in", async () => {
     const planted = await plantTarget(fx, ws, channel, user("owner").id);
     await fx.admin((client) =>
-      client.query(
-        "UPDATE app.post_variants SET due_tz = 'Africa/Cairo', local_due = '2027-01-05 10:00' WHERE id = $1",
-        [planted.variant],
-      ),
+      client.query("UPDATE app.post_variants SET due_tz = 'Africa/Cairo', local_due = $2 WHERE id = $1", [
+        planted.variant,
+        `${ahead.year}-01-05 10:00`,
+      ]),
     );
     const item = (await items()).find((one) => one.variant_id === planted.variant);
     expect([item?.due_tz, item?.local_due, Number.isNaN(Date.parse(item?.due_at ?? ""))]).toEqual([
       "Africa/Cairo",
-      "2027-01-05T10:00",
+      `${ahead.year}-01-05T10:00`,
       false,
     ]);
   });

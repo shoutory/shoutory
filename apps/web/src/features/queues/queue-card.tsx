@@ -2,6 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type DstNote, dstNote, nextOccurrences, type Slot } from "@shoutory/core/queue";
 import { useEffect, useState } from "react";
+import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
@@ -106,12 +107,12 @@ type Step =
   | { name: "failed"; error: ApiError }
   | { name: "ready"; impact: Impact; busy: boolean; refused: ApiError | null };
 
-function useImpact(
-  workspace: string,
-  queue: Queue,
-  action: "pause" | "resume",
-  onDone: (saved: Queue) => void,
-) {
+type Action = "pause" | "resume" | "delete";
+
+// `null` says the queue is gone.
+type Done = (saved: Queue | null) => void;
+
+function useImpact(workspace: string, queue: Queue, action: Action, onDone: Done) {
   const [step, setStep] = useState<Step>({ name: "loading" });
   const [post] = useState(keyedPost);
   const base = `/api/v1/workspaces/${workspace}/queues/${queue.id}`;
@@ -132,48 +133,72 @@ function useImpact(
   const confirm = async (impact: Impact) => {
     setStep({ name: "ready", impact, busy: true, refused: null });
     try {
-      onDone(await post(queueSchema, `${base}/${action}`, {}));
+      if (action === "delete") {
+        await request(z.undefined(), base, {
+          method: "DELETE",
+          envelope: false,
+          headers: { "If-Match": `"${queue.version}"` },
+        });
+        onDone(null);
+      } else {
+        onDone(await post(queueSchema, `${base}/${action}`, {}));
+      }
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
+      // A second delete finds the queue gone, which is what was asked for.
+      if (action === "delete" && error.code === "not_found") return onDone(null);
       setStep({ name: "ready", impact, busy: false, refused: error });
     }
   };
   return { step, confirm };
 }
 
-// Pause and resume both show what they change first: how many posts are held, and on resume which become Missed.
+function ImpactTitle({ action, name }: { action: Action; name: string }) {
+  if (action === "pause") {
+    return (
+      <Trans id="queues.pause.title">
+        Pause <DirText>{name}</DirText>?
+      </Trans>
+    );
+  }
+  if (action === "delete") {
+    return (
+      <Trans id="queues.delete.title">
+        Delete <DirText>{name}</DirText>?
+      </Trans>
+    );
+  }
+  return (
+    <Trans id="queues.resume.title">
+      Resume <DirText>{name}</DirText>?
+    </Trans>
+  );
+}
+
+// Pause, resume and delete show what they change first: how many posts are held, and which become Missed.
 function ImpactDialog({
   workspace,
   queue,
   action,
   onClose,
   onDone,
+  onReload,
 }: {
   workspace: string;
   queue: Queue;
-  action: "pause" | "resume";
+  action: Action;
   onClose: () => void;
-  onDone: (saved: Queue) => void;
+  onDone: Done;
+  onReload: () => void;
 }) {
   const { step, confirm } = useImpact(workspace, queue, action, onDone);
-  const { name } = queue;
   return (
     <Dialog
       isOpen
       role="alertdialog"
       locked={step.name === "ready" && step.busy}
       onOpenChange={(open) => !open && onClose()}
-      title={
-        action === "pause" ? (
-          <Trans id="queues.pause.title">
-            Pause <DirText>{name}</DirText>?
-          </Trans>
-        ) : (
-          <Trans id="queues.resume.title">
-            Resume <DirText>{name}</DirText>?
-          </Trans>
-        )
-      }
+      title={<ImpactTitle action={action} name={queue.name} />}
     >
       {step.name === "loading" ? (
         <p role="status">
@@ -192,31 +217,121 @@ function ImpactDialog({
       {step.name === "ready" ? (
         <ImpactBody
           impact={step.impact}
+          paused={queue.paused}
           action={action}
           busy={step.busy}
           refused={step.refused}
           onClose={onClose}
           onConfirm={() => void confirm(step.impact)}
+          onReload={onReload}
         />
       ) : null}
     </Dialog>
   );
 }
 
+function Effect({ action, paused }: { action: Action; paused: boolean }) {
+  if (action === "pause") {
+    return (
+      <p>
+        <Trans id="queues.pause.effect">
+          While paused they stay Scheduled with a "Queue paused" label and do not publish.
+        </Trans>
+      </p>
+    );
+  }
+  if (action === "resume") {
+    return (
+      <p>
+        <Trans id="queues.resume.effect">
+          Resuming never publishes late. A post whose time has passed by more than the lateness window becomes
+          Missed.
+        </Trans>
+      </p>
+    );
+  }
+  return (
+    <>
+      <p>
+        <Trans id="queues.delete.effect">
+          They stay Scheduled at their times as ordinary posts and leave the queue. Its slots are deleted.
+          This cannot be undone.
+        </Trans>
+      </p>
+      {paused ? (
+        <p>
+          <Trans id="queues.delete.paused">
+            The queue is paused: a post whose time has passed by more than the lateness window becomes Missed.
+          </Trans>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function ConfirmLabel({ action }: { action: Action }) {
+  if (action === "pause") return <Trans id="queues.pause.confirm">Pause queue</Trans>;
+  if (action === "delete") return <Trans id="queues.delete.confirm">Delete queue</Trans>;
+  return <Trans id="queues.resume.confirm">Resume queue</Trans>;
+}
+
+function DeleteMeaning({ reason }: { reason: string | undefined }) {
+  if (reason === "has_pool") {
+    return (
+      <Trans id="queues.delete.refused.pool">
+        Nothing was deleted. This queue has an evergreen pool; remove the pool first.
+      </Trans>
+    );
+  }
+  if (reason === "version_changed") {
+    return (
+      <Trans id="queues.delete.refused.stale">
+        Nothing was deleted. This queue changed since you opened it. Reload to see the change.
+      </Trans>
+    );
+  }
+  return <Trans id="queues.delete.refused.meaning">Nothing was deleted. Try again.</Trans>;
+}
+
+function Refusal({ action, error }: { action: Action; error: ApiError }) {
+  if (action === "delete") {
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={error}
+        what={<Trans id="queues.delete.refused.what">We could not delete this queue</Trans>}
+        meaning={<DeleteMeaning reason={error.details?.reason} />}
+      />
+    );
+  }
+  return (
+    <ErrorPanel
+      focusOnMount
+      error={error}
+      what={<Trans id="queues.impact.refused.what">We could not change this queue</Trans>}
+      meaning={<Trans id="queues.impact.refused.meaning">Nothing was changed. Try again.</Trans>}
+    />
+  );
+}
+
 function ImpactBody({
   impact,
+  paused,
   action,
   busy,
   refused,
   onClose,
   onConfirm,
+  onReload,
 }: {
   impact: Impact;
-  action: "pause" | "resume";
+  paused: boolean;
+  action: Action;
   busy: boolean;
   refused: ApiError | null;
   onClose: () => void;
   onConfirm: () => void;
+  onReload: () => void;
 }) {
   const { t } = useLingui();
   const online = useOnline();
@@ -234,46 +349,32 @@ function ImpactBody({
           }),
         })}
       </p>
-      <p>
-        {action === "pause" ? (
-          <Trans id="queues.pause.effect">
-            While paused they stay Scheduled with a "Queue paused" label and do not publish.
-          </Trans>
-        ) : (
-          <Trans id="queues.resume.effect">
-            Resuming never publishes late. A post whose time has passed by more than the lateness window
-            becomes Missed.
-          </Trans>
-        )}
-      </p>
-      {action === "resume" && impact.would_miss.length > 0 ? <MissList impact={impact} /> : null}
-      {refused === null ? null : (
-        <ErrorPanel
-          focusOnMount
-          error={refused}
-          what={<Trans id="queues.impact.refused.what">We could not change this queue</Trans>}
-          meaning={<Trans id="queues.impact.refused.meaning">Nothing was changed. Try again.</Trans>}
-        />
-      )}
+      <Effect action={action} paused={paused} />
+      {(action === "resume" || (action === "delete" && paused)) && impact.would_miss.length > 0 ? (
+        <MissList impact={impact} />
+      ) : null}
+      {refused === null ? null : <Refusal action={action} error={refused} />}
       <div className="flex flex-wrap justify-end gap-3">
         <Button onPress={onClose}>
           <Trans id="queues.impact.cancel">Cancel</Trans>
         </Button>
-        <Button
-          data-testid="queue-impact-confirm"
-          busy={busy}
-          aria-disabled={!online}
-          {...(online
-            ? {}
-            : { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) })}
-          onPress={onConfirm}
-        >
-          {action === "pause" ? (
-            <Trans id="queues.pause.confirm">Pause queue</Trans>
-          ) : (
-            <Trans id="queues.resume.confirm">Resume queue</Trans>
-          )}
-        </Button>
+        {action === "delete" && refused?.details?.reason === "version_changed" ? (
+          <Button data-testid="queue-delete-reload" onPress={onReload}>
+            <Trans id="queues.delete.reload">Reload</Trans>
+          </Button>
+        ) : (
+          <Button
+            data-testid="queue-impact-confirm"
+            busy={busy}
+            aria-disabled={!online}
+            {...(online
+              ? {}
+              : { reason: t({ id: "auth.offline", message: "You are offline. This needs the server." }) })}
+            onPress={onConfirm}
+          >
+            <ConfirmLabel action={action} />
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -309,15 +410,19 @@ export function QueueCard({
   canEdit,
   onEdit,
   onChanged,
+  onRemoved,
+  onReload,
 }: {
   workspace: string;
   queue: Queue;
   canEdit: boolean;
   onEdit: () => void;
   onChanged: (saved: Queue) => void;
+  onRemoved: (id: string) => void;
+  onReload: () => void;
 }) {
   const { i18n } = useLingui();
-  const [asking, setAsking] = useState<"pause" | "resume" | null>(null);
+  const [asking, setAsking] = useState<Action | null>(null);
   const city = cityOf(queue.tz, i18n.locale === "ar" ? "ar" : "en");
   return (
     <li
@@ -348,6 +453,9 @@ export function QueueCard({
           <Button data-testid="queue-toggle" onPress={() => setAsking(queue.paused ? "resume" : "pause")}>
             {queue.paused ? <Trans id="queues.resume">Resume</Trans> : <Trans id="queues.pause">Pause</Trans>}
           </Button>
+          <Button data-testid="queue-delete" onPress={() => setAsking("delete")}>
+            <Trans id="queues.delete">Delete</Trans>
+          </Button>
         </div>
       ) : null}
       {asking === null ? null : (
@@ -358,7 +466,12 @@ export function QueueCard({
           onClose={() => setAsking(null)}
           onDone={(saved) => {
             setAsking(null);
-            onChanged(saved);
+            if (saved === null) onRemoved(queue.id);
+            else onChanged(saved);
+          }}
+          onReload={() => {
+            setAsking(null);
+            onReload();
           }}
         />
       )}

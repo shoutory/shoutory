@@ -28,7 +28,8 @@ type Notice =
   | { kind: "created" }
   | { kind: "replaced"; count: number }
   | { kind: "paused"; count: number }
-  | { kind: "resumed" };
+  | { kind: "resumed" }
+  | { kind: "deleted" };
 
 function NoticeLine({ notice }: { notice: Notice }) {
   const { t } = useLingui();
@@ -37,6 +38,7 @@ function NoticeLine({ notice }: { notice: Notice }) {
   const words = {
     created: t({ id: "recurring.notice.created", message: "Saved. First posts appear within a minute." }),
     resumed: t({ id: "recurring.notice.resumed", message: "Resumed. New posts appear within a minute." }),
+    deleted: t({ id: "recurring.notice.deleted", message: "Recurring post deleted." }),
     replaced: t({
       id: "recurring.notice.replaced",
       message: plural(count, {
@@ -85,6 +87,28 @@ function FirstUse({ canEdit, onNew }: { canEdit: boolean; onNew: () => void }) {
   );
 }
 
+// What a card tells the list after a pause, a resume or a delete: the list changes and the notice says so.
+function changeHandlers(
+  onReplace: (saved: Rule) => void,
+  onRemove: (id: string) => void,
+  setNotice: (notice: Notice) => void,
+) {
+  return {
+    onPaused: (saved: Rule, count: number) => {
+      onReplace(saved);
+      setNotice({ kind: "paused", count });
+    },
+    onResumed: (saved: Rule) => {
+      onReplace(saved);
+      setNotice({ kind: "resumed" });
+    },
+    onRemoved: (id: string) => {
+      onRemove(id);
+      setNotice({ kind: "deleted" });
+    },
+  };
+}
+
 function RuleList({
   workspace,
   rules,
@@ -92,6 +116,7 @@ function RuleList({
   draftsFailed,
   canEdit,
   onReplace,
+  onRemove,
   onReload,
 }: {
   workspace: string;
@@ -100,11 +125,13 @@ function RuleList({
   draftsFailed: boolean;
   canEdit: boolean;
   onReplace: (saved: Rule) => void;
+  onRemove: (id: string) => void;
   onReload: () => void;
 }) {
   const { t } = useLingui();
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const handlers = changeHandlers(onReplace, onRemove, setNotice);
   const readOnly = {
     "aria-disabled": true as const,
     reason: t({ id: "recurring.read_only", message: "You can read recurring posts but cannot change them." }),
@@ -144,14 +171,8 @@ function RuleList({
               rule={rule}
               canEdit={canEdit}
               onEdit={() => setEditing({ rule })}
-              onPaused={(saved, count) => {
-                onReplace(saved);
-                setNotice({ kind: "paused", count });
-              }}
-              onResumed={(saved) => {
-                onReplace(saved);
-                setNotice({ kind: "resumed" });
-              }}
+              onReload={onReload}
+              {...handlers}
             />
           ))}
         </ul>
@@ -215,6 +236,7 @@ export function RecurrencePage() {
       draftsFailed={drafts.state.status === "failed"}
       canEdit={canEdit}
       onReload={rules.refresh}
+      onRemove={(id) => rules.replace(list.filter((one) => one.id !== id))}
       onReplace={(saved) =>
         rules.replace(
           list.some((one) => one.id === saved.id)
