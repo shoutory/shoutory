@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.3.0](https://github.com/shoutory/shoutory/compare/v0.2.0...v0.3.0) (2026-12-03)
+
+
+### Features
+
+* **api:** read the calendar for a range and follow its state changes live ([9e806f3](https://github.com/shoutory/shoutory/commit/9e806f3d8d4a3e6c1ad8339e6a38ead837086807))
+* **auth:** sign in with a link sent by email ([0aa86a8](https://github.com/shoutory/shoutory/commit/0aa86a8a9315b06aed847e1dd456ac975f483237))
+* **auth:** sign in with Google or GitHub through a verified email ([632cca3](https://github.com/shoutory/shoutory/commit/632cca37e415eeab4c60d81e2858816c4c23f5e7))
+* **calendar:** move a scheduled post by dragging it to a new time ([fac023c](https://github.com/shoutory/shoutory/commit/fac023c184d973e42908a0e5b3cca9a806c17f3a))
+* **composer:** add snippets, hashtag groups, templates, ideas, variables and mention lookup ([c0868be](https://github.com/shoutory/shoutory/commit/c0868be3085fe857d4bd027c0878c92292b69872))
+* **composer:** add UTM presets and shorten links when a post is scheduled ([1e3374a](https://github.com/shoutory/shoutory/commit/1e3374afeca1597f8e479fc0a307e347f68718bc))
+* **composer:** write a post in several languages per channel and search in Arabic spellings ([c867278](https://github.com/shoutory/shoutory/commit/c8672785581784e57337769ea00e4510f9536e83))
+* delete queues and recurring rules, and close the scheduling review gaps ([5372bff](https://github.com/shoutory/shoutory/commit/5372bff6ab3a8f5b89f2d218273e2bcc5e68ceed))
+* file posts under coloured labels and campaigns, filter by them and copy a post to a draft ([f2dcaf2](https://github.com/shoutory/shoutory/commit/f2dcaf2f7e235790c985de40e70af0455875e194))
+* **import:** schedule many posts at once from a CSV file ([955ae2f](https://github.com/shoutory/shoutory/commit/955ae2f459e5d875eed02898ba0fcaa915d621cf))
+* **rss:** turn new items of a feed into draft posts ([62613f2](https://github.com/shoutory/shoutory/commit/62613f2d77412897a02e41eaa68b1ceab907df93))
+* **scheduling:** add posting queues that fill the next free slot ([7cb64d4](https://github.com/shoutory/shoutory/commit/7cb64d447a165ee43d60a1789ce3fa2709b7fec5))
+* **scheduling:** add recurring posts that schedule themselves from a rule ([85918c2](https://github.com/shoutory/shoutory/commit/85918c2aba5f5e4840f7a2dad70f82390cd2bf7a))
+* **scheduling:** keep scheduled posts at their local wall-clock time ([b650340](https://github.com/shoutory/shoutory/commit/b65034007614cee7317aecc63f7cefc413ba7e6a))
+* **scheduling:** recycle published posts through evergreen pools ([dbb2efe](https://github.com/shoutory/shoutory/commit/dbb2efebb43683218296f650fc4c7d85fef4c1ea))
+* **web:** plan posts on a calendar with month, week, day and list views ([1a6dae7](https://github.com/shoutory/shoutory/commit/1a6dae70a68394ba60d73691f3ba3b39ac82a974))
+
+
+### Bug Fixes
+
+* **auth:** read up to 100 GitHub addresses so a late primary address signs in ([7b2ea9b](https://github.com/shoutory/shoutory/commit/7b2ea9be60c7e83f3ec128413c3eb7c08d8191ad))
+* **queues:** offer and take the same last slot just before a slot's time ([98e00ce](https://github.com/shoutory/shoutory/commit/98e00ce4282301033cc98f8bccf2bf203d9f17ac))
+
 ## [0.2.0](https://github.com/shoutory/shoutory/compare/v0.1.0...v0.2.0) (2026-11-29)
 
 
