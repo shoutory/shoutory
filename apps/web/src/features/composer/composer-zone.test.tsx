@@ -39,12 +39,16 @@ vi.mock("../../zones/zone-pair", async (original) => {
 });
 
 // The seeded times are in December 2026: the clock starts before them, so no test depends on the day it runs.
+let temporal: PropertyDescriptor | undefined;
+
 beforeEach(() => {
+  temporal = Object.getOwnPropertyDescriptor(globalThis, "Temporal");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
 });
 
 afterEach(() => {
+  if (temporal) Object.defineProperty(globalThis, "Temporal", temporal);
   polyfill.fails = false;
   vi.useRealTimers();
   vi.restoreAllMocks();
