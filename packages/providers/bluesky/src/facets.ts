@@ -1,4 +1,4 @@
-// Built from https://atproto.com/specs/lexicon app.bsky.richtext.facet (read 2026-11-27): a facet marks a byte range of
+// Built from https://bsky.network/docs/about-bluesky-content/post-richtext/ (read 2026-12-03): a facet marks a byte range of
 // the text, counted in UTF-8 bytes, with a link, a mention (the DID) or a tag. The text itself is never changed.
 
 type Feature =

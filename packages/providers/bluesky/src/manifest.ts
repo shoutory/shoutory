@@ -14,12 +14,13 @@ export const blueskyManifest = manifestSchema.parse({
   auth: { method: "oauth2_pkce" },
   scopes: ["atproto", "transition:generic"],
   capabilities: ["text", "image", "thread", "first_comment", "delete", "refresh"],
-  // The text holds `@handle` and the adapter turns it into a mention facet (the lexicon of the facet, read 2026-12-02,
-  // says a mention marks a byte range of the text and names the account by its DID); there is no lookup yet.
+  // The text holds `@handle` and the adapter turns it into a mention facet (the rich text guide, read 2026-12-03 at the
+  // address below after it moved from docs.bsky.app, says a mention marks a byte range of the text and names the account
+  // by its DID); there is no lookup yet.
   mentionSyntax: {
     template: "@{handle}",
-    source: "https://atproto.com/specs/lexicon",
-    checked: "2026-12-02",
+    source: "https://bsky.network/docs/about-bluesky-content/post-richtext/",
+    checked: "2026-12-03",
   },
   readBackMode: "A",
   // The record key is chosen by the client, so a lost answer is settled by reading that key back (what a repeated key does is not yet measured).
