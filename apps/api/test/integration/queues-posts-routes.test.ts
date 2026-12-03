@@ -166,6 +166,22 @@ describe("the next free slots and adding a post", () => {
     expect((await dataOf(added)).slot_at).toBe(before[0]);
     expect(await slotsOf(queue, two)).not.toContain(before[0]);
   });
+
+  it("offers and takes the same slot when a slot's time of day falls inside the dispatch margin", async () => {
+    // Tokyo has no clock change, so the slot sixty days ahead is exactly sixty days after the slot of the next minute
+    // boundary, which is under the 300-second margin beyond the database's sixty-day bound.
+    const soon = new Date(Math.ceil((Date.now() + 120_000) / 60_000) * 60_000);
+    const local = new Date(soon.getTime() + 9 * 3_600_000).toISOString().slice(11, 16);
+    const queue = await newQueue({
+      tz: "Asia/Tokyo",
+      slots: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, local_time: local })),
+    });
+    const post = await newPost();
+    const offered = await slotsOf(queue, post);
+    const added = await send(editor, "POST", `/posts/${post}/queue`, { queue_id: queue });
+    expect(added.status).toBe(200);
+    expect((await dataOf(added)).slot_at).toBe(offered[0]);
+  });
 });
 
 describe("adding a post at a slot, at a date, or not at all", () => {
