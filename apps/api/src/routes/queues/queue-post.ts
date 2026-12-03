@@ -49,9 +49,9 @@ interface Plan {
 // The instants the definer may take from: the member's date, the one slot named, or the free slots in order.
 async function planOf(
   tx: TenantTx,
-  args: { workspaceId: string; postId: string; given: Given; from: Date },
+  args: { workspaceId: string; postId: string; given: Given; at: Date; from: Date },
 ): Promise<Plan> {
-  const { workspaceId, postId, given, from } = args;
+  const { workspaceId, postId, given, at, from } = args;
   const queue = await readQueue(tx, workspaceId, given.queue_id);
   if (given.local_due !== undefined) {
     const date = await workspaceDue(tx, workspaceId, given.local_due, given.fold, given.due_tz);
@@ -62,7 +62,7 @@ async function planOf(
     if (named === null) throw refused("slot_not_in_queue");
     return { candidates: [named], mode: "slot", date: undefined };
   }
-  const free = await freeSlots(tx, workspaceId, queue, from, postId);
+  const free = await freeSlots(tx, workspaceId, queue, at, from, postId);
   if (free.length === 0) throw refused("no_free_slot");
   return { candidates: free.slice(0, QUEUE_LIMITS.candidates), mode: "slot", date: undefined };
 }
@@ -124,8 +124,15 @@ export function registerQueuePost(
         input,
         async (tx, scope, version) => {
           const lead = await marginSeconds(tx, scope.workspaceId, ids.post_id, providers);
-          const from = new Date(now().getTime() + lead * SECOND_MS);
-          const plan = await planOf(tx, { workspaceId: scope.workspaceId, postId: ids.post_id, given, from });
+          const at = now();
+          const from = new Date(at.getTime() + lead * SECOND_MS);
+          const plan = await planOf(tx, {
+            workspaceId: scope.workspaceId,
+            postId: ids.post_id,
+            given,
+            at,
+            from,
+          });
           const done = await allocate(tx, {
             workspaceId: scope.workspaceId,
             given,

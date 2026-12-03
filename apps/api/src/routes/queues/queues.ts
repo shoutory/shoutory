@@ -85,15 +85,18 @@ export async function marginSeconds(
 const DAY_MS = 86_400_000;
 
 // The free slots of the queue after `from`, as the route offers them: every slot inside the 60-day horizon that no
-// post holds yet, in order. The slot the named post already holds counts as free for it, so asking again finds it.
+// post holds yet, in order. The horizon is measured from `now`, as the database measures it, while `from` (now plus the
+// dispatch margin) only skips the slots too close to use. The slot the named post already holds counts as free for it,
+// so asking again finds it.
 export async function freeSlots(
   tx: TenantTx,
   workspaceId: string,
   queue: QueueRow,
+  now: Date,
   from: Date,
   post?: string,
 ): Promise<string[]> {
-  const until = new Date(from.getTime() + QUEUE_LIMITS.horizonDays * DAY_MS);
+  const until = new Date(now.getTime() + QUEUE_LIMITS.horizonDays * DAY_MS);
   const taken = await tx.query<{ slot_at: Date }>(
     `SELECT slot_at FROM app.queue_slot_claims
       WHERE workspace_id = $1 AND queue_id = $2 AND slot_at > $3 AND slot_at <= $4
@@ -313,8 +316,12 @@ function registerFreeSlots(app: App, providers: Providers, now: () => Date): voi
         query.post_id === undefined
           ? 0
           : await marginSeconds(tx, scope.workspaceId, query.post_id, providers);
-      const from = new Date(now().getTime() + margin * 1000);
-      const free = (await freeSlots(tx, scope.workspaceId, queue, from, query.post_id)).slice(0, query.limit);
+      const at = now();
+      const from = new Date(at.getTime() + margin * 1000);
+      const free = (await freeSlots(tx, scope.workspaceId, queue, at, from, query.post_id)).slice(
+        0,
+        query.limit,
+      );
       if (free.length === 0) {
         throw new Refusal("unprocessable_content", "no free slot in the horizon", {
           details: { reason: "no_free_slot" },
