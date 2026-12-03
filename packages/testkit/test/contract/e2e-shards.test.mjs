@@ -98,8 +98,8 @@ test("in every shard each project after the founder project depends on it, direc
 });
 
 test("a shard stops after ten failed tests on CI, and a local run has no limit", () => {
-  assert.equal(listed("rest", true).report.config.maxFailures, 10);
-  assert.equal(listed("rest", false).report.config.maxFailures, 0);
+  assert.equal(listed("flows", true).report.config.maxFailures, 10);
+  assert.equal(listed("flows", false).report.config.maxFailures, 0);
 });
 
 test("an unknown shard name stops the run instead of running nothing", () => {

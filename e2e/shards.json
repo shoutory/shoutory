@@ -2,5 +2,6 @@
   "a11y": ["a11y"],
   "visual-en": ["visual-en"],
   "visual-ar": ["visual-ar"],
-  "rest": ["quality", "ux", "publish", "telemetry"]
+  "quality": ["quality"],
+  "flows": ["ux", "publish", "telemetry"]
 }
