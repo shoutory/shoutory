@@ -187,6 +187,7 @@ test("the publish journey and the keyboard-only path run once in Arabic", async 
     await page.keyboard.press("Space");
     await tabTo(page, "composer-base");
     await page.keyboard.type("منشور بلوحة المفاتيح");
+    await expect(field(page, "publish-now")).not.toHaveAttribute("aria-disabled", "true");
     await tabTo(page, "publish-now");
     await page.keyboard.press("Enter");
     await expect(field(page, "publish-sent")).toBeVisible();
