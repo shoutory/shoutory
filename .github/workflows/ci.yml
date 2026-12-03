@@ -171,7 +171,7 @@ jobs:
       - name: wait for the S3 simulator
         run: |
           for _ in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7070/)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:7070/ || true)
             if [ "$code" != 000 ]; then exit 0; fi
             sleep 1
           done
