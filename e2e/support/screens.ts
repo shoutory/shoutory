@@ -275,6 +275,10 @@ async function openImport(page: Page, context: Context, step: "upload" | "review
 
 // The calendar at a fixed week: a scheduled and a missed post, three in one cell and one short timed post, all in UTC.
 export const CALENDAR_DATE = "2026-12-02";
+
+// The browser's "now" for the screens that list dates counted from today (the calendar week, the queue's next slots, the
+// recurring posts' next dates), so their pictures do not change with the day they are taken.
+const FIXED_NOW = new Date(`${CALENDAR_DATE}T08:00:00Z`);
 const calendarItem = (n: number, due: string, excerpt: string, change: object = {}) => ({
   variant_id: `0190a000-0000-7000-8000-0000000008a${n}`,
   post_id: `0190a000-0000-7000-8000-0000000008b${n}`,
@@ -305,7 +309,7 @@ export const CALENDAR_ITEMS = [
 
 export async function fulfilCalendar(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
-  await page.clock.setFixedTime(new Date(`${CALENDAR_DATE}T08:00:00Z`));
+  await page.clock.setFixedTime(FIXED_NOW);
   await page.route(`**/api/v1/workspaces/${workspace}/calendar?*`, (route) =>
     route.fulfill(reply({ data: { items: CALENDAR_ITEMS, truncated: false } })),
   );
@@ -946,6 +950,7 @@ export const SCREENS: readonly Screen[] = [
     pattern: "/w/:ws/queues",
     audience: "founder",
     open: async (page, context) => {
+      await page.clock.setFixedTime(FIXED_NOW);
       await fulfilQueues(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
     },
@@ -996,6 +1001,7 @@ export const SCREENS: readonly Screen[] = [
     pattern: "/w/:ws/recurring",
     audience: "founder",
     open: async (page, context) => {
+      await page.clock.setFixedTime(FIXED_NOW);
       await fulfilRecurring(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/recurring`)(page, context);
     },
