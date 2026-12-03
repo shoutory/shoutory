@@ -279,7 +279,7 @@ const XMIN = `
          coalesce(round(extract(epoch FROM now() - min(xact_start))), 0)::bigint
     FROM pg_stat_activity WHERE datname = 'shoutory' AND backend_xmin IS NOT NULL AND pid <> pg_backend_pid()`;
 
-async function startStackFor(stackModule, simulatorModule) {
+export async function startStackFor(stackModule, simulatorModule) {
   const files = await simulatorModule.prepareSimulators();
   const stack = stackModule.startStack(stackModule.flagRemovalDate(), files.env);
   simulatorModule.publishSimulators(files, {

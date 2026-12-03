@@ -224,12 +224,45 @@ The three conditions for reconsidering the job queue (pg-boss), each against wha
   vacuums; its dead rows grew again between vacuums but did not rise from one vacuum to the next.
 - **API read p95 over 300 ms: not met.** The highest p95 of any phase was 36.6 ms (post list, settle).
 
+## Calendar read and live event stream
+
+`node perf/calendar.mjs`, on the e2e image stack (role `all`) built with `pnpm build` from the tree of `cc7cf89b`, run
+alone on 2026-12-02 from 23:11:32Z to 23:14:28Z with `docker ps -q` empty first. Machine: Intel Core i7-9850H (6 cores,
+12 threads), 16 GiB RAM, Windows 11 10.0.26300, Docker Desktop engine 29.9.3; the client was Node v24.13.1 (the repository
+pins 26.13.1; the client only times calls). Milliseconds from the client, one monotonic clock, over `localhost`; the
+database clock is never used.
+
+| Measurement | n | p50 | p95 | max |
+|---|---|---|---|---|
+| Calendar read, one 62-day range, 1,000 posts, tables never analyzed | 200 | 336.6 | 365.4 | 393.3 |
+| The same after `ANALYZE` | 200 | 130.8 | 144.2 | 178.8 |
+| The same with 1,001 posts in the range (answer cut at 1,000, `truncated` true), after `ANALYZE` | 200 | 130.8 | 143.9 | 165.0 |
+| Event stream lag: request start to the arrival of its event, one open stream, 100 moves | 100 | 17.5 | 34.8 | 57.9 |
+| The reschedule answer time of the same 100 moves | 100 | 15.2 | 31.8 | 52.1 |
+
+- **Calendar target (p95 under 300 ms for 1,000 items): not met without statistics, met with them.** A table that has
+  never been analyzed, the case of a fresh install, gave a p95 of 365.4 ms. After `ANALYZE` the p95 was 144.2 ms. The
+  three series each had ten warm-up reads before the 200 timed ones.
+- **Event stream target (lag p95 under 2 s): met.** 100 of 100 moves were seen (0 misses), p95 34.8 ms, so the
+  notification wake is delivering and the 5 s safety read was not what delivered them. No `reset` event arrived and the
+  stream stayed open to the end.
+- **Plant.** One statement made each batch of posts, each with a current version, a target and two labels, due 20 to 60
+  days ahead (the 1,000 posts of the range); a second statement made the 101 posts that were moved (one warms the
+  stream before the 100 timed moves), due 3 to 10 days ahead, outside the range, with no operation and no label. It ran
+  as the database owner without `session_replication_role`. Autovacuum was switched off on the five planted tables
+  first: without that it analyzed them within seconds of the plant, during the first reads, and `pg_stat_user_tables`
+  showed `last_autoanalyze` on every table after that run (a first run, not kept, gave p95 152.9 ms with those
+  statistics). In the kept run no table showed `last_analyze` or `last_autoanalyze` before or after the first reads.
+- **Moves.** Each post moved one day further ahead at the same time of day, with a new `Idempotency-Key` and the
+  `expected_due_at` it was planted with, one at a time; a move with no event in 10 s would be a counted miss.
+
 ## Limits of these numbers
 
 - **Sign-in samples.** One address holds 60 sign-in tokens and gets one back every 15 s, so one machine takes at most
   60 sign-ins in a burst. The script takes 50 on one account and waits 11 minutes before each further size.
 - **Organizations.** An organization holds at most 100 workspaces, so 500 workspaces are 5 organizations.
-- **Not measured.** Server-sent-event latency (there is no event stream yet) and the database under a size limit.
+- **Not measured.** The database under a size limit, the event stream under more than one open stream or more than one
+  workspace, and the calendar read with operations planted for the posts.
 - **Job queue run.** One run per phase, on the Discord simulator, with 20 workspaces; the burst window ends when its 500
   operations are published and holds three table samples; the settle phase after it holds eight. The per-person limits on
   creating workspaces, starting connects and signing in were emptied by the setup of the latency and queue runs; they

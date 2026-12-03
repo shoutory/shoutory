@@ -30,7 +30,7 @@ const { waitForLink } = await import("../../e2e/support/mail.ts");
 
 // The app's own published port answers over plain http; the origin the app was told it has is the https one, which the
 // app checks on a write, so the calls say it in their `origin` header and need no certificate.
-const APP_URL = "http://localhost:3000";
+export const APP_URL = "http://localhost:3000";
 
 const ORGANIZATIONS = 5;
 const PER_ORGANIZATION = 100;
