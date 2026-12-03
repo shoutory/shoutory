@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { heldWindowSeconds, planPool } from "@shoutory/core/evergreen/pick";
 import { instantText } from "@shoutory/core/queue";
 import type { TenantTx } from "@shoutory/db/context";
@@ -47,7 +48,7 @@ interface Request {
   ipHmac: IpHmac;
   address: string;
 }
-const audited = (tx: TenantTx, request: Request, action: string, kind: string, id: string) =>
+const audited = (tx: TenantTx, request: Request, action: AuditAction, kind: string, id: string) =>
   tx.query("SELECT app.audit_insert($1, $2, $3, $4, $5, '{}'::jsonb)", [
     action,
     kind,

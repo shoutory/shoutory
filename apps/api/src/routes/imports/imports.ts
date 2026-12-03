@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { errorsCsv, templateCsv } from "@shoutory/core/export/csv";
 import {
   type Cells,
@@ -77,7 +78,7 @@ async function jobOf(tx: TenantTx, workspaceId: string, jobId: string) {
 const audit = (
   tx: TenantTx,
   request: { c: Context<AppEnv>; ipHmac: IpHmac; address: string },
-  [action, id, counts]: readonly [string, string, Record<string, number>],
+  [action, id, counts]: readonly [AuditAction, string, Record<string, number>],
 ) =>
   tx.query("SELECT app.audit_insert($1, 'import', $2, $3, $4, $5::jsonb)", [
     action,

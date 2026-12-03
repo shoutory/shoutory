@@ -1,0 +1,379 @@
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  click,
+  closeApp,
+  confirmPassword,
+  json,
+  openApp,
+  refusal,
+  roleOf,
+  settle,
+} from "../../../../test/support/app";
+import {
+  allById,
+  byId,
+  type Call,
+  callsOf,
+  stubComposerApi,
+  typeInto,
+} from "../../../../test/support/composer-api";
+
+// The approval policy editor: its states, what a save sends, the step order and its announcement, the step-up the
+// override toggle needs, the stale-version conflict that keeps the edits, and the turn-off that asks the server for the
+// waiting count first.
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  closeApp();
+});
+
+const policy = (change: Record<string, unknown> = {}) => ({
+  id: "policy-1",
+  version: 4,
+  allow_owner_override: false,
+  deletes_need_approval: true,
+  covered_origins: null,
+  updated_at: "2026-12-01T09:00:00.000Z",
+  steps: [
+    { step_no: 1, kind: "members", role_key: null, min_approvals: 1, approver_ids: ["u2", "u3"] },
+    { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approver_ids: [] },
+  ],
+  ...change,
+});
+const answerOf = (held: ReturnType<typeof policy> | null) =>
+  json({ data: { policy: held, approval_required: held !== null } });
+
+interface Setup {
+  held?: ReturnType<typeof policy> | null;
+  role?: string;
+  read?: () => Response | Promise<Response>;
+  answer?: (call: Call) => Response | Promise<Response> | undefined;
+}
+async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
+  const held = setup.held === undefined ? policy() : setup.held;
+  const stub = stubComposerApi({
+    workspaces: roleOf(setup.role ?? "admin"),
+    answer: (call) => {
+      const own = setup.answer?.(call);
+      if (own !== undefined) return own;
+      if (call.method === "GET" && call.path === "approval-policy")
+        return (setup.read ?? (() => answerOf(held)))();
+      return undefined;
+    },
+  });
+  const opened = await openApp("/w/w1/settings/approval-policy", locale);
+  await settle();
+  return { stub, ...opened };
+}
+const text = () => (document.body.textContent ?? "").replace(/[⁨⁩]/g, "");
+const press = async (id: string) => {
+  await click(byId(id) as HTMLElement);
+  await settle();
+};
+const labelled = (words: string) => {
+  const found = [...document.querySelectorAll<HTMLElement>("label")].find((one) =>
+    one.textContent?.includes(words),
+  );
+  if (!found) throw new Error(`no label "${words}"`);
+  return found;
+};
+const tick = async (label: HTMLElement) => {
+  await click(label);
+  await settle();
+};
+const saves = (stub: Awaited<ReturnType<typeof open>>["stub"]) => callsOf(stub, "PUT", "/approval-policy");
+/** The body of the nth save, as the server received it. */
+const sent = (stub: Awaited<ReturnType<typeof open>>["stub"], at = 0) =>
+  (saves(stub)[at]?.body ?? {}) as Record<string, unknown>;
+const saved = () => answerOf(policy({ version: 5 }));
+
+describe("the states of the editor", () => {
+  it("shows the first-use state, then a form with one step that saves with every origin as null", async () => {
+    const { stub } = await open({ held: null, answer: (c) => (c.method === "PUT" ? saved() : undefined) });
+    expect(text()).toContain("Posts do not need approval yet");
+    await press("approval-start");
+    expect(allById("approval-step")).toHaveLength(1);
+    await press("approval-save");
+    expect(saves(stub)[0]?.body).toEqual({
+      expected_version: null,
+      allow_owner_override: false,
+      deletes_need_approval: true,
+      covered_origins: null,
+      steps: [{ kind: "role", min_approvals: 1, role_key: "approver" }],
+    });
+  });
+
+  it("says it could not load the rules, and a person who may not change them is told so without a read", async () => {
+    await open({ read: () => refusal("service_unavailable", 503) });
+    expect(text()).toContain("We could not load the approval rules");
+    closeApp();
+    const { stub } = await open({ role: "editor" });
+    expect(text()).toContain("Only an Owner or an Admin");
+    expect(callsOf(stub, "GET", "/approval-policy")).toHaveLength(0);
+  });
+
+  it("shows the loaded steps in words and previews what a post would need", async () => {
+    await open();
+    expect(allById("approval-step")).toHaveLength(2);
+    const preview = byId("approval-preview")?.textContent?.replace(/[⁨⁩]/g, "") ?? "";
+    expect(preview).toContain("This post would need:");
+    expect(preview).toContain("Step 1: At least 1 of Admin Two, Editor Three");
+    expect(preview).toContain("Step 2: At least 1 from anyone with the Admin role");
+  });
+
+  it("renders in Arabic", async () => {
+    await open({}, "ar");
+    expect(byId("approval-heading")?.textContent).toBe("سياسة الموافقة");
+    expect(text()).toContain("هذا المنشور سيحتاج إلى:");
+  });
+});
+
+describe("the order of the steps", () => {
+  it("moves a step with the button, announces it, and the preview follows", async () => {
+    await open();
+    await press("approval-step-down");
+    expect(byId("approval-reorder-live")?.textContent).toBe("Step 1 moved to position 2 of 2");
+    const first = allById("approval-preview-step")[0]?.textContent ?? "";
+    expect(first).toContain("Step 1: At least 1 from anyone with the Admin role");
+  });
+
+  it("leaves the first step's Move up and the last step's Move down unavailable, with the reason", async () => {
+    await open();
+    const up = allById("approval-step-up")[0] as HTMLElement;
+    const down = allById("approval-step-down")[1] as HTMLElement;
+    for (const control of [up, down]) {
+      expect(control.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(control.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
+        /first step|last step/,
+      );
+    }
+  });
+
+  it("offers a drag handle on each step", async () => {
+    await open();
+    expect(allById("approval-step-drag")).toHaveLength(2);
+  });
+});
+
+describe("the steps", () => {
+  it("adds a step of chosen members and sends them", async () => {
+    const { stub } = await open({ answer: (c) => (c.method === "PUT" ? saved() : undefined) });
+    await press("approval-step-add");
+    await tick(allById("approval-approver").find((one) => one.dataset.member === "u2") as HTMLElement);
+    await tick(allById("approval-approver").find((one) => one.dataset.member === "u3") as HTMLElement);
+    typeInto(byId("approval-step-min") as HTMLInputElement, "2");
+    await press("approval-step-save");
+    expect(allById("approval-step")).toHaveLength(3);
+    await press("approval-save");
+    expect((sent(stub).steps as unknown[])[2]).toEqual({
+      kind: "members",
+      min_approvals: 2,
+      approver_ids: ["u2", "u3"],
+    });
+  });
+
+  it("offers only active members who can decide", async () => {
+    await open();
+    await press("approval-step-add");
+    const offered = allById("approval-approver").map((one) => one.dataset.member);
+    expect(offered).toEqual(["u0", "u1", "u2", "u3"]);
+  });
+});
+
+describe("an approver whose role changed", () => {
+  it("is marked in the list and stays in the step's boxes", async () => {
+    await open({
+      held: policy({
+        steps: [
+          { step_no: 1, kind: "members", role_key: null, min_approvals: 1, approver_ids: ["u2", "u4"] },
+        ],
+      }),
+    });
+    expect(text()).toContain("Viewer Four (can no longer approve)");
+    await press("approval-step-edit");
+    expect(allById("approval-approver").map((one) => one.dataset.member)).toContain("u4");
+  });
+});
+
+describe("the limits of a step", () => {
+  it.each([
+    ["nobody is chosen", "1", "Choose at least one member."],
+    ["more approvals than members are asked", "5", "cannot be more than the members"],
+  ])("refuses a step when %s", async (_name, min, words) => {
+    await open();
+    await press("approval-step-add");
+    if (min !== "1") await tick(allById("approval-approver")[0] as HTMLElement);
+    typeInto(byId("approval-step-min") as HTMLInputElement, min);
+    await settle();
+    expect(text()).toContain(words);
+    expect(byId("approval-step-save")?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("holds at five steps and says why", async () => {
+    const five = Array.from({ length: 5 }, (_, at) => ({
+      step_no: at + 1,
+      kind: "role",
+      role_key: "admin",
+      min_approvals: 1,
+      approver_ids: [],
+    }));
+    await open({ held: policy({ steps: five }) });
+    const add = byId("approval-step-add") as HTMLElement;
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain(
+      "5 steps",
+    );
+  });
+});
+
+describe("which posts the policy covers", () => {
+  it("refuses an empty set and sends the ticked origins when some are unticked", async () => {
+    const { stub } = await open({ answer: (c) => (c.method === "PUT" ? saved() : undefined) });
+    for (const box of allById("approval-origin")) await tick(box);
+    expect(byId("approval-origins-problem")?.textContent).toContain("at least one kind of post");
+    expect(byId("approval-save")?.getAttribute("aria-disabled")).toBe("true");
+    await tick(allById("approval-origin")[0] as HTMLElement);
+    await tick(allById("approval-origin")[4] as HTMLElement);
+    await press("approval-save");
+    expect(sent(stub).covered_origins).toEqual(["ui", "evergreen"]);
+  });
+});
+
+describe("saving", () => {
+  it("says saved only after the server answers, and busy while it works", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    await open({ answer: (c) => (c.method === "PUT" ? pending : undefined) });
+    await tick(labelled("Deleting a published post"));
+    await press("approval-save");
+    expect(byId("approval-save")?.getAttribute("aria-busy")).toBe("true");
+    expect(byId("approval-saved")?.textContent).toBe("");
+    await act(async () => answer(saved()));
+    expect(byId("approval-saved")?.textContent).toBe("Approval rules saved.");
+  });
+
+  it("asks for the password when the override toggle changes, and saves once it is given", async () => {
+    let tries = 0;
+    const { stub } = await open({
+      answer: (c) => {
+        if (c.method !== "PUT") return undefined;
+        tries += 1;
+        return tries === 1 ? refusal("step_up_required", 403, { method: "password" }) : saved();
+      },
+    });
+    await tick(labelled("Let an Owner approve"));
+    await press("approval-save");
+    await confirmPassword();
+    expect(saves(stub)).toHaveLength(2);
+    expect(sent(stub, 1).allow_owner_override).toBe(true);
+    expect(byId("approval-saved")?.textContent).toBe("Approval rules saved.");
+  });
+
+  it("keeps the edits and offers a reload when someone saved first", async () => {
+    const { stub } = await open({
+      answer: (c) =>
+        c.method === "PUT" ? refusal("conflict", 409, { reason: "version_changed" }) : undefined,
+    });
+    await tick(labelled("Deleting a published post"));
+    await press("approval-save");
+    expect(text()).toContain("Someone changed the approval rules first");
+    expect(text()).toContain("your edits are still here");
+    expect(byId("approval-form")).not.toBeNull();
+    await press("approval-reload");
+    expect(callsOf(stub, "GET", "/approval-policy")).toHaveLength(2);
+  });
+});
+
+describe("leaving with unsaved changes", () => {
+  it("asks before a move inside the app and stays when told to", async () => {
+    const { router } = await open();
+    await tick(labelled("Deleting a published post"));
+    await act(async () => void router.navigate("/w/w1/posts"));
+    await settle();
+    expect(byId("approval-leave-dialog")).not.toBeNull();
+    await press("approval-leave-stay");
+    expect(router.state.location.pathname).toBe("/w/w1/settings/approval-policy");
+  });
+
+  it("does not ask when nothing changed", async () => {
+    const { router } = await open();
+    await act(async () => void router.navigate("/w/w1/posts"));
+    await settle();
+    expect(byId("approval-leave-dialog")).toBeNull();
+    expect(router.state.location.pathname).toBe("/w/w1/posts");
+  });
+});
+
+const off =
+  (waiting: number, calls: unknown[] = []) =>
+  (c: Call) => {
+    if (c.method !== "POST" || c.path !== "approval-policy/deactivate") return undefined;
+    calls.push(c);
+    const confirmed = (c.body as { confirm: boolean }).confirm;
+    return json({ data: { waiting, deactivated: confirmed } });
+  };
+
+describe("turning approval off", () => {
+  it("asks the server for the waiting count first and changes nothing until the second press", async () => {
+    const calls: Call[] = [];
+    await open({ answer: off(3, calls) });
+    await press("approval-off");
+    expect(byId("approval-waiting")?.textContent).toBe(
+      "3 posts waiting for approval will no longer need it and will publish at their time. Review them first.",
+    );
+    expect(calls.map((c) => c.body)).toEqual([{ expected_version: 4, confirm: false }]);
+    expect(text()).toContain("This cannot be undone");
+  });
+
+  it("turns it off on the second press, and the page then shows no policy", async () => {
+    const calls: Call[] = [];
+    let gone = false;
+    await open({
+      answer: (c) => {
+        if (c.method === "GET" && c.path === "approval-policy" && gone) return answerOf(null);
+        const answer = off(0, calls)(c);
+        if (answer && (c.body as { confirm: boolean }).confirm) gone = true;
+        return answer;
+      },
+    });
+    await press("approval-off");
+    expect(byId("approval-waiting")?.textContent).toContain("No posts are waiting");
+    await press("approval-off-confirm");
+    expect(calls.map((c) => (c.body as { confirm: boolean }).confirm)).toEqual([false, true]);
+    expect(text()).toContain("Approval is turned off.");
+    expect(text()).toContain("Posts do not need approval yet");
+  });
+
+  it("says one waiting post in the singular", async () => {
+    await open({ answer: off(1) });
+    await press("approval-off");
+    expect(byId("approval-waiting")?.textContent).toContain(
+      "1 post waiting for approval will no longer need it",
+    );
+  });
+
+  it("names a stale version and offers nothing to retry blindly", async () => {
+    await open({
+      answer: (c) =>
+        c.method === "POST" ? refusal("conflict", 409, { reason: "version_changed" }) : undefined,
+    });
+    await press("approval-off");
+    expect(text()).toContain("Someone changed the approval rules first");
+    expect(byId("approval-off-confirm")?.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("who sees the link", () => {
+  it.each([
+    ["admin", true],
+    ["editor", false],
+  ])("a %s sees the rail link: %s", async (role, shown) => {
+    await open({ role });
+    const link = document.querySelector('a[href="/w/w1/settings/approval-policy"]');
+    expect(link !== null).toBe(shown);
+  });
+});

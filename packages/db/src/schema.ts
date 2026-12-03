@@ -872,6 +872,40 @@ export const evergreenItems = app.table("evergreen_items", {
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });
 
+// The approval policy of a workspace, its ordered steps and who decides at each. Written only through the approval
+// policy definers.
+export const approvalPolicies = app.table("approval_policies", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  active: boolean("active").notNull().default(true),
+  allowOwnerOverride: boolean("allow_owner_override").notNull().default(false),
+  deletesNeedApproval: boolean("deletes_need_approval").notNull().default(true),
+  coveredOrigins: text("covered_origins").array(),
+  version: integer("version").notNull().default(1),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const approvalPolicySteps = app.table("approval_policy_steps", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  policyId: uuid("policy_id").notNull(),
+  stepNo: integer("step_no").notNull(),
+  kind: text("kind").notNull(),
+  roleKey: text("role_key"),
+  minApprovals: integer("min_approvals").notNull(),
+});
+
+export const approvalStepApprovers = app.table(
+  "approval_step_approvers",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    stepId: uuid("step_id").notNull(),
+    userId: uuid("user_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.stepId, table.userId] })],
+);
+
 // Saved text, templates, ideas and the mention lookup cache. Written only through their definers.
 export const snippets = app.table("snippets", {
   id: id(),

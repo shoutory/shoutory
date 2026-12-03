@@ -150,6 +150,15 @@ function useRailLinks(): RailLink[] {
           ),
         ]
       : []),
+    ...(ws && canManage && current && current.organization_type !== "personal"
+      ? [
+          own(
+            `/w/${ws}/settings/approval-policy`,
+            "approval-policy",
+            t({ id: "approval.title", message: "Approval policy" }),
+          ),
+        ]
+      : []),
     ...(ws
       ? [own(`/w/${ws}/settings/general`, "settings", t({ id: "shell.nav.settings", message: "Settings" }))]
       : []),

@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -58,7 +59,7 @@ async function readOne(tx: TenantTx, workspaceId: string, feedId: string) {
 const audited = (
   tx: TenantTx,
   request: { c: Context<AppEnv>; ipHmac: IpHmac; address: string },
-  action: string,
+  action: AuditAction,
   id: string,
 ) =>
   tx.query("SELECT app.audit_insert($1, 'rss_feed', $2, $3, $4, '{}'::jsonb)", [

@@ -1,4 +1,5 @@
 import { queueAfterTransactionHook } from "@better-auth/core/context";
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import type { KeyProvider } from "@shoutory/core/keys";
@@ -101,7 +102,7 @@ export interface AuthService extends RouteAuth {
 }
 
 export interface AuditEntry {
-  readonly action: "auth.sign_in" | "auth.step_up" | "auth.social_link" | "auth.social_unlink";
+  readonly action: Extract<AuditAction, `auth.${string}`>;
   readonly userId: string;
   readonly method: "password" | "totp" | "backup_code" | "magic_link" | "social";
   /** The provider of a social sign-in, link or unlink. */

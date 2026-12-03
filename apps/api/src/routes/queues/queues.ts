@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { LIST_BOUND } from "@shoutory/core/channels/disconnect";
 import {
   instantText,
@@ -114,7 +115,13 @@ export async function freeSlots(
   );
 }
 
-const audited = (tx: TenantTx, action: string, id: string, c: { requestId: string; ip: Buffer }, meta = {}) =>
+const audited = (
+  tx: TenantTx,
+  action: AuditAction,
+  id: string,
+  c: { requestId: string; ip: Buffer },
+  meta = {},
+) =>
   tx.query("SELECT app.audit_insert($1, 'queue', $2, $3, $4, $5::jsonb)", [
     action,
     id,
@@ -216,10 +223,10 @@ function registerDelete(app: App, ipHmac: (address: string) => Buffer): void {
 }
 
 function registerPause(app: App, ipHmac: (address: string) => Buffer): void {
-  for (const [name, past] of [
-    ["pause", "paused"],
-    ["resume", "resumed"],
-  ] as const) {
+  for (const [name, action] of [
+    ["pause", "queue.paused"],
+    ["resume", "queue.resumed"],
+  ] as const satisfies readonly (readonly [string, AuditAction])[]) {
     defineRoute(app, {
       method: "post",
       path: `${BASE}/{queue_id}/${name}`,
@@ -234,7 +241,7 @@ function registerPause(app: App, ipHmac: (address: string) => Buffer): void {
           .catch((error: unknown) => {
             throw definerRefusal(error) ?? error;
           });
-        await audited(tx, `queue.${past}`, params.queue_id, {
+        await audited(tx, action, params.queue_id, {
           requestId: c.get("requestId"),
           ip: ipHmac(clientAddress),
         });

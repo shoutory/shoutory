@@ -17,10 +17,10 @@ import { Invitations } from "./invitations";
 import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "./member-actions";
 import { ADMIN_RANK, assignableFor, ROLES, rankOf } from "./roles";
 
-const membersSchema = z.array(
+export const membersSchema = z.array(
   z.object({ user_id: z.string(), name: z.string(), role: z.string(), status: z.string() }),
 );
-type Member = z.infer<typeof membersSchema>[number];
+export type Member = z.infer<typeof membersSchema>[number];
 
 interface Actor {
   readonly workspace: Workspace;

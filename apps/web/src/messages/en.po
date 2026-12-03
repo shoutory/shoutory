@@ -8361,3 +8361,331 @@ msgstr "Remove credentials"
 #. js-lingui-explicit-id
 msgid "admin.social.clear_body"
 msgstr "Sign-in with <0>{name}</0> stops being offered. People already linked keep their account and their other ways to sign in."
+
+#. js-lingui-explicit-id
+msgid "approval.title"
+msgstr "Approval policy"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.ui"
+msgstr "Posts written in the composer"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.csv"
+msgstr "Posts from a CSV import"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.rss"
+msgstr "Posts from a feed"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.recurrence"
+msgstr "Posts made by a recurring post"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.evergreen"
+msgstr "Posts made by an evergreen pool"
+
+#. js-lingui-explicit-id
+msgid "approval.origins"
+msgstr "Which posts need approval"
+
+#. js-lingui-explicit-id
+msgid "approval.origins.empty"
+msgstr "Choose at least one kind of post."
+
+#. js-lingui-explicit-id
+msgid "approval.origins.hint"
+msgstr "With every box ticked the policy covers every kind of post, including kinds added later."
+
+#. js-lingui-explicit-id
+msgid "approval.override"
+msgstr "Let an Owner approve their own post"
+
+#. js-lingui-explicit-id
+msgid "approval.override.hint"
+msgstr "Changing this asks for your password again when you save."
+
+#. js-lingui-explicit-id
+msgid "approval.deletes"
+msgstr "Deleting a published post needs approval"
+
+#. js-lingui-explicit-id
+msgid "approval.leave.title"
+msgstr "Leave without saving?"
+
+#. js-lingui-explicit-id
+msgid "approval.leave.body"
+msgstr "Your changes to the approval rules are not saved."
+
+#. js-lingui-explicit-id
+msgid "approval.leave.stay"
+msgstr "Keep editing"
+
+#. js-lingui-explicit-id
+msgid "approval.leave.go"
+msgstr "Leave"
+
+#. js-lingui-explicit-id
+msgid "approval.save.stale"
+msgstr "Someone changed the approval rules first"
+
+#. js-lingui-explicit-id
+msgid "approval.save.failed"
+msgstr "We could not save the approval rules"
+
+#. js-lingui-explicit-id
+msgid "approval.save.stale.meaning"
+msgstr "Nothing was saved, and your edits are still here. Reload to see the rules as they are now, then make your changes again."
+
+#. js-lingui-explicit-id
+msgid "approval.save.failed.meaning"
+msgstr "Nothing was saved. Check the steps and try again."
+
+#. js-lingui-explicit-id
+msgid "approval.reload"
+msgstr "Reload the rules"
+
+#. js-lingui-explicit-id
+msgid "approval.save"
+msgstr "Save approval rules"
+
+#. js-lingui-explicit-id
+msgid "approval.off"
+msgstr "Turn approval off"
+
+#. js-lingui-explicit-id
+msgid "approval.saved"
+msgstr "Approval rules saved."
+
+#. js-lingui-explicit-id
+msgid "approval.empty.title"
+msgstr "Posts do not need approval yet"
+
+#. js-lingui-explicit-id
+msgid "approval.empty.action"
+msgstr "Set up approval"
+
+#. js-lingui-explicit-id
+msgid "approval.empty.body"
+msgstr "An approval policy lists the steps a post goes through before it can be scheduled. Until you set one up, posts are scheduled without approval."
+
+#. js-lingui-explicit-id
+msgid "approval.denied"
+msgstr "Only an Owner or an Admin can read or change the approval rules."
+
+#. js-lingui-explicit-id
+msgid "approval.load.what"
+msgstr "We could not load the approval rules"
+
+#. js-lingui-explicit-id
+msgid "approval.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.loading"
+msgstr "Loading the approval rules"
+
+#. js-lingui-explicit-id
+msgid "approval.required"
+msgstr "New posts need approval before they are scheduled."
+
+#. js-lingui-explicit-id
+msgid "approval.turned_off"
+msgstr "Approval is turned off."
+
+#. js-lingui-explicit-id
+msgid "approval.sentence.role"
+msgstr "At least {count} from anyone with the {role} role"
+
+#. js-lingui-explicit-id
+msgid "approval.member_gone"
+msgstr "a former member"
+
+#. js-lingui-explicit-id
+msgid "approval.cannot_approve"
+msgstr "{name} (can no longer approve)"
+
+#. js-lingui-explicit-id
+msgid "approval.sentence.members"
+msgstr "At least {count} of {who}"
+
+#. js-lingui-explicit-id
+msgid "approval.preview.title"
+msgstr "This post would need:"
+
+#. js-lingui-explicit-id
+msgid "approval.preview.step"
+msgstr "Step {n}: {text}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.drag"
+msgstr "Drag step {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.label"
+msgstr "Step {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.up"
+msgstr "Move up, step {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.first"
+msgstr "This is the first step."
+
+#. js-lingui-explicit-id
+msgid "approval.step.up_label"
+msgstr "Move up"
+
+#. js-lingui-explicit-id
+msgid "approval.step.down"
+msgstr "Move down, step {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.last"
+msgstr "This is the last step."
+
+#. js-lingui-explicit-id
+msgid "approval.step.down_label"
+msgstr "Move down"
+
+#. js-lingui-explicit-id
+msgid "approval.step.edit"
+msgstr "Edit step {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.edit_label"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "approval.step.remove"
+msgstr "Remove step {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.only"
+msgstr "A policy needs at least one step."
+
+#. js-lingui-explicit-id
+msgid "approval.step.remove_label"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "approval.step.moved"
+msgstr "Step {a} moved to position {b} of {c}"
+
+#. js-lingui-explicit-id
+msgid "approval.steps.label"
+msgstr "Approval steps, in order"
+
+#. js-lingui-explicit-id
+msgid "approval.step.cap"
+msgstr "A policy holds up to {maxSteps} steps."
+
+#. js-lingui-explicit-id
+msgid "approval.step.add"
+msgstr "Add a step"
+
+#. js-lingui-explicit-id
+msgid "approval.off.waiting"
+msgstr "{count, plural, =0 {No posts are waiting for approval. New posts will publish without it.} one {1 post waiting for approval will no longer need it and will publish at its time. Review it first.} other {{shown} posts waiting for approval will no longer need it and will publish at their time. Review them first.}}"
+
+#. js-lingui-explicit-id
+msgid "approval.off.final"
+msgstr "This cannot be undone. To use approval again you set up its steps again."
+
+#. js-lingui-explicit-id
+msgid "approval.off.stale"
+msgstr "Someone changed the approval rules first"
+
+#. js-lingui-explicit-id
+msgid "approval.off.failed"
+msgstr "We could not turn approval off"
+
+#. js-lingui-explicit-id
+msgid "approval.off.stale.meaning"
+msgstr "Nothing was changed. Close this and reload the page to see the rules as they are now."
+
+#. js-lingui-explicit-id
+msgid "approval.off.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.off.title"
+msgstr "Turn approval off?"
+
+#. js-lingui-explicit-id
+msgid "approval.off.loading"
+msgstr "Counting the posts that are waiting"
+
+#. js-lingui-explicit-id
+msgid "approval.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "approval.off.confirm"
+msgstr "Turn approval off"
+
+#. js-lingui-explicit-id
+msgid "approval.problem.no_approvers"
+msgstr "Choose at least one member."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.too_many"
+msgstr "A step can name up to {maxApprovers} members."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.min_above"
+msgstr "The approvals needed cannot be more than the members you chose."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.min_low"
+msgstr "Use a whole number of 1 or more."
+
+#. js-lingui-explicit-id
+msgid "approval.members_loading"
+msgstr "Loading members"
+
+#. js-lingui-explicit-id
+msgid "approval.members_failed"
+msgstr "We could not load the members"
+
+#. js-lingui-explicit-id
+msgid "approval.members_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.step.members"
+msgstr "Members who decide"
+
+#. js-lingui-explicit-id
+msgid "approval.step.role"
+msgstr "Role that decides"
+
+#. js-lingui-explicit-id
+msgid "approval.step.new_title"
+msgstr "Add a step"
+
+#. js-lingui-explicit-id
+msgid "approval.step.edit_title"
+msgstr "Edit this step"
+
+#. js-lingui-explicit-id
+msgid "approval.step.kind"
+msgstr "Who decides"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.members"
+msgstr "Chosen members"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.role"
+msgstr "Anyone with a role"
+
+#. js-lingui-explicit-id
+msgid "approval.step.min"
+msgstr "Approvals needed"
+
+#. js-lingui-explicit-id
+msgid "approval.step.keep"
+msgstr "Keep this step"

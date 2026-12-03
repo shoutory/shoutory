@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { labelInput, labelUpdateInput } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
@@ -33,7 +34,7 @@ const listQuery = z.strictObject({ q: searchText().optional() });
 export const audited = (
   tx: TenantTx,
   request: { c: Context<AppEnv>; ipHmac: IpHmac; address: string },
-  [resource, action, id]: readonly [string, string, string],
+  [resource, action, id]: readonly [string, AuditAction, string],
   details: Record<string, string> = {},
 ) =>
   tx.query("SELECT app.audit_insert($1, $2, $3, $4, $5, $6::jsonb)", [

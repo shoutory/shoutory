@@ -107,7 +107,14 @@ test("a media file is renamed and deleted with the keyboard alone", async ({ bro
   await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
     await openScreen(page, screen, browser);
     const keys = page.keyboard;
-    await page.locator("h1").first().focus();
+    // A heading that is not focusable ignores focus(), so it is made focusable first; the walk then starts at it.
+    await page
+      .locator("h1")
+      .first()
+      .evaluate((heading) => {
+        heading.tabIndex = -1;
+        heading.focus();
+      });
     await tabTo(page, "detail-edit");
     await keys.press("Enter");
     await tabTo(page, "edit-name");

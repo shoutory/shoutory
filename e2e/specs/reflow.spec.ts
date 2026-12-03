@@ -41,9 +41,20 @@ async function unreachableControls(page: Page): Promise<string[]> {
     const exposed = await control.evaluate((element) => {
       // A link whose text wraps has one box per line; its overall box can have a gap at the centre, so the first line.
       const rect = element.getClientRects()[0] ?? element.getBoundingClientRect();
-      const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
       const label = element.closest("label");
-      return top === element || element.contains(top) || (label !== null && label.contains(top));
+      const isIt = (top: Element | null) =>
+        top === element || element.contains(top) || (label !== null && label.contains(top));
+      if (rect.height <= window.innerHeight) {
+        return isIt(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }
+      // A list taller than the window is a single tab stop whose centre can lie below the fold or under the fixed bar.
+      // It is reachable when some point of the part inside the window lands on it; a bar over all of that part fails.
+      element.scrollIntoView({ block: "start" });
+      const shown = element.getClientRects()[0] ?? element.getBoundingClientRect();
+      const [from, to] = [Math.max(shown.top, 0), Math.min(shown.bottom, window.innerHeight)];
+      return [1, 2, 3, 4, 5, 6, 7, 8, 9].some((tenth) =>
+        isIt(document.elementFromPoint(shown.x + shown.width / 2, from + ((to - from) * tenth) / 10)),
+      );
     });
     if (!inside || !exposed) {
       unreachable.push(await control.evaluate((element) => element.outerHTML.slice(0, 80)));

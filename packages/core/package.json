@@ -9,6 +9,14 @@
       "source": "./src/authz/matrix.ts",
       "default": "./dist/authz/matrix.js"
     },
+    "./approval/policy": {
+      "source": "./src/approval/policy.ts",
+      "default": "./dist/approval/policy.js"
+    },
+    "./audit/actions": {
+      "source": "./src/audit/actions.ts",
+      "default": "./dist/audit/actions.js"
+    },
     "./authz/scope": {
       "source": "./src/authz/scope.ts",
       "default": "./dist/authz/scope.js"

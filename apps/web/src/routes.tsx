@@ -24,6 +24,7 @@ import { StepUpProvider } from "./auth/step-up";
 import { TwoFactorSetupPage } from "./auth/two-factor-setup";
 import { VerifyPage } from "./auth/verify";
 import { BillingPage } from "./billing/billing";
+import { ApprovalPolicyPage } from "./features/approval/policy-editor/policy-editor";
 import { CampaignsPage } from "./features/campaigns/campaigns-page";
 import { ChannelDetailPage } from "./features/channels/channel-detail";
 import { ChannelsHubPage } from "./features/channels/channels-hub";
@@ -108,6 +109,7 @@ const TITLES = {
   general: msg({ id: "settings.general.title", message: "General" }),
   utmPresets: msg({ id: "links.presets.title", message: "UTM presets" }),
   shortener: msg({ id: "links.shortener.title", message: "Link shortener" }),
+  approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   billing: msg({ id: "billing.title", message: "Billing" }),
   members: msg({ id: "members.title", message: "Members" }),
   admin: msg({ id: "admin.title", message: "Admin" }),
@@ -373,6 +375,13 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/link-shortener",
                 handle: titled(TITLES.shortener, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <ShortenerPage />,
+              },
+              {
+                path: "w/:ws/settings/approval-policy",
+                handle: titled(TITLES.approvalPolicy, (shell, params) =>
+                  isUnknownWorkspace(shell, params.ws),
+                ),
+                element: <ApprovalPolicyPage />,
               },
               {
                 path: "w/:ws/settings/members",

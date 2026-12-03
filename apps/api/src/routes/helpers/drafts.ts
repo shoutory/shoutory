@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { type Draft, draftSchema } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
@@ -48,7 +49,12 @@ interface Request {
 }
 
 // The audit names what the draft came from; the draft is in the details.
-async function finish(tx: TenantTx, request: Request, made: Made, source: readonly [string, string, string]) {
+async function finish(
+  tx: TenantTx,
+  request: Request,
+  made: Made,
+  source: readonly [string, AuditAction, string],
+) {
   await audited(tx, request, source, { post_id: made.id });
   return request.c.json({ data: made }, 201, { ETag: `"${made.version_id}"` });
 }

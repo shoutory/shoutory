@@ -8361,3 +8361,331 @@ msgstr "إزالة البيانات"
 #. js-lingui-explicit-id
 msgid "admin.social.clear_body"
 msgstr "يتوقف عرض تسجيل الدخول عبر <0>{name}</0>. من ربطوه سابقاً يحتفظون بحسابهم وبطرق تسجيل الدخول الأخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.title"
+msgstr "سياسة الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.ui"
+msgstr "المنشورات المكتوبة في المحرر"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.csv"
+msgstr "المنشورات من استيراد CSV"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.rss"
+msgstr "المنشورات من خلاصة"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.recurrence"
+msgstr "المنشورات التي ينشئها منشور متكرر"
+
+#. js-lingui-explicit-id
+msgid "approval.origin.evergreen"
+msgstr "المنشورات التي تنشئها مجموعة دائمة"
+
+#. js-lingui-explicit-id
+msgid "approval.origins"
+msgstr "أي المنشورات تحتاج إلى موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.origins.empty"
+msgstr "اختر نوعًا واحدًا على الأقل من المنشورات."
+
+#. js-lingui-explicit-id
+msgid "approval.origins.hint"
+msgstr "عند تحديد كل الخانات تشمل السياسة كل أنواع المنشورات، بما فيها الأنواع التي تُضاف لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "approval.override"
+msgstr "السماح للمالك بالموافقة على منشوره"
+
+#. js-lingui-explicit-id
+msgid "approval.override.hint"
+msgstr "تغيير هذا الخيار يطلب كلمة المرور مرة أخرى عند الحفظ."
+
+#. js-lingui-explicit-id
+msgid "approval.deletes"
+msgstr "حذف منشور تم نشره يحتاج إلى موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.leave.title"
+msgstr "المغادرة دون حفظ؟"
+
+#. js-lingui-explicit-id
+msgid "approval.leave.body"
+msgstr "تغييراتك على قواعد الموافقة غير محفوظة."
+
+#. js-lingui-explicit-id
+msgid "approval.leave.stay"
+msgstr "متابعة التحرير"
+
+#. js-lingui-explicit-id
+msgid "approval.leave.go"
+msgstr "مغادرة"
+
+#. js-lingui-explicit-id
+msgid "approval.save.stale"
+msgstr "غيّر شخص آخر قواعد الموافقة قبلك"
+
+#. js-lingui-explicit-id
+msgid "approval.save.failed"
+msgstr "تعذّر حفظ قواعد الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.save.stale.meaning"
+msgstr "لم يُحفظ شيء، وتعديلاتك ما زالت هنا. أعد التحميل لترى القواعد كما هي الآن، ثم أعد إجراء تغييراتك."
+
+#. js-lingui-explicit-id
+msgid "approval.save.failed.meaning"
+msgstr "لم يُحفظ شيء. راجع الخطوات وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.reload"
+msgstr "إعادة تحميل القواعد"
+
+#. js-lingui-explicit-id
+msgid "approval.save"
+msgstr "حفظ قواعد الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.off"
+msgstr "إيقاف الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.saved"
+msgstr "تم حفظ قواعد الموافقة."
+
+#. js-lingui-explicit-id
+msgid "approval.empty.title"
+msgstr "المنشورات لا تحتاج إلى موافقة بعد"
+
+#. js-lingui-explicit-id
+msgid "approval.empty.action"
+msgstr "إعداد الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.empty.body"
+msgstr "تحدد سياسة الموافقة الخطوات التي يمر بها المنشور قبل جدولته. وإلى أن تُعدّ واحدة تُجدول المنشورات دون موافقة."
+
+#. js-lingui-explicit-id
+msgid "approval.denied"
+msgstr "المالك أو المسؤول فقط يستطيع قراءة قواعد الموافقة أو تغييرها."
+
+#. js-lingui-explicit-id
+msgid "approval.load.what"
+msgstr "تعذّر تحميل قواعد الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.load.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.loading"
+msgstr "جارٍ تحميل قواعد الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.required"
+msgstr "المنشورات الجديدة تحتاج إلى موافقة قبل جدولتها."
+
+#. js-lingui-explicit-id
+msgid "approval.turned_off"
+msgstr "الموافقة متوقفة."
+
+#. js-lingui-explicit-id
+msgid "approval.sentence.role"
+msgstr "{count} على الأقل من أي شخص بدور {role}"
+
+#. js-lingui-explicit-id
+msgid "approval.member_gone"
+msgstr "عضو سابق"
+
+#. js-lingui-explicit-id
+msgid "approval.cannot_approve"
+msgstr "{name} (لم يعد بإمكانه الموافقة)"
+
+#. js-lingui-explicit-id
+msgid "approval.sentence.members"
+msgstr "{count} على الأقل من {who}"
+
+#. js-lingui-explicit-id
+msgid "approval.preview.title"
+msgstr "هذا المنشور سيحتاج إلى:"
+
+#. js-lingui-explicit-id
+msgid "approval.preview.step"
+msgstr "الخطوة {n}: {text}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.drag"
+msgstr "اسحب الخطوة {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.label"
+msgstr "الخطوة {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.up"
+msgstr "نقل لأعلى، الخطوة {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.first"
+msgstr "هذه هي الخطوة الأولى."
+
+#. js-lingui-explicit-id
+msgid "approval.step.up_label"
+msgstr "نقل لأعلى"
+
+#. js-lingui-explicit-id
+msgid "approval.step.down"
+msgstr "نقل لأسفل، الخطوة {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.last"
+msgstr "هذه هي الخطوة الأخيرة."
+
+#. js-lingui-explicit-id
+msgid "approval.step.down_label"
+msgstr "نقل لأسفل"
+
+#. js-lingui-explicit-id
+msgid "approval.step.edit"
+msgstr "تعديل الخطوة {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.edit_label"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "approval.step.remove"
+msgstr "إزالة الخطوة {n}"
+
+#. js-lingui-explicit-id
+msgid "approval.step.only"
+msgstr "تحتاج السياسة إلى خطوة واحدة على الأقل."
+
+#. js-lingui-explicit-id
+msgid "approval.step.remove_label"
+msgstr "إزالة"
+
+#. js-lingui-explicit-id
+msgid "approval.step.moved"
+msgstr "نُقلت الخطوة {a} إلى الموضع {b} من {c}"
+
+#. js-lingui-explicit-id
+msgid "approval.steps.label"
+msgstr "خطوات الموافقة بالترتيب"
+
+#. js-lingui-explicit-id
+msgid "approval.step.cap"
+msgstr "تتسع السياسة لـ {maxSteps} خطوات كحد أقصى."
+
+#. js-lingui-explicit-id
+msgid "approval.step.add"
+msgstr "إضافة خطوة"
+
+#. js-lingui-explicit-id
+msgid "approval.off.waiting"
+msgstr "{count, plural, =0 {لا توجد منشورات تنتظر الموافقة. ستُنشر المنشورات الجديدة بدونها.} zero {لا توجد منشورات تنتظر الموافقة.} one {منشور واحد ينتظر الموافقة لن يحتاج إليها بعد الآن وسيُنشر في موعده. راجعه أولًا.} two {منشوران ينتظران الموافقة لن يحتاجا إليها بعد الآن وسيُنشران في موعدهما. راجعهما أولًا.} few {{shown} منشورات تنتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.} many {{shown} منشورًا ينتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.} other {{shown} منشور ينتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.}}"
+
+#. js-lingui-explicit-id
+msgid "approval.off.final"
+msgstr "لا يمكن التراجع عن هذا. لاستخدام الموافقة مجددًا تُعدّ خطواتها من جديد."
+
+#. js-lingui-explicit-id
+msgid "approval.off.stale"
+msgstr "غيّر شخص آخر قواعد الموافقة قبلك"
+
+#. js-lingui-explicit-id
+msgid "approval.off.failed"
+msgstr "تعذّر إيقاف الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.off.stale.meaning"
+msgstr "لم يتغير شيء. أغلق هذه النافذة وأعد تحميل الصفحة لترى القواعد كما هي الآن."
+
+#. js-lingui-explicit-id
+msgid "approval.off.failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.off.title"
+msgstr "إيقاف الموافقة؟"
+
+#. js-lingui-explicit-id
+msgid "approval.off.loading"
+msgstr "جارٍ عدّ المنشورات المنتظرة"
+
+#. js-lingui-explicit-id
+msgid "approval.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "approval.off.confirm"
+msgstr "إيقاف الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.problem.no_approvers"
+msgstr "اختر عضوًا واحدًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.too_many"
+msgstr "يمكن أن تضم الخطوة حتى {maxApprovers} عضوًا."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.min_above"
+msgstr "لا يمكن أن يزيد عدد الموافقات المطلوبة على عدد الأعضاء الذين اخترتهم."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.min_low"
+msgstr "استخدم عددًا صحيحًا يساوي 1 أو أكثر."
+
+#. js-lingui-explicit-id
+msgid "approval.members_loading"
+msgstr "جارٍ تحميل الأعضاء"
+
+#. js-lingui-explicit-id
+msgid "approval.members_failed"
+msgstr "تعذّر تحميل الأعضاء"
+
+#. js-lingui-explicit-id
+msgid "approval.members_failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.step.members"
+msgstr "الأعضاء الذين يقررون"
+
+#. js-lingui-explicit-id
+msgid "approval.step.role"
+msgstr "الدور الذي يقرر"
+
+#. js-lingui-explicit-id
+msgid "approval.step.new_title"
+msgstr "إضافة خطوة"
+
+#. js-lingui-explicit-id
+msgid "approval.step.edit_title"
+msgstr "تعديل هذه الخطوة"
+
+#. js-lingui-explicit-id
+msgid "approval.step.kind"
+msgstr "من يقرر"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.members"
+msgstr "أعضاء محددون"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.role"
+msgstr "أي شخص بدور معين"
+
+#. js-lingui-explicit-id
+msgid "approval.step.min"
+msgstr "الموافقات المطلوبة"
+
+#. js-lingui-explicit-id
+msgid "approval.step.keep"
+msgstr "اعتماد هذه الخطوة"

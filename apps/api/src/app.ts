@@ -28,6 +28,7 @@ import { registerMetrics } from "./routes/admin/metrics.js";
 import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
+import { registerApprovalPolicy } from "./routes/approval/policy.js";
 import { registerAudit } from "./routes/audit/audit.js";
 import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
@@ -238,6 +239,7 @@ function registerPlanningRoutes(
   registerImports(app, providers, options);
   registerRss(app, options);
   registerEvergreen(app, providers, options);
+  registerApprovalPolicy(app, options.auth);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);
   if (options.shortenerFetch) {

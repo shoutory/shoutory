@@ -611,6 +611,41 @@ REGISTRY["app.evergreen_items"] = {
   seed: [poolItemRow(WA, POOL_A, PA), poolItemRow(WB, POOL_B, PB)],
   insertForB: () => poolItemRow(WB, POOL_B, PB),
 };
+const APPROVAL_POLICY_A = randomUUID();
+const APPROVAL_POLICY_B = randomUUID();
+const APPROVAL_STEP_A = randomUUID();
+const APPROVAL_STEP_B = randomUUID();
+const approvalPolicyRow = (id: string, workspace: string) =>
+  `INSERT INTO app.approval_policies (id, workspace_id) VALUES ('${id}', '${workspace}')`;
+REGISTRY["app.approval_policies"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [approvalPolicyRow(APPROVAL_POLICY_A, WA), approvalPolicyRow(APPROVAL_POLICY_B, WB)],
+  insertForB: () => approvalPolicyRow(randomUUID(), WB),
+};
+const approvalStepRow = (id: string, workspace: string, policy: string, stepNo: number) =>
+  `INSERT INTO app.approval_policy_steps (id, workspace_id, policy_id, step_no, kind, min_approvals)
+   VALUES ('${id}', '${workspace}', '${policy}', ${stepNo}, 'members', 1)`;
+REGISTRY["app.approval_policy_steps"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    approvalStepRow(APPROVAL_STEP_A, WA, APPROVAL_POLICY_A, 1),
+    approvalStepRow(APPROVAL_STEP_B, WB, APPROVAL_POLICY_B, 1),
+  ],
+  insertForB: () => approvalStepRow(randomUUID(), WB, APPROVAL_POLICY_B, 2),
+};
+const approverRow = (workspace: string, step: string, user: string) =>
+  `INSERT INTO app.approval_step_approvers (workspace_id, step_id, user_id) VALUES ('${workspace}', '${step}', '${user}')`;
+REGISTRY["app.approval_step_approvers"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [approverRow(WA, APPROVAL_STEP_A, UA), approverRow(WB, APPROVAL_STEP_B, UB)],
+  insertForB: () => approverRow(WB, APPROVAL_STEP_B, UB),
+};
 const SNIPPET_A = randomUUID();
 const SNIPPET_B = randomUUID();
 const snippetRow = (id: string, workspace: string, user: string, name: string) =>
@@ -791,6 +826,9 @@ const SEED_ORDER = [
   "app.rss_items",
   "app.evergreen_pools",
   "app.evergreen_items",
+  "app.approval_policies",
+  "app.approval_policy_steps",
+  "app.approval_step_approvers",
   "app.snippets",
   "app.hashtag_groups",
   "app.templates",

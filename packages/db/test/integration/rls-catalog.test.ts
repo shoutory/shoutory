@@ -441,6 +441,16 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, target_pool uuid, queue_id uuid, min_gap_days integer, expected_version integer",
     callers: ["shoutory_app"],
   },
+  {
+    name: "save_approval_policy",
+    args: "workspace_id uuid, expected_version integer, allow_owner_override boolean, deletes_need_approval boolean, covered_origins text[], steps jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "deactivate_approval_policy",
+    args: "workspace_id uuid, expected_version integer, confirm boolean",
+    callers: ["shoutory_app"],
+  },
   { name: "evergreen_pool_delete", args: "workspace_id uuid, pool_id uuid", callers: ["shoutory_app"] },
   {
     name: "evergreen_item_add",

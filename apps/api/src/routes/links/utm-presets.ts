@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
@@ -83,7 +84,7 @@ async function save(
 const audited = (
   tx: TenantTx,
   request: { requestId: string; ip: Buffer },
-  action: string,
+  action: AuditAction,
   presetId: string,
 ) =>
   tx.query("SELECT app.audit_insert($1, 'utm_preset', $2, $3, $4, '{}'::jsonb)", [

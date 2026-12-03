@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { draftSchema } from "@shoutory/core/content";
 import { GROUP_LIMITS, hashtagTag } from "@shoutory/core/content/hashtags";
 import { VARIABLE_NAME } from "@shoutory/core/content/variables";
@@ -68,11 +69,22 @@ const snapshotOf = (draft: z.infer<typeof draftSchema>, labelIds: string[]) =>
     label_ids: labelIds,
   });
 
+const ACTIONS = {
+  snippet: { created: "snippet.created", updated: "snippet.updated", deleted: "snippet.deleted" },
+  hashtag_group: {
+    created: "hashtag.group_created",
+    updated: "hashtag.group_updated",
+    deleted: "hashtag.group_deleted",
+  },
+  template: { created: "template.created", updated: "template.updated", deleted: "template.deleted" },
+  idea: { created: "idea.created", updated: "idea.updated", deleted: "idea.deleted" },
+} as const satisfies Record<string, Record<"created" | "updated" | "deleted", AuditAction>>;
+
 type Args = [sql: string, params: unknown[]];
 interface Kind<B extends z.ZodType> {
   /** The path segment, the audit name and the definer prefix: `snippet` is `snippets`, `app.snippet_save`. */
   readonly path: string;
-  readonly noun: string;
+  readonly noun: keyof typeof ACTIONS;
   readonly table: string;
   readonly idColumn: string;
   readonly body: B;
@@ -162,10 +174,8 @@ const KINDS = {
   } satisfies Kind<typeof ideaBody>,
 };
 
-// An audit action is letters, a dot, then letters and underscores: `hashtag_group` is `hashtag.group_created`.
-function actionOf(kind: Kind<z.ZodType>, event: string): string {
-  const [head, ...rest] = kind.noun.split("_");
-  return rest.length === 0 ? `${head}.${event}` : `${head}.${rest.join("_")}_${event}`;
+function actionOf(kind: Kind<z.ZodType>, event: "created" | "updated" | "deleted"): AuditAction {
+  return ACTIONS[kind.noun][event];
 }
 
 const rowSql = (kind: Kind<z.ZodType>, columns: string) =>

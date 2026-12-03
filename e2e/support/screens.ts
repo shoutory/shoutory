@@ -434,6 +434,51 @@ export async function fulfilEvergreen(page: Page, workspace: string): Promise<vo
   await fulfilHub(page, workspace);
 }
 
+// Two approvers named by a member row each, then a step that any Admin can decide.
+const APPROVERS = [
+  { user_id: "0190a000-0000-7000-8000-0000000ac001", name: "Rana Haddad", role: "editor", status: "active" },
+  {
+    user_id: "0190a000-0000-7000-8000-0000000ac002",
+    name: "Omar Khalil",
+    role: "approver",
+    status: "active",
+  },
+];
+const POLICY_ANSWER = {
+  policy: {
+    id: "0190a000-0000-7000-8000-0000000ac0a1",
+    version: 3,
+    allow_owner_override: false,
+    deletes_need_approval: true,
+    covered_origins: null,
+    updated_at: "2026-11-27T10:00:00.000Z",
+    steps: [
+      {
+        step_no: 1,
+        kind: "members",
+        role_key: null,
+        min_approvals: 1,
+        approver_ids: APPROVERS.map((member) => member.user_id),
+      },
+      { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approver_ids: [] },
+    ],
+  },
+  approval_required: true,
+};
+
+export async function fulfilApproval(page: Page, workspace: string): Promise<void> {
+  const base = `/api/v1/workspaces/${workspace}`;
+  await page.route(
+    (url) => url.pathname === `${base}/approval-policy`,
+    (route) =>
+      route.request().method() === "GET" ? route.fulfill(reply({ data: POLICY_ANSWER })) : route.fallback(),
+  );
+  await page.route(
+    (url) => url.pathname === `${base}/members`,
+    (route) => route.fulfill(reply({ data: APPROVERS, meta: { next_cursor: null } })),
+  );
+}
+
 // Two ideas, one whose title mixes directions and one a draft was already made from.
 const IDEAS_ANSWER = [
   {
@@ -1024,6 +1069,15 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilEvergreen(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/evergreen`)(page, context);
+    },
+  },
+  {
+    id: "approval-policy",
+    pattern: "/w/:ws/settings/approval-policy",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilApproval(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/settings/approval-policy`)(page, context);
     },
   },
   {

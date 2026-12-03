@@ -1,3 +1,4 @@
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { instantText } from "@shoutory/core/queue";
 import { recurrenceCreateInput, recurrenceUpdateInput, startsOnInRange } from "@shoutory/core/time/rrule";
 import type { TenantTx } from "@shoutory/db/context";
@@ -72,7 +73,13 @@ async function readRule(tx: TenantTx, workspaceId: string, ruleId: string, margi
   return row;
 }
 
-const audited = (tx: TenantTx, action: string, id: string, c: { requestId: string; ip: Buffer }, meta = {}) =>
+const audited = (
+  tx: TenantTx,
+  action: AuditAction,
+  id: string,
+  c: { requestId: string; ip: Buffer },
+  meta = {},
+) =>
   tx.query("SELECT app.audit_insert($1, 'recurrence_rule', $2, $3, $4, $5::jsonb)", [
     action,
     id,

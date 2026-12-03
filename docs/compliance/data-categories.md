@@ -62,6 +62,9 @@ when a row names a category that is not in the list.
 | `app.rss_items` | `content` |
 | `app.evergreen_pools` | `none` |
 | `app.evergreen_items` | `none` |
+| `app.approval_policies` | `none` |
+| `app.approval_policy_steps` | `none` |
+| `app.approval_step_approvers` | `tenancy` |
 | `app.snippets` | `content` |
 | `app.hashtag_groups` | `content` |
 | `app.templates` | `content` |

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { AuditAction } from "@shoutory/core/audit/actions";
 import { seal } from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
 import {
@@ -50,7 +51,7 @@ interface Request {
   readonly requestId: string;
   readonly address: string;
 }
-const audited = (tx: TenantTx, request: Request, ipHmac: IpHmac, action: string) =>
+const audited = (tx: TenantTx, request: Request, ipHmac: IpHmac, action: AuditAction) =>
   tx.query("SELECT app.audit_insert($1, 'link_shortener', $2, $3, $4, '{}'::jsonb)", [
     action,
     request.workspaceId,
