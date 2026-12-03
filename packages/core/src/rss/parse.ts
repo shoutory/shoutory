@@ -224,7 +224,8 @@ class FeedReader {
   }
 }
 
-// The tokenizer knows the named entities of HTML, which feeds use without declaring them, and fetches nothing. Any DOCTYPE
+// The tokenizer knows the named entities of HTML, which feeds use without declaring them (sax uses its HTML entity table
+// unless strictEntities is set, see lib/sax.js in https://github.com/isaacs/sax-js), and fetches nothing. Any DOCTYPE
 // token ends the read, so an entity a document defines is never expanded.
 function tokenize(text: string): Read {
   const parser = sax.parser(true, { xmlns: true });

@@ -161,6 +161,14 @@ describe("parseFeed text that looks like a refusal", () => {
     expect(itemsOf(parseFeed(utf8(feed), undefined))[0]?.title).toBe("café & thé");
   });
 
+  it.each([
+    ["a non-breaking space", "a&nbsp;b", "a b"],
+    ["a copyright sign", "&copy; 2026", "© 2026"],
+  ])("decodes %s from the HTML entity table", (_what, raw, expected) => {
+    const feed = rss(item(`<title>${raw}</title>`));
+    expect(itemsOf(parseFeed(utf8(feed), undefined))[0]?.title).toBe(expected);
+  });
+
   it("keeps a DOCTYPE written inside CDATA as text", () => {
     const feed = rss(item("<title><![CDATA[<!DOCTYPE x [<!ENTITY a 'b'>]>]]></title>"));
     expect(itemsOf(parseFeed(utf8(feed), undefined))[0]?.title).toBe("<!DOCTYPE x [<!ENTITY a 'b'>]>");

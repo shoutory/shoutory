@@ -65,7 +65,8 @@ Each card records: the package and its exact pin, what it is used for, its licen
 
 - Used for: tokenizing RSS and Atom documents in `packages/core`. Our own code maps the events to feed items; the tokenizer
   runs in strict mode with the named entities of HTML that feeds use, reports a DOCTYPE as an event (which the reader
-  turns into a refusal, so a document never defines an entity), and fetches nothing. It takes a string, so the reader decodes the bytes itself.
+  turns into a refusal, so a document never defines an entity), and fetches nothing. The HTML entity table applies because
+  `strictEntities` is not set (https://github.com/isaacs/sax-js/blob/main/lib/sax.js, `sax.ENTITIES`). It takes a string, so the reader decodes the bytes itself.
 - Licence: BlueOak-1.0.0, on the allowlist. Published 2026-07-24, more than 14 days before adoption. It has no runtime
   dependencies and no install script (its `postversion` and `postpublish` scripts run only for its maintainers).
 - Advisories: none reported at adoption (to be re-read at each upgrade). The package ships no types, so the few members
