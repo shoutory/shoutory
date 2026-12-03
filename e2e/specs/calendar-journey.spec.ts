@@ -153,8 +153,13 @@ async function expectOnDay(page: Page, workspace: string, day: string, text: str
   await expect
     .poll(
       async () => {
+        const read = page.waitForResponse(
+          (answer) => answer.url().includes("/calendar?") && answer.status() === 200,
+        );
         await page.goto(weekOf(workspace, day));
+        await read;
         await page.getByTestId("calendar-grid").waitFor();
+        await expect(cardOn(page, day, text).first()).toBeVisible();
         return cardOn(page, day, text).count();
       },
       { timeout, intervals: [5000] },
