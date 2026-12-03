@@ -180,6 +180,11 @@ export const ACCEPTED_REVISIONS: readonly AcceptedRevision[] = [
     from: "cbcc0cb3c6261ca162d56cc6e8aaecb81eb09161b6df6375fc107d807ebdec51",
     to: "8cdd6d5c70610db8870b843879a1facae045ca7ebd07ec609b7c924abc95c7a8",
   },
+  {
+    name: "0109_magic_link_throttles.sql",
+    from: "4b1de9469aa30d7a4c7b92ade0d31b70bce6ccbd9b44a943de0f52b604418f5f",
+    to: "f72bf37df8930d461dd7d6f0c144446b68e02265b67126767ed4b57741cdce33",
+  },
 ];
 
 export class MigrationChecksumError extends Error {

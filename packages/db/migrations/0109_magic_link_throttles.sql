@@ -10,8 +10,8 @@ ALTER TABLE app.rate_buckets ADD CONSTRAINT rate_buckets_scope_check CHECK (scop
 -- shoutory:accepted-lock VALIDATE takes SHARE UPDATE EXCLUSIVE and scans the same small table, in the same transaction
 ALTER TABLE app.rate_buckets VALIDATE CONSTRAINT rate_buckets_scope_check;
 
--- Constraints that earlier migrations added unvalidated. VALIDATE takes SHARE UPDATE EXCLUSIVE (it takes SHARE ROW
--- EXCLUSIVE on the referenced table of a foreign key), so reads and writes of the posts table continue during the scan.
+-- Constraints that earlier migrations added unvalidated. VALIDATE takes SHARE UPDATE EXCLUSIVE (it takes ROW
+-- SHARE on the referenced table of a foreign key), so reads and writes of the posts table continue during the scan.
 -- shoutory:accepted-lock VALIDATE does not block reads or writes of the table it scans
 ALTER TABLE app.post_variants VALIDATE CONSTRAINT post_variants_due_disambiguation_check;
 -- shoutory:accepted-lock VALIDATE does not block reads or writes of the table it scans
