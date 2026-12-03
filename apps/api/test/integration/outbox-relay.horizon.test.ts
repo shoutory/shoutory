@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
+import {
+  cloneTemplate,
+  ensureOutboxLeaf,
+  readTestEnv,
+  type TestDatabase,
+  withAdminClient,
+} from "@shoutory/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   createOutboxRelay,
@@ -100,17 +106,7 @@ describe("the outbox relay's dead events", () => {
       expect(JSON.stringify(ended).includes(id)).toBe(false);
       expect(logged.some((line) => line.includes(CANARY))).toBe(false);
       // Just after 00:00 UTC ten minutes back is a day the template has no leaf for: that leaf is made first.
-      await admin(async (a) => {
-        const { rows } = await a.query(
-          `SELECT d::text AS from_day, (d + 1)::text AS to_day, to_char(d, 'YYYYMMDD') AS name
-           FROM (SELECT ((now() - interval '10 minutes') AT TIME ZONE 'UTC')::date AS d) AS t`,
-        );
-        const { from_day, to_day, name } = rows[0];
-        await a.query(
-          `CREATE TABLE IF NOT EXISTS app.outbox_${name} PARTITION OF app.outbox
-           FOR VALUES FROM ('${from_day} 00:00+00') TO ('${to_day} 00:00+00')`,
-        );
-      });
+      await admin((a) => ensureOutboxLeaf(a, new Date(Date.now() - 600_000)));
       await setLease(id, "created_at = created_at - interval '10 minutes'");
       const [lag] = (await admin((a) => a.query("SELECT app.outbox_lag() AS lag"))).rows;
       expect(lag?.lag).toBe(0);

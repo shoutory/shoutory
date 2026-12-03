@@ -4,7 +4,13 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { withSystem } from "@shoutory/db/context/system";
 import { createAppPool } from "@shoutory/db/pool";
-import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
+import {
+  cloneTemplate,
+  ensureOutboxLeaf,
+  readTestEnv,
+  type TestDatabase,
+  withAdminClient,
+} from "@shoutory/db/testing";
 import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
@@ -543,11 +549,12 @@ describe("the outbox after a ledger move", () => {
     } finally {
       await worker.close();
     }
-    await admin((a) =>
-      a.query(
+    await admin(async (a) => {
+      await ensureOutboxLeaf(a, new Date(Date.now() - 120_000));
+      await a.query(
         "UPDATE app.outbox SET created_at = created_at - interval '2 minutes' WHERE type LIKE 'operation.%'",
-      ),
-    );
+      );
+    });
     const appPool = createAppPool(db.url("app"), () => undefined);
     try {
       await expect(assertJobsHealthy(appPool)).resolves.toBeUndefined();

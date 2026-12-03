@@ -1,6 +1,12 @@
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { createAppPool } from "@shoutory/db/pool";
-import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
+import {
+  cloneTemplate,
+  ensureOutboxLeaf,
+  readTestEnv,
+  type TestDatabase,
+  withAdminClient,
+} from "@shoutory/db/testing";
 import { expect, inject, it } from "vitest";
 import { createApp } from "../../src/app.js";
 import { createLogger } from "../../src/logging/logger.js";
@@ -51,12 +57,7 @@ const beat = (fixture: Fixture, id = "readiness-worker-1") =>
 // that day is created first, under the name ensure_partitions gives it.
 const lateEvent = (seconds: number) => async (fixture: Fixture) => {
   const at = new Date(Date.now() - seconds * 1000);
-  const from = at.toISOString().slice(0, 10);
-  const to = new Date(Date.parse(`${from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  await fixture.admin.query(
-    `CREATE TABLE IF NOT EXISTS app.outbox_${from.replaceAll("-", "")} PARTITION OF app.outbox
-     FOR VALUES FROM ('${from}') TO ('${to}')`,
-  );
+  await ensureOutboxLeaf(fixture.admin, at);
   await fixture.admin.query(
     "INSERT INTO app.outbox (id, created_at, type, payload) VALUES (uuidv7(), $1, 'test.event', '{}')",
     [at],

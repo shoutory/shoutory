@@ -103,6 +103,17 @@ export async function withAdminClient<T>(
   }
 }
 
+// The outbox has one leaf per UTC day and the template holds only today and the next three: a test that plants or
+// moves a row into an earlier day, which a few minutes back is just after 00:00 UTC, makes that day's leaf first.
+export async function ensureOutboxLeaf(client: Client, at: Date): Promise<void> {
+  const from = at.toISOString().slice(0, 10);
+  const to = new Date(Date.parse(`${from}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  await client.query(
+    `CREATE TABLE IF NOT EXISTS app.outbox_${from.replaceAll("-", "")} PARTITION OF app.outbox
+     FOR VALUES FROM ('${from} 00:00+00') TO ('${to} 00:00+00')`,
+  );
+}
+
 export async function dropDatabase(env: TestEnv, name: string): Promise<void> {
   await asAdmin(env, (client) => client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`));
 }
