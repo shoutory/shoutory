@@ -150,21 +150,15 @@ async function importRows(page: Page, workspace: string, channel: string, day: s
 // The calendar is read again until the card is on the day: the move, the import and the rule's expansion all land after
 // the page that asked for them.
 async function expectOnDay(page: Page, workspace: string, day: string, text: string, timeout: number) {
-  await expect
-    .poll(
-      async () => {
-        const read = page.waitForResponse(
-          (answer) => answer.url().includes("/calendar?") && answer.status() === 200,
-        );
-        await page.goto(weekOf(workspace, day));
-        await read;
-        await page.getByTestId("calendar-grid").waitFor();
-        await expect(cardOn(page, day, text).first()).toBeVisible();
-        return cardOn(page, day, text).count();
-      },
-      { timeout, intervals: [5000] },
-    )
-    .toBeGreaterThan(0);
+  await expect(async () => {
+    const read = page.waitForResponse(
+      (answer) => answer.url().includes("/calendar?") && answer.status() === 200,
+    );
+    await page.goto(weekOf(workspace, day));
+    await read;
+    await page.getByTestId("calendar-grid").waitFor();
+    await expect(cardOn(page, day, text).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout, intervals: [5000] });
 }
 
 async function expectFeedRead(page: Page, workspace: string): Promise<void> {
