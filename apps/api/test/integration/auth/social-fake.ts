@@ -80,7 +80,12 @@ export class SocialFake {
         avatar_url: null,
       });
     }
-    if (url.pathname === "/user/emails") return this.json(200, profile.emails);
+    if (url.pathname === "/user/emails") {
+      // https://docs.github.com/en/rest/users/emails (read 2026-12-03): 30 entries a page by default, 100 at most
+      const perPage = Math.min(Number(url.searchParams.get("per_page") ?? 30), 100);
+      const page = Number(url.searchParams.get("page") ?? 1);
+      return this.json(200, profile.emails.slice((page - 1) * perPage, page * perPage));
+    }
     return this.json(404, {});
   };
 

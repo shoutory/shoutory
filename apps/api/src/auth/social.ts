@@ -182,7 +182,9 @@ async function githubJson(deps: Deps, path: string, accessToken: string): Promis
 const githubUserInfo = (deps: Deps) => async (tokens: { accessToken?: string | undefined }) => {
   if (!tokens.accessToken) return null;
   const profile = githubProfile.safeParse(await githubJson(deps, "/user", tokens.accessToken));
-  const emails = githubEmails.safeParse(await githubJson(deps, "/user/emails", tokens.accessToken));
+  const emails = githubEmails.safeParse(
+    await githubJson(deps, "/user/emails?per_page=100", tokens.accessToken),
+  );
   if (!profile.success || !emails.success) return null;
   const primary = emails.data.find((entry) => entry.primary);
   if (!primary) return null;

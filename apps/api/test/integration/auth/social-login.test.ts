@@ -153,6 +153,21 @@ describe("GitHub identity", () => {
     expect(sessionCookieOf(response)).toBeDefined();
   });
 
+  it("GitHub signs in an account whose verified primary address is past the first thirty entries", async () => {
+    const primary = unique("gh-late-primary");
+    const others = Array.from({ length: 30 }, (_, index) => ({
+      email: unique(`gh-other-${index}`),
+      primary: false,
+      verified: true,
+    }));
+    const { response } = await github(`gh-${counter}`, {
+      id: 2500 + counter,
+      emails: [...others, { email: primary, primary: true, verified: true }],
+    });
+    expect(await usersWith(fx, primary)).toBe(1);
+    expect(sessionCookieOf(response)).toBeDefined();
+  });
+
   it("a GitHub primary address that is unverified refuses", async () => {
     const primary = unique("gh-unverified");
     const publicEmail = unique("gh-verified-public");
@@ -177,7 +192,7 @@ describe("GitHub identity", () => {
     expect(fx.social.requested).toContain(GITHUB_TOKEN_URL);
     expect(fx.social.requested.filter((url) => url.startsWith("https://api.github.com/"))).toEqual([
       "https://api.github.com/user",
-      "https://api.github.com/user/emails",
+      "https://api.github.com/user/emails?per_page=100",
     ]);
   });
 });
