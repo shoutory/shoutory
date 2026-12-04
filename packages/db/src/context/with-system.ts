@@ -13,6 +13,9 @@ export const SYSTEM_PURPOSES = [
   "connect_challenge_poll",
   "provider_documents",
   "calendar_events",
+  "portal_context",
+  "portal_open",
+  "portal_link",
 ] as const;
 export type SystemPurpose = (typeof SYSTEM_PURPOSES)[number];
 

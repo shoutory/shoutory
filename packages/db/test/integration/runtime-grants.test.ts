@@ -167,6 +167,7 @@ const COLUMN_GRANTS = [
     "scope",
     "expires_at",
     "revoked_at",
+    "token_consumed_at",
     "created_by",
     "created_at",
   ].map((column) => `shoutory_app portal_grants.${column} SELECT`),

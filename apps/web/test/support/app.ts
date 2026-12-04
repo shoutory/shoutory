@@ -133,6 +133,16 @@ export interface Api {
   leave?: Answer;
   invite?: Answer;
   revokeInvitation?: Answer;
+  portalPage?: Answer;
+  portalOpen?: Answer;
+  portalNewLink?: Answer;
+  portalSession?: Answer;
+  portalContacts?: Answer;
+  portalGrants?: Answer;
+  addContact?: Answer;
+  issueGrant?: Answer;
+  resendGrant?: Answer;
+  revokeGrant?: Answer;
   admin?: Answer;
   adminFlags?: Answer;
   overrideFlag?: Answer;
@@ -474,6 +484,47 @@ function membersAnswers(api: Api, pathname: string, method: string): Answer | un
   return answers[`${route}:${method}`];
 }
 
+export const PORTAL_CONTACTS = [
+  {
+    id: "0190a000-0000-7000-8000-0000000000e1",
+    email: "client@example.test",
+    display_name: "Client One",
+    locale: "en",
+    status: "active",
+    created_at: "2026-11-20T10:00:00.000Z",
+  },
+];
+const GRANT_BASE = {
+  portal_contact_id: PORTAL_CONTACTS[0]?.id,
+  contact_email: "client@example.test",
+  scope: "workspace_review_scope",
+  expires_at: "2099-12-01T10:00:00.000Z",
+  created_at: "2026-11-21T10:00:00.000Z",
+};
+export const PORTAL_GRANTS = [
+  { ...GRANT_BASE, id: "g-opened", revoked_at: null, token_consumed_at: "2026-11-22T10:00:00.000Z" },
+  { ...GRANT_BASE, id: "g-unused", revoked_at: null, token_consumed_at: null },
+  { ...GRANT_BASE, id: "g-revoked", revoked_at: "2026-11-23T10:00:00.000Z", token_consumed_at: null },
+];
+
+function portalAnswers(api: Api, pathname: string, method: string): Answer | undefined {
+  const base = "/api/v1/workspaces/w1/portal";
+  const route = pathname.replace(/\/grants\/[^/]+\//, "/grants/*/");
+  const answers: Record<string, Answer> = {
+    "/api/portal/page:GET": api.portalPage ?? (() => json({ data: { nonce: "nonce-1" } })),
+    "/api/portal/open:POST": api.portalOpen ?? (() => json({ data: { state: "opened" } })),
+    "/api/portal/new-link:POST": api.portalNewLink ?? (() => json({ data: { state: "sent" } })),
+    "/api/portal/session:GET": api.portalSession ?? (() => json({ data: { state: "none" } })),
+    [`${base}/contacts:GET`]: api.portalContacts ?? (() => page(PORTAL_CONTACTS)),
+    [`${base}/grants:GET`]: api.portalGrants ?? (() => page(PORTAL_GRANTS)),
+    [`${base}/contacts:POST`]: api.addContact ?? (() => json({ data: { id: "c-new" } }, 201)),
+    [`${base}/grants:POST`]: api.issueGrant ?? (() => json({ data: { id: "g-new" } }, 201)),
+    [`${base}/grants/*/resend:POST`]: api.resendGrant ?? (() => json({ data: { id: "g-new" } })),
+    [`${base}/grants/*/revoke:POST`]: api.revokeGrant ?? (() => json({ data: { id: "g-unused" } })),
+  };
+  return answers[`${route}:${method}`];
+}
+
 export const DEVICES = [
   {
     id: "s-here",
@@ -637,6 +688,7 @@ export function stubApi(api: Api = {}) {
       answers[`${pathname}:${method}`] ??
       answers[pathname] ??
       membersAnswers(api, pathname, method) ??
+      portalAnswers(api, pathname, method) ??
       channelAnswers(api, pathname, method) ??
       archiveAnswers(api, pathname, method) ??
       hubAnswers(api, url, method, init?.body) ??

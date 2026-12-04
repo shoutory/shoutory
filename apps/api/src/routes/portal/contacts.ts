@@ -1,0 +1,163 @@
+import type { TenantTx } from "@shoutory/db/context";
+import { z } from "zod";
+import type { AuthService } from "../../auth/auth.js";
+import { Refusal } from "../../errors/refusal.js";
+import { queueReviewMail } from "../../portal/review-mail.js";
+import { digestOfSecret, newSecret } from "../../portal/session.js";
+import { type App, defineRoute } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
+import { pageAnswer, pageQuery } from "../input.js";
+
+// The agency side of the review links: the contacts a link can go to, and the grants made for them. Every route needs
+// settings.manage; the definers check the caller's rank again. No answer carries a token or a link: the link exists
+// only in the mail, sealed in the outbox.
+const BASE = "/api/v1/workspaces/{workspace_id}/portal";
+const MANAGE = { workspace: "workspace_id", permission: "settings.manage" } as const;
+const workspaceId = z.uuid().transform((id) => id.toLowerCase());
+const lowerUuid = z.uuid().transform((id) => id.toLowerCase());
+const params = z.strictObject({ workspace_id: workspaceId });
+const grantParams = z.strictObject({ workspace_id: workspaceId, grant_id: lowerUuid });
+const contactBody = z.strictObject({
+  email: z.email().max(320),
+  display_name: z.string().min(1).max(200).optional(),
+  locale: z.string().min(2).max(35),
+});
+const issueBody = z.strictObject({ contact_id: lowerUuid, scope: z.literal("workspace_review_scope") });
+
+const CONTACTS = `SELECT id, email, display_name, locale, status, created_at FROM app.portal_contacts
+  WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id > $2) ORDER BY id LIMIT $3`;
+const GRANTS = `SELECT g.id, g.portal_contact_id, c.email AS contact_email, g.scope, g.expires_at, g.revoked_at,
+    g.token_consumed_at, g.created_at
+  FROM app.portal_grants AS g
+  JOIN app.portal_contacts AS c ON c.workspace_id = g.workspace_id AND c.id = g.portal_contact_id
+  WHERE g.workspace_id = $1 AND ($2::uuid IS NULL OR g.id < $2) ORDER BY g.id DESC LIMIT $3`;
+
+function registerContacts(app: App): void {
+  defineRoute(app, {
+    method: "get",
+    path: `${BASE}/contacts`,
+    policy: "session",
+    access: MANAGE,
+    params,
+    query: pageQuery,
+    handler: async ({ c, tx, scope, query }) =>
+      pageAnswer(
+        c,
+        (await tx.query(CONTACTS, [scope.workspaceId, query.cursor ?? null, query.limit])).rows,
+        query.limit,
+      ),
+  });
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/contacts`,
+    policy: "session",
+    access: MANAGE,
+    status: 201,
+    params,
+    body: contactBody,
+    handler: async ({ tx, scope, body }) => {
+      const made = await callDefiner<{ id: string }>(
+        tx,
+        "SELECT app.add_portal_contact($1, $2, $3, $4) AS id",
+        [scope.workspaceId, body.email, body.display_name ?? null, body.locale],
+      );
+      return { id: made.id };
+    },
+  });
+}
+
+type Issued = { readonly id: string };
+
+// The grant and its mail are one transaction: a rollback sends nothing, and a commit loses nothing.
+async function issueAndMail(
+  auth: AuthService,
+  tx: TenantTx,
+  workspace: string,
+  contact: string,
+): Promise<Issued> {
+  const token = newSecret();
+  const made = await callDefiner<Issued>(
+    tx,
+    "SELECT app.issue_portal_grant($1, $2, 'workspace_review_scope', NULL, $3, now() + interval '14 days') AS id",
+    [workspace, contact, digestOfSecret(token)],
+  );
+  const found = await tx.query<{ email: string; locale: string }>(
+    "SELECT email, locale FROM app.portal_contacts WHERE workspace_id = $1 AND id = $2",
+    [workspace, contact],
+  );
+  const row = found.rows[0];
+  if (!row) throw new Error("the contact of an issued grant is missing");
+  await queueReviewMail(tx, auth, { workspaceId: workspace, ...row }, token);
+  return made;
+}
+
+function registerGrants(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "get",
+    path: `${BASE}/grants`,
+    policy: "session",
+    access: MANAGE,
+    params,
+    query: pageQuery,
+    handler: async ({ c, tx, scope, query }) =>
+      pageAnswer(
+        c,
+        (await tx.query(GRANTS, [scope.workspaceId, query.cursor ?? null, query.limit])).rows,
+        query.limit,
+      ),
+  });
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/grants`,
+    policy: "session",
+    access: MANAGE,
+    status: 201,
+    params,
+    body: issueBody,
+    handler: async ({ c, tx, scope, body }) => {
+      await auth.throttle.spend("portal_mail", c.get("session").userId);
+      return issueAndMail(auth, tx, scope.workspaceId, body.contact_id);
+    },
+  });
+}
+
+// A grant holds only the digest of its token, so a resend is a new grant for the same contact, which ends the old one.
+function registerGrantActions(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/grants/{grant_id}/resend`,
+    policy: "session",
+    access: MANAGE,
+    params: grantParams,
+    handler: async ({ c, tx, scope, params: path }) => {
+      await auth.throttle.spend("portal_mail", c.get("session").userId);
+      const held = await tx.query<{ portal_contact_id: string; scope: string }>(
+        "SELECT portal_contact_id, scope FROM app.portal_grants WHERE workspace_id = $1 AND id = $2",
+        [scope.workspaceId, path.grant_id],
+      );
+      const grant = held.rows[0];
+      if (!grant) throw new Refusal("not_found", "no such grant");
+      if (grant.scope !== "workspace_review_scope") {
+        throw new Refusal("unprocessable_content", "only a review grant can be sent again");
+      }
+      return issueAndMail(auth, tx, scope.workspaceId, grant.portal_contact_id);
+    },
+  });
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/grants/{grant_id}/revoke`,
+    policy: "session",
+    access: MANAGE,
+    params: grantParams,
+    handler: async ({ tx, scope, params: path }) => {
+      await callDefiner(tx, "SELECT app.revoke_portal_grant($1, $2)", [scope.workspaceId, path.grant_id]);
+      return { id: path.grant_id };
+    },
+  });
+}
+
+export function registerPortalContacts(app: App, auth: AuthService): void {
+  registerContacts(app);
+  registerGrants(app, auth);
+  registerGrantActions(app, auth);
+}

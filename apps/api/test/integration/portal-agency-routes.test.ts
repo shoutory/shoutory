@@ -1,0 +1,203 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { leaks } from "../support/canary.js";
+import { outboxFor } from "../support/portal.js";
+import {
+  addWorkspaceMember,
+  seedOrganization,
+  seedWorkspace,
+  signedUser,
+  unique,
+} from "../support/tenancy.js";
+import { type Fixture, startFixture, tokenOf } from "./auth/harness.js";
+
+type User = { id: string; cookie: string };
+let fx: Fixture;
+let ws: string;
+const users: Record<string, User> = {};
+const ROLES = ["owner", "admin", "editor", "approver", "viewer"] as const;
+
+beforeAll(async () => {
+  fx = await startFixture();
+  ws = await seedWorkspace(fx, await seedOrganization(fx, (await signedUser(fx, "agency-org")).id));
+  for (const role of ROLES) {
+    users[role] = await signedUser(fx, `agency-${role}`);
+    await addWorkspaceMember(fx, ws, users[role].id, role);
+  }
+});
+afterAll(() => fx.close());
+
+const base = `/api/v1/workspaces`;
+const call = (who: string, method: string, path: string, body?: Record<string, unknown>) =>
+  fx.request(`${base}/${ws}/portal${path}`, {
+    method,
+    headers: { cookie: users[who]?.cookie ?? "" },
+    ...(body ? { body } : {}),
+  });
+const addContact = async (who = "admin", email = `${unique("client")}@example.test`) => {
+  const answer = await call(who, "POST", "/contacts", { email, display_name: "A Client", locale: "en" });
+  const body = (await answer.clone().json()) as { data?: { id: string } };
+  return { answer, email, id: body.data?.id ?? "" };
+};
+const issue = async (contact: string, who = "admin") => {
+  const answer = await call(who, "POST", "/grants", { contact_id: contact, scope: "workspace_review_scope" });
+  const body = (await answer.clone().json()) as { data?: { id: string } };
+  return { answer, id: body.data?.id ?? "" };
+};
+const grantsOf = (contact: string) =>
+  fx.admin(
+    async (client) =>
+      (
+        await client.query(
+          "SELECT id, revoked_at FROM app.portal_grants WHERE portal_contact_id = $1 ORDER BY id",
+          [contact],
+        )
+      ).rows as { id: string; revoked_at: Date | null }[],
+  );
+
+describe("the agency routes", { timeout: 30_000 }, () => {
+  it("add, issue, resend and revoke; no answer carries a token or a link", async () => {
+    const { answer: added, email, id: contact } = await addContact();
+    expect(added.status).toBe(201);
+    const { answer: issued, id: first } = await issue(contact);
+    expect(issued.status).toBe(201);
+    const [firstMail] = await fx.mails(email);
+    expect(firstMail?.template).toBe("portal_review");
+    expect(firstMail?.recipient).toBe(email);
+    const resent = await call("admin", "POST", `/grants/${first}/resend`);
+    expect(resent.status).toBe(200);
+    const mails = await fx.mails(email);
+    expect(mails).toHaveLength(2);
+    const tokens = mails.map((mail) => tokenOf(mail));
+    expect(new Set(tokens).size).toBe(2);
+    const live = (await grantsOf(contact)).filter((row) => row.revoked_at === null);
+    expect(live).toHaveLength(1);
+    const revoked = await call("admin", "POST", `/grants/${live[0]?.id}/revoke`);
+    expect(revoked.status).toBe(200);
+    expect((await grantsOf(contact)).filter((row) => row.revoked_at === null)).toEqual([]);
+    const texts = [added, issued, resent, revoked, await call("admin", "GET", "/grants")].map((r) => r);
+    for (const response of texts) {
+      const text = await response.clone().text();
+      expect(leaks(text, tokens), "a token in an answer").toEqual([]);
+      expect(text).not.toContain("review#");
+      expect(text).not.toContain("token_hash");
+    }
+  });
+
+  it("lists are cursor paged, and a duplicate address answers a defined conflict", async () => {
+    const emails = [1, 2, 3].map(() => `${unique("paged")}@example.test`);
+    for (const email of emails) await addContact("admin", email);
+    const first = (await (await call("admin", "GET", "/contacts?limit=2")).json()) as {
+      data: { email: string }[];
+      meta: { next_cursor: string | null };
+    };
+    expect(first.data).toHaveLength(2);
+    expect(first.meta.next_cursor).not.toBeNull();
+    const second = (await (
+      await call("admin", "GET", `/contacts?limit=2&cursor=${first.meta.next_cursor}`)
+    ).json()) as {
+      data: { email: string }[];
+    };
+    expect(second.data.length).toBeGreaterThan(0);
+    const again = await addContact("admin", emails[0]?.toUpperCase());
+    expect(again.answer.status).toBe(409);
+  });
+});
+
+describe("the grant list", { timeout: 30_000 }, () => {
+  it("is newest first, and a cursor continues with older grants only", async () => {
+    const { id: contact } = await addContact("admin");
+    const made: string[] = [];
+    for (let i = 0; i < 3; i++) made.push((await issue(contact, "admin")).id);
+    type Listed = { data: { id: string; scope: string }[]; meta: { next_cursor: string | null } };
+    const first = (await (await call("admin", "GET", "/grants?limit=2")).json()) as Listed;
+    expect(first.data.map((row) => row.id)).toEqual([made[2], made[1]]);
+    const next = (await (
+      await call("admin", "GET", `/grants?limit=2&cursor=${first.meta.next_cursor}`)
+    ).json()) as Listed;
+    expect(next.data[0]?.id).toBe(made[0]);
+    expect(next.data.every((row) => row.id < (made[1] ?? ""))).toBe(true);
+  });
+});
+
+describe("the agency routes need settings.manage", { timeout: 30_000 }, () => {
+  const CALLS: [string, string, string, Record<string, unknown> | undefined][] = [
+    ["list contacts", "GET", "/contacts", undefined],
+    [
+      "add a contact",
+      "POST",
+      "/contacts",
+      { email: "refused@example.test", display_name: "No", locale: "en" },
+    ],
+    ["list grants", "GET", "/grants", undefined],
+    [
+      "issue a grant",
+      "POST",
+      "/grants",
+      { contact_id: "019a0000-0000-7000-8000-000000000001", scope: "workspace_review_scope" },
+    ],
+    ["resend a grant", "POST", "/grants/019a0000-0000-7000-8000-000000000001/resend", undefined],
+    ["revoke a grant", "POST", "/grants/019a0000-0000-7000-8000-000000000001/revoke", undefined],
+  ];
+  it.each(
+    (["editor", "approver", "viewer"] as const).flatMap((role) => CALLS.map((c) => [role, ...c] as const)),
+  )("%s may not %s: 403 and nothing changes", async (role, _what, method, path, body) => {
+    const before = await fx.admin(async (c) =>
+      Number((await c.query("SELECT count(*) FROM app.portal_contacts")).rows[0].count),
+    );
+    const answer = await call(role, method, path, body);
+    expect(answer.status).toBe(403);
+    const after = await fx.admin(async (c) =>
+      Number((await c.query("SELECT count(*) FROM app.portal_contacts")).rows[0].count),
+    );
+    expect(after).toBe(before);
+  });
+});
+
+describe("the agency mail", { timeout: 30_000 }, () => {
+  it("portal_mail limits a user: the 21st send in an hour is refused with Retry-After", async () => {
+    const { id: contact } = await addContact("owner");
+    const { id: grant } = await issue(contact, "owner");
+    const statuses: number[] = [];
+    let last: Response | undefined;
+    for (let i = 0; i < 21; i++) {
+      last = await call(
+        "owner",
+        "POST",
+        `/grants/${(await grantsOf(contact)).find((g) => g.revoked_at === null)?.id ?? grant}/resend`,
+      );
+      statuses.push(last.status);
+    }
+    expect(statuses.filter((status) => status === 200).length).toBeLessThanOrEqual(19);
+    expect(statuses.at(-1)).toBe(429);
+    expect(Number(last?.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("adding contacts spends no portal_mail token: 21 adds then a send all pass", async () => {
+    let last = 0;
+    for (let i = 0; i < 21; i++) last = (await addContact("admin")).answer.status;
+    expect(last).toBe(201);
+    const { id: contact } = await addContact("admin");
+    expect((await issue(contact, "admin")).answer.status).toBe(201);
+  });
+
+  it("a rollback sends no mail and keeps no grant", async () => {
+    const { id: contact, email } = await addContact();
+    await fx.admin((c) =>
+      c.query(
+        "ALTER FUNCTION app.email_outbox_enqueue(uuid, uuid, text, text, text, jsonb, bytea, bytea, bytea, bytea, bytea, bytea, text, integer, text) RENAME TO email_outbox_enqueue_off",
+      ),
+    );
+    try {
+      const answer = await issue(contact);
+      expect(answer.answer.status).toBe(500);
+    } finally {
+      await fx.admin((c) =>
+        c.query(
+          "ALTER FUNCTION app.email_outbox_enqueue_off(uuid, uuid, text, text, text, jsonb, bytea, bytea, bytea, bytea, bytea, bytea, text, integer, text) RENAME TO email_outbox_enqueue",
+        ),
+      );
+    }
+    expect(await grantsOf(contact)).toEqual([]);
+    expect(await outboxFor(fx, email)).toEqual([]);
+  });
+});

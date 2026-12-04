@@ -19,7 +19,13 @@ type Scope =
   | "post_autosave"
   | "magic_link_send_email"
   | "magic_link_send_ip"
-  | "magic_link_guess_ip";
+  | "magic_link_guess_ip"
+  | "portal_ip"
+  | "portal_link"
+  | "portal_new_link"
+  | "portal_lock_notice"
+  | "portal_mail"
+  | "portal_read";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;
@@ -41,16 +47,23 @@ export function ipSubject(address: string): string {
   return `${prefix.map((group) => group.toLowerCase().padStart(4, "0")).join(":")}::/64`;
 }
 
-export interface Throttle {
-  spend(scope: Scope, subject: string): Promise<void>;
-  spendIp(scope: Scope, address: string): Promise<void>;
-  tryAccount(email: string): Promise<boolean>;
-  refundAccount(subject: string): Promise<void>;
-}
-
 interface Taken {
   readonly allowed: boolean;
+  readonly remaining: number;
   readonly retry_after_seconds: number;
+}
+
+export interface Throttle {
+  /** Takes one token and answers what is left, or refuses with the time to wait. */
+  spend(scope: Scope, subject: string): Promise<Taken>;
+  spendIp(scope: Scope, address: string): Promise<Taken>;
+  /** Gives one token back, for a request that turned out to be no failure. */
+  refund(scope: Scope, subject: string): Promise<void>;
+  refundIp(scope: Scope, address: string): Promise<void>;
+  /** Takes one token if there is one and says so, without refusing. */
+  tryTake(scope: Scope, subject: string): Promise<boolean>;
+  tryAccount(email: string): Promise<boolean>;
+  refundAccount(subject: string): Promise<void>;
 }
 
 export function createThrottle(pool: AppPool, pepper: SealedSecret): Throttle {
@@ -59,17 +72,26 @@ export function createThrottle(pool: AppPool, pepper: SealedSecret): Throttle {
     const answer = await pool.query("SELECT * FROM app.bucket_take($1, $2, $3)", [key, scope, cost]);
     return answer.rows[0] as Taken;
   };
-  const spend = async (scope: Scope, subject: string): Promise<void> => {
+  const spend = async (scope: Scope, subject: string): Promise<Taken> => {
     const taken = await take(scope, subject, 1);
     if (!taken.allowed) {
       throw new Refusal("too_many_requests", `bucket ${scope} is empty`, {
         retryAfterSeconds: taken.retry_after_seconds,
       });
     }
+    return taken;
+  };
+  const refund = async (scope: Scope, subject: string): Promise<void> => {
+    await take(scope, subject, -1);
   };
   return {
     spend,
     spendIp: (scope, address) => spend(scope, ipSubject(address)),
+    refund,
+    refundIp: (scope, address) => refund(scope, ipSubject(address)),
+    async tryTake(scope, subject) {
+      return (await take(scope, subject, 1)).allowed;
+    },
     async tryAccount(email) {
       return (await take("login_account", email.toLowerCase(), 1)).allowed;
     },

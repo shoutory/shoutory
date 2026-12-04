@@ -9492,3 +9492,211 @@ msgstr "You do not have access to the comments of this post."
 #. js-lingui-explicit-id
 msgid "comments.applied.note"
 msgstr "Saved as version {savedAs}. It will publish only once the post is scheduled again."
+
+#. js-lingui-explicit-id
+msgid "portal.review.title"
+msgstr "Open your review"
+
+#. js-lingui-explicit-id
+msgid "portal.review.opened_title"
+msgstr "Your review is open"
+
+#. js-lingui-explicit-id
+msgid "portal.review.wrong_title"
+msgstr "Check your email again"
+
+#. js-lingui-explicit-id
+msgid "portal.review.link_title"
+msgstr "Your review link"
+
+#. js-lingui-explicit-id
+msgid "portal.review.new_link"
+msgstr "Request a new link"
+
+#. js-lingui-explicit-id
+msgid "portal.review.ready_body"
+msgstr "Opening works once. After you press the button, this device is the one that can read your review."
+
+#. js-lingui-explicit-id
+msgid "portal.review.remember"
+msgstr "Keep me signed in on this device"
+
+#. js-lingui-explicit-id
+msgid "portal.review.open"
+msgstr "Open your review"
+
+#. js-lingui-explicit-id
+msgid "portal.review.opened_body"
+msgstr "Your review is open on this device. Nothing is waiting for you yet."
+
+#. js-lingui-explicit-id
+msgid "portal.review.sent"
+msgstr "If that link was ever valid, we sent a new one to the address it belongs to. Check your email."
+
+#. js-lingui-explicit-id
+msgid "portal.review.wrong_body"
+msgstr "This device has no open review. Open the link from your email in this browser, or ask the person who sent it for a new one."
+
+#. js-lingui-explicit-id
+msgid "portal.review.stale"
+msgstr "This page was open too long. Load it again to continue."
+
+#. js-lingui-explicit-id
+msgid "portal.review.reload"
+msgstr "Load again"
+
+#. js-lingui-explicit-id
+msgid "portal.review.consumed"
+msgstr "This link was already opened on another device."
+
+#. js-lingui-explicit-id
+msgid "portal.review.dead"
+msgstr "This link no longer works. Ask the person who sent it to send a new one."
+
+#. js-lingui-explicit-id
+msgid "portal.review.throttled.what"
+msgstr "Too many tries"
+
+#. js-lingui-explicit-id
+msgid "portal.review.throttled.meaning"
+msgstr "Wait a while, then try again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "share_links.title"
+msgstr "Share links"
+
+#. js-lingui-explicit-id
+msgid "share_links.exists.what"
+msgstr "That contact already exists"
+
+#. js-lingui-explicit-id
+msgid "share_links.exists.meaning"
+msgstr "Send a link to the existing contact instead."
+
+#. js-lingui-explicit-id
+msgid "share_links.cap.what"
+msgstr "We could not add the contact"
+
+#. js-lingui-explicit-id
+msgid "share_links.cap.meaning"
+msgstr "This workspace already has the most contacts it can hold. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "share_links.limit.what"
+msgstr "Too many links sent"
+
+#. js-lingui-explicit-id
+msgid "share_links.limit.meaning"
+msgstr "Wait a while, then try again. Nothing was sent."
+
+#. js-lingui-explicit-id
+msgid "share_links.email"
+msgstr "Email"
+
+#. js-lingui-explicit-id
+msgid "share_links.email_bad"
+msgstr "Enter a valid email address."
+
+#. js-lingui-explicit-id
+msgid "share_links.name"
+msgstr "Name (optional)"
+
+#. js-lingui-explicit-id
+msgid "share_links.add_submit"
+msgstr "Add contact"
+
+#. js-lingui-explicit-id
+msgid "share_links.add"
+msgstr "Add contact"
+
+#. js-lingui-explicit-id
+msgid "share_links.add_title"
+msgstr "Add a contact"
+
+#. js-lingui-explicit-id
+msgid "share_links.send"
+msgstr "Send a link"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.revoked"
+msgstr "Revoked"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.expired"
+msgstr "Expired"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.opened"
+msgstr "Opened"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.unused"
+msgstr "Not opened"
+
+#. js-lingui-explicit-id
+msgid "share_links.resend"
+msgstr "Resend"
+
+#. js-lingui-explicit-id
+msgid "share_links.revoke"
+msgstr "Revoke"
+
+#. js-lingui-explicit-id
+msgid "share_links.contacts_empty"
+msgstr "No contacts yet"
+
+#. js-lingui-explicit-id
+msgid "share_links.contacts_empty_body"
+msgstr "Add the person who reviews your posts to send them a link."
+
+#. js-lingui-explicit-id
+msgid "share_links.grants_empty"
+msgstr "No links sent"
+
+#. js-lingui-explicit-id
+msgid "share_links.grants_empty_body"
+msgstr "A link you send appears here with its status."
+
+#. js-lingui-explicit-id
+msgid "share_links.contacts"
+msgstr "Contacts"
+
+#. js-lingui-explicit-id
+msgid "share_links.links"
+msgstr "Review links"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_contact"
+msgstr "Contact"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_status"
+msgstr "Status"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_expires"
+msgstr "Expires"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_actions"
+msgstr "Actions"
+
+#. js-lingui-explicit-id
+msgid "share_links.revoke_title"
+msgstr "Revoke the link sent to <0>{email}</0>?"
+
+#. js-lingui-explicit-id
+msgid "share_links.revoke_body"
+msgstr "The link stops working at once. You can send a new one."
+
+#. js-lingui-explicit-id
+msgid "portal.review.failed"
+msgstr "We could not load this page. Try again."
+
+#. js-lingui-explicit-id
+msgid "portal.review.retry"
+msgstr "Try again"
+
+#. js-lingui-explicit-id
+msgid "share_links.load_more"
+msgstr "Load more"

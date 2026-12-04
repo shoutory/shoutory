@@ -325,6 +325,22 @@ const LINK_TEMPLATES = {
       },
     },
   }),
+  portal_review: template({
+    class: "transactional",
+    vars: NO_VARS,
+    copy: {
+      en: {
+        subject: () => "Posts are waiting for your review",
+        text: ({ link }) =>
+          `You have been sent posts to review. Open this link on the device you will use, then press Open. It opens once, on one device. If you lose it or open it somewhere else, the page lets you ask for a new one:\n\n${link}\n\n${IGNORE}\n`,
+      },
+      ar: {
+        subject: () => "منشورات بانتظار مراجعتك",
+        text: ({ link }) =>
+          `أُرسلت إليك منشورات لمراجعتها. افتح هذا الرابط على الجهاز الذي ستستخدمه، ثم اضغط فتح. يُفتح مرة واحدة وعلى جهاز واحد. إن فقدته أو فتحته في مكان آخر فتتيح لك الصفحة طلب رابط جديد:\n\n${link}\n\n${IGNORE_AR}\n`,
+      },
+    },
+  }),
   mail_test: template({
     class: "transactional",
     vars: NO_VARS,
@@ -343,8 +359,34 @@ const LINK_TEMPLATES = {
   }),
 } as const;
 
-export const TEMPLATES = { ...LINK_TEMPLATES, ...NOTICE_TEMPLATES } as const;
+// Sent when a review link is used wrongly so often that it pauses. It names no link, so a mailbox reader learns nothing
+// that opens it.
+const PORTAL_LINK_LOCKED = template({
+  class: "transactional",
+  sealedLink: false,
+  vars: NO_VARS,
+  copy: {
+    en: {
+      subject: () => "Your review link is paused",
+      text: () =>
+        "Someone tried your review link too many times, so it is paused for a while. If that was you, wait a little and try again, or use the page to ask for a new link. Nothing was opened.\n",
+    },
+    ar: {
+      subject: () => "رابط المراجعة متوقف مؤقتاً",
+      text: () =>
+        "حاول أحدهم استخدام رابط المراجعة الخاص بك مرات كثيرة، فتوقف لبعض الوقت. إن كنت أنت فانتظر قليلاً ثم أعد المحاولة، أو اطلب رابطاً جديداً من الصفحة. لم يُفتح شيء.\n",
+    },
+  },
+});
+
+export const TEMPLATES = {
+  ...LINK_TEMPLATES,
+  ...NOTICE_TEMPLATES,
+  portal_link_locked: PORTAL_LINK_LOCKED,
+} as const;
 
 // The templates that carry a sealed link; the notices have none and are queued by their own definer.
 export type TemplateName = keyof typeof LINK_TEMPLATES;
 export const TEMPLATE_NAMES = Object.keys(LINK_TEMPLATES) as [TemplateName, ...TemplateName[]];
+// What `enqueueMail` queues: the link templates, and the one link-free mail the portal API queues itself.
+export const QUEUED_TEMPLATE_NAMES = [...TEMPLATE_NAMES, "portal_link_locked"] as const;

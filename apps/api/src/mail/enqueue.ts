@@ -2,7 +2,7 @@ import { type Aad, FORMAT_VERSION, NIL_SCOPE, type SealedSecret, seal } from "@s
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import type { KeyProvider } from "@shoutory/core/keys";
 import { z } from "zod";
-import { MAIL_LOCALES, TEMPLATE_NAMES, TEMPLATES } from "./templates.js";
+import { MAIL_LOCALES, QUEUED_TEMPLATE_NAMES, TEMPLATES } from "./templates.js";
 
 const MAX_LINK_LENGTH = 2048;
 const MAX_RECIPIENT_LENGTH = 320;
@@ -14,10 +14,11 @@ const mailSchema = z.strictObject({
   id: lowerUuid.optional(),
   workspaceId: lowerUuid.nullable(),
   recipient: z.email().max(MAX_RECIPIENT_LENGTH),
-  template: z.enum(TEMPLATE_NAMES),
+  template: z.enum(QUEUED_TEMPLATE_NAMES),
   locale: z.enum(MAIL_LOCALES),
   vars: z.record(z.string(), z.unknown()),
-  link: z.string().min(1).max(MAX_LINK_LENGTH),
+  // Only a template with a sealed link takes one, and it needs one.
+  link: z.string().min(1).max(MAX_LINK_LENGTH).optional(),
 });
 
 export type MailInput = z.input<typeof mailSchema>;
@@ -45,8 +46,12 @@ export interface MailDb {
 export async function enqueueMail(db: MailDb, input: MailInput, deps: MailDeps): Promise<string> {
   const mail = mailSchema.parse(input);
   const vars = TEMPLATES[mail.template].vars.parse(mail.vars);
+  if (TEMPLATES[mail.template].sealedLink !== (mail.link !== undefined)) {
+    throw new Error(`the ${mail.template} mail ${mail.link === undefined ? "needs" : "takes no"} link`);
+  }
   const id = mail.id ?? String((await db.query("SELECT uuidv7() AS id")).rows[0]?.id);
-  const sealed = seal(mail.link, emailLinkAad(id, mail.workspaceId, 0), deps.keys);
+  const sealed =
+    mail.link === undefined ? undefined : seal(mail.link, emailLinkAad(id, mail.workspaceId, 0), deps.keys);
   await db.query(
     `SELECT app.email_outbox_enqueue($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
@@ -56,15 +61,15 @@ export async function enqueueMail(db: MailDb, input: MailInput, deps: MailDeps):
       mail.template,
       mail.locale,
       JSON.stringify(vars),
-      sealed.ciphertext,
-      sealed.iv,
-      sealed.tag,
-      sealed.wrapIv,
-      sealed.wrapTag,
-      sealed.wrappedDek,
-      sealed.keyId,
-      sealed.formatVersion,
-      digestOf(mail.link, deps.pepper),
+      sealed?.ciphertext ?? null,
+      sealed?.iv ?? null,
+      sealed?.tag ?? null,
+      sealed?.wrapIv ?? null,
+      sealed?.wrapTag ?? null,
+      sealed?.wrappedDek ?? null,
+      sealed?.keyId ?? null,
+      sealed?.formatVersion ?? null,
+      mail.link === undefined ? null : digestOf(mail.link, deps.pepper),
     ],
   );
   return id;

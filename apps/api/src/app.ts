@@ -52,6 +52,8 @@ import { registerMembers } from "./routes/members/members.js";
 import { registerNotices } from "./routes/notices/notices.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerOrganizations } from "./routes/organizations/organization.js";
+import { registerPortalContacts } from "./routes/portal/contacts.js";
+import { registerPortalOpen } from "./routes/portal/open.js";
 import { registerPosts } from "./routes/posts/posts.js";
 import { registerProviderMetadata } from "./routes/provider-metadata/provider-metadata.js";
 import { registerProviders } from "./routes/providers/providers.js";
@@ -243,6 +245,8 @@ function registerPlanningRoutes(
   registerEvergreen(app, providers, options);
   registerApprovalPolicy(app, options.auth);
   registerApprovalRequests(app, options.auth, providers, options.logger);
+  registerPortalOpen(app, options.auth, options.pool);
+  registerPortalContacts(app, options.auth);
   registerComments(app, providers, options);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);

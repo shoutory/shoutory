@@ -1006,6 +1006,7 @@ export const portalGrants = app.table("portal_grants", {
   createdBy: uuid("created_by").notNull(),
   tokenHash: bytea("token_hash").notNull(),
   deviceCookieHash: bytea("device_cookie_hash"),
+  tokenConsumedAt: stamp("token_consumed_at"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });
 

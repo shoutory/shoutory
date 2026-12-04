@@ -9492,3 +9492,211 @@ msgstr "ليس لديك صلاحية الوصول إلى تعليقات هذا �
 #. js-lingui-explicit-id
 msgid "comments.applied.note"
 msgstr "حُفظ كنسخة {savedAs}. لن يُنشر إلا بعد جدولة المنشور من جديد."
+
+#. js-lingui-explicit-id
+msgid "portal.review.title"
+msgstr "افتح المراجعة"
+
+#. js-lingui-explicit-id
+msgid "portal.review.opened_title"
+msgstr "المراجعة مفتوحة"
+
+#. js-lingui-explicit-id
+msgid "portal.review.wrong_title"
+msgstr "افحص بريدك الإلكتروني مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "portal.review.link_title"
+msgstr "رابط المراجعة"
+
+#. js-lingui-explicit-id
+msgid "portal.review.new_link"
+msgstr "اطلب رابطًا جديدًا"
+
+#. js-lingui-explicit-id
+msgid "portal.review.ready_body"
+msgstr "الفتح يعمل مرة واحدة. بعد الضغط على الزر يصبح هذا الجهاز هو الذي يقرأ مراجعتك."
+
+#. js-lingui-explicit-id
+msgid "portal.review.remember"
+msgstr "أبقني مسجّلًا على هذا الجهاز"
+
+#. js-lingui-explicit-id
+msgid "portal.review.open"
+msgstr "افتح المراجعة"
+
+#. js-lingui-explicit-id
+msgid "portal.review.opened_body"
+msgstr "مراجعتك مفتوحة على هذا الجهاز. لا شيء بانتظارك الآن."
+
+#. js-lingui-explicit-id
+msgid "portal.review.sent"
+msgstr "إن كان هذا الرابط صالحًا يومًا ما، فقد أرسلنا رابطًا جديدًا إلى العنوان التابع له. افحص بريدك الإلكتروني."
+
+#. js-lingui-explicit-id
+msgid "portal.review.wrong_body"
+msgstr "لا توجد مراجعة مفتوحة على هذا الجهاز. افتح الرابط من بريدك في هذا المتصفح، أو اطلب رابطًا جديدًا ممّن أرسله."
+
+#. js-lingui-explicit-id
+msgid "portal.review.stale"
+msgstr "بقيت هذه الصفحة مفتوحة وقتًا طويلًا. حمّلها من جديد للمتابعة."
+
+#. js-lingui-explicit-id
+msgid "portal.review.reload"
+msgstr "حمّل من جديد"
+
+#. js-lingui-explicit-id
+msgid "portal.review.consumed"
+msgstr "فُتح هذا الرابط من قبل على جهاز آخر."
+
+#. js-lingui-explicit-id
+msgid "portal.review.dead"
+msgstr "لم يعد هذا الرابط يعمل. اطلب ممّن أرسله أن يرسل لك رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "portal.review.throttled.what"
+msgstr "محاولات كثيرة"
+
+#. js-lingui-explicit-id
+msgid "portal.review.throttled.meaning"
+msgstr "انتظر قليلًا ثم حاول من جديد. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "share_links.title"
+msgstr "روابط المشاركة"
+
+#. js-lingui-explicit-id
+msgid "share_links.exists.what"
+msgstr "جهة الاتصال هذه موجودة"
+
+#. js-lingui-explicit-id
+msgid "share_links.exists.meaning"
+msgstr "أرسل الرابط إلى جهة الاتصال الموجودة بدلًا من ذلك."
+
+#. js-lingui-explicit-id
+msgid "share_links.cap.what"
+msgstr "تعذّرت إضافة جهة الاتصال"
+
+#. js-lingui-explicit-id
+msgid "share_links.cap.meaning"
+msgstr "بلغت مساحة العمل هذه أقصى عدد من جهات الاتصال. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "share_links.limit.what"
+msgstr "روابط كثيرة مرسلة"
+
+#. js-lingui-explicit-id
+msgid "share_links.limit.meaning"
+msgstr "انتظر قليلًا ثم حاول من جديد. لم يُرسل شيء."
+
+#. js-lingui-explicit-id
+msgid "share_links.email"
+msgstr "البريد الإلكتروني"
+
+#. js-lingui-explicit-id
+msgid "share_links.email_bad"
+msgstr "أدخل عنوان بريد إلكتروني صالحًا."
+
+#. js-lingui-explicit-id
+msgid "share_links.name"
+msgstr "الاسم (اختياري)"
+
+#. js-lingui-explicit-id
+msgid "share_links.add_submit"
+msgstr "أضف جهة اتصال"
+
+#. js-lingui-explicit-id
+msgid "share_links.add"
+msgstr "أضف جهة اتصال"
+
+#. js-lingui-explicit-id
+msgid "share_links.add_title"
+msgstr "إضافة جهة اتصال"
+
+#. js-lingui-explicit-id
+msgid "share_links.send"
+msgstr "أرسل رابطًا"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.revoked"
+msgstr "مُلغى"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.expired"
+msgstr "منتهٍ"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.opened"
+msgstr "مفتوح"
+
+#. js-lingui-explicit-id
+msgid "share_links.status.unused"
+msgstr "لم يُفتح"
+
+#. js-lingui-explicit-id
+msgid "share_links.resend"
+msgstr "أعد الإرسال"
+
+#. js-lingui-explicit-id
+msgid "share_links.revoke"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "share_links.contacts_empty"
+msgstr "لا توجد جهات اتصال بعد"
+
+#. js-lingui-explicit-id
+msgid "share_links.contacts_empty_body"
+msgstr "أضف الشخص الذي يراجع منشوراتك لترسل له رابطًا."
+
+#. js-lingui-explicit-id
+msgid "share_links.grants_empty"
+msgstr "لا توجد روابط مرسلة"
+
+#. js-lingui-explicit-id
+msgid "share_links.grants_empty_body"
+msgstr "يظهر هنا كل رابط ترسله مع حالته."
+
+#. js-lingui-explicit-id
+msgid "share_links.contacts"
+msgstr "جهات الاتصال"
+
+#. js-lingui-explicit-id
+msgid "share_links.links"
+msgstr "روابط المراجعة"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_contact"
+msgstr "جهة الاتصال"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_status"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_expires"
+msgstr "ينتهي"
+
+#. js-lingui-explicit-id
+msgid "share_links.col_actions"
+msgstr "الإجراءات"
+
+#. js-lingui-explicit-id
+msgid "share_links.revoke_title"
+msgstr "إلغاء الرابط المرسل إلى <0>{email}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "share_links.revoke_body"
+msgstr "يتوقف الرابط عن العمل فورًا. يمكنك إرسال رابط جديد."
+
+#. js-lingui-explicit-id
+msgid "portal.review.failed"
+msgstr "تعذّر تحميل هذه الصفحة. حاول من جديد."
+
+#. js-lingui-explicit-id
+msgid "portal.review.retry"
+msgstr "حاول من جديد"
+
+#. js-lingui-explicit-id
+msgid "share_links.load_more"
+msgstr "تحميل المزيد"

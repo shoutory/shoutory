@@ -8,7 +8,7 @@ import { registerStatic } from "../../src/static/static.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { testAuth } from "../support/auth.js";
 
-const POLICIES = ["public", "session", "step_up"];
+const POLICIES = ["public", "session", "step_up", "portal"];
 
 function buildApp(extra: Partial<AppOptions> = {}) {
   const logger = createLogger({ secrets: [], stream: { write: () => undefined } });

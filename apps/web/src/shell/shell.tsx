@@ -114,7 +114,7 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
 }
 
 // Approval is for workspaces of a shared organization: whoever can read posts sees the inbox, whoever manages settings
-// the policy.
+// the policy and the share links.
 function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }, t: Say): RailLink[] {
   return [
     ...(can.canView
@@ -126,6 +126,11 @@ function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }
             `/w/${ws}/settings/approval-policy`,
             "approval-policy",
             t({ id: "approval.title", message: "Approval policy" }),
+          ),
+          own(
+            `/w/${ws}/settings/share-links`,
+            "share-links",
+            t({ id: "share_links.title", message: "Share links" }),
           ),
         ]
       : []),

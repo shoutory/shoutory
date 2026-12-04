@@ -706,6 +706,26 @@ const DEFINERS: Definer[] = [
   },
   { name: "revoke_portal_grant", args: "p_ws uuid, p_grant uuid", callers: ["shoutory_app"] },
   { name: "portal_context", args: "p_device bytea", callers: ["shoutory_app"] },
+  {
+    name: "portal_swap_grant",
+    args: "p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone, p_by uuid, p_replace uuid",
+    callers: [],
+  },
+  {
+    name: "portal_open",
+    args: "p_token bytea, p_device bytea, p_current bytea, p_request_id text, p_ip bytea, p_drained boolean",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "portal_request_new_link",
+    args: "p_token bytea, p_new_hash bytea, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "add_portal_contact",
+    args: "p_ws uuid, p_email text, p_name text, p_locale text",
+    callers: ["shoutory_app"],
+  },
   { name: "portal_lock_grant", args: "p_ws uuid", callers: [] },
   { name: "portal_list_items", args: "p_ws uuid, p_after uuid", callers: ["shoutory_app"] },
   { name: "portal_read_item", args: "p_ws uuid, p_post uuid, p_version uuid", callers: ["shoutory_app"] },

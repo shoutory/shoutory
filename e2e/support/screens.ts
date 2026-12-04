@@ -975,6 +975,20 @@ export const SCREENS: readonly Screen[] = [
   signedOut("reset", "/auth/reset", `/auth/reset#${LINK_PART}`),
   signedOut("link", "/auth/link", `/auth/link#token=${LINK_PART}`),
   signedOut("link-dead", "/auth/link"),
+  // The page read only hands out a nonce; nothing is opened until the button is pressed.
+  signedOut("review", "/review", `/review#token=${LINK_PART}`),
+  {
+    id: "review-dead",
+    pattern: "/review",
+    audience: "signed-out",
+    open: async (page, context) => {
+      // The answer is fixed so that opening the screen in every cell never spends the server's guess buckets.
+      await page.route("**/api/portal/open", (route) => route.fulfill({ json: { data: { state: "dead" } } }));
+      await visit(() => `/review#token=${LINK_PART}`)(page, context);
+      await page.getByTestId("review-open").click();
+      await page.getByTestId("review-new-link").waitFor();
+    },
+  },
   {
     id: "link-other-browser",
     pattern: "/auth/link",
@@ -1075,6 +1089,7 @@ export const SCREENS: readonly Screen[] = [
     "members-scroll",
     "invitations-scroll",
   ]),
+  founder("share-links", "/w/:ws/settings/share-links", (c) => `/w/${c.workspace}/settings/share-links`),
   {
     id: "channels",
     pattern: "/w/:ws/channels",

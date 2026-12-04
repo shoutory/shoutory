@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
+import { type PortalSession, resolvePortal } from "../portal/session.js";
 import { csrf } from "../security/csrf.js";
 import { definerRefusal } from "./definer-refusal.js";
 
@@ -19,7 +20,9 @@ export interface AppEnv {
 }
 export type App = OpenAPIHono<AppEnv>;
 
-const POLICIES = ["public", "session", "step_up"] as const;
+// A `portal` route is for a reviewer with no seat: it answers without any member session and never reads one, and the
+// device cookie is looked up only when the handler asks for it. Like a session route it is cookie-only and `no-store`.
+const POLICIES = ["public", "session", "step_up", "portal"] as const;
 type Policy = (typeof POLICIES)[number];
 
 export interface RouteAuth {
@@ -68,6 +71,8 @@ interface Input<B, Q, P, A extends Access> {
   readonly params: P extends Shape ? z.infer<P> : undefined;
   readonly clientAddress: string;
   readonly c: Context<AppEnv>;
+  /** The live grant behind the request's device cookie; for `portal` routes. */
+  readonly portal: () => Promise<PortalSession | undefined>;
   readonly tx: A extends "none" | "user" | { split: true } ? undefined : TenantTx;
   readonly scope: A extends { split: true }
     ? undefined
@@ -235,14 +240,17 @@ function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefine
   if (problem) throw new Error(`defineRoute: ${method} ${spec.path}: ${problem}`);
 }
 
+const isMemberless = (policy: Policy): boolean => policy === "public" || policy === "portal";
+
 function accessProblem(
   access: Access,
   policy: Policy,
   method: string,
   params: Shape | undefined,
 ): string | undefined {
-  if (access === "none") return policy === "public" ? undefined : "access none is only for a public route";
-  if (policy === "public") return "a public route has no principal, so its access is none";
+  if (access === "none")
+    return isMemberless(policy) ? undefined : "access none is only for a public or portal route";
+  if (isMemberless(policy)) return `a ${policy} route has no member principal, so its access is none`;
   if (access === "user") return undefined;
   if (typeof access !== "object" || access === null || typeof access.workspace !== "string") {
     return "access is none, user or a workspace access";
@@ -360,7 +368,7 @@ export function defineRoute<
   assertStrict("params", spec.params);
   assertAccess(spec as never);
   const middleware: MiddlewareHandler[] = [
-    ...(spec.cookieOnly ? [refuseAuthorization] : []),
+    ...(spec.cookieOnly || spec.policy === "portal" ? [refuseAuthorization] : []),
     ...(spec.csrf === "token" ? [] : [csrf(state.publicOrigin)]),
   ];
   if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
@@ -384,8 +392,9 @@ export function defineRoute<
   app.openapi(
     route as never,
     (async (c: Context<AppEnv>) => {
-      const cookies = spec.policy === "public" ? [] : await authenticate(state.auth, c, spec.policy);
+      const cookies = isMemberless(spec.policy) ? [] : await authenticate(state.auth, c, spec.policy);
       const base = {
+        portal: () => resolvePortal(state.pool, c.req.raw.headers),
         body: spec.body ? (validated(c, "json") ?? (spec.optionalBody ? {} : undefined)) : undefined,
         query: validated(c, "query"),
         params: spec.params ? validated(c, "param") : undefined,

@@ -41,11 +41,13 @@ import { ShortenerPage } from "./features/links/shortener-page";
 import { MediaDetailPage } from "./features/media/media-detail";
 import { MediaLibraryPage } from "./features/media/media-library";
 import { NotificationsPage } from "./features/notifications/notifications";
+import { ReviewPage } from "./features/portal/review-page";
 import { PostDetailPage } from "./features/posts/post-detail";
 import { PostsPage } from "./features/posts/posts-list";
 import { QueuesPage } from "./features/queues/queues-page";
 import { RecurrencePage } from "./features/recurrence/recurrence-page";
 import { RssPage } from "./features/rss/rss-page";
+import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
@@ -84,6 +86,8 @@ const TITLES = {
   verify: msg({ id: "auth.verify.title", message: "Confirm your email" }),
   reset: msg({ id: "auth.reset.title", message: "Choose a new password" }),
   link: msg({ id: "auth.link.title", message: "Sign in from your link" }),
+  review: msg({ id: "portal.review.title", message: "Open your review" }),
+  shareLinks: msg({ id: "share_links.title", message: "Share links" }),
   socialDone: msg({ id: "auth.social.done.title", message: "Finishing up" }),
   socialError: msg({ id: "auth.social.error.title", message: "We could not sign you in" }),
   sessionExpired: msg({ id: "system.session_expired.title", message: "Your session has ended" }),
@@ -209,6 +213,8 @@ export const routes: RouteObject[] = [
       { path: "auth/verify", handle: handle(TITLES.verify), element: <VerifyPage /> },
       { path: "auth/reset", handle: handle(TITLES.reset), element: <ResetPage /> },
       { path: "auth/link", handle: handle(TITLES.link), element: <LinkPage /> },
+      // A client opens a mailed review link here with no seat; the token is in the fragment, never the path.
+      { path: "review", handle: handle(TITLES.review), element: <ReviewPage /> },
       // The server sends the browser back here after a provider sign-in, with a reason word when it failed.
       { path: "auth/social/done", handle: handle(TITLES.socialDone), element: <SocialDonePage /> },
       { path: "auth/social/error", handle: handle(TITLES.socialError), element: <SocialErrorPage /> },
@@ -403,6 +409,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/members",
                 handle: titled(TITLES.members, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <MembersPage />,
+              },
+              {
+                path: "w/:ws/settings/share-links",
+                handle: titled(TITLES.shareLinks, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ShareLinksPage />,
               },
               {
                 path: "o/:org/billing",
