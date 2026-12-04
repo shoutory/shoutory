@@ -17,7 +17,8 @@ when a row names a category that is not in the list.
 - `audit`: the audit log, who did what and when, and the notes people write when they resolve a stuck post.
 - `ip-address`: IP addresses and the other keys that rate limits count by (an email address, an account), kept only
   as a keyed HMAC, never in clear. Sessions and the audit log also hold a client IP this way.
-- `portal-contacts`: the email and display name of an outside reviewer (no table yet).
+- `portal-contacts`: the email and display name of an outside reviewer, and the name and email a reviewer types when
+  deciding.
 - `ai-keys`: a workspace's own AI provider key, always sealed (no table yet).
 - `secrets`: the client secrets of the provider apps the instance registers, always sealed.
 - `none`: no personal data: settings, counters, queues and bookkeeping.
@@ -68,6 +69,12 @@ when a row names a category that is not in the list.
 | `app.approval_requests` | `none` |
 | `app.approval_decisions` | `content` |
 | `app.approval_grants` | `none` |
+| `app.portal_contacts` | `portal-contacts` |
+| `app.portal_contact_identities` | `portal-contacts` |
+| `app.portal_grants` | `none` |
+| `app.approval_step_portal_contacts` | `portal-contacts` |
+| `app.client_review_items` | `none` |
+| `app.portal_decision_ips` | `ip-address` |
 | `app.content_comments` | `content` |
 | `app.snippets` | `content` |
 | `app.hashtag_groups` | `content` |

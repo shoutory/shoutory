@@ -166,7 +166,7 @@ const CALLS: [string, string, unknown[]][] = [
 const NOT_A_USER: [string, TenantCtx][] = [
   ["a service principal", { principalKind: "service", serviceKind: "api_key", principalId: U1 }],
   ["a job principal", { principalKind: "job", principalId: U1, jobPurpose: "x" }],
-  ["a portal principal", { principalKind: "portal", principalId: U1, portalGrantId: randomUUID() }],
+  ["a portal principal", { principalKind: "portal", portalGrantId: randomUUID() }],
   ["no principal", {}],
   ["a user kind with no id", { principalKind: "user" }],
 ];

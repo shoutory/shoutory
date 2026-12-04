@@ -16,10 +16,23 @@ const ctxSchema = z
     serviceKind: z.enum(["api_key", "oauth_client", "agent_runner"]),
     principalId: uuid,
     portalGrantId: uuid,
+    portalLinkKind: z.enum(["review", "calendar", "preview", "connect"]),
     jobPurpose: z.string().min(1).max(MAX_JOB_PURPOSE),
   })
   .partial()
-  .strict();
+  .strict()
+  .superRefine((ctx, issue) => {
+    if (ctx.principalKind === "portal") {
+      if (ctx.writeWorkspaceId !== undefined || ctx.principalId !== undefined) {
+        issue.addIssue({
+          code: "custom",
+          message: "a portal context has no write workspace and no principal id",
+        });
+      }
+    } else if (ctx.portalGrantId !== undefined || ctx.portalLinkKind !== undefined) {
+      issue.addIssue({ code: "custom", message: "only a portal context carries a grant or a link kind" });
+    }
+  });
 
 export type TenantCtx = Readonly<Omit<z.input<typeof ctxSchema>, "workspaceIds">> & {
   readonly workspaceIds?: readonly string[];
@@ -44,6 +57,7 @@ function settingsOf(ctx: z.output<typeof ctxSchema>): [string[], string[]] {
     ["app.service_kind", ctx.serviceKind],
     ["app.principal_id", ctx.principalId],
     ["app.portal_grant_id", ctx.portalGrantId],
+    ["app.portal_link_kind", ctx.portalLinkKind],
     ["app.job_purpose", ctx.jobPurpose],
   ];
   return [entries.map(([name]) => name), entries.map(([, value]) => value ?? "")];

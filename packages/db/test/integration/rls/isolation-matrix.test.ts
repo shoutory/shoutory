@@ -623,6 +623,69 @@ REGISTRY["app.content_comments"] = {
   seed: [commentRow(WA, PA), commentRow(WB, PB)],
   insertForB: () => commentRow(WB, PB),
 };
+const CONTACT_A = randomUUID();
+const CONTACT_B = randomUUID();
+const contactRow = (id: string, workspace: string, email: string) =>
+  `INSERT INTO app.portal_contacts (id, workspace_id, email) VALUES ('${id}', '${workspace}', '${email}')`;
+REGISTRY["app.portal_contacts"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    contactRow(CONTACT_A, WA, "client-a@example.test"),
+    contactRow(CONTACT_B, WB, "client-b@example.test"),
+  ],
+  insertForB: () => contactRow(randomUUID(), WB, "client-b2@example.test"),
+};
+const identityRow = (workspace: string, contact: string) =>
+  `INSERT INTO app.portal_contact_identities (workspace_id, portal_contact_id, claimed_name, claimed_email)
+   VALUES ('${workspace}', '${contact}', 'A Client', 'client@example.test')`;
+REGISTRY["app.portal_contact_identities"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [identityRow(WA, CONTACT_A), identityRow(WB, CONTACT_B)],
+  insertForB: () => identityRow(WB, CONTACT_B),
+};
+const PORTAL_GRANT_A = randomUUID();
+const PORTAL_GRANT_B = randomUUID();
+const portalGrantRow = (id: string, workspace: string, contact: string, user: string) =>
+  `INSERT INTO app.portal_grants (id, workspace_id, portal_contact_id, scope, created_by, token_hash)
+   VALUES ('${id}', '${workspace}', '${contact}', 'items', '${user}', sha256(convert_to('${randomUUID()}', 'UTF8')))`;
+REGISTRY["app.portal_grants"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    portalGrantRow(PORTAL_GRANT_A, WA, CONTACT_A, UA),
+    portalGrantRow(PORTAL_GRANT_B, WB, CONTACT_B, UB),
+  ],
+  insertForB: () => portalGrantRow(randomUUID(), WB, CONTACT_B, UB),
+};
+const reviewItemRow = (workspace: string, grant: string, post: string) =>
+  `INSERT INTO app.client_review_items (workspace_id, grant_id, post_id, version_id, expires_at)
+   VALUES ('${workspace}', '${grant}', '${post}',
+     (SELECT id FROM app.post_versions WHERE workspace_id = '${workspace}' AND post_id = '${post}' AND version_no = 1),
+     now() + interval '1 day')`;
+REGISTRY["app.client_review_items"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [reviewItemRow(WA, PORTAL_GRANT_A, PA), reviewItemRow(WB, PORTAL_GRANT_B, PB)],
+  insertForB: () => reviewItemRow(WB, PORTAL_GRANT_B, PB),
+};
+const DECISION_A = randomUUID();
+const DECISION_B = randomUUID();
+const decisionIpRow = (workspace: string, decision: string) =>
+  `INSERT INTO app.portal_decision_ips (decision_id, workspace_id, ip, ip_hmac)
+   VALUES ('${decision}', '${workspace}', '\\x7f000001', sha256(convert_to('${randomUUID()}', 'UTF8')))`;
+REGISTRY["app.portal_decision_ips"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [decisionIpRow(WA, DECISION_A), decisionIpRow(WB, DECISION_B)],
+  insertForB: () => decisionIpRow(WB, DECISION_B),
+};
 const APPROVAL_POLICY_A = randomUUID();
 const APPROVAL_POLICY_B = randomUUID();
 const APPROVAL_STEP_A = randomUUID();
@@ -658,6 +721,16 @@ REGISTRY["app.approval_step_approvers"] = {
   seed: [approverRow(WA, APPROVAL_STEP_A, UA), approverRow(WB, APPROVAL_STEP_B, UB)],
   insertForB: () => approverRow(WB, APPROVAL_STEP_B, UB),
 };
+const stepContactRow = (workspace: string, step: string, contact: string) =>
+  `INSERT INTO app.approval_step_portal_contacts (workspace_id, step_id, portal_contact_id)
+   VALUES ('${workspace}', '${step}', '${contact}')`;
+REGISTRY["app.approval_step_portal_contacts"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [stepContactRow(WA, APPROVAL_STEP_A, CONTACT_A), stepContactRow(WB, APPROVAL_STEP_B, CONTACT_B)],
+  insertForB: () => stepContactRow(WB, APPROVAL_STEP_B, CONTACT_B),
+};
 const APPROVAL_REQUEST_A = randomUUID();
 const APPROVAL_REQUEST_B = randomUUID();
 const approvalRequestRow = (id: string, workspace: string, post: string, policy: string, kind: string) =>
@@ -676,14 +749,17 @@ REGISTRY["app.approval_requests"] = {
   ],
   insertForB: () => approvalRequestRow(randomUUID(), WB, PB, APPROVAL_POLICY_B, "delete"),
 };
-const approvalDecisionRow = (workspace: string, request: string, cycle: number) =>
-  `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
-   VALUES ('${workspace}', '${request}', 1, 'member', '${UA}', 'approve', ${cycle})`;
+const approvalDecisionRow = (workspace: string, request: string, cycle: number, id = randomUUID()) =>
+  `INSERT INTO app.approval_decisions (id, workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+   VALUES ('${id}', '${workspace}', '${request}', 1, 'member', '${UA}', 'approve', ${cycle})`;
 REGISTRY["app.approval_decisions"] = {
   key: "workspace_id",
   a: WA,
   b: WB,
-  seed: [approvalDecisionRow(WA, APPROVAL_REQUEST_A, 0), approvalDecisionRow(WB, APPROVAL_REQUEST_B, 0)],
+  seed: [
+    approvalDecisionRow(WA, APPROVAL_REQUEST_A, 0, DECISION_A),
+    approvalDecisionRow(WB, APPROVAL_REQUEST_B, 0, DECISION_B),
+  ],
   insertForB: () => approvalDecisionRow(WB, APPROVAL_REQUEST_B, 1),
 };
 const approvalGrantRow = (workspace: string, variant: string, request: string, kind: string) =>
@@ -882,8 +958,14 @@ const SEED_ORDER = [
   "app.approval_policies",
   "app.approval_policy_steps",
   "app.approval_step_approvers",
+  "app.portal_contacts",
+  "app.portal_contact_identities",
+  "app.portal_grants",
+  "app.client_review_items",
+  "app.approval_step_portal_contacts",
   "app.approval_requests",
   "app.approval_decisions",
+  "app.portal_decision_ips",
   "app.approval_grants",
   "app.content_comments",
   "app.snippets",
@@ -921,9 +1003,9 @@ beforeAll(async () => {
     const db = await cloneTemplate(env, inject("shoutoryTemplate"));
     await withAdminClient(env, db.name, async (admin) => {
       await seed(admin);
-      // The idempotency keys carry no runtime grant (runtime-grants.test.ts); the matrix plants the read so its
+      // The idempotency keys and decision addresses carry no runtime grant (runtime-grants.test.ts); the matrix plants the read so its
       // policies are the thing under test.
-      await admin.query("GRANT SELECT ON app.idempotency_keys TO shoutory_app");
+      await admin.query("GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips TO shoutory_app");
       if (withGrants)
         await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${TABLES.join(", ")} TO shoutory_app`);
     });

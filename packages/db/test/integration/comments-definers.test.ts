@@ -178,16 +178,7 @@ describe("the definers refuse a caller of another workspace", () => {
   });
 });
 
-describe("what the portal and the keys of the table allow", () => {
-  it("the portal principal reads zero comment rows, client-visible ones included", async () => {
-    const h = await home();
-    const ids = [await plantComment(h), await plantComment(h, { visibility: "client" })];
-    const count = (ctx: TenantCtx) =>
-      t.exec(ctx, "SELECT count(*)::int AS n FROM app.content_comments WHERE id = ANY($1::uuid[])", [ids]);
-    expect((await count(seat(U.viewer, h.ws))).rows).toEqual([{ n: 2 }]);
-    expect((await count(PORTAL(h.ws))).rows).toEqual([{ n: 0 }]);
-  });
-
+describe("what the keys of the table allow", () => {
   it("a foreign post or version id is refused by the composite foreign key", async () => {
     const a = await home();
     const b = await home();

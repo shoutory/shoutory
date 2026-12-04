@@ -18,6 +18,7 @@ const HELPERS = [
   "service_kind",
   "principal_id",
   "portal_grant_id",
+  "portal_link_kind",
 ] as const;
 const PINNED = [...HELPERS, "apply_rls_template"] as const;
 const POLICY_ROLES = ["shoutory_owner", "shoutory_app", "shoutory_worker", "shoutory_definer"];
@@ -696,6 +697,33 @@ const DEFINERS: Definer[] = [
   { name: "approval_step_candidates", args: "p_ws uuid, p_step jsonb", callers: [] },
   { name: "approval_no_eligible", args: "p_ws uuid, p_plan jsonb, p_post uuid, p_version uuid", callers: [] },
   { name: "approval_lock_open", args: "p_ws uuid, p_post uuid", callers: [] },
+  { name: "approval_lock_policy", args: "p_ws uuid", callers: [] },
+  { name: "approval_scope_rows", args: "p_ws uuid, p_post uuid, p_version uuid, p_step jsonb", callers: [] },
+  {
+    name: "issue_portal_grant",
+    args: "p_ws uuid, p_contact uuid, p_scope text, p_items jsonb, p_token_hash bytea, p_expires timestamp with time zone",
+    callers: ["shoutory_app"],
+  },
+  { name: "revoke_portal_grant", args: "p_ws uuid, p_grant uuid", callers: ["shoutory_app"] },
+  { name: "portal_context", args: "p_device bytea", callers: ["shoutory_app"] },
+  { name: "portal_lock_grant", args: "p_ws uuid", callers: [] },
+  { name: "portal_list_items", args: "p_ws uuid, p_after uuid", callers: ["shoutory_app"] },
+  { name: "portal_read_item", args: "p_ws uuid, p_post uuid, p_version uuid", callers: ["shoutory_app"] },
+  {
+    name: "portal_comment",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_body text",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "portal_decide",
+    args: "p_ws uuid, p_request uuid, p_decision text, p_note text, p_providers jsonb, p_request_id text, p_ip bytea, p_ip_raw inet, p_claimed_name text, p_claimed_email text",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "approval_decide",
+    args: "p_ws uuid, p_request uuid, p_kind text, p_decider uuid, p_grant uuid, p_claimed_name text, p_claimed_email text, p_decision text, p_note text, p_providers jsonb",
+    callers: [],
+  },
   {
     name: "approval_supersede",
     args: "p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text",

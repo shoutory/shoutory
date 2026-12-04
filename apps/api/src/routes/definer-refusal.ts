@@ -47,6 +47,7 @@ const DEFINERS = [
   "evergreen",
   "approval_policy",
   "approval",
+  "portal",
   "comment",
   "snippet",
   "hashtag_group",

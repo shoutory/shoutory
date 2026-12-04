@@ -78,6 +78,11 @@ const EXACT: Record<string, Record<string, string[]>> = {
   approval_decisions: { shoutory_app: READ },
   approval_grants: { shoutory_app: READ },
   content_comments: { shoutory_app: READ },
+  portal_contacts: { shoutory_app: READ },
+  portal_contact_identities: { shoutory_app: READ },
+  approval_step_portal_contacts: { shoutory_app: READ },
+  client_review_items: { shoutory_app: READ },
+  portal_decision_ips: {},
   snippets: { shoutory_app: READ },
   hashtag_groups: { shoutory_app: READ },
   templates: { shoutory_app: READ },
@@ -154,6 +159,17 @@ const COLUMN_GRANTS = [
     "created_at",
     "updated_at",
   ].map((column) => `shoutory_app link_shortener_configs.${column} SELECT`),
+  // The digests of a client grant are the two columns the app role never reads.
+  ...[
+    "id",
+    "workspace_id",
+    "portal_contact_id",
+    "scope",
+    "expires_at",
+    "revoked_at",
+    "created_by",
+    "created_at",
+  ].map((column) => `shoutory_app portal_grants.${column} SELECT`),
   // The digest of an invitation is the one column the app role never reads.
   ...[
     "id",

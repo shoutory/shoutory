@@ -102,7 +102,7 @@ describe("saving a policy", () => {
   const MANY = (n: number) => Array.from({ length: n }, () => members([U.approver]));
 
   it.each([
-    ["a portal step", [{ kind: "portal", min_approvals: 1 }], "22023"],
+    ["a portal step that names no contacts", [{ kind: "portal", min_approvals: 1 }], "22023"],
     ["an unknown role key", [{ kind: "role", min_approvals: 1, role_key: "viewer" }], "22023"],
     ["an unknown step kind", [{ kind: "anyone", min_approvals: 1 }], "22023"],
     ["a role step needing 26 approvals", [{ kind: "role", min_approvals: 26, role_key: "admin" }], "22023"],

@@ -16,6 +16,7 @@ const SETTINGS: [string, (ctx: TenantCtx) => string | undefined][] = [
   ["app.service_kind", (ctx) => ctx.serviceKind],
   ["app.principal_id", (ctx) => ctx.principalId],
   ["app.portal_grant_id", (ctx) => ctx.portalGrantId],
+  ["app.portal_link_kind", (ctx) => ctx.portalLinkKind],
   ["app.job_purpose", (ctx) => ctx.jobPurpose],
 ];
 

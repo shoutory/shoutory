@@ -50,6 +50,7 @@ export const RETENTION_CLASSES = [
   "app.import_jobs",
   "app.rss_items",
   "app.mention_cache",
+  "app.portal_decision_ips",
   "auth.user_unverified",
 ] as const;
 

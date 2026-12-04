@@ -90,6 +90,7 @@ const RETAINED = [
   ["app.import_jobs", "app.import_jobs"],
   ["app.rss_items", "app.rss_items"],
   ["app.mention_cache", "app.mention_cache"],
+  ["app.portal_decision_ips", "app.portal_decision_ips"],
 ] as const;
 
 describe("a row dated past the last leaf", () => {

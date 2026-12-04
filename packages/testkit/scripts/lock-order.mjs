@@ -21,8 +21,12 @@ export const RANKS = new Map([
   ["queues", 1.9],
   // The fill takes the queue, then the pool, then the posts it makes; a pool save, delete and item change take the pool alone.
   ["evergreen_pools", 1.95],
-  // Save and deactivate lock the policy before any request; submit reads it unlocked.
+  // Save, deactivate and the issue and revoke of a scope grant lock the policy before any request; every caller that
+  // reaches submit or decides a step holds it shared first.
   ["approval_policies", 1.98],
+  // Issue and revoke lock the contact, then its grants; a portal decision or comment holds its grant shared.
+  ["portal_contacts", 1.985],
+  ["portal_grants", 1.99],
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.
   ["import_jobs", 2.5],

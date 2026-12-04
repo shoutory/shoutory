@@ -940,6 +940,7 @@ export const approvalDecisions = app.table("approval_decisions", {
   comment: text("comment"),
   fingerprint: text("fingerprint"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  portalGrantId: uuid("portal_grant_id"),
 });
 
 export const approvalGrants = app.table("approval_grants", {
@@ -973,6 +974,76 @@ export const contentComments = app.table("content_comments", {
   resolvedAt: stamp("resolved_at"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });
+
+// The client reviewer: contacts, the identities their decisions claim, grants, the rows a grant lets a portal session
+// read and the raw addresses of decisions. Written only through the portal definers.
+export const portalContacts = app.table("portal_contacts", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  email: text("email").notNull(),
+  displayName: text("display_name"),
+  locale: text("locale").notNull().default("en"),
+  status: text("status").notNull().default("active"),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const portalContactIdentities = app.table("portal_contact_identities", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  portalContactId: uuid("portal_contact_id").notNull(),
+  claimedName: text("claimed_name").notNull(),
+  claimedEmail: text("claimed_email").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const portalGrants = app.table("portal_grants", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  portalContactId: uuid("portal_contact_id").notNull(),
+  scope: text("scope").notNull(),
+  expiresAt: stamp("expires_at").notNull().default(sql`clock_timestamp() + interval '14 days'`),
+  revokedAt: stamp("revoked_at"),
+  createdBy: uuid("created_by").notNull(),
+  tokenHash: bytea("token_hash").notNull(),
+  deviceCookieHash: bytea("device_cookie_hash"),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const approvalStepPortalContacts = app.table(
+  "approval_step_portal_contacts",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    stepId: uuid("step_id").notNull(),
+    portalContactId: uuid("portal_contact_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.stepId, table.portalContactId] })],
+);
+
+export const clientReviewItems = app.table(
+  "client_review_items",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    grantId: uuid("grant_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    versionId: uuid("version_id").notNull(),
+    expiresAt: stamp("expires_at").notNull(),
+    revokedAt: stamp("revoked_at"),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.grantId, table.versionId] })],
+);
+
+export const portalDecisionIps = app.table(
+  "portal_decision_ips",
+  {
+    decisionId: uuid("decision_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    ip: bytea("ip").notNull(),
+    ipHmac: bytea("ip_hmac").notNull(),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.decisionId] })],
+);
 
 // Saved text, templates, ideas and the mention lookup cache. Written only through their definers.
 export const snippets = app.table("snippets", {
