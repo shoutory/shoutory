@@ -113,6 +113,25 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
   ];
 }
 
+// Approval is for workspaces of a shared organization: whoever can read posts sees the inbox, whoever manages settings
+// the policy.
+function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }, t: Say): RailLink[] {
+  return [
+    ...(can.canView
+      ? [own(`/w/${ws}/approvals`, "approvals", t({ id: "approval.inbox.title", message: "Approvals" }))]
+      : []),
+    ...(can.canManage
+      ? [
+          own(
+            `/w/${ws}/settings/approval-policy`,
+            "approval-policy",
+            t({ id: "approval.title", message: "Approval policy" }),
+          ),
+        ]
+      : []),
+  ];
+}
+
 // The links in the order of the side rail. New post is offered only to a role that may edit posts, the organization
 // links to a shared organization, Members to a workspace of one, and Admin to an instance admin.
 function useRailLinks(): RailLink[] {
@@ -121,6 +140,7 @@ function useRailLinks(): RailLink[] {
   const data = useShellData();
   const canCompose = useCanEditPosts(ws ?? "");
   const canManage = useCan(ws ?? "", "settings.manage");
+  const canView = useCan(ws ?? "", "posts.view");
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
@@ -150,14 +170,8 @@ function useRailLinks(): RailLink[] {
           ),
         ]
       : []),
-    ...(ws && canManage && current && current.organization_type !== "personal"
-      ? [
-          own(
-            `/w/${ws}/settings/approval-policy`,
-            "approval-policy",
-            t({ id: "approval.title", message: "Approval policy" }),
-          ),
-        ]
+    ...(ws && current && current.organization_type !== "personal"
+      ? approvalLinks(ws, { canView, canManage }, t)
       : []),
     ...(ws
       ? [own(`/w/${ws}/settings/general`, "settings", t({ id: "shell.nav.settings", message: "Settings" }))]

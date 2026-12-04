@@ -183,6 +183,8 @@ export function targetActions(facts: ActionFacts): TargetAction[] {
       ? ["schedule", "publish_now"]
       : facts.scheduleState === "scheduled"
         ? ["schedule", "publish_now", "unschedule"]
-        : [];
+        : facts.scheduleState === "needs_approval"
+          ? ["edit", "schedule"]
+          : [];
   return [...draftSide, ...operationActions(facts, mayAct), ...publishedActions(facts, busy), "duplicate"];
 }

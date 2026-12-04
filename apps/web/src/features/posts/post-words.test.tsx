@@ -46,6 +46,13 @@ const WORDS: [string, Record<string, unknown>, string, string, string][] = [
     "Not scheduled yet",
   ],
   ["pending", waiting, "Waiting for its time", "بانتظار موعده", "Goes out"],
+  [
+    "waiting for approval",
+    { ...waiting, schedule_state: "needs_approval", operation: null },
+    "Waiting for approval",
+    "بانتظار الموافقة",
+    "once approved",
+  ],
   ["claimed", inState("claimed"), "Getting ready", "جارٍ التحضير", "Preparing to send"],
   [
     "processing",
@@ -159,6 +166,19 @@ const WORDS: [string, Record<string, unknown>, string, string, string][] = [
     "Open Fixture Network",
   ],
 ];
+
+describe("a post that waits for approval", () => {
+  it("is in review, never scheduled, in both languages", async () => {
+    const change = { ...waiting, schedule_state: "needs_approval", operation: null };
+    const english = await visit(change);
+    expect(text(english, "post-headline")).toBe("In review");
+    expect(english.textContent).not.toContain("Scheduled");
+    closeApp();
+    const arabic = await visit(change, "ar");
+    expect(text(arabic, "post-headline")).not.toBe("");
+    expect(text(arabic, "post-headline")).not.toBe(text(english, "post-headline"));
+  });
+});
 
 describe("the word and meaning of each target", () => {
   it.each(WORDS)("%s", async (_name, change, en, ar, meaning) => {

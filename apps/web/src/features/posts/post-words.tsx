@@ -70,6 +70,8 @@ function waitingLabel({ word, provider, pauseReason }: LabelProps): ReactNode {
       return <Trans id="posts.target.draft">Draft</Trans>;
     case "pending":
       return <Trans id="posts.target.pending">Waiting for its time</Trans>;
+    case "awaiting_approval":
+      return <Trans id="posts.target.awaiting_approval">Waiting for approval</Trans>;
     case "claimed":
       return <Trans id="posts.target.claimed">Getting ready</Trans>;
     case "processing":
@@ -266,6 +268,12 @@ function progressMeaning({ word, provider, dueAt, zone }: MeaningProps): ReactNo
       return dueAt === null ? null : (
         <Trans id="posts.meaning.pending">
           Goes out <LocalizedDateTime value={dueAt} timeZone={zone} />
+        </Trans>
+      );
+    case "awaiting_approval":
+      return dueAt === null ? null : (
+        <Trans id="posts.meaning.awaiting_approval">
+          Goes out <LocalizedDateTime value={dueAt} timeZone={zone} /> once approved
         </Trans>
       );
     case "claimed":

@@ -13,6 +13,7 @@ import { SavedPostFiling } from "../labels/post-filing";
 import { duplicated } from "../posts/post-effects";
 import { ChannelPicker } from "./channel-picker";
 import {
+  type Approval,
   type Doc,
   type HashtagWarning,
   hashtagWarningsOf,
@@ -194,7 +195,9 @@ function useDraft(args: {
   const navigate = useNavigate();
   const [doc, setDoc] = useState(args.initial.doc);
   // A post that is live is changed by an edit the person sends, never by a draft saved as they type.
-  const editing = args.targets.some((target) => target.actions.includes("edit"));
+  const editing = args.targets.some(
+    (target) => target.published_at !== null && target.actions.includes("edit"),
+  );
   const saver = useSaver({
     workspace: args.workspace,
     postId: args.initial.postId,
@@ -424,8 +427,7 @@ interface ComposerProps {
   canEdit: boolean;
   reason: string | null;
   targets: readonly Target[];
-  /** Whether an approval policy covers this post, so scheduling it asks for approval. */
-  approvalCovers?: boolean;
+  approval: Approval;
   onCreated: (id: string) => void;
   onRefresh: () => void;
 }
@@ -437,7 +439,7 @@ export function Composer({
   canEdit,
   reason,
   targets,
-  approvalCovers = false,
+  approval,
   onCreated,
   onRefresh,
 }: ComposerProps) {
@@ -493,7 +495,7 @@ export function Composer({
           channels={channels}
           selected={doc.variants.map(variantKey)}
           targets={targets}
-          approvalCovers={approvalCovers}
+          approval={approval}
           issues={state.issues}
           canEdit={canEdit}
           edit={editing ? { doc, loaded: initial.doc } : null}
@@ -513,7 +515,7 @@ function Footer({
   channels,
   selected,
   targets,
-  approvalCovers,
+  approval,
   issues,
   canEdit,
   edit,
@@ -526,7 +528,7 @@ function Footer({
   channels: Channels;
   selected: readonly string[];
   targets: readonly Target[];
-  approvalCovers: boolean;
+  approval: Approval;
   issues: readonly Issue[];
   canEdit: boolean;
   /** Set for a post that is live: what is on screen and what was loaded. */
@@ -568,7 +570,7 @@ function Footer({
           {...(scheduleFrom === undefined ? {} : { initialWhen: scheduleFrom })}
           selected={selected}
           targets={targets}
-          approvalCovers={approvalCovers}
+          approval={approval}
           channelOk={channels.okOf}
           issues={issues}
           saveState={saver.state}

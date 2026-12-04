@@ -640,6 +640,18 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "approval_inbox",
+    args: "p_ws uuid, p_after jsonb, p_limit integer",
+    callers: ["shoutory_app"],
+  },
+  { name: "approval_request_view", args: "p_ws uuid, p_request uuid", callers: ["shoutory_app"] },
+  { name: "approval_reviewers", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "approval_is_stale",
+    args: "p_ws uuid, p_kind text, p_version uuid, p_fingerprints jsonb",
+    callers: [],
+  },
+  {
     name: "approval_manifest_recheck",
     args: "p_digests jsonb, p_limit integer",
     callers: ["shoutory_worker"],

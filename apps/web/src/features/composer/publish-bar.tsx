@@ -1,21 +1,23 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { ReviewerSteps } from "@shoutory/core/approval/view-model";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { useActions } from "../../auth/auth-frame";
 import { ApiError, keyedPost } from "../../http/client";
-import { formatDate } from "../../i18n/i18n";
+import { formatDate, formatNumber } from "../../i18n/i18n";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
+import { DirText } from "../../ui/dir-text";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { ensureTemporal, zonePair } from "../../zones/zone-pair";
 import { cityOf, ZonePicker } from "../../zones/zone-picker";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
-import { type Issue, type Target, variantKey, wallClock } from "./composer-data";
+import { type Approval, type Issue, type Target, variantKey, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
@@ -38,8 +40,7 @@ export interface PublishProps {
   initialWhen?: string;
   selected: readonly string[];
   targets: readonly Target[];
-  /** Whether an approval policy covers this post, so scheduling it asks for approval. */
-  approvalCovers?: boolean;
+  approval: Approval;
   channelOk: (channelId: string) => boolean;
   issues: readonly Issue[];
   saveState: SaveState;
@@ -567,6 +568,38 @@ function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
 
 type Actions = ReturnType<typeof usePublishActions>;
 
+function Reviewers({ approval }: { approval: Approval }) {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  const steps = approval.covers ? approval.reviewers : undefined;
+  if (!steps) return null;
+  const who = (step: ReviewerSteps[number]) => {
+    if (step.kind === "portal") {
+      return t({ id: "composer.reviewers.portal", message: "The client, in the review portal" });
+    }
+    return step.kind === "role" ? (step.role_label ?? "") : step.names.join(", ");
+  };
+  const needed = (count: number) =>
+    t({ id: "composer.reviewers.needed", message: `${formatNumber(count, prefs)} approvals needed` });
+  return (
+    <div data-testid="approval-reviewers" className="flex flex-col gap-1 text-sm">
+      <p>
+        <Trans id="composer.reviewers.title">This post will be reviewed by</Trans>
+      </p>
+      <ol className="flex flex-col gap-1">
+        {steps.map((step) => (
+          <li key={step.step_no}>
+            {t({ id: "composer.reviewers.step", message: `Step ${formatNumber(step.step_no, prefs)}` })}
+            {": "}
+            <DirText>{who(step)}</DirText>
+            {step.min_approvals > 1 ? ` (${needed(step.min_approvals)})` : ""}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function Buttons({ actions, updating, covers }: { actions: Actions; updating: boolean; covers: boolean }) {
   const { call, availability } = actions;
   const when = availability("schedule");
@@ -582,10 +615,10 @@ function Buttons({ actions, updating, covers }: { actions: Actions; updating: bo
           {...(when.reason === null ? {} : { reason: when.reason })}
           onPress={() => void actions.schedule()}
         >
-          {updating ? (
-            <Trans id="composer.publish.update">Update schedule</Trans>
-          ) : covers ? (
+          {covers ? (
             <Trans id="composer.publish.submit_approval">Submit for approval</Trans>
+          ) : updating ? (
+            <Trans id="composer.publish.update">Update schedule</Trans>
           ) : (
             <Trans id="composer.publish.schedule">Schedule</Trans>
           )}
@@ -646,11 +679,8 @@ export function PublishBar(props: PublishProps) {
             }
           />
           {actions.confirmReset ? <ResetPrompt onCancel={actions.cancelReset} /> : null}
-          <Buttons
-            actions={actions}
-            updating={props.pending.length > 0}
-            covers={props.approvalCovers === true}
-          />
+          <Buttons actions={actions} updating={props.pending.length > 0} covers={props.approval.covers} />
+          <Reviewers approval={props.approval} />
           <QueueAdd props={props} />
         </>
       ) : null}

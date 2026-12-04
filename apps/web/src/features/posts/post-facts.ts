@@ -226,6 +226,7 @@ export const factsOfList = (target: ListTarget): Facts => ({
 export type WordKey =
   | "draft"
   | "pending"
+  | "awaiting_approval"
   | "claimed"
   | "processing"
   | "dispatching"
@@ -325,7 +326,8 @@ export function wordOf(facts: Facts): WordKey {
   if (PRESENCE_WORDS.has(facts.presence)) return facts.presence as WordKey;
   if (facts.state === null) {
     if (facts.scheduleState === "draft") return "draft";
-    return ["scheduled", "approved", "needs_approval"].includes(facts.scheduleState) ? "pending" : "unknown";
+    if (facts.scheduleState === "needs_approval") return "awaiting_approval";
+    return ["scheduled", "approved"].includes(facts.scheduleState) ? "pending" : "unknown";
   }
   return stateWord(facts, facts.state);
 }
@@ -338,6 +340,7 @@ type Class =
   | "removing"
   | "flight"
   | "waiting"
+  | "approval"
   | "live"
   | "not_live"
   | "failed"
@@ -357,6 +360,7 @@ const CLASS_OF_WORD: Partial<Record<WordKey, Class>> = {
   published_draft_delivered: "not_live",
   published_scheduled: "not_live",
   pending: "waiting",
+  awaiting_approval: "approval",
   draft: "draft",
   failed: "failed",
   missed: "missed",
@@ -428,6 +432,7 @@ function pick(count: (c: Class) => number, counted: number): HeadlineKey | null 
   if (count("attention") > 0) return "needs_attention";
   if (count("removing") > 0) return "removing";
   if (count("flight") > 0) return "publishing";
+  if (count("approval") > 0) return "in_review";
   if (count("waiting") > 0) return "scheduled";
   if (counted === 0) return null;
   if (count("live") === counted) return "published";

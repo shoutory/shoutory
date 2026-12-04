@@ -479,6 +479,147 @@ export async function fulfilApproval(page: Page, workspace: string): Promise<voi
   );
 }
 
+const ARQ = (n: number) => `0190a000-0000-7000-8000-0000000ad${String(n).padStart(3, "0")}`;
+const APPROVAL_POST = "0190a000-0000-7000-8000-0000000ad0f0";
+const APPROVAL_MEDIUM = "0190a000-0000-7000-8000-0000000ad2d0";
+const APPROVAL_CHANNEL = "0190a000-0000-7000-8000-0000000ad1c0";
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+// Five waiting requests: one that can be approved, one with a mixed-direction text, one that is stale, one to delete
+// (decided on its own screen) and one at the second step.
+const inboxRow = (n: number, change: object = {}) => ({
+  request_id: ARQ(n),
+  post_id: APPROVAL_POST,
+  kind: "publish",
+  version_no: 2,
+  current_step: 1,
+  step_count: 2,
+  due_at: "2099-06-01T06:00:00.000Z",
+  stale: false,
+  created_at: "2026-12-01T09:00:00.000Z",
+  preview: "Our guide to a calm morning",
+  channels: ["Shop page"],
+  thumb_media_id: null,
+  ...change,
+});
+const INBOX_ANSWER = {
+  items: [
+    inboxRow(1),
+    inboxRow(2, { preview: "إطلاق الموسم Spring launch", thumb_media_id: APPROVAL_MEDIUM }),
+    inboxRow(3, { stale: true, preview: "A post changed after it was submitted" }),
+    inboxRow(4, { kind: "delete", preview: "A post to take down" }),
+    inboxRow(5, { current_step: 2, due_at: null, preview: "Waiting at the second step" }),
+  ],
+  next_cursor: null,
+};
+
+const REQUEST_ANSWER = {
+  request_id: ARQ(1),
+  post_id: APPROVAL_POST,
+  kind: "publish",
+  state: "open",
+  closed_reason: null,
+  version_id: "0190a000-0000-7000-8000-0000000ad3e0",
+  version_no: 2,
+  current_step: 1,
+  cycle: 1,
+  created_at: "2026-12-01T09:00:00.000Z",
+  stale: false,
+  successor_request_id: null,
+  successor_version_no: null,
+  steps: [
+    {
+      step_no: 1,
+      kind: "members",
+      role_key: null,
+      role_label: null,
+      min_approvals: 1,
+      approvals: 0,
+      approvers: [
+        { name: "Rana Haddad", former_member: false },
+        { name: null, former_member: true },
+      ],
+    },
+    {
+      step_no: 2,
+      kind: "role",
+      role_key: "admin",
+      role_label: "Admin",
+      min_approvals: 1,
+      approvals: 0,
+      approvers: [],
+    },
+  ],
+  decisions: [],
+  can_decide: true,
+  decide_reason: null,
+  can_withdraw: false,
+  can_override: false,
+  variants: [
+    {
+      variant_id: "0190a000-0000-7000-8000-0000000ad4f0",
+      channel: { id: APPROVAL_CHANNEL, display_name: "Shop page", handle: "@shop" },
+      locale: "ar",
+      post_type: "image",
+      text: "Our guide to a calm morning، دليلنا لصباح هادئ",
+      parts: [],
+      settings: [
+        { key: "first_comment", value: "More at the link", source: "set" },
+        { key: "link_preview", value: true, source: "default" },
+      ],
+      media: [{ media_id: APPROVAL_MEDIUM, alt_text: "A cup of tea by a window", crop: null }],
+      schedule: {
+        local_due: "2099-06-01T09:00:00",
+        due_tz: "Africa/Cairo",
+        due_at: "2099-06-01T06:00:00.000Z",
+      },
+    },
+  ],
+};
+
+// The image's workspace is a personal one, which has no approvals, so its list answer says it is shared.
+async function shareInList(page: Page, workspace: string): Promise<void> {
+  await page.route(/\/api\/v1\/workspaces\?/, async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { data: { id: string; organization_type: string }[] };
+    for (const row of body.data) if (row.id === workspace) row.organization_type = "agency";
+    return route.fulfill({ response: answer, json: body });
+  });
+}
+
+export async function fulfilApprovalInbox(page: Page, workspace: string): Promise<void> {
+  const base = `/api/v1/workspaces/${workspace}`;
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await shareInList(page, workspace);
+  await page.route(
+    (url) => url.pathname === `${base}/approval-requests`,
+    (route) => route.fulfill(reply({ data: INBOX_ANSWER })),
+  );
+  await page.route(`**${base}/media/*/derivatives/thumb`, (route) =>
+    route.fulfill({ contentType: "image/png", body: PIXEL }),
+  );
+}
+
+export async function fulfilApprovalRequest(page: Page, workspace: string): Promise<void> {
+  const base = `/api/v1/workspaces/${workspace}`;
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await shareInList(page, workspace);
+  // The undo window is read against the clock, so the answer is made as the screen asks.
+  await page.route(
+    (url) => url.pathname === `${base}/approval-requests/${ARQ(1)}`,
+    (route) => {
+      const until = new Date(Date.now() + 8 * 60_000).toISOString();
+      return route.fulfill(reply({ data: { ...REQUEST_ANSWER, undo_until: until } }));
+    },
+  );
+  await page.route(`**${base}/media/*/derivatives/thumb`, (route) =>
+    route.fulfill({ contentType: "image/png", body: PIXEL }),
+  );
+}
+
 // Two ideas, one whose title mixes directions and one a draft was already made from.
 const IDEAS_ANSWER = [
   {
@@ -1081,6 +1222,25 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   {
+    id: "approvals",
+    pattern: "/w/:ws/approvals",
+    audience: "founder",
+    scrollRegions: ["approval-inbox-scroll"],
+    open: async (page, context) => {
+      await fulfilApprovalInbox(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/approvals`)(page, context);
+    },
+  },
+  {
+    id: "approval-request",
+    pattern: "/w/:ws/approvals/:request",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilApprovalRequest(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/approvals/${ARQ(1)}`)(page, context);
+    },
+  },
+  {
     id: "ideas",
     pattern: "/w/:ws/ideas",
     audience: "founder",
@@ -1180,7 +1340,30 @@ const selectAllFiles = async (page: Page) => {
   await page.keyboard.press("ControlOrMeta+A");
 };
 
+const requestDialog = (id: string, button: string, titleId: string): Dialog => ({
+  id,
+  screen: "approval-request",
+  titleId,
+  open: async (page) => {
+    await page.getByTestId(button).click();
+    await dialog(page);
+  },
+});
+
 export const DIALOGS: readonly Dialog[] = [
+  requestDialog("approval-reject", "approval-reject", "approval.reject.title"),
+  requestDialog("approval-changes", "approval-request-changes", "approval.changes.title"),
+  requestDialog("approval-undo", "approval-undo", "approval.undo.title"),
+  {
+    id: "approval-bulk",
+    screen: "approvals",
+    titleId: "approval.bulk.title",
+    open: async (page) => {
+      await page.getByTestId("approval-row").first().locator("label").click();
+      await page.getByTestId("approval-bulk").click();
+      await dialog(page);
+    },
+  },
   {
     id: "post-delete",
     screen: "post-detail",

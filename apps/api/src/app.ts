@@ -241,7 +241,7 @@ function registerPlanningRoutes(
   registerRss(app, options);
   registerEvergreen(app, providers, options);
   registerApprovalPolicy(app, options.auth);
-  registerApprovalRequests(app, options.auth, providers);
+  registerApprovalRequests(app, options.auth, providers, options.logger);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);
   if (options.shortenerFetch) {

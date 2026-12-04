@@ -11,6 +11,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { channelSchema, RECONNECTABLE } from "../channels/channel-facts";
 import { Composer, type Initial, type Refs } from "./composer-body";
 import {
+  approvalOf,
   type Detail,
   type Doc,
   detailSchema,
@@ -165,7 +166,7 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
           onCreated={markCreated}
           onRefresh={refresh}
           targets={detail.status === "done" && detail.data ? detail.data.targets : []}
-          approvalCovers={detail.status === "done" && detail.data ? detail.data.approval_covers : false}
+          approval={approvalOf(detail.status === "done" ? detail.data : null)}
           canEdit={canEdit}
           reason={reason}
         />

@@ -1,0 +1,229 @@
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { type RequestAnswer, requestAnswer } from "@shoutory/core/approval/view-model";
+import { type ReactNode, useState } from "react";
+import { Link, useParams } from "react-router";
+import { useLoad } from "../../../account/use-load";
+import { formatNumber } from "../../../i18n/i18n";
+import { ForbiddenPage, NotFoundPage } from "../../../pages/system-pages";
+import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
+import { Banner } from "../../../ui/banner";
+import { DirText } from "../../../ui/dir-text";
+import { ErrorPanel } from "../../../ui/error-panel";
+import { LoadingStatus } from "../../../ui/loading-status";
+import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { useKindWord, useStateWord } from "../approval-words";
+import { ActionBar } from "./request-actions";
+import { VariantCard } from "./variant-card";
+
+// The request screen: the request as it will publish, who decides at which step, and what the signed-in member may do next. What the
+// buttons offer comes from the server's answer; this screen holds no rule about roles.
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function Staleness({ ws, view }: { ws: string; view: RequestAnswer }) {
+  const prefs = useFormatPrefs();
+  if (view.successor_request_id !== null && view.successor_version_no !== null) {
+    return (
+      <Banner tone="attention">
+        <Trans id="approval.stale.replaced">This request was replaced because the post changed.</Trans>{" "}
+        <Link
+          to={`/w/${ws}/approvals/${view.successor_request_id}`}
+          className="text-link underline"
+          data-testid="approval-successor"
+        >
+          <Trans id="approval.stale.review">
+            Review version {formatNumber(view.successor_version_no, prefs)}
+          </Trans>
+        </Link>
+      </Banner>
+    );
+  }
+  if (!view.stale) return null;
+  return (
+    <Banner tone="attention">
+      <span data-testid="approval-stale">
+        <Trans id="approval.stale.changed">
+          This post changed after it was submitted. Decisions are off until it is submitted again.
+        </Trans>
+      </span>{" "}
+      <Link to={`/w/${ws}/posts/${view.post_id}`} className="text-link underline">
+        <Trans id="approval.stale.open_post">Open the post</Trans>
+      </Link>
+    </Banner>
+  );
+}
+
+function Steps({ view }: { view: RequestAnswer }) {
+  const prefs = useFormatPrefs();
+  const { t } = useLingui();
+  return (
+    <ol className="flex flex-col gap-2" data-testid="approval-steps">
+      {view.steps.map((step) => (
+        <li
+          key={step.step_no}
+          data-testid="approval-step"
+          data-current={step.step_no === view.current_step && view.state === "open"}
+        >
+          <strong>
+            {t({ id: "approval.request.step_label", message: `Step ${formatNumber(step.step_no, prefs)}` })}
+          </strong>
+          {": "}
+          {step.kind === "role" ? (
+            <DirText>{step.role_label ?? step.role_key ?? ""}</DirText>
+          ) : (
+            <DirText>
+              {step.approvers
+                .map((who) =>
+                  who.former_member
+                    ? t({ id: "approval.former_member", message: "former member" })
+                    : (who.name ?? ""),
+                )
+                .join(", ")}
+            </DirText>
+          )}
+          {" · "}
+          {t({
+            id: "approval.step.progress",
+            message: `${formatNumber(step.approvals, prefs)} of ${formatNumber(step.min_approvals, prefs)} approvals`,
+          })}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Decisions({ view }: { view: RequestAnswer }) {
+  const { t } = useLingui();
+  if (view.decisions.length === 0) return null;
+  const words = {
+    approve: t({ id: "approval.decision.approve", message: "approved" }),
+    request_changes: t({ id: "approval.decision.changes", message: "requested changes" }),
+    reject: t({ id: "approval.decision.reject", message: "rejected" }),
+    comment: t({ id: "approval.decision.comment", message: "commented" }),
+  };
+  return (
+    <ul className="flex flex-col gap-2" data-testid="approval-decisions">
+      {view.decisions.map((row) => (
+        <li
+          key={`${row.decided_at}-${row.step_no}-${row.decision}-${row.name ?? ""}`}
+          data-testid="approval-decision"
+        >
+          {row.former_member ? (
+            <Trans id="approval.former_member">former member</Trans>
+          ) : (
+            <DirText>{row.name ?? ""}</DirText>
+          )}{" "}
+          {words[row.decision]} <LocalizedDateTime value={new Date(row.decided_at)} timeZone={zone()} />
+          {row.comment ? (
+            <blockquote dir="auto" className="ms-3 border-s-2 border-border ps-3">
+              {row.comment}
+            </blockquote>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Header({ view }: { view: RequestAnswer }) {
+  const { t } = useLingui();
+  const kindWord = useKindWord();
+  const stateWord = useStateWord();
+  const prefs = useFormatPrefs();
+  return (
+    <header className="flex flex-col gap-1">
+      <h1 tabIndex={-1} className="font-heading text-2xl outline-none">
+        <Trans id="approval.request.title">Approval request</Trans>
+      </h1>
+      <p data-testid="approval-summary">
+        {kindWord(view.kind)}
+        {" · "}
+        {t({ id: "approval.request.version", message: `version ${formatNumber(view.version_no, prefs)}` })}
+        {" · "}
+        <span data-testid="approval-state" data-state={view.state}>
+          {stateWord(view.state, view.closed_reason)}
+        </span>
+      </p>
+    </header>
+  );
+}
+
+function Request({ ws, view, onChanged }: { ws: string; view: RequestAnswer; onChanged: () => void }) {
+  const [said, setSaid] = useState<ReactNode>(null);
+  const { t } = useLingui();
+  const targets = view.variants.length;
+  return (
+    <div className="flex flex-col gap-5" data-testid="approval-request">
+      <Header view={view} />
+      <Staleness ws={ws} view={view} />
+      <div role="status" data-testid="approval-said">
+        {said === null ? null : (
+          <Banner tone="info" announce={false}>
+            {said}
+          </Banner>
+        )}
+      </div>
+      <ActionBar
+        ws={ws}
+        view={view}
+        onDone={(message, changed) => {
+          setSaid(message);
+          if (changed) onChanged();
+        }}
+      />
+      <Steps view={view} />
+      <Decisions view={view} />
+      <section
+        className="flex flex-col gap-3"
+        aria-label={t({ id: "approval.variants.label", message: "What will publish" })}
+      >
+        <h2 className="font-heading text-xl">
+          {t({
+            id: "approval.variants.title",
+            message: plural(targets, {
+              one: "What will publish: 1 target",
+              other: `What will publish: ${targets} targets`,
+            }),
+          })}
+        </h2>
+        {view.variants.map((one) => (
+          <VariantCard key={one.variant_id} ws={ws} view={one} />
+        ))}
+      </section>
+    </div>
+  );
+}
+
+export function ApprovalRequestPage() {
+  const { ws = "", request = "" } = useParams();
+  const shell = useShellData();
+  const allowed = useCan(ws, "posts.view");
+  const load = useLoad(requestAnswer, `/api/v1/workspaces/${ws}/approval-requests/${request}`);
+  const mine = "error" in shell ? undefined : shell.workspaces.find((one) => one.id === ws);
+  if (isUnknownWorkspace(shell, ws) || mine?.organization_type === "personal") return <NotFoundPage />;
+  if (!allowed) return <ForbiddenPage />;
+  const { state } = load;
+  if (state.status === "failed") {
+    if (state.error.state === "forbidden") return <ForbiddenPage />;
+    if (state.error.state === "not_found") return <NotFoundPage />;
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={state.error}
+        what={<Trans id="approval.request.load.what">We could not load this request</Trans>}
+        meaning={<Trans id="approval.request.load.meaning">Nothing was changed. Try again.</Trans>}
+        onRetry={load.reload}
+      />
+    );
+  }
+  if (state.status === "loading") {
+    return (
+      <LoadingStatus
+        label={<Trans id="approval.request.loading">Loading the request</Trans>}
+        retry={load.reload}
+        className="min-h-24"
+      />
+    );
+  }
+  return <Request ws={ws} view={state.data} onChanged={load.refresh} />;
+}

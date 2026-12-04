@@ -35,6 +35,11 @@ const CASES: [string, ActionFacts, string[]][] = [
     ["schedule", "publish_now", "unschedule", "duplicate"],
   ],
   [
+    "a target waiting for approval",
+    base("editor", { scheduleState: "needs_approval" }),
+    ["edit", "schedule", "duplicate"],
+  ],
+  [
     "a waiting operation to a non-author editor",
     base("editor", { scheduleState: "in_progress", operation: { state: "pending", effect: "none" } }),
     ["duplicate"],

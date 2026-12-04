@@ -37,12 +37,19 @@ const live = (channel: string, text: string, actions: string[]) => ({
 interface Setup {
   edit?: (call: Call) => Response;
   both?: boolean;
+  waiting?: boolean;
   state?: unknown;
   variables?: unknown[];
 }
 
+// A post that waits for approval: the server lists Edit for it, but nothing went out.
+const waitingForApproval = () => {
+  const part = live(CH.short, "Waiting words", ["edit", "duplicate"]);
+  return { ...part, target: { ...part.target, schedule_state: "needs_approval", published_at: null } };
+};
+
 async function open(setup: Setup = {}) {
-  const parts = [live(CH.short, "Live words", ["edit", "duplicate"])];
+  const parts = [setup.waiting ? waitingForApproval() : live(CH.short, "Live words", ["edit", "duplicate"])];
   if (setup.both) parts.push(live(CH.thread, "Other words", ["duplicate"]));
   const stub = stubComposerApi({
     answer: (call) => {
@@ -121,6 +128,14 @@ describe("editing a post that is live", () => {
     const [call] = callsOf(stub, "POST", `/posts/${POST}/edit`);
     const body = call?.body as { draft: { variants: { text: string }[] } };
     expect(body.draft.variants.map((one) => one.text)).toEqual(["Hi Joe"]);
+  });
+});
+
+describe("a post that waits for approval", () => {
+  it("opens with the submit button, not the edit of a live post", async () => {
+    await open({ waiting: true });
+    expect(byId("schedule-submit")).not.toBeNull();
+    expect(byId("edit-submit")).toBeNull();
   });
 });
 

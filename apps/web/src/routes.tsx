@@ -24,7 +24,9 @@ import { StepUpProvider } from "./auth/step-up";
 import { TwoFactorSetupPage } from "./auth/two-factor-setup";
 import { VerifyPage } from "./auth/verify";
 import { BillingPage } from "./billing/billing";
+import { ApprovalInboxPage } from "./features/approval/inbox/inbox-page";
 import { ApprovalPolicyPage } from "./features/approval/policy-editor/policy-editor";
+import { ApprovalRequestPage } from "./features/approval/request/request-page";
 import { CampaignsPage } from "./features/campaigns/campaigns-page";
 import { ChannelDetailPage } from "./features/channels/channel-detail";
 import { ChannelsHubPage } from "./features/channels/channels-hub";
@@ -110,6 +112,8 @@ const TITLES = {
   utmPresets: msg({ id: "links.presets.title", message: "UTM presets" }),
   shortener: msg({ id: "links.shortener.title", message: "Link shortener" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
+  approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
+  approvalRequest: msg({ id: "approval.request.title", message: "Approval request" }),
   billing: msg({ id: "billing.title", message: "Billing" }),
   members: msg({ id: "members.title", message: "Members" }),
   admin: msg({ id: "admin.title", message: "Admin" }),
@@ -382,6 +386,18 @@ export const routes: RouteObject[] = [
                   isUnknownWorkspace(shell, params.ws),
                 ),
                 element: <ApprovalPolicyPage />,
+              },
+              {
+                path: "w/:ws/approvals",
+                handle: titled(TITLES.approvals, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <ApprovalInboxPage />,
+              },
+              {
+                path: "w/:ws/approvals/:request",
+                handle: titled(TITLES.approvalRequest, (shell, params) =>
+                  isUnknownWorkspace(shell, params.ws),
+                ),
+                element: <ApprovalRequestPage />,
               },
               {
                 path: "w/:ws/settings/members",

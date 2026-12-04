@@ -1,3 +1,4 @@
+import { reviewerSteps } from "@shoutory/core/approval/view-model";
 import { type Draft, draftSchema, supportsVariant, typeFor, type Variant } from "@shoutory/core/content";
 import { hashtagCount } from "@shoutory/core/content/hashtags";
 import { renderMentions } from "@shoutory/core/content/mentions";
@@ -99,8 +100,20 @@ export const detailSchema = z.object({
   variants: z.array(detailVariant),
   targets: z.array(target),
   approval_covers: z.boolean().default(false),
+  approval_reviewers: reviewerSteps.optional(),
 });
 export type Detail = z.infer<typeof detailSchema>;
+
+/** Whether an approval policy covers the post, so scheduling it asks for approval, and who reviews it. */
+export interface Approval {
+  covers: boolean;
+  reviewers: z.infer<typeof reviewerSteps> | undefined;
+}
+
+export const approvalOf = (detail: Detail | null | undefined): Approval => ({
+  covers: detail?.approval_covers ?? false,
+  reviewers: detail?.approval_reviewers,
+});
 
 /** One channel's variant as the person edits it: the text and files may follow the base or be their own. */
 export interface VariantDoc {

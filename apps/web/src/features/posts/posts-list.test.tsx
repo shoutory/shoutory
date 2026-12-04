@@ -187,6 +187,11 @@ describe("the headline of a row", () => {
   it.each<[string, Record<string, unknown>[], string]>([
     ["every target live", [{}, {}], "Published"],
     ["one still waiting", [{}, { operation_state: "pending", published_at: null }], "Scheduled"],
+    [
+      "one waiting for approval",
+      [{ operation_state: null, schedule_state: "needs_approval", published_at: null }],
+      "In review",
+    ],
     ["one needing a check", [{}, { operation_state: "needs_human", published_at: null }], "Needs attention"],
     ["one failed", [{}, { operation_state: "failed", published_at: null }], "Partly published"],
     ["all failed", [{ operation_state: "failed", published_at: null }], "Failed"],

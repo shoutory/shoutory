@@ -1,6 +1,8 @@
+import { type ReviewerSteps, reviewerSteps } from "@shoutory/core/approval/view-model";
 import type { Permission } from "@shoutory/core/authz";
 import { draftSchema } from "@shoutory/core/content";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
+import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { Throttle } from "../../auth/throttle.js";
@@ -180,6 +182,16 @@ function registerVersion(app: App): void {
   });
 }
 
+// The steps of the active policy with the names of their active members, for the composer's "Submit for approval".
+async function reviewersOf(tx: TenantTx, workspace: string): Promise<ReviewerSteps | null> {
+  const { reviewers } = await callDefiner<{ reviewers: unknown }>(
+    tx,
+    "SELECT app.approval_reviewers($1) AS reviewers",
+    [workspace],
+  );
+  return reviewers === null ? null : reviewerSteps.parse(reviewers);
+}
+
 function registerGet(app: App, providers: Providers, now: () => Date): void {
   defineRoute(app, {
     method: "get",
@@ -214,10 +226,17 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         confirming: target.confirms && target.operation !== null && waiting.has(target.operation.id),
       }));
       const approval_covers = covers.rows[0]?.covered === true;
+      const approval_reviewers = approval_covers ? await reviewersOf(tx, scope.workspaceId) : undefined;
       return answer(
         c,
         200,
-        { ...post, targets: shown, first_confirmed, approval_covers },
+        {
+          ...post,
+          targets: shown,
+          first_confirmed,
+          approval_covers,
+          ...(approval_reviewers ? { approval_reviewers } : {}),
+        },
         post.current_version_id,
       );
     },

@@ -8733,3 +8733,574 @@ msgstr "No one but the person who made this can approve its posts. Change the ap
 #. js-lingui-explicit-id
 msgid "import.row.no_eligible_approver"
 msgstr "No one but you can approve this post. Change the approval steps and import the row again."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.title"
+msgstr "Approvals"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.loading"
+msgstr "Loading the waiting requests"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.load.what"
+msgstr "We could not load the waiting requests"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.empty.title"
+msgstr "Nothing is waiting for you"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.empty.body"
+msgstr "When a post needs your approval it appears here. Requests you wrote, or already decided, are not listed."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_post"
+msgstr "Post"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_asks"
+msgstr "Asks for"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_step"
+msgstr "Step"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_due"
+msgstr "Due"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.no_text"
+msgstr "(no text)"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.no_due"
+msgstr "No due time"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(item.current_step, prefs)
+#. placeholder {1}: formatNumber(item.step_count, prefs)
+msgid "approval.inbox.step"
+msgstr "{0} of {1}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(item.version_no, prefs)
+msgid "approval.inbox.version"
+msgstr "version {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.select_all"
+msgstr "Select every request that can be approved here"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.select_one"
+msgstr "Select this request"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.why.not_publish"
+msgstr "Only a request to publish can be approved here. Open it to decide."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.why.stale"
+msgstr "This post changed after it was submitted. Open it to review."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.why.other_step"
+msgstr "It is at another step than the ones you selected."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.more.what"
+msgstr "We could not load more requests"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.more.meaning"
+msgstr "The ones above are still here. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.bulk_none"
+msgstr "Select the requests to approve."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(BULK_APPROVE_MAX, prefs)
+msgid "approval.inbox.bulk_cap"
+msgstr "You can approve up to {0} at once."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(count, prefs)
+msgid "approval.inbox.bulk"
+msgstr "{count, plural, =0 {Approve selected} one {Approve 1 selected} other {Approve {0} selected}}"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.title"
+msgstr "Approve selected requests"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: items.length
+#. placeholder {1}: formatNumber(items.length, prefs)
+msgid "approval.bulk.summary"
+msgstr "{0, plural, one {You are about to approve 1 request.} other {You are about to approve {1} requests.}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(item.version_no, prefs)
+msgid "approval.bulk.version"
+msgstr "version {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.note"
+msgstr "Approving does not publish now. Each post goes out at its own time, and each request is checked again first: one that changed or was decided meanwhile is skipped and listed afterwards."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.approved"
+msgstr "Approved."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.recorded"
+msgstr "Your approval is recorded; the next step decides."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.failed.what"
+msgstr "We could not approve the requests"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.failed.meaning"
+msgstr "Check the list and try again."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.close"
+msgstr "Close"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.confirm"
+msgstr "Approve"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.publish"
+msgstr "Publish"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.edit"
+msgstr "Edit of a published post"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.delete"
+msgstr "Delete of a published post"
+
+#. js-lingui-explicit-id
+msgid "approval.state.rejected"
+msgstr "Rejected"
+
+#. js-lingui-explicit-id
+msgid "approval.state.open"
+msgstr "Waiting for approval"
+
+#. js-lingui-explicit-id
+msgid "approval.state.approved"
+msgstr "Approved"
+
+#. js-lingui-explicit-id
+msgid "approval.state.changes_requested"
+msgstr "Changes requested"
+
+#. js-lingui-explicit-id
+msgid "approval.state.withdrawn"
+msgstr "Withdrawn"
+
+#. js-lingui-explicit-id
+msgid "approval.state.invalidated"
+msgstr "No longer valid"
+
+#. js-lingui-explicit-id
+msgid "approval.state.no_approver"
+msgstr "No one can approve"
+
+#. js-lingui-explicit-id
+msgid "approval.reason.already_decided"
+msgstr "This request is already decided."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.not_open"
+msgstr "This request is closed."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.own_post"
+msgstr "You wrote this post; another approver must review it."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.not_in_step"
+msgstr "This step is for other approvers."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.role_lost"
+msgstr "You no longer hold the role this step needs."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.stale"
+msgstr "This post changed after it was submitted. Review the new version."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.window_closed"
+msgstr "The network no longer allows this edit, so it cannot be approved."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.refused"
+msgstr "This request could not be approved."
+
+#. js-lingui-explicit-id
+msgid "approval.request.title"
+msgstr "Approval request"
+
+#. js-lingui-explicit-id
+msgid "approval.request.loading"
+msgstr "Loading the request"
+
+#. js-lingui-explicit-id
+msgid "approval.request.load.what"
+msgstr "We could not load this request"
+
+#. js-lingui-explicit-id
+msgid "approval.request.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(view.version_no, prefs)
+msgid "approval.request.version"
+msgstr "version {0}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(step.step_no, prefs)
+msgid "approval.request.step_label"
+msgstr "Step {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.former_member"
+msgstr "former member"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(step.approvals, prefs)
+#. placeholder {1}: formatNumber(step.min_approvals, prefs)
+msgid "approval.step.progress"
+msgstr "{0} of {1} approvals"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.approve"
+msgstr "approved"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.changes"
+msgstr "requested changes"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.reject"
+msgstr "rejected"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.comment"
+msgstr "commented"
+
+#. js-lingui-explicit-id
+msgid "approval.variants.label"
+msgstr "What will publish"
+
+#. js-lingui-explicit-id
+msgid "approval.variants.title"
+msgstr "{targets, plural, one {What will publish: 1 target} other {What will publish: {targets} targets}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: view.channel.display_name
+msgid "approval.variant.label"
+msgstr "Post to {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.variant.goes_out"
+msgstr "Goes out"
+
+#. js-lingui-explicit-id
+msgid "approval.setting.default"
+msgstr "(default)"
+
+#. js-lingui-explicit-id
+msgid "approval.setting.yes"
+msgstr "Yes"
+
+#. js-lingui-explicit-id
+msgid "approval.setting.no"
+msgstr "No"
+
+#. js-lingui-explicit-id
+msgid "approval.media.no_alt"
+msgstr "No alt text"
+
+#. js-lingui-explicit-id
+msgid "approval.media.cropped"
+msgstr "Cropped"
+
+#. js-lingui-explicit-id
+msgid "approval.stale.replaced"
+msgstr "This request was replaced because the post changed."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(view.successor_version_no, prefs)
+msgid "approval.stale.review"
+msgstr "Review version {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.stale.changed"
+msgstr "This post changed after it was submitted. Decisions are off until it is submitted again."
+
+#. js-lingui-explicit-id
+msgid "approval.stale.open_post"
+msgstr "Open the post"
+
+#. js-lingui-explicit-id
+msgid "approval.approve"
+msgstr "Approve"
+
+#. js-lingui-explicit-id
+msgid "approval.dialog.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.button"
+msgstr "Request changes"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.title"
+msgstr "Request changes"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.confirm"
+msgstr "Request changes"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.note"
+msgstr "What should change"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.impact"
+msgstr "The request closes and the post goes back to its author with your note. It needs a new request to be approved."
+
+#. js-lingui-explicit-id
+msgid "approval.reject.button"
+msgstr "Reject"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.title"
+msgstr "Reject"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.confirm"
+msgstr "Reject"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.note"
+msgstr "Why you are rejecting it"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.impact"
+msgstr "The request closes as rejected and the author can read your note. The post does not publish."
+
+#. js-lingui-explicit-id
+msgid "approval.undo.button"
+msgstr "Undo my approval"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.title"
+msgstr "Undo your approval"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.confirm"
+msgstr "Undo my approval"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.until"
+msgstr "You can undo until"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.impact"
+msgstr "The request opens again at step 1 and every approver decides again."
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.button"
+msgstr "Withdraw request"
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.title"
+msgstr "Withdraw this request"
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.confirm"
+msgstr "Withdraw"
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.impact"
+msgstr "The request closes and the post is not published. It needs a new request before it can go out. Nothing is deleted."
+
+#. js-lingui-explicit-id
+msgid "approval.override.button"
+msgstr "Publish without approval"
+
+#. js-lingui-explicit-id
+msgid "approval.override.title"
+msgstr "Publish without approval"
+
+#. js-lingui-explicit-id
+msgid "approval.override.confirm"
+msgstr "Publish without approval"
+
+#. js-lingui-explicit-id
+msgid "approval.override.reason"
+msgstr "Reason"
+
+#. js-lingui-explicit-id
+msgid "approval.override.impact"
+msgstr "This approves the request for the approvers and lets the post go out at its time. Your name and your reason stay on the record. You will be asked for your password or code again."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: n
+msgid "approval.done.approved"
+msgstr "Approved version {n}."
+
+#. js-lingui-explicit-id
+msgid "approval.done.approved_delete"
+msgstr "Approved."
+
+#. js-lingui-explicit-id
+msgid "approval.done.recorded"
+msgstr "Your approval is recorded. The next step decides."
+
+#. js-lingui-explicit-id
+msgid "approval.done.rejected"
+msgstr "Rejected. The author can read your note."
+
+#. js-lingui-explicit-id
+msgid "approval.done.changes"
+msgstr "Changes requested. The author can read your note."
+
+#. js-lingui-explicit-id
+msgid "approval.done.stale"
+msgstr "This post changed after it was submitted, so nothing was recorded. Review the new version."
+
+#. js-lingui-explicit-id
+msgid "approval.done.override"
+msgstr "Approved without the approvers. Your reason is on the record."
+
+#. js-lingui-explicit-id
+msgid "approval.done.undo"
+msgstr "Your approval is taken back. Every approver decides again from step 1."
+
+#. js-lingui-explicit-id
+msgid "approval.done.withdraw"
+msgstr "The request is withdrawn."
+
+#. js-lingui-explicit-id
+msgid "approval.fail.what"
+msgstr "We could not record your answer"
+
+#. js-lingui-explicit-id
+msgid "approval.fail.meaning"
+msgstr "Nothing was recorded. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.fail.lost.what"
+msgstr "This request changed before your answer arrived"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.title"
+msgstr "This post will be reviewed by"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.step"
+msgstr "Step {0}"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.portal"
+msgstr "The client, in the review portal"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.needed"
+msgstr "{0} approvals needed"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.item_failed"
+msgstr "This request could not be approved. Nothing was recorded for it."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.not_attempted"
+msgstr "This request was not tried because an earlier one failed."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.delete_window_closed"
+msgstr "The network no longer allows this delete, so it cannot be approved."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.capability_missing"
+msgstr "A channel on this post can no longer do this, so it cannot be approved."
+
+#. js-lingui-explicit-id
+msgid "approval.setting.custom"
+msgstr "Customised"
+
+#. js-lingui-explicit-id
+msgid "approval.type.text"
+msgstr "Text"
+
+#. js-lingui-explicit-id
+msgid "approval.type.image"
+msgstr "One image"
+
+#. js-lingui-explicit-id
+msgid "approval.type.multi_image"
+msgstr "Several images"
+
+#. js-lingui-explicit-id
+msgid "approval.type.video"
+msgstr "Video"
+
+#. js-lingui-explicit-id
+msgid "approval.type.document"
+msgstr "Document"
+
+#. js-lingui-explicit-id
+msgid "approval.type.article"
+msgstr "Article"
+
+#. js-lingui-explicit-id
+msgid "approval.type.reel"
+msgstr "Reel"
+
+#. js-lingui-explicit-id
+msgid "approval.type.story"
+msgstr "Story"
+
+#. js-lingui-explicit-id
+msgid "approval.type.event"
+msgstr "Event"
+
+#. js-lingui-explicit-id
+msgid "approval.type.offer"
+msgstr "Offer"
+
+#. js-lingui-explicit-id
+msgid "approval.type.other"
+msgstr "Post"
+
+#. js-lingui-explicit-id
+msgid "posts.target.awaiting_approval"
+msgstr "Waiting for approval"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.awaiting_approval"
+msgstr "Goes out <0/> once approved"

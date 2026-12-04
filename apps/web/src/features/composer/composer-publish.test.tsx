@@ -205,6 +205,26 @@ describe("a post an approval covers", () => {
     expect(byId("schedule-submit")?.textContent).toBe(label);
   });
 
+  it("names who will review the post, step by step, only when a policy covers it", async () => {
+    const reviewers = [
+      { step_no: 1, kind: "members", min_approvals: 2, role_label: null, names: ["Mona", "Ali"] },
+      { step_no: 2, kind: "portal", min_approvals: 1, role_label: null, names: [] },
+    ];
+    await open({
+      detail: () =>
+        detailOf([variantRow(CH.short, "Short words")], undefined, {}, undefined, {
+          approval_covers: true,
+          approval_reviewers: reviewers,
+        }),
+    });
+    const line = byId("approval-reviewers")?.textContent ?? "";
+    expect(line).toContain("Step 1: Mona, Ali (2 approvals needed)");
+    expect(line).toContain("Step 2: The client, in the review portal");
+    closeApp();
+    await open({});
+    expect(byId("approval-reviewers")).toBeNull();
+  });
+
   it("shows that the post waits for approval, not that it is scheduled, when the server says needs_approval", async () => {
     await open({
       detail: covered,
@@ -234,6 +254,30 @@ describe("a post an approval covers", () => {
     expect(seen[0]?.body).not.toHaveProperty("confirm_approval_reset");
     expect(seen[1]?.body).toMatchObject({ confirm_approval_reset: true });
     expect(byId("approval-submitted")).not.toBeNull();
+  });
+});
+
+describe("a changed post that waits for approval", () => {
+  it("says Submit for approval, not Update schedule", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
+    await open({
+      detail: () =>
+        detailOf(
+          [variantRow(CH.short, "Short words")],
+          ["edit", "schedule"],
+          { schedule_state: "needs_approval", due_at: "2026-12-01T09:00:00.000Z", due_tz: "Africa/Cairo" },
+          undefined,
+          { approval_covers: true },
+        ),
+      patch: () => json({ data: { id: POST, version_id: VERSION_2, pending_changes: [VARIANT] } }),
+    });
+    typeInto(document.querySelector('[data-testid="composer-base"]') as HTMLTextAreaElement, "Changed words");
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(byId("schedule-submit")?.textContent).toBe("Submit for approval");
   });
 });
 

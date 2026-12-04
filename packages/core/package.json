@@ -13,6 +13,10 @@
       "source": "./src/approval/policy.ts",
       "default": "./dist/approval/policy.js"
     },
+    "./approval/view-model": {
+      "source": "./src/approval/view-model.ts",
+      "default": "./dist/approval/view-model.js"
+    },
     "./audit/actions": {
       "source": "./src/audit/actions.ts",
       "default": "./dist/audit/actions.js"

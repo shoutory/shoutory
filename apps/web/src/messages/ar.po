@@ -8733,3 +8733,574 @@ msgstr "لا يستطيع أحد غير من أنشأ هذا المنشور ال
 #. js-lingui-explicit-id
 msgid "import.row.no_eligible_approver"
 msgstr "لا يستطيع أحد غيرك الموافقة على هذا المنشور. غيّر خطوات الموافقة واستورد الصف من جديد."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.title"
+msgstr "الموافقات"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.loading"
+msgstr "جارٍ تحميل الطلبات المنتظرة"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.load.what"
+msgstr "تعذّر تحميل الطلبات المنتظرة"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.empty.title"
+msgstr "لا شيء ينتظرك"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.empty.body"
+msgstr "حين يحتاج منشور إلى موافقتك يظهر هنا. لا تُعرض الطلبات التي كتبتها أنت أو التي قرّرت فيها من قبل."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_post"
+msgstr "المنشور"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_asks"
+msgstr "يطلب"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_step"
+msgstr "الخطوة"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.col_due"
+msgstr "الموعد"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.no_text"
+msgstr "(بلا نص)"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.no_due"
+msgstr "بلا موعد"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(item.current_step, prefs)
+#. placeholder {1}: formatNumber(item.step_count, prefs)
+msgid "approval.inbox.step"
+msgstr "{0} من {1}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(item.version_no, prefs)
+msgid "approval.inbox.version"
+msgstr "النسخة {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.select_all"
+msgstr "تحديد كل الطلبات التي يمكن الموافقة عليها هنا"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.select_one"
+msgstr "تحديد هذا الطلب"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.why.not_publish"
+msgstr "لا تُقبل هنا الموافقة إلا على طلب النشر. افتحه لتقرّر."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.why.stale"
+msgstr "تغيّر هذا المنشور بعد تقديمه. افتحه لتراجعه."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.why.other_step"
+msgstr "هو في خطوة غير خطوة الطلبات التي حدّدتها."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.more.what"
+msgstr "تعذّر تحميل مزيد من الطلبات"
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.more.meaning"
+msgstr "ما سبق ما زال ظاهرًا. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.inbox.bulk_none"
+msgstr "حدّد الطلبات التي تريد الموافقة عليها."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(BULK_APPROVE_MAX, prefs)
+msgid "approval.inbox.bulk_cap"
+msgstr "يمكنك الموافقة على {0} طلبًا كحدٍّ أقصى دفعة واحدة."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(count, prefs)
+msgid "approval.inbox.bulk"
+msgstr "{count, plural, =0 {الموافقة على المحدّد} zero {الموافقة على المحدّد} one {الموافقة على طلب واحد محدّد} two {الموافقة على طلبين محدّدين} few {الموافقة على {0} طلبات محدّدة} many {الموافقة على {0} طلبًا محدّدًا} other {الموافقة على {0} طلب محدّد}}"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.title"
+msgstr "الموافقة على الطلبات المحدّدة"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: items.length
+#. placeholder {1}: formatNumber(items.length, prefs)
+msgid "approval.bulk.summary"
+msgstr "{0, plural, zero {لا طلبات للموافقة عليها.} one {أنت على وشك الموافقة على طلب واحد.} two {أنت على وشك الموافقة على طلبين.} few {أنت على وشك الموافقة على {1} طلبات.} many {أنت على وشك الموافقة على {1} طلبًا.} other {أنت على وشك الموافقة على {1} طلب.}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(item.version_no, prefs)
+msgid "approval.bulk.version"
+msgstr "النسخة {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.note"
+msgstr "الموافقة لا تنشر الآن. يخرج كل منشور في موعده، ويُفحص كل طلب مرة أخرى قبل ذلك: الطلب الذي تغيّر أو قُرِّر فيه في الأثناء يُتخطّى ويُذكر بعد ذلك."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.approved"
+msgstr "تمت الموافقة."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.recorded"
+msgstr "سُجّلت موافقتك؛ والخطوة التالية تقرّر."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.failed.what"
+msgstr "تعذّرت الموافقة على الطلبات"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.failed.meaning"
+msgstr "راجع القائمة وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.close"
+msgstr "إغلاق"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.confirm"
+msgstr "موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.publish"
+msgstr "نشر"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.edit"
+msgstr "تعديل منشور منشور"
+
+#. js-lingui-explicit-id
+msgid "approval.kind.delete"
+msgstr "حذف منشور منشور"
+
+#. js-lingui-explicit-id
+msgid "approval.state.rejected"
+msgstr "مرفوض"
+
+#. js-lingui-explicit-id
+msgid "approval.state.open"
+msgstr "بانتظار الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.state.approved"
+msgstr "تمت الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.state.changes_requested"
+msgstr "طُلبت تعديلات"
+
+#. js-lingui-explicit-id
+msgid "approval.state.withdrawn"
+msgstr "مسحوب"
+
+#. js-lingui-explicit-id
+msgid "approval.state.invalidated"
+msgstr "لم يعد صالحًا"
+
+#. js-lingui-explicit-id
+msgid "approval.state.no_approver"
+msgstr "لا أحد يستطيع الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.reason.already_decided"
+msgstr "تم البتّ في هذا الطلب من قبل."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.not_open"
+msgstr "هذا الطلب مغلق."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.own_post"
+msgstr "أنت كتبت هذا المنشور؛ يجب أن يراجعه موافق آخر."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.not_in_step"
+msgstr "هذه الخطوة لموافقين آخرين."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.role_lost"
+msgstr "لم تعد تملك الدور الذي تحتاجه هذه الخطوة."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.stale"
+msgstr "تغيّر هذا المنشور بعد تقديمه. راجع النسخة الجديدة."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.window_closed"
+msgstr "لم تعد الشبكة تسمح بهذا التعديل، لذلك لا يمكن الموافقة عليه."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.refused"
+msgstr "تعذّرت الموافقة على هذا الطلب."
+
+#. js-lingui-explicit-id
+msgid "approval.request.title"
+msgstr "طلب الموافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.request.loading"
+msgstr "جارٍ تحميل الطلب"
+
+#. js-lingui-explicit-id
+msgid "approval.request.load.what"
+msgstr "تعذّر تحميل هذا الطلب"
+
+#. js-lingui-explicit-id
+msgid "approval.request.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(view.version_no, prefs)
+msgid "approval.request.version"
+msgstr "النسخة {0}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(step.step_no, prefs)
+msgid "approval.request.step_label"
+msgstr "الخطوة {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.former_member"
+msgstr "عضو سابق"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(step.approvals, prefs)
+#. placeholder {1}: formatNumber(step.min_approvals, prefs)
+msgid "approval.step.progress"
+msgstr "{0} من {1} موافقات"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.approve"
+msgstr "وافق"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.changes"
+msgstr "طلب تعديلات"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.reject"
+msgstr "رفض"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.comment"
+msgstr "علّق"
+
+#. js-lingui-explicit-id
+msgid "approval.variants.label"
+msgstr "ما سيُنشر"
+
+#. js-lingui-explicit-id
+msgid "approval.variants.title"
+msgstr "{targets, plural, zero {ما سيُنشر: لا وجهات} one {ما سيُنشر: وجهة واحدة} two {ما سيُنشر: وجهتان} few {ما سيُنشر: {targets} وجهات} many {ما سيُنشر: {targets} وجهة} other {ما سيُنشر: {targets} وجهة}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: view.channel.display_name
+msgid "approval.variant.label"
+msgstr "منشور إلى {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.variant.goes_out"
+msgstr "يُنشر في"
+
+#. js-lingui-explicit-id
+msgid "approval.setting.default"
+msgstr "(افتراضي)"
+
+#. js-lingui-explicit-id
+msgid "approval.setting.yes"
+msgstr "نعم"
+
+#. js-lingui-explicit-id
+msgid "approval.setting.no"
+msgstr "لا"
+
+#. js-lingui-explicit-id
+msgid "approval.media.no_alt"
+msgstr "بلا نص بديل"
+
+#. js-lingui-explicit-id
+msgid "approval.media.cropped"
+msgstr "مقصوص"
+
+#. js-lingui-explicit-id
+msgid "approval.stale.replaced"
+msgstr "استُبدل هذا الطلب لأن المنشور تغيّر."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(view.successor_version_no, prefs)
+msgid "approval.stale.review"
+msgstr "راجع النسخة {0}"
+
+#. js-lingui-explicit-id
+msgid "approval.stale.changed"
+msgstr "تغيّر هذا المنشور بعد تقديمه. القرارات معطّلة حتى يُقدَّم من جديد."
+
+#. js-lingui-explicit-id
+msgid "approval.stale.open_post"
+msgstr "فتح المنشور"
+
+#. js-lingui-explicit-id
+msgid "approval.approve"
+msgstr "موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.dialog.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.button"
+msgstr "طلب تعديلات"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.title"
+msgstr "طلب تعديلات"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.confirm"
+msgstr "طلب تعديلات"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.note"
+msgstr "ما الذي يجب تغييره"
+
+#. js-lingui-explicit-id
+msgid "approval.changes.impact"
+msgstr "يُغلق الطلب ويعود المنشور إلى كاتبه مع ملاحظتك. يحتاج إلى طلب جديد كي تتم الموافقة عليه."
+
+#. js-lingui-explicit-id
+msgid "approval.reject.button"
+msgstr "رفض"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.title"
+msgstr "رفض"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.confirm"
+msgstr "رفض"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.note"
+msgstr "لماذا ترفضه"
+
+#. js-lingui-explicit-id
+msgid "approval.reject.impact"
+msgstr "يُغلق الطلب مرفوضًا ويستطيع الكاتب قراءة ملاحظتك. لا يُنشر المنشور."
+
+#. js-lingui-explicit-id
+msgid "approval.undo.button"
+msgstr "التراجع عن موافقتي"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.title"
+msgstr "التراجع عن موافقتك"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.confirm"
+msgstr "التراجع عن موافقتي"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.until"
+msgstr "يمكنك التراجع حتى"
+
+#. js-lingui-explicit-id
+msgid "approval.undo.impact"
+msgstr "يُفتح الطلب من جديد عند الخطوة 1 ويقرّر كل موافق مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.button"
+msgstr "سحب الطلب"
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.title"
+msgstr "سحب هذا الطلب"
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.confirm"
+msgstr "سحب"
+
+#. js-lingui-explicit-id
+msgid "approval.withdraw.impact"
+msgstr "يُغلق الطلب ولا يُنشر المنشور. يحتاج إلى طلب جديد قبل أن يخرج. لا يُحذف شيء."
+
+#. js-lingui-explicit-id
+msgid "approval.override.button"
+msgstr "النشر بدون موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.override.title"
+msgstr "النشر بدون موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.override.confirm"
+msgstr "النشر بدون موافقة"
+
+#. js-lingui-explicit-id
+msgid "approval.override.reason"
+msgstr "السبب"
+
+#. js-lingui-explicit-id
+msgid "approval.override.impact"
+msgstr "يوافق هذا على الطلب نيابة عن الموافقين ويسمح للمنشور بالخروج في موعده. يبقى اسمك وسببك في السجل. سيُطلب منك إدخال كلمة المرور أو الرمز مرة أخرى."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: n
+msgid "approval.done.approved"
+msgstr "تمت الموافقة على النسخة {n}."
+
+#. js-lingui-explicit-id
+msgid "approval.done.approved_delete"
+msgstr "تمت الموافقة."
+
+#. js-lingui-explicit-id
+msgid "approval.done.recorded"
+msgstr "سُجّلت موافقتك. الخطوة التالية تقرّر."
+
+#. js-lingui-explicit-id
+msgid "approval.done.rejected"
+msgstr "تم الرفض. يستطيع الكاتب قراءة ملاحظتك."
+
+#. js-lingui-explicit-id
+msgid "approval.done.changes"
+msgstr "طُلبت تعديلات. يستطيع الكاتب قراءة ملاحظتك."
+
+#. js-lingui-explicit-id
+msgid "approval.done.stale"
+msgstr "تغيّر هذا المنشور بعد تقديمه، فلم يُسجَّل شيء. راجع النسخة الجديدة."
+
+#. js-lingui-explicit-id
+msgid "approval.done.override"
+msgstr "تمت الموافقة بدون الموافقين. سببك في السجل."
+
+#. js-lingui-explicit-id
+msgid "approval.done.undo"
+msgstr "تم التراجع عن موافقتك. يقرّر كل موافق من جديد ابتداءً من الخطوة 1."
+
+#. js-lingui-explicit-id
+msgid "approval.done.withdraw"
+msgstr "سُحب الطلب."
+
+#. js-lingui-explicit-id
+msgid "approval.fail.what"
+msgstr "تعذّر تسجيل إجابتك"
+
+#. js-lingui-explicit-id
+msgid "approval.fail.meaning"
+msgstr "لم يُسجَّل شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.fail.lost.what"
+msgstr "تغيّر هذا الطلب قبل وصول إجابتك"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.title"
+msgstr "ستراجع هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.step"
+msgstr "الخطوة {0}"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.portal"
+msgstr "العميل، من بوابة المراجعة"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.needed"
+msgstr "يلزم {0} موافقات"
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.item_failed"
+msgstr "تعذّرت الموافقة على هذا الطلب. لم يُسجَّل شيء له."
+
+#. js-lingui-explicit-id
+msgid "approval.bulk.not_attempted"
+msgstr "لم يُجرَّب هذا الطلب لأن طلبًا سابقًا فشل."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.delete_window_closed"
+msgstr "لم تعد الشبكة تسمح بهذا الحذف، فلا يمكن الموافقة عليه."
+
+#. js-lingui-explicit-id
+msgid "approval.reason.capability_missing"
+msgstr "لم تعد إحدى القنوات في هذا المنشور قادرة على ذلك، فلا يمكن الموافقة عليه."
+
+#. js-lingui-explicit-id
+msgid "approval.setting.custom"
+msgstr "مخصّص"
+
+#. js-lingui-explicit-id
+msgid "approval.type.text"
+msgstr "نص"
+
+#. js-lingui-explicit-id
+msgid "approval.type.image"
+msgstr "صورة واحدة"
+
+#. js-lingui-explicit-id
+msgid "approval.type.multi_image"
+msgstr "عدّة صور"
+
+#. js-lingui-explicit-id
+msgid "approval.type.video"
+msgstr "فيديو"
+
+#. js-lingui-explicit-id
+msgid "approval.type.document"
+msgstr "مستند"
+
+#. js-lingui-explicit-id
+msgid "approval.type.article"
+msgstr "مقال"
+
+#. js-lingui-explicit-id
+msgid "approval.type.reel"
+msgstr "ريل"
+
+#. js-lingui-explicit-id
+msgid "approval.type.story"
+msgstr "قصة"
+
+#. js-lingui-explicit-id
+msgid "approval.type.event"
+msgstr "فعالية"
+
+#. js-lingui-explicit-id
+msgid "approval.type.offer"
+msgstr "عرض"
+
+#. js-lingui-explicit-id
+msgid "approval.type.other"
+msgstr "منشور"
+
+#. js-lingui-explicit-id
+msgid "posts.target.awaiting_approval"
+msgstr "بانتظار الموافقة"
+
+#. js-lingui-explicit-id
+msgid "posts.meaning.awaiting_approval"
+msgstr "سيُنشر في <0/> بعد الموافقة"
