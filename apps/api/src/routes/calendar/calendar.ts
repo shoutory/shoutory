@@ -42,20 +42,32 @@ const calendarQuery = z
     message: "the range is from before to, and at most 62 days",
   });
 
+// Coverage is asked once for each distinct origin of the page, not once for each row.
 const ITEMS = `
-  SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
-    v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
-    v.operation_state, v.operation_effect, v.locale
-  FROM app.calendar_items_v AS v
-  WHERE v.workspace_id = $1 AND v.due_at >= $2 AND v.due_at < $3
-    AND ($4::uuid[] IS NULL OR v.channel_id = ANY ($4))
-    AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
-      WHERE j.workspace_id = v.workspace_id AND j.post_id = v.post_id AND j.label_id = ANY ($5)))
-    AND ($6::uuid[] IS NULL OR v.campaign_id = ANY ($6))
-    AND ($7::text[] IS NULL OR v.state = ANY ($7))
-    AND ($8::text[] IS NULL OR v.author_kind = ANY ($8))
-  ORDER BY v.due_at, v.variant_id
-  LIMIT ${MAX_ITEMS + 1}`;
+  WITH page AS MATERIALIZED (
+    SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
+      v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
+      v.operation_state, v.operation_effect, v.locale,
+      (SELECT p.origin FROM app.posts AS p WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id) AS origin
+    FROM app.calendar_items_v AS v
+    WHERE v.workspace_id = $1 AND v.due_at >= $2 AND v.due_at < $3
+      AND ($4::uuid[] IS NULL OR v.channel_id = ANY ($4))
+      AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
+        WHERE j.workspace_id = v.workspace_id AND j.post_id = v.post_id AND j.label_id = ANY ($5)))
+      AND ($6::uuid[] IS NULL OR v.campaign_id = ANY ($6))
+      AND ($7::text[] IS NULL OR v.state = ANY ($7))
+      AND ($8::text[] IS NULL OR v.author_kind = ANY ($8))
+    ORDER BY v.due_at, v.variant_id
+    LIMIT ${MAX_ITEMS + 1}),
+  covers AS MATERIALIZED (
+    SELECT d.origin, app.approval_covers($1, d.origin) AS covered
+    FROM (SELECT DISTINCT page.origin FROM page) AS d)
+  SELECT page.variant_id, page.post_id, page.channel_id, page.provider_id, page.due_at, page.local_due, page.due_tz,
+    page.state, page.hold_reason, page.author_kind, page.author_id, page.excerpt, page.labels, page.schedule_state,
+    page.presence, page.published_at, page.operation_state, page.operation_effect, page.locale,
+    covers.covered AS approval_covers
+  FROM page JOIN covers ON covers.origin IS NOT DISTINCT FROM page.origin
+  ORDER BY page.due_at, page.variant_id`;
 
 interface Row {
   variant_id: string;
@@ -77,6 +89,7 @@ interface Row {
   operation_state: string | null;
   operation_effect: string | null;
   locale: string | null;
+  approval_covers: boolean;
 }
 
 // The provider and the author stay out of the answer: a screen works from the actions, not from who the provider is.
@@ -119,6 +132,7 @@ function itemOf(
     labels: row.labels,
     actions: [...targetActions(facts), ...(move.allowed ? ["move"] : [])],
     move_reason: move.reason,
+    approval_covers: row.approval_covers,
   };
 }
 

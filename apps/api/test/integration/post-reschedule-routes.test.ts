@@ -241,7 +241,7 @@ describe("the move", () => {
       )
     ).rows;
     expect(audits).toHaveLength(1);
-    expect(Object.keys(audits[0].metadata)).toEqual(["variant_id"]);
+    expect(Object.keys(audits[0].metadata).sort()).toEqual(["outcome", "variant_id"]);
   });
 
   it("moves an admitted pending operation: it is cancelled and the target is scheduled at the new time", async () => {

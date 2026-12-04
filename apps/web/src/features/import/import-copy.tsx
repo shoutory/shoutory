@@ -202,6 +202,11 @@ const ROW_WORDS: Readonly<Record<string, (form: string) => ReactNode>> = {
   provider_unavailable: () => (
     <Trans id="import.row.provider_unavailable">A channel cannot be used right now.</Trans>
   ),
+  no_eligible_approver: () => (
+    <Trans id="import.row.no_eligible_approver">
+      No one but you can approve this post. Change the approval steps and import the row again.
+    </Trans>
+  ),
 };
 
 /** The words for one reason a row was refused; a reason the screen does not know gets the general sentence. */

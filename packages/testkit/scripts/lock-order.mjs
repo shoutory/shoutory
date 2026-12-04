@@ -21,6 +21,8 @@ export const RANKS = new Map([
   ["queues", 1.9],
   // The fill takes the queue, then the pool, then the posts it makes; a pool save, delete and item change take the pool alone.
   ["evergreen_pools", 1.95],
+  // Save and deactivate lock the policy before any request; submit reads it unlocked.
+  ["approval_policies", 1.98],
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.
   ["import_jobs", 2.5],
@@ -64,13 +66,27 @@ const WRITES = [
   /\bDELETE\s+FROM\s+(?:ONLY\s+)?(?:\w+\.)?(\w+)/g,
 ];
 
-// A later definition of a function replaces an earlier one.
+const RENAME = /ALTER\s+FUNCTION\s+(?:\w+\.)?(\w+)\s*\([^)]*\)\s+RENAME\s+TO\s+(\w+)/gi;
+
+// A later definition of a function replaces an earlier one, and a rename moves the body to its new name, so the
+// function a wrapper later takes the old name from is still checked.
 export function functionBodies(files) {
   const bodies = new Map();
   for (const file of files) {
-    for (const [, name, , body] of file.matchAll(FUNCTION)) bodies.set(name.toLowerCase(), body);
+    const steps = [
+      ...[...file.matchAll(FUNCTION)].map((m) => [m.index, () => bodies.set(m[1].toLowerCase(), m[3])]),
+      ...[...file.matchAll(RENAME)].map((m) => [m.index, () => renamed(bodies, m[1], m[2])]),
+    ].sort((a, b) => a[0] - b[0]);
+    for (const [, apply] of steps) apply();
   }
   return bodies;
+}
+
+function renamed(bodies, from, to) {
+  const body = bodies.get(from.toLowerCase());
+  if (body === undefined) return;
+  bodies.set(to.toLowerCase(), body);
+  bodies.delete(from.toLowerCase());
 }
 
 // Both keep the length of the text, so a position in one is a position in the other.
@@ -78,10 +94,10 @@ const withoutComments = (body) => body.replace(/--[^\n]*/g, (found) => " ".repea
 const withoutText = (body) =>
   withoutComments(body).replace(/'(?:[^']|'')*'/g, (found) => `''${" ".repeat(found.length - 2)}`);
 
-// `literals` null means the trigger has no WHEN and fires on every change. A trigger's writes happen inside the statement
-// that fires it.
+// `literals` null means the trigger has no WHEN and fires on every change; `columns` is the UPDATE OF list, or null when
+// the trigger watches the state. A trigger's writes happen inside the statement that fires it.
 const TRIGGER =
-  /CREATE\s+TRIGGER\s+\w+\s+AFTER\s([\s\S]*?)\sON\s+(?:\w+\.)?(\w+)\s+(?:FOR\s+EACH\s+ROW\s*)?(?:WHEN\s*\(([\s\S]*?)\)\s*)?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(?:\w+\.)?(\w+)\s*\(/gi;
+  /CREATE\s+TRIGGER\s+\w+\s+(?:AFTER|BEFORE)\s([\s\S]*?)\sON\s+(?:\w+\.)?(\w+)\s+(?:FOR\s+EACH\s+ROW\s*)?(?:WHEN\s*\(([\s\S]*?)\)\s*)?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+(?:\w+\.)?(\w+)\s*\(/gi;
 // Only a trigger that watches UPDATE can fire on the UPDATE of a function; one on DELETE or INSERT alone cannot.
 export function triggersOf(files) {
   const found = new Map();
@@ -89,9 +105,11 @@ export function triggersOf(files) {
     for (const [, events, table, when, fn] of withoutComments(file).matchAll(TRIGGER)) {
       if (!/\bUPDATE\b/i.test(events)) continue;
       const literals = when === undefined ? null : [...when.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+      const listed = /\bUPDATE\s+OF\s+([\w\s,]+?)(?:\s+OR\s|$)/i.exec(events)?.[1];
+      const columns = listed ? listed.split(",").map((column) => column.trim().toLowerCase()) : null;
       found.set(table.toLowerCase(), [
         ...(found.get(table.toLowerCase()) ?? []),
-        { fn: fn.toLowerCase(), literals },
+        { fn: fn.toLowerCase(), literals, columns },
       ]);
     }
   }
@@ -101,15 +119,14 @@ export function triggersOf(files) {
 // Whether an UPDATE of a table with triggers can fire one: it assigns `state` (a column of that name, not a suffix of
 // another) and either assigns something that is not a literal, or a literal the WHEN of a trigger names (any literal when
 // a trigger has no WHEN). An update that never assigns a state fires none of the triggers that watch the state.
-function firesTrigger(setClause, triggers) {
+function firesTrigger(setClause, trigger) {
+  if (trigger.columns)
+    return trigger.columns.some((column) => new RegExp(`\\b${column}\\s*=`, "i").test(setClause));
   const assigned = /\bstate\s*=\s*([\s\S]*?)(?:,\s*[a-z_]+\s*=|$)/i.exec(setClause);
   if (!assigned) return false;
   const literals = [...assigned[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   return (
-    literals.length === 0 ||
-    triggers.some(
-      (trigger) => trigger.literals === null || literals.some((l) => trigger.literals.includes(l)),
-    )
+    literals.length === 0 || trigger.literals === null || literals.some((l) => trigger.literals.includes(l))
   );
 }
 
@@ -118,8 +135,10 @@ function triggerCalls(text, raw, match, triggerMap) {
   if (!triggers) return [];
   const from = match.index + match[0].length;
   const to = text.slice(from).search(/\bWHERE\b|\bFROM\b|\bRETURNING\b|;|$/i);
-  if (!firesTrigger(raw.slice(from, from + to), triggers)) return [];
-  return triggers.map(({ fn }) => [match.index, fn, "call"]);
+  const setClause = raw.slice(from, from + to);
+  return triggers
+    .filter((trigger) => firesTrigger(setClause, trigger))
+    .map(({ fn }) => [match.index, fn, "call"]);
 }
 
 function writes(text, raw, triggerMap) {

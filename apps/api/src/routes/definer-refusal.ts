@@ -46,6 +46,7 @@ const DEFINERS = [
   "rss",
   "evergreen",
   "approval_policy",
+  "approval",
   "snippet",
   "hashtag_group",
   "template",
@@ -140,6 +141,21 @@ const REASONS: ReadonlySet<string> = new Set([
   "hashtag_group_exists",
   "template_exists",
   "utm_preset_exists",
+  "request_already_open",
+  "no_eligible_approver",
+  "approval_reset_needs_confirm",
+  "request_not_open",
+  "already_decided",
+  "self_approval_forbidden",
+  "not_in_step",
+  "role_lost",
+  "not_decider",
+  "undo_window_closed",
+  "grant_consumed",
+  "grant_required",
+  "grant_stale",
+  "override_not_allowed",
+  "not_requester",
 ]);
 
 // The 53400 caps that say which one was hit; the queue and rule caps keep no reason.
@@ -200,7 +216,7 @@ function detailsOf(state: string, message: string, detail: unknown): RefusalDeta
 // Only the invitation, member, channel, resolution, creation and archive definers raise the SH states, and the post writes for
 // their named reasons; the same state under another definer's name is a defect.
 const SH_DEFINERS =
-  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^post: (media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared|has_pool|busy)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant|busy)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$|^import: (duplicate_file|wrong_state|open_job_cap)$|^rss: (stale|feed_cap|duplicate_address)$|^evergreen: (version_changed|not_published|already_in_pool|pool_exists|channel_not_in_queue|is_copy|pool_cap|item_cap)$|^approval_policy: (version_changed|policy_exists|rank too low|workspace_archived|step_cap|approver_cap)$|^(snippet|template|idea): version_changed$|^(snippet|hashtag_group|template): \w+_exists$|^hashtag_group: version_changed$|^mention_cache: channel_not_connected$|^link_shortener: version_changed$|^utm_preset: utm_preset_exists$/;
+  /^(invitation|member|channel)_|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^approval: (request_already_open|no_eligible_approver|request_not_open|already_decided|self_approval_forbidden|not_in_step|role_lost|not_decider|undo_window_closed|grant_consumed|grant_required|grant_stale|override_not_allowed|not_requester)$|^post: (approval_reset_needs_confirm|media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|channel_not_connected|not_published|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed)$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared|has_pool|busy)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant|busy)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$|^import: (duplicate_file|wrong_state|open_job_cap)$|^rss: (stale|feed_cap|duplicate_address)$|^evergreen: (version_changed|not_published|already_in_pool|pool_exists|channel_not_in_queue|is_copy|pool_cap|item_cap)$|^approval_policy: (version_changed|policy_exists|rank too low|workspace_archived|step_cap|approver_cap)$|^(snippet|template|idea): version_changed$|^(snippet|hashtag_group|template): \w+_exists$|^hashtag_group: version_changed$|^mention_cache: channel_not_connected$|^link_shortener: version_changed$|^utm_preset: utm_preset_exists$/;
 const LIMIT_DEFINERS =
   /^(workspace|organization)_create:|^(import: open_job_cap|rss: feed_cap|evergreen: (pool_cap|item_cap)|approval_policy: (step_cap|approver_cap))$/;
 

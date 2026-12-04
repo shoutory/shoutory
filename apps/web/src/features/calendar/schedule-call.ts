@@ -12,7 +12,7 @@ export function rescheduleCall(
   post: ReturnType<typeof keyedPost>,
   workspace: string,
   item: CalendarItem,
-  when: { local: string; zone: string; fold?: string },
+  when: { local: string; zone: string; fold?: string; confirmedReset?: boolean },
 ) {
   return post(movedSchema, `/api/v1/workspaces/${workspace}/posts/${item.post_id}/reschedule`, {
     variant_id: item.variant_id,
@@ -20,5 +20,6 @@ export function rescheduleCall(
     due_tz: when.zone,
     expected_due_at: item.due_at,
     ...(when.fold === undefined || when.fold === "" ? {} : { fold: when.fold }),
+    ...(when.confirmedReset === true ? { confirm_approval_reset: true } : {}),
   });
 }

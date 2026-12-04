@@ -26,6 +26,7 @@ import { subscribePublish } from "./ledger/subscribe.js";
 import { createLedgerTick } from "./ledger/tick.js";
 import { createMailSender, type MailSenderOptions } from "./mail-sender.js";
 import { ensurePartitions, purgeExpired, sweepUploadParts } from "./maintenance.js";
+import { recheckManifests } from "./manifest-fingerprint-recheck.js";
 import { collectMedia } from "./media/gc.js";
 import type { PipelineDeps } from "./media/pipeline.js";
 import { sweepScratch } from "./media/scratch.js";
@@ -138,6 +139,29 @@ async function scheduleFeeds(
     }),
   );
   await boss.schedule("rss_fetch", JOB_QUEUES.rss_fetch.cron, {}, { missed: "once" });
+}
+
+async function scheduleManifestRecheck(
+  boss: PgBoss,
+  options: { pool: AppPool; logger: Logger; registry: Registry },
+): Promise<void> {
+  const { pool, logger, registry } = options;
+  await boss.work("manifest_fingerprint_recheck", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(logger, "manifest_fingerprint_recheck", async () => {
+      for (const job of jobs) parseJobPayload("manifest_fingerprint_recheck", job.data);
+      const now = new Date();
+      const digests = Object.fromEntries(
+        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).manifestDigest]),
+      );
+      await recheckManifests({ pool, logger, digests });
+    }),
+  );
+  await boss.schedule(
+    "manifest_fingerprint_recheck",
+    JOB_QUEUES.manifest_fingerprint_recheck.cron,
+    {},
+    { missed: "once" },
+  );
 }
 
 async function scheduleRefresh(
@@ -327,6 +351,7 @@ export async function startWorker({
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
     await register(boss, pool, logger, media, limits);
+    await scheduleManifestRecheck(boss, { pool, logger, registry });
     if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });

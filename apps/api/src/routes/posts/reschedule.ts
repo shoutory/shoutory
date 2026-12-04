@@ -1,3 +1,4 @@
+import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
@@ -16,7 +17,28 @@ const body = z.strictObject({
   due_tz: z.string().max(64).optional(),
   fold: z.enum(["earlier", "later"]).optional(),
   expected_due_at: z.iso.datetime(),
+  confirm_approval_reset: z.boolean().optional(),
 });
+
+async function auditMoved(
+  tx: TenantTx,
+  done: { outcome: string; request_id: string | null },
+  audit: { postId: string; variantId: string; requestId: string; ip: Buffer },
+): Promise<void> {
+  await tx.query("SELECT app.audit_insert('post.rescheduled', 'post', $1, $2, $3, $4::jsonb)", [
+    audit.postId,
+    audit.requestId,
+    audit.ip,
+    JSON.stringify({ variant_id: audit.variantId, outcome: done.outcome }),
+  ]);
+  if (done.request_id === null) return;
+  await tx.query("SELECT app.audit_insert('approval.requested', 'approval_request', $1, $2, $3, $4::jsonb)", [
+    done.request_id,
+    audit.requestId,
+    audit.ip,
+    JSON.stringify({ post_id: audit.postId }),
+  ]);
+}
 
 export function registerReschedule(app: App, ipHmac: (address: string) => Buffer): void {
   defineRoute(app, {
@@ -36,24 +58,38 @@ export function registerReschedule(app: App, ipHmac: (address: string) => Buffer
         moved.fold,
         moved.due_tz,
       );
-      await callDefiner(tx, "SELECT app.post_reschedule($1, $2, $3::jsonb)", [
-        scope.workspaceId,
-        moved.variant_id,
-        JSON.stringify({
-          ...due,
-          variant_id: moved.variant_id,
-          post_id: ids.post_id,
-          expected_due_at: moved.expected_due_at,
-          ...(chosen === null ? {} : { due_disambiguation: chosen }),
-        }),
-      ]);
-      await tx.query("SELECT app.audit_insert('post.rescheduled', 'post', $1, $2, $3, $4::jsonb)", [
-        ids.post_id,
-        c.get("requestId"),
-        ipHmac(clientAddress),
-        JSON.stringify({ variant_id: moved.variant_id }),
-      ]);
-      return { post_id: ids.post_id, variant_id: moved.variant_id, ...due, due_disambiguation: chosen };
+      const done = await callDefiner<{ outcome: string; request_id: string | null }>(
+        tx,
+        "SELECT outcome, request_id FROM app.post_reschedule($1, $2, $3::jsonb)",
+        [
+          scope.workspaceId,
+          moved.variant_id,
+          JSON.stringify({
+            ...due,
+            variant_id: moved.variant_id,
+            post_id: ids.post_id,
+            expected_due_at: moved.expected_due_at,
+            ...(chosen === null ? {} : { due_disambiguation: chosen }),
+            ...(moved.confirm_approval_reset === undefined
+              ? {}
+              : { confirm_approval_reset: moved.confirm_approval_reset }),
+          }),
+        ],
+      );
+      await auditMoved(tx, done, {
+        postId: ids.post_id,
+        variantId: moved.variant_id,
+        requestId: c.get("requestId"),
+        ip: ipHmac(clientAddress),
+      });
+      return {
+        post_id: ids.post_id,
+        variant_id: moved.variant_id,
+        outcome: done.outcome,
+        request_id: done.request_id,
+        ...due,
+        due_disambiguation: chosen,
+      };
     },
   });
 }

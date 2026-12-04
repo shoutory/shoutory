@@ -165,6 +165,7 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
           onCreated={markCreated}
           onRefresh={refresh}
           targets={detail.status === "done" && detail.data ? detail.data.targets : []}
+          approvalCovers={detail.status === "done" && detail.data ? detail.data.approval_covers : false}
           canEdit={canEdit}
           reason={reason}
         />

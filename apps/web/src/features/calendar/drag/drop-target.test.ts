@@ -55,7 +55,6 @@ describe("which events can be dragged", () => {
   it.each([
     ["the server lists move", {}, true],
     ["the server does not list move", { actions: [] }, false],
-    ["an approval covers the post", { state: "needs_approval" }, false],
   ])("%s: draggable is %s", (_name, change, draggable) => {
     expect(eventOf(item("a", "2026-12-02T09:00:00.000Z", "Launch", change)).editable).toBe(draggable);
   });

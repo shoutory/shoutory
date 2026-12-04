@@ -29,6 +29,7 @@ import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
 import { registerApprovalPolicy } from "./routes/approval/policy.js";
+import { registerApprovalRequests } from "./routes/approval/requests.js";
 import { registerAudit } from "./routes/audit/audit.js";
 import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
@@ -240,6 +241,7 @@ function registerPlanningRoutes(
   registerRss(app, options);
   registerEvergreen(app, providers, options);
   registerApprovalPolicy(app, options.auth);
+  registerApprovalRequests(app, options.auth, providers);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);
   if (options.shortenerFetch) {

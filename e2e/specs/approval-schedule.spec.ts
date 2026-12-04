@@ -1,0 +1,151 @@
+import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
+import { createClient, createMember, loadFounder } from "../support/journey";
+import { CONNECTORS, localWhen, pickerRow } from "../support/publishing";
+import { axeViolations, inPage } from "../support/quality";
+import { APP_ORIGIN } from "../support/stack";
+
+// A post an approval policy covers, from the composer to the policy's turn-off, on the real API: the schedule button asks
+// for approval instead of scheduling, the policy editor counts the post that waits, and turning approval off puts the
+// post on the schedule.
+test.describe.configure({ mode: "serial" });
+
+const WEB_CLIENT = { origin: APP_ORIGIN, "x-shoutory-client": "web" };
+const policyUrl = (workspace: string) => `/api/v1/workspaces/${workspace}/approval-policy`;
+const TEXT = "A post that needs a second pair of eyes";
+const DAY = 24 * 60 * 60;
+// An item of the grid, not the scrolling region or the page body, which also hold a card and take the keyboard.
+const EVENT = "[data-testid='calendar-grid'] [tabindex]:has([data-testid='calendar-card'])";
+
+interface World {
+  workspace: string;
+  channel: string;
+  approver: string;
+}
+let made: Promise<World> | undefined;
+
+// The tests run in a client workspace of their own, so the policy and the posts never reach the founder's workspace that
+// the journeys after this file share. The founder writes every post, so the approver is a second person invited there
+// as Approver: no role is changed and no step-up code of the founder is spent.
+function world(page: Page, browser: Browser, request: APIRequestContext): Promise<World> {
+  made ??= (async () => {
+    const founder = await loadFounder();
+    const client = await createClient(page, `Approval client ${founder.account.tag}`);
+    const person = await createMember({
+      browser,
+      inviter: page,
+      label: "approver",
+      workspaces: [client],
+      role: "approver",
+    });
+    const members = await request.get(`/api/v1/workspaces/${client.id}/members?limit=100`);
+    const list = ((await members.json()) as { data: { user_id: string; name: string }[] }).data;
+    const approver = list.find((member) => member.name === person.account.name)?.user_id;
+    if (approver === undefined)
+      throw new Error("the invited approver is not a member of the client workspace");
+    return { workspace: client.id, channel: await CONNECTORS.mastodon(page, client.id), approver };
+  })();
+  return made;
+}
+
+async function coverEverything(request: APIRequestContext, { workspace, approver }: World) {
+  const held = await request.get(policyUrl(workspace));
+  const version = ((await held.json()) as { data: { policy: { version: number } | null } }).data.policy
+    ?.version;
+  const saved = await request.put(policyUrl(workspace), {
+    headers: WEB_CLIENT,
+    data: {
+      expected_version: version ?? null,
+      allow_owner_override: false,
+      deletes_need_approval: true,
+      covered_origins: null,
+      steps: [{ kind: "members", min_approvals: 1, approver_ids: [approver] }],
+    },
+  });
+  expect(saved.status()).toBe(200);
+}
+
+test("scheduling a covered post asks for approval, and turning approval off puts it on the schedule", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const place = await world(page, browser, request);
+  const { channel } = place;
+  const workspace = { id: place.workspace };
+  await coverEverything(request, place);
+
+  await page.goto(`/w/${workspace.id}/posts/new`);
+  await pickerRow(page, channel).click();
+  await page.getByTestId("composer-base").fill(TEXT);
+  await page.getByTestId("schedule-when").fill(localWhen(600));
+  await expect(page.getByTestId("schedule-submit")).toHaveText("Submit for approval");
+  await page.getByTestId("schedule-submit").click();
+  await expect(page.getByTestId("approval-submitted")).toContainText("Submitted for approval");
+  await expect(page.getByTestId("schedule-done")).toHaveCount(0);
+
+  await page.goto(`/w/${workspace.id}/settings/approval-policy`);
+  await page.getByTestId("approval-off").click();
+  await expect(page.getByTestId("approval-waiting")).toContainText("1 post waiting for approval");
+  await page.getByTestId("approval-off-confirm").click();
+  await expect(page.getByTestId("approval-start")).toBeVisible();
+
+  await page.goto(`/w/${workspace.id}/calendar`);
+  await expect(page.getByTestId("calendar-card").filter({ hasText: TEXT })).toBeVisible();
+  expect(await stateOf(request, workspace.id, TEXT)).toBe("scheduled");
+});
+
+async function stateOf(request: APIRequestContext, workspace: string, text: string) {
+  const from = new Date(Date.now() - DAY * 1000).toISOString();
+  const to = new Date(Date.now() + 30 * DAY * 1000).toISOString();
+  const read = await request.get(
+    `/api/v1/workspaces/${workspace}/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+  const items = ((await read.json()) as { data: { items: { excerpt: string | null; state: string }[] } }).data
+    .items;
+  return items.find((item) => item.excerpt?.includes(text))?.state;
+}
+
+// A covered post that is already on the schedule is dragged to another day: the card goes back, nothing is sent, and the
+// form that asks for the confirmation opens, with no accessibility violation, in each language.
+test("dragging a covered post on the calendar opens the confirmation first, in each language", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const place = await world(page, browser, request);
+  const { channel } = place;
+  const workspace = { id: place.workspace };
+  const when = localWhen(3 * DAY);
+  const day = when.slice(0, 10);
+  const locales = ["en", "ar"] as const;
+  // Both posts go on the schedule before the policy exists, so the policy covers posts that are already scheduled.
+  for (const locale of locales) {
+    await page.goto(`/w/${workspace.id}/posts/new`);
+    await pickerRow(page, channel).click();
+    await page.getByTestId("composer-base").fill(`${TEXT} to drag ${locale}`);
+    await page.getByTestId("schedule-when").fill(when);
+    await page.getByTestId("schedule-submit").click();
+    await expect(page.getByTestId("schedule-done")).toBeVisible();
+  }
+  await coverEverything(request, place);
+
+  const next = new Date(`${day}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const target = next.toISOString().slice(0, 10);
+  for (const locale of locales) {
+    await inPage(browser, { audience: "founder", locale, theme: "light" }, async (calendar) => {
+      let moves = 0;
+      await calendar.route("**/posts/*/reschedule", (route) => {
+        moves += 1;
+        return route.continue();
+      });
+      await calendar.goto(`/w/${workspace.id}/calendar?view=month&date=${day}`);
+      const card = calendar.locator(EVENT).filter({ hasText: `${TEXT} to drag ${locale}` });
+      await expect(card).toBeVisible();
+      await card.dragTo(calendar.locator(`[data-date='${target}']`).first());
+      await expect(calendar.getByTestId("reschedule-approval-note")).toBeVisible();
+      expect(await axeViolations(calendar)).toEqual([]);
+      expect(moves).toBe(0);
+    });
+  }
+});

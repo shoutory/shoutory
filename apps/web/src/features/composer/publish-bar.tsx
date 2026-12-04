@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
@@ -38,6 +38,8 @@ export interface PublishProps {
   initialWhen?: string;
   selected: readonly string[];
   targets: readonly Target[];
+  /** Whether an approval policy covers this post, so scheduling it asks for approval. */
+  approvalCovers?: boolean;
   channelOk: (channelId: string) => boolean;
   issues: readonly Issue[];
   saveState: SaveState;
@@ -225,6 +227,8 @@ function firstScheduled(targets: readonly Target[], selected: readonly string[],
   };
 }
 
+const RESET_REASON = "approval_reset_needs_confirm";
+
 const INLINE = new Set([
   "local_time_nonexistent",
   "local_time_ambiguous",
@@ -313,33 +317,19 @@ function scheduleBody(
   };
 }
 
-function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
-  const call = useActions();
-  const [post] = useState(keyedPost);
-  const availability = useAvailability(props);
-  const when = useWhen(props, call.reset);
-  const [scheduled, setScheduled] = useState<Scheduled | null>(null);
-  const base = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}`;
+type Call = ReturnType<typeof useActions>;
+type Post = ReturnType<typeof keyedPost>;
 
-  const schedule = () =>
-    call.run("schedule", async () => {
-      if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
-      if (!(await props.saveNow(true))) return;
-      const body = scheduleBody(props.pending, availability("schedule").ids, when);
-      const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
-        throw shown(props, error);
-      });
-      setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
-    });
-
-  const publish = () =>
-    call.run("publish", async () => {
-      if (!(await props.saveNow(true))) return;
-      const body = { variant_ids: availability("publish_now").ids };
-      const done = await post(idsSchema, `${base}/publish`, body);
-      setSent({ ids: done.variant_ids, started: false, keptLong: keptLong(done.warnings) });
-    });
-
+// What can be done to a sending that has begun or is about to: take it back while it has not started, or cancel it.
+function useSentActions(args: {
+  props: PublishProps;
+  call: Call;
+  post: Post;
+  base: string;
+  sent: Sent;
+  setSent: Dispatch<SetStateAction<Sent>>;
+}) {
+  const { props, call, post, base, sent, setSent } = args;
   // Sending that has begun cannot be undone here; the refusal is an answer, shown with the Cancel the server lists.
   const undo = () =>
     call.run("undo", async () => {
@@ -354,7 +344,6 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       setSent(null);
       props.onChanged();
     });
-
   const cancellable = props.targets.flatMap((target) =>
     sent?.ids.includes(target.variant_id) && target.actions.includes("cancel") && target.operation
       ? [target.operation.id]
@@ -368,8 +357,119 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       setSent(null);
       props.onChanged();
     });
+  return { undo, cancel, cancellable };
+}
 
-  return { call, availability, when, scheduled, schedule, publish, undo, cancel, cancellable };
+function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
+  const call = useActions();
+  const [post] = useState(keyedPost);
+  const availability = useAvailability(props);
+  // Set once the server said that the change would end an approval, so the next press carries the confirmation. A new
+  // time asks again, since the confirmation was for the one before.
+  const [confirmReset, setConfirmReset] = useState(false);
+  const when = useWhen(props, () => {
+    call.reset();
+    setConfirmReset(false);
+  });
+  const [scheduled, setScheduled] = useState<Scheduled | null>(null);
+  const [awaiting, setAwaiting] = useState(false);
+  const base = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}`;
+
+  const schedule = () =>
+    call.run("schedule", async () => {
+      if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
+      if (!(await props.saveNow(true))) return;
+      const body = {
+        ...scheduleBody(props.pending, availability("schedule").ids, when),
+        ...(confirmReset ? { confirm_approval_reset: true } : {}),
+      };
+      const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
+        if (error instanceof ApiError && error.details?.reason === RESET_REASON) setConfirmReset(true);
+        throw shown(props, error);
+      });
+      if (done.outcome === "needs_approval") return setAwaiting(true);
+      setScheduled({ at: new Date(done.due_at), zone: done.due_tz, keptLong: keptLong(done.warnings) });
+    });
+
+  const publish = () =>
+    call.run("publish", async () => {
+      if (!(await props.saveNow(true))) return;
+      const body = { variant_ids: availability("publish_now").ids };
+      const done = await post(idsSchema, `${base}/publish`, body);
+      if (done.outcome === "needs_approval") return setAwaiting(true);
+      setSent({ ids: done.variant_ids, started: false, keptLong: keptLong(done.warnings) });
+    });
+
+  const sentActions = useSentActions({ props, call, post, base, sent, setSent });
+
+  const asker = useAsker(setConfirmReset);
+
+  return {
+    call,
+    availability,
+    when,
+    scheduled,
+    awaiting,
+    confirmReset,
+    schedule,
+    publish,
+    ...asker,
+    ...sentActions,
+  };
+}
+
+// Cancel closes the reset prompt and hands the focus back to the schedule button that asked.
+function useAsker(setConfirmReset: Dispatch<SetStateAction<boolean>>) {
+  const scheduleButton = useRef<HTMLButtonElement>(null);
+  const cancelReset = () => {
+    setConfirmReset(false);
+    scheduleButton.current?.focus();
+  };
+  return { scheduleButton, cancelReset };
+}
+
+// The server said that this change would end an approval. The prompt is an alert that takes the focus, so a screen
+// reader announces it and a keyboard user lands on it, and Cancel closes it without sending anything.
+function ResetPrompt({ onCancel }: { onCancel: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
+  return (
+    <div
+      ref={box}
+      tabIndex={-1}
+      role="alert"
+      data-testid="approval-reset-note"
+      className="flex flex-col gap-2"
+    >
+      <p>
+        <Trans id="composer.publish.reset">
+          This change will ask for approval again. Press the button once more to confirm.
+        </Trans>
+      </p>
+      <div>
+        <Button data-testid="approval-reset-cancel" onPress={onCancel}>
+          <Trans id="composer.publish.reset_cancel">Cancel</Trans>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Awaiting({ open }: { open: () => void }) {
+  return (
+    <Banner tone="info" announce={false}>
+      <div data-testid="approval-submitted" className="flex flex-wrap items-center gap-3">
+        <span>
+          <Trans id="composer.publish.awaiting">
+            Submitted for approval. It is scheduled once the approvers agree.
+          </Trans>
+        </span>
+        <Button data-testid="schedule-open" onPress={open}>
+          <Trans id="composer.publish.open">Open post</Trans>
+        </Button>
+      </div>
+    </Banner>
+  );
 }
 
 function Result({ scheduled, open }: { scheduled: Scheduled; open: () => void }) {
@@ -444,7 +544,7 @@ function Sending({
 function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
   const { t } = useLingui();
   const reason = error.details?.reason ?? "";
-  if (INLINE.has(reason)) return null;
+  if (INLINE.has(reason) || reason === RESET_REASON) return null;
   if (reason === "variant_invalid") {
     return (
       <p role="alert">
@@ -467,7 +567,7 @@ function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
 
 type Actions = ReturnType<typeof usePublishActions>;
 
-function Buttons({ actions, updating }: { actions: Actions; updating: boolean }) {
+function Buttons({ actions, updating, covers }: { actions: Actions; updating: boolean; covers: boolean }) {
   const { call, availability } = actions;
   const when = availability("schedule");
   const now = availability("publish_now");
@@ -475,6 +575,7 @@ function Buttons({ actions, updating }: { actions: Actions; updating: boolean })
     <>
       <div className="flex flex-wrap items-start gap-3">
         <Button
+          ref={actions.scheduleButton}
           data-testid="schedule-submit"
           busy={call.busy === "schedule"}
           aria-disabled={when.reason !== null}
@@ -483,6 +584,8 @@ function Buttons({ actions, updating }: { actions: Actions; updating: boolean })
         >
           {updating ? (
             <Trans id="composer.publish.update">Update schedule</Trans>
+          ) : covers ? (
+            <Trans id="composer.publish.submit_approval">Submit for approval</Trans>
           ) : (
             <Trans id="composer.publish.schedule">Schedule</Trans>
           )}
@@ -510,7 +613,7 @@ export function PublishBar(props: PublishProps) {
   const navigate = useNavigate();
   const [sent, setSent] = useState<Sent>(null);
   const actions = usePublishActions(props, setSent, sent);
-  const { call, scheduled } = actions;
+  const { call, scheduled, awaiting } = actions;
   const detail = `/w/${props.workspace}/posts/${props.postId}`;
   const open = useCallback(() => void navigate(detail), [navigate, detail]);
   const problem = problemOf(actions.when.passed, call.failure?.details?.reason ?? "");
@@ -520,12 +623,13 @@ export function PublishBar(props: PublishProps) {
         <Trans id="composer.publish.title">Schedule</Trans>
       </h2>
       <div role="status" data-testid="publish-live">
+        {awaiting ? <Awaiting open={open} /> : null}
         {scheduled !== null ? <Result scheduled={scheduled} open={open} /> : null}
-        {scheduled === null && sent !== null ? (
+        {!awaiting && scheduled === null && sent !== null ? (
           <Sending actions={actions} started={sent.started} keptLong={sent.keptLong} open={open} />
         ) : null}
       </div>
-      {scheduled === null && sent === null ? (
+      {!awaiting && scheduled === null && sent === null ? (
         <>
           <ScheduleField
             zone={actions.when.zone}
@@ -541,7 +645,12 @@ export function PublishBar(props: PublishProps) {
                 : null
             }
           />
-          <Buttons actions={actions} updating={props.pending.length > 0} />
+          {actions.confirmReset ? <ResetPrompt onCancel={actions.cancelReset} /> : null}
+          <Buttons
+            actions={actions}
+            updating={props.pending.length > 0}
+            covers={props.approvalCovers === true}
+          />
           <QueueAdd props={props} />
         </>
       ) : null}

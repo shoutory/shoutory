@@ -98,9 +98,11 @@ export const detailOf = (
   actions: string[] = ["schedule", "publish_now", "duplicate"],
   change: Record<string, unknown> = {},
   version = VERSION_1,
+  top: Record<string, unknown> = {},
 ) =>
   json({
     data: {
+      ...top,
       id: POST,
       status: "draft",
       current_version_id: version,

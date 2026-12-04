@@ -646,6 +646,47 @@ REGISTRY["app.approval_step_approvers"] = {
   seed: [approverRow(WA, APPROVAL_STEP_A, UA), approverRow(WB, APPROVAL_STEP_B, UB)],
   insertForB: () => approverRow(WB, APPROVAL_STEP_B, UB),
 };
+const APPROVAL_REQUEST_A = randomUUID();
+const APPROVAL_REQUEST_B = randomUUID();
+const approvalRequestRow = (id: string, workspace: string, post: string, policy: string, kind: string) =>
+  `INSERT INTO app.approval_requests (id, workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
+     variant_fingerprints, requested_by)
+   VALUES ('${id}', '${workspace}', '${post}',
+     (SELECT id FROM app.post_versions WHERE workspace_id = '${workspace}' AND post_id = '${post}' AND version_no = 1),
+     '${kind}', '${policy}', 1, '[]', '{}', '${UA}')`;
+REGISTRY["app.approval_requests"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    approvalRequestRow(APPROVAL_REQUEST_A, WA, PA, APPROVAL_POLICY_A, "publish"),
+    approvalRequestRow(APPROVAL_REQUEST_B, WB, PB, APPROVAL_POLICY_B, "publish"),
+  ],
+  insertForB: () => approvalRequestRow(randomUUID(), WB, PB, APPROVAL_POLICY_B, "delete"),
+};
+const approvalDecisionRow = (workspace: string, request: string, cycle: number) =>
+  `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+   VALUES ('${workspace}', '${request}', 1, 'member', '${UA}', 'approve', ${cycle})`;
+REGISTRY["app.approval_decisions"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [approvalDecisionRow(WA, APPROVAL_REQUEST_A, 0), approvalDecisionRow(WB, APPROVAL_REQUEST_B, 0)],
+  insertForB: () => approvalDecisionRow(WB, APPROVAL_REQUEST_B, 1),
+};
+const approvalGrantRow = (workspace: string, variant: string, request: string, kind: string) =>
+  `INSERT INTO app.approval_grants (workspace_id, variant_id, request_id, kind, fingerprint, manifest_digest)
+   VALUES ('${workspace}', '${variant}', '${request}', '${kind}', 'matrix-fingerprint', 'matrix-digest')`;
+REGISTRY["app.approval_grants"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    approvalGrantRow(WA, VA, APPROVAL_REQUEST_A, "publish"),
+    approvalGrantRow(WB, VB, APPROVAL_REQUEST_B, "publish"),
+  ],
+  insertForB: () => approvalGrantRow(WB, VB, APPROVAL_REQUEST_B, "edit"),
+};
 const SNIPPET_A = randomUUID();
 const SNIPPET_B = randomUUID();
 const snippetRow = (id: string, workspace: string, user: string, name: string) =>
@@ -829,6 +870,9 @@ const SEED_ORDER = [
   "app.approval_policies",
   "app.approval_policy_steps",
   "app.approval_step_approvers",
+  "app.approval_requests",
+  "app.approval_decisions",
+  "app.approval_grants",
   "app.snippets",
   "app.hashtag_groups",
   "app.templates",

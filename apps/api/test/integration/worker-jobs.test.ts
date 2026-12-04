@@ -79,6 +79,7 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "credential_refresh", key: "" },
         { name: "ensure_partitions", key: "" },
         { name: "evergreen_fill", key: "" },
+        { name: "manifest_fingerprint_recheck", key: "" },
         { name: "media_gc", key: "" },
         ...wanted,
         { name: "recurrence_expand", key: "" },

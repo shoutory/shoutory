@@ -21,6 +21,7 @@ const item = (state: string, holdReason: string | null = null): CalendarItem => 
   labels: [],
   actions: [],
   move_reason: null,
+  approval_covers: false,
 });
 
 describe("the status groups", () => {

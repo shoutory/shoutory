@@ -1,13 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CalendarItem } from "./calendar-data";
 
-// Until a confirm for them exists, a post an approval covers is not moved from here: the schedule call would take it out
-// of review without asking.
-const NEEDS_CONFIRM = new Set(["needs_approval", "approved"]);
-
-/** Whether the person may move this item from the calendar: the server lists `move`, and no approval is in the way. */
-export const canMove = (item: CalendarItem): boolean =>
-  item.actions.includes("move") && !NEEDS_CONFIRM.has(item.state);
+/** Whether the person may move this item from the calendar: the server lists `move`. */
+export const canMove = (item: CalendarItem): boolean => item.actions.includes("move");
 
 type Say = ReturnType<typeof useLingui>["t"];
 
@@ -39,12 +34,6 @@ export function reasonWords(reason: string | null | undefined, t: Say): string |
 export function moveReasonWords(item: CalendarItem, t: Say): string {
   const known = reasonWords(item.move_reason, t);
   if (known !== undefined) return known;
-  if (NEEDS_CONFIRM.has(item.state)) {
-    return t({
-      id: "calendar.move.approval",
-      message: "This post needs approval, so it cannot be moved from here.",
-    });
-  }
   return t({ id: "calendar.move.denied", message: "You cannot move this post." });
 }
 

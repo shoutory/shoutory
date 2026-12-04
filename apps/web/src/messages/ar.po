@@ -5955,10 +5955,6 @@ msgid "shell.shortcuts.none"
 msgstr "لا توجد اختصارات لوحة مفاتيح في هذه الشاشة."
 
 #. js-lingui-explicit-id
-msgid "calendar.move.approval"
-msgstr "هذا المنشور يحتاج إلى موافقة فلا يمكن نقله من هنا."
-
-#. js-lingui-explicit-id
 msgid "calendar.move.denied"
 msgstr "لا يمكنك نقل هذا المنشور."
 
@@ -8689,3 +8685,51 @@ msgstr "الموافقات المطلوبة"
 #. js-lingui-explicit-id
 msgid "approval.step.keep"
 msgstr "اعتماد هذه الخطوة"
+
+#. js-lingui-explicit-id
+msgid "composer.publish.awaiting"
+msgstr "تم إرسال المنشور للموافقة. تتم جدولته عندما يوافق المراجعون."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.submit_approval"
+msgstr "إرسال للموافقة"
+
+#. js-lingui-explicit-id
+msgid "composer.publish.reset"
+msgstr "هذا التغيير سيطلب الموافقة من جديد. اضغط الزر مرة أخرى للتأكيد."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.reset_cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_approver.what"
+msgstr "لا أحد آخر يستطيع الموافقة على هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_approver.meaning"
+msgstr "سياسة الموافقة لا تضم معتمدًا غير كاتب المنشور. أضف معتمدًا آخر في سياسة الموافقة ثم حاول مرة أخرى. لم تتم جدولة أي شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.request_open.what"
+msgstr "هذا المنشور بانتظار الموافقة بالفعل"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.request_open.meaning"
+msgstr "هناك طلب آخر مفتوح له. أعد تحميل الصفحة لترى حالته. لم يتغير أي شيء."
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.approval"
+msgstr "نقل هذا المنشور سيطلب الموافقة عليه من جديد."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.no_eligible_approver"
+msgstr "لا يستطيع أحد غير من أنشأ هذه المجموعة الموافقة على منشوراتها. غيّر خطوات الموافقة."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.approver"
+msgstr "لا يستطيع أحد غير من أنشأ هذا المنشور الموافقة على منشوراته. غيّر خطوات الموافقة ثم استأنف."
+
+#. js-lingui-explicit-id
+msgid "import.row.no_eligible_approver"
+msgstr "لا يستطيع أحد غيرك الموافقة على هذا المنشور. غيّر خطوات الموافقة واستورد الصف من جديد."

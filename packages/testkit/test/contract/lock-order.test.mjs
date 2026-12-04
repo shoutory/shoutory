@@ -186,6 +186,56 @@ FIXTURES.push(
     true,
   ],
 );
+// The revoke trigger of a variant fires when an UPDATE assigns one of its columns, whatever the column is called; its
+// function may lock grants (rank 4) after the variant but never the request row (rank 2).
+const revokeTrigger = (
+  touched,
+) => `CREATE FUNCTION app.revoke_grants() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+  ${touched} RETURN NULL; END $$;
+  CREATE TRIGGER revoke_grants_on_bound_change AFTER UPDATE OF local_due, due_tz ON app.post_variants FOR EACH ROW
+  WHEN (OLD.local_due IS DISTINCT FROM NEW.local_due OR OLD.due_tz IS DISTINCT FROM NEW.due_tz)
+  EXECUTE FUNCTION app.revoke_grants();`;
+const TOUCH_REQUESTS = "UPDATE app.approval_requests AS r SET state = 'withdrawn' WHERE r.id = 1;";
+const TOUCH_GRANTS = "UPDATE app.approval_grants AS g SET revoked_at = now() WHERE g.id = 1;";
+const MOVE_VARIANT = (column) => `UPDATE app.post_variants AS v SET ${column} WHERE v.id = 1;`;
+FIXTURES.push(
+  [
+    "a variant schedule update whose trigger locks the request row",
+    MOVE_VARIANT("local_due = now()"),
+    [revokeTrigger(TOUCH_REQUESTS)],
+    true,
+  ],
+  [
+    "a variant schedule update whose trigger locks only grants",
+    MOVE_VARIANT("local_due = now()"),
+    [revokeTrigger(TOUCH_GRANTS)],
+    false,
+  ],
+  [
+    "a variant update of a column the trigger does not watch",
+    MOVE_VARIANT("due_at = now()"),
+    [revokeTrigger(TOUCH_REQUESTS)],
+    false,
+  ],
+  [
+    "the policy row locked after a request row (policy is rank 1.98)",
+    `${LOCK("approval_requests")} ${LOCK("approval_policies")}`,
+    [],
+    true,
+  ],
+  [
+    "the policy row locked before a request row",
+    `${LOCK("approval_policies")} ${LOCK("approval_requests")}`,
+    [],
+    false,
+  ],
+  [
+    "a renamed core that ends an operation, then a wrapper write of grants",
+    `PERFORM app.resolve_core(); ${TOUCH_GRANTS}`,
+    [define("resolve", END_OPERATION), "ALTER FUNCTION app.resolve() RENAME TO resolve_core;"],
+    true,
+  ],
+);
 for (const [title, body, files, flagged] of FIXTURES) {
   test(`the lock-order check ${flagged ? "flags" : "passes"} ${title}`, () => {
     const found = lockOrderViolations([...files, define("fixture", body)]);

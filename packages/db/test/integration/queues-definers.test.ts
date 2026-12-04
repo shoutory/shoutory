@@ -436,8 +436,9 @@ describe("the claim a post holds", () => {
 });
 
 const UNSCHEDULE = "SELECT app.post_unschedule($1, $2, $3::uuid[]) AS ids";
-const SCHEDULE = "SELECT app.post_schedule($1, $2, $3::uuid[], $4, 'UTC', $5, false, $6, NULL) AS ids";
-const PUBLISH_NOW = "SELECT app.post_publish_now($1, $2, NULL, $3) AS ids";
+const SCHEDULE =
+  "SELECT variant_ids AS ids FROM app.post_schedule($1, $2, $3::uuid[], $4, 'UTC', $5, false, $6, NULL)";
+const PUBLISH_NOW = "SELECT variant_ids AS ids FROM app.post_publish_now($1, $2, NULL, $3)";
 const columnsOf = async (post: string) =>
   (await rows("SELECT queue_id, queue_slot_at FROM app.posts WHERE id = $1", [post]))[0];
 

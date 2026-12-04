@@ -45,6 +45,10 @@ function useWords(): Record<string, string> {
       id: "evergreen.status.author_unavailable",
       message: "The member who made this pool can no longer edit posts. Save the pool as a member who can.",
     }),
+    no_eligible_approver: t({
+      id: "evergreen.status.no_eligible_approver",
+      message: "No one but the person who made this pool can approve its posts. Change the approval steps.",
+    }),
     item_unusable: t({
       id: "evergreen.status.item_unusable",
       message: "A post in the pool could not be copied. Remove it or add it again.",

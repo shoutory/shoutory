@@ -193,6 +193,95 @@ const issues = [{ variant: 0, key: "text", reason: "too_long" }];
 const withLists = (details: Record<string, unknown>, status: number, code: string) =>
   json({ error: { code, message: "words the user must never see", requestId: "req-42", details } }, status);
 
+describe("a post an approval covers", () => {
+  const covered = () =>
+    detailOf([variantRow(CH.short, "Short words")], undefined, {}, undefined, { approval_covers: true });
+
+  it.each([
+    ["a policy covers the post", covered, "Submit for approval"],
+    ["no policy covers the post", undefined, "Schedule"],
+  ])("when %s, the button says %s", async (_name, detail, label) => {
+    await open(detail === undefined ? {} : { detail });
+    expect(byId("schedule-submit")?.textContent).toBe(label);
+  });
+
+  it("shows that the post waits for approval, not that it is scheduled, when the server says needs_approval", async () => {
+    await open({
+      detail: covered,
+      schedule: () => json({ data: { ...SCHEDULED, outcome: "needs_approval", request_id: "request-1" } }),
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    expect(byId("approval-submitted")?.textContent).toContain("Submitted for approval");
+    expect(byId("schedule-done")).toBeNull();
+  });
+
+  it("asks once more when the change would end an approval, then sends the confirmation", async () => {
+    const seen: Call[] = [];
+    await open({
+      schedule: (call) => {
+        seen.push(call);
+        return seen.length === 1
+          ? refusal("conflict", 409, { reason: "approval_reset_needs_confirm" })
+          : json({ data: { ...SCHEDULED, outcome: "needs_approval", request_id: "request-1" } });
+      },
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    expect(byId("approval-reset-note")).not.toBeNull();
+    expect(byId("schedule-failure")).toBeNull();
+    await press("schedule-submit");
+    expect(seen[0]?.body).not.toHaveProperty("confirm_approval_reset");
+    expect(seen[1]?.body).toMatchObject({ confirm_approval_reset: true });
+    expect(byId("approval-submitted")).not.toBeNull();
+  });
+});
+
+describe("the prompt that asks for the confirmation", () => {
+  const ask = async () => {
+    const seen: Call[] = [];
+    await open({
+      schedule: (call) => {
+        seen.push(call);
+        return refusal("conflict", 409, { reason: "approval_reset_needs_confirm" });
+      },
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    return seen;
+  };
+
+  it("is announced as an alert and takes the focus", async () => {
+    await ask();
+    const note = byId("approval-reset-note") as HTMLElement;
+    expect(note.getAttribute("role")).toBe("alert");
+    expect(document.activeElement).toBe(note);
+  });
+
+  it("offers Cancel, which closes it so the next press asks again without the confirmation", async () => {
+    const seen = await ask();
+    await press("approval-reset-cancel");
+    expect(byId("approval-reset-note")).toBeNull();
+    await press("schedule-submit");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.body).not.toHaveProperty("confirm_approval_reset");
+  });
+
+  it("returns the focus to the schedule button after Cancel", async () => {
+    await ask();
+    await press("approval-reset-cancel");
+    expect(document.activeElement).toBe(byId("schedule-submit"));
+  });
+
+  it("is cleared when the time changes, so the new time is asked about afresh", async () => {
+    const seen = await ask();
+    await when("2026-12-02T11:00");
+    expect(byId("approval-reset-note")).toBeNull();
+    await press("schedule-submit");
+    expect(seen[1]?.body).not.toHaveProperty("confirm_approval_reset");
+  });
+});
+
 describe("what the server refuses", () => {
   it.each<[string, () => Response, string, string]>([
     [
@@ -218,6 +307,18 @@ describe("what the server refuses", () => {
       () => refusal("conflict", 409, { reason: "version_changed" }),
       "schedule-failure",
       "changed while you were looking",
+    ],
+    [
+      "an approval policy that only the author could satisfy",
+      () => refusal("conflict", 409, { reason: "no_eligible_approver" }),
+      "schedule-failure",
+      "No one else can approve this post",
+    ],
+    [
+      "a post that already waits for approval",
+      () => refusal("conflict", 409, { reason: "request_already_open" }),
+      "schedule-failure",
+      "already waiting for approval",
     ],
     [
       "a post that is already live",

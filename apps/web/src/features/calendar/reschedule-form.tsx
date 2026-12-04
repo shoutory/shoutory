@@ -48,7 +48,12 @@ function useReschedule(workspace: string, item: CalendarItem, onDone: () => void
     if (local === "" || local <= wallClock(zone, new Date())) return setProblem("passed");
     setBusy(true);
     try {
-      await rescheduleCall(post, workspace, item, { local, zone, fold });
+      await rescheduleCall(post, workspace, item, {
+        local,
+        zone,
+        fold,
+        confirmedReset: item.approval_covers,
+      });
       onDone();
     } catch (error) {
       refused(error);
@@ -100,6 +105,11 @@ export function RescheduleForm({
         onFold={(next) => r.edit(() => r.setFold(next))}
         hint={r.problem === "local_time_nonexistent" ? (start?.next ?? null) : null}
       />
+      {item.approval_covers ? (
+        <p data-testid="reschedule-approval-note" role="note">
+          <Trans id="calendar.reschedule.approval">Moving this post will ask for approval again.</Trans>
+        </p>
+      ) : null}
       {r.failure !== null && words !== null ? (
         <ErrorPanel error={r.failure} what={words.what} meaning={words.meaning} />
       ) : null}

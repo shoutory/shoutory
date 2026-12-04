@@ -98,6 +98,7 @@ export const detailSchema = z.object({
   current_version_id: z.string(),
   variants: z.array(detailVariant),
   targets: z.array(target),
+  approval_covers: z.boolean().default(false),
 });
 export type Detail = z.infer<typeof detailSchema>;
 

@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { coverWorkspace, plantPolicy, uncoverWorkspace } from "../support/approval-seed.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -356,5 +357,52 @@ describe("what the import tables keep", () => {
     expect(
       (await rows("SELECT count(*)::int AS n FROM app.import_rows WHERE job_id = $1", [young]))[0]?.n,
     ).toBe(1);
+  });
+});
+
+describe("an import when the only approver is the importer", () => {
+  it("marks the row no_eligible_approver, creates no post and goes on", async () => {
+    await admin((client) =>
+      plantPolicy(client, WA, {
+        steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.editor] }],
+      }),
+    );
+    try {
+      const job = await stage("no-approver", 1);
+      await validateAll(job, 1);
+      const done = await commitRows(job, [commitRow(1, "no-approver")]);
+      expect(done.error).toBeUndefined();
+      expect(await importedPosts(job)).toEqual([
+        { rowNo: 1, posted: false, error: "no_eligible_approver", origin: null },
+      ]);
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+});
+
+describe("an import under a covering policy", () => {
+  it("opens a request for the post of each row and leaves its target waiting for approval", async () => {
+    await admin((client) => coverWorkspace(client, WA));
+    try {
+      const job = await stage("covered", 1);
+      await validateAll(job, 1);
+      const done = await commitRows(job, [commitRow(1, "covered")]);
+      expect(done.error).toBeUndefined();
+      const [made] = await importedPosts(job);
+      const [post] = await rows(
+        `SELECT p.status, v.schedule_state,
+           (SELECT count(*)::int FROM app.approval_requests r WHERE r.post_id = p.id AND r.state = 'open') AS open
+         FROM app.posts p JOIN app.import_rows r ON r.post_id = p.id
+         JOIN app.post_variants v ON v.post_id = p.id WHERE r.job_id = $1`,
+        [job],
+      );
+      expect([made?.origin, post]).toEqual([
+        "csv",
+        { status: "in_review", schedule_state: "needs_approval", open: 1 },
+      ]);
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
   });
 });

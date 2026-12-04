@@ -21,6 +21,7 @@ export const item = (id: string, due: string, excerpt: string, change: Record<st
   labels: [],
   actions: ["move"],
   move_reason: null,
+  approval_covers: false,
   ...change,
 });
 

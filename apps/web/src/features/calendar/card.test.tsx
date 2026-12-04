@@ -25,6 +25,7 @@ const item = (change: Record<string, unknown>) => ({
   labels: [],
   actions: [],
   move_reason: null,
+  approval_covers: false,
   ...change,
 });
 

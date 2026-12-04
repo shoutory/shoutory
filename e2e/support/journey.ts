@@ -122,10 +122,19 @@ export async function enrolTotp(page: Page, account: Account): Promise<string> {
   return secret;
 }
 
-export async function inviteMember(page: Page, workspaceId: string, email: string): Promise<void> {
+export async function inviteMember(
+  page: Page,
+  workspaceId: string,
+  email: string,
+  role?: string,
+): Promise<void> {
   await page.goto(`/w/${workspaceId}/settings/members`);
   await field(page, "invite-open").click();
   await field(page, "invite-email").fill(email);
+  if (role !== undefined) {
+    await field(page, "invite-role").click();
+    await field(page, `invite-role-${role}`).click();
+  }
   await field(page, "invite-submit").click();
   await expect(field(page, "invite-email")).toBeHidden();
 }
@@ -146,6 +155,8 @@ export async function createMember(options: {
   label: string;
   workspaces: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   accept?: boolean;
+  /** The role the invitation offers; the invite form's default (Viewer) when absent. */
+  role?: string;
 }): Promise<{ account: Account; secret: string }> {
   const account = newAccount(options.label);
   const context = await options.browser.newContext({
@@ -156,7 +167,7 @@ export async function createMember(options: {
     const page = await context.newPage();
     const used: string[] = [];
     for (const [index, workspace] of options.workspaces.entries()) {
-      await inviteMember(options.inviter, workspace.id, account.email);
+      await inviteMember(options.inviter, workspace.id, account.email, options.role);
       if (index === 0) {
         await signUp(page, account);
         await confirmEmail(page, await waitForLink({ to: account.email, path: "/auth/verify" }));

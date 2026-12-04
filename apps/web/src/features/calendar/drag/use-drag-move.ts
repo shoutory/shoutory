@@ -40,6 +40,11 @@ export function useDragMove(props: {
     setFailure(null);
     try {
       const when = droppedLocal({ view, start: drop.start, viewerZone: zone, item });
+      if (item.approval_covers) {
+        // The move ends the approval, so the person confirms it in the form before anything is sent.
+        drop.revert();
+        return setPicking({ item, start: { ...when, reason: "", next: null } });
+      }
       const outcome = await settleDrop((to) => rescheduleCall(post, workspace, item, to), when);
       if (outcome.kind === "moved") {
         const text = whenOf({ item, local: when.local }, prefs);
@@ -65,5 +70,7 @@ export function useDragMove(props: {
     failure,
     picking,
     closePicking: () => setPicking(null),
+    ask: (item: CalendarItem, when: { local: string; zone: string }) =>
+      setPicking({ item, start: { ...when, reason: "", next: null } }),
   };
 }

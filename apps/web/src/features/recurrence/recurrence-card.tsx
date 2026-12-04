@@ -28,6 +28,12 @@ function Reason({ reason }: { reason: string | null }) {
       return <Trans id="recurring.reason.channel">A channel of the draft is not connected.</Trans>;
     case "author_unavailable":
       return <Trans id="recurring.reason.author">The person who made this can no longer edit posts.</Trans>;
+    case "no_eligible_approver":
+      return (
+        <Trans id="recurring.reason.approver">
+          No one but the person who made this can approve its posts. Change the approval steps, then resume.
+        </Trans>
+      );
     case "rule_invalid":
       return <Trans id="recurring.reason.rule">The repeat could not be read.</Trans>;
     default:

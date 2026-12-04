@@ -43,6 +43,7 @@ interface Ctx {
   say: (text: string) => void;
   setFailure: (error: ApiError | null) => void;
   setBlocked: (variant: string | null) => void;
+  onConfirm: (item: CalendarItem, when: { local: string; zone: string }) => void;
 }
 
 // The item of the focused element: only an element inside the grid counts, so a key pressed elsewhere is not a move.
@@ -59,6 +60,12 @@ export function whenOf(move: Move, prefs: FormatPrefs): string {
 }
 
 async function save(ctx: Ctx, target: Move) {
+  if (target.item.approval_covers) {
+    ctx.onConfirm(target.item, { local: target.local, zone: target.item.due_tz });
+    ctx.setMove(null);
+    ctx.say("");
+    return;
+  }
   try {
     await rescheduleCall(ctx.post, ctx.workspace, target.item, {
       local: target.local,
@@ -135,6 +142,13 @@ function whileMoving(ctx: Ctx, active: Move, event: KeyboardEvent) {
   }
 }
 
+// Focus moving off the post ends the move, so keys in the next control are never taken.
+function onFocusLeave(ctx: Ctx, event: FocusEvent) {
+  const moving = ctx.live.current.move;
+  const target = event.target instanceof Element ? event.target : null;
+  if (moving !== null && variantOf(target) !== moving.item.variant_id) cancel(ctx);
+}
+
 function onKey(ctx: Ctx, event: KeyboardEvent) {
   const { move, byId, enabled, key } = ctx.live.current;
   if (move !== null) return whileMoving(ctx, move, event);
@@ -170,6 +184,7 @@ export function useMoveMode(props: {
   byId: ReadonlyMap<string, CalendarItem>;
   rtl: boolean;
   onMoved: () => void;
+  onConfirm: (item: CalendarItem, when: { local: string; zone: string }) => void;
 }) {
   const { t } = useLingui();
   const { i18n } = useRuntimeLingui();
@@ -190,26 +205,30 @@ export function useMoveMode(props: {
   };
   const live = useRef(now);
   live.current = now;
-  const { workspace, onMoved } = props;
+  const { workspace, onMoved, onConfirm } = props;
   useEffect(() => {
-    const ctx: Ctx = { live, t, i18n, post, workspace, onMoved, setMove, say, setFailure, setBlocked };
-    const handler = (event: KeyboardEvent) => onKey(ctx, event);
-    // Focus moving off the post ends the move, so keys in the next control are never taken.
-    const left = (event: FocusEvent) => {
-      const moving = live.current.move;
-      if (
-        moving !== null &&
-        variantOf(event.target instanceof Element ? event.target : null) !== moving.item.variant_id
-      )
-        cancel(ctx);
+    const ctx: Ctx = {
+      live,
+      t,
+      i18n,
+      post,
+      workspace,
+      onMoved,
+      setMove,
+      say,
+      setFailure,
+      setBlocked,
+      onConfirm,
     };
+    const handler = (event: KeyboardEvent) => onKey(ctx, event);
+    const left = (event: FocusEvent) => onFocusLeave(ctx, event);
     document.addEventListener("keydown", handler, true);
     document.addEventListener("focusin", left);
     return () => {
       document.removeEventListener("keydown", handler, true);
       document.removeEventListener("focusin", left);
     };
-  }, [t, i18n, post, workspace, onMoved]);
+  }, [t, i18n, post, workspace, onMoved, onConfirm]);
   // A refetch that took the post away ends the move.
   const movingId = move?.item.variant_id ?? null;
   const present = movingId !== null && props.byId.has(movingId);

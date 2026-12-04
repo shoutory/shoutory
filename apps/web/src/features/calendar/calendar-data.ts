@@ -18,6 +18,7 @@ const itemSchema = z.object({
   labels: z.array(z.object({ id: z.string(), name: z.string(), colour: z.string() })),
   actions: z.array(z.string()),
   move_reason: z.string().nullable(),
+  approval_covers: z.boolean().default(false),
 });
 export type CalendarItem = z.infer<typeof itemSchema>;
 

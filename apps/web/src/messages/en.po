@@ -5955,10 +5955,6 @@ msgid "shell.shortcuts.none"
 msgstr "There are no keyboard shortcuts on this screen."
 
 #. js-lingui-explicit-id
-msgid "calendar.move.approval"
-msgstr "This post needs approval, so it cannot be moved from here."
-
-#. js-lingui-explicit-id
 msgid "calendar.move.denied"
 msgstr "You cannot move this post."
 
@@ -8689,3 +8685,51 @@ msgstr "Approvals needed"
 #. js-lingui-explicit-id
 msgid "approval.step.keep"
 msgstr "Keep this step"
+
+#. js-lingui-explicit-id
+msgid "composer.publish.awaiting"
+msgstr "Submitted for approval. It is scheduled once the approvers agree."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.submit_approval"
+msgstr "Submit for approval"
+
+#. js-lingui-explicit-id
+msgid "composer.publish.reset"
+msgstr "This change will ask for approval again. Press the button once more to confirm."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.reset_cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_approver.what"
+msgstr "No one else can approve this post"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_approver.meaning"
+msgstr "The approval policy has no approver other than the person who wrote it. Add another approver in the approval policy, then try again. Nothing was scheduled."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.request_open.what"
+msgstr "This post is already waiting for approval"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.request_open.meaning"
+msgstr "Another request for it is open. Reload to see its state. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "calendar.reschedule.approval"
+msgstr "Moving this post will ask for approval again."
+
+#. js-lingui-explicit-id
+msgid "evergreen.status.no_eligible_approver"
+msgstr "No one but the person who made this pool can approve its posts. Change the approval steps."
+
+#. js-lingui-explicit-id
+msgid "recurring.reason.approver"
+msgstr "No one but the person who made this can approve its posts. Change the approval steps, then resume."
+
+#. js-lingui-explicit-id
+msgid "import.row.no_eligible_approver"
+msgstr "No one but you can approve this post. Change the approval steps and import the row again."

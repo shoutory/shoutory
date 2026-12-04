@@ -48,14 +48,13 @@ describe("the quick view", () => {
     expect(byId("quick-resolve")?.getAttribute("href")).toBe("/w/w1/posts/post-a");
   });
 
-  it.each([
-    ["a viewer, whose list has no move", { actions: [] }],
-    ["a post an approval covers (needs approval)", { state: "needs_approval" }],
-    ["a post an approval covers (approved)", { state: "approved" }],
-  ])("offers no Reschedule for %s", async (_name, change) => {
-    await openQuick(one(change));
-    expect(reschedule()).toBeNull();
-  });
+  it.each([["a viewer, whose list has no move", { actions: [] }]])(
+    "offers no Reschedule for %s",
+    async (_name, change) => {
+      await openQuick(one(change));
+      expect(reschedule()).toBeNull();
+    },
+  );
 
   it.each([
     ["post_published", "already published"],
@@ -140,6 +139,29 @@ describe("rescheduling from the quick view", () => {
     click(byId("reschedule-save") as HTMLElement);
     await vi.waitFor(() => expect(document.body.textContent).toContain("That time has passed"));
     expect(seen).toEqual([]);
+  });
+});
+
+describe("a post an approval covers", () => {
+  it.each([
+    ["a policy covers it", { approval_covers: true, state: "needs_approval" }, true],
+    ["no policy covers it", { approval_covers: false }, false],
+  ])("when %s, the form says so and the confirmation is sent only then", async (_name, change, covered) => {
+    const seen: Call[] = [];
+    await openQuick(one(change), {
+      answer: (call) => {
+        if (call.path !== SCHEDULE) return undefined;
+        seen.push(call);
+        return moved();
+      },
+    });
+    click(reschedule() as HTMLElement);
+    await vi.waitFor(() => expect(byId("schedule-when")).not.toBeNull());
+    expect(byId("reschedule-approval-note") !== null).toBe(covered);
+    typeInto(byId("schedule-when") as HTMLInputElement, "2099-01-01T10:00");
+    click(byId("reschedule-save") as HTMLElement);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect("confirm_approval_reset" in ((seen[0]?.body ?? {}) as object)).toBe(covered);
   });
 });
 

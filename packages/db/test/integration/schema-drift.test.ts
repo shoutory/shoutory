@@ -51,8 +51,11 @@ async function primaryKeyDrift(pool: Pool, table: PgTable): Promise<string[]> {
 }
 
 const MIGRATED_TABLES = [
+  "app.approval_decisions",
+  "app.approval_grants",
   "app.approval_policies",
   "app.approval_policy_steps",
+  "app.approval_requests",
   "app.approval_step_approvers",
   "app.audit_heads",
   "app.audit_logs",

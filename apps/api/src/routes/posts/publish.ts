@@ -29,16 +29,74 @@ const BASE = "/api/v1/workspaces/{workspace_id}/posts/{post_id}";
 
 type IpHmac = (address: string) => Buffer;
 
-async function callSchedule(tx: TenantTx, args: unknown[]): Promise<string[]> {
+// What the schedule definers answer: the targets, and whether they are scheduled or wait for approval under a request.
+interface Scheduled {
+  ids: string[];
+  outcome: "scheduled" | "needs_approval";
+  request_id: string | null;
+}
+// What the edit and delete definers answer: the operations made now, or the request that holds the work for approval.
+interface EditOrDelete {
+  outcome: "ok" | "stale" | "needs_approval";
+  version_id: string;
+  operation_ids: string[];
+  approval_request_id: string | null;
+}
+const SCHEDULED_COLUMNS = "variant_ids AS ids, outcome, request_id";
+
+async function callSchedule(tx: TenantTx, args: unknown[]): Promise<Scheduled> {
   const done = await tx
-    .query<{ ids: string[] }>(
-      "SELECT app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8) AS ids",
+    .query<Scheduled>(
+      `SELECT ${SCHEDULED_COLUMNS} FROM app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8)`,
       args,
     )
     .catch((error: unknown) => {
       throw definerRefusal(error) ?? error;
     });
-  return done.rows[0]?.ids ?? [];
+  return done.rows[0] ?? { ids: [], outcome: "scheduled", request_id: null };
+}
+
+// The audit rows of a schedule action: the action itself, and the request it opened when the post needs approval.
+async function auditScheduled(
+  tx: TenantTx,
+  action: "post.scheduled" | "post.publish_now",
+  done: Scheduled,
+  audit: { postId: string; requestId: string; ip: Buffer },
+): Promise<void> {
+  await tx.query("SELECT app.audit_insert($5, 'post', $1, $2, $3, $4::jsonb)", [
+    audit.postId,
+    audit.requestId,
+    audit.ip,
+    JSON.stringify({ variants: done.ids, outcome: done.outcome }),
+    action,
+  ]);
+  await auditRequested(tx, done.request_id, audit);
+}
+
+async function auditRequested(
+  tx: TenantTx,
+  approvalRequestId: string | null,
+  audit: { postId: string; requestId: string; ip: Buffer },
+): Promise<void> {
+  if (approvalRequestId === null) return;
+  await tx.query("SELECT app.audit_insert('approval.requested', 'approval_request', $1, $2, $3, $4::jsonb)", [
+    approvalRequestId,
+    audit.requestId,
+    audit.ip,
+    JSON.stringify({ post_id: audit.postId }),
+  ]);
+}
+
+async function refusePastDue(
+  tx: TenantTx,
+  workspaceId: string,
+  body: z.infer<typeof scheduleBody>,
+): Promise<void> {
+  const due = await workspaceDue(tx, workspaceId, body.local_due, body.fold, body.due_tz);
+  const past = await tx.query<{ past: boolean }>("SELECT $1::timestamptz <= clock_timestamp() AS past", [
+    due.due_at,
+  ]);
+  if (past.rows[0]?.past) throw post("in_the_past", "SH422");
 }
 
 function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
@@ -51,14 +109,8 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
     body: scheduleBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
       requireIdempotencyKey(c);
-      const precheck = async (tx: TenantTx, scope: { workspaceId: string }) => {
-        const due = await workspaceDue(tx, scope.workspaceId, body.local_due, body.fold, body.due_tz);
-        const past = await tx.query<{ past: boolean }>(
-          "SELECT $1::timestamptz <= clock_timestamp() AS past",
-          [due.due_at],
-        );
-        if (past.rows[0]?.past) throw post("in_the_past", "SH422");
-      };
+      const precheck = (tx: TenantTx, scope: { workspaceId: string }) =>
+        refusePastDue(tx, scope.workspaceId, body);
       const input = { postId: params.post_id, variantIds: body.variant_ids, precheck, ...deps };
       const { result, warnings } = await withShortLinks(
         scoped,
@@ -72,7 +124,7 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
             body.fold,
             body.due_tz,
           );
-          const ids = await callSchedule(tx, [
+          const done = await callSchedule(tx, [
             scope.workspaceId,
             params.post_id,
             body.variant_ids ?? null,
@@ -82,13 +134,19 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
             version,
             chosen,
           ]);
-          await tx.query("SELECT app.audit_insert('post.scheduled', 'post', $1, $2, $3, $4::jsonb)", [
-            params.post_id,
-            c.get("requestId"),
-            ipHmac(clientAddress),
-            JSON.stringify({ variants: ids }),
-          ]);
-          return { post_id: params.post_id, variant_ids: ids, ...due, due_disambiguation: chosen };
+          await auditScheduled(tx, "post.scheduled", done, {
+            postId: params.post_id,
+            requestId: c.get("requestId"),
+            ip: ipHmac(clientAddress),
+          });
+          return {
+            post_id: params.post_id,
+            variant_ids: done.ids,
+            outcome: done.outcome,
+            request_id: done.request_id,
+            ...due,
+            due_disambiguation: chosen,
+          };
         },
       );
       return withWarnings(result, warnings);
@@ -117,23 +175,25 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
         input,
         async (tx, scope, version) => {
           const done = await tx
-            .query<{ ids: string[] }>("SELECT app.post_publish_now($1, $2, $3::uuid[], $4) AS ids", [
-              scope.workspaceId,
-              params.post_id,
-              body.variant_ids ?? null,
-              version,
-            ])
+            .query<Scheduled>(
+              `SELECT ${SCHEDULED_COLUMNS} FROM app.post_publish_now($1, $2, $3::uuid[], $4)`,
+              [scope.workspaceId, params.post_id, body.variant_ids ?? null, version],
+            )
             .catch((error: unknown) => {
               throw definerRefusal(error) ?? error;
             });
-          const ids = done.rows[0]?.ids ?? [];
-          await tx.query("SELECT app.audit_insert('post.publish_now', 'post', $1, $2, $3, $4::jsonb)", [
-            params.post_id,
-            c.get("requestId"),
-            ipHmac(clientAddress),
-            JSON.stringify({ variants: ids }),
-          ]);
-          return { post_id: params.post_id, variant_ids: ids };
+          const row = done.rows[0] ?? { ids: [], outcome: "scheduled" as const, request_id: null };
+          await auditScheduled(tx, "post.publish_now", row, {
+            postId: params.post_id,
+            requestId: c.get("requestId"),
+            ip: ipHmac(clientAddress),
+          });
+          return {
+            post_id: params.post_id,
+            variant_ids: row.ids,
+            outcome: row.outcome,
+            request_id: row.request_id,
+          };
         },
       );
       return withWarnings(result, warnings);
@@ -179,7 +239,7 @@ interface Deps {
 }
 
 // The provider facts the definers read: the leases, which say what a provider can do, and the edit window.
-const factsOf = (providers: Providers): string =>
+export const factsOf = (providers: Providers): string =>
   JSON.stringify(providersArgument(Object.values(providers).map((provider) => provider.manifest)));
 
 // An edit writes the new version of a published post and admits one edit operation per changed target; the path and
@@ -205,26 +265,34 @@ function registerEdit(app: App, deps: Deps, ipHmac: IpHmac): void {
       );
       await checkVariants(tx, scope.workspaceId, body.draft, deps.providers);
       const done = await tx
-        .query<{ outcome: string; version_id: string; operation_ids: string[] }>(
-          "SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)",
-          [
-            scope.workspaceId,
-            params.post_id,
-            expected,
-            JSON.stringify(snapshot),
-            hash,
-            factsOf(deps.providers),
-            c.get("requestId"),
-            ipHmac(clientAddress),
-          ],
-        )
+        .query<EditOrDelete>("SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)", [
+          scope.workspaceId,
+          params.post_id,
+          expected,
+          JSON.stringify(snapshot),
+          hash,
+          factsOf(deps.providers),
+          c.get("requestId"),
+          ipHmac(clientAddress),
+        ])
         .catch((error: unknown) => {
           throw definerRefusal(error) ?? error;
         });
       const row = done.rows[0];
       if (!row || row.outcome === "stale") throw staleRefusal(row?.version_id ?? expected);
+      await auditRequested(tx, row.approval_request_id, {
+        postId: params.post_id,
+        requestId: c.get("requestId"),
+        ip: ipHmac(clientAddress),
+      });
       c.header("ETag", `"${row.version_id}"`);
-      return { id: params.post_id, version_id: row.version_id, operation_ids: row.operation_ids };
+      return {
+        id: params.post_id,
+        version_id: row.version_id,
+        operation_ids: row.operation_ids,
+        outcome: row.outcome,
+        request_id: row.approval_request_id,
+      };
     },
   });
 }
@@ -244,24 +312,31 @@ function registerDelete(app: App, deps: Deps, ipHmac: IpHmac): void {
       requireIdempotencyKey(c);
       const expected = expectedVersion(c);
       const done = await tx
-        .query<{ outcome: string; version_id: string; operation_ids: string[] }>(
-          "SELECT * FROM app.post_delete($1, $2, $3, $4::uuid[], $5::jsonb, $6, $7)",
-          [
-            scope.workspaceId,
-            params.post_id,
-            expected,
-            body.variant_ids ?? null,
-            factsOf(deps.providers),
-            c.get("requestId"),
-            ipHmac(clientAddress),
-          ],
-        )
+        .query<EditOrDelete>("SELECT * FROM app.post_delete($1, $2, $3, $4::uuid[], $5::jsonb, $6, $7)", [
+          scope.workspaceId,
+          params.post_id,
+          expected,
+          body.variant_ids ?? null,
+          factsOf(deps.providers),
+          c.get("requestId"),
+          ipHmac(clientAddress),
+        ])
         .catch((error: unknown) => {
           throw definerRefusal(error) ?? error;
         });
       const row = done.rows[0];
       if (!row || row.outcome === "stale") throw staleRefusal(row?.version_id ?? expected);
-      return { post_id: params.post_id, operation_ids: row.operation_ids };
+      await auditRequested(tx, row.approval_request_id, {
+        postId: params.post_id,
+        requestId: c.get("requestId"),
+        ip: ipHmac(clientAddress),
+      });
+      return {
+        post_id: params.post_id,
+        operation_ids: row.operation_ids,
+        outcome: row.outcome,
+        request_id: row.approval_request_id,
+      };
     },
   });
 }

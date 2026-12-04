@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(import.meta.dirname, "../../../..");
 const SKIPPED = new Set(["node_modules", "dist", ".turbo", ".artifacts"]);
 const WRITES_AUDIT = /audit_(?:insert|insert_instance|append)\(|\baudit\(ctx|\baudited\(/;
+// An outbox type looks like an action code but is not one, so its insert statement is not read.
+const OUTBOX_INSERT = /INSERT INTO app\.outbox[^;]*;/g;
 const LITERAL = /["']([a-z]+(?:_[a-z]+)*\.[a-z]+(?:_[a-z]+)*)["']/g;
 const NOT_ACTIONS = new Set<string>(PERMISSIONS);
 
@@ -29,7 +31,7 @@ async function literalsWritten(): Promise<Set<string>> {
   ];
   const found = new Set<string>();
   for (const file of files) {
-    const text = await readFile(file, "utf8");
+    const text = (await readFile(file, "utf8")).replace(OUTBOX_INSERT, "");
     if (!WRITES_AUDIT.test(text)) continue;
     for (const [, literal] of text.matchAll(LITERAL)) {
       if (literal && !/^(app|pgboss)\./.test(literal) && !NOT_ACTIONS.has(literal)) found.add(literal);

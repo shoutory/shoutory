@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeApp, json, press } from "../../../test/support/app";
+import { click, closeApp, json, press } from "../../../test/support/app";
 import { answerOf, item, openCalendar, waitForCards } from "../../../test/support/calendar-api";
 import { byId, type Call } from "../../../test/support/composer-api";
 
@@ -85,7 +85,6 @@ describe("starting a move", () => {
     ["a viewer, whose list has no move", { actions: [], move_reason: null }, "You cannot move this post."],
     ["a published post", { actions: [], move_reason: "post_published" }, "already published"],
     ["a post being sent", { actions: [], move_reason: "post_in_flight" }, "being sent right now"],
-    ["a post an approval covers", { state: "approved" }, "needs approval"],
   ])(
     "says why %s cannot be moved, marks it aria-disabled, and starts nothing",
     async (_name, change, words) => {
@@ -97,6 +96,21 @@ describe("starting a move", () => {
       expect(seen).toEqual([]);
     },
   );
+});
+
+describe("a post an approval covers", () => {
+  it("sends nothing on Enter and opens the form with the notice, whose save carries the confirmation", async () => {
+    const { event, seen } = await open({ ...BERLIN, approval_covers: true });
+    press(event, "m");
+    press(event, "ArrowRight");
+    press(event, "Enter");
+    await vi.waitFor(() => expect(byId("reschedule-approval-note")).not.toBeNull());
+    expect(seen).toEqual([]);
+    expect((byId("schedule-when") as HTMLInputElement).value).toBe("2026-12-03T10:00");
+    click(byId("reschedule-save") as HTMLElement);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]?.body).toMatchObject({ local_due: "2026-12-03T10:00", confirm_approval_reset: true });
+  });
 });
 
 describe("choosing the day", () => {

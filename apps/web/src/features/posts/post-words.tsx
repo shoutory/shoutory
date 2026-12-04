@@ -499,6 +499,35 @@ function reasonWords(reason: string | undefined): { what: ReactNode; meaning: Re
         ),
       };
     default:
+      return approvalWords(reason);
+  }
+}
+
+// The refusals that come from an approval policy when a post is scheduled, published or moved.
+function approvalWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+  switch (reason) {
+    case "no_eligible_approver":
+      return {
+        what: <Trans id="composer.refused.no_approver.what">No one else can approve this post</Trans>,
+        meaning: (
+          <Trans id="composer.refused.no_approver.meaning">
+            The approval policy has no approver other than the person who wrote it. Add another approver in
+            the approval policy, then try again. Nothing was scheduled.
+          </Trans>
+        ),
+      };
+    case "request_already_open":
+      return {
+        what: (
+          <Trans id="composer.refused.request_open.what">This post is already waiting for approval</Trans>
+        ),
+        meaning: (
+          <Trans id="composer.refused.request_open.meaning">
+            Another request for it is open. Reload to see its state. Nothing was changed.
+          </Trans>
+        ),
+      };
+    default:
       return undefined;
   }
 }

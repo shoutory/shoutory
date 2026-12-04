@@ -9,6 +9,7 @@ import {
   withAdminClient,
   withDatabase,
 } from "../../src/testing/template.js";
+import { coverWorkspace, plantPolicy, plantRequest, uncoverWorkspace } from "../support/approval-seed.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -88,6 +89,9 @@ afterEach(async () => {
     await client.query("DELETE FROM app.operations WHERE provider_id = 'recurrence-floor'");
     await client.query("COMMIT");
   });
+  await rows(
+    "DELETE FROM app.approval_requests WHERE post_id IN (SELECT id FROM app.posts WHERE origin = 'recurrence')",
+  );
   await rows(
     "DELETE FROM app.post_variants WHERE post_id IN (SELECT id FROM app.posts WHERE origin = 'recurrence')",
   );
@@ -606,6 +610,38 @@ describe("what a rule delete waits for and what it leaves", () => {
   });
 });
 
+describe("a rule delete that removes an occurrence with an open request", () => {
+  it("withdraws the request with an outbox row before the post goes", async () => {
+    const { policy, plan } = await admin((client) => plantPolicy(client, WA));
+    try {
+      const rule = await plantRule();
+      const { post } = await plantOccurrence(rule, "2099-01-05 09:00");
+      const [stored] = await rows(
+        `SELECT p.current_version_id AS version, (SELECT array_agg(v.id) FROM app.post_variants v WHERE v.post_id = p.id) AS variants
+         FROM app.posts p WHERE p.id = $1`,
+        [post],
+      );
+      const request = await admin((client) =>
+        plantRequest(client, WA, {
+          planted: { post, version: stored?.version, variants: stored?.variants, channels: [] },
+          policy,
+          plan,
+          kind: "edit",
+        }),
+      );
+      expect((await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN])).error).toBeUndefined();
+      expect(await postsOf(rule)).toEqual([]);
+      const sent = await rows(
+        "SELECT payload ->> 'reason' AS reason FROM app.outbox WHERE type = 'approval.withdrawn' AND payload ->> 'request_id' = $1",
+        [request],
+      );
+      expect(sent).toEqual([{ reason: "post_removed" }]);
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+});
+
 const instants = (count: number) =>
   Array.from({ length: count }, (_, at) => {
     const due = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + (at + 1) * 86_400_000);
@@ -856,6 +892,86 @@ describe("the purposes of the recurrence definers", () => {
       [table, policy],
     );
     expect(found.length).toBe(held ? 1 : 0);
+  });
+});
+
+describe("an expansion under a covering policy", () => {
+  it("opens a request for each occurrence and leaves its target waiting for approval", async () => {
+    await admin((client) => coverWorkspace(client, WA));
+    try {
+      const rule = await plantRule();
+      expect((await apply(rule, {})).rows[0]?.created).toBe(2);
+      const stored = await rows(
+        `SELECT p.status, pv.schedule_state,
+           (SELECT count(*)::int FROM app.approval_requests r WHERE r.post_id = p.id AND r.state = 'open') AS open
+         FROM app.posts p JOIN app.post_variants pv ON pv.post_id = p.id WHERE p.recurrence_rule_id = $1`,
+        [rule],
+      );
+      expect(stored).toEqual(
+        Array(2).fill({ status: "in_review", schedule_state: "needs_approval", open: 1 }),
+      );
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+});
+
+describe("occurrences of a covered rule are approved one by one", () => {
+  const DECIDE = "SELECT * FROM app.decide_approval_step($1, $2, 'approve', NULL, '{}'::jsonb, $3, $4)";
+
+  it("gives each occurrence a request of its own and a grant only when its own request is approved", async () => {
+    await admin((client) => coverWorkspace(client, WA));
+    try {
+      const rule = await plantRule();
+      expect((await apply(rule, {})).rows[0]?.created).toBe(2);
+      const requests = await rows(
+        `SELECT r.id, r.post_id FROM app.approval_requests r JOIN app.posts p ON p.id = r.post_id
+         WHERE p.recurrence_rule_id = $1 AND r.state = 'open' ORDER BY r.id`,
+        [rule],
+      );
+      expect(new Set(requests.map((row) => row.post_id)).size).toBe(2);
+      const grants = () =>
+        rows(
+          `SELECT g.request_id, g.variant_id FROM app.approval_grants g
+           JOIN app.post_variants v ON v.id = g.variant_id JOIN app.posts p ON p.id = v.post_id
+           WHERE p.recurrence_rule_id = $1 ORDER BY g.request_id`,
+          [rule],
+        );
+      expect(await grants()).toEqual([]);
+      for (const [at, request] of requests.entries()) {
+        const done = await exec(seat(U.approver, WA), DECIDE, [
+          WA,
+          request.id,
+          `req-${randomUUID()}`,
+          Buffer.alloc(32, 1),
+        ]);
+        expect(done.error).toBeUndefined();
+        expect(await grants()).toHaveLength(at + 1);
+      }
+      expect(new Set((await grants()).map((row) => row.variant_id)).size).toBe(2);
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+
+  it("pauses the rule with no_eligible_approver and creates no post when the only approver is its author", async () => {
+    await admin((client) =>
+      plantPolicy(client, WA, {
+        steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.editor] }],
+      }),
+    );
+    try {
+      const rule = await plantRule();
+      const answer = await apply(rule, {});
+      expect(answer.error).toBeUndefined();
+      expect(answer.rows[0]).toMatchObject({ created: 0, paused: "no_eligible_approver" });
+      expect(
+        (await rows("SELECT active, pause_reason FROM app.recurrence_rules WHERE id = $1", [rule]))[0],
+      ).toEqual({ active: false, pause_reason: "no_eligible_approver" });
+      expect(await postsOf(rule)).toEqual([]);
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
   });
 });
 

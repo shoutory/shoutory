@@ -288,18 +288,19 @@ function Screen({ workspace }: { workspace: string }) {
   const canEdit = useCanEditPosts(workspace);
   const [open, setOpen] = useState<string | null>(null);
   const changed = c.changed;
-  const move = useMoveMode({
-    workspace,
-    byId: c.byId,
-    rtl: c.prefs.locale === "ar",
-    onMoved: c.refetch,
-  });
   const drag = useDragMove({
     workspace,
     byId: c.byId,
     view: c.view,
     zone: c.zone,
     onMoved: c.refetch,
+  });
+  const move = useMoveMode({
+    workspace,
+    byId: c.byId,
+    rtl: c.prefs.locale === "ar",
+    onMoved: c.refetch,
+    onConfirm: drag.ask,
   });
   const [empty, setEmpty] = useState<{ slot: string | null } | null>(null);
   const opened = open === null ? undefined : c.byId.get(open);

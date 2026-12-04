@@ -906,6 +906,57 @@ export const approvalStepApprovers = app.table(
   (table) => [primaryKey({ columns: [table.workspaceId, table.stepId, table.userId] })],
 );
 
+// Approval requests, the decisions on them and the grants that let a covered post publish, edit or delete. Written only
+// through the approval definers.
+export const approvalRequests = app.table("approval_requests", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  postId: uuid("post_id").notNull(),
+  versionId: uuid("version_id").notNull(),
+  kind: text("kind").notNull(),
+  policyId: uuid("policy_id").notNull(),
+  policyVersion: integer("policy_version").notNull(),
+  stepPlan: jsonb("step_plan").notNull(),
+  state: text("state").notNull().default("open"),
+  closedReason: text("closed_reason"),
+  currentStep: integer("current_step").notNull().default(1),
+  cycle: integer("cycle").notNull().default(0),
+  variantFingerprints: jsonb("variant_fingerprints").notNull(),
+  requestedBy: uuid("requested_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const approvalDecisions = app.table("approval_decisions", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  requestId: uuid("request_id").notNull(),
+  stepNo: integer("step_no").notNull(),
+  deciderKind: text("decider_kind").notNull(),
+  deciderId: uuid("decider_id").notNull(),
+  decision: text("decision").notNull(),
+  cycle: integer("cycle").notNull(),
+  claimedIdentityId: uuid("claimed_identity_id"),
+  comment: text("comment"),
+  fingerprint: text("fingerprint"),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const approvalGrants = app.table("approval_grants", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  variantId: uuid("variant_id").notNull(),
+  requestId: uuid("request_id").notNull(),
+  kind: text("kind").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  manifestDigest: text("manifest_digest").notNull(),
+  grantedAt: stamp("granted_at").notNull().default(sql`clock_timestamp()`),
+  consumedAt: stamp("consumed_at"),
+  consumedByOperationId: uuid("consumed_by_operation_id"),
+  revokedAt: stamp("revoked_at"),
+  revokeReason: text("revoke_reason"),
+});
+
 // Saved text, templates, ideas and the mention lookup cache. Written only through their definers.
 export const snippets = app.table("snippets", {
   id: id(),

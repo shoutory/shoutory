@@ -413,7 +413,21 @@ function useComposerState(args: {
     draft.setDoc(change);
     setRefused([]);
   };
-  return { ...draft, ...checks, values, reread, refused, setRefused, changeDoc, updateDoc };
+  const copy = useDuplicate(args.workspace, draft.doc, args.initial.postId);
+  return { ...draft, ...checks, copy, values, reread, refused, setRefused, changeDoc, updateDoc };
+}
+
+interface ComposerProps {
+  workspace: Workspace;
+  refs: Refs;
+  initial: Initial;
+  canEdit: boolean;
+  reason: string | null;
+  targets: readonly Target[];
+  /** Whether an approval policy covers this post, so scheduling it asks for approval. */
+  approvalCovers?: boolean;
+  onCreated: (id: string) => void;
+  onRefresh: () => void;
 }
 
 export function Composer({
@@ -423,18 +437,10 @@ export function Composer({
   canEdit,
   reason,
   targets,
+  approvalCovers = false,
   onCreated,
   onRefresh,
-}: {
-  workspace: Workspace;
-  refs: Refs;
-  initial: Initial;
-  canEdit: boolean;
-  reason: string | null;
-  targets: readonly Target[];
-  onCreated: (id: string) => void;
-  onRefresh: () => void;
-}) {
+}: ComposerProps) {
   const channels = useChannelFacts(refs);
   const state = useComposerState({
     workspace: workspace.id,
@@ -445,8 +451,7 @@ export function Composer({
     onCreated,
     onRefresh,
   });
-  const { doc, setDoc, saver, editing, values } = state;
-  const copy = useDuplicate(workspace.id, doc, initial.postId);
+  const { doc, setDoc, saver, editing, values, copy } = state;
   const view = useFields(doc, saver, setDoc);
   return (
     <VariablesProvider value={values}>
@@ -488,6 +493,7 @@ export function Composer({
           channels={channels}
           selected={doc.variants.map(variantKey)}
           targets={targets}
+          approvalCovers={approvalCovers}
           issues={state.issues}
           canEdit={canEdit}
           edit={editing ? { doc, loaded: initial.doc } : null}
@@ -507,6 +513,7 @@ function Footer({
   channels,
   selected,
   targets,
+  approvalCovers,
   issues,
   canEdit,
   edit,
@@ -519,6 +526,7 @@ function Footer({
   channels: Channels;
   selected: readonly string[];
   targets: readonly Target[];
+  approvalCovers: boolean;
   issues: readonly Issue[];
   canEdit: boolean;
   /** Set for a post that is live: what is on screen and what was loaded. */
@@ -560,6 +568,7 @@ function Footer({
           {...(scheduleFrom === undefined ? {} : { initialWhen: scheduleFrom })}
           selected={selected}
           targets={targets}
+          approvalCovers={approvalCovers}
           channelOk={channels.okOf}
           issues={issues}
           saveState={saver.state}

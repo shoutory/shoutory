@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { coverWorkspace, plantPolicy, uncoverWorkspace } from "../support/approval-seed.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -101,6 +102,9 @@ afterAll(() => db.drop());
 afterEach(async () => {
   await rows("DELETE FROM app.evergreen_items");
   await rows("DELETE FROM app.evergreen_pools");
+  await rows(
+    `DELETE FROM app.approval_requests WHERE post_id IN (SELECT id FROM app.posts WHERE origin IN ('evergreen', 'ui'))`,
+  );
   await rows(
     `DELETE FROM app.post_variants WHERE post_id IN (SELECT id FROM app.posts WHERE origin IN ('evergreen', 'ui'))`,
   );
@@ -455,6 +459,46 @@ describe("applying a fill plan", () => {
     expect(answer[0]?.created).toBe(0);
     expect(await madeOf(fill)).toEqual([]);
     expect((await itemOf(fill.item)).uses).toBe(0);
+  });
+});
+
+describe("a fill under a covering policy", () => {
+  it("opens a request for the post of each pick and leaves its target waiting for approval", async () => {
+    await admin((client) => coverWorkspace(client, WA));
+    try {
+      const fill = await plantFill();
+      expect((await apply(fill, 1, await picksFor(fill, [daysFromNow(1)])))[0]?.created).toBe(1);
+      const [made] = await madeOf(fill);
+      const [stored] = await rows(
+        `SELECT p.status, v.schedule_state,
+           (SELECT count(*)::int FROM app.approval_requests r WHERE r.post_id = p.id AND r.state = 'open') AS open
+         FROM app.posts p JOIN app.post_variants v ON v.post_id = p.id WHERE p.id = $1`,
+        [made?.id],
+      );
+      expect(stored).toEqual({ status: "in_review", schedule_state: "needs_approval", open: 1 });
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+});
+
+describe("a fill when the only approver wrote the pool", () => {
+  it("records no_eligible_approver as the pool's status and creates no post", async () => {
+    await admin((client) =>
+      plantPolicy(client, WA, {
+        steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.editor] }],
+      }),
+    );
+    try {
+      const fill = await plantFill();
+      expect((await apply(fill, 1, await picksFor(fill, [daysFromNow(1)])))[0]?.created).toBe(0);
+      expect(await madeOf(fill)).toEqual([]);
+      expect(
+        (await rows("SELECT last_fill_status FROM app.evergreen_pools WHERE id = $1", [fill.pool]))[0],
+      ).toEqual({ last_fill_status: "no_eligible_approver" });
+    } finally {
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
   });
 });
 

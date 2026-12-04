@@ -10,6 +10,7 @@ export const JOB_QUEUES = {
   zone_recompute: { payload: z.strictObject({}), cron: "17 3 * * *" },
   recurrence_expand: { payload: z.strictObject({}), cron: "* * * * *" },
   evergreen_fill: { payload: z.strictObject({}), cron: "* * * * *" },
+  manifest_fingerprint_recheck: { payload: z.strictObject({}), cron: "*/10 * * * *" },
   // Scheduled only by a worker that was given the egress client the feeds are read with.
   rss_fetch: { payload: z.strictObject({}), cron: "* * * * *" },
   // Scheduled only for the filesystem driver.
