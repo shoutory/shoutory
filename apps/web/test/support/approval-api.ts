@@ -67,6 +67,7 @@ export const requestView = (change: Record<string, unknown> = {}) => ({
       locale: null,
       post_type: "image",
       text: "Hello world",
+      text_is_draft: true,
       parts: [],
       settings: [
         { key: "first_comment", value: "yes", source: "set" },

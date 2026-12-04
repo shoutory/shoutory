@@ -25,13 +25,13 @@ import { formatNumber } from "../../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../../pages/system-pages";
 import { useNeedsServer } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
+import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
-import { Box } from "../../composer/channel-picker";
 import { useKindWord } from "../approval-words";
 import { BulkDialog } from "./bulk-dialog";
 

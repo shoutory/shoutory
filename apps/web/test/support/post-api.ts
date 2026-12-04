@@ -22,6 +22,8 @@ export interface PostApi extends ChannelApi {
   unschedule?: (call: Call) => Answer;
   cancel?: (call: Call) => Answer;
   resolve?: (call: Call & { confirmed: boolean }) => Answer;
+  /** The comment routes; `path` is what follows the workspace, such as `comments/<id>/apply`. An empty list when not given. */
+  comments?: (call: Call & { method: string; path: string }) => Answer | undefined;
 }
 
 export const POST_WS = "0190a000-0000-7000-8000-0000000000c1";
@@ -169,6 +171,17 @@ function operationAnswers(api: PostApi, url: URL, init: RequestInit | undefined)
   return api.resolve?.({ ...callOf(init), confirmed: route.endsWith("/confirmed") });
 }
 
+const COMMENT_PATH = /^\/api\/v1\/workspaces\/[^/]+\/(posts\/[^/]+\/comments|comments\/[^/]+(?:\/\w+)?)$/;
+
+function commentAnswers(api: PostApi, url: URL, init: RequestInit | undefined): Answer | undefined {
+  const [, path] = COMMENT_PATH.exec(url.pathname) ?? [];
+  if (path === undefined) return undefined;
+  const method = init?.method ?? "GET";
+  const own = api.comments?.({ ...callOf(init), method, path });
+  if (own !== undefined) return own;
+  return method === "GET" ? json({ data: [], meta: { next_cursor: null } }) : undefined;
+}
+
 export function stubPostApi(api: PostApi = {}) {
   stubChannelApi({ channelList: channels, ...api });
   const inner = globalThis.fetch;
@@ -179,6 +192,7 @@ export function stubPostApi(api: PostApi = {}) {
     const answer =
       postAnswers(api, url, init) ??
       operationAnswers(api, url, init) ??
+      commentAnswers(api, url, init) ??
       (groupings ? (api.groupings?.(groupings[1] as string) ?? json({ data: [] })) : undefined) ??
       (profile ? (api.workspace?.() ?? json({ data: { default_tz: "Africa/Cairo" } })) : undefined);
     return answer === undefined ? inner(path, init) : Promise.resolve(answer);

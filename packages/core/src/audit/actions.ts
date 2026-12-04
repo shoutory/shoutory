@@ -22,6 +22,7 @@ export const AUDIT_ACTIONS = [
   "channel.disconnected",
   "channel.enabled",
   "channel.reconnect_needed",
+  "comment.visibility_changed",
   "evergreen.item_added",
   "evergreen.item_removed",
   "evergreen.pool_created",

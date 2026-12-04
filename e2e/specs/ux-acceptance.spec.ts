@@ -679,6 +679,29 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+// The comment box opens from the keyboard, starts at "Team only" with the chip's note spoken, and passes axe.
+for (const locale of ["en", "ar"] as const) {
+  test(`the comment box opens from the keyboard with the chip at team only and passes axe (${locale})`, async ({
+    browser,
+  }) => {
+    const screen = SCREENS.find((entry) => entry.id === "post-detail");
+    if (!screen) throw new Error("no post-detail screen");
+    await inPage(browser, { audience: "founder", locale, theme: "light" }, async (page) => {
+      await openScreen(page, screen, browser);
+      const button = page.getByTestId("comment-whole-post");
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("comment-popover")).toBeVisible();
+      await expect(page.getByTestId("comment-visibility-team")).toHaveAttribute("data-selected", "true");
+      await expect(page.getByTestId("comment-visibility-note")).toHaveAttribute("role", "status");
+      expect(await axeViolations(page)).toEqual([]);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("comment-popover")).toHaveCount(0);
+      await expect(button).toBeFocused();
+    });
+  });
+}
+
 // Last in its project: this person makes an organization of their own, which nothing after it may count on. They signed
 // up through an invitation they never accepted, so they have no workspace and are shown the form that makes one.
 test("a creator-only account shows no organization, client or billing UI, and gets its workspace from one form", async ({

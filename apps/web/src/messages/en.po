@@ -9304,3 +9304,191 @@ msgstr "Waiting for approval"
 #. js-lingui-explicit-id
 msgid "posts.meaning.awaiting_approval"
 msgstr "Goes out <0/> once approved"
+
+#. js-lingui-explicit-id
+msgid "comments.title"
+msgstr "Comments"
+
+#. js-lingui-explicit-id
+msgid "comments.whole_post"
+msgstr "Comment on the whole post"
+
+#. js-lingui-explicit-id
+msgid "comments.on_selection"
+msgstr "Comment on selection"
+
+#. js-lingui-explicit-id
+msgid "comments.new.title"
+msgstr "New comment"
+
+#. js-lingui-explicit-id
+msgid "comments.on_text"
+msgstr "On:"
+
+#. js-lingui-explicit-id
+msgid "comments.body.label"
+msgstr "Comment"
+
+#. js-lingui-explicit-id
+msgid "comments.replacement.label"
+msgstr "Suggested text (optional)"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.label"
+msgstr "Who can see this comment"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.team"
+msgstr "Team only"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.client"
+msgstr "Visible to client"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.team_note"
+msgstr "Only your team sees this comment."
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.client_note"
+msgstr "The client will see this comment."
+
+#. js-lingui-explicit-id
+msgid "comments.send"
+msgstr "Send"
+
+#. js-lingui-explicit-id
+msgid "comments.send.busy"
+msgstr "Sending"
+
+#. js-lingui-explicit-id
+msgid "comments.send.empty"
+msgstr "Write the comment first."
+
+#. js-lingui-explicit-id
+msgid "comments.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "comments.send.failed.what"
+msgstr "We could not send this comment"
+
+#. js-lingui-explicit-id
+msgid "comments.send.failed.gone"
+msgstr "This post or its text is no longer here. Reload the page."
+
+#. js-lingui-explicit-id
+msgid "comments.send.failed.meaning"
+msgstr "Nothing was sent. Try again."
+
+#. js-lingui-explicit-id
+msgid "comments.pick.empty"
+msgstr "Select the words to comment on first, or comment on the whole post."
+
+#. js-lingui-explicit-id
+msgid "comments.pick.too_long"
+msgstr "That selection is too long. Select up to 500 characters."
+
+#. js-lingui-explicit-id
+msgid "comments.loading"
+msgstr "Loading comments"
+
+#. js-lingui-explicit-id
+msgid "comments.load.what"
+msgstr "We could not load the comments"
+
+#. js-lingui-explicit-id
+msgid "comments.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "comments.empty"
+msgstr "No comments yet."
+
+#. js-lingui-explicit-id
+msgid "comments.state.resolved"
+msgstr "Resolved"
+
+#. js-lingui-explicit-id
+msgid "comments.state.text_changed"
+msgstr "Text changed"
+
+#. js-lingui-explicit-id
+msgid "comments.state.moved"
+msgstr "The text moved"
+
+#. js-lingui-explicit-id
+msgid "comments.state.applied"
+msgstr "Applied as a new version"
+
+#. js-lingui-explicit-id
+msgid "comments.suggestion"
+msgstr "Suggested text:"
+
+#. js-lingui-explicit-id
+msgid "comments.apply"
+msgstr "Apply this suggestion"
+
+#. js-lingui-explicit-id
+msgid "comments.apply.denied"
+msgstr "Only an editor can apply a suggestion."
+
+#. js-lingui-explicit-id
+msgid "comments.resolve"
+msgstr "Resolve"
+
+#. js-lingui-explicit-id
+msgid "comments.reopen"
+msgstr "Reopen"
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.what"
+msgstr "We could not do that"
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.forbidden"
+msgstr "Only the author or an admin can change who sees a comment."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.moved"
+msgstr "The text changed, so this suggestion cannot be applied."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.closed"
+msgstr "Someone already applied or resolved this suggestion."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.stale"
+msgstr "The post changed since you opened it. Reload the page."
+
+#. js-lingui-explicit-id
+msgid "approval.comment.sent"
+msgstr "Comment sent."
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.title"
+msgstr "Show this comment to the client?"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.impact"
+msgstr "The client's reviewers will see this comment."
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.ok"
+msgstr "Show to the client"
+
+#. js-lingui-explicit-id
+msgid "comments.load.forbidden"
+msgstr "You do not have access to the comments of this post."
+
+#. js-lingui-explicit-id
+msgid "comments.applied.note"
+msgstr "Saved as version {savedAs}. It will publish only once the post is scheduled again."

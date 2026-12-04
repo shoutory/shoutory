@@ -547,6 +547,29 @@ describe("deleting a rule", () => {
   });
 });
 
+describe("deleting a rule whose occurrence has comments", () => {
+  it("removes the occurrence together with its comments", async () => {
+    const template = await plantTemplate();
+    const rule = await plantRule({ template: template.post });
+    const occurrence = await plantOccurrence(rule, "2099-01-05 09:00");
+    const [version] = await rows("SELECT id FROM app.post_versions WHERE post_id = $1", [occurrence.post]);
+    await rows(
+      `INSERT INTO app.content_comments (workspace_id, post_id, version_id, author_kind, author_id, body)
+       VALUES ($1, $2, $3, 'member', $4, 'a comment on an occurrence')`,
+      [WA, occurrence.post, version?.id, U.editor],
+    );
+    const answer = await exec(EDITOR, DELETE_RULE, [WA, rule, 1, MARGIN]);
+    expect(answer.error).toBeUndefined();
+    expect(answer.rows[0]).toMatchObject({ removed: 1, kept: 0 });
+    const left = await rows(
+      `SELECT (SELECT count(*) FROM app.posts WHERE id = $1)::int AS posts,
+              (SELECT count(*) FROM app.content_comments WHERE post_id = $1)::int AS comments`,
+      [occurrence.post],
+    );
+    expect(left).toEqual([{ posts: 0, comments: 0 }]);
+  });
+});
+
 describe("what a rule delete refuses", () => {
   it.each([
     ["a viewer", VIEWER],

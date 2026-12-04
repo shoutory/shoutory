@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Checkbox, CheckboxGroup } from "react-aria-components";
 import { ApiError, keyedPost, request, uuidv7 } from "../../http/client";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -10,7 +11,6 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { TextArea } from "../../ui/text-area";
 import { TextField } from "../../ui/text-field";
 import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
-import { Box } from "../composer/channel-picker";
 import { madeDraft } from "../composer/helpers/helpers-data";
 import { BODY_MAX, type Idea, ideaFull, savedIdea, TITLE_MAX } from "./ideas-data";
 

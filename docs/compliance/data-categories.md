@@ -68,6 +68,7 @@ when a row names a category that is not in the list.
 | `app.approval_requests` | `none` |
 | `app.approval_decisions` | `content` |
 | `app.approval_grants` | `none` |
+| `app.content_comments` | `content` |
 | `app.snippets` | `content` |
 | `app.hashtag_groups` | `content` |
 | `app.templates` | `content` |

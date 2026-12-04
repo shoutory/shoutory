@@ -12,6 +12,7 @@ import { DirText } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
+import { CommentsPanel } from "../../comments/comments-panel";
 import { useKindWord, useStateWord } from "../approval-words";
 import { ActionBar } from "./request-actions";
 import { VariantCard } from "./variant-card";
@@ -152,6 +153,12 @@ function Request({ ws, view, onChanged }: { ws: string; view: RequestAnswer; onC
   const [said, setSaid] = useState<ReactNode>(null);
   const { t } = useLingui();
   const targets = view.variants.length;
+  const [commentsStamp, setCommentsStamp] = useState(0);
+  const canEdit = useCan(ws, "posts.edit");
+  const sentComment = () => {
+    setCommentsStamp((now) => now + 1);
+    setSaid(<Trans id="approval.comment.sent">Comment sent.</Trans>);
+  };
   return (
     <div className="flex flex-col gap-5" data-testid="approval-request">
       <Header view={view} />
@@ -187,9 +194,24 @@ function Request({ ws, view, onChanged }: { ws: string; view: RequestAnswer; onC
           })}
         </h2>
         {view.variants.map((one) => (
-          <VariantCard key={one.variant_id} ws={ws} view={one} />
+          <VariantCard
+            key={one.variant_id}
+            ws={ws}
+            view={one}
+            commentOn={{ postId: view.post_id, versionId: view.version_id }}
+            onCommentSent={sentComment}
+          />
         ))}
       </section>
+      <CommentsPanel
+        workspace={ws}
+        postId={view.post_id}
+        versionId={view.version_id}
+        canEdit={canEdit}
+        stamp={commentsStamp}
+        onSent={sentComment}
+        onApplied={onChanged}
+      />
     </div>
   );
 }

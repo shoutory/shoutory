@@ -565,6 +565,7 @@ const REQUEST_ANSWER = {
       locale: "ar",
       post_type: "image",
       text: "Our guide to a calm morning، دليلنا لصباح هادئ",
+      text_is_draft: true,
       parts: [],
       settings: [
         { key: "first_comment", value: "More at the link", source: "set" },
@@ -614,6 +615,9 @@ export async function fulfilApprovalRequest(page: Page, workspace: string): Prom
       const until = new Date(Date.now() + 8 * 60_000).toISOString();
       return route.fulfill(reply({ data: { ...REQUEST_ANSWER, undo_until: until } }));
     },
+  );
+  await page.route(`**${base}/posts/${APPROVAL_POST}/comments*`, (route) =>
+    route.fulfill(reply({ data: [], meta: { next_cursor: null } })),
   );
   await page.route(`**${base}/media/*/derivatives/thumb`, (route) =>
     route.fulfill({ contentType: "image/png", body: PIXEL }),
@@ -801,6 +805,9 @@ async function fulfilPostDetail(page: Page, workspace: string): Promise<void> {
   );
   await page.route(`**/api/v1/workspaces/${workspace}/channels`, (route) =>
     route.fulfill(reply({ data: channelRows(), meta: { next_cursor: null, actions: [] } })),
+  );
+  await page.route(`**/api/v1/workspaces/${workspace}/posts/${DETAIL_POST}/comments*`, (route) =>
+    route.fulfill(reply({ data: [], meta: { next_cursor: null } })),
   );
   await fulfilProviders(page, workspace);
 }
@@ -1372,6 +1379,15 @@ export const DIALOGS: readonly Dialog[] = [
     open: async (page) => {
       await page.getByTestId("action-delete").click();
       await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  {
+    id: "comment-new",
+    screen: "post-detail",
+    titleId: "comments.new.title",
+    open: async (page) => {
+      await page.getByTestId("comment-whole-post").click();
+      await dialog(page);
     },
   },
   {

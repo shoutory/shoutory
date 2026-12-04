@@ -9304,3 +9304,191 @@ msgstr "بانتظار الموافقة"
 #. js-lingui-explicit-id
 msgid "posts.meaning.awaiting_approval"
 msgstr "سيُنشر في <0/> بعد الموافقة"
+
+#. js-lingui-explicit-id
+msgid "comments.title"
+msgstr "التعليقات"
+
+#. js-lingui-explicit-id
+msgid "comments.whole_post"
+msgstr "تعليق على المنشور كله"
+
+#. js-lingui-explicit-id
+msgid "comments.on_selection"
+msgstr "تعليق على النص المحدد"
+
+#. js-lingui-explicit-id
+msgid "comments.new.title"
+msgstr "تعليق جديد"
+
+#. js-lingui-explicit-id
+msgid "comments.on_text"
+msgstr "على:"
+
+#. js-lingui-explicit-id
+msgid "comments.body.label"
+msgstr "التعليق"
+
+#. js-lingui-explicit-id
+msgid "comments.replacement.label"
+msgstr "النص المقترح (اختياري)"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.label"
+msgstr "من يستطيع رؤية هذا التعليق"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.team"
+msgstr "للفريق فقط"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.client"
+msgstr "ظاهر للعميل"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.team_note"
+msgstr "فريقك وحده يرى هذا التعليق."
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.client_note"
+msgstr "سيرى العميل هذا التعليق."
+
+#. js-lingui-explicit-id
+msgid "comments.send"
+msgstr "إرسال"
+
+#. js-lingui-explicit-id
+msgid "comments.send.busy"
+msgstr "جارٍ الإرسال"
+
+#. js-lingui-explicit-id
+msgid "comments.send.empty"
+msgstr "اكتب التعليق أولًا."
+
+#. js-lingui-explicit-id
+msgid "comments.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "comments.send.failed.what"
+msgstr "تعذّر إرسال هذا التعليق"
+
+#. js-lingui-explicit-id
+msgid "comments.send.failed.gone"
+msgstr "لم يعد هذا المنشور أو نصه موجودًا. أعد تحميل الصفحة."
+
+#. js-lingui-explicit-id
+msgid "comments.send.failed.meaning"
+msgstr "لم يُرسل شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "comments.pick.empty"
+msgstr "حدّد الكلمات التي تريد التعليق عليها أولًا، أو علّق على المنشور كله."
+
+#. js-lingui-explicit-id
+msgid "comments.pick.too_long"
+msgstr "التحديد طويل جدًا. حدّد ما لا يزيد عن 500 حرف."
+
+#. js-lingui-explicit-id
+msgid "comments.loading"
+msgstr "جارٍ تحميل التعليقات"
+
+#. js-lingui-explicit-id
+msgid "comments.load.what"
+msgstr "تعذّر تحميل التعليقات"
+
+#. js-lingui-explicit-id
+msgid "comments.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "comments.empty"
+msgstr "لا توجد تعليقات بعد."
+
+#. js-lingui-explicit-id
+msgid "comments.state.resolved"
+msgstr "تم الحل"
+
+#. js-lingui-explicit-id
+msgid "comments.state.text_changed"
+msgstr "تغيّر النص"
+
+#. js-lingui-explicit-id
+msgid "comments.state.moved"
+msgstr "انتقل النص"
+
+#. js-lingui-explicit-id
+msgid "comments.state.applied"
+msgstr "طُبّق كنسخة جديدة"
+
+#. js-lingui-explicit-id
+msgid "comments.suggestion"
+msgstr "النص المقترح:"
+
+#. js-lingui-explicit-id
+msgid "comments.apply"
+msgstr "تطبيق هذا الاقتراح"
+
+#. js-lingui-explicit-id
+msgid "comments.apply.denied"
+msgstr "يستطيع المحرّر فقط تطبيق اقتراح."
+
+#. js-lingui-explicit-id
+msgid "comments.resolve"
+msgstr "حل"
+
+#. js-lingui-explicit-id
+msgid "comments.reopen"
+msgstr "إعادة فتح"
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.what"
+msgstr "تعذّر تنفيذ ذلك"
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.forbidden"
+msgstr "يستطيع كاتب التعليق أو المسؤول فقط تغيير من يرى التعليق."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.moved"
+msgstr "تغيّر النص، فلا يمكن تطبيق هذا الاقتراح."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.closed"
+msgstr "طبّق أحدهم هذا الاقتراح أو حلّه بالفعل."
+
+#. js-lingui-explicit-id
+msgid "comments.act.failed.stale"
+msgstr "تغيّر المنشور منذ فتحته. أعد تحميل الصفحة."
+
+#. js-lingui-explicit-id
+msgid "approval.comment.sent"
+msgstr "أُرسل التعليق."
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.title"
+msgstr "هل تريد إظهار هذا التعليق للعميل؟"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.impact"
+msgstr "سيرى مراجعو العميل هذا التعليق."
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "comments.visibility.confirm.ok"
+msgstr "أظهره للعميل"
+
+#. js-lingui-explicit-id
+msgid "comments.load.forbidden"
+msgstr "ليس لديك صلاحية الوصول إلى تعليقات هذا المنشور."
+
+#. js-lingui-explicit-id
+msgid "comments.applied.note"
+msgstr "حُفظ كنسخة {savedAs}. لن يُنشر إلا بعد جدولة المنشور من جديد."

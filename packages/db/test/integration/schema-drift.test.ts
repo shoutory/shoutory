@@ -65,6 +65,7 @@ const MIGRATED_TABLES = [
   "app.channel_credentials",
   "app.channels",
   "app.connect_challenges",
+  "app.content_comments",
   "app.email_outbox",
   "app.email_suppressions",
   "app.evergreen_items",

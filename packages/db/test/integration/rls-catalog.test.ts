@@ -665,6 +665,26 @@ const DEFINERS: Definer[] = [
     args: "p_ws uuid, p_request uuid, p_request_id text, p_ip bytea",
     callers: ["shoutory_app"],
   },
+  {
+    name: "comment_create",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_anchor jsonb, p_visibility text, p_body text, p_suggestion jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "comment_set_visibility",
+    args: "p_ws uuid, p_comment uuid, p_visibility text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "comment_resolve",
+    args: "p_ws uuid, p_comment uuid, p_resolved boolean",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "apply_suggestion",
+    args: "p_ws uuid, p_comment uuid, p_expected uuid, p_snapshot jsonb, p_hash bytea",
+    callers: ["shoutory_app"],
+  },
   { name: "post_variant_revoke_grants", args: "", callers: [] },
   { name: "approval_lock_grants", args: "p_ws uuid, p_post uuid", callers: [] },
   {

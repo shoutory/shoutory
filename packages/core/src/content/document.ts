@@ -17,7 +17,7 @@ const POST_TYPES = [
   "offer",
 ] as const;
 
-function codePoints(text: string): number {
+export function codePoints(text: string): number {
   let count = 0;
   for (const _ of text) count += 1;
   return count;

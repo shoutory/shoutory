@@ -17,15 +17,18 @@ export function Choices({
   label,
   value,
   onChange,
+  held = false,
   children,
 }: {
   label: ReactNode;
   value: string;
   onChange: (value: string) => void;
+  /** The choice cannot change now: it stays focusable and says so, as a held button does. */
+  held?: boolean;
   children: ReactNode;
 }) {
   return (
-    <RadioGroup value={value} onChange={onChange} className="flex flex-col gap-2">
+    <RadioGroup value={value} onChange={onChange} isReadOnly={held} className="flex flex-col gap-2">
       <Label className="text-sm font-medium">{label}</Label>
       {children}
     </RadioGroup>

@@ -34,6 +34,8 @@ export const RANKS = new Map([
   // Saved text and ideas: a save takes the workspace row for its cap, then its own row; a convert holds the post first.
   ...["snippets", "hashtag_groups", "templates", "ideas", "idea_posts"].map((table) => [table, 3.5]),
   ...["utm_presets", "link_shortener_configs", "short_links"].map((table) => [table, 3.5]),
+  // A suggestion is applied under its post's lock, and its comment is locked next, before the new version is written.
+  ["content_comments", 3.2],
   ["approval_grants", 4],
   ["channels", 5],
   ["mention_cache", 5.5],

@@ -957,6 +957,23 @@ export const approvalGrants = app.table("approval_grants", {
   revokeReason: text("revoke_reason"),
 });
 
+// Comments on a post and the suggestions a member can apply. Written only through the comment definers.
+export const contentComments = app.table("content_comments", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  postId: uuid("post_id").notNull(),
+  versionId: uuid("version_id").notNull(),
+  anchor: jsonb("anchor"),
+  visibility: text("visibility").notNull().default("team"),
+  authorKind: text("author_kind").notNull(),
+  authorId: uuid("author_id").notNull(),
+  body: text("body").notNull(),
+  suggestion: jsonb("suggestion"),
+  appliedVersionId: uuid("applied_version_id"),
+  resolvedAt: stamp("resolved_at"),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
+
 // Saved text, templates, ideas and the mention lookup cache. Written only through their definers.
 export const snippets = app.table("snippets", {
   id: id(),

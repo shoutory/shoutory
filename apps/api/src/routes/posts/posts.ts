@@ -269,10 +269,16 @@ function registerVersions(app: App): void {
 }
 
 // The pending variants are scheduled or approved ones whose change publishes only once they are scheduled again.
-function settled(outcome: Record<string, unknown>, c: Context<AppEnv>, status: 200 | 201, postId: string) {
+export function settled(
+  outcome: Record<string, unknown>,
+  c: Context<AppEnv>,
+  status: 200 | 201,
+  postId: string,
+  extra: Record<string, unknown> = {},
+) {
   const version = outcome.version_id as string;
   if (outcome.outcome === "stale") throw staleRefusal(version);
-  const data = { id: postId, version_id: version, pending_changes: outcome.pending_changes };
+  const data = { id: postId, version_id: version, ...extra, pending_changes: outcome.pending_changes };
   return answer(c, status, data, version);
 }
 

@@ -11,6 +11,8 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
 import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
+import { SelectionComment } from "../comments/comment-compose";
+import { CommentsPanel } from "../comments/comments-panel";
 import { PostFiling } from "../labels/post-filing";
 import { Late } from "../media/media-library";
 import { TargetActions } from "./post-actions";
@@ -235,15 +237,17 @@ interface RowProps {
   variant: Detail["variants"][number] | undefined;
   named: Names;
   place: Place;
+  onCommentSent: () => void;
 }
 
 // A thread is the first text and each reply after it; a first comment is not a part of it.
 const threadParts = (variant: RowProps["variant"]) =>
   1 + (variant?.parts.filter((part) => part.kind === "thread_reply").length ?? 0);
 
-function TargetRow({ target, variant, named, place }: RowProps) {
+function TargetRow({ target, variant, named, place, onCommentSent }: RowProps) {
   const row = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const words = useRef<HTMLParagraphElement>(null);
   const refocus = useRef(false);
   // A button that did its work goes away with the next read; focus then moves to the heading of the row.
   useEffect(() => {
@@ -269,9 +273,18 @@ function TargetRow({ target, variant, named, place }: RowProps) {
         <LocaleTag locale={target.locale} />
       </h3>
       <TargetSummary target={target} named={named} />
-      <p className="whitespace-pre-wrap text-sm">
+      <p ref={words} data-testid="target-text" className="whitespace-pre-wrap text-sm">
         <DirText>{variant?.text ?? ""}</DirText>
       </p>
+      {variant === undefined ? null : (
+        <SelectionComment
+          where={{ workspace: place.ws, postId: place.postId, versionId: place.version }}
+          variant={{ channel_id: target.channel_id, locale: target.locale }}
+          text={variant.text}
+          textRef={words}
+          onSent={onCommentSent}
+        />
+      )}
       <Settings settings={target.settings} />
       {target.attempts === undefined ? null : <Attempts attempts={target.attempts} />}
       <TargetActions place={rowPlace} target={target} named={named} parts={threadParts(variant)} />
@@ -364,6 +377,8 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
   const names = useNames(ws);
   const canEdit = useCanEditPosts(ws);
   const [said, say] = useState<ReactNode>(null);
+  const [commentsStamp, setCommentsStamp] = useState(0);
+  const sentComment = () => setCommentsStamp((now) => now + 1);
   const place = { ws, postId: detail.id, version: detail.current_version_id, refresh, say };
   const headline = headlineOf(detail.status, detail.targets.map(factsOfDetail));
   return (
@@ -405,9 +420,19 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
             variant={detail.variants.find((one) => one.id === target.variant_id)}
             named={names(target.channel_id)}
             place={place}
+            onCommentSent={sentComment}
           />
         ))}
       </ul>
+      <CommentsPanel
+        workspace={ws}
+        postId={detail.id}
+        versionId={detail.current_version_id}
+        canEdit={canEdit}
+        stamp={commentsStamp}
+        onSent={sentComment}
+        onApplied={refresh}
+      />
       {detail.targets.some((target) => target.actions.includes("duplicate")) ? (
         <DuplicateButton place={place} />
       ) : null}

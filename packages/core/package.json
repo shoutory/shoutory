@@ -17,6 +17,10 @@
       "source": "./src/approval/view-model.ts",
       "default": "./dist/approval/view-model.js"
     },
+    "./comments": {
+      "source": "./src/comments/anchor.ts",
+      "default": "./dist/comments/anchor.js"
+    },
     "./audit/actions": {
       "source": "./src/audit/actions.ts",
       "default": "./dist/audit/actions.js"

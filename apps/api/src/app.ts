@@ -33,6 +33,7 @@ import { registerApprovalRequests } from "./routes/approval/requests.js";
 import { registerAudit } from "./routes/audit/audit.js";
 import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
+import { registerComments } from "./routes/comments/comments.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
 import { registerEvergreen } from "./routes/evergreen/evergreen.js";
@@ -242,6 +243,7 @@ function registerPlanningRoutes(
   registerEvergreen(app, providers, options);
   registerApprovalPolicy(app, options.auth);
   registerApprovalRequests(app, options.auth, providers, options.logger);
+  registerComments(app, providers, options);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);
   if (options.shortenerFetch) {

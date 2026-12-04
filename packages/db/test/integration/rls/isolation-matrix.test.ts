@@ -611,6 +611,18 @@ REGISTRY["app.evergreen_items"] = {
   seed: [poolItemRow(WA, POOL_A, PA), poolItemRow(WB, POOL_B, PB)],
   insertForB: () => poolItemRow(WB, POOL_B, PB),
 };
+const commentRow = (workspace: string, post: string) =>
+  `INSERT INTO app.content_comments (workspace_id, post_id, version_id, author_kind, author_id, body)
+   VALUES ('${workspace}', '${post}',
+     (SELECT id FROM app.post_versions WHERE workspace_id = '${workspace}' AND post_id = '${post}' AND version_no = 1),
+     'member', '${UA}', 'looks good')`;
+REGISTRY["app.content_comments"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [commentRow(WA, PA), commentRow(WB, PB)],
+  insertForB: () => commentRow(WB, PB),
+};
 const APPROVAL_POLICY_A = randomUUID();
 const APPROVAL_POLICY_B = randomUUID();
 const APPROVAL_STEP_A = randomUUID();
@@ -873,6 +885,7 @@ const SEED_ORDER = [
   "app.approval_requests",
   "app.approval_decisions",
   "app.approval_grants",
+  "app.content_comments",
   "app.snippets",
   "app.hashtag_groups",
   "app.templates",

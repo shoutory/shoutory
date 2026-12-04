@@ -77,6 +77,7 @@ export const variantView = z.object({
   locale: z.string().nullable(),
   post_type: z.string(),
   text: z.string(),
+  text_is_draft: z.boolean(),
   parts: z.array(z.object({ kind: z.string(), text: z.string() })),
   settings: z.array(z.object({ key: z.string(), value: z.unknown(), source: z.enum(["set", "default"]) })),
   media: z.array(
@@ -137,6 +138,7 @@ export function buildVariantViews(
       locale: draft.locale,
       post_type: draft.post_type,
       text: sent.text ?? draft.text,
+      text_is_draft: (sent.text ?? draft.text) === draft.text,
       parts: draft.parts.map((part, at) => ({ kind: part.kind, text: sent.parts?.[at]?.text ?? part.text })),
       settings: settingsOf(draft.settings, sent.settings),
       media: draft.media.map((medium) => ({

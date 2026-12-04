@@ -1,7 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { VariantView } from "@shoutory/core/approval/view-model";
+import { useRef } from "react";
 import { DirText } from "../../../ui/dir-text";
 import { LocalizedDateTime } from "../../../ui/localized";
+import { SelectionComment } from "../../comments/comment-compose";
 import { humaniseKey, useLanguageName, usePostTypeWord } from "../approval-words";
 
 // One target exactly as it will go out: the text as the network is sent it, every setting with the defaults marked,
@@ -77,8 +79,19 @@ function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
   );
 }
 
-export function VariantCard({ ws, view }: { ws: string; view: VariantView }) {
+export function VariantCard({
+  ws,
+  view,
+  commentOn,
+  onCommentSent,
+}: {
+  ws: string;
+  view: VariantView;
+  commentOn: { postId: string; versionId: string };
+  onCommentSent: () => void;
+}) {
   const { t } = useLingui();
+  const words = useRef<HTMLParagraphElement>(null);
   const typeWord = usePostTypeWord();
   const languageName = useLanguageName();
   return (
@@ -101,9 +114,18 @@ export function VariantCard({ ws, view }: { ws: string; view: VariantView }) {
           <span className="text-sm text-text-muted">{languageName(view.locale)}</span>
         )}
       </header>
-      <p dir="auto" className="whitespace-pre-wrap" data-testid="approval-text">
+      <p ref={words} dir="auto" className="whitespace-pre-wrap" data-testid="approval-text">
         {view.text}
       </p>
+      {view.text_is_draft ? (
+        <SelectionComment
+          where={{ workspace: ws, ...commentOn }}
+          variant={{ channel_id: view.channel.id, locale: view.locale }}
+          text={view.text}
+          textRef={words}
+          onSent={onCommentSent}
+        />
+      ) : null}
       {view.parts.map((part) => (
         <p
           key={`${part.kind}-${part.text}`}

@@ -93,6 +93,52 @@ describe("what the request shows", () => {
   });
 });
 
+describe("commenting while reviewing", () => {
+  it.each([
+    ["the sent text is the draft's", true, 1],
+    ["the sent text differs from the draft's", false, 0],
+  ])("offers a comment on the selection only when %s", async (_name, isDraft, count) => {
+    const [base] = requestView().variants;
+    await open(requestView({ variants: [{ ...base, text_is_draft: isDraft }] }));
+    expect(allById("comment-on-selection")).toHaveLength(count);
+  });
+});
+
+describe("the comments of the request's post", () => {
+  it("shows a comment sent from the request screen in its list and says it was sent", async () => {
+    let rows: unknown[] = [];
+    const { stub } = await open(requestView(), (call) => {
+      if (!call.path.endsWith("/comments")) return undefined;
+      if (call.method === "POST") return json({ data: { id: "c1" } }, 201);
+      return json({ data: rows, meta: { next_cursor: null } });
+    });
+    expect(byId("comments-empty")).not.toBeNull();
+    await click(byId("comment-whole-post") as HTMLElement);
+    await settle();
+    typeInto(field("comment-body"), "Check the date");
+    rows = [
+      {
+        id: "c1",
+        version_id: requestView().version_id,
+        anchor: null,
+        anchor_state: null,
+        visibility: "team",
+        can_change_visibility: true,
+        body: "Check the date",
+        suggestion: null,
+        applied_version_id: null,
+        resolved_at: null,
+        created_at: "2026-12-04T10:00:00.000Z",
+      },
+    ];
+    await click(byId("comment-send") as HTMLElement);
+    await settle();
+    expect(callsOf(stub, "POST", "/comments")).toHaveLength(1);
+    expect(byId("comment")?.textContent).toContain("Check the date");
+    expect(byId("approval-said")?.textContent).toBe("Comment sent.");
+  });
+});
+
 describe("the words of the request screen", () => {
   it("names the post type and the language in words and never prints a raw value", async () => {
     const [base] = requestView().variants;

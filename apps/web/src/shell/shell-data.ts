@@ -81,5 +81,13 @@ export function useCan(workspace: string, permission: string): boolean {
   return role !== undefined && (permissions[role]?.includes(permission) ?? false);
 }
 
+/** Whether the workspace belongs to an organization that has clients: a personal one has none. */
+export function useSharesWithClients(workspace: string): boolean {
+  const data = useShellData();
+  const type =
+    "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.organization_type;
+  return type !== undefined && type !== "personal";
+}
+
 /** Whether the person's role in this workspace may write posts, and so what groups them. */
 export const useCanEditPosts = (workspace: string): boolean => useCan(workspace, "posts.edit");

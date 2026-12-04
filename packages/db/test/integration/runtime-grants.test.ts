@@ -77,6 +77,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   approval_requests: { shoutory_app: READ },
   approval_decisions: { shoutory_app: READ },
   approval_grants: { shoutory_app: READ },
+  content_comments: { shoutory_app: READ },
   snippets: { shoutory_app: READ },
   hashtag_groups: { shoutory_app: READ },
   templates: { shoutory_app: READ },

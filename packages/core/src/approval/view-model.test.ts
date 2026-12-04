@@ -87,6 +87,15 @@ describe("what the approver reads of each target", () => {
     ]);
   });
 
+  it.each([
+    ["the resolved block leaves the text out", {}, true],
+    ["the resolved text equals the draft text", { text: "hello" }, true],
+    ["the resolved text differs from the draft text", { text: "hello @friend-handle" }, false],
+  ])("marks whether the shown text is the draft's when %s", (_name, resolved, expected) => {
+    const [view] = buildVariantViews(snapshot({}, resolved), [target], channels);
+    expect(view?.text_is_draft).toBe(expected);
+  });
+
   it("a target the snapshot does not hold is refused, never shown empty", () => {
     expect(() =>
       buildVariantViews(snapshot({}, {}), [{ ...target, channel_id: MEDIUM }], channels),
