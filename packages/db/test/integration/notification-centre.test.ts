@@ -150,6 +150,37 @@ describe("the fan-out writes nothing for a person who may not have the notificat
   });
 });
 
+describe("a withdrawal names who made it, and the author is told only when someone else did", () => {
+  it("the definer puts the caller in the payload of the outbox row", async () => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const made = await requested(ws, [U.approver]);
+    const answer = await t.exec(seat(U.editor, ws), "SELECT app.withdraw_approval_request($1, $2, $3, $4)", [
+      ws,
+      made.request,
+      `req-${randomUUID()}`,
+      Buffer.alloc(32, 1),
+    ]);
+    expect(answer.error).toBeUndefined();
+    const [row] = await t.rows(
+      "SELECT payload ->> 'actor_id' AS actor FROM app.outbox WHERE type = 'approval.withdrawn' AND payload ->> 'request_id' = $1",
+      [made.request],
+    );
+    expect(row?.actor).toBe(U.editor);
+  });
+
+  it.each([
+    ["the author withdrew it", { actor_id: U.editor }, 0],
+    ["another member withdrew it", { actor_id: U.admin }, 1],
+    ["no one did: the system closed it", {}, 1],
+  ])("%s", async (_name, actor, told) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const made = await requested(ws, [U.approver]);
+    const payload = { request_id: made.request, post_id: made.post, reason: "withdrawn", ...actor };
+    const answer = await fanOut("approval.withdrawn", randomUUID(), ws, payload);
+    expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, told]);
+  });
+});
+
 const countIn = (ws: string) =>
   t.rows("SELECT count(*)::int AS n FROM app.notifications WHERE workspace_id = $1", [ws]);
 

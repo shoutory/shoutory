@@ -31,6 +31,7 @@ import { collectMedia } from "./media/gc.js";
 import type { PipelineDeps } from "./media/pipeline.js";
 import { sweepScratch } from "./media/scratch.js";
 import { mediaUploadedHandler } from "./media/uploaded.js";
+import { notificationHandlers } from "./notifications.js";
 import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from "./outbox-relay.js";
 import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
@@ -335,6 +336,7 @@ export async function startWorker({
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
   const handlers = {
+    ...notificationHandlers({ pool }),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
     "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
   };
