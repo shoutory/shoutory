@@ -173,7 +173,7 @@ async function plantPublished(
     };
     const [version] = await rows(
       `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
-       VALUES ($1, $2, $3, 'published', $4::jsonb, decode(repeat('ab', 32), 'hex'), $5) RETURNING id`,
+       VALUES ($1, $2, $3, 'scheduled', $4::jsonb, decode(repeat('ab', 32), 'hex'), $5) RETURNING id`,
       [workspace, post?.id, number, JSON.stringify(snapshot), U.editor],
     );
     versions.push(version?.id as string);
@@ -328,7 +328,7 @@ describe("what a joined post is pinned to", () => {
     );
     const [newer] = await rows(
       `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
-       VALUES ($1, $2, 2, 'published', '{"draft":{"variants":[]}}', decode(repeat('cd', 32), 'hex'), $3) RETURNING id`,
+       VALUES ($1, $2, 2, 'scheduled', '{"draft":{"variants":[]}}', decode(repeat('cd', 32), 'hex'), $3) RETURNING id`,
       [WA, post, U.editor],
     );
     await rows(
@@ -566,7 +566,7 @@ describe("the bounds of a pool", () => {
            SELECT $1, 'user', $2, 'published' FROM generate_series(1, 500) RETURNING id),
        v AS (
          INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
-           SELECT $1, p.id, 1, 'published', '{"draft":{"variants":[]}}', decode(repeat('ab', 32), 'hex'), $2 FROM p
+           SELECT $1, p.id, 1, 'scheduled', '{"draft":{"variants":[]}}', decode(repeat('ab', 32), 'hex'), $2 FROM p
            RETURNING id, post_id)
        INSERT INTO app.evergreen_items (workspace_id, pool_id, post_id, source_version_id, last_used_at)
          SELECT $1, $3, v.post_id, v.id, now() FROM v`,

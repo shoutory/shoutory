@@ -333,6 +333,10 @@ A password check made later replaces the code check as the newest one, so such a
 recovery code signs in but records no identity check, so a person without the authenticator app signs in with a recovery
 code and cannot manage the second factor until they have a code of the app again.
 
+A change to the second factor is also told by mail, with no link in it: when the factor is added or removed, when new
+recovery codes are made and when a recovery code signs someone in. The mail needs the instance's mail sending to be set
+up, and it follows the person's profile language (English when none is set). It is never shown in the notification bell.
+
 Changing `SHOUTORY_SESSION_SECRET` signs every person out at once, and every second-factor enrolment stops working,
 because the secret that sealed it can no longer open it: each person must enrol the authenticator app again. Rotate it only after a leak, and tell people first.
 

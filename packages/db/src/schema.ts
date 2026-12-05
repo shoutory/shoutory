@@ -123,6 +123,10 @@ export const userProfiles = app.table("user_profiles", {
   locale: text("locale"),
 });
 
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
+// Written only by definers. A notification of a request-side event names the outbox row it came from, once for each
+// person; `xid` is the transaction that wrote it, which is how the live stream finds it.
 export const notifications = app.table("notifications", {
   id: id(),
   workspaceId: uuid("workspace_id")
@@ -135,6 +139,8 @@ export const notifications = app.table("notifications", {
   vars: jsonb("vars").notNull().default({}),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   readAt: stamp("read_at"),
+  sourceOutboxId: uuid("source_outbox_id"),
+  xid: xid8("xid"),
 });
 
 // The sealed fields of a stored secret are raw bytes; Drizzle has no bytea builder at the pin.
@@ -314,7 +320,6 @@ export const auditLogs = app.table(
 
 // Partitioned by day on `created_at`, leaves not declared, reached only through definers. `xid` is the writer's
 // transaction id (xid8), the relay's visibility cursor together with the id.
-const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 export const outbox = app.table(
   "outbox",
   {

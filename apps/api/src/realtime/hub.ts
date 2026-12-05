@@ -22,13 +22,25 @@ const RETRY_AFTER_SECONDS = 30;
 /** The highest id: a cursor with it has passed every event of its xid. */
 export const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
-export interface StreamEvent {
+/** A state change of a target of the workspace: for everyone who may read it. */
+interface StateEvent {
+  readonly type: "state";
   readonly xid: string;
   readonly id: string;
   readonly postId: string;
   readonly variantId: string;
   readonly state: string;
 }
+
+/** A new notification: for the one person it is for, as its id and its kind and nothing else. */
+interface NoticeEvent {
+  readonly type: "notice";
+  readonly xid: string;
+  readonly id: string;
+  readonly kind: string;
+}
+
+export type StreamEvent = StateEvent | NoticeEvent;
 
 export interface Subscription {
   /** The events queued since the last call, once there are any or `ms` has passed; `dropped` once the hub cut this stream off. */
@@ -69,7 +81,22 @@ interface Row {
   /** Set on the one row that ends an answer and carries no event. */
   horizon: string | null;
 }
+interface NoticeRow {
+  xid: string;
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  kind: string;
+  created_at: Date;
+  /** Set on the one row that ends an answer and carries no event. */
+  horizon: string | null;
+}
 const SINCE = "SELECT * FROM app.calendar_events_since($1::xid8, $2::uuid, $3)";
+const NOTICES_SINCE = "SELECT * FROM app.notification_events_since($1::xid8, $2::uuid, $3)";
+
+// The entry of an event in a stream's queue: a state event is one per variant, a notification is its own.
+const queueKey = (event: StreamEvent): string =>
+  event.type === "state" ? `state:${event.variantId}` : `notice:${event.id}`;
 
 class Stream implements Subscription {
   // One entry per variant: an event carries the state read when it was fed, so a later event of the same variant replaces
@@ -85,12 +112,12 @@ class Stream implements Subscription {
 
   push(event: StreamEvent): void {
     if (this.dropped) return;
-    this.queue.delete(event.variantId);
+    this.queue.delete(queueKey(event));
     if (this.queue.size >= QUEUE_LIMIT) {
       this.drop();
       return;
     }
-    this.queue.set(event.variantId, event);
+    this.queue.set(queueKey(event), event);
     this.wake();
   }
 
@@ -171,7 +198,8 @@ function registry() {
   };
 }
 
-const eventOf = (row: Row): StreamEvent => ({
+const eventOf = (row: Row): StateEvent => ({
+  type: "state",
   xid: row.xid,
   id: row.id,
   postId: row.post_id,
@@ -179,54 +207,104 @@ const eventOf = (row: Row): StreamEvent => ({
   state: row.state,
 });
 
+const noticeOf = (row: NoticeRow): NoticeEvent => ({
+  type: "notice",
+  xid: row.xid,
+  id: row.id,
+  kind: row.kind,
+});
+
 /** A page of events and the visibility horizon it was read at: a page that comes back short has seen everything below it. */
-async function readPage(
+async function readPage<R extends { horizon: string | null }>(
   pool: AppPool,
+  sql: string,
   cursor: { xid: string; id: string },
-): Promise<{ events: Row[]; horizon: bigint }> {
+): Promise<{ events: R[]; horizon: bigint }> {
   const rows = await withSystem(
     pool,
     "calendar_events",
-    async (tx) => (await tx.query<Row>(SINCE, [cursor.xid, cursor.id, PAGE])).rows,
+    async (tx) => (await tx.query<R>(sql, [cursor.xid, cursor.id, PAGE])).rows,
   );
   const marker = rows.find((row) => row.horizon !== null);
   return { events: rows.filter((row) => row.horizon === null), horizon: BigInt(marker?.horizon ?? "0") };
 }
 
-/** The xid just below the visibility horizon: a cursor there reads every event that is not yet visible, and no older one. */
-async function horizonBefore(pool: AppPool): Promise<string> {
+/** The visibility horizon: every transaction below it has ended, so a row below it can no longer appear late. */
+async function visibilityHorizon(pool: AppPool): Promise<bigint> {
   const found = await pool.query<{ h: string }>("SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS h");
-  return (BigInt(found.rows[0]?.h ?? "1") - 1n).toString();
+  return BigInt(found.rows[0]?.h ?? "1");
 }
 
-// The reader follows the outbox by its cursor and hands each event to the streams of its workspace.
+// Reads every page after a cursor, hands each row on and moves the cursor. No row at or above `below` is handed on, so the
+// two sources of one read stop at the same horizon: a client that keeps the id of the last event it saw can then never
+// skip a state change that was committed while the other source was read.
+async function follow<R extends { xid: string; id: string; horizon: string | null }>(source: {
+  readonly pool: AppPool;
+  readonly sql: string;
+  readonly at: { xid: string; id: string };
+  readonly below: bigint;
+  readonly hand: (row: R) => void;
+  readonly stopped: () => boolean;
+}): Promise<void> {
+  const { at, below } = source;
+  let full: boolean;
+  do {
+    const { events, horizon } = await readPage<R>(source.pool, source.sql, at);
+    const visible = events.filter((row) => BigInt(row.xid) < below);
+    for (const row of visible) source.hand(row);
+    const capped = visible.length < events.length;
+    full = events.length === PAGE && !capped;
+    const last = visible.at(-1);
+    const reach = horizon > 0n && horizon < below ? horizon : below;
+    // A short page has seen every row below the horizon, so rows that never match are not read again.
+    if (capped || (!full && horizon > 0n)) Object.assign(at, { xid: (reach - 1n).toString(), id: MAX_UUID });
+    else if (last) Object.assign(at, { xid: last.xid, id: last.id });
+  } while (full && !source.stopped());
+}
+
+// A state change goes to every stream of its workspace, a notification only to the streams of the person it is for.
+function deliverers(streams: ReturnType<typeof registry>, counted: (createdAt: Date) => void) {
+  return {
+    deliver(row: Row): void {
+      for (const stream of streams.of(row.workspace_id)) stream.push(eventOf(row));
+      counted(row.created_at);
+    },
+    deliverNotice(row: NoticeRow): void {
+      for (const stream of streams.of(row.workspace_id))
+        if (stream.userId === row.user_id) stream.push(noticeOf(row));
+      counted(row.created_at);
+    },
+  };
+}
+
+// The reader follows the outbox and the notifications, each by its own cursor, and hands each event to the streams that
+// may have it: a state change to every stream of its workspace, a notification to the streams of the one person it is for.
 function createReader(options: HubOptions, streams: ReturnType<typeof registry>) {
   const { pool, logger, now } = options;
   const cursor = { xid: "0", id: MAX_UUID };
+  const noticeCursor = { xid: "0", id: MAX_UUID };
   const lag = { max: 0, count: 0 };
   let draining = false;
   let again = false;
   let stopped = false;
   let started = false;
 
-  function deliver(row: Row): void {
-    for (const stream of streams.of(row.workspace_id)) stream.push(eventOf(row));
-    lag.max = Math.max(lag.max, Math.max(0, now() - row.created_at.getTime()));
+  const { deliver, deliverNotice } = deliverers(streams, (createdAt) => {
+    lag.max = Math.max(lag.max, Math.max(0, now() - createdAt.getTime()));
     lag.count += 1;
-  }
-
-  async function readAll(): Promise<void> {
-    let full: boolean;
-    do {
-      const { events, horizon } = await readPage(pool, cursor);
-      for (const row of events) deliver(row);
-      full = events.length === PAGE;
-      const last = events.at(-1);
-      // A short page has seen every row below the horizon, so rows that never match are not read again.
-      if (!full && horizon > 0n) Object.assign(cursor, { xid: (horizon - 1n).toString(), id: MAX_UUID });
-      else if (last) Object.assign(cursor, { xid: last.xid, id: last.id });
-    } while (full && !stopped);
-  }
+  });
+  const readAll = async (): Promise<void> => {
+    const below = await visibilityHorizon(pool);
+    await follow<Row>({ pool, sql: SINCE, at: cursor, below, hand: deliver, stopped: () => stopped });
+    await follow<NoticeRow>({
+      pool,
+      sql: NOTICES_SINCE,
+      at: noticeCursor,
+      below,
+      hand: deliverNotice,
+      stopped: () => stopped,
+    });
+  };
 
   // One read runs at a time; a wake that arrives meanwhile makes it read once more when it ends.
   async function drain(): Promise<void> {
@@ -241,7 +319,8 @@ function createReader(options: HubOptions, streams: ReturnType<typeof registry>)
         // Events below the horizon were committed before this process looked, and a stream starts from now. A failed
         // look is tried again by the next read, so the start never depends on the database being there just then.
         if (!started) {
-          cursor.xid = await horizonBefore(pool);
+          cursor.xid = ((await visibilityHorizon(pool)) - 1n).toString();
+          noticeCursor.xid = cursor.xid;
           started = true;
         }
         await readAll();

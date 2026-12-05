@@ -539,7 +539,7 @@ describe("the outbox after a ledger move", () => {
           Number(
             (
               await a.query(
-                "SELECT count(*) AS n FROM app.outbox o WHERE type LIKE 'operation.%' AND to_jsonb(o) ->> 'dead_at' IS NULL",
+                "SELECT count(*) AS n FROM app.outbox o WHERE type LIKE 'operation.%' AND o.dispatched_at IS NULL AND to_jsonb(o) ->> 'dead_at' IS NULL",
               )
             ).rows[0].n,
           ),

@@ -1,5 +1,14 @@
+import { i18n } from "@lingui/core";
 import { describe, expect, it } from "vitest";
-import { applyLocale, cleanCode, detectLocale, formatDate, formatNumber, type Locale } from "./i18n.js";
+import {
+  activateLocale,
+  applyLocale,
+  cleanCode,
+  detectLocale,
+  formatDate,
+  formatNumber,
+  type Locale,
+} from "./i18n.js";
 
 describe("cleanCode", () => {
   it.each([
@@ -23,6 +32,30 @@ describe("applyLocale", () => {
     applyLocale("en");
     expect(document.documentElement.dir).toBe("ltr");
     expect(document.documentElement.lang).toBe("en");
+  });
+});
+
+describe("activateLocale", () => {
+  const start = () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    applyLocale("en");
+  };
+  const state = () => [i18n.locale, document.documentElement.lang, document.documentElement.dir];
+
+  it("switches the language and the page direction once its catalogue has come", async () => {
+    start();
+    await activateLocale("ar");
+    expect(state()).toEqual(["ar", "ar", "rtl"]);
+  });
+
+  it("changes nothing when it is cancelled before its catalogue has come", async () => {
+    start();
+    const control = new AbortController();
+    const pending = activateLocale("ar", control.signal);
+    control.abort();
+    await pending;
+    expect(state()).toEqual(["en", "en", "ltr"]);
   });
 });
 

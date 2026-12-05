@@ -2484,10 +2484,6 @@ msgid "channels.disconnect.post_no_time"
 msgstr "Post with no time set"
 
 #. js-lingui-explicit-id
-msgid "composer.versions.kind.posted"
-msgstr "Posted"
-
-#. js-lingui-explicit-id
 msgid "posts.title"
 msgstr "Posts"
 
@@ -10461,3 +10457,127 @@ msgstr "Language of the review pages"
 #. js-lingui-explicit-id
 msgid "settings.general.portal_locale"
 msgstr "Language of client review pages"
+
+#. js-lingui-explicit-id
+msgid "notices.approval_requested"
+msgstr "A post needs your approval."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_progress"
+msgstr "A post is still waiting for your approval."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_approved"
+msgstr "Your post was approved."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_rejected"
+msgstr "Your post was rejected."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_changes_requested"
+msgstr "Changes were requested on your post."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_undone"
+msgstr "A decision on your post was taken back. Its approval is open again."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_blocked"
+msgstr "A post was held back because its approval is missing. Submit it again."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_grant_revoked"
+msgstr "Approval of a post ended because the post changed. Submit it again."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_invalidated"
+msgstr "The approval policy changed, so a request ended. Submit the post again."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_manifest_changed"
+msgstr "A channel changed what it accepts, so a post needs approval again."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_withdrawn"
+msgstr "Your approval request was withdrawn."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_no_approver"
+msgstr "A request has no one who can approve it. Change the approval policy."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_failed"
+msgstr "A post to {who} could not be published."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_late_evidence"
+msgstr "New evidence shows a post to {who} may be live. Check the post."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_missed"
+msgstr "A post to {who} was not published in time."
+
+#. js-lingui-explicit-id
+msgid "notices.open_request"
+msgstr "Open the request"
+
+#. js-lingui-explicit-id
+msgid "notices.open_policy"
+msgstr "Open the approval policy"
+
+#. js-lingui-explicit-id
+msgid "notices.unread"
+msgstr "Unread"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_read"
+msgstr "Mark as read"
+
+#. js-lingui-explicit-id
+msgid "notices.marked_all"
+msgstr "{done, plural, one {1 item marked as read} other {{shown} items marked as read}}"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_all"
+msgstr "Mark all as read"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_all.none"
+msgstr "You have no unread notifications."
+
+#. js-lingui-explicit-id
+msgid "notices.mark_all.waiting"
+msgstr "Your notifications are not loaded yet."
+
+#. js-lingui-explicit-id
+msgid "notices.see_all"
+msgstr "See all notifications"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_failed.what"
+msgstr "We could not mark your notices as read"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "notices.bell.new"
+msgstr "You have a new notification."
+
+#. js-lingui-explicit-id
+msgid "notices.bell.none"
+msgstr "Notifications"
+
+#. js-lingui-explicit-id
+msgid "notices.bell.label"
+msgstr "Notifications {shown} unread"
+
+#. js-lingui-explicit-id
+msgid "notices.paused"
+msgstr "Live updates paused, showing data as of <0/>. Reconnecting."
+
+#. js-lingui-explicit-id
+msgid "notices.paused_unknown"
+msgstr "Live updates paused. Reconnecting."

@@ -34,7 +34,6 @@ function useKindWords(): (kind: string) => string {
     save: t({ id: "composer.versions.kind.save", message: "Saved" }),
     submitted: t({ id: "composer.versions.kind.submitted", message: "Submitted" }),
     scheduled: t({ id: "composer.versions.kind.scheduled", message: "Scheduled" }),
-    published: t({ id: "composer.versions.kind.posted", message: "Posted" }),
   };
   return (kind) => words[kind] ?? t({ id: "composer.versions.kind.other", message: "Version" });
 }

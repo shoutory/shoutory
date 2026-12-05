@@ -375,7 +375,7 @@ describe("sign-up through a provider on a closed instance", () => {
       expect(await usersWith(closed, email)).toBe(0);
       expect(sessionCookieOf(response)).toBeUndefined();
       expect(where(response)).toMatchObject({ path: FAILED_PATH, reason: "closed" });
-      expect(await closed.mails(email)).toEqual([]);
+      expect(await closed.mailCount(email)).toBe(0);
     } finally {
       closed.social.restore();
       await closed.close();

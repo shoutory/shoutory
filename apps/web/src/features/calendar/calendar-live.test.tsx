@@ -12,6 +12,7 @@ import {
 } from "../../../test/support/calendar-api";
 import { byId } from "../../../test/support/composer-api";
 import { FakeEventSource, installEventSource } from "../../../test/support/fake-event-source";
+import { LiveStreamProvider } from "../../live/live-stream";
 import { useLiveEvents } from "./use-live-events";
 
 // The live stream of the calendar: it opens first, an event asks for the range again after a short wait, the window coming
@@ -205,20 +206,36 @@ describe("what is announced and what is left open", () => {
     expect(byId("calendar-changes")?.textContent).toBe("");
   });
 
-  it("closes the stream when the screen is left, and an event of a stream that was left does nothing", async () => {
+  it("keeps the shell's stream when the screen is left, and an event of it no longer reads the calendar", async () => {
     const { calls, stream, router } = await openCalendar(WEEK);
     await waitForCards();
-    const old = stream.instances[0] as FakeEventSource;
+    const shared = stream.instances[0] as FakeEventSource;
     await act(async () => void (await router.navigate("/w/w1/queues")));
-    expect(old.readyState).toBe(2);
+    expect(shared.readyState).not.toBe(2);
+    expect(stream.live()).toHaveLength(1);
     const before = reads(calls);
-    act(() => old.emit("reset"));
+    act(() => shared.emit("reset"));
     expect(reads(calls)).toBe(before);
+  });
+
+  it("closes the stream when the workspace is left", async () => {
+    const { stream, router } = await openCalendar(WEEK);
+    await waitForCards();
+    const old = stream.instances[0] as FakeEventSource;
+    await act(async () => void (await router.navigate("/")));
+    expect(old.readyState).toBe(2);
   });
 });
 
 function Probe({ workspace }: { workspace: string }) {
-  useLiveEvents(workspace, () => undefined);
+  return (
+    <LiveStreamProvider workspace={workspace} enabled>
+      <Follower />
+    </LiveStreamProvider>
+  );
+}
+function Follower() {
+  useLiveEvents(() => undefined);
   return null;
 }
 
@@ -246,5 +263,20 @@ describe("one stream", () => {
     expect(FakeEventSource.live()[0]?.url).toContain("/workspaces/w2/events");
     await act(async () => root.unmount());
     expect(FakeEventSource.live()).toHaveLength(0);
+  });
+
+  it("opens none for a role that cannot follow the workspace", async () => {
+    installEventSource();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <LiveStreamProvider workspace="w1" enabled={false}>
+          <Follower />
+        </LiveStreamProvider>,
+      ),
+    );
+    expect(FakeEventSource.instances).toHaveLength(0);
+    await act(async () => root.unmount());
   });
 });

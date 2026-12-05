@@ -2,6 +2,8 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect } from "react";
 import { Link as AriaLink } from "react-aria-components";
 import { Link, Navigate, NavLink, Outlet, useParams, useRevalidator, useSearchParams } from "react-router";
+import { NotificationBell } from "../features/notifications/bell";
+import { LiveStreamProvider } from "../live/live-stream";
 import { Onboarding } from "../onboarding/onboarding";
 import { UnfinishedSteps } from "../onboarding/unfinished-steps";
 import { NotFoundPage } from "../pages/system-pages";
@@ -24,7 +26,9 @@ const focusMain = () => document.getElementById("main")?.focus();
 function TopBar() {
   const { t } = useLingui();
   const data = useShellData();
+  const { ws } = useParams();
   const { revalidate } = useRevalidator();
+  const inWorkspace = !("error" in data) && data.workspaces.some((workspace) => workspace.id === ws);
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-5 py-3 lg:flex-nowrap">
       <span translate="no" className="font-heading text-lg">
@@ -48,6 +52,7 @@ function TopBar() {
           <Switchers organizations={data.organizations} workspaces={data.workspaces} />
         )}
       </div>
+      {inWorkspace && ws !== undefined ? <NotificationBell key={ws} ws={ws} /> : null}
       <a
         href={HELP_URL}
         target="_blank"
@@ -209,30 +214,36 @@ function Rail() {
   );
 }
 
+// One stream of live updates for the tab and the workspace, shared by the bell and every screen that follows it. A role
+// that cannot see the workspace's posts is refused it, so it has none and its screens read again when the window returns.
 export function Shell() {
+  const { ws } = useParams();
+  const canFollow = useCan(ws ?? "", "posts.view");
   return (
-    <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[auto_1fr] md:grid-rows-[auto_1fr]">
-      <AriaLink
-        href="#main"
-        onPress={focusMain}
-        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-3"
-      >
-        <Trans id="shell.skip">Skip to main content</Trans>
-      </AriaLink>
-      <div className="md:col-span-2">
-        <TopBar />
+    <LiveStreamProvider workspace={ws} enabled={canFollow}>
+      <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[auto_1fr] md:grid-rows-[auto_1fr]">
+        <AriaLink
+          href="#main"
+          onPress={focusMain}
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-surface focus:p-3"
+        >
+          <Trans id="shell.skip">Skip to main content</Trans>
+        </AriaLink>
+        <div className="md:col-span-2">
+          <TopBar />
+        </div>
+        <Rail />
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
+        >
+          <OfflineBanner />
+          <ArchivedBanner />
+          <Outlet />
+        </main>
       </div>
-      <Rail />
-      <main
-        id="main"
-        tabIndex={-1}
-        className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
-      >
-        <OfflineBanner />
-        <ArchivedBanner />
-        <Outlet />
-      </main>
-    </div>
+    </LiveStreamProvider>
   );
 }
 

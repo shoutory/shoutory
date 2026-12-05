@@ -388,7 +388,7 @@ describe("restore refusals", () => {
       const { post } = await createPost();
       await admin(async (client) => {
         for (const statement of [
-          "UPDATE app.post_versions SET kind = 'published' WHERE post_id = $1",
+          "UPDATE app.post_versions SET kind = 'scheduled' WHERE post_id = $1",
           "DELETE FROM app.post_versions WHERE post_id = $1",
         ]) {
           await client.query("BEGIN");

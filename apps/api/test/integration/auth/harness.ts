@@ -94,7 +94,10 @@ export interface Fixture {
     },
     app?: ReturnType<typeof createApp>,
   ): Promise<Response>;
+  /** The link mails queued for an address, opened; a mail with no link is not among them. */
   mails(recipient: string): Promise<Mail[]>;
+  /** Every mail queued for an address, link or not: the count a check that nothing was mailed has to use. */
+  mailCount(recipient: string): Promise<number>;
   admin<T>(run: (client: AdminClient) => Promise<T>): Promise<T>;
   signedIn(email: string, peer?: string): Promise<string>;
   readonly hibp: HibpFake;
@@ -314,11 +317,21 @@ const mailsOf =
   (recipient) =>
     admin(async (client) => {
       const found = await client.query(
-        "SELECT * FROM app.email_outbox WHERE recipient = $1 ORDER BY created_at DESC",
+        "SELECT * FROM app.email_outbox WHERE recipient = $1 AND link_ciphertext IS NOT NULL ORDER BY created_at DESC",
         [recipient],
       );
       return found.rows.map((row) => openedMail(recipient, row));
     });
+
+const mailCountOf =
+  (admin: Fixture["admin"]): Fixture["mailCount"] =>
+  (recipient) =>
+    admin(async (client) =>
+      Number(
+        (await client.query("SELECT count(*) FROM app.email_outbox WHERE recipient = $1", [recipient]))
+          .rows[0].count,
+      ),
+    );
 
 function accountHelpers({
   request,
@@ -463,7 +476,6 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
     if (libraryUrl) extraPools.push(libraryPool);
     return buildOn({ logger, hibp, social, authPool, appPool, options, hub }, libraryPool);
   };
-  const buildApp = (libraryUrl: string | undefined) => make(libraryUrl).app;
   const { app, auth } = make(undefined);
   const request: Fixture["request"] = (path, init, on = app) => send(on, path, init);
   const admin: Fixture["admin"] = (run) => withAdminClient(env, db.name, run);
@@ -476,9 +488,10 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
     hub,
     app,
     auth,
-    appOn: buildApp,
+    appOn: (libraryUrl) => make(libraryUrl).app,
     request,
     mails,
+    mailCount: mailCountOf(admin),
     admin,
     signedIn,
     hibp,

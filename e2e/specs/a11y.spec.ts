@@ -55,6 +55,20 @@ for (const [mode, titleId, fieldId] of STEP_UP_MODES) {
   });
 }
 
+// The panel of the bell, opened over a screen that lists two notices, on the narrowest screen in Arabic and the dark theme.
+test("axe finds no violation on the open notification panel (390 px, ar, dark)", async ({ browser }) => {
+  const screen = SCREENS.find((entry) => entry.id === "notifications");
+  if (!screen) throw new Error("no notifications screen");
+  const viewport = { width: 390, height: 844 };
+  await inPage(browser, { audience: "founder", locale: "ar", theme: "dark", viewport }, async (page) => {
+    await openScreen(page, screen, browser);
+    await page.getByTestId("bell").click();
+    await expect(page.getByRole("dialog", { name: message("notices.title", "ar") })).toBeVisible();
+    await expect(page.getByTestId("bell-read-all")).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+});
+
 // The gate of a share link, before it is opened and after each way the open can end, on the narrowest screen.
 for (const locale of LOCALES) {
   for (const kind of ["calendar", "preview", "connect"] as const) {

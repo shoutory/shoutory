@@ -140,3 +140,121 @@ describe("the pages of the notices list and who may ask for them", () => {
     }
   });
 });
+
+const FOREVER = "2100-01-01T00:00:00.000Z";
+const call = (method: "GET" | "POST", path: string, who: User | undefined, body?: object, workspace = ws) =>
+  fx.request(`/api/v1/workspaces/${workspace}/notifications${path}`, {
+    method,
+    headers: who === undefined ? {} : { cookie: who.cookie },
+    ...(body === undefined ? {} : { body }),
+  });
+const markAll = (who: User | undefined, up_to: string = FOREVER) => call("POST", "/read", who, { up_to });
+const unreadOf = async (who: User) =>
+  ((await (await call("GET", "/count", who)).json()) as { data: { unread: number } }).data.unread;
+const changedBy = async (answer: Response) => {
+  expect(answer.status).toBe(200);
+  return ((await answer.json()) as { data: { changed: number } }).data.changed;
+};
+
+describe("one item for each thing a person is told about, counted once", () => {
+  it("shows the newest level of a channel's token expiry only, and the count and the list agree", async () => {
+    const reader = await signedUser(fx, "ntc-levels");
+    await addWorkspaceMember(fx, ws, reader.id, "editor");
+    const subject = randomUUID();
+    for (const level of ["g1:14d", "g1:7d", "g1:1d"]) {
+      await withSystem(fx.db.pool("worker"), "ledger", (tx) =>
+        tx.query("SELECT app.notice_create($1, $2, 'token_expiry', $3, $4, '{}'::jsonb)", [
+          ws,
+          reader.id,
+          subject,
+          level,
+        ]),
+      );
+    }
+    await notice(ws, reader, "token_expiry", "g1:7d");
+    const items = (await pageOf(await list(ws, reader))).data;
+    expect(items.filter((row) => row.subject_id === subject).map((row) => row.level)).toEqual(["g1:1d"]);
+    expect(items).toHaveLength(2);
+    expect(await unreadOf(reader)).toBe(2);
+  });
+});
+
+describe("the unread count and the read state", () => {
+  it("marks an item read with its older levels once, answers 0 the second time, and the count follows", async () => {
+    const reader = await signedUser(fx, "ntc-read");
+    await addWorkspaceMember(fx, ws, reader.id, "editor");
+    const subject = await notice(ws, reader, "token_expiry", "g1:14d");
+    await withSystem(fx.db.pool("worker"), "ledger", (tx) =>
+      tx.query("SELECT app.notice_create($1, $2, 'token_expiry', $3, 'g1:7d', '{}'::jsonb)", [
+        ws,
+        reader.id,
+        subject,
+      ]),
+    );
+    await notice(ws, reader, "held_media", "held");
+    expect(await unreadOf(reader)).toBe(2);
+    const [item] = (await pageOf(await list(ws, reader))).data.filter((row) => row.subject_id === subject);
+    expect(await changedBy(await call("POST", `/${item?.id}/read`, reader))).toBe(1);
+    expect(await changedBy(await call("POST", `/${item?.id}/read`, reader))).toBe(0);
+    expect(await unreadOf(reader)).toBe(1);
+    const after = (await pageOf(await list(ws, reader))).data.find((row) => row.subject_id === subject);
+    expect(after?.read_at).not.toBeNull();
+  });
+
+  it("marks everything read and says how many items it changed", async () => {
+    const reader = await signedUser(fx, "ntc-all");
+    await addWorkspaceMember(fx, ws, reader.id, "editor");
+    for (const kind of ["token_expiry", "held_media", "needs_human"]) await notice(ws, reader, kind, "x1");
+    expect(await changedBy(await markAll(reader))).toBe(3);
+    expect(await changedBy(await markAll(reader))).toBe(0);
+    expect(await unreadOf(reader)).toBe(0);
+  });
+
+  it("marks only what was there at the time the panel showed, and a notice that came after stays unread", async () => {
+    const reader = await signedUser(fx, "ntc-upto");
+    await addWorkspaceMember(fx, ws, reader.id, "editor");
+    await notice(ws, reader, "token_expiry", "x1");
+    const shown = (await pageOf(await list(ws, reader))).data[0]?.created_at as string;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await notice(ws, reader, "held_media", "x1");
+    expect(await changedBy(await markAll(reader, shown))).toBe(1);
+    expect(await unreadOf(reader)).toBe(1);
+  });
+
+  it.each([
+    ["no body", undefined],
+    ["no time", {}],
+    ["a time that is not a time", { up_to: "yesterday" }],
+    ["a field that is not known", { up_to: FOREVER, extra: 1 }],
+  ] as const)("refuses mark all read with %s with 400", async (_name, body) => {
+    expect((await call("POST", "/read", as("editor"), body)).status).toBe(400);
+  });
+});
+
+describe("who can mark, and what the marks refuse", () => {
+  it("changes nothing of another reader's, answering 0 as for an id that does not exist", async () => {
+    const [theirs] = (await pageOf(await list(ws, as("owner")))).data;
+    const before = await unreadOf(as("owner"));
+    expect(await changedBy(await call("POST", `/${theirs?.id}/read`, as("editor")))).toBe(0);
+    expect(await changedBy(await call("POST", `/${MISSING}/read`, as("editor")))).toBe(0);
+    expect(await unreadOf(as("owner"))).toBe(before);
+  });
+
+  it.each([
+    ["no session", undefined, 401],
+    ["a non-member", "outsider", 404],
+    ["a member of another workspace", "foreign", 404],
+  ] as const)("refuses %s, for the count and for both marks", async (_name, name, status) => {
+    const who = name === undefined ? undefined : as(name);
+    const answers = await Promise.all([
+      call("GET", "/count", who),
+      call("POST", `/${MISSING}/read`, who),
+      markAll(who),
+    ]);
+    expect(answers.map((answer) => answer.status)).toEqual([status, status, status]);
+  });
+
+  it("refuses an id that is not a uuid with 400", async () => {
+    expect((await call("POST", "/not-a-uuid/read", as("editor"))).status).toBe(400);
+  });
+});

@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { byText, callsTo, click, closeApp, json, openApp, settle, type } from "../../../test/support/app";
@@ -79,8 +80,16 @@ describe("the client's history", () => {
 describe("the client shell", () => {
   it("follows the contact's language and direction, and offers no way into the app", async () => {
     stubPortal({ header: () => json({ data: { ...SHELL, locale: "ar" } }) });
+    // The catalogue of the contact's language is loaded after the shell, so the test waits for the switch itself.
+    const switched = new Promise<void>((resolve) => {
+      const off = i18n.on("change", () => {
+        if (i18n.locale !== "ar") return;
+        off();
+        resolve();
+      });
+    });
     const { host } = await openApp("/portal");
-    await settle();
+    await act(async () => switched);
     expect(document.documentElement.dir).toBe("rtl");
     expect(host.textContent).toContain("بانتظارك");
     expect(host.querySelectorAll('a[href^="/w/"], a[href="/sign-in"]')).toHaveLength(0);

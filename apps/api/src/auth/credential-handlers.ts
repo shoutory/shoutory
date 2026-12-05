@@ -1,4 +1,5 @@
 import { Refusal } from "../errors/refusal.js";
+import type { AccountSecurityEvent } from "../mail/templates.js";
 import { liveSessionCookie } from "./cookie.js";
 import { audit, type Ctx, forward, type Handler, pass, respond, sessionAfter, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
@@ -26,11 +27,38 @@ const verifyPassword = guarded(async (ctx) => {
   return answer;
 });
 
-const secondFactorChange = guarded(async (ctx) => {
-  const { data, cookies } = await forward(ctx);
-  const current = await sessionAfter(ctx, cookies);
-  if (current) await revokeOtherSessions(ctx.auth, current);
-  return respond(ctx.c, data, cookies);
+/**
+ * The change is told after it has happened. A mail that cannot be queued is logged and never undoes the change or
+ * fails the request: the factor is already changed, and a refused answer would leave the person unsure of it.
+ */
+async function tell(
+  ctx: Ctx,
+  who: { readonly userId: string; readonly email: string },
+  event: AccountSecurityEvent,
+): Promise<void> {
+  try {
+    await ctx.auth.notifyAccountSecurity(who.userId, who.email, event);
+  } catch (error) {
+    ctx.auth.logger.error(
+      { event: "account_security_mail_failed", change: event, reason: (error as Error).name },
+      "the account security mail was not queued",
+    );
+  }
+}
+
+const secondFactorChange = (event: AccountSecurityEvent | null) =>
+  guarded(async (ctx) => {
+    const { data, cookies } = await forward(ctx);
+    const current = await sessionAfter(ctx, cookies);
+    if (current) await revokeOtherSessions(ctx.auth, current);
+    if (event) await tell(ctx, ctx.c.get("session"), event);
+    return respond(ctx.c, data, cookies);
+  });
+
+const backupCodesChange = guarded(async (ctx) => {
+  const answer = await pass(ctx);
+  await tell(ctx, ctx.c.get("session"), "recovery_codes_regenerated");
+  return answer;
 });
 
 /**
@@ -51,7 +79,9 @@ const secondFactorCode =
     // secret was being set up included, ends with the old one (a privilege change renews the sessions).
     if (session && method === "totp" && before && !before.twoFactorEnabled) {
       await revokeOtherSessions(ctx.auth, session);
+      await tell(ctx, session, "factor_added");
     }
+    if (session && method === "backup_code") await tell(ctx, session, "recovery_code_used");
     if (session) {
       await audit(ctx, hadSession ? "auth.step_up" : "auth.sign_in", session.userId, method);
       await ctx.auth.stepUp.record(session, method);
@@ -97,10 +127,10 @@ export const CREDENTIAL_HANDLERS: Readonly<Record<string, Handler>> = {
   [`POST ${AUTH_BASE}/change-password`]: changePassword,
   [`POST ${AUTH_BASE}/request-password-reset`]: requestReset,
   [`POST ${AUTH_BASE}/reset-password`]: resetPassword,
-  [`POST ${AUTH_BASE}/two-factor/enable`]: secondFactorChange,
-  [`POST ${AUTH_BASE}/two-factor/disable`]: secondFactorChange,
+  [`POST ${AUTH_BASE}/two-factor/enable`]: secondFactorChange(null),
+  [`POST ${AUTH_BASE}/two-factor/disable`]: secondFactorChange("factor_removed"),
   [`POST ${AUTH_BASE}/two-factor/get-totp-uri`]: guarded(pass),
-  [`POST ${AUTH_BASE}/two-factor/generate-backup-codes`]: guarded(pass),
+  [`POST ${AUTH_BASE}/two-factor/generate-backup-codes`]: backupCodesChange,
   [`POST ${AUTH_BASE}/two-factor/verify-totp`]: secondFactorCode("totp"),
   [`POST ${AUTH_BASE}/two-factor/verify-backup-code`]: secondFactorCode("backup_code"),
 };

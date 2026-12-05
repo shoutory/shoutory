@@ -133,6 +133,10 @@ export interface Api {
   leave?: Answer;
   invite?: Answer;
   revokeInvitation?: Answer;
+  noticeCount?: Answer;
+  noticeList?: Answer;
+  markRead?: Answer;
+  markAllRead?: Answer;
   portalPage?: Answer;
   portalOpen?: Answer;
   portalNewLink?: Answer;
@@ -495,6 +499,18 @@ function membersAnswers(api: Api, pathname: string, method: string): Answer | un
   return answers[`${route}:${method}`];
 }
 
+// The bell of the top bar reads the count of unread items and, once opened, the newest ones; an untouched workspace has none.
+function noticeAnswers(api: Api, pathname: string, method: string): Answer | undefined {
+  const [, tail] = /^\/api\/v1\/workspaces\/[^/]+\/notifications(\/.*)?$/.exec(pathname) ?? [];
+  if (tail === undefined && !pathname.endsWith("/notifications")) return undefined;
+  if (method === "GET" && tail === "/count") return api.noticeCount ?? (() => json({ data: { unread: 0 } }));
+  if (method === "GET" && tail === undefined) return api.noticeList ?? (() => page([]));
+  if (method === "POST" && tail === "/read") return api.markAllRead ?? (() => json({ data: { changed: 0 } }));
+  if (method === "POST" && tail?.endsWith("/read"))
+    return api.markRead ?? (() => json({ data: { changed: 1 } }));
+  return undefined;
+}
+
 export const PORTAL_CONTACTS = [
   {
     id: "0190a000-0000-7000-8000-0000000000e1",
@@ -734,6 +750,7 @@ export function stubApi(api: Api = {}) {
       answers[`${pathname}:${method}`] ??
       answers[pathname] ??
       membersAnswers(api, pathname, method) ??
+      noticeAnswers(api, pathname, method) ??
       portalAnswers(api, pathname, method) ??
       shareAnswers(api, pathname, method) ??
       channelAnswers(api, pathname, method) ??
@@ -801,6 +818,9 @@ export function closeApp() {
   act(() => root?.unmount());
   root = undefined;
   document.body.replaceChildren();
+  // A screen in Arabic sets these on the document, and the next test must not start from them.
+  document.documentElement.removeAttribute("lang");
+  document.documentElement.removeAttribute("dir");
   localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();

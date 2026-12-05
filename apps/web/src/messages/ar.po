@@ -2484,10 +2484,6 @@ msgid "channels.disconnect.post_no_time"
 msgstr "منشور بلا موعد محدد"
 
 #. js-lingui-explicit-id
-msgid "composer.versions.kind.posted"
-msgstr "أُرسلت للنشر"
-
-#. js-lingui-explicit-id
 msgid "posts.title"
 msgstr "المنشورات"
 
@@ -10461,3 +10457,127 @@ msgstr "لغة صفحات المراجعة"
 #. js-lingui-explicit-id
 msgid "settings.general.portal_locale"
 msgstr "لغة صفحات مراجعة العميل"
+
+#. js-lingui-explicit-id
+msgid "notices.approval_requested"
+msgstr "منشور ينتظر موافقتك."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_progress"
+msgstr "منشور ما زال ينتظر موافقتك."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_approved"
+msgstr "تمت الموافقة على منشورك."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_rejected"
+msgstr "تم رفض منشورك."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_changes_requested"
+msgstr "طُلبت تعديلات على منشورك."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_undone"
+msgstr "جرى التراجع عن قرار بشأن منشورك. طلب الموافقة عليه مفتوح من جديد."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_blocked"
+msgstr "حُجز منشور لأن موافقته غير موجودة. أرسله مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_grant_revoked"
+msgstr "انتهت الموافقة على منشور لأنه تغيّر. أرسله مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_invalidated"
+msgstr "تغيّرت سياسة الموافقة فانتهى طلب. أرسل المنشور مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_manifest_changed"
+msgstr "غيّرت قناة ما تقبله، فيحتاج منشور إلى موافقة من جديد."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_withdrawn"
+msgstr "سُحب طلب الموافقة الخاص بك."
+
+#. js-lingui-explicit-id
+msgid "notices.approval_no_approver"
+msgstr "لا يوجد من يستطيع الموافقة على أحد الطلبات. غيّر سياسة الموافقة."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_failed"
+msgstr "تعذّر نشر منشور إلى {who}."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_late_evidence"
+msgstr "تشير أدلة جديدة إلى أن منشورًا إلى {who} قد يكون منشورًا. تحقق من المنشور."
+
+#. js-lingui-explicit-id
+msgid "notices.operation_missed"
+msgstr "لم يُنشر منشور إلى {who} في الوقت المحدد."
+
+#. js-lingui-explicit-id
+msgid "notices.open_request"
+msgstr "افتح الطلب"
+
+#. js-lingui-explicit-id
+msgid "notices.open_policy"
+msgstr "افتح سياسة الموافقة"
+
+#. js-lingui-explicit-id
+msgid "notices.unread"
+msgstr "غير مقروء"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_read"
+msgstr "تعليم كمقروء"
+
+#. js-lingui-explicit-id
+msgid "notices.marked_all"
+msgstr "{done, plural, zero {لم يُعلَّم أي عنصر كمقروء} one {عُلِّم عنصر واحد كمقروء} two {عُلِّم عنصران كمقروءين} few {عُلِّمت {shown} عناصر كمقروءة} many {عُلِّم {shown} عنصرًا كمقروءًا} other {عُلِّم {shown} عنصر كمقروء}}"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_all"
+msgstr "تعليم الكل كمقروء"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_all.none"
+msgstr "لا توجد إشعارات غير مقروءة."
+
+#. js-lingui-explicit-id
+msgid "notices.mark_all.waiting"
+msgstr "لم تُحمَّل إشعاراتك بعد."
+
+#. js-lingui-explicit-id
+msgid "notices.see_all"
+msgstr "عرض كل الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_failed.what"
+msgstr "تعذّر تعليم إشعاراتك كمقروءة"
+
+#. js-lingui-explicit-id
+msgid "notices.mark_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "notices.bell.new"
+msgstr "لديك إشعار جديد."
+
+#. js-lingui-explicit-id
+msgid "notices.bell.none"
+msgstr "الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "notices.bell.label"
+msgstr "الإشعارات {shown} غير مقروءة"
+
+#. js-lingui-explicit-id
+msgid "notices.paused"
+msgstr "توقفت التحديثات المباشرة، والبيانات المعروضة حتى <0/>. جارٍ إعادة الاتصال."
+
+#. js-lingui-explicit-id
+msgid "notices.paused_unknown"
+msgstr "توقفت التحديثات المباشرة. جارٍ إعادة الاتصال."

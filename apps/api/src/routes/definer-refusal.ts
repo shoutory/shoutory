@@ -23,6 +23,7 @@ const DEFINERS = [
   "channel_enable",
   "channel_disconnect",
   "credential_destroy",
+  "notification",
   "channel_connect",
   "channel_check_begin",
   "confirm_linked_channel",

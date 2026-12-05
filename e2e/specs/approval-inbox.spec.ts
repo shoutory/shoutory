@@ -1,4 +1,11 @@
-import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
 import {
   createClient,
   createMember,
@@ -22,6 +29,7 @@ const WEB_CLIENT = { origin: APP_ORIGIN, "x-shoutory-client": "web" };
 const LABEL = "approval-inbox";
 const FIRST = "A post the approver decides on";
 const SECOND = "A post its author changes after submitting";
+const BELL_POST = "A post that reaches the bell";
 
 interface World {
   workspace: string;
@@ -81,16 +89,38 @@ async function submit(page: Page, place: World, text: string) {
   await expect(page.getByTestId("approval-submitted")).toBeVisible();
 }
 
+type Session = Awaited<ReturnType<BrowserContext["storageState"]>>;
+let approverSession: Promise<Session> | undefined;
+
+// The approver signs in with a code once for the whole file: a second factor accepts a few codes in one 30-second step,
+// so every test takes a context that carries that session instead of signing in again.
+function signedInApprover(browser: Browser, place: World): Promise<Session> {
+  approverSession ??= (async () => {
+    await waitForFreshCode(memberStatePath(LABEL));
+    const context = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: memberHeaders(LABEL),
+    });
+    try {
+      const page = await context.newPage();
+      await setPreferences(page, "en", "light");
+      await signInWithCode(page, place.account, place.secret);
+      return await context.storageState();
+    } finally {
+      await context.close();
+    }
+  })();
+  return approverSession;
+}
+
 async function asApprover<T>(browser: Browser, place: World, use: (page: Page) => Promise<T>): Promise<T> {
-  await waitForFreshCode(memberStatePath(LABEL));
   const context = await browser.newContext({
-    storageState: { cookies: [], origins: [] },
+    storageState: await signedInApprover(browser, place),
     extraHTTPHeaders: memberHeaders(LABEL),
   });
   try {
     const page = await context.newPage();
     await setPreferences(page, "en", "light");
-    await signInWithCode(page, place.account, place.secret);
     return await use(page);
   } finally {
     await context.close();
@@ -159,5 +189,35 @@ test("a post its author changes and submits again replaces the request and offer
     await expect(approver).not.toHaveURL(new RegExp(`${old.request_id}$`));
     await expect(approver.getByTestId("approval-stale")).toHaveCount(0);
     await expect(approver.getByTestId("approval-approve")).not.toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+test("the bell of an approver shows a new approval request without a reload and marks it read", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const place = await world(page, browser, request);
+  await asApprover(browser, place, async (approver) => {
+    const bell = approver.getByTestId("bell");
+    await approver.goto(`/w/${place.workspace}/approvals`);
+    await bell.click();
+    const panel = approver.getByRole("dialog", { name: "Notifications" });
+    await expect(panel).toBeVisible();
+
+    await submit(page, place, BELL_POST);
+    const listed = await approver.request.get(`/api/v1/workspaces/${place.workspace}/approval-requests`);
+    const items = ((await listed.json()) as { data: { items: { request_id: string; preview: string }[] } })
+      .data.items;
+    const made = items.find((item) => item.preview.includes(BELL_POST));
+    if (made === undefined) throw new Error("the new request is not in the approver's inbox");
+
+    // The open panel gets the newest item from the stream, with no reload. Marking waits for it: what the panel has not
+    // shown is not marked, so the requests of the earlier tests, written a little after them, are all older than it.
+    const newest = panel.locator(`a[href$="/approvals/${made.request_id}"]`);
+    await expect(newest).toBeVisible();
+    await expect(bell).toHaveAccessibleName(/ unread$/);
+    await approver.getByTestId("bell-read-all").click();
+    await expect(bell).toHaveAccessibleName("Notifications");
   });
 });

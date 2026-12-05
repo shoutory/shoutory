@@ -156,6 +156,20 @@ describe("a notice that must not be created", () => {
   });
 });
 
+// What the app role may not do to a notification itself: write a row, change a column, read-state included, or delete.
+const directWrites = (ctx: TenantCtx) =>
+  Promise.all([
+    exec(
+      ctx,
+      "app",
+      "INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level) VALUES ($1, $2, 'token_expiry', $3, 'x')",
+      [WA, U.admin, randomUUID()],
+    ),
+    exec(ctx, "app", "UPDATE app.notifications SET level = 'tampered' WHERE user_id = $1", [U.admin]),
+    exec(ctx, "app", "UPDATE app.notifications SET read_at = now() WHERE user_id = $1", [U.admin]),
+    exec(ctx, "app", "DELETE FROM app.notifications WHERE user_id = $1", [U.admin]),
+  ]);
+
 describe("a reader sees only their own notices in their own workspace", () => {
   const seen = (ctx: TenantCtx) =>
     exec(
@@ -188,20 +202,21 @@ describe("a reader sees only their own notices in their own workspace", () => {
     expect(answered.rows.map((row) => row.user_id)).toEqual([...expected]);
   });
 
-  it("the app role cannot write a notification, change or delete one", async () => {
+  it("the app role cannot insert or delete a notification and changes read_at only through the read-state definers", async () => {
     const ctx = { ...reader(U.admin, WA), writeWorkspaceId: WA };
-    const attempts = await Promise.all([
-      exec(
-        ctx,
-        "app",
-        "INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level) VALUES ($1, $2, 'token_expiry', $3, 'x')",
-        [WA, U.admin, randomUUID()],
-      ),
-      exec(ctx, "app", "UPDATE app.notifications SET level = 'tampered' WHERE user_id = $1", [U.admin]),
-      exec(ctx, "app", "DELETE FROM app.notifications WHERE user_id = $1", [U.admin]),
-    ]);
-    expect(attempts.map((a) => a.error?.code)).toEqual(["42501", "42501", "42501"]);
+    expect((await directWrites(ctx)).map((a) => a.error?.code)).toEqual(["42501", "42501", "42501", "42501"]);
     expect((await rows("SELECT 1 FROM app.notifications WHERE level = 'tampered'")).length).toBe(0);
+    const [mine] = await rows(
+      "SELECT id FROM app.notifications WHERE user_id = $1 AND workspace_id = $2 AND level = 'reader'",
+      [U.admin, WA],
+    );
+    const marked = await exec(ctx, "app", "SELECT app.notification_mark_read($1, $2) AS changed", [
+      WA,
+      mine?.id,
+    ]);
+    expect([marked.error, marked.rows[0]?.changed]).toEqual([undefined, 1]);
+    const [after] = await rows("SELECT read_at, level FROM app.notifications WHERE id = $1", [mine?.id]);
+    expect([after?.read_at === null, after?.level]).toEqual([false, "reader"]);
   });
 });
 

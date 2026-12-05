@@ -44,10 +44,14 @@ export function storeLocale(locale: Locale) {
 
 const catalogs = import.meta.glob<{ messages: Messages }>("../messages/*.po");
 
-export async function activateLocale(locale: Locale) {
+// The catalogue arrives after the call, so a screen that has gone by then cancels with `signal`: its language must not
+// replace the one of whatever is shown now.
+export async function activateLocale(locale: Locale, signal?: AbortSignal) {
   const load = catalogs[`../messages/${locale}.po`];
   if (!load) throw new Error(`no message catalog for ${locale}`);
-  i18n.load(locale, (await load()).messages);
+  const { messages } = await load();
+  if (signal?.aborted) return;
+  i18n.load(locale, messages);
   i18n.activate(locale);
   applyLocale(locale);
 }

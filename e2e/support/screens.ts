@@ -363,17 +363,17 @@ async function fulfilNotices(page: Page, workspace: string): Promise<void> {
     created_at: "2026-11-27T10:00:00.000Z",
     read_at: null,
   });
+  const notices = [
+    notice(1, "token_expiry", "7d", { name: "Acme Page", days: 7 }),
+    notice(2, "needs_human", "escalation_1", { name: "Acme Shop" }),
+  ];
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
-  await page.route(`**/api/v1/workspaces/${workspace}/notifications`, (route) =>
-    route.fulfill(
-      reply({
-        data: [
-          notice(1, "token_expiry", "7d", { name: "Acme Page", days: 7 }),
-          notice(2, "needs_human", "escalation_1", { name: "Acme Shop" }),
-        ],
-        meta: { next_cursor: null },
-      }),
-    ),
+  await page.route(`**/api/v1/workspaces/${workspace}/notifications*`, (route) =>
+    route.fulfill(reply({ data: notices, meta: { next_cursor: null } })),
+  );
+  // The bell asks for its count on a path of its own, which the pattern above does not cover: it says what the list shows.
+  await page.route(`**/api/v1/workspaces/${workspace}/notifications/count`, (route) =>
+    route.fulfill(reply({ data: { unread: notices.filter((one) => one.read_at === null).length } })),
   );
 }
 

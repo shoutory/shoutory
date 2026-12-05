@@ -126,7 +126,9 @@ export function PortalShellPage() {
   useEffect(() => {
     if (loaded === null) return;
     setIdentity((now) => (now.name === "" ? { ...now, name: loaded.contact_name } : now));
-    void activateLocale(loaded.locale);
+    const leaving = new AbortController();
+    void activateLocale(loaded.locale, leaving.signal);
+    return () => leaving.abort();
   }, [loaded]);
   const value = useMemo(() => (loaded ? { shell: loaded, identity, setIdentity } : null), [loaded, identity]);
   if (state.status === "failed") {
