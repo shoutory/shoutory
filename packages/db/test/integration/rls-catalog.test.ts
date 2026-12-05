@@ -885,6 +885,7 @@ const DEFINERS: Definer[] = [
   },
   { name: "notifications_notify", args: "", callers: [], helper: true },
   { name: "user_locale_set", args: "p_user_id uuid, p_locale text", callers: ["shoutory_auth"] },
+  { name: "user_locale_of", args: "p_user_id uuid", callers: ["shoutory_auth"] },
   { name: "notice_candidates", args: "p_limit integer", callers: ["shoutory_worker"] },
   {
     name: "notice_escalation_advance",

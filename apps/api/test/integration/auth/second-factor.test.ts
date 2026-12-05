@@ -251,3 +251,74 @@ describe("an enrolment and its first code", () => {
     });
   }, 30_000);
 });
+
+const events = (email: string) =>
+  fx.admin(async (client) =>
+    (
+      await client.query(
+        "SELECT locale FROM app.email_outbox WHERE recipient = $1 AND template = 'account_security' ORDER BY created_at",
+        [email],
+      )
+    ).rows.map((row) => row.locale),
+  );
+const bells = (email: string) =>
+  fx.admin(async (client) =>
+    Number(
+      (
+        await client.query(
+          'SELECT count(*) FROM app.notifications WHERE user_id = (SELECT id FROM auth."user" WHERE email = $1)',
+          [email],
+        )
+      ).rows[0].count,
+    ),
+  );
+
+const sealedLinks = (email: string) =>
+  fx.admin(async (client) =>
+    Number(
+      (
+        await client.query(
+          "SELECT count(*) FROM app.email_outbox WHERE recipient = $1 AND template = 'account_security' AND link_ciphertext IS NOT NULL",
+          [email],
+        )
+      ).rows[0].count,
+    ),
+  );
+
+describe("the mail that tells a person their sign-in factors changed", () => {
+  it("each change queues one link-free mail in the person's language and never a bell item", async () => {
+    const email = "factor-mail-1@example.test";
+    const enrolled = await fx.enrolled(email);
+    const user = await userId(email);
+    await fx.admin((client) => client.query("SELECT app.user_locale_set($1, 'ar')", [user]));
+    const counts = [(await events(email)).length];
+    const regenerated = await fx.request("/api/auth/two-factor/generate-backup-codes", {
+      body: { password: PASSWORD },
+      headers: enrolled.jar.header,
+    });
+    const regeneratedCodes = ((await regenerated.json()) as { backupCodes: string[] }).backupCodes;
+    counts.push((await events(email)).length);
+    const { jar } = await fx.challenged(email);
+    const used = await fx.request("/api/auth/two-factor/verify-backup-code", {
+      body: { code: regeneratedCodes[0] },
+      headers: jar.header,
+    });
+    counts.push((await events(email)).length);
+    const disabled = await fx.request("/api/auth/two-factor/disable", {
+      body: { password: PASSWORD },
+      headers: new Jar(jar.header.cookie).add(used).header,
+    });
+    counts.push((await events(email)).length);
+    const observed = {
+      regenerated: regenerated.status,
+      used: used.status,
+      disabled: disabled.status,
+      counts,
+    };
+    expect(observed).toEqual({ regenerated: 200, used: 200, disabled: 200, counts: [1, 2, 3, 4] });
+    // A sign-in rewrites the profile language from its request, so only the mail made before it holds the set one.
+    expect((await events(email)).slice(1, 2)).toEqual(["ar"]);
+    expect(await sealedLinks(email)).toBe(0);
+    expect(await bells(email)).toBe(0);
+  }, 40_000);
+});

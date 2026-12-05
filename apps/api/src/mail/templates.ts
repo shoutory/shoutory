@@ -379,14 +379,91 @@ const PORTAL_LINK_LOCKED = template({
   },
 });
 
+/** The changes to a person's sign-in factors that they are told about by mail, and by nothing else. */
+const ACCOUNT_SECURITY_EVENTS = [
+  "factor_added",
+  "factor_removed",
+  "recovery_codes_regenerated",
+  "recovery_code_used",
+] as const;
+export type AccountSecurityEvent = (typeof ACCOUNT_SECURITY_EVENTS)[number];
+
+const ACCOUNT_SECURITY_COPY: Record<
+  AccountSecurityEvent,
+  Record<MailLocale, { subject: string; text: string }>
+> = {
+  factor_added: {
+    en: {
+      subject: "A second sign-in step was added to your account",
+      text: "A second sign-in step (an authenticator code) was added to your Shoutory account, and your other sessions were signed out.",
+    },
+    ar: {
+      subject: "أُضيفت خطوة ثانية لتسجيل الدخول إلى حسابك",
+      text: "أُضيفت خطوة ثانية لتسجيل الدخول (رمز من تطبيق المصادقة) إلى حسابك في Shoutory، وتم تسجيل خروج جلساتك الأخرى.",
+    },
+  },
+  factor_removed: {
+    en: {
+      subject: "The second sign-in step was removed from your account",
+      text: "The second sign-in step was removed from your Shoutory account. It now signs in with a password alone.",
+    },
+    ar: {
+      subject: "أُزيلت الخطوة الثانية لتسجيل الدخول من حسابك",
+      text: "أُزيلت الخطوة الثانية لتسجيل الدخول من حسابك في Shoutory، وصار الدخول بكلمة المرور وحدها.",
+    },
+  },
+  recovery_codes_regenerated: {
+    en: {
+      subject: "New recovery codes were made for your account",
+      text: "New recovery codes were made for your Shoutory account. The old ones no longer work.",
+    },
+    ar: {
+      subject: "أُنشئت رموز استرداد جديدة لحسابك",
+      text: "أُنشئت رموز استرداد جديدة لحسابك في Shoutory، ولم تعد الرموز القديمة تعمل.",
+    },
+  },
+  recovery_code_used: {
+    en: {
+      subject: "A recovery code was used to sign in to your account",
+      text: "A recovery code was used to sign in to your Shoutory account. That code cannot be used again.",
+    },
+    ar: {
+      subject: "استُخدم رمز استرداد لتسجيل الدخول إلى حسابك",
+      text: "استُخدم رمز استرداد لتسجيل الدخول إلى حسابك في Shoutory، ولا يمكن استخدام هذا الرمز مرة أخرى.",
+    },
+  },
+};
+
+// A mail of its own, never a bell item: the person must hear it where an intruder who holds the session cannot read it. It
+// names the change in words and carries no link.
+const ACCOUNT_SECURITY = template({
+  class: "transactional",
+  sealedLink: false,
+  vars: z.strictObject({ event: z.enum(ACCOUNT_SECURITY_EVENTS) }),
+  copy: {
+    en: {
+      subject: ({ event }) => ACCOUNT_SECURITY_COPY[event].en.subject,
+      text: ({ vars }) =>
+        `${ACCOUNT_SECURITY_COPY[vars.event].en.text}\n\nIf this was not you, sign in, change your password and check your sessions.\n`,
+    },
+    ar: {
+      subject: ({ event }) => ACCOUNT_SECURITY_COPY[event].ar.subject,
+      text: ({ vars }) =>
+        `${ACCOUNT_SECURITY_COPY[vars.event].ar.text}\n\nإن لم تكن أنت، فسجّل الدخول وغيّر كلمة المرور وراجع جلساتك.\n`,
+    },
+  },
+});
+
 export const TEMPLATES = {
   ...LINK_TEMPLATES,
   ...NOTICE_TEMPLATES,
   portal_link_locked: PORTAL_LINK_LOCKED,
+  account_security: ACCOUNT_SECURITY,
 } as const;
 
 // The templates that carry a sealed link; the notices have none and are queued by their own definer.
 export type TemplateName = keyof typeof LINK_TEMPLATES;
 export const TEMPLATE_NAMES = Object.keys(LINK_TEMPLATES) as [TemplateName, ...TemplateName[]];
-// What `enqueueMail` queues: the link templates, and the one link-free mail the portal API queues itself.
-export const QUEUED_TEMPLATE_NAMES = [...TEMPLATE_NAMES, "portal_link_locked"] as const;
+// What `enqueueMail` queues: the link templates, and the link-free mail the portal API and the sign-in handlers queue
+// themselves.
+export const QUEUED_TEMPLATE_NAMES = [...TEMPLATE_NAMES, "portal_link_locked", "account_security"] as const;

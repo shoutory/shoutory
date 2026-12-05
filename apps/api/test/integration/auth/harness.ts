@@ -314,7 +314,7 @@ const mailsOf =
   (recipient) =>
     admin(async (client) => {
       const found = await client.query(
-        "SELECT * FROM app.email_outbox WHERE recipient = $1 ORDER BY created_at DESC",
+        "SELECT * FROM app.email_outbox WHERE recipient = $1 AND link_ciphertext IS NOT NULL ORDER BY created_at DESC",
         [recipient],
       );
       return found.rows.map((row) => openedMail(recipient, row));

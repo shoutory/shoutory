@@ -14,7 +14,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { enqueueMail, type MailDeps, type MailInput } from "../mail/enqueue.js";
-import { type MailLocale, requestLocale } from "../mail/templates.js";
+import { type AccountSecurityEvent, type MailLocale, mailLocale, requestLocale } from "../mail/templates.js";
 import type { RouteAuth } from "../routes/define-route.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
@@ -93,6 +93,11 @@ export interface AuthService extends RouteAuth {
   notifySignupClosed(email: string, locale: MailLocale): Promise<void>;
   /** A sign-in link was asked for an address no account uses: the address owner is told, and nothing else happens. */
   notifyNoAccount(email: string, locale: MailLocale): Promise<void>;
+  /**
+   * A change to the person's sign-in factors is told by mail, in the language of their profile. The mail has no link
+   * and no bell item: an intruder holding the session must not be the only one who hears it.
+   */
+  notifyAccountSecurity(userId: string, email: string, event: AccountSecurityEvent): Promise<void>;
   /** The keyed digest the audit log stores, never the address itself. */
   ipHmac(clientAddress: string): Buffer;
   now(): number;
@@ -111,7 +116,7 @@ export interface AuditEntry {
   readonly clientAddress: string;
 }
 
-type QueuedMail = Omit<MailInput, "workspaceId" | "vars">;
+type QueuedMail = Omit<MailInput, "workspaceId" | "vars"> & { readonly vars?: MailInput["vars"] };
 const SESSION = {
   expiresIn: SESSION_SECONDS,
   updateAge: SESSION_REFRESH_SECONDS,
@@ -141,6 +146,7 @@ interface Effects {
   queue(mail: QueuedMail): Promise<void>;
   claimOwner(userId: string): Promise<void>;
   setLocale(userId: string, locale: MailLocale): Promise<void>;
+  localeOf(userId: string): Promise<MailLocale>;
 }
 
 type HookContext = { request?: Request | undefined; headers?: Headers | undefined } | null;
@@ -311,6 +317,16 @@ const notices = ({ queue }: Effects, link: string) => ({
     queue({ recipient, template: "magic_link_unknown_notice", locale, link }),
 });
 
+const accountSecurity =
+  ({ queue, localeOf }: Effects) =>
+  async (userId: string, recipient: string, event: AccountSecurityEvent) =>
+    queue({
+      recipient,
+      template: "account_security",
+      locale: await localeOf(userId),
+      vars: { event },
+    });
+
 const signupGateOf = (pool: AuthOptions["pool"]) => async (email: string) => {
   const answer = await pool.query("SELECT app.signup_gate($1) AS open", [email]);
   return answer.rows[0]?.open === true;
@@ -320,19 +336,25 @@ const signupGateOf = (pool: AuthOptions["pool"]) => async (email: string) => {
 const auditIpHmac = (pepper: AuthOptions["pepper"]) => (address: string) =>
   Buffer.from(pepperDigest(pepper, "audit_ip", address), "hex");
 
+const effectsOf = (options: AuthOptions, deps: MailDeps): Effects => ({
+  queue: async (mail) => {
+    await enqueueMail(options.pool, { workspaceId: null, vars: {}, ...mail }, deps);
+  },
+  claimOwner: async (userId) => {
+    await options.pool.query("SELECT app.instance_admin_claim($1)", [userId]);
+  },
+  setLocale: async (userId, locale) => {
+    await options.pool.query("SELECT app.user_locale_set($1, $2)", [userId, locale]);
+  },
+  localeOf: async (userId) => {
+    const answer = await options.pool.query("SELECT app.user_locale_of($1) AS locale", [userId]);
+    return mailLocale(String(answer.rows[0]?.locale ?? "en"));
+  },
+});
+
 export function createAuth(options: AuthOptions): AuthService {
   const deps = { keys: options.keys, pepper: options.pepper };
-  const effects: Effects = {
-    queue: async (mail) => {
-      await enqueueMail(options.pool, { workspaceId: null, vars: {}, ...mail }, deps);
-    },
-    claimOwner: async (userId) => {
-      await options.pool.query("SELECT app.instance_admin_claim($1)", [userId]);
-    },
-    setLocale: async (userId, locale) => {
-      await options.pool.query("SELECT app.user_locale_set($1, $2)", [userId, locale]);
-    },
-  };
+  const effects = effectsOf(options, deps);
   const throttle = createThrottle(options.pool, options.pepper);
   const now = options.now ?? Date.now;
   const social = createSocialCredentials(options.pool, options.keys, options.logger, now);
@@ -361,6 +383,7 @@ export function createAuth(options: AuthOptions): AuthService {
     claimOwner: effects.claimOwner,
     signupGate,
     ...notices(effects, `${options.publicOrigin}/auth/sign-in`),
+    notifyAccountSecurity: accountSecurity(effects),
     ipHmac,
     now,
     bucketKey: (scope, subject) => pepperDigest(options.pepper, scope, subject),
