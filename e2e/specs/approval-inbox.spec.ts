@@ -161,3 +161,28 @@ test("a post its author changes and submits again replaces the request and offer
     await expect(approver.getByTestId("approval-approve")).not.toHaveAttribute("aria-disabled", "true");
   });
 });
+
+test("the bell of an approver shows a new approval request without a reload and marks it read", async ({
+  browser,
+  page,
+  request,
+}) => {
+  const place = await world(page, browser, request);
+  await asApprover(browser, place, async (approver) => {
+    const bell = approver.getByTestId("bell");
+    await approver.goto(`/w/${place.workspace}/approvals`);
+    // The requests of the first two tests are unread: the bell starts from a read state, so one new item is the only one.
+    await expect(bell).toBeVisible();
+    await bell.click();
+    await approver.getByTestId("bell-read-all").click();
+    await expect(bell).toHaveAccessibleName("Notifications");
+    await approver.keyboard.press("Escape");
+
+    await submit(page, place, "A post that reaches the bell");
+    await expect(bell).toHaveAccessibleName("Notifications, 1 unread");
+    await bell.click();
+    await expect(approver.getByRole("dialog", { name: "Notifications" })).toContainText("A post needs your approval.");
+    await approver.getByTestId("bell-read-all").click();
+    await expect(bell).toHaveAccessibleName("Notifications");
+  });
+});
