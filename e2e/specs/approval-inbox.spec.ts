@@ -181,7 +181,9 @@ test("the bell of an approver shows a new approval request without a reload and 
     await submit(page, place, "A post that reaches the bell");
     await expect(bell).toHaveAccessibleName("Notifications, 1 unread");
     await bell.click();
-    await expect(approver.getByRole("dialog", { name: "Notifications" })).toContainText("A post needs your approval.");
+    await expect(approver.getByRole("dialog", { name: "Notifications" })).toContainText(
+      "A post needs your approval.",
+    );
     await approver.getByTestId("bell-read-all").click();
     await expect(bell).toHaveAccessibleName("Notifications");
   });
