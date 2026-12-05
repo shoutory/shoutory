@@ -37,8 +37,10 @@ describe("the organization and settings routes", () => {
     const stub = stubApi(api);
     const { host } = await openApp(path);
     expect(host.querySelector("h1")?.textContent).toBe("Page not found");
+    // The bell of the top bar reads its own count in any workspace of the person; the page behind it reads nothing.
     const detail = /\/api\/v1\/(workspaces|organizations)\/[^/?]/;
-    expect(stub.mock.calls.filter(([url]) => detail.test(url))).toEqual([]);
+    const bell = /\/notifications\/count$/;
+    expect(stub.mock.calls.filter(([url]) => detail.test(url) && !bell.test(url))).toEqual([]);
   });
 });
 

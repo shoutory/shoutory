@@ -1,0 +1,307 @@
+import { plural, select } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Link } from "react-router";
+import { z } from "zod";
+import { readZone } from "../../account/prefs";
+import { formatNumber } from "../../i18n/i18n";
+import { Button } from "../../ui/button";
+import { isolate } from "../../ui/dir-text";
+import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+
+const noticeSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  subject_id: z.string(),
+  level: z.string(),
+  vars: z
+    .object({
+      name: z.string().optional(),
+      days: z.number().optional(),
+      post_id: z.string().optional(),
+    })
+    .catch({}),
+  created_at: z.string(),
+  read_at: z.string().nullable().default(null),
+});
+export type Notice = z.infer<typeof noticeSchema>;
+
+export const noticePageSchema = z.object({
+  data: z.array(noticeSchema),
+  meta: z.object({ next_cursor: z.string().nullable() }),
+});
+
+// The days come from the notice's own variable, else from its level (`g1:7d`: the credential's generation, then the days).
+const daysOf = (notice: Notice): number =>
+  notice.vars.days ?? (Number.parseInt(/:(\d+)d$/.exec(notice.level)?.[1] ?? "", 10) || 1);
+
+// 0 is the first notice of an unclear post; each later step is a reminder.
+const isReminder = (level: string): boolean => {
+  const step = /^escalation_(\d+)$/.exec(level)?.[1];
+  return step !== undefined && Number(step) > 0;
+};
+
+function useScanSentence() {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  const fallback = t({ id: "notices.a_channel", message: "a channel" });
+  return (notice: Notice): string | undefined => {
+    const reminded = isReminder(notice.level) ? "yes" : "no";
+    const who = notice.vars.name === undefined ? fallback : isolate(notice.vars.name);
+    const days = daysOf(notice);
+    const shown = formatNumber(days, prefs);
+    switch (notice.kind) {
+      case "token_expiry":
+        return t({
+          id: "notices.token_expiry",
+          message: plural(days, {
+            one: `Access to ${who} ends in 1 day. Reconnect it before then.`,
+            other: `Access to ${who} ends in ${shown} days. Reconnect it before then.`,
+          }),
+        });
+      case "reconnect_deadline":
+        return t({
+          id: "notices.reconnect_deadline",
+          message: plural(days, {
+            one: `${who} is not connected. Its waiting posts are kept for 1 more day.`,
+            other: `${who} is not connected. Its waiting posts are kept for ${shown} more days.`,
+          }),
+        });
+      case "needs_human":
+        return t({
+          id: "notices.needs_human",
+          message: select(reminded, {
+            yes: `Reminder: A post to ${who} needs your decision.`,
+            other: `A post to ${who} needs your decision.`,
+          }),
+        });
+      case "unverified":
+        return t({
+          id: "notices.unverified",
+          message: select(reminded, {
+            yes: `Reminder: A post to ${who} is not confirmed. Check the channel, then tell us what you found.`,
+            other: `A post to ${who} is not confirmed. Check the channel, then tell us what you found.`,
+          }),
+        });
+      case "held_media":
+        return t({ id: "notices.held_media", message: `A post to ${who} is waiting for its media.` });
+      case "drafts_day_30":
+        return t({
+          id: "notices.drafts_day_30",
+          message: `Posts held for ${who} are back in your drafts. Nothing was deleted.`,
+        });
+      case "feed_failing":
+        return t({
+          id: "notices.feed_failing",
+          message: `The feed ${who} has stopped posting. Open feeds to see why.`,
+        });
+      default:
+        return undefined;
+    }
+  };
+}
+
+function useRequestSentence() {
+  const { t } = useLingui();
+  return (notice: Notice): string | undefined => {
+    switch (notice.kind) {
+      case "approval_requested":
+        return t({ id: "notices.approval_requested", message: "A post needs your approval." });
+      case "approval_progress":
+        return t({ id: "notices.approval_progress", message: "A post is still waiting for your approval." });
+      case "approval_approved":
+        return t({ id: "notices.approval_approved", message: "Your post was approved." });
+      case "approval_rejected":
+        return t({ id: "notices.approval_rejected", message: "Your post was rejected." });
+      case "approval_changes_requested":
+        return t({
+          id: "notices.approval_changes_requested",
+          message: "Changes were requested on your post.",
+        });
+      case "approval_undone":
+        return t({
+          id: "notices.approval_undone",
+          message: "A decision on your post was taken back. Its approval is open again.",
+        });
+      case "approval_blocked":
+        return t({
+          id: "notices.approval_blocked",
+          message: "A post was held back because its approval is missing. Submit it again.",
+        });
+      case "approval_grant_revoked":
+        return t({
+          id: "notices.approval_grant_revoked",
+          message: "Approval of a post ended because the post changed. Submit it again.",
+        });
+      case "approval_invalidated":
+        return t({
+          id: "notices.approval_invalidated",
+          message: "The approval policy changed, so a request ended. Submit the post again.",
+        });
+      case "approval_manifest_changed":
+        return t({
+          id: "notices.approval_manifest_changed",
+          message: "A channel changed what it accepts, so a post needs approval again.",
+        });
+      case "approval_withdrawn":
+        return t({ id: "notices.approval_withdrawn", message: "Your approval request was withdrawn." });
+      case "approval_no_approver":
+        return t({
+          id: "notices.approval_no_approver",
+          message: "A request has no one who can approve it. Change the approval policy.",
+        });
+      default:
+        return undefined;
+    }
+  };
+}
+
+function usePostSentence() {
+  const { t } = useLingui();
+  const fallback = t({ id: "notices.a_channel", message: "a channel" });
+  return (notice: Notice): string | undefined => {
+    const who = notice.vars.name === undefined ? fallback : isolate(notice.vars.name);
+    switch (notice.kind) {
+      case "operation_failed":
+        return t({ id: "notices.operation_failed", message: `A post to ${who} could not be published.` });
+      case "operation_late_evidence":
+        return t({
+          id: "notices.operation_late_evidence",
+          message: `New evidence shows a post to ${who} may be live. Check the post.`,
+        });
+      case "operation_missed":
+        return t({ id: "notices.operation_missed", message: `A post to ${who} was not published in time.` });
+      default:
+        return undefined;
+    }
+  };
+}
+
+/** What a notification says: the words of its kind, with the channel named only where the notice carries it. */
+export function useSentence(): (notice: Notice) => string {
+  const { t } = useLingui();
+  const scan = useScanSentence();
+  const request = useRequestSentence();
+  const post = usePostSentence();
+  const unknown = t({ id: "notices.unknown", message: "Something needs your attention." });
+  return (notice) => scan(notice) ?? request(notice) ?? post(notice) ?? unknown;
+}
+
+/** What marking everything read answers: how many items it changed, or nothing before it has been asked. */
+export function useMarkedSummary(done: number | null): string {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  if (done === null) return "";
+  const shown = formatNumber(done, prefs);
+  return t({
+    id: "notices.marked_all",
+    message: plural(done, { one: "1 item marked as read", other: `${shown} items marked as read` }),
+  });
+}
+
+type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "policy";
+
+// The subject of a token or reconnect notice is a credential and of a post notice an operation or a variant, so a link to
+// one post comes only from a notice that names its post.
+function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } | null {
+  const post = notice.vars.post_id;
+  switch (notice.kind) {
+    case "token_expiry":
+    case "reconnect_deadline":
+      return { to: `/w/${ws}/channels`, label: "channels" };
+    case "needs_human":
+    case "unverified":
+    case "held_media":
+      return { to: `/w/${ws}/posts`, label: "posts" };
+    case "drafts_day_30":
+    case "approval_blocked":
+    case "approval_grant_revoked":
+      return { to: `/w/${ws}/posts/${notice.subject_id}`, label: "post" };
+    case "feed_failing":
+      return { to: `/w/${ws}/rss`, label: "feeds" };
+    case "approval_requested":
+    case "approval_progress":
+      return { to: `/w/${ws}/approvals/${notice.subject_id}`, label: "request" };
+    case "approval_no_approver":
+      return { to: `/w/${ws}/settings/approval-policy`, label: "policy" };
+    case "approval_approved":
+    case "approval_rejected":
+    case "approval_changes_requested":
+    case "approval_undone":
+    case "approval_invalidated":
+    case "approval_manifest_changed":
+    case "approval_withdrawn":
+    case "operation_failed":
+    case "operation_late_evidence":
+    case "operation_missed":
+      return post === undefined ? null : { to: `/w/${ws}/posts/${post}`, label: "post" };
+    default:
+      return null;
+  }
+}
+
+const STEP_WORDS: Record<StepLabel, React.ReactNode> = {
+  channels: <Trans id="notices.open_channels">Open channels</Trans>,
+  posts: <Trans id="notices.open_posts">Open posts</Trans>,
+  post: <Trans id="notices.open_post">Open the post</Trans>,
+  feeds: <Trans id="notices.open_feeds">Open feeds</Trans>,
+  request: <Trans id="notices.open_request">Open the request</Trans>,
+  policy: <Trans id="notices.open_policy">Open the approval policy</Trans>,
+};
+
+/** One notification: its words, its time, whether it is unread, its next step and, when it is unread, the way to mark it read. */
+export function NoticeItem({
+  notice,
+  ws,
+  sentence,
+  busy,
+  onMarkRead,
+  onFollow,
+}: {
+  notice: Notice;
+  ws: string;
+  sentence: (notice: Notice) => string;
+  /** The server has not yet answered a mark of this item. */
+  busy?: boolean;
+  onMarkRead?: (notice: Notice) => void;
+  onFollow?: () => void;
+}) {
+  const step = nextStep(notice, ws);
+  const when = new Date(notice.created_at);
+  const unread = notice.read_at === null;
+  return (
+    <li
+      data-testid="notice"
+      data-kind={notice.kind}
+      data-read={unread ? "no" : "yes"}
+      className="flex flex-col items-start gap-1 rounded-md border border-border px-5 py-4"
+    >
+      {unread ? (
+        <span className="rounded-full border border-border px-3 text-sm font-medium">
+          <Trans id="notices.unread">Unread</Trans>
+        </span>
+      ) : null}
+      <p>{sentence(notice)}</p>
+      {Number.isNaN(when.getTime()) ? null : (
+        <span className="text-sm text-text-muted">
+          <LocalizedDateTime value={when} timeZone={readZone()} />
+        </span>
+      )}
+      <span className="flex flex-wrap items-center gap-3">
+        {step === null ? null : (
+          <Link
+            to={step.to}
+            {...(onFollow ? { onClick: onFollow } : {})}
+            className="min-h-6 pointer-coarse:min-h-11 text-link underline"
+          >
+            {STEP_WORDS[step.label]}
+          </Link>
+        )}
+        {unread && onMarkRead ? (
+          <Button data-testid="notice-read" busy={busy === true} onPress={() => onMarkRead(notice)}>
+            <Trans id="notices.mark_read">Mark as read</Trans>
+          </Button>
+        ) : null}
+      </span>
+    </li>
+  );
+}

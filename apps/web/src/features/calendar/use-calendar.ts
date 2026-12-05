@@ -86,9 +86,9 @@ export function useCalendar(workspace: string) {
   const date = dateOf(params.get("date"), zone);
   const chosen = chosenOf(params);
   const range = queryRange(view, date, week.firstDay, zone);
-  // The stream opens before the first read, and an event asks for the range again through the read declared after it.
+  // An event of the shell's stream asks for the range again through the read declared after it.
   const again = useRef(() => undefined as void);
-  const live = useLiveEvents(workspace, () => again.current());
+  const live = useLiveEvents(() => again.current());
   const read = workspaceWeek === undefined ? null : calendarPath(workspace, range, filtersOf(chosen));
   const { state, behind, reload, refetch } = useCalendarItems(read);
   again.current = refetch;
