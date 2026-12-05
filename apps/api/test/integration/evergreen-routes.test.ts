@@ -99,7 +99,7 @@ async function publishedPost(
     });
     const version = await client.query(
       `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
-       VALUES ($1, $2, 1, 'published', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4) RETURNING id`,
+       VALUES ($1, $2, 1, 'scheduled', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4) RETURNING id`,
       [workspace, post.rows[0].id, snapshot, author.id],
     );
     await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [

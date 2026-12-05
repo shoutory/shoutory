@@ -866,6 +866,24 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, kind text, subject_id uuid",
     callers: ["shoutory_worker"],
   },
+  {
+    name: "notification_fan_out",
+    args: "p_type text, p_outbox_id uuid, p_ws uuid, p_payload jsonb",
+    callers: ["shoutory_worker"],
+  },
+  { name: "notification_mark_read", args: "p_ws uuid, p_id uuid", callers: ["shoutory_app"] },
+  { name: "notification_mark_all_read", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "notification_events_after",
+    args: "p_ws uuid, after_xid xid8, after_id uuid, lim integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "notification_events_since",
+    args: "after_xid xid8, after_id uuid, lim integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "notifications_notify", args: "", callers: [], helper: true },
   { name: "user_locale_set", args: "p_user_id uuid, p_locale text", callers: ["shoutory_auth"] },
   { name: "notice_candidates", args: "p_limit integer", callers: ["shoutory_worker"] },
   {

@@ -98,7 +98,7 @@ async function plantPublished(daysAgo: number, text = "evergreen", media?: strin
   };
   const [version] = await rows(
     `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
-     VALUES ($1, $2, 1, 'published', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4) RETURNING id`,
+     VALUES ($1, $2, 1, 'scheduled', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4) RETURNING id`,
     [ws, post?.id, JSON.stringify(snapshot), author],
   );
   await rows("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post?.id, version?.id]);
