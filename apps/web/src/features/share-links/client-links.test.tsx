@@ -12,6 +12,7 @@ import {
   SHARE_URL,
   settle,
   stubApi,
+  type,
   WORKSPACES,
 } from "../../../test/support/app";
 
@@ -53,6 +54,7 @@ describe("the client links list", () => {
     });
     const { host } = await openApp(PATH);
     const [preview, live, revoked] = rows(host);
+    expect(host.textContent).toContain("Shared links");
     expect(preview?.textContent).toContain("Post preview: Launch day post");
     expect(preview?.textContent).toContain("Opened");
     expect(live?.textContent).toContain("Calendar");
@@ -156,6 +158,108 @@ describe("making a client link", () => {
   });
 });
 
+const provider = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  display_name: `Network ${id}`,
+  lifecycle: "ga",
+  auth_kind: "oauth2_pkce",
+  connectable: true,
+  linkable: true,
+  needs_instance_host: false,
+  needs_login_hint: false,
+  needs_public_origin: false,
+  secret_kind: null,
+  capabilities: [],
+  ...over,
+});
+const providers = () =>
+  json({
+    data: [
+      provider("plain"),
+      provider("hosted", { needs_instance_host: true }),
+      provider("typed", { linkable: false, needs_login_hint: true }),
+    ],
+  });
+const open = async (api: Parameters<typeof stubApi>[0] = {}) => {
+  const stub = stubApi({ workspaces: roleOf("admin"), providers, ...api });
+  const { host } = await openApp(PATH);
+  await settle();
+  return { stub, host };
+};
+const choose = async (id: string) => {
+  click(byId("client-link-provider") as HTMLElement);
+  await settle();
+  click(document.querySelector(`[data-testid="client-link-provider-${id}"]`) as HTMLElement);
+  await settle();
+};
+
+describe("making a connect link", () => {
+  it("is offered only when a provider can be linked, and the dialog offers only those providers", async () => {
+    await open();
+    click(byId("make-connect-link") as HTMLElement);
+    await settle();
+    click(byId("client-link-provider") as HTMLElement);
+    await settle();
+    const offered = [...document.querySelectorAll('[data-testid^="client-link-provider-"]')].map(
+      (option) => option.textContent,
+    );
+    expect(offered).toEqual(["Network plain", "Network hosted"]);
+  });
+
+  it("is not offered when no provider can be linked", async () => {
+    await open({ providers: () => json({ data: [provider("typed", { linkable: false })] }) });
+    expect(byId("make-connect-link")).toBeNull();
+  });
+
+  it("sends the provider and the account the agency expects, and asks for a host only where the provider has hosts", async () => {
+    const { stub } = await open();
+    click(byId("make-connect-link") as HTMLElement);
+    await settle();
+    expect(byId("client-link-host")).toBeNull();
+    await choose("hosted");
+    expect(byId("client-link-host")).not.toBeNull();
+    type(
+      document.querySelector(
+        '[data-testid="client-link-host"] input, input[data-testid="client-link-host"]',
+      ) as HTMLInputElement,
+      "social.example",
+    );
+    type(
+      document.querySelector(
+        '[data-testid="client-link-expected"] input, input[data-testid="client-link-expected"]',
+      ) as HTMLInputElement,
+      "@agency-client",
+    );
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    expect(JSON.parse(String(callsTo(stub, "POST", LINKS)[0]?.[1]?.body))).toEqual({
+      kind: "connect",
+      expires_in_days: 14,
+      provider_id: "hosted",
+      instance_host: "social.example",
+      expected_account: "@agency-client",
+    });
+    expect((byId("client-link-address") as HTMLInputElement).value).toBe(SHARE_URL);
+  });
+});
+
+describe("connect links in the list", () => {
+  it("is told apart in the list by its provider, with a revoke while it lives and a filter for its kind", async () => {
+    const { host } = await open({
+      shareLinks: listing([row({ id: "k1", kind: "connect", provider_id: "plain", instance_host: null })]),
+    });
+    const [connect] = rows(host);
+    expect(connect?.textContent).toContain("Connect link: Network plain");
+    expect(connect?.textContent).toContain("Active");
+    expect(connect?.textContent).toContain("Revoke");
+    click(byId("client-link-kind") as HTMLElement);
+    await settle();
+    expect(document.querySelector('[data-testid="client-link-kind-connect"]')?.textContent).toBe(
+      "Connect links",
+    );
+  });
+});
+
 describe("who is offered the links", () => {
   const POST = "0190a000-0000-7000-8000-00000000a001";
   const personal = pageOf(
@@ -171,7 +275,7 @@ describe("who is offered the links", () => {
     stubApi({ workspaces });
     const { host } = await openApp(PATH);
     expect(byId("make-calendar-link")).toBeNull();
-    expect(host.textContent).not.toContain("Calendar and post links");
+    expect(host.textContent).not.toContain("Shared links");
     await openApp(`/w/w1/posts/${POST}`);
     await settle();
     expect(byId("make-preview-link")).toBeNull();

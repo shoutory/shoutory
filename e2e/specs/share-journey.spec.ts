@@ -1,4 +1,5 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { MASTODON_HOST } from "../fixtures/simulators-plan";
 import { loadFounder } from "../support/journey";
 
 // Journey: an admin makes a calendar link and a post link, a client opens each with no seat, and after the admin
@@ -35,6 +36,47 @@ async function clientOpens(browser: Browser, url: string) {
   await page.getByTestId("share-open").click();
   return { context, page };
 }
+
+interface ChannelRow {
+  id: string;
+  provider_id: string;
+  connection_state: string;
+}
+
+// A client connects a Mastodon simulator account through a connect link and a member lets it go live. An account a
+// member had already confirmed on this workspace is refreshed instead of waiting again, so the member's step is taken
+// only when the channel waits.
+test("a client connects an account through a connect link and a member confirms the channel", async ({
+  page,
+  browser,
+}) => {
+  const { workspace } = await loadFounder();
+  await page.goto(`/w/${workspace.id}/settings/share-links`);
+  await page.getByTestId("make-connect-link").click();
+  await page.getByTestId("client-link-host").fill(MASTODON_HOST);
+  await page.getByTestId("client-link-create").click();
+  await expect(page.getByTestId("client-link-once")).toBeVisible();
+  const url = await page.getByTestId("client-link-address").inputValue();
+  expect(new URL(url).pathname).toBe("/share/connect");
+  await page.getByRole("button", { name: "Done" }).click();
+  const { context, page: client } = await clientOpens(browser, url);
+  await client.getByTestId("connect-start").click();
+  await client.waitForURL(/\/share\/connect\?/);
+  await expect(client.getByTestId("connect-result")).toHaveAttribute("data-reason", "connected");
+  expect(new URL(client.url()).searchParams.get("reason")).toBe("connected");
+  expect([...new URL(client.url()).searchParams.keys()]).toEqual(["reason"]);
+  const listed = await page.request.get(`/api/v1/workspaces/${workspace.id}/channels`);
+  const channels = ((await listed.json()) as { data: ChannelRow[] }).data;
+  const waiting = channels.find(
+    (channel) => channel.provider_id === "mastodon" && channel.connection_state === "pending_confirmation",
+  );
+  if (waiting) {
+    await page.goto(`/w/${workspace.id}/channels/${waiting.id}`);
+    await page.getByTestId("detail-confirm").click();
+    await expect(page.getByTestId("detail-state")).toHaveText("Connected");
+  }
+  await context.close();
+});
 
 test("a calendar link is made, opened by a client and ended by a revoke", async ({ page, browser }) => {
   const { workspace } = await loadFounder();

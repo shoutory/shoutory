@@ -502,8 +502,10 @@ describe("revoking links", () => {
       "created_at",
       "expires_at",
       "id",
+      "instance_host",
       "kind",
       "post_title",
+      "provider_id",
       "revoked_at",
     ]);
   });

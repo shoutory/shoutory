@@ -12,7 +12,8 @@ export interface ChannelApi extends Api {
   notices?: (query: URLSearchParams) => Response | Promise<Response>;
 }
 
-const CHANNEL_PATH = /^\/api\/v1\/workspaces\/[^/]+\/channels\/[^/]+(?:\/(disable|enable|disconnect))?$/;
+const CHANNEL_PATH =
+  /^\/api\/v1\/workspaces\/[^/]+\/channels\/[^/]+(?:\/(disable|enable|confirm|disconnect))?$/;
 
 function overlay(api: ChannelApi, path: string, init: RequestInit | undefined) {
   const url = new URL(path, "http://same-origin.invalid");
@@ -22,7 +23,8 @@ function overlay(api: ChannelApi, path: string, init: RequestInit | undefined) {
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     return api.rename?.(body);
   }
-  if (method === "POST" && (move === "disable" || move === "enable")) return api.move?.(move);
+  if (method === "POST" && (move === "disable" || move === "enable" || move === "confirm"))
+    return api.move?.(move);
   if (method === "POST" && move === "disconnect") {
     return api.disconnect?.(init?.headers as Record<string, string>);
   }

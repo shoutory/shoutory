@@ -84,6 +84,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   client_review_items: { shoutory_app: READ },
   portal_decision_ips: {},
   share_link_items: { shoutory_app: READ },
+  share_link_connect: { shoutory_app: READ },
   snippets: { shoutory_app: READ },
   hashtag_groups: { shoutory_app: READ },
   templates: { shoutory_app: READ },

@@ -87,6 +87,7 @@ describe("static handler", () => {
     `/invite/${"t".repeat(43)}`,
     "/share/calendar",
     "/share/preview",
+    "/share/connect",
     "/",
   ])("the shell for the page %s is never stored and sends no referrer", async (path) => {
     const response = await get(path);

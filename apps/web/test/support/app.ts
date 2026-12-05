@@ -141,6 +141,8 @@ export interface Api {
   shareOpen?: Answer;
   shareCalendar?: Answer;
   sharePreview?: Answer;
+  shareConnect?: Answer;
+  shareConnectStart?: Answer;
   shareComment?: Answer;
   shareLinks?: Answer;
   createShareLink?: Answer;
@@ -259,6 +261,7 @@ export const PROVIDERS = [
     lifecycle: "ga",
     auth_kind: "oauth2_pkce",
     connectable: true,
+    linkable: true,
     needs_instance_host: false,
     needs_login_hint: false,
     needs_public_origin: false,
@@ -548,6 +551,19 @@ function shareAnswers(api: Api, pathname: string, method: string): Answer | unde
       api.sharePreview ??
       (() => json({ data: { variants: [], can_comment: true, expires_at: "2026-12-30T10:00:00.000Z" } })),
     "/api/share/preview/comment:POST": api.shareComment ?? (() => json({ data: { stored: true } }, 201)),
+    "/api/share/connect:GET":
+      api.shareConnect ??
+      (() =>
+        json({
+          data: {
+            provider: { id: "fixture_oauth", name: "Fixture Network" },
+            instance_host: null,
+            expires_at: "2026-12-30T10:00:00.000Z",
+          },
+        })),
+    "/api/share/connect/start:POST":
+      api.shareConnectStart ??
+      (() => json({ data: { authorize_url: "https://provider.example.test/authorize" } })),
     [`${links}:GET`]: api.shareLinks ?? (() => page([])),
     [`${links}:POST`]: api.createShareLink ?? (() => json({ data: { url: SHARE_URL } }, 201)),
     [`${links}/*/revoke:POST`]: api.revokeShareLink ?? (() => json({ data: { id: "s1" } })),

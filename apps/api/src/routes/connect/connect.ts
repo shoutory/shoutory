@@ -1,10 +1,13 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import type { ConnectOutcome, ConnectService } from "../../channels/connect.js";
+import type { ConnectOutcome, ConnectService, FinishInput } from "../../channels/connect.js";
 import type { SecretConnect } from "../../channels/secret-connect.js";
 import { toRefusal } from "../../errors/refusal.js";
+import type { ChannelCheck } from "../channels/channels.js";
+import { registerConfirmLinked } from "../channels/confirm-linked.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
+import { registerShareConnect } from "../share/connect.js";
 
 // The callback is a browser navigation, so it answers a 302 to one fixed web path, never JSON. The start's bucket also
 // caps the unspent flows.
@@ -15,6 +18,7 @@ const providerId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
 const typedHost = z.string().max(2048);
 
 const RESULT_PATH = "/connect/result";
+const LINK_RESULT_PATH = "/share/connect";
 
 // A provider may add parameters (RFC 6749 section 4.1.2), so the callback is the one route besides the shell with a loose
 // query: only these keys are read, each bounded, and a value that does not fit is read as absent, never as a 400.
@@ -74,20 +78,61 @@ const paramsOf = (outcome: ConnectOutcome): Record<string, string> => {
   if (outcome.kind === "provider_error")
     return { reason: outcome.kind, message: outcome.message, ...workspace };
   if (outcome.kind === "wrong_account")
-    return { reason: outcome.kind, channel: outcome.channelId, ...workspace };
+    return { reason: outcome.kind, channel: outcome.channelId ?? "", ...workspace };
   return { reason: outcome.kind, ...workspace };
 };
+
+// A client's callback names a reason and nothing else: no workspace, channel or provider text.
+const linkParamsOf = (outcome: ConnectOutcome): Record<string, string> => ({ reason: outcome.kind });
 
 function redirectTo(
   c: Context<AppEnv>,
   params: Record<string, string>,
   retryAfterSeconds?: number,
+  path = RESULT_PATH,
 ): Response {
   c.header("cache-control", "no-store");
   if (retryAfterSeconds !== undefined) c.header("retry-after", String(retryAfterSeconds));
-  return c.redirect(`${RESULT_PATH}?${new URLSearchParams(params)}`, 302);
+  return c.redirect(`${path}?${new URLSearchParams(params)}`, 302);
 }
 
+// A failure the person is told about as a redirect to the result page of their own path; any other is a defect.
+function failedRedirect(c: Context<AppEnv>, error: unknown, path: string): Response {
+  const refusal = toRefusal(error);
+  if (refusal.code === "too_many_requests") {
+    return redirectTo(c, { reason: "rate_limited" }, refusal.retryAfterSeconds, path);
+  }
+  if (refusal.code === "service_unavailable")
+    return redirectTo(c, { reason: "unavailable" }, undefined, path);
+  if (path === LINK_RESULT_PATH && refusal.code === "not_found") {
+    return redirectTo(c, { reason: "refused" }, undefined, path);
+  }
+  throw error;
+}
+
+type CallbackRequest = Omit<FinishInput, "userId">;
+
+// The client's half of a callback: the connect session of the browser, the flow it started and nothing else.
+async function linkCallback(
+  c: Context<AppEnv>,
+  deps: { auth: AuthService; connect: ConnectService },
+  request: CallbackRequest,
+  caller: { signedIn: boolean; clientAddress: string },
+): Promise<Response> {
+  const link = await deps.connect.linkSessionOf(c.req.raw.headers);
+  if (link === undefined) return redirectTo(c, { reason: caller.signedIn ? "refused" : "sign_in" });
+  try {
+    await deps.auth.throttle.spendIp("connect_link_ip", caller.clientAddress);
+    await deps.auth.throttle.spend("connect_link_callback", link.grantId);
+    const outcome = await deps.connect.finishLink({ ...request, link });
+    return redirectTo(c, linkParamsOf(outcome), undefined, LINK_RESULT_PATH);
+  } catch (error) {
+    return failedRedirect(c, error, LINK_RESULT_PATH);
+  }
+}
+
+// A callback is a member's or a client's: the flow it carries decides. A member who also holds a client session in the
+// same browser is tried as a member first, and the member's take leaves a client's flow unspent.
 function registerCallback(app: App, auth: AuthService, connect: ConnectService): void {
   defineRoute(app, {
     method: "get",
@@ -100,25 +145,22 @@ function registerCallback(app: App, auth: AuthService, connect: ConnectService):
     looseQuery: true,
     handler: async ({ c, params, query, clientAddress }) => {
       const found = await auth.resolveSession(c.req.raw.headers);
-      if (!found) return redirectTo(c, { reason: "sign_in" });
-      try {
-        await auth.throttle.spend("connect_callback", found.session.userId);
-        const outcome = await connect.finish({
-          userId: found.session.userId,
-          providerId: params.provider_id,
-          query,
-          requestId: c.get("requestId"),
-          ipHmac: auth.ipHmac(clientAddress),
-        });
-        return redirectTo(c, paramsOf(outcome));
-      } catch (error) {
-        const refusal = toRefusal(error);
-        if (refusal.code === "too_many_requests") {
-          return redirectTo(c, { reason: "rate_limited" }, refusal.retryAfterSeconds);
+      const request = {
+        providerId: params.provider_id,
+        query,
+        requestId: c.get("requestId"),
+        ipHmac: auth.ipHmac(clientAddress),
+      };
+      if (found) {
+        try {
+          await auth.throttle.spend("connect_callback", found.session.userId);
+          const outcome = await connect.finish({ ...request, userId: found.session.userId });
+          if (outcome.kind !== "link_flow") return redirectTo(c, paramsOf(outcome));
+        } catch (error) {
+          return failedRedirect(c, error, RESULT_PATH);
         }
-        if (refusal.code === "service_unavailable") return redirectTo(c, { reason: "unavailable" });
-        throw error;
       }
+      return linkCallback(c, { auth, connect }, request, { signedIn: Boolean(found), clientAddress });
     },
   });
 }
@@ -228,11 +270,13 @@ function registerChallenge(app: App, auth: AuthService, secrets: SecretConnect):
 export function registerConnect(
   app: App,
   auth: AuthService,
-  connect: ConnectService,
-  secrets: SecretConnect,
+  services: { connect: ConnectService; secrets: SecretConnect; check: ChannelCheck },
 ): void {
+  const { connect, secrets, check } = services;
   registerStart(app, auth, connect);
   registerCallback(app, auth, connect);
   registerSecret(app, auth, secrets);
   registerChallenge(app, auth, secrets);
+  registerConfirmLinked(app, auth.ipHmac, connect, check);
+  registerShareConnect(app, auth, connect);
 }

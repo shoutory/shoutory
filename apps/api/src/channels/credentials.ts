@@ -28,6 +28,7 @@ import type { Registry } from "@shoutory/provider-sdk/registry";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import type { Logger } from "../logging/logger.js";
+import { type PortalSession, withPortal } from "../portal/session.js";
 import { readApp } from "./instance-app.js";
 import { readProviderApp } from "./provider-app.js";
 
@@ -96,6 +97,15 @@ interface ConnectInput {
   readonly audit: { readonly requestId: string; readonly ipHmac: Buffer | null };
 }
 
+interface LinkConnectInput {
+  readonly session: PortalSession;
+  readonly identity: ConnectInput["identity"];
+  readonly tokens: ChannelToken;
+  readonly accessExpiresAt: Date | null;
+  readonly refreshExpiresAt?: Date | undefined;
+  readonly audit: { readonly requestId: string; readonly ipHmac: Buffer };
+}
+
 type RefreshOutcome =
   | { readonly kind: "refreshed"; readonly generation: number }
   | { readonly kind: "lost_race" }
@@ -160,6 +170,11 @@ const leaseSchema = z.object({
 type Lease = z.infer<typeof leaseSchema>;
 
 const connectedSchema = z.object({ channel_id: z.string(), next_generation: int });
+const linkedSchema = z.object({
+  channel_id: z.string(),
+  next_generation: int,
+  outcome: z.enum(["connected", "refused"]),
+});
 const saltSchema = z.object({ salt: bytes });
 const landedSchema = z.object({ landed: z.boolean() });
 const failedSchema = z.object({ credential_refresh_fail: z.enum(["applied", "changed"]) });
@@ -339,6 +354,58 @@ export class CredentialService {
       return input.reconnectChannelId === undefined
         ? store()
         : withAdvisoryLock(tx, "channel", store, input.reconnectChannelId);
+    });
+  }
+
+  /**
+   * The channel of an account a client connected through a link, and its sealed credential, both written by the link's
+   * own definers under the link's session. The channel waits for a member, or, for an account a member had already
+   * confirmed, is refreshed. A channel a member turned off or disconnected is refused, with an audit row and nothing
+   * stored; any other refusal of the definers is thrown as it is.
+   */
+  async connectViaLink(input: LinkConnectInput): Promise<{ channelId: string } | { refused: true }> {
+    const { session, identity, audit } = input;
+    const salt = await withPortal(this.#deps.pool, session, async (tx) => {
+      const found = await tx.query("SELECT app.connect_link_salt($1, $2) AS salt", [
+        session.workspaceId,
+        randomBytes(SALT_BYTES),
+      ]);
+      return saltSchema.parse(found.rows[0]).salt;
+    });
+    return withPortal(this.#deps.pool, session, async (tx) => {
+      const made = await tx.query(
+        ...callOf("connect_link_channel", [
+          session.workspaceId,
+          identity.providerId,
+          identity.accountKind,
+          identity.providerAccountId,
+          identity.instanceHost ?? null,
+          identity.displayName,
+          identity.handle ?? null,
+          identity.avatar ?? null,
+          audit.requestId,
+          audit.ipHmac,
+        ]),
+      );
+      const linked = linkedSchema.parse(made.rows[0]);
+      if (linked.outcome === "refused") return { refused: true };
+      const { channel_id: channelId, next_generation: generation } = linked;
+      const aad = aadOf(session.workspaceId, channelId, generation);
+      const stored = seal(JSON.stringify(input.tokens), aad, this.#deps.keys, salt);
+      await tx.query(
+        ...callOf("connect_link_store", [
+          session.workspaceId,
+          channelId,
+          generation - 1,
+          ...sealedParams(stored),
+          input.accessExpiresAt,
+          input.refreshExpiresAt ?? null,
+          this.#digestOf(input.tokens),
+          audit.requestId,
+          audit.ipHmac,
+        ]),
+      );
+      return { channelId };
     });
   }
 

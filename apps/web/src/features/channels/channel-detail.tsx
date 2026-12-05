@@ -121,7 +121,7 @@ function Move({
   base,
   onChange,
 }: {
-  move: "disable" | "enable";
+  move: "disable" | "enable" | "confirm";
   base: string;
   onChange: (row: Channel) => void;
 }) {
@@ -132,12 +132,17 @@ function Move({
   );
   return (
     <div className="flex flex-col items-start gap-3">
+      {move === "confirm" ? (
+        <p>
+          <Trans id="channels.detail.confirm.about">
+            A client connected this account through a link. Posts go out through it only after you confirm it.
+          </Trans>
+        </p>
+      ) : null}
       <Button data-testid={`detail-${move}`} busy={run.pending} onPress={() => void run.run()}>
-        {move === "disable" ? (
-          <Trans id="channels.detail.disable">Turn off</Trans>
-        ) : (
-          <Trans id="channels.detail.enable">Turn on</Trans>
-        )}
+        {move === "disable" ? <Trans id="channels.detail.disable">Turn off</Trans> : null}
+        {move === "enable" ? <Trans id="channels.detail.enable">Turn on</Trans> : null}
+        {move === "confirm" ? <Trans id="channels.detail.confirm">Confirm channel</Trans> : null}
       </Button>
       {run.failure ? <Refused error={run.failure} testId="detail-move-error" /> : null}
     </div>
@@ -183,7 +188,7 @@ function Facts({ row, info, zone }: { row: Channel; info: ProviderInfo | undefin
         </span>
       )}
       <ExpiryHint row={row} zone={zone} />
-      <CapabilityChips info={info} words={words} />
+      <CapabilityChips capabilities={info?.capabilities ?? []} words={words} />
     </div>
   );
 }
@@ -217,6 +222,7 @@ function Body({ ws, base, row, info, onChange, onReload }: BodyProps) {
         {has("rename") ? <Rename row={row} base={base} onChange={onChange} /> : null}
         {has("disable") ? <Move move="disable" base={base} onChange={onChange} /> : null}
         {has("enable") ? <Move move="enable" base={base} onChange={onChange} /> : null}
+        {has("confirm") ? <Move move="confirm" base={base} onChange={onChange} /> : null}
         {has("reconnect") ? (
           <ReconnectOf row={row} info={info} ws={ws} nameId={nameId} onConnected={onReload} />
         ) : null}

@@ -30,6 +30,7 @@ const ALLOWLIST = [
   "id",
   "lifecycle",
   "limits",
+  "linkable",
   "mention_syntax",
   "needs_instance_host",
   "needs_login_hint",
@@ -162,6 +163,7 @@ describe("what the providers route answers", () => {
         lifecycle: "ga",
         auth_kind: "oauth2_pkce",
         connectable: true,
+        linkable: true,
         needs_instance_host: false,
         ...NO_STEPS,
         ...COMPOSER,
@@ -172,6 +174,7 @@ describe("what the providers route answers", () => {
         lifecycle: "beta",
         auth_kind: "oauth2_pkce",
         connectable: false,
+        linkable: false,
         needs_instance_host: true,
         ...NO_STEPS,
         ...COMPOSER,
@@ -188,6 +191,16 @@ describe("what the providers route answers", () => {
       expect(text).not.toContain(internal);
     }
     expect(text).not.toContain(new URL(sim.url).host);
+  });
+
+  it.each([
+    ["fixture_alpha", true],
+    ["fixture_docs", true],
+    ["fixture_secret", false],
+    ["fixture_beta", false],
+  ])("says whether a client can connect %s through a link: %s", async (id, linkable) => {
+    const body = (await (await providers(user("admin"))).json()) as { data: Array<Record<string, unknown>> };
+    expect(body.data.find((row) => row.id === id)?.linkable).toBe(linkable);
   });
 
   it("states a limit as a number only where the manifest has it, and leaves any other limit out", async () => {

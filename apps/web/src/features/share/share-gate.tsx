@@ -8,23 +8,32 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import type { ShareKind, ShareOpen } from "./use-share-open";
 
+const READY_WORDS: Readonly<Record<ShareKind, ReactNode>> = {
+  calendar: (
+    <Trans id="share.ready.calendar">
+      This link shows a calendar of planned posts. It works on one device at a time: opening it here ends it
+      on any other.
+    </Trans>
+  ),
+  preview: (
+    <Trans id="share.ready.preview">
+      This link shows one post for you to read. It opens once: after you press the button, this device is the
+      one that can read it.
+    </Trans>
+  ),
+  connect: (
+    <Trans id="share.ready.connect">
+      This link lets you connect your own account for the team that sent it. It works on every device you open
+      it on.
+    </Trans>
+  ),
+};
+
 function ReadyView({ share, kind }: { share: ShareOpen; kind: ShareKind }) {
   const { actions } = share;
   return (
     <div className="flex flex-col gap-5">
-      <p>
-        {kind === "calendar" ? (
-          <Trans id="share.ready.calendar">
-            This link shows a calendar of planned posts. It works on one device at a time: opening it here
-            ends it on any other.
-          </Trans>
-        ) : (
-          <Trans id="share.ready.preview">
-            This link shows one post for you to read. It opens once: after you press the button, this device
-            is the one that can read it.
-          </Trans>
-        )}
-      </p>
+      <p>{READY_WORDS[kind]}</p>
       <label className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3">
         <input
           type="checkbox"
@@ -42,11 +51,9 @@ function ReadyView({ share, kind }: { share: ShareOpen; kind: ShareKind }) {
           onPress={() => void share.open()}
           data-testid="share-open"
         >
-          {kind === "calendar" ? (
-            <Trans id="share.open.calendar">Open the calendar</Trans>
-          ) : (
-            <Trans id="share.open.preview">Open the post</Trans>
-          )}
+          {kind === "calendar" ? <Trans id="share.open.calendar">Open the calendar</Trans> : null}
+          {kind === "preview" ? <Trans id="share.open.preview">Open the post</Trans> : null}
+          {kind === "connect" ? <Trans id="share.open.connect">Continue</Trans> : null}
         </Button>
       </div>
     </div>
@@ -87,6 +94,7 @@ function Failure({ error }: { error: ApiError }) {
 function Heading({ phase, kind }: { phase: ShareOpen["phase"]; kind: ShareKind }) {
   if (phase === "dead" || phase === "used" || phase === "unavailable")
     return <Trans id="share.heading.link">Your link</Trans>;
+  if (kind === "connect") return <Trans id="share.heading.connect">Connect your account</Trans>;
   return kind === "calendar" ? (
     <Trans id="share.heading.calendar">Planned posts</Trans>
   ) : (

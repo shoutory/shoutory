@@ -22,7 +22,16 @@ const ANSWER = `id, provider_id, account_kind, display_name, handle, nickname, a
 
 // What the caller may do, said by the server so a screen never derives it. `reconnect` also needs a provider with a
 // connect side (start refuses one without), and `check` a connected channel.
-const ACTION = z.enum(["connect", "reconnect", "check", "disable", "enable", "rename", "disconnect"]);
+const ACTION = z.enum([
+  "connect",
+  "reconnect",
+  "check",
+  "confirm",
+  "disable",
+  "enable",
+  "rename",
+  "disconnect",
+]);
 type Action = z.infer<typeof ACTION>;
 const connectionState = z.enum(CONNECTION_STATES);
 // What can be done to a channel in each state; `check` also needs a provider the registry holds and `reconnect` one with
@@ -33,6 +42,7 @@ const BY_STATE: Readonly<Record<ConnectionState, readonly Action[]>> = {
   revoked_by_provider: ["reconnect", "disable", "rename", "disconnect"],
   disconnected: ["reconnect", "rename"],
   disabled: ["enable", "rename", "disconnect"],
+  pending_confirmation: ["confirm", "rename", "disconnect"],
 };
 
 interface Viewer {
@@ -69,7 +79,7 @@ const pageActionsOf = ({ canManage, check }: Viewer): Action[] =>
     ? [ACTION.enum.connect]
     : [];
 
-async function read(tx: TenantTx, scope: AuthorizedScope, channelId: string, check?: ChannelCheck) {
+export async function read(tx: TenantTx, scope: AuthorizedScope, channelId: string, check?: ChannelCheck) {
   const found = await tx.query(`SELECT ${ANSWER} FROM app.channels WHERE workspace_id = $1 AND id = $2`, [
     scope.workspaceId,
     channelId,

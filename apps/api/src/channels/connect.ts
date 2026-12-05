@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   digestOfState,
   type FlowObject,
@@ -8,7 +9,7 @@ import {
   providerErrorText,
 } from "@shoutory/core/connect/flow";
 import { normalizeInstanceHost } from "@shoutory/core/connect/host";
-import { type Aad, FORMAT_VERSION, open, SealedSecret, seal } from "@shoutory/core/crypto";
+import { type Aad, FORMAT_VERSION, open, SALT_BYTES, SealedSecret, seal } from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
 import { type TenantCtx, type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
@@ -30,6 +31,7 @@ import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
+import { type PortalSession, resolvePortal, withPortal } from "../portal/session.js";
 import type { Scoped } from "../routes/define-route.js";
 import { definerRefusal } from "../routes/definer-refusal.js";
 import { type CredentialService, deadlineFetch, ensureSalt, expiryOf, sealedParams } from "./credentials.js";
@@ -82,19 +84,28 @@ interface CallbackQuery {
   readonly instance_host?: string | undefined;
 }
 
-export interface FinishInput {
-  readonly userId: string;
+interface FinishBase {
   readonly providerId: string;
   readonly query: CallbackQuery;
   readonly requestId: string;
   readonly ipHmac: Buffer;
+  /** Set when the callback is a client's, through a connect link: the session of the device that started it. */
+  readonly link?: PortalSession;
+}
+
+export interface FinishInput extends FinishBase {
+  readonly userId: string;
+}
+
+export interface LinkFinishInput extends FinishBase {
+  readonly link: PortalSession;
 }
 
 type Outcome =
   | { readonly kind: "connected"; readonly channelId: string }
-  | { readonly kind: "start_again" | "refused" | "failed" }
+  | { readonly kind: "start_again" | "refused" | "failed" | "link_flow" }
   | { readonly kind: "provider_error"; readonly message: string }
-  | { readonly kind: "wrong_account"; readonly channelId: string };
+  | { readonly kind: "wrong_account"; readonly channelId?: string };
 
 export type ConnectOutcome = Outcome & { readonly workspaceId?: string };
 
@@ -113,6 +124,7 @@ const flowRowSchema = z.object({
   wrap_iv: bytes,
   wrap_tag: bytes,
   wrapped_dek: bytes,
+  expected_account: z.string().nullable().optional(),
 });
 type FlowRow = z.infer<typeof flowRowSchema>;
 
@@ -121,6 +133,8 @@ interface Granted {
   readonly identity: AccountIdentity;
   readonly limits?: Readonly<Record<string, ReadLimit>> | undefined;
   readonly object: FlowObject;
+  /** What ends the grant at the provider when the connect is then refused. */
+  readonly grant: RevokeInput;
 }
 
 interface GrantFailure {
@@ -128,7 +142,15 @@ interface GrantFailure {
   readonly errorClass: string;
   readonly providerCode?: string | undefined;
   readonly refusedApp?: string | undefined;
+  /** The account is not the one the agency expected; the grant was ended at the provider. */
+  readonly wrongAccount?: true;
 }
+
+// The handle the agency typed and the one the provider answers are compared without case and without a leading @.
+const handleOf = (handle: string): string => handle.trim().replace(/^@/, "").toLowerCase();
+// With no account expected any account is fine; with one, a provider that names no handle fails closed.
+const isExpected = (expected: string | null | undefined, handle: string | undefined): boolean =>
+  expected == null || (handle !== undefined && handleOf(handle) === handleOf(expected));
 
 // The limits an instance states replace the manifest's documented ones of the same name.
 const snapshotWithLimits = <S extends { readonly limits: Readonly<Record<string, ReadLimit>> }>(
@@ -234,9 +256,43 @@ function boundTo(object: FlowObject, requestUri: string | null) {
 
 const errorClassOf = (error: unknown): string => (error instanceof Error ? error.name : "unknown");
 
+// What is stored for a granted account: its identity on the flow's host and the tokens the provider gave.
+function storedOf(flow: FlowRow, step: { input: FinishBase; granted: Granted }, now: Date) {
+  const { credential, identity, object } = step.granted;
+  const { accessToken, refreshToken, expiresInSeconds } = credential;
+  const dpopKey =
+    credential.dpopPrivateJwk === undefined
+      ? object.dpop_private_jwk
+      : JSON.parse(credential.dpopPrivateJwk.expose());
+  const issuer = credential.issuer ?? object.issuer;
+  return {
+    identity: {
+      providerId: step.input.providerId,
+      ...identity,
+      instanceHost: flow.instance_host ?? identity.instanceHost,
+    },
+    tokens: {
+      access_token: accessToken.expose(),
+      ...(refreshToken === undefined ? {} : { refresh_token: refreshToken.expose() }),
+      ...(dpopKey === undefined ? {} : { dpop_private_jwk: dpopKey }),
+      ...(issuer === undefined ? {} : { issuer }),
+    },
+    accessExpiresAt: expiryOf(now, expiresInSeconds),
+  };
+}
+
 const PUT_FLOW =
   "SELECT app.oauth_flow_put($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)";
 const TAKE_FLOW = "SELECT * FROM app.oauth_flow_take($1, $2, $3, $4, $5)";
+const TAKE_LINK_FLOW = "SELECT * FROM app.connect_link_take($1, $2, $3, $4, $5, $6, $7)";
+const linkFactsSchema = z.object({
+  provider_id: z.string(),
+  instance_host: z.string().nullable(),
+  expires_at: z.date(),
+  created_by: z.uuid(),
+});
+const saltSchema = z.object({ salt: bytes });
+const makerOf = (userId: string): TenantCtx => ({ principalKind: "user", principalId: userId });
 const RECORD_HEALTH = "SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8)";
 const START_AGAIN = new Set(["consumed", "expired"]);
 
@@ -282,7 +338,7 @@ export class ConnectService {
   }
 
   // The app of the whole instance is made on first use, by whichever connect comes first.
-  async #providerApp(scoped: Scoped, input: StartInput, provider: HealthProvider, connect: ConnectAdapter) {
+  async #providerApp(scoped: InTx, input: StartInput, provider: HealthProvider, connect: ConnectAdapter) {
     const { keys } = this.#deps;
     const stored = await scoped(false, (tx) =>
       readProviderApp(tx, keys, input.providerId, input.workspaceId),
@@ -296,7 +352,7 @@ export class ConnectService {
     return scoped(true, (tx) => ensureProviderApp(tx, keys, input.providerId, input.workspaceId, made));
   }
 
-  async #startApp(scoped: Scoped, input: StartInput, provider: HealthProvider, connect: ConnectAdapter) {
+  async #startApp(scoped: InTx, input: StartInput, provider: HealthProvider, connect: ConnectAdapter) {
     if (!connect.registerApp) return undefined;
     if (connect.appKind === "provider") return this.#providerApp(scoped, input, provider, connect);
     if (input.instanceHost === undefined)
@@ -313,10 +369,16 @@ export class ConnectService {
     // An archived workspace refuses here, before any call to the provider.
     await scoped(true, async () => undefined);
     const input = { ...typed, instanceHost: await reconnectHostOf(scoped, typed, connect) };
-    const app = await this.#startApp(scoped, input, provider, connect);
+    const started = await this.#authorizeFlow(scoped, input, provider, connect);
+    await this.#putFlow(scoped, input, started.flow);
+    return started.url;
+  }
+
+  // The provider may push the request, an outbound call, so it runs before the flow is stored and no transaction is open.
+  async #authorizeFlow(inTx: InTx, input: StartInput, provider: HealthProvider, connect: OAuthConnect) {
+    const app = await this.#startApp(inTx, input, provider, connect);
     const { state, digest } = newState();
     const { verifier, challenge } = pkcePair();
-    // The provider may push the request, an outbound call, so it runs before the flow is stored and no transaction is open.
     const context = this.#contextOf(provider.manifest, input.instanceHost);
     const answer = await connect.authorize(context, {
       state,
@@ -327,17 +389,13 @@ export class ConnectService {
       ...(app === undefined ? {} : { app }),
     });
     if (!("url" in answer)) throw refusalOf(answer);
-    const authorized = answer;
     const object: FlowObject = {
       code_verifier: verifier,
-      ...(authorized.dpopKey === undefined
-        ? {}
-        : { dpop_private_jwk: JSON.parse(authorized.dpopKey.expose()) }),
-      ...(authorized.issuer === undefined ? {} : { issuer: authorized.issuer }),
+      ...(answer.dpopKey === undefined ? {} : { dpop_private_jwk: JSON.parse(answer.dpopKey.expose()) }),
+      ...(answer.issuer === undefined ? {} : { issuer: answer.issuer }),
       ...(input.loginHint === undefined ? {} : { login_hint: input.loginHint }),
     };
-    await this.#putFlow(scoped, input, { digest, object, requestUri: authorized.requestUri });
-    return authorized.url;
+    return { url: answer.url, flow: { digest, object, requestUri: answer.requestUri } };
   }
 
   async #putFlow(
@@ -368,6 +426,100 @@ export class ConnectService {
     });
   }
 
+  // The live connect session behind a request's device cookie, or undefined.
+  async linkSessionOf(headers: Headers): Promise<PortalSession | undefined> {
+    const session = await resolvePortal(this.#deps.pool, headers);
+    return session?.linkKind === "connect" ? session : undefined;
+  }
+
+  async #linkFacts(session: PortalSession) {
+    try {
+      const found = await withPortal(this.#deps.pool, session, (tx) =>
+        tx.query("SELECT * FROM app.connect_link_facts($1)", [session.workspaceId]),
+      );
+      const facts = linkFactsSchema.parse(found.rows[0]);
+      const provider = this.#providerOf(facts.provider_id);
+      const connect = provider?.adapter.connect;
+      if (!provider || !isOAuth(connect)) throw new Refusal("not_found", "no connect for the provider");
+      return { facts, provider, connect };
+    } catch (error) {
+      // A link its maker can no longer manage reads as an ended one, exactly as a revoked link does.
+      if (definerRefusal(error)?.code === "not_found")
+        throw new Refusal("unauthenticated", "no live session");
+      throw definerRefusal(error) ?? error;
+    }
+  }
+
+  /** What the page of a connect link shows: the provider it connects, the host it fixes and when it ends. */
+  async linkPage(session: PortalSession) {
+    const { facts, provider } = await this.#linkFacts(session);
+    return {
+      providerId: facts.provider_id,
+      name: provider.manifest.displayName,
+      instanceHost: facts.instance_host,
+      expiresAt: facts.expires_at,
+    };
+  }
+
+  // The provider's app, the workspace salt and the flow's sealed object are read or made with the authority of the member
+  // who made the link, so a link works only while that member can still manage channels. The flow itself is stored by
+  // the link's own definer under the link's session, bound to the device that asked.
+  async startLink(session: PortalSession): Promise<string> {
+    const { facts, provider, connect } = await this.#linkFacts(session);
+    const input: StartInput = {
+      workspaceId: session.workspaceId,
+      providerId: facts.provider_id,
+      instanceHost: facts.instance_host ?? undefined,
+    };
+    const inTx: InTx = (_write, run) => withTenant(this.#deps.pool, makerOf(facts.created_by), run);
+    const started = await this.#authorizeFlow(inTx, input, provider, connect);
+    await this.#beginLinkFlow(session, input, started.flow);
+    return started.url;
+  }
+
+  async #beginLinkFlow(
+    session: PortalSession,
+    input: StartInput,
+    flow: { digest: Buffer; object: FlowObject; requestUri: string | undefined },
+  ): Promise<void> {
+    try {
+      await withPortal(this.#deps.pool, session, async (tx) => {
+        const salted = await tx.query("SELECT app.connect_link_salt($1, $2) AS salt", [
+          input.workspaceId,
+          randomBytes(SALT_BYTES),
+        ]);
+        const salt = saltSchema.parse(salted.rows[0]).salt;
+        const flowId = String((await tx.query("SELECT uuidv7() AS id")).rows[0]?.id);
+        const aad = flowAadOf(input.workspaceId, flowId);
+        const stored = seal(JSON.stringify(flowObjectSchema.parse(flow.object)), aad, this.#deps.keys, salt);
+        await tx.query(
+          "SELECT app.connect_link_begin($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+          [
+            input.workspaceId,
+            flowId,
+            session.device,
+            flow.digest,
+            ...sealedParams(stored),
+            flow.requestUri ?? null,
+          ],
+        );
+      });
+    } catch (error) {
+      throw definerRefusal(error) ?? error;
+    }
+  }
+
+  async finishLink(input: LinkFinishInput): Promise<ConnectOutcome> {
+    const provider = this.#providerOf(input.providerId);
+    const connect = provider?.adapter.connect;
+    if (!provider || !isOAuth(connect)) return { kind: "refused" };
+    const { facts } = await this.#linkFacts(input.link);
+    const taken = await this.#takeLink(input);
+    if ("kind" in taken) return taken;
+    const outcome = await this.#complete(makerOf(facts.created_by), taken, { provider, connect, input });
+    return { ...outcome, workspaceId: taken.workspace_id };
+  }
+
   async finish(input: FinishInput): Promise<ConnectOutcome> {
     const provider = this.#providerOf(input.providerId);
     const connect = provider?.adapter.connect;
@@ -382,7 +534,7 @@ export class ConnectService {
   async #complete(
     principal: TenantCtx,
     taken: FlowRow,
-    step: { provider: HealthProvider; connect: OAuthConnect; input: FinishInput },
+    step: { provider: HealthProvider; connect: OAuthConnect; input: FinishBase },
   ): Promise<Outcome> {
     const { provider, connect, input } = step;
     const { query } = input;
@@ -410,8 +562,11 @@ export class ConnectService {
         progress,
         object,
       });
-      if (!("credential" in granted))
-        return this.#grantFailed(principal, taken, { provider, connect, input }, granted);
+      if (!("credential" in granted)) {
+        return granted.wrongAccount
+          ? { kind: "wrong_account" }
+          : this.#grantFailed(principal, taken, { provider, connect, input }, granted);
+      }
       progress.step = "store";
       return await this.#store(principal, taken, { provider, input, granted });
     } catch (error) {
@@ -438,6 +593,28 @@ export class ConnectService {
         input.ipHmac,
       ]),
     );
+    const outcome = String(answer.rows[0]?.outcome);
+    if (outcome === "link_flow") return { kind: "link_flow" };
+    if (outcome !== "ok") return { kind: START_AGAIN.has(outcome) ? "start_again" : "refused" };
+    return flowRowSchema.parse(answer.rows[0]);
+  }
+
+  // The same take for a client's flow, on the device that started it: only the link's own definer can spend it.
+  async #takeLink(input: LinkFinishInput): Promise<FlowRow | ConnectOutcome> {
+    const { link, query } = input;
+    const answer = await withPortal(this.#deps.pool, link, (tx) =>
+      tx.query(TAKE_LINK_FLOW, [
+        link.workspaceId,
+        link.device,
+        digestOfState(query.state ?? ""),
+        input.providerId,
+        query.instance_host ?? null,
+        input.requestId,
+        input.ipHmac,
+      ]),
+    ).catch((error: unknown) => {
+      throw definerRefusal(error) ?? error;
+    });
     const outcome = String(answer.rows[0]?.outcome);
     if (outcome !== "ok") return { kind: START_AGAIN.has(outcome) ? "start_again" : "refused" };
     return flowRowSchema.parse(answer.rows[0]);
@@ -494,7 +671,7 @@ export class ConnectService {
       provider: HealthProvider;
       connect: OAuthConnect;
       code: string;
-      input: FinishInput;
+      input: FinishBase;
       progress: { step: string };
       object: FlowObject;
     },
@@ -541,8 +718,12 @@ export class ConnectService {
       await this.#revokeUnused(context, step.provider, grant);
       return { step: "identity", errorClass: who === undefined ? "permanent" : (who.errorClass ?? "none") };
     }
+    if (!isExpected(flow.expected_account, who.identity.handle)) {
+      await this.#revokeUnused(context, step.provider, grant);
+      return { step: "identity", errorClass: "none", wrongAccount: true };
+    }
     this.#noteManifestLimits(input.providerId, who.limitsFromManifest);
-    return { credential: exchanged.credential, identity: who.identity, limits: who.limits, object };
+    return { credential: exchanged.credential, identity: who.identity, limits: who.limits, object, grant };
   }
 
   // A read that throws leaves the grant as unused as one that names no account, so it is ended before the error goes on.
@@ -587,7 +768,7 @@ export class ConnectService {
   async #grantFailed(
     principal: TenantCtx,
     flow: FlowRow,
-    step: { provider: HealthProvider; connect: OAuthConnect; input: FinishInput },
+    step: { provider: HealthProvider; connect: OAuthConnect; input: FinishBase },
     failure: GrantFailure,
   ): Promise<Outcome> {
     const { input } = step;
@@ -620,47 +801,57 @@ export class ConnectService {
   async #store(
     principal: TenantCtx,
     flow: FlowRow,
-    step: { provider: HealthProvider; input: FinishInput; granted: Granted },
+    step: { provider: HealthProvider; input: FinishBase; granted: Granted },
   ): Promise<Outcome> {
-    const { credential, identity, object } = step.granted;
-    const { accessToken, refreshToken, expiresInSeconds } = credential;
-    const dpopKey =
-      credential.dpopPrivateJwk === undefined
-        ? object.dpop_private_jwk
-        : JSON.parse(credential.dpopPrivateJwk.expose());
-    const issuer = credential.issuer ?? object.issuer;
     const now = this.#deps.now();
+    const stored = storedOf(flow, step, now);
     try {
+      // A client's connect waits for a member, so no health look is made until a member confirms it.
+      if (step.input.link !== undefined) {
+        const audit = { requestId: step.input.requestId, ipHmac: step.input.ipHmac };
+        const linked = await this.#deps.credentials.connectViaLink({
+          ...stored,
+          session: step.input.link,
+          audit,
+        });
+        if ("refused" in linked) {
+          await this.#endGrant(flow, step);
+          return { kind: "refused" };
+        }
+        return { kind: "connected", channelId: linked.channelId };
+      }
       const { channelId } = await this.#deps.credentials.connect({
+        ...stored,
         principal,
         workspaceId: flow.workspace_id,
-        identity: {
-          providerId: step.input.providerId,
-          ...identity,
-          instanceHost: flow.instance_host ?? identity.instanceHost,
-        },
         reconnectChannelId: flow.channel_id ?? undefined,
-        tokens: {
-          access_token: accessToken.expose(),
-          ...(refreshToken === undefined ? {} : { refresh_token: refreshToken.expose() }),
-          ...(dpopKey === undefined ? {} : { dpop_private_jwk: dpopKey }),
-          ...(issuer === undefined ? {} : { issuer }),
-        },
-        accessExpiresAt: expiryOf(now, expiresInSeconds),
         snapshot: snapshotWithLimits(snapshotOf(step.provider.manifest, now), step.granted.limits),
         audit: { requestId: step.input.requestId, ipHmac: step.input.ipHmac },
       });
       await this.recordHealthOnce(principal, flow.workspace_id, channelId, step.provider);
       return { kind: "connected", channelId };
     } catch (error) {
+      const code = definerRefusal(error)?.code;
+      // A link that ended while the client was away refuses the store as it refuses every call.
+      if (step.input.link !== undefined && code === "not_found") {
+        await this.#endGrant(flow, step);
+        return { kind: "refused" };
+      }
       // The account is not the channel's and nothing was stored: a reconnect names the channel; a first connect has none.
-      if (definerRefusal(error)?.code === "conflict") {
+      if (code === "conflict") {
+        await this.#endGrant(flow, step);
         return flow.channel_id === null
           ? { kind: "refused" }
           : { kind: "wrong_account", channelId: flow.channel_id };
       }
       throw error;
     }
+  }
+
+  // The grant was made and a refusal means nothing is stored for it, so it is ended at the provider.
+  #endGrant(flow: FlowRow, step: { provider: HealthProvider; granted: Granted }): Promise<void> {
+    const context = this.#contextOf(step.provider.manifest, flow.instance_host ?? undefined);
+    return this.#revokeUnused(context, step.provider, step.granted.grant);
   }
 
   // The channel is stored by now, so it is connected whatever the health look comes to: a failed look is logged and the

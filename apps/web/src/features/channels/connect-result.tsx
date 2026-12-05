@@ -219,6 +219,10 @@ function StateMeaning({ state }: { state: string }) {
     ["disconnected", t({ id: "connect.result.state.disconnected", message: "Disconnected" })],
     ["revoked_by_provider", t({ id: "connect.result.state.revoked_by_provider", message: "Access removed" })],
     ["disabled", t({ id: "connect.result.state.disabled", message: "Turned off" })],
+    [
+      "pending_confirmation",
+      t({ id: "connect.result.state.pending_confirmation", message: "Waiting for confirmation" }),
+    ],
   ]);
   const word = words.get(state) ?? t({ id: "connect.result.state.unknown", message: "Unknown" });
   return (

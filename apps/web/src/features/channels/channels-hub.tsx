@@ -432,7 +432,10 @@ function Card({ row, context, focus }: { row: Channel; context: CardContext; foc
       <div className="flex min-w-0 flex-[1_1_12rem] flex-col gap-1">
         <Names row={row} context={context} nameId={nameId} />
         <Status row={row} context={context} />
-        <CapabilityChips info={context.names.get(row.provider_id)} words={context.words} />
+        <CapabilityChips
+          capabilities={context.names.get(row.provider_id)?.capabilities ?? []}
+          words={context.words}
+        />
         <CheckNow row={row} context={context} nameId={nameId} focusCard={() => ref.current?.focus()} />
         {row.actions.includes("reconnect") ? (
           <ReconnectOf

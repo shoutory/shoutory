@@ -17,6 +17,7 @@ export const AUDIT_ACTIONS = [
   "campaign.created",
   "campaign.updated",
   "channel.connect_refused",
+  "channel.confirmed",
   "channel.connected",
   "channel.disabled",
   "channel.disconnected",

@@ -3996,6 +3996,18 @@ msgid "connect.result.state.disabled"
 msgstr "متوقفة"
 
 #. js-lingui-explicit-id
+msgid "connect.result.state.pending_confirmation"
+msgstr "بانتظار التأكيد"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.confirm"
+msgstr "تأكيد القناة"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.confirm.about"
+msgstr "ربط عميل هذا الحساب عبر رابط. لا تُنشر المنشورات عبره إلا بعد أن تؤكده."
+
+#. js-lingui-explicit-id
 msgid "auth.mfa.title"
 msgstr "التحقق بخطوتين"
 
@@ -9654,6 +9666,82 @@ msgid "share.preview.planned"
 msgstr "مخطط له في"
 
 #. js-lingui-explicit-id
+msgid "share.ready.connect"
+msgstr "يتيح لك هذا الرابط ربط حسابك الخاص للفريق الذي أرسله. يعمل على كل جهاز تفتحه عليه."
+
+#. js-lingui-explicit-id
+msgid "share.open.connect"
+msgstr "متابعة"
+
+#. js-lingui-explicit-id
+msgid "share.heading.connect"
+msgstr "اربط حسابك"
+
+#. js-lingui-explicit-id
+msgid "share.connect.title"
+msgstr "اربط حسابك"
+
+#. js-lingui-explicit-id
+msgid "share.connect.about"
+msgstr "يتيح الربط للفريق نشر المنشورات على هذا الحساب. لا يُنشر شيء حتى يؤكد أحد أعضاء الفريق الربط."
+
+#. js-lingui-explicit-id
+msgid "share.connect.host"
+msgstr "على <0>{host}</0>"
+
+#. js-lingui-explicit-id
+msgid "share.connect.button"
+msgstr "ربط {name}"
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.connected"
+msgstr "تم ربط حسابك. يبدأ العمل بعد أن يؤكده أحد أعضاء الفريق."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.wrong_account"
+msgstr "هذا ليس الحساب الذي طلبه الفريق. لم يتم ربط أي شيء."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.start_again"
+msgstr "انتهت هذه المحاولة أو استُخدمت من قبل. اضغط ربط للبدء من جديد."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.refused"
+msgstr "لا يمكن ربط هذا الحساب عبر هذا الرابط. تواصل مع الفريق الذي أرسله إليك."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.failed"
+msgstr "تعذّر إكمال الربط. لم يتم ربط أي شيء."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.provider_error"
+msgstr "لم تسمح المنصة بالربط. لم يتم ربط أي شيء."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.rate_limited"
+msgstr "محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.unavailable"
+msgstr "تعذّر إكمال الربط الآن. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "share.connect.limited.what"
+msgstr "محاولات كثيرة"
+
+#. js-lingui-explicit-id
+msgid "share.connect.limited.meaning"
+msgstr "انتظر قليلًا ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "share.connect.failed.what"
+msgstr "تعذّر بدء الربط"
+
+#. js-lingui-explicit-id
+msgid "share.connect.failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
 msgid "share.comment.once"
 msgstr "يمكنك ترك تعليق واحد على هذا المنشور."
 
@@ -9695,7 +9783,7 @@ msgstr "من رابط معاينة"
 
 #. js-lingui-explicit-id
 msgid "client_links.heading"
-msgstr "روابط التقويم والمنشورات"
+msgstr "الروابط المشاركة"
 
 #. js-lingui-explicit-id
 msgid "client_links.make_calendar"
@@ -9853,6 +9941,38 @@ msgstr "روابط التقويم"
 #. js-lingui-explicit-id
 msgid "client_links.filter_preview"
 msgstr "روابط المنشورات"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_connect"
+msgstr "روابط الربط"
+
+#. js-lingui-explicit-id
+msgid "client_links.make_connect"
+msgstr "مشاركة رابط ربط"
+
+#. js-lingui-explicit-id
+msgid "client_links.title_connect"
+msgstr "مشاركة رابط ربط"
+
+#. js-lingui-explicit-id
+msgid "client_links.about_connect"
+msgstr "يربط العميل حسابه الخاص على أي عدد من الأجهزة. تنتظر القناة تأكيدك قبل أن يُنشر أي منشور عبرها."
+
+#. js-lingui-explicit-id
+msgid "client_links.provider"
+msgstr "المنصة"
+
+#. js-lingui-explicit-id
+msgid "client_links.host"
+msgstr "عنوان الخادم"
+
+#. js-lingui-explicit-id
+msgid "client_links.expected"
+msgstr "الحساب المتوقع (اختياري)"
+
+#. js-lingui-explicit-id
+msgid "client_links.kind_connect"
+msgstr "رابط ربط"
 
 #. js-lingui-explicit-id
 msgid "share_links.title"

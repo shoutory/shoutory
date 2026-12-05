@@ -3996,6 +3996,18 @@ msgid "connect.result.state.disabled"
 msgstr "Turned off"
 
 #. js-lingui-explicit-id
+msgid "connect.result.state.pending_confirmation"
+msgstr "Waiting for confirmation"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.confirm"
+msgstr "Confirm channel"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.confirm.about"
+msgstr "A client connected this account through a link. Posts go out through it only after you confirm it."
+
+#. js-lingui-explicit-id
 msgid "auth.mfa.title"
 msgstr "Two-step verification"
 
@@ -9654,6 +9666,82 @@ msgid "share.preview.planned"
 msgstr "Planned for"
 
 #. js-lingui-explicit-id
+msgid "share.ready.connect"
+msgstr "This link lets you connect your own account for the team that sent it. It works on every device you open it on."
+
+#. js-lingui-explicit-id
+msgid "share.open.connect"
+msgstr "Continue"
+
+#. js-lingui-explicit-id
+msgid "share.heading.connect"
+msgstr "Connect your account"
+
+#. js-lingui-explicit-id
+msgid "share.connect.title"
+msgstr "Connect your account"
+
+#. js-lingui-explicit-id
+msgid "share.connect.about"
+msgstr "Connecting lets the team publish posts to this account. Nothing is published until a member of the team confirms it."
+
+#. js-lingui-explicit-id
+msgid "share.connect.host"
+msgstr "On <0>{host}</0>"
+
+#. js-lingui-explicit-id
+msgid "share.connect.button"
+msgstr "Connect {name}"
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.connected"
+msgstr "Your account is connected. It starts working once a member of the team confirms it."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.wrong_account"
+msgstr "That is not the account the team asked for. Nothing was connected."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.start_again"
+msgstr "That attempt ended or was already used. Press Connect to start again."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.refused"
+msgstr "This account cannot be connected through this link. Contact the team who sent it."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.failed"
+msgstr "We could not finish connecting. Nothing was connected."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.provider_error"
+msgstr "The platform did not allow the connection. Nothing was connected."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.rate_limited"
+msgstr "Too many tries. Wait a while, then try again."
+
+#. js-lingui-explicit-id
+msgid "share.connect.result.unavailable"
+msgstr "We could not finish connecting right now. Try again."
+
+#. js-lingui-explicit-id
+msgid "share.connect.limited.what"
+msgstr "Too many tries"
+
+#. js-lingui-explicit-id
+msgid "share.connect.limited.meaning"
+msgstr "Wait a while, then try again."
+
+#. js-lingui-explicit-id
+msgid "share.connect.failed.what"
+msgstr "We could not start the connection"
+
+#. js-lingui-explicit-id
+msgid "share.connect.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
 msgid "share.comment.once"
 msgstr "You can leave one comment on this post."
 
@@ -9695,7 +9783,7 @@ msgstr "From a preview link"
 
 #. js-lingui-explicit-id
 msgid "client_links.heading"
-msgstr "Calendar and post links"
+msgstr "Shared links"
 
 #. js-lingui-explicit-id
 msgid "client_links.make_calendar"
@@ -9853,6 +9941,38 @@ msgstr "Calendar links"
 #. js-lingui-explicit-id
 msgid "client_links.filter_preview"
 msgstr "Post links"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_connect"
+msgstr "Connect links"
+
+#. js-lingui-explicit-id
+msgid "client_links.make_connect"
+msgstr "Share a connect link"
+
+#. js-lingui-explicit-id
+msgid "client_links.title_connect"
+msgstr "Share a connect link"
+
+#. js-lingui-explicit-id
+msgid "client_links.about_connect"
+msgstr "The client connects their own account, on as many devices as they like. The channel waits for you to confirm it before any post goes out through it."
+
+#. js-lingui-explicit-id
+msgid "client_links.provider"
+msgstr "Platform"
+
+#. js-lingui-explicit-id
+msgid "client_links.host"
+msgstr "Server address"
+
+#. js-lingui-explicit-id
+msgid "client_links.expected"
+msgstr "Account you expect (optional)"
+
+#. js-lingui-explicit-id
+msgid "client_links.kind_connect"
+msgstr "Connect link"
 
 #. js-lingui-explicit-id
 msgid "share_links.title"

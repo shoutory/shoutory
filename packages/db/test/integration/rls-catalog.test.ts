@@ -748,10 +748,37 @@ const DEFINERS: Definer[] = [
   { name: "share_media", args: "p_ws uuid, p_media uuid, p_profile text", callers: ["shoutory_app"] },
   {
     name: "create_share_link",
-    args: "p_ws uuid, p_kind text, p_post uuid, p_expires timestamp with time zone, p_token_hash bytea",
+    args: "p_ws uuid, p_kind text, p_post uuid, p_expires timestamp with time zone, p_token_hash bytea, p_provider text, p_host text, p_expected text",
     callers: ["shoutory_app"],
   },
   { name: "revoke_share_link", args: "p_ws uuid, p_link uuid", callers: ["shoutory_app"] },
+  { name: "connect_link_facts", args: "p_ws uuid", callers: ["shoutory_app"] },
+  { name: "connect_link_salt", args: "p_ws uuid, p_salt bytea", callers: ["shoutory_app"] },
+  {
+    name: "connect_link_begin",
+    args: "p_ws uuid, p_flow uuid, p_device bytea, p_state bytea, p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_request_uri text",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "connect_link_take",
+    args: "p_ws uuid, p_device bytea, p_state bytea, p_provider text, p_host text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "connect_link_channel",
+    args: "p_ws uuid, p_provider text, p_account_kind text, p_provider_account_id text, p_instance_host text, p_display_name text, p_handle text, p_avatar text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "connect_link_store",
+    args: "p_ws uuid, p_channel uuid, p_expected_generation integer, p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_access_expires_at timestamp with time zone, p_refresh_expires_at timestamp with time zone, p_refresh_digest text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "confirm_linked_channel",
+    args: "p_ws uuid, p_channel uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
   {
     name: "portal_review_list",
     args: "p_ws uuid, p_decided boolean, p_after jsonb",

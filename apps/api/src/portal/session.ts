@@ -54,12 +54,14 @@ export function presentedDevice(headers: Headers): Buffer | undefined {
   return value !== undefined && SECRET_SHAPE.test(value) ? digestOfSecret(value) : undefined;
 }
 
-export type LinkKind = "review" | "calendar" | "preview";
+export type LinkKind = "review" | "calendar" | "preview" | "connect";
 
 export interface PortalSession {
-  /** The id of the review grant, or of the share link for a calendar or preview session. */
+  /** The id of the review grant, or of the share link for a share session. */
   readonly grantId: string;
   readonly linkKind: LinkKind;
+  /** The digest of the device cookie this request presented. */
+  readonly device: Buffer;
   readonly workspaceId: string;
   readonly organizationId: string;
   readonly expiresAt: Date;
@@ -76,7 +78,7 @@ const shareRow = z.object({
   link_id: z.uuid(),
   workspace_id: z.uuid(),
   organization_id: z.uuid(),
-  kind: z.enum(["calendar", "preview"]),
+  kind: z.enum(["calendar", "preview", "connect"]),
   expires_at: z.coerce.date(),
 });
 
@@ -120,6 +122,7 @@ export async function resolvePortal(pool: AppPool, headers: Headers): Promise<Po
     return {
       grantId: parsed.grant_id,
       linkKind: "review",
+      device,
       workspaceId: parsed.workspace_id,
       organizationId: parsed.organization_id,
       expiresAt: parsed.expires_at,
@@ -133,6 +136,7 @@ export async function resolvePortal(pool: AppPool, headers: Headers): Promise<Po
   return {
     grantId: parsed.link_id,
     linkKind: parsed.kind,
+    device,
     workspaceId: parsed.workspace_id,
     organizationId: parsed.organization_id,
     expiresAt: parsed.expires_at,

@@ -7,7 +7,7 @@ import { ApiError, request } from "../../http/client";
 const pageSchema = z.object({ nonce: z.string() });
 const answerSchema = z.object({ state: z.enum(["opened", "dead", "consumed", "unavailable"]) });
 
-export type ShareKind = "calendar" | "preview";
+export type ShareKind = "calendar" | "preview" | "connect";
 export type SharePhase =
   | "loading"
   | "ready"

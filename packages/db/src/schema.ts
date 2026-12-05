@@ -376,6 +376,7 @@ export const channels = app.table("channels", {
   nickname: text("nickname"),
   avatar: text("avatar"),
   connectionState: text("connection_state").notNull().default("needs_reconnect"),
+  connectedViaShareLinkId: uuid("connected_via_share_link_id"),
   stateReason: text("state_reason"),
   disabledFromState: text("disabled_from_state"),
   health: text("health"),
@@ -490,10 +491,12 @@ export const channelCredentials = app.table("channel_credentials", {
 export const oauthFlows = app.table("oauth_flows", {
   id: id(),
   workspaceId: uuid("workspace_id").notNull(),
-  userId: uuid("user_id").notNull(),
+  userId: uuid("user_id"),
   channelId: uuid("channel_id"),
   instanceHost: text("instance_host"),
   providerId: text("provider_id").notNull(),
+  shareLinkId: uuid("share_link_id"),
+  shareDevice: bytea("share_device"),
   stateHash: bytea("state_hash").notNull(),
   formatVersion: integer("format_version").notNull(),
   keyId: text("key_id").notNull(),
@@ -1072,6 +1075,31 @@ export const shareLinkItems = app.table(
     versionId: uuid("version_id").notNull(),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.linkId, table.postId] })],
+);
+
+// The provider a connect link connects, the host it fixes and the account the agency expects.
+export const shareLinkConnect = app.table(
+  "share_link_connect",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    instanceHost: text("instance_host"),
+    expectedAccount: text("expected_account"),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.linkId] })],
+);
+
+// One row per device that opened a connect link; the digest is never read by a runtime role.
+export const shareLinkDevices = app.table(
+  "share_link_devices",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    deviceCookieHash: bytea("device_cookie_hash").notNull(),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.linkId, table.deviceCookieHash] })],
 );
 
 // Saved text, templates, ideas and the mention lookup cache. Written only through their definers.

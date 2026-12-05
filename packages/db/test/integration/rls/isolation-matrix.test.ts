@@ -709,6 +709,25 @@ REGISTRY["app.share_link_items"] = {
   seed: [shareItemRow(WA, SHARE_LINK_A, PA), shareItemRow(WB, SHARE_LINK_B, PB)],
   insertForB: () => shareItemRow(WB, SHARE_LINK_B, PB),
 };
+// A connect link with its fact row or its device row, made by one statement so a row for another workspace needs no
+// link planted first.
+const connectChild = (table: "share_link_connect" | "share_link_devices", workspace: string, user: string) =>
+  `WITH made AS (
+     INSERT INTO app.share_links (workspace_id, kind, token_hash, created_by)
+     VALUES ('${workspace}', 'connect', sha256(convert_to('${randomUUID()}', 'UTF8')), '${user}') RETURNING id)
+   INSERT INTO app.${table} (workspace_id, link_id, ${table === "share_link_connect" ? "provider_id" : "device_cookie_hash"})
+   SELECT '${workspace}', made.id, ${
+     table === "share_link_connect" ? "'fixture_oauth'" : `sha256(convert_to('${randomUUID()}', 'UTF8'))`
+   } FROM made`;
+for (const table of ["share_link_connect", "share_link_devices"] as const) {
+  REGISTRY[`app.${table}`] = {
+    key: "workspace_id",
+    a: WA,
+    b: WB,
+    seed: [connectChild(table, WA, UA), connectChild(table, WB, UB)],
+    insertForB: () => connectChild(table, WB, UB),
+  };
+}
 const APPROVAL_POLICY_A = randomUUID();
 const APPROVAL_POLICY_B = randomUUID();
 const APPROVAL_STEP_A = randomUUID();
@@ -993,6 +1012,8 @@ const SEED_ORDER = [
   "app.content_comments",
   "app.share_links",
   "app.share_link_items",
+  "app.share_link_connect",
+  "app.share_link_devices",
   "app.snippets",
   "app.hashtag_groups",
   "app.templates",
@@ -1030,7 +1051,9 @@ beforeAll(async () => {
       await seed(admin);
       // The idempotency keys and decision addresses carry no runtime grant (runtime-grants.test.ts); the matrix plants the read so its
       // policies are the thing under test.
-      await admin.query("GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips TO shoutory_app");
+      await admin.query(
+        "GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips, app.share_link_devices TO shoutory_app",
+      );
       if (withGrants)
         await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${TABLES.join(", ")} TO shoutory_app`);
     });

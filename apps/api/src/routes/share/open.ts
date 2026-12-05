@@ -15,10 +15,10 @@ import { callOpen, type OpenFamily, registerLinkPage, settleOpen } from "../port
 
 // A share link is opened like a review link: by a POST from the page that loaded it, never by a GET, and the answer is
 // one shape whether or not a link exists. A preview is consumed by its first open; a calendar is not, and the latest
-// device to open it replaces the earlier one.
+// device to open it replaces the earlier one; a connect link keeps a session for each device that opened it.
 const openBody = z.strictObject({
   token: secretSchema,
-  kind: z.enum(["calendar", "preview"]),
+  kind: z.enum(["calendar", "preview", "connect"]),
   nonce: z.string().min(1).max(64).optional(),
   remember: z.boolean(),
 });

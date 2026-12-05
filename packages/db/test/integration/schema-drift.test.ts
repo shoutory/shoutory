@@ -117,6 +117,8 @@ const MIGRATED_TABLES = [
   "app.rss_items",
   "app.schema_migrations",
   "app.session_step_ups",
+  "app.share_link_connect",
+  "app.share_link_devices",
   "app.share_link_items",
   "app.share_links",
   "app.snippets",

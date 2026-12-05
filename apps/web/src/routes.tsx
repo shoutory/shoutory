@@ -50,6 +50,7 @@ import { PostsPage } from "./features/posts/posts-list";
 import { QueuesPage } from "./features/queues/queues-page";
 import { RecurrencePage } from "./features/recurrence/recurrence-page";
 import { RssPage } from "./features/rss/rss-page";
+import { ShareConnectPage } from "./features/share/share-connect";
 import { SharePreviewPage } from "./features/share/share-preview";
 import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
@@ -97,6 +98,7 @@ const TITLES = {
   shareLinks: msg({ id: "share_links.title", message: "Share links" }),
   shareCalendar: msg({ id: "share.calendar.title", message: "Planned posts" }),
   sharePreview: msg({ id: "share.preview.title", message: "A post to read" }),
+  shareConnect: msg({ id: "share.connect.title", message: "Connect your account" }),
   socialDone: msg({ id: "auth.social.done.title", message: "Finishing up" }),
   socialError: msg({ id: "auth.social.error.title", message: "We could not sign you in" }),
   sessionExpired: msg({ id: "system.session_expired.title", message: "Your session has ended" }),
@@ -234,6 +236,8 @@ export const routes: RouteObject[] = [
       },
       // And for a preview link, which shows one post once.
       { path: "share/preview", handle: handle(TITLES.sharePreview), element: <SharePreviewPage /> },
+      // And for a connect link, where a client connects their own account.
+      { path: "share/connect", handle: handle(TITLES.shareConnect), element: <ShareConnectPage /> },
       {
         path: "portal",
         element: <PortalShellPage />,

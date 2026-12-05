@@ -37,6 +37,15 @@ const secretKind = ({ manifest }: HealthProvider) =>
     ? manifest.auth.method
     : null;
 
+// A client can connect through a link when the provider authorizes by redirect and needs nothing typed but a host,
+// which the link then fixes: no account to type, no pasted secret.
+export const linkable = (provider: HealthProvider): boolean =>
+  provider.adapter.connect?.authorize !== undefined &&
+  provider.adapter.connect.exchangeCode !== undefined &&
+  !needsLoginHint(provider) &&
+  secretKind(provider) === null;
+export { needsInstanceHost };
+
 // A provider whose server fetches documents from this app can only connect when the app is reachable over public https.
 function needsPublicOrigin({ adapter }: HealthProvider, publicOrigin: string): boolean {
   if (adapter.connect?.publicDocuments === undefined) return false;
@@ -68,6 +77,7 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
         lifecycle: provider.manifest.lifecycle,
         auth_kind: provider.manifest.auth.method,
         connectable: provider.adapter.connect !== undefined,
+        linkable: linkable(provider),
         needs_instance_host: needsInstanceHost(provider),
         needs_login_hint: needsLoginHint(provider),
         secret_kind: secretKind(provider),

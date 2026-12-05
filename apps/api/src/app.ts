@@ -258,7 +258,7 @@ function registerPlanningRoutes(
   registerShareOpen(app, options.auth, options.pool);
   registerShareView(app, options.pool);
   registerSharePreview(app, options.auth, options.pool, options.commentChallenge);
-  registerShareLinks(app, options.auth);
+  registerShareLinks(app, options.auth, providers);
   registerPortalContacts(app, options.auth);
   registerPortalReview(app, options.auth, options.pool, providers, options.logger);
   registerPortalComments(app, options.auth, options.pool, options.commentChallenge);
@@ -299,7 +299,7 @@ export function createApp(options: AppOptions): App {
   const providers = channelRoutes?.check.providers ?? {};
   registerPlanningRoutes(app, providers, options);
   registerCalendar(app, providers, options);
-  if (channelRoutes) registerConnect(app, options.auth, channelRoutes.connect, channelRoutes.secrets);
+  if (channelRoutes) registerConnect(app, options.auth, channelRoutes);
   if (channelRoutes) registerMentions(app, channelRoutes.check);
   registerProviders(app, providers, options.publicOrigin);
   registerProviderMetadata(app, providers, options.publicOrigin, {

@@ -1,7 +1,7 @@
 import type { Draft } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
 
-const UNREACHABLE = ["disabled", "disconnected", "revoked_by_provider"];
+const UNREACHABLE = ["disabled", "disconnected", "revoked_by_provider", "pending_confirmation"];
 
 /**
  * The variants of a draft whose channel is still in the workspace and can be reached, and the channels left out: one that

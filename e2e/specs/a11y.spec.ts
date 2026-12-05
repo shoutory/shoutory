@@ -57,7 +57,7 @@ for (const [mode, titleId, fieldId] of STEP_UP_MODES) {
 
 // The gate of a share link, before it is opened and after each way the open can end, on the narrowest screen.
 for (const locale of LOCALES) {
-  for (const kind of ["calendar", "preview"] as const) {
+  for (const kind of ["calendar", "preview", "connect"] as const) {
     for (const state of SHARE_GATE_STATES) {
       test(`axe finds no violation on the ${kind} link gate in its ${state} state (390 px, ${locale})`, async ({
         browser,

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   byText,
   callsTo,
@@ -11,6 +11,13 @@ import {
   stubApi,
 } from "../../../test/support/app";
 
+// The page takes its day from the Temporal clock, which a fake Date does not reach, so the day is the test's own: a
+// Wednesday, whose week is the same in every zone, and the items sit on it. No test depends on the day it runs.
+const TODAY = "2026-12-02";
+vi.mock("../calendar/calendar-dates", async (original) => ({
+  ...(await original<typeof import("../calendar/calendar-dates")>()),
+  todayIn: () => TODAY,
+}));
 afterEach(closeApp);
 // The route loads the page on first use; loading it first keeps a slow first import out of the waits.
 beforeAll(() => import("./share-calendar"));
@@ -21,7 +28,7 @@ const openButton = (host: HTMLElement) => byText(host, "button", "Open the calen
 const window = { from: "2026-01-01T00:00:00.000Z", to: "2026-01-09T00:00:00.000Z" };
 const item = (over: Record<string, unknown> = {}) => ({
   ref: 1,
-  local_due: `${new Date().toISOString().slice(0, 11)}10:00`,
+  local_due: `${TODAY}T10:00`,
   due_tz: "Europe/Berlin",
   status: "scheduled",
   excerpt: "A shared excerpt",

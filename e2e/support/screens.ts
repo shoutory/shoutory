@@ -184,6 +184,11 @@ const SHARE_PREVIEW = {
   can_comment: true,
   expires_at: "2099-06-15T09:00:00.000Z",
 };
+const SHARE_CONNECT = {
+  provider: { id: "fixture_oauth", name: "Acme Network" },
+  instance_host: null,
+  expires_at: "2099-06-15T09:00:00.000Z",
+};
 const shareScreen = (
   id: string,
   pattern: string,
@@ -207,7 +212,7 @@ export const SHARE_GATE_STATES = ["ready", "dead", "used", "unavailable"] as con
 const OPEN_ENDS = { ready: "opened", dead: "dead", used: "consumed", unavailable: "unavailable" } as const;
 export async function openShareGate(
   page: Page,
-  kind: "calendar" | "preview",
+  kind: "calendar" | "preview" | "connect",
   state: (typeof SHARE_GATE_STATES)[number],
 ): Promise<void> {
   await page.route("**/api/share/page", (route) => route.fulfill({ json: { data: { nonce: "e2e-nonce" } } }));
@@ -1165,6 +1170,7 @@ export const SCREENS: readonly Screen[] = [
   portalScreen("portal-request", "/portal/r/:request", `/portal/r/${PORTAL_REQUEST}`),
   shareScreen("share-calendar", "/share/calendar", "/share/calendar", SHARE_CALENDAR, ["calendar-grid"]),
   shareScreen("share-preview", "/share/preview", "/share/preview", SHARE_PREVIEW),
+  shareScreen("share-connect", "/share/connect", "/share/connect", SHARE_CONNECT),
   {
     id: "review-dead",
     pattern: "/review",

@@ -184,6 +184,40 @@ describe("rename", () => {
   });
 });
 
+describe("a channel a client connected", () => {
+  const waiting = () =>
+    answer({ connection_state: "pending_confirmation", actions: ["confirm", "rename", "disconnect"] });
+
+  it("says it waits for confirmation, offers Confirm channel once while it runs, and reads Connected after", async () => {
+    const pending = deferred();
+    const moves: string[] = [];
+    const { host } = await visit({
+      channel: waiting,
+      move: (move) => {
+        moves.push(move);
+        return pending.answer();
+      },
+    });
+    expect(textOf(host, "detail-state")).toBe("Waiting for confirmation");
+    expect(byId(host, "detail-disable")).toBeNull();
+    click(byId(host, "detail-confirm") as HTMLElement);
+    click(byId(host, "detail-confirm") as HTMLElement);
+    expect(byId(host, "detail-confirm")?.getAttribute("aria-busy")).toBe("true");
+    await act(async () => pending.release(answer({ actions: FULL })));
+    expect(moves).toEqual(["confirm"]);
+    expect(textOf(host, "detail-state")).toBe("Connected");
+    expect(byId(host, "detail-confirm")).toBeNull();
+  });
+
+  it("keeps the channel waiting and says so when the server refuses", async () => {
+    const { host } = await visit({ channel: waiting, move: () => refusal("conflict", 409) });
+    click(byId(host, "detail-confirm") as HTMLElement);
+    await settle();
+    expect(byId(host, "detail-move-error")).not.toBeNull();
+    expect(textOf(host, "detail-state")).toBe("Waiting for confirmation");
+  });
+});
+
 describe("turn off and on", () => {
   it("turns the channel off once, and offers Turn on from the answer's own actions", async () => {
     const pending = deferred();

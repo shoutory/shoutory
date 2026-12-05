@@ -32,12 +32,18 @@ const providersSchema = z.array(
     display_name: z.string(),
     secret_kind: z.enum(["bot_token", "webhook_url"]).nullable().default(null),
     capabilities: z.array(z.string()).default([]),
+    linkable: z.boolean().default(false),
+    needs_instance_host: z.boolean().default(false),
   }),
 );
 export interface ProviderInfo {
   readonly name: string;
   readonly secretKind: "bot_token" | "webhook_url" | null;
   readonly capabilities: readonly string[];
+  /** A client can connect it through a link. */
+  readonly linkable: boolean;
+  /** The host a link for it fixes must be typed. */
+  readonly needsHost: boolean;
 }
 
 // A failed read never fails the page: the platform shows by its id and no chips.
@@ -52,7 +58,13 @@ export function useProviderNames(ws: string): ReadonlyMap<string, ProviderInfo> 
           new Map(
             providers.map((one) => [
               one.id,
-              { name: one.display_name, secretKind: one.secret_kind, capabilities: one.capabilities },
+              {
+                name: one.display_name,
+                secretKind: one.secret_kind,
+                capabilities: one.capabilities,
+                linkable: one.linkable,
+                needsHost: one.needs_instance_host,
+              },
             ]),
           ),
         ),
@@ -80,6 +92,10 @@ export function useWords() {
         t({ id: "connect.result.state.revoked_by_provider", message: "Access removed" }),
       ],
       ["disabled", t({ id: "connect.result.state.disabled", message: "Turned off" })],
+      [
+        "pending_confirmation",
+        t({ id: "connect.result.state.pending_confirmation", message: "Waiting for confirmation" }),
+      ],
     ]),
     unknownState: t({ id: "connect.result.state.unknown", message: "Unknown" }),
     health: new Map([
@@ -104,8 +120,8 @@ export function useWords() {
 export type Words = ReturnType<typeof useWords>;
 
 // A capability the page has no word for is not shown: a raw id is never a label.
-export function CapabilityChips({ info, words }: { info: ProviderInfo | undefined; words: Words }) {
-  const shown = (info?.capabilities ?? []).flatMap((one) => words.capability.get(one) ?? []);
+export function CapabilityChips({ capabilities, words }: { capabilities: readonly string[]; words: Words }) {
+  const shown = capabilities.flatMap((one) => words.capability.get(one) ?? []);
   if (shown.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-2">

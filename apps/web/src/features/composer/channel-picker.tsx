@@ -96,10 +96,7 @@ function Group({
             </span>
           ) : null}
         </h3>
-        <CapabilityChips
-          info={{ name, secretKind: null, capabilities: provider?.capabilities ?? [] }}
-          words={words}
-        />
+        <CapabilityChips capabilities={provider?.capabilities ?? []} words={words} />
       </div>
       {channels.map((channel) => (
         <ChannelRow key={channel.id} channel={channel} workspace={workspace} />

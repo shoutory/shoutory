@@ -16,20 +16,24 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { type ProviderInfo, useProviderNames } from "../channels/channel-facts";
 
-// The links a client opens without a seat: a calendar of planned posts and a one-post preview. A link is shown once,
-// when it is made; the list afterwards holds what tells links apart and nothing that opens one.
-type Kind = "calendar" | "preview";
+// The links a client opens without a seat: a calendar of planned posts, a one-post preview and a connect link where the
+// client connects their own account. A link is shown once, when it is made; the list afterwards holds what tells links
+// apart and nothing that opens one.
+type Kind = "calendar" | "preview" | "connect";
 const DAYS = [7, 14, 30, 90] as const;
 const PAGE = 50;
 const linkRow = z.object({
   id: z.string(),
-  kind: z.enum(["calendar", "preview"]),
+  kind: z.enum(["calendar", "preview", "connect"]),
   expires_at: z.iso.datetime({ offset: true }),
   revoked_at: z.iso.datetime({ offset: true }).nullable(),
   consumed_at: z.iso.datetime({ offset: true }).nullable(),
   created_at: z.iso.datetime({ offset: true }),
   post_title: z.string().nullable(),
+  provider_id: z.string().nullable().default(null),
+  instance_host: z.string().nullable().default(null),
 });
 const linkPage = z.object({ data: z.array(linkRow), meta: z.object({ next_cursor: z.string().nullable() }) });
 const created = z.object({ url: z.string() });
@@ -94,10 +98,65 @@ function Made({ url, onClose }: { url: string; onClose: () => void }) {
   );
 }
 
+type Providers = ReadonlyMap<string, ProviderInfo>;
+
+// The provider a connect link connects, the host it fixes where the provider has hosts, and the account the agency
+// expects, which is optional.
+function useConnectFacts(providers: Providers) {
+  const [provider, setProvider] = useState([...providers.keys()][0] ?? "");
+  const [host, setHost] = useState("");
+  const [expected, setExpected] = useState("");
+  const needsHost = providers.get(provider)?.needsHost === true;
+  const body = () => ({
+    provider_id: provider,
+    ...(needsHost ? { instance_host: host.trim() } : {}),
+    ...(expected.trim() === "" ? {} : { expected_account: expected.trim() }),
+  });
+  return { provider, setProvider, host, setHost, expected, setExpected, needsHost, body };
+}
+
+function ConnectFields({
+  providers,
+  facts,
+}: {
+  providers: Providers;
+  facts: ReturnType<typeof useConnectFacts>;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <Select
+        label={t({ id: "client_links.provider", message: "Platform" })}
+        testId="client-link-provider"
+        value={facts.provider}
+        onChange={facts.setProvider}
+        options={[...providers].map(([id, info]) => ({ value: id, label: info.name }))}
+      />
+      {facts.needsHost ? (
+        <TextField
+          label={t({ id: "client_links.host", message: "Server address" })}
+          testId="client-link-host"
+          value={facts.host}
+          onChange={facts.setHost}
+          ltr
+        />
+      ) : null}
+      <TextField
+        label={t({ id: "client_links.expected", message: "Account you expect (optional)" })}
+        testId="client-link-expected"
+        value={facts.expected}
+        onChange={facts.setExpected}
+        ltr
+      />
+    </>
+  );
+}
+
 function CreateForm(props: {
   workspaceId: string;
   kind: Kind;
   postId?: string;
+  providers: Providers;
   onMade: () => void;
   onClose: () => void;
 }) {
@@ -105,11 +164,13 @@ function CreateForm(props: {
   const prefs = useFormatPrefs();
   const [days, setDays] = useState("14");
   const [url, setUrl] = useState<string | null>(null);
+  const facts = useConnectFacts(props.providers);
   const create = useChange(async () => {
     const body = {
       kind: props.kind,
       expires_in_days: Number(days),
       ...(props.postId === undefined ? {} : { post_id: props.postId }),
+      ...(props.kind === "connect" ? facts.body() : {}),
     };
     const made = await request(created, `/api/v1/workspaces/${props.workspaceId}/share-links`, {
       method: "POST",
@@ -127,13 +188,21 @@ function CreateForm(props: {
             The client sees the planned posts of this workspace, read only. Opening the link on a new device
             ends it on the old one.
           </Trans>
-        ) : (
+        ) : null}
+        {props.kind === "preview" ? (
           <Trans id="client_links.about_preview">
             The client sees this post as it is now, and may leave one comment. The link opens on one device
             only.
           </Trans>
-        )}
+        ) : null}
+        {props.kind === "connect" ? (
+          <Trans id="client_links.about_connect">
+            The client connects their own account, on as many devices as they like. The channel waits for you
+            to confirm it before any post goes out through it.
+          </Trans>
+        ) : null}
       </p>
+      {props.kind === "connect" ? <ConnectFields providers={props.providers} facts={facts} /> : null}
       <Select
         label={t({ id: "client_links.expires", message: "The link works for" })}
         testId="client-link-days"
@@ -175,33 +244,36 @@ export function SharePreviewButton({ workspaceId, postId }: { workspaceId: strin
   const workspace = data.workspaces.find((candidate) => candidate.id === workspaceId);
   if (!workspace || workspace.organization_type === "personal" || !allowed) return null;
   return (
-    <MakeClientLink workspaceId={workspaceId} kind="preview" postId={postId}>
+    <MakeClientLink workspaceId={workspaceId} kind="preview" postId={postId} providers={NO_PROVIDERS}>
       <Trans id="client_links.make_preview">Share preview</Trans>
     </MakeClientLink>
   );
 }
 
 // A button that opens the dialog making one link; a preview names its post.
+const NO_PROVIDERS: Providers = new Map();
+
 function MakeClientLink({
   workspaceId,
   kind,
   postId,
+  providers,
   onMade = () => undefined,
   children,
 }: {
   workspaceId: string;
   kind: Kind;
   postId?: string;
+  providers: Providers;
   onMade?: () => void;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const title =
-    kind === "calendar" ? (
-      <Trans id="client_links.title_calendar">Share the calendar</Trans>
-    ) : (
-      <Trans id="client_links.title_preview">Share this post</Trans>
-    );
+  const title = {
+    calendar: <Trans id="client_links.title_calendar">Share the calendar</Trans>,
+    preview: <Trans id="client_links.title_preview">Share this post</Trans>,
+    connect: <Trans id="client_links.title_connect">Share a connect link</Trans>,
+  }[kind];
   return (
     <>
       <Button data-testid={`make-${kind}-link`} onPress={() => setOpen(true)}>
@@ -212,6 +284,7 @@ function MakeClientLink({
           workspaceId={workspaceId}
           kind={kind}
           {...(postId === undefined ? {} : { postId })}
+          providers={providers}
           onMade={onMade}
           onClose={() => setOpen(false)}
         />
@@ -234,7 +307,23 @@ function Status({ row }: { row: Row }) {
   return <Trans id="client_links.status.active">Active</Trans>;
 }
 
-function Label({ row }: { row: Row }) {
+function Label({ row, names }: { row: Row; names: Providers }) {
+  if (row.kind === "connect") {
+    const provider = row.provider_id ?? "";
+    return (
+      <>
+        <Trans id="client_links.kind_connect">Connect link</Trans>
+        {": "}
+        <DirText>{names.get(provider)?.name ?? provider}</DirText>
+        {row.instance_host === null ? null : (
+          <>
+            {" · "}
+            <DirText dir="ltr">{row.instance_host}</DirText>
+          </>
+        )}
+      </>
+    );
+  }
   if (row.kind === "preview")
     return (
       <>
@@ -277,7 +366,7 @@ function Columns() {
   );
 }
 
-function Table({ rows, onRevoke }: { rows: Row[]; onRevoke: (row: Row) => void }) {
+function Table({ rows, names, onRevoke }: { rows: Row[]; names: Providers; onRevoke: (row: Row) => void }) {
   const { t } = useLingui();
   return (
     <div className="overflow-x-auto" data-testid="client-links-scroll">
@@ -290,7 +379,7 @@ function Table({ rows, onRevoke }: { rows: Row[]; onRevoke: (row: Row) => void }
           {rows.map((row) => (
             <tr key={row.id} data-testid="client-link-row" data-kind={row.kind}>
               <td className="py-2 pe-5 wrap-anywhere" id={`client-link-label-${row.id}`}>
-                <Label row={row} />
+                <Label row={row} names={names} />
               </td>
               <td className="py-2 pe-5">
                 <Status row={row} />
@@ -335,7 +424,8 @@ function More({ path, onRead }: { path: string; onRead: (page: Page) => void }) 
   );
 }
 
-function Rows({ path, stamp, onRevoke }: { path: string; stamp: number; onRevoke: (row: Row) => void }) {
+function Rows(props: { path: string; stamp: number; names: Providers; onRevoke: (row: Row) => void }) {
+  const { path, stamp, names, onRevoke } = props;
   const { state, reload } = useLoad(linkPage, path, stamp, readPage);
   // Pages read after the first belong to the answer they followed: a reload of the first page drops them.
   const [later, setLater] = useState<{ after: unknown; rows: Row[]; cursor: string | null } | null>(null);
@@ -353,7 +443,7 @@ function Rows({ path, stamp, onRevoke }: { path: string; stamp: number; onRevoke
           );
         return (
           <>
-            <Table rows={rows} onRevoke={onRevoke} />
+            <Table rows={rows} names={names} onRevoke={onRevoke} />
             {cursor === null ? null : (
               <More
                 path={`${path}&cursor=${encodeURIComponent(cursor)}`}
@@ -373,11 +463,57 @@ function Rows({ path, stamp, onRevoke }: { path: string; stamp: number; onRevoke
   );
 }
 
-export function ClientLinks({ workspace, onHeading }: { workspace: Workspace; onHeading: () => void }) {
+// The ways to make a link and the filter of the list. A connect link is offered only when a provider can be linked.
+function Actions(props: {
+  workspaceId: string;
+  linkable: Providers;
+  kind: string;
+  onKind: (kind: string) => void;
+  onMade: () => void;
+}) {
   const { t } = useLingui();
+  return (
+    <div className="flex flex-wrap items-end gap-5">
+      <MakeClientLink
+        workspaceId={props.workspaceId}
+        kind="calendar"
+        providers={NO_PROVIDERS}
+        onMade={props.onMade}
+      >
+        <Trans id="client_links.make_calendar">Share the calendar</Trans>
+      </MakeClientLink>
+      {props.linkable.size === 0 ? null : (
+        <MakeClientLink
+          workspaceId={props.workspaceId}
+          kind="connect"
+          providers={props.linkable}
+          onMade={props.onMade}
+        >
+          <Trans id="client_links.make_connect">Share a connect link</Trans>
+        </MakeClientLink>
+      )}
+      <Select
+        label={t({ id: "client_links.filter", message: "Show" })}
+        testId="client-link-kind"
+        value={props.kind}
+        onChange={props.onKind}
+        options={[
+          { value: "all", label: t({ id: "client_links.filter_all", message: "All links" }) },
+          { value: "calendar", label: t({ id: "client_links.filter_calendar", message: "Calendar links" }) },
+          { value: "preview", label: t({ id: "client_links.filter_preview", message: "Post links" }) },
+          { value: "connect", label: t({ id: "client_links.filter_connect", message: "Connect links" }) },
+        ]}
+      />
+    </div>
+  );
+}
+
+export function ClientLinks({ workspace, onHeading }: { workspace: Workspace; onHeading: () => void }) {
   const [stamp, setStamp] = useState(0);
   const [kind, setKind] = useState("all");
   const [revoking, setRevoking] = useState<Row | null>(null);
+  const names = useProviderNames(workspace.id);
+  const linkable = new Map([...names].filter(([, info]) => info.linkable));
   const refresh = () => setStamp((now) => now + 1);
   const filter = kind === "all" ? "" : `&kind=${kind}`;
   const run = async () => {
@@ -388,30 +524,13 @@ export function ClientLinks({ workspace, onHeading }: { workspace: Workspace; on
   return (
     <section className="flex flex-col gap-5">
       <h2 className="font-heading text-xl">
-        <Trans id="client_links.heading">Calendar and post links</Trans>
+        <Trans id="client_links.heading">Shared links</Trans>
       </h2>
-      <div className="flex flex-wrap items-end gap-5">
-        <MakeClientLink workspaceId={workspace.id} kind="calendar" onMade={refresh}>
-          <Trans id="client_links.make_calendar">Share the calendar</Trans>
-        </MakeClientLink>
-        <Select
-          label={t({ id: "client_links.filter", message: "Show" })}
-          testId="client-link-kind"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "all", label: t({ id: "client_links.filter_all", message: "All links" }) },
-            {
-              value: "calendar",
-              label: t({ id: "client_links.filter_calendar", message: "Calendar links" }),
-            },
-            { value: "preview", label: t({ id: "client_links.filter_preview", message: "Post links" }) },
-          ]}
-        />
-      </div>
+      <Actions workspaceId={workspace.id} linkable={linkable} kind={kind} onKind={setKind} onMade={refresh} />
       <Rows
         path={`/api/v1/workspaces/${workspace.id}/share-links?limit=${PAGE}${filter}`}
         stamp={stamp}
+        names={names}
         onRevoke={setRevoking}
       />
       <ConfirmChange
