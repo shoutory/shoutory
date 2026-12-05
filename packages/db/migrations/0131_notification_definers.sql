@@ -367,9 +367,10 @@ REVOKE ALL ON FUNCTION app.notice_create(uuid, uuid, text, uuid, text, jsonb),
   app.notification_mark_read(uuid, uuid), app.notification_mark_all_read(uuid),
   app.notification_events_after(uuid, xid8, uuid, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.notice_create(uuid, uuid, text, uuid, text, jsonb),
-  app.notification_fan_out(text, uuid, uuid, jsonb), app.notification_events_since(xid8, uuid, integer)
-  TO shoutory_worker;
+  app.notification_fan_out(text, uuid, uuid, jsonb) TO shoutory_worker;
+-- The stream's reader runs on the application pool, as the calendar's does.
 GRANT EXECUTE ON FUNCTION app.notification_mark_read(uuid, uuid), app.notification_mark_all_read(uuid),
-  app.notification_events_after(uuid, xid8, uuid, integer) TO shoutory_app;
+  app.notification_events_after(uuid, xid8, uuid, integer), app.notification_events_since(xid8, uuid, integer)
+  TO shoutory_app;
 
 RESET ROLE;

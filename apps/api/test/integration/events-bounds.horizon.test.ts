@@ -197,7 +197,9 @@ describe("a stream that falls behind", () => {
     }
     const got = await reading;
     const variants = await variantsOf(operations);
-    const ofMine = got.filter((event) => variants.has(event.variantId));
+    const ofMine = got.flatMap((event) =>
+      event.type === "state" && variants.has(event.variantId) ? [event] : [],
+    );
     expect(new Set(ofMine.map((event) => event.variantId)).size).toBe(600);
     expect((await stalled.next(0)).dropped).toBe(true);
     expect((await healthy.next(0)).dropped).toBe(false);

@@ -81,11 +81,24 @@ interface Context {
 }
 
 const send = (sink: Sink, event: StreamEvent) =>
-  sink.event({
-    event: "post.state_changed",
-    id: `${event.xid}:${event.id}`,
-    data: JSON.stringify({ post_id: event.postId, variant_id: event.variantId, state: event.state }),
-  });
+  event.type === "state"
+    ? sink.event({
+        event: "post.state_changed",
+        id: `${event.xid}:${event.id}`,
+        data: JSON.stringify({ post_id: event.postId, variant_id: event.variantId, state: event.state }),
+      })
+    : sink.event({
+        event: "notification.created",
+        id: `${event.xid}:${event.id}`,
+        data: JSON.stringify({ id: event.id, kind: event.kind }),
+      });
+
+/** Where each kind of event has been read to: the two come from two tables, so each has its own cursor. */
+interface Cursors {
+  state: Cursor;
+  notice: Cursor;
+}
+const both = (at: Cursor): Cursors => ({ state: at, notice: at });
 
 interface ReplayRow {
   xid: string;
@@ -97,10 +110,33 @@ interface ReplayRow {
   horizon: string | null;
 }
 
-/** One page after the cursor in a fresh tenant scope, or null when the cursor is older than the outbox keeps. */
-async function replayPage(context: Context, at: Cursor): Promise<ReplayRow[] | null> {
+interface NoticeReplayRow {
+  xid: string;
+  id: string;
+  kind: string;
+  horizon: string | null;
+}
+
+/** A page of one kind of event after a cursor, and the horizon it was read at. */
+interface Replayed {
+  readonly events: StreamEvent[];
+  readonly horizon: string | null;
+  readonly full: boolean;
+}
+
+const asPage = <R extends { horizon: string | null }>(
+  rows: R[],
+  make: (row: R) => StreamEvent,
+): Replayed => ({
+  events: rows.filter((row) => row.horizon === null).map(make),
+  horizon: rows.find((row) => row.horizon !== null)?.horizon ?? null,
+  full: rows.filter((row) => row.horizon === null).length >= PAGE,
+});
+
+/** One page of state changes after the cursor in a fresh tenant scope, or null when the cursor is older than the outbox keeps. */
+async function replayPage(context: Context, at: Cursor): Promise<Replayed | null> {
   try {
-    return await context.scoped(
+    const rows = await context.scoped(
       false,
       async (tx) =>
         (
@@ -112,33 +148,64 @@ async function replayPage(context: Context, at: Cursor): Promise<ReplayRow[] | n
           ])
         ).rows,
     );
+    return asPage(rows, eventOfRow);
   } catch (error) {
     if ((error as { code?: string }).code === "SH410") return null;
     throw error;
   }
 }
 
+/** One page of the caller's own notifications after the cursor. */
+async function noticePage(context: Context, at: Cursor): Promise<Replayed> {
+  const rows = await context.scoped(
+    false,
+    async (tx) =>
+      (
+        await tx.query<NoticeReplayRow>(
+          "SELECT * FROM app.notification_events_after($1, $2::xid8, $3::uuid, $4)",
+          [context.workspaceId, at.xid.toString(), at.id, PAGE],
+        )
+      ).rows,
+  );
+  return asPage(rows, (row) => ({ type: "notice", xid: row.xid, id: row.id, kind: row.kind }));
+}
+
+const keyOf = (event: StreamEvent): Cursor => ({ xid: BigInt(event.xid), id: event.id });
+const order = (a: Cursor, b: Cursor): number =>
+  a.xid === b.xid ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.xid < b.xid ? -1 : 1;
+
 /**
- * Sends what the client missed after its cursor, a page at a time. A cursor that is too old, or that would take more than
- * a few pages, gets a reset instead: the client fetches again.
+ * Sends what the client missed after its cursor, a page at a time, the two kinds of event merged into the one cursor
+ * order: a page that came back full reaches only as far as its last row, so nothing beyond the shorter reach is sent
+ * until the next page is read from there. A cursor that is too old, or that would take more than a few pages, gets a
+ * reset instead: the client fetches again.
  */
-async function replay(sink: Sink, context: Context, from: Cursor): Promise<Cursor | "reset"> {
+async function replay(sink: Sink, context: Context, from: Cursor): Promise<Cursors | "reset"> {
   let at = from;
   for (let pages = 0; pages < MAX_REPLAY_PAGES; pages += 1) {
-    const rows = await replayPage(context, at);
-    if (rows === null) return "reset";
-    const events = rows.filter((row) => row.horizon === null);
-    for (const row of events) await send(sink, eventOfRow(row));
-    const horizon = rows.find((row) => row.horizon !== null)?.horizon;
-    // A short page has seen every row below the horizon, so the stream goes on live from it.
-    if (events.length < PAGE) return horizon ? { xid: BigInt(horizon) - 1n, id: MAX_UUID } : at;
-    const last = events[events.length - 1] as ReplayRow;
-    at = { xid: BigInt(last.xid), id: last.id };
+    const [state, notice] = await Promise.all([replayPage(context, at), noticePage(context, at)]);
+    if (state === null) return "reset";
+    const reach = [state, notice]
+      .filter((page) => page.full)
+      .map((page) => keyOf(page.events.at(-1) as StreamEvent));
+    const bound =
+      reach.length === 0 ? undefined : reach.reduce((low, next) => (order(next, low) < 0 ? next : low));
+    const merged = [...state.events, ...notice.events]
+      .filter((event) => bound === undefined || order(keyOf(event), bound) <= 0)
+      .sort((a, b) => order(keyOf(a), keyOf(b)));
+    for (const event of merged) await send(sink, event);
+    // A short page has seen every row below its horizon, so the stream goes on live from it.
+    if (bound === undefined) return { state: liveFrom(state, at), notice: liveFrom(notice, at) };
+    at = bound;
   }
   return "reset";
 }
 
+const liveFrom = (page: Replayed, at: Cursor): Cursor =>
+  page.horizon ? { xid: BigInt(page.horizon) - 1n, id: MAX_UUID } : at;
+
 const eventOfRow = (row: ReplayRow): StreamEvent => ({
+  type: "state",
   xid: row.xid,
   id: row.id,
   postId: row.post_id,
@@ -159,8 +226,8 @@ async function stillAllowed(context: Context): Promise<boolean> {
   }
 }
 
-async function live(sink: Sink, context: Context, subscription: Subscription, from: Cursor): Promise<void> {
-  let at = from;
+async function live(sink: Sink, context: Context, subscription: Subscription, from: Cursors): Promise<void> {
+  const at = { ...from };
   const deadline = context.now() + LIFETIME_MS;
   let nextTick = Date.now() + context.hub.tickMs;
   while (!sink.aborted) {
@@ -170,9 +237,9 @@ async function live(sink: Sink, context: Context, subscription: Subscription, fr
       if (!sink.aborted) await sink.event({ event: "reset", data: "{}" });
       return;
     }
-    for (const event of events.filter((one) => after(one, at))) {
+    for (const event of events.filter((one) => after(one, at[one.type]))) {
       await send(sink, event);
-      at = { xid: BigInt(event.xid), id: event.id };
+      at[event.type] = keyOf(event);
     }
     if (Date.now() < nextTick) continue;
     nextTick = Date.now() + context.hub.tickMs;
@@ -217,7 +284,7 @@ async function failed(sink: Sink, context: Context, error: unknown): Promise<voi
 async function pump(sink: Sink, context: Context, subscription: Subscription, start: Start): Promise<void> {
   // A stream with no usable cursor starts from now: events committed before it opened are not sent to it.
   const fromNow: Cursor = { xid: start.horizon - 1n, id: MAX_UUID };
-  let at = start.cursor ?? fromNow;
+  let at = both(start.cursor ?? fromNow);
   // A client that goes away frees its slot at once, not at the next tick.
   sink.onAbort(() => subscription.release());
   try {
@@ -225,7 +292,7 @@ async function pump(sink: Sink, context: Context, subscription: Subscription, st
     if (start.cursor) {
       const replayed = await replay(sink, context, start.cursor);
       reset = replayed === "reset";
-      at = replayed === "reset" ? fromNow : replayed;
+      at = replayed === "reset" ? both(fromNow) : replayed;
     }
     if (reset) await sink.event({ event: "reset", data: "{}" });
     await live(sink, context, subscription, at);

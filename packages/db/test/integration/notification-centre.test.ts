@@ -392,7 +392,7 @@ const calls: [string, (ws: string, outside: string, operation: string) => Call][
     (ws) => ({
       sql: "SELECT * FROM app.notification_events_since(pg_current_xact_id(), $1::uuid, 10)",
       params: [MAX_UUID],
-      legit: [READER, "worker"],
+      legit: [READER, "app"],
       refused: [
         [seat(U.admin, ws), "app"],
         [LEDGER, "worker"],

@@ -95,3 +95,25 @@ describe("a notification event reaches only its recipient's stream", () => {
     expect(stream.text()).not.toContain(SECRET);
   });
 });
+
+describe("a member whose role cannot see the workspace's posts", () => {
+  it("is refused the stream with 403 and still reads the list and the count, without live updates", async () => {
+    const limited = await signedUser(fx, "notification-limited");
+    await fx.admin(async (client) => {
+      const role = await client.query(
+        "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, 'nobody', 'Nobody', '{}') RETURNING id",
+        [ws],
+      );
+      await client.query(
+        "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
+        [ws, limited.id, role.rows[0].id],
+      );
+    });
+    const stream = await connect(limited);
+    expect(stream.status).toBe(403);
+    await notify(ws, limited);
+    const read = (path: string) =>
+      fx.request(`/api/v1/workspaces/${ws}/notifications${path}`, { headers: { cookie: limited.cookie } });
+    expect([(await read("")).status, (await read("/count")).status]).toEqual([200, 200]);
+  });
+});

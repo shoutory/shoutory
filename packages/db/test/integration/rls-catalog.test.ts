@@ -881,7 +881,7 @@ const DEFINERS: Definer[] = [
   {
     name: "notification_events_since",
     args: "after_xid xid8, after_id uuid, lim integer",
-    callers: ["shoutory_worker"],
+    callers: ["shoutory_app"],
   },
   { name: "notifications_notify", args: "", callers: [], helper: true },
   { name: "user_locale_set", args: "p_user_id uuid, p_locale text", callers: ["shoutory_auth"] },
