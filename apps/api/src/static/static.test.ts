@@ -80,15 +80,20 @@ describe("static handler", () => {
     },
   );
 
-  it.each(["/auth/verify", "/auth/reset", "/auth/link", `/invite/${"t".repeat(43)}`, "/"])(
-    "the shell for the page %s is never stored and sends no referrer",
-    async (path) => {
-      const response = await get(path);
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    },
-  );
+  it.each([
+    "/auth/verify",
+    "/auth/reset",
+    "/auth/link",
+    `/invite/${"t".repeat(43)}`,
+    "/share/calendar",
+    "/share/preview",
+    "/",
+  ])("the shell for the page %s is never stored and sends no referrer", async (path) => {
+    const response = await get(path);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  });
 
   it("caches a fingerprinted asset as immutable", async () => {
     const response = await get("/assets/app-abc123.js");

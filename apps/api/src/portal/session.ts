@@ -54,26 +54,39 @@ export function presentedDevice(headers: Headers): Buffer | undefined {
   return value !== undefined && SECRET_SHAPE.test(value) ? digestOfSecret(value) : undefined;
 }
 
+export type LinkKind = "review" | "calendar" | "preview";
+
 export interface PortalSession {
+  /** The id of the review grant, or of the share link for a calendar or preview session. */
   readonly grantId: string;
+  readonly linkKind: LinkKind;
   readonly workspaceId: string;
   readonly organizationId: string;
   readonly expiresAt: Date;
 }
 
-const sessionRow = z.object({
+const reviewRow = z.object({
   grant_id: z.uuid(),
   workspace_id: z.uuid(),
   organization_id: z.uuid(),
   expires_at: z.coerce.date(),
 });
 
-/** The live session of a review route, or the one refusal every dead cookie gets. */
+const shareRow = z.object({
+  link_id: z.uuid(),
+  workspace_id: z.uuid(),
+  organization_id: z.uuid(),
+  kind: z.enum(["calendar", "preview"]),
+  expires_at: z.coerce.date(),
+});
+
+/** The live session of a route for one kind of link, or the one refusal every dead or other-kind cookie gets. */
 export async function requirePortal(
   portal: () => Promise<PortalSession | undefined>,
+  kind: LinkKind,
 ): Promise<PortalSession> {
   const session = await portal();
-  if (session === undefined) throw new Refusal("unauthenticated", "no live review session");
+  if (session?.linkKind !== kind) throw new Refusal("unauthenticated", "no live session");
   return session;
 }
 
@@ -88,25 +101,38 @@ export const withPortal = <T>(
     {
       principalKind: "portal",
       portalGrantId: session.grantId,
-      portalLinkKind: "review",
+      portalLinkKind: session.linkKind,
       organizationId: session.organizationId,
       workspaceIds: [session.workspaceId],
     },
     run,
   );
 
-/** The live grant behind the device cookie of a request, or undefined. */
+/** The live review grant or share link behind the device cookie of a request, or undefined; the last link opened wins. */
 export async function resolvePortal(pool: AppPool, headers: Headers): Promise<PortalSession | undefined> {
   const device = presentedDevice(headers);
   if (device === undefined) return undefined;
-  const found = await withSystem(pool, "portal_context", (tx) =>
+  const review = await withSystem(pool, "portal_context", (tx) =>
     tx.query("SELECT * FROM app.portal_context($1)", [device]),
   );
-  const row = found.rows[0];
-  if (row === undefined) return undefined;
-  const parsed = sessionRow.parse(row);
+  if (review.rows[0] !== undefined) {
+    const parsed = reviewRow.parse(review.rows[0]);
+    return {
+      grantId: parsed.grant_id,
+      linkKind: "review",
+      workspaceId: parsed.workspace_id,
+      organizationId: parsed.organization_id,
+      expiresAt: parsed.expires_at,
+    };
+  }
+  const share = await withSystem(pool, "share_context", (tx) =>
+    tx.query("SELECT * FROM app.share_context($1)", [device]),
+  );
+  if (share.rows[0] === undefined) return undefined;
+  const parsed = shareRow.parse(share.rows[0]);
   return {
-    grantId: parsed.grant_id,
+    grantId: parsed.link_id,
+    linkKind: parsed.kind,
     workspaceId: parsed.workspace_id,
     organizationId: parsed.organization_id,
     expiresAt: parsed.expires_at,

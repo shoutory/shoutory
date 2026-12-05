@@ -64,6 +64,10 @@ import { registerQueuePost } from "./routes/queues/queue-post.js";
 import { registerQueues } from "./routes/queues/queues.js";
 import { registerRecurrence } from "./routes/recurrence/recurrence.js";
 import { registerRss } from "./routes/rss/rss.js";
+import { registerShareLinks } from "./routes/share/links.js";
+import { registerShareOpen } from "./routes/share/open.js";
+import { registerShareMedia, registerSharePreview } from "./routes/share/preview.js";
+import { registerShareView } from "./routes/share/view.js";
 import { registerUnsubscribe } from "./routes/unsubscribe.js";
 import { registerEntitlements } from "./routes/workspaces/entitlements.js";
 import { registerWorkspaces } from "./routes/workspaces/workspace.js";
@@ -251,6 +255,10 @@ function registerPlanningRoutes(
   registerApprovalPolicy(app, options.auth);
   registerApprovalRequests(app, options.auth, providers, options.logger);
   registerPortalOpen(app, options.auth, options.pool);
+  registerShareOpen(app, options.auth, options.pool);
+  registerShareView(app, options.pool);
+  registerSharePreview(app, options.auth, options.pool, options.commentChallenge);
+  registerShareLinks(app, options.auth);
   registerPortalContacts(app, options.auth);
   registerPortalReview(app, options.auth, options.pool, providers, options.logger);
   registerPortalComments(app, options.auth, options.pool, options.commentChallenge);
@@ -311,6 +319,7 @@ export function createApp(options: AppOptions): App {
   if (storage) {
     registerMedia(app, { storage, providers }, options, () => new Date(options.now?.() ?? Date.now()));
     registerPortalMedia(app, options.pool, storage);
+    registerShareMedia(app, options.pool, storage);
   }
   if (storage && options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
   app.notFound((c) => errorResponse(c, new Refusal("not_found", "no such route")));

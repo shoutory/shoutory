@@ -229,6 +229,11 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
         <DirText>{comment.body}</DirText>
       </p>
       <p className="flex flex-wrap gap-x-3 text-sm text-text-muted">
+        {comment.author_kind === "share" ? (
+          <span data-testid="comment-from-share">
+            <Trans id="comments.from_share">From a preview link</Trans>
+          </span>
+        ) : null}
         {withClients ? <VisibilityChip visibility={comment.visibility} /> : null}
         {resolved ? (
           <span data-testid="comment-resolved">

@@ -1,0 +1,510 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createFsDriver } from "../../src/storage/fs-driver.js";
+import { leaks } from "../support/canary.js";
+import {
+  bucketTokens,
+  cookieNamed,
+  DEVICE_COOKIE,
+  newToken,
+  plantPortal,
+  recordStatements,
+} from "../support/portal.js";
+import {
+  CANARY,
+  drainBucket,
+  plantShare,
+  plantShared,
+  postShareOpen,
+  SHARE_CALENDAR,
+  SHARE_COMMENT,
+  SHARE_MEDIA,
+  SHARE_PREVIEW,
+  type ShareKind,
+  type ShareWorld,
+  shareCall,
+} from "../support/share.js";
+import {
+  addWorkspaceMember,
+  seedChannel,
+  seedOrganization,
+  seedWorkspace,
+  signedUser,
+  unique,
+} from "../support/tenancy.js";
+import { type Fixture, freshPeer, startFixture } from "./auth/harness.js";
+
+let fx: Fixture;
+let org: string;
+let owner: string;
+let storageDir: string;
+let letThrough: ((who: { grantId: string; clientAddress: string }) => boolean) | undefined;
+beforeAll(async () => {
+  storageDir = await mkdtemp(join(tmpdir(), "shoutory-share-"));
+  fx = await startFixture({
+    commentChallenge: async (who) => letThrough?.(who) ?? false,
+    storage: createFsDriver(storageDir),
+  });
+  const founder = await signedUser(fx, "share-routes");
+  owner = founder.id;
+  org = await seedOrganization(fx, founder.id);
+}, 60_000);
+afterAll(async () => {
+  await fx.close();
+  await rm(storageDir, { recursive: true, force: true });
+});
+
+const RANGE = () => {
+  const from = new Date(Date.now() - 86_400_000).toISOString();
+  const to = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  return `${SHARE_CALENDAR}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+};
+
+// A client that has opened its link: the device cookie the open answer set.
+async function opened(w: ShareWorld, peer = freshPeer()): Promise<string> {
+  const { response } = await postShareOpen(fx, w.token, w.kind, { peer });
+  const device = cookieNamed(response, DEVICE_COOKIE)?.value;
+  if (!device) throw new Error(`the ${w.kind} link did not open`);
+  return `${DEVICE_COOKIE}=${device}`;
+}
+const shown = async (kind: ShareKind, extra: { opState?: string } = {}) => {
+  const ws = await seedWorkspace(fx, org);
+  const content = await plantShared(fx, org, owner, { workspace: ws, ...extra });
+  const share = await plantShare(fx, ws, owner, kind, {
+    ...(kind === "preview" ? { item: { post: content.post, version: content.version } } : {}),
+  });
+  return { content, share };
+};
+
+describe("what a share answer carries", () => {
+  it.each(["calendar", "preview"] as const)(
+    "canary fields planted on post, channel, settings, org, a hold reason, an author id, an operation state, an unapproved newer version, a team comment, a label and a campaign id never appear in a %s answer",
+    async (kind) => {
+      const { content, share } = await shown(kind, { opState: "needs_human" });
+      const cookie = await opened(share);
+      const answer = await shareCall(fx, cookie, "GET", kind === "calendar" ? RANGE() : SHARE_PREVIEW);
+      expect(answer.status).toBe(200);
+      const text = await answer.text();
+      expect(text).toContain("hello dispatch");
+      expect(Object.values(CANARY).filter((value) => text.includes(value))).toEqual([]);
+      const ids = [
+        content.ws,
+        content.post,
+        content.version,
+        content.variant,
+        content.channel,
+        content.author,
+        share.link,
+        org,
+      ];
+      expect(ids.filter((id) => text.includes(id))).toEqual([]);
+      expect(
+        ["needs_human", "held_queue_paused", "held_media"].filter((word) => text.includes(word)),
+      ).toEqual([]);
+    },
+  );
+
+  it("share URL and every answer carry no row id", async () => {
+    const { content } = await shown("preview");
+    const admin = await signedUser(fx, "share-url");
+    await addWorkspaceMember(fx, content.ws, admin.id, "admin");
+    const made = await shareCall(fx, admin.cookie, "POST", `/api/v1/workspaces/${content.ws}/share-links`, {
+      kind: "preview",
+      post_id: content.post,
+      expires_in_days: 14,
+    });
+    expect(made.status).toBe(201);
+    const text = await made.text();
+    const url = String((JSON.parse(text) as { data: { url: string } }).data.url);
+    expect([content.ws, content.post, content.version].filter((id) => url.includes(id))).toEqual([]);
+    expect(new URL(url, "https://app.example.test").hash).toMatch(/^#token=[A-Za-z0-9_-]{43}$/);
+  });
+});
+
+describe("a post that changed after it was shared", () => {
+  it("a preview still answers after a channel was added to the post, and shows only the pinned channel", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const added = await seedChannel(fx, content.ws, "connected", unique("share-added"), "fixture_oauth");
+    await fx.admin((client) =>
+      client.query(
+        "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, 'draft')",
+        [content.ws, content.post, added],
+      ),
+    );
+    const answer = await shareCall(fx, cookie, "GET", SHARE_PREVIEW);
+    expect(answer.status).toBe(200);
+    const body = (await answer.json()) as { data: { variants: unknown[] } };
+    expect(body.data.variants).toHaveLength(1);
+  });
+});
+
+describe("a token that is not in the fragment", () => {
+  it("a token in a query or path is refused, not consumed and logged redacted", async () => {
+    const { share } = await shown("preview");
+    const asked = [
+      await fx.request(`${SHARE_PREVIEW}?token=${share.token}`),
+      await fx.request(`${SHARE_PREVIEW}/${share.token}`),
+      await fx.request(`/api/share/open?token=${share.token}`, {
+        body: { token: share.token, kind: "preview", nonce: "x", remember: false },
+      }),
+    ];
+    expect(asked.map((answer) => answer.status >= 400)).toEqual([true, true, true]);
+    const stored = await fx.admin((c) =>
+      c.query("SELECT consumed_at FROM app.share_links WHERE id = $1", [share.link]),
+    );
+    expect(stored.rows[0]?.consumed_at).toBeNull();
+    expect(fx.logged.some((line) => line.includes("/api/share/"))).toBe(true);
+    expect(leaks(fx.logged.join("\n"), [share.token])).toEqual([]);
+  });
+
+  it.each([
+    ["no nonce in the body", { nonce: null }],
+    ["a wrong nonce", { nonce: "not-the-nonce" }],
+    ["no nonce cookie", { cookieNonce: false }],
+  ] as const)("a POST with %s does not consume the link", async (_title, how) => {
+    const { share } = await shown("preview");
+    const { response } = await postShareOpen(fx, share.token, "preview", how);
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    const stored = await fx.admin((c) =>
+      c.query("SELECT consumed_at FROM app.share_links WHERE id = $1", [share.link]),
+    );
+    expect(stored.rows[0]?.consumed_at).toBeNull();
+  });
+});
+
+describe("cross-kind sessions", () => {
+  it("a calendar session gets 401 on every portal review route and on preview routes; a preview session on calendar and review routes; a review session on share routes", async () => {
+    const calendar = await shown("calendar");
+    const preview = await shown("preview");
+    const calendarCookie = await opened(calendar.share);
+    const previewCookie = await opened(preview.share);
+    const review = await plantPortal(fx, org, owner, { state: "consumed" });
+    const reviewCookie = `${DEVICE_COOKIE}=${review.device}`;
+    const reviewRoutes = [
+      ["GET", "/api/portal/shell"],
+      ["GET", "/api/portal/review"],
+      ["GET", `/api/portal/review/${randomUUID()}`],
+      ["POST", `/api/portal/review/${randomUUID()}/decide`],
+      ["GET", `/api/portal/review/${randomUUID()}/comments`],
+      ["POST", `/api/portal/review/${randomUUID()}/comments`],
+      ["GET", `/api/portal/media/${randomUUID()}/thumb`],
+    ] as const;
+    const previewRoutes = [
+      ["GET", SHARE_PREVIEW],
+      ["POST", SHARE_COMMENT],
+      ["GET", `${SHARE_MEDIA}/${randomUUID()}/thumb`],
+    ] as const;
+    const bodyOf = (path: string) =>
+      path.endsWith("/decide")
+        ? { decision: "approve", name: "A Client", email: "client@example.test" }
+        : path.endsWith("/comments") || path === SHARE_COMMENT
+          ? { body: "a note" }
+          : undefined;
+    const statuses = async (cookie: string, routes: readonly (readonly [string, string])[]) =>
+      Promise.all(
+        routes.map(
+          async ([method, path]) =>
+            (await shareCall(fx, cookie, method, path, method === "POST" ? bodyOf(path) : undefined)).status,
+        ),
+      );
+    expect(await statuses(calendarCookie, [...reviewRoutes, ...previewRoutes])).toEqual(
+      Array(reviewRoutes.length + previewRoutes.length).fill(401),
+    );
+    expect(await statuses(previewCookie, [...reviewRoutes, ["GET", RANGE()]])).toEqual(
+      Array(reviewRoutes.length + 1).fill(401),
+    );
+    expect(await statuses(reviewCookie, [["GET", RANGE()], ...previewRoutes])).toEqual(
+      Array(previewRoutes.length + 1).fill(401),
+    );
+    for (const cookie of [calendarCookie, previewCookie]) {
+      const probe = await shareCall(fx, cookie, "GET", "/api/portal/session");
+      expect(((await probe.json()) as { data: { state: string } }).data.state).toBe("none");
+    }
+    const own = await shareCall(fx, reviewCookie, "GET", "/api/portal/session");
+    expect(((await own.json()) as { data: { state: string } }).data.state).toBe("ready");
+  });
+});
+
+describe("calendar devices", () => {
+  it("a second calendar device replaces the first, whose cookie then gets 401", async () => {
+    const { share } = await shown("calendar");
+    const first = await opened(share);
+    const second = await opened(share);
+    expect((await shareCall(fx, second, "GET", RANGE())).status).toBe(200);
+    expect((await shareCall(fx, first, "GET", RANGE())).status).toBe(401);
+  });
+
+  it.each([
+    ["more than 62 days", 0, 63],
+    ["an end before the start", 5, 1],
+  ])("a range of %s answers 400, and a good one says it is not cut", async (_name, fromDays, toDays) => {
+    const { share } = await shown("calendar");
+    const cookie = await opened(share);
+    const at = (days: number) => encodeURIComponent(new Date(Date.now() + days * 86_400_000).toISOString());
+    const bad = await shareCall(fx, cookie, "GET", `${SHARE_CALENDAR}?from=${at(fromDays)}&to=${at(toDays)}`);
+    expect(bad.status).toBe(400);
+    const good = (await (await shareCall(fx, cookie, "GET", RANGE())).json()) as {
+      data: { truncated: boolean };
+    };
+    expect(good.data.truncated).toBe(false);
+  });
+});
+
+describe("dead links answer alike", () => {
+  it("unknown, revoked, expired and wrong-kind tokens answer identically in status, body and statement count", async () => {
+    const live = await shown("preview");
+    const revoked = await plantShare(fx, live.content.ws, owner, "preview", {
+      state: "revoked",
+      item: { post: live.content.post, version: live.content.version },
+    });
+    const expired = await plantShare(fx, live.content.ws, owner, "preview", {
+      state: "expired",
+      item: { post: live.content.post, version: live.content.version },
+    });
+    const asked: [string, ShareKind][] = [
+      [newToken(), "preview"],
+      [revoked.token, "preview"],
+      [expired.token, "preview"],
+      [live.share.token, "calendar"],
+    ];
+    const seen = [];
+    for (const [token, kind] of asked) {
+      const recorder = recordStatements([fx.db.pool("app")]);
+      const { response, body } = await postShareOpen(fx, token, kind);
+      recorder.stop();
+      seen.push({
+        status: response.status,
+        body,
+        statements: recorder.texts.map((text) => text.replaceAll(/\s+/g, " ")),
+      });
+    }
+    expect(seen[0]?.body.data?.state).toBe("dead");
+    expect(new Set(seen.map((one) => JSON.stringify(one))).size).toBe(1);
+  });
+
+  it("a valid link of an archived workspace answers unavailable, apart from dead", async () => {
+    const { content, share } = await shown("preview");
+    await fx.admin((c) =>
+      c.query("UPDATE app.workspaces SET archived_at = now() WHERE id = $1", [content.ws]),
+    );
+    const { body } = await postShareOpen(fx, share.token, "preview");
+    expect(body.data?.state).toBe("unavailable");
+    const stored = await fx.admin((c) =>
+      c.query("SELECT consumed_at FROM app.share_links WHERE id = $1", [share.link]),
+    );
+    expect(stored.rows[0]?.consumed_at).toBeNull();
+  });
+});
+
+describe("the open throttle", () => {
+  it("a successful open refunds its tokens, and a consumed preview reopened with its own cookie charges nothing", async () => {
+    const { share } = await shown("preview");
+    const peer = freshPeer();
+    const first = await postShareOpen(fx, share.token, "preview", { peer });
+    expect(first.body.data?.state).toBe("opened");
+    expect(await bucketTokens(fx, "share_link", share.token)).toBe(5);
+    const device = cookieNamed(first.response, DEVICE_COOKIE)?.value ?? "";
+    const again = await postShareOpen(fx, share.token, "preview", { peer, device });
+    expect(again.body.data?.state).toBe("opened");
+    expect(await bucketTokens(fx, "share_link", share.token)).toBe(5);
+  });
+
+  it("share_ip and share_link trip on failures, and the drained take audits share.link_locked", async () => {
+    const { share } = await shown("preview");
+    await fx.admin((c) =>
+      c.query("UPDATE app.share_links SET revoked_at = now() WHERE id = $1", [share.link]),
+    );
+    const answers: number[] = [];
+    for (let at = 0; at < 6; at += 1)
+      answers.push((await postShareOpen(fx, share.token, "preview", { peer: freshPeer() })).response.status);
+    expect(answers).toEqual([200, 200, 200, 200, 200, 429]);
+    const locked = await fx.admin((c) =>
+      c.query("SELECT 1 FROM app.audit_logs WHERE action = 'share.link_locked' AND resource_id = $1", [
+        share.link,
+      ]),
+    );
+    expect(locked.rowCount).toBe(1);
+    const guesser = freshPeer();
+    const statuses: number[] = [];
+    for (let at = 0; at < 11; at += 1)
+      statuses.push((await postShareOpen(fx, newToken(), "calendar", { peer: guesser })).response.status);
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(200));
+    expect(statuses[10]).toBe(429);
+  });
+});
+
+describe("preview comments", () => {
+  it("are limited per IP and per link; a challenge hook yes lets in and no answers 429", async () => {
+    const send = async (_w: ShareWorld, cookie: string, peer: string) =>
+      (await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "a preview note" }, peer)).status;
+    const peerA = freshPeer();
+    const a = (await shown("preview")).share;
+    const cookieA = await opened(a, peerA);
+    expect(await send(a, cookieA, peerA)).toBe(201);
+    await drainBucket(fx, "share_comment", a.link);
+    letThrough = undefined;
+    expect(await send(a, cookieA, freshPeer())).toBe(429);
+    letThrough = () => true;
+    expect(await send(a, cookieA, freshPeer())).not.toBe(429);
+    const b = (await shown("preview")).share;
+    const peerB = freshPeer();
+    const cookieB = await opened(b, peerB);
+    expect(await send(b, cookieB, peerB)).toBe(201);
+    await drainBucket(fx, "share_comment", peerB);
+    letThrough = undefined;
+    const c = (await shown("preview")).share;
+    const cookieC = await opened(c, peerB);
+    expect(await send(c, cookieC, peerB)).toBe(429);
+    letThrough = () => false;
+    expect(await send(c, cookieC, peerB)).toBe(429);
+    letThrough = undefined;
+  });
+
+  it("stores one comment per link, refuses a second, and the member list marks it as from a share link", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    expect((await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "first" }, freshPeer())).status).toBe(
+      201,
+    );
+    const second = await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "second" }, freshPeer());
+    expect(second.status).toBeGreaterThanOrEqual(400);
+    const member = await signedUser(fx, "share-comment-member");
+    await addWorkspaceMember(fx, content.ws, member.id, "editor");
+    const listed = await shareCall(
+      fx,
+      member.cookie,
+      "GET",
+      `/api/v1/workspaces/${content.ws}/posts/${content.post}/comments`,
+    );
+    const rows = ((await listed.json()) as { data: { author_kind: string; author_id?: string }[] }).data;
+    expect(rows.filter((row) => row.author_kind === "share")).toHaveLength(1);
+    expect(rows.some((row) => "author_id" in row)).toBe(false);
+  });
+});
+
+describe("share media", () => {
+  const BYTES = Buffer.from("not a real picture, only bytes");
+  async function plantThumb(w: { ws: string; post: string; version: string }, recorded: number) {
+    const media = randomUUID();
+    const key = `ws/${w.ws}/${media}/thumb`;
+    await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(BYTES)]).stream(), 1_000_000);
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, sha256, state, source, created_by)
+         VALUES ($1, $2, $3, 'a.png', 'image/png', 10, $4, 'ready', 'upload', $5)`,
+        [media, w.ws, `ws/${w.ws}/${media}`, createHash("sha256").update(media).digest(), owner],
+      );
+      await client.query(
+        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+         VALUES ($1, $2, 'thumb', $3, 'ready', $4, $5)`,
+        [w.ws, media, key, createHash("sha256").update(BYTES).digest(), recorded],
+      );
+      await client.query(
+        `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb)
+         WHERE id = $1`,
+        [w.version, JSON.stringify([{ media_id: media }])],
+      );
+    });
+    return media;
+  }
+
+  it("share media carries sandbox headers, nosniff, refuses an oversize body and a wrong kind", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const media = await plantThumb(content, BYTES.length);
+    const ok = await shareCall(fx, cookie, "GET", `${SHARE_MEDIA}/${media}/thumb`);
+    expect(ok.status).toBe(200);
+    expect(
+      ["content-type", "x-content-type-options", "content-security-policy"].map((name) =>
+        ok.headers.get(name),
+      ),
+    ).toEqual(["image/webp", "nosniff", "sandbox"]);
+    expect(Buffer.from(await ok.arrayBuffer()).equals(BYTES)).toBe(true);
+    const other = await shown("preview");
+    const otherCookie = await opened(other.share);
+    const oversize = await plantThumb(other.content, BYTES.length - 5);
+    expect((await shareCall(fx, otherCookie, "GET", `${SHARE_MEDIA}/${oversize}/thumb`)).status).toBe(404);
+    expect((await shareCall(fx, otherCookie, "GET", `${SHARE_MEDIA}/${media}/thumb`)).status).toBe(404);
+    expect(
+      (await shareCall(fx, otherCookie, "GET", `${SHARE_MEDIA}/${media}/original`)).status,
+    ).toBeGreaterThanOrEqual(400);
+    const calendar = await shown("calendar");
+    const calendarCookie = await opened(calendar.share);
+    expect((await shareCall(fx, calendarCookie, "GET", `${SHARE_MEDIA}/${media}/thumb`)).status).toBe(401);
+  });
+});
+
+describe("creating and revoking links", () => {
+  it("the creation answer carries Cache-Control no-store, and the token canary is absent from logs, the list and the stored rows", async () => {
+    const { content } = await shown("preview");
+    const admin = await signedUser(fx, "share-create");
+    await addWorkspaceMember(fx, content.ws, admin.id, "admin");
+    const base = `/api/v1/workspaces/${content.ws}/share-links`;
+    const made = await shareCall(fx, admin.cookie, "POST", base, {
+      kind: "preview",
+      post_id: content.post,
+      expires_in_days: 14,
+    });
+    expect(made.status).toBe(201);
+    expect(made.headers.get("cache-control")).toContain("no-store");
+    const token = new URL(
+      String(((await made.json()) as { data: { url: string } }).data.url),
+      "https://app.example.test",
+    ).hash.replace("#token=", "");
+    const listed = await (await shareCall(fx, admin.cookie, "GET", base)).text();
+    const stored = await fx.admin(async (client) =>
+      JSON.stringify((await client.query("SELECT to_jsonb(l) AS row FROM app.share_links AS l")).rows),
+    );
+    const forms = [token, Buffer.from(token, "base64url").toString("hex")];
+    expect(leaks(fx.logged.join("\n"), forms)).toEqual([]);
+    expect(leaks(listed, forms)).toEqual([]);
+    expect(leaks(stored, forms)).toEqual([]);
+  });
+
+  it.each([
+    ["owner", 201],
+    ["admin", 201],
+    ["editor", 403],
+    ["approver", 403],
+    ["viewer", 403],
+  ] as const)("a %s creating a calendar link gets %i", async (role, status) => {
+    const ws = await seedWorkspace(fx, org);
+    const who = await signedUser(fx, `share-${role}`);
+    await addWorkspaceMember(fx, ws, who.id, role);
+    const answer = await shareCall(fx, who.cookie, "POST", `/api/v1/workspaces/${ws}/share-links`, {
+      kind: "calendar",
+      expires_in_days: 14,
+    });
+    expect(answer.status).toBe(status);
+  });
+});
+
+describe("revoking links", () => {
+  it("revoking a link ends an open session at once, and the list shows kind, post title and expiry without a token", async () => {
+    const { content, share } = await shown("calendar");
+    const admin = await signedUser(fx, "share-revoke");
+    await addWorkspaceMember(fx, content.ws, admin.id, "admin");
+    const cookie = await opened(share);
+    expect((await shareCall(fx, cookie, "GET", RANGE())).status).toBe(200);
+    const base = `/api/v1/workspaces/${content.ws}/share-links`;
+    expect((await shareCall(fx, admin.cookie, "POST", `${base}/${share.link}/revoke`)).status).toBe(200);
+    expect((await shareCall(fx, cookie, "GET", RANGE())).status).toBe(401);
+    const listed = (await (await shareCall(fx, admin.cookie, "GET", `${base}?kind=calendar`)).json()) as {
+      data: Record<string, unknown>[];
+    };
+    expect(listed.data.length).toBeGreaterThan(0);
+    expect(Object.keys(listed.data[0] ?? {}).sort()).toEqual([
+      "consumed_at",
+      "created_at",
+      "expires_at",
+      "id",
+      "kind",
+      "post_title",
+      "revoked_at",
+    ]);
+  });
+});

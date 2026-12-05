@@ -15,6 +15,7 @@ import { SelectionComment } from "../comments/comment-compose";
 import { CommentsPanel } from "../comments/comments-panel";
 import { PostFiling } from "../labels/post-filing";
 import { Late } from "../media/media-library";
+import { SharePreviewButton } from "../share-links/client-links";
 import { TargetActions } from "./post-actions";
 import { DuplicateButton, type Place } from "./post-effects";
 import {
@@ -436,6 +437,7 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
       {detail.targets.some((target) => target.actions.includes("duplicate")) ? (
         <DuplicateButton place={place} />
       ) : null}
+      <SharePreviewButton workspaceId={ws} postId={detail.id} />
     </>
   );
 }

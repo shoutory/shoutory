@@ -261,6 +261,7 @@ export function sandboxDownloads(app: App): void {
   app.use("/api/v1/workspaces/:workspace_id/media/:media_id/original", sandbox);
   app.use("/api/v1/workspaces/:workspace_id/media/:media_id/derivatives/:profile", sandbox);
   app.use("/api/portal/media/:media_id/:profile", sandbox);
+  app.use("/api/share/media/:media_id/:profile", sandbox);
 }
 
 // An upload may be started this long after it was registered, as long as an S3 upload URL lives.

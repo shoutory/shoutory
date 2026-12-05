@@ -60,7 +60,7 @@ export function registerPortalComments(
     access: "none",
     params,
     handler: async ({ portal, params: ids }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       return withPortal(pool, session, async (tx) => {
         const view = await readView(tx, session, ids.request_id);
         return commentsOf(tx, session, view, variantsOf(view));
@@ -75,7 +75,7 @@ export function registerPortalComments(
     params,
     body: commentBody,
     handler: async ({ c, portal, params: ids, body }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       const who = { grantId: session.grantId, clientAddress: c.get("clientAddress") };
       await spendComment(auth, challenge, who);
       return withPortal(pool, session, async (tx) => {
@@ -107,14 +107,15 @@ export function registerPortalComments(
 }
 
 // One token of the grant and one of the address; past either, the challenge may let this one through.
-async function spendComment(
+export async function spendComment(
   auth: AuthService,
   challenge: CommentChallenge,
   who: { grantId: string; clientAddress: string },
+  scope: "portal_comment" | "share_comment" = "portal_comment",
 ): Promise<void> {
   try {
-    await auth.throttle.spend("portal_comment", who.grantId);
-    await auth.throttle.spendIp("portal_comment", who.clientAddress);
+    await auth.throttle.spend(scope, who.grantId);
+    await auth.throttle.spendIp(scope, who.clientAddress);
   } catch (error) {
     if (error instanceof Refusal && error.code === "too_many_requests" && (await challenge(who))) return;
     throw error;

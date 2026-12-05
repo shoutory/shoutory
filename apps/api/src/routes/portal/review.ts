@@ -71,7 +71,7 @@ function registerReads(app: App, { pool }: Deps): void {
     policy: "portal",
     access: "none",
     handler: async ({ portal }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       return withPortal(pool, session, async (tx) => {
         const { view } = await callDefiner<{ view: unknown }>(tx, "SELECT app.portal_shell($1) AS view", [
           session.workspaceId,
@@ -87,7 +87,7 @@ function registerReads(app: App, { pool }: Deps): void {
     access: "none",
     query: listQuery,
     handler: async ({ c, portal, query }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       const rows = await withPortal(pool, session, (tx) =>
         callDefinerRows<ListRow>(tx, "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)", [
           session.workspaceId,
@@ -113,7 +113,7 @@ function registerReads(app: App, { pool }: Deps): void {
     access: "none",
     params: requestParams,
     handler: async ({ portal, params }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       return withPortal(pool, session, async (tx) => {
         const view = await readView(tx, session, params.request_id);
         return portalRequestAnswer(view, variantsOf(view));
@@ -164,7 +164,7 @@ function registerDecide(app: App, deps: Deps): void {
     params: requestParams,
     body: portalDecideInput,
     handler: async ({ c, portal, params, body }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       if (body.decision === "reject") {
         throw new Refusal("unprocessable_content", "a client can approve or ask for changes, not refuse");
       }
@@ -207,7 +207,7 @@ function registerBulk(app: App, deps: Deps): void {
     access: "none",
     body: bulkBody,
     handler: async ({ c, portal, body }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       const refusals = await withPortal(pool, session, async (tx) => {
         const found = new Map<string, string>();
         for (const id of body.request_ids) {
@@ -244,7 +244,7 @@ function registerUndo(app: App, { auth, pool }: Deps): void {
     access: "none",
     params: requestParams,
     handler: async ({ c, portal, params }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       await auth.throttle.spend("portal_decide", session.grantId);
       const { state } = await withPortal(pool, session, (tx) =>
         callDefiner<{ state: string }>(tx, "SELECT app.portal_undo($1, $2, $3, $4) AS state", [

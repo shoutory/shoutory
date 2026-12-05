@@ -686,6 +686,29 @@ REGISTRY["app.portal_decision_ips"] = {
   seed: [decisionIpRow(WA, DECISION_A), decisionIpRow(WB, DECISION_B)],
   insertForB: () => decisionIpRow(WB, DECISION_B),
 };
+const SHARE_LINK_A = randomUUID();
+const SHARE_LINK_B = randomUUID();
+const shareLinkRow = (id: string, workspace: string, user: string) =>
+  `INSERT INTO app.share_links (id, workspace_id, kind, token_hash, created_by)
+   VALUES ('${id}', '${workspace}', 'preview', sha256(convert_to('${randomUUID()}', 'UTF8')), '${user}')`;
+REGISTRY["app.share_links"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [shareLinkRow(SHARE_LINK_A, WA, UA), shareLinkRow(SHARE_LINK_B, WB, UB)],
+  insertForB: () => shareLinkRow(randomUUID(), WB, UB),
+};
+const shareItemRow = (workspace: string, link: string, post: string) =>
+  `INSERT INTO app.share_link_items (workspace_id, link_id, post_id, version_id)
+   VALUES ('${workspace}', '${link}', '${post}',
+     (SELECT id FROM app.post_versions WHERE workspace_id = '${workspace}' AND post_id = '${post}' AND version_no = 1))`;
+REGISTRY["app.share_link_items"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [shareItemRow(WA, SHARE_LINK_A, PA), shareItemRow(WB, SHARE_LINK_B, PB)],
+  insertForB: () => shareItemRow(WB, SHARE_LINK_B, PB),
+};
 const APPROVAL_POLICY_A = randomUUID();
 const APPROVAL_POLICY_B = randomUUID();
 const APPROVAL_STEP_A = randomUUID();
@@ -968,6 +991,8 @@ const SEED_ORDER = [
   "app.portal_decision_ips",
   "app.approval_grants",
   "app.content_comments",
+  "app.share_links",
+  "app.share_link_items",
   "app.snippets",
   "app.hashtag_groups",
   "app.templates",

@@ -103,6 +103,8 @@ describe("the list", () => {
     ["a resolved comment", row(1, { resolved_at: "2026-12-04T11:00:00.000Z" }), ["Resolved"], []],
     ["a comment whose text changed", row(1, { anchor_state: "text_changed" }), ["Text changed"], []],
     ["a comment whose text moved", row(1, { anchor_state: "moved" }), ["The text moved"], []],
+    ["a comment left through a preview link", row(1, { author_kind: "share" }), ["From a preview link"], []],
+    ["a comment of a member", row(1), [], ["From a preview link"]],
   ])("shows %s", async (_name, comment, words, absent) => {
     await visit(showing(comment));
     const item = shown("comment") ?? "";

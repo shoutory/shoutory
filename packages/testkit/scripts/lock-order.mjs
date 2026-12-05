@@ -27,6 +27,8 @@ export const RANKS = new Map([
   // Issue and revoke lock the contact, then its grants; a portal decision or comment holds its grant shared.
   ["portal_contacts", 1.985],
   ["portal_grants", 1.99],
+  // A preview is consumed, commented and revoked by one conditional update or one row lock; the audit head follows.
+  ["share_links", 1.995],
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.
   ["import_jobs", 2.5],

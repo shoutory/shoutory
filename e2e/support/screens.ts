@@ -151,6 +151,112 @@ const portalScreen = (id: string, pattern: string, path: string): Screen => ({
   },
 });
 
+// A share link is read with no seat and spends a link, so its pages are shown from fixed answers too.
+const shareItem = (ref: number, day: number, status: string, excerpt: string) => ({
+  ref,
+  local_due: `2099-06-0${day}T09:00`,
+  due_tz: "UTC",
+  status,
+  excerpt,
+  channel_name: "Acme Page",
+});
+const SHARE_CALENDAR = {
+  items: [
+    shareItem(1, 1, "scheduled", "Launch day is here"),
+    shareItem(2, 2, "published", "Thanks for joining us"),
+  ],
+  truncated: false,
+  window: { from: "2099-05-31T00:00:00.000Z", to: "2099-06-08T00:00:00.000Z" },
+};
+const SHARE_PREVIEW = {
+  variants: [
+    {
+      ref: 0,
+      channel_name: "Acme Page",
+      locale: "en",
+      post_type: "post",
+      text: [{ kind: "text", text: "Launch day is here" }],
+      parts: [],
+      media: [],
+      schedule: { local_due: "2099-06-01T09:00:00", due_tz: "UTC", due_at: "2099-06-01T09:00:00.000Z" },
+    },
+  ],
+  can_comment: true,
+  expires_at: "2099-06-15T09:00:00.000Z",
+};
+const shareScreen = (
+  id: string,
+  pattern: string,
+  path: string,
+  answer: unknown,
+  scrollRegions: readonly string[] = [],
+): Screen => ({
+  id,
+  pattern,
+  audience: "signed-out",
+  scrollRegions,
+  open: async (page, context) => {
+    await page.route("**/api/share/**", (route) => route.fulfill({ json: { data: answer } }));
+    await visit(() => path)(page, context);
+  },
+});
+
+// The gate of a share link before it is opened and after each way an open can end, from fixed answers: the real open
+// would spend the link and the throttle of the image.
+export const SHARE_GATE_STATES = ["ready", "dead", "used", "unavailable"] as const;
+const OPEN_ENDS = { ready: "opened", dead: "dead", used: "consumed", unavailable: "unavailable" } as const;
+export async function openShareGate(
+  page: Page,
+  kind: "calendar" | "preview",
+  state: (typeof SHARE_GATE_STATES)[number],
+): Promise<void> {
+  await page.route("**/api/share/page", (route) => route.fulfill({ json: { data: { nonce: "e2e-nonce" } } }));
+  await page.route("**/api/share/open", (route) =>
+    route.fulfill({ json: { data: { state: OPEN_ENDS[state] } } }),
+  );
+  await page.goto(`/share/${kind}#token=${LINK_PART}`);
+  await page.getByTestId("share-open").waitFor();
+  if (state === "ready") return;
+  await page.getByTestId("share-open").click();
+  await page.getByTestId("share-open").waitFor({ state: "detached" });
+  await page.getByRole("status").first().waitFor();
+}
+
+// The links list of the share links page, from fixed answers: a live calendar link, a post link that was opened, and
+// one that was revoked.
+const CLIENT_LINKS = {
+  data: [
+    {
+      id: "0190a000-0000-7000-8000-0000000000d1",
+      kind: "calendar",
+      expires_at: "2099-12-01T10:00:00.000Z",
+      revoked_at: null,
+      consumed_at: null,
+      created_at: "2099-11-01T10:00:00.000Z",
+      post_title: null,
+    },
+    {
+      id: "0190a000-0000-7000-8000-0000000000d2",
+      kind: "preview",
+      expires_at: "2099-12-01T10:00:00.000Z",
+      revoked_at: null,
+      consumed_at: "2099-11-02T10:00:00.000Z",
+      created_at: "2099-11-01T10:00:00.000Z",
+      post_title: "Launch day is here",
+    },
+    {
+      id: "0190a000-0000-7000-8000-0000000000d3",
+      kind: "calendar",
+      expires_at: "2099-12-01T10:00:00.000Z",
+      revoked_at: "2099-11-03T10:00:00.000Z",
+      consumed_at: null,
+      created_at: "2099-11-01T10:00:00.000Z",
+      post_title: null,
+    },
+  ],
+  meta: { next_cursor: null },
+};
+
 // The image registers no channel routes (the app is built with no provider), so the channels hub is shown from fixed
 // answers. The columns of a channel are read from the route that writes them, so a column added there is a field here.
 const CHANNEL_CARDS = [
@@ -1057,6 +1163,8 @@ export const SCREENS: readonly Screen[] = [
   portalScreen("portal", "/portal", "/portal"),
   portalScreen("portal-decided", "/portal/decided", "/portal/decided"),
   portalScreen("portal-request", "/portal/r/:request", `/portal/r/${PORTAL_REQUEST}`),
+  shareScreen("share-calendar", "/share/calendar", "/share/calendar", SHARE_CALENDAR, ["calendar-grid"]),
+  shareScreen("share-preview", "/share/preview", "/share/preview", SHARE_PREVIEW),
   {
     id: "review-dead",
     pattern: "/review",
@@ -1169,7 +1277,21 @@ export const SCREENS: readonly Screen[] = [
     "members-scroll",
     "invitations-scroll",
   ]),
-  founder("share-links", "/w/:ws/settings/share-links", (c) => `/w/${c.workspace}/settings/share-links`),
+  {
+    id: "share-links",
+    pattern: "/w/:ws/settings/share-links",
+    audience: "founder",
+    scrollRegions: ["client-links-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/share-links`,
+        (route) =>
+          route.request().method() === "GET" ? route.fulfill({ json: CLIENT_LINKS }) : route.fallback(),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/share-links`)(page, context);
+    },
+  },
   {
     id: "channels",
     pattern: "/w/:ws/channels",
@@ -1456,6 +1578,15 @@ export const DIALOGS: readonly Dialog[] = [
   requestDialog("approval-reject", "approval-reject", "approval.reject.title"),
   requestDialog("approval-changes", "approval-request-changes", "approval.changes.title"),
   requestDialog("approval-undo", "approval-undo", "approval.undo.title"),
+  {
+    id: "share-link-calendar",
+    screen: "share-links",
+    titleId: "client_links.title_calendar",
+    open: async (page) => {
+      await page.getByTestId("make-calendar-link").click();
+      await dialog(page);
+    },
+  },
   {
     id: "approval-bulk",
     screen: "approvals",

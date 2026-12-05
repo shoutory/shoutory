@@ -9562,6 +9562,299 @@ msgid "portal.review.throttled.meaning"
 msgstr "Wait a while, then try again. Nothing was changed."
 
 #. js-lingui-explicit-id
+msgid "share.ready.calendar"
+msgstr "This link shows a calendar of planned posts. It works on one device at a time: opening it here ends it on any other."
+
+#. js-lingui-explicit-id
+msgid "share.ready.preview"
+msgstr "This link shows one post for you to read. It opens once: after you press the button, this device is the one that can read it."
+
+#. js-lingui-explicit-id
+msgid "share.remember"
+msgstr "Keep me signed in on this device"
+
+#. js-lingui-explicit-id
+msgid "share.open.calendar"
+msgstr "Open the calendar"
+
+#. js-lingui-explicit-id
+msgid "share.open.preview"
+msgstr "Open the post"
+
+#. js-lingui-explicit-id
+msgid "share.retry"
+msgstr "Try again"
+
+#. js-lingui-explicit-id
+msgid "share.throttled.what"
+msgstr "Too many tries"
+
+#. js-lingui-explicit-id
+msgid "share.throttled.meaning"
+msgstr "Wait a while, then try again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "share.heading.link"
+msgstr "Your link"
+
+#. js-lingui-explicit-id
+msgid "share.heading.calendar"
+msgstr "Planned posts"
+
+#. js-lingui-explicit-id
+msgid "share.heading.preview"
+msgstr "A post to read"
+
+#. js-lingui-explicit-id
+msgid "share.dead"
+msgstr "This link no longer works here. It may have ended, been replaced by opening it on another device, or never existed. Ask the person who sent it for a new one."
+
+#. js-lingui-explicit-id
+msgid "share.used"
+msgstr "This link was already opened on another device."
+
+#. js-lingui-explicit-id
+msgid "share.unavailable"
+msgstr "This link is not available right now. Ask the person who sent it."
+
+#. js-lingui-explicit-id
+msgid "share.stale"
+msgstr "This page was open too long. Load it again to continue."
+
+#. js-lingui-explicit-id
+msgid "share.failed"
+msgstr "We could not load this page. Try again."
+
+#. js-lingui-explicit-id
+msgid "share.status.published"
+msgstr "Published"
+
+#. js-lingui-explicit-id
+msgid "share.status.scheduled"
+msgstr "Scheduled"
+
+#. js-lingui-explicit-id
+msgid "share.empty"
+msgstr "No posts are planned in this period"
+
+#. js-lingui-explicit-id
+msgid "share.truncated"
+msgstr "Only the first 1000 posts of this period are shown."
+
+#. js-lingui-explicit-id
+msgid "share.calendar.title"
+msgstr "Planned posts"
+
+#. js-lingui-explicit-id
+msgid "share.preview.title"
+msgstr "A post to read"
+
+#. js-lingui-explicit-id
+msgid "share.preview.planned"
+msgstr "Planned for"
+
+#. js-lingui-explicit-id
+msgid "share.comment.once"
+msgstr "You can leave one comment on this post."
+
+#. js-lingui-explicit-id
+msgid "share.comment.label"
+msgstr "Your comment"
+
+#. js-lingui-explicit-id
+msgid "share.comment.send"
+msgstr "Send comment"
+
+#. js-lingui-explicit-id
+msgid "share.comment.sent"
+msgstr "Your comment was sent. Thank you."
+
+#. js-lingui-explicit-id
+msgid "share.comment.closed"
+msgstr "A comment was already sent through this link."
+
+#. js-lingui-explicit-id
+msgid "share.comment.limit.what"
+msgstr "Too many tries"
+
+#. js-lingui-explicit-id
+msgid "share.comment.limit.meaning"
+msgstr "Wait a while, then try again."
+
+#. js-lingui-explicit-id
+msgid "share.comment.failed.what"
+msgstr "We could not send your comment"
+
+#. js-lingui-explicit-id
+msgid "share.comment.failed.meaning"
+msgstr "The link may have ended, or a comment was already sent. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "comments.from_share"
+msgstr "From a preview link"
+
+#. js-lingui-explicit-id
+msgid "client_links.heading"
+msgstr "Calendar and post links"
+
+#. js-lingui-explicit-id
+msgid "client_links.make_calendar"
+msgstr "Share the calendar"
+
+#. js-lingui-explicit-id
+msgid "client_links.make_preview"
+msgstr "Share preview"
+
+#. js-lingui-explicit-id
+msgid "client_links.title_calendar"
+msgstr "Share the calendar"
+
+#. js-lingui-explicit-id
+msgid "client_links.title_preview"
+msgstr "Share this post"
+
+#. js-lingui-explicit-id
+msgid "client_links.about_calendar"
+msgstr "The client sees the planned posts of this workspace, read only. Opening the link on a new device ends it on the old one."
+
+#. js-lingui-explicit-id
+msgid "client_links.about_preview"
+msgstr "The client sees this post as it is now, and may leave one comment. The link opens on one device only."
+
+#. js-lingui-explicit-id
+msgid "client_links.expires"
+msgstr "The link works for"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(count, prefs)
+msgid "client_links.days"
+msgstr "{count, plural, one {1 day} other {{0} days}}"
+
+#. js-lingui-explicit-id
+msgid "client_links.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "client_links.create"
+msgstr "Make the link"
+
+#. js-lingui-explicit-id
+msgid "client_links.once"
+msgstr "This link is shown only now. Copy it and send it to your client; it cannot be shown again."
+
+#. js-lingui-explicit-id
+msgid "client_links.address"
+msgstr "Link"
+
+#. js-lingui-explicit-id
+msgid "client_links.copy"
+msgstr "Copy link"
+
+#. js-lingui-explicit-id
+msgid "client_links.copied"
+msgstr "Copied."
+
+#. js-lingui-explicit-id
+msgid "client_links.copy_failed"
+msgstr "Could not copy. Select the link and copy it."
+
+#. js-lingui-explicit-id
+msgid "client_links.done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "client_links.cap.what"
+msgstr "We could not make the link"
+
+#. js-lingui-explicit-id
+msgid "client_links.cap.meaning"
+msgstr "This workspace already has the most live links it can hold. Revoke one first."
+
+#. js-lingui-explicit-id
+msgid "client_links.list"
+msgstr "Client links"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.link"
+msgstr "Link"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.status"
+msgstr "Status"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.expires"
+msgstr "Works until"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.action"
+msgstr "Action"
+
+#. js-lingui-explicit-id
+msgid "client_links.kind_preview"
+msgstr "Post preview"
+
+#. js-lingui-explicit-id
+msgid "client_links.kind_calendar"
+msgstr "Calendar"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.revoked"
+msgstr "Revoked"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.expired"
+msgstr "Expired"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.opened"
+msgstr "Opened"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.active"
+msgstr "Active"
+
+#. js-lingui-explicit-id
+msgid "client_links.revoke"
+msgstr "Revoke"
+
+#. js-lingui-explicit-id
+msgid "client_links.revoke_title"
+msgstr "Revoke this link?"
+
+#. js-lingui-explicit-id
+msgid "client_links.revoke_body"
+msgstr "The link stops working at once, for anyone who has it open."
+
+#. js-lingui-explicit-id
+msgid "client_links.load_more"
+msgstr "Load more"
+
+#. js-lingui-explicit-id
+msgid "client_links.empty"
+msgstr "No client links"
+
+#. js-lingui-explicit-id
+msgid "client_links.empty_body"
+msgstr "A calendar or post link you make appears here."
+
+#. js-lingui-explicit-id
+msgid "client_links.filter"
+msgstr "Show"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_all"
+msgstr "All links"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_calendar"
+msgstr "Calendar links"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_preview"
+msgstr "Post links"
+
+#. js-lingui-explicit-id
 msgid "share_links.title"
 msgstr "Share links"
 

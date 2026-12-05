@@ -32,6 +32,7 @@ describe("when a suggestion can be applied", () => {
     version_id: "v1",
     anchor: { variant: VARIANT, start: 4, end: 9, quote: "quick" },
     anchor_state: "current",
+    author_kind: "member",
     visibility: "team",
     can_change_visibility: true,
     body: "better",

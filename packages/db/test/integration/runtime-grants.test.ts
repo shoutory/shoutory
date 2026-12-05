@@ -83,6 +83,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   approval_step_portal_contacts: { shoutory_app: READ },
   client_review_items: { shoutory_app: READ },
   portal_decision_ips: {},
+  share_link_items: { shoutory_app: READ },
   snippets: { shoutory_app: READ },
   hashtag_groups: { shoutory_app: READ },
   templates: { shoutory_app: READ },
@@ -172,6 +173,19 @@ const COLUMN_GRANTS = [
     "created_by",
     "created_at",
   ].map((column) => `shoutory_app portal_grants.${column} SELECT`),
+  // The digests of a share link are the two columns the app role never reads.
+  ...[
+    "id",
+    "workspace_id",
+    "kind",
+    "expires_at",
+    "revoked_at",
+    "last_used_at",
+    "consumed_at",
+    "comment_at",
+    "created_by",
+    "created_at",
+  ].map((column) => `shoutory_app share_links.${column} SELECT`),
   // The digest of an invitation is the one column the app role never reads.
   ...[
     "id",

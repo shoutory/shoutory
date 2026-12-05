@@ -579,6 +579,17 @@ describe("portal_media", () => {
       Array(3).fill(["42501", "portal: refused"]),
     );
   });
+
+  it.each(CALLERS.filter((caller) => caller !== "portal"))(
+    "refuses a %s caller with 42501",
+    async (caller) => {
+      const { w, medium } = await withMedia();
+      const other = await world(1);
+      const { ctx, kind } = callerOf(caller, w, other);
+      const answer = await portalExec(t.pool("app"), ctx, kind, MEDIA, [w.ws, medium, "thumb"]);
+      expect(answer.error?.code).toBe("42501");
+    },
+  );
 });
 
 describe("portal_comment", () => {

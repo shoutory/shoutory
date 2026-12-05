@@ -18,6 +18,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
+import { ClientLinks } from "./client-links";
 
 const workspaceLocale = z.object({ portal_default_locale: z.enum(["en", "ar"]) });
 const MAX_EMAIL = 254;
@@ -483,6 +484,7 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
         <Trans id="share_links.links">Review links</Trans>
       </h2>
       <Grants workspace={workspace} stamp={stamp} onChanged={refresh} onRevoke={setRevoking} />
+      <ClientLinks workspace={workspace} onHeading={heading.move} />
       <ConfirmChange
         title={
           <Trans id="share_links.revoke_title">

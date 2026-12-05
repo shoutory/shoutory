@@ -8,6 +8,7 @@ const commentSchema = z.object({
   version_id: z.string(),
   anchor: anchorSchema.nullable(),
   anchor_state: z.enum(["current", "moved", "text_changed"]).nullable(),
+  author_kind: z.string(),
   visibility: z.enum(["team", "client"]),
   can_change_visibility: z.boolean(),
   body: z.string(),

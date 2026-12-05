@@ -1,25 +1,20 @@
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
-import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
-import { cookieValue } from "../../auth/cookie.js";
-import { Refusal } from "../../errors/refusal.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { contactMailLocale, queueReviewMail } from "../../portal/review-mail.js";
 import {
   clearedNonceCookie,
   deviceCookie,
   digestOfSecret,
-  newNonce,
   newSecret,
-  nonceCookie,
-  nonceMatches,
-  PORTAL_NONCE_COOKIE,
   presentedDevice,
   secretSchema,
 } from "../../portal/session.js";
-import { type App, type AppEnv, defineRoute } from "../define-route.js";
+import { type App, defineRoute } from "../define-route.js";
+import { answer, checkNonce } from "./nonce.js";
+import { callOpen, type OpenFamily, registerLinkPage, settleOpen } from "./open-link.js";
 
 // A review link is opened by a POST from the page that loaded it, never by a GET: a mail scanner that fetches the
 // link changes nothing. The page hands out a nonce in a cookie and in its body, and the POST must echo it, so a POST
@@ -37,19 +32,6 @@ interface Opening {
   readonly contact_email: string | null;
   readonly contact_locale: string | null;
 }
-
-function checkNonce(c: Context<AppEnv>, nonce: string | undefined): void {
-  if (nonce === undefined || !nonceMatches(cookieValue(c.req.raw.headers, PORTAL_NONCE_COOKIE), nonce)) {
-    throw new Refusal("link_unusable", "the request did not come from the page that was loaded", {
-      details: { reason: "no_nonce" },
-    });
-  }
-}
-
-const answer = (c: Context<AppEnv>, state: string, cookies: readonly string[] = []): Response => {
-  for (const line of cookies) c.header("set-cookie", line, { append: true });
-  return c.json({ data: { state } }, 200);
-};
 
 interface Deps {
   readonly auth: AuthService;
@@ -74,33 +56,17 @@ async function noticeLocked(deps: Deps, token: string, seen: Opening): Promise<v
   );
 }
 
-// A failure is a known link that is dead, or consumed without its own device cookie. It keeps its tokens; anything else
-// gives them back, so a person who opens the link does not use up the allowance of the people who guess.
-async function settle(deps: Deps, token: string, seen: Opening, drained: boolean, address: string) {
-  const { throttle } = deps.auth;
-  if (seen.outcome === "opened") {
-    await throttle.refundIp("portal_ip", address);
-    await throttle.refund("portal_link", token);
-  } else if (seen.outcome === "unknown" || (seen.outcome === "consumed" && seen.own_device)) {
-    await throttle.refund("portal_link", token);
-  } else if (drained) {
-    await noticeLocked(deps, token, seen);
-  }
-}
+// A failure is a known link that is dead, or consumed without its own device cookie. It keeps its tokens.
+const REVIEW_LINKS: OpenFamily = {
+  ipScope: "portal_ip",
+  linkScope: "portal_link",
+  freeOutcomes: [],
+  linkFreeOutcomes: ["unknown"],
+};
 
-function registerPage(app: App, deps: Deps): void {
-  defineRoute(app, {
-    method: "get",
-    path: "/api/portal/page",
-    policy: "portal",
-    access: "none",
-    handler: async ({ c, clientAddress }) => {
-      await deps.auth.throttle.spendIp("portal_read", clientAddress);
-      const nonce = newNonce();
-      c.header("set-cookie", nonceCookie(nonce));
-      return { nonce };
-    },
-  });
+async function settle(deps: Deps, token: string, seen: Opening, drained: boolean, address: string) {
+  const kept = await settleOpen(deps.auth.throttle, REVIEW_LINKS, token, seen, address);
+  if (kept && drained) await noticeLocked(deps, token, seen);
 }
 
 function registerOpen(app: App, deps: Deps): void {
@@ -116,19 +82,19 @@ function registerOpen(app: App, deps: Deps): void {
       checkNonce(c, body.nonce);
       const taken = await throttle.spend("portal_link", body.token);
       const device = newSecret();
-      const seen = await withSystem(deps.pool, "portal_open", async (tx) => {
-        const found = await tx.query<Opening>("SELECT * FROM app.portal_open($1, $2, $3, $4, $5, $6)", [
+      const seen = await callOpen<Opening>(
+        deps.pool,
+        "portal_open",
+        "SELECT * FROM app.portal_open($1, $2, $3, $4, $5, $6)",
+        [
           digestOfSecret(body.token),
           digestOfSecret(device),
           presentedDevice(c.req.raw.headers) ?? null,
           c.get("requestId"),
           deps.auth.ipHmac(clientAddress),
           taken.remaining === 0,
-        ]);
-        const row = found.rows[0];
-        if (!row) throw new Error("portal_open returned no row");
-        return row;
-      });
+        ],
+      );
       await settle(deps, body.token, seen, taken.remaining === 0, clientAddress);
       // The device that opened the link already holds its session, so asking again answers the same and sets nothing.
       if (seen.outcome === "consumed" && seen.own_device) return answer(c, "opened");
@@ -191,14 +157,16 @@ function registerSession(app: App, deps: Deps): void {
     handler: async ({ portal, clientAddress }) => {
       await deps.auth.throttle.spendIp("portal_read", clientAddress);
       const session = await portal();
-      return session ? { state: "ready", expires_at: session.expiresAt.toISOString() } : { state: "none" };
+      return session?.linkKind === "review"
+        ? { state: "ready", expires_at: session.expiresAt.toISOString() }
+        : { state: "none" };
     },
   });
 }
 
 export function registerPortalOpen(app: App, auth: AuthService, pool: AppPool): void {
   const deps = { auth, pool };
-  registerPage(app, deps);
+  registerLinkPage(app, auth, "/api/portal/page");
   registerOpen(app, deps);
   registerNewLink(app, deps);
   registerSession(app, deps);

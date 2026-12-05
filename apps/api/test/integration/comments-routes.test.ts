@@ -348,6 +348,27 @@ describe("the list of comments", () => {
   });
 });
 
+describe("a comment left through a preview link", () => {
+  it.each([
+    ["editor", false],
+    ["admin", true],
+  ])("tells %s whether they can change its visibility: %s", async (seat, expected) => {
+    const m = await plantPost();
+    // The author id is the editor's own, so only the author kind can keep the editor from this comment.
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, author_kind, author_id, body)
+          VALUES ($1, $2, $3, 'share', $4, 'a comment of a preview link')`,
+        [ws, m.post, m.version, user("editor").id],
+      ),
+    );
+    const body = (await (await call(user(seat), "GET", commentsOf(m))).json()) as {
+      data: Array<{ can_change_visibility: boolean }>;
+    };
+    expect(body.data[0]?.can_change_visibility).toBe(expected);
+  });
+});
+
 describe("no comment text in any log line", () => {
   it("keeps the body of a comment and a replacement out of the logs", async () => {
     const m = await plantPost();

@@ -7,8 +7,10 @@ import {
   LOCALES,
   message,
   openErrorPage,
+  openShareGate,
   openStepUp,
   SCREENS,
+  SHARE_GATE_STATES,
   THEMES,
 } from "../support/screens";
 
@@ -51,6 +53,24 @@ for (const [mode, titleId, fieldId] of STEP_UP_MODES) {
       expect(await violations(page)).toEqual([]);
     });
   });
+}
+
+// The gate of a share link, before it is opened and after each way the open can end, on the narrowest screen.
+for (const locale of LOCALES) {
+  for (const kind of ["calendar", "preview"] as const) {
+    for (const state of SHARE_GATE_STATES) {
+      test(`axe finds no violation on the ${kind} link gate in its ${state} state (390 px, ${locale})`, async ({
+        browser,
+      }) => {
+        const viewport = { width: 390, height: 844 };
+        await inPage(browser, { audience: "signed-out", locale, theme: "light", viewport }, async (page) => {
+          await openShareGate(page, kind, state);
+          await expectCell(page, locale, "light");
+          expect(await violations(page)).toEqual([]);
+        });
+      });
+    }
+  }
 }
 
 for (const locale of LOCALES) {

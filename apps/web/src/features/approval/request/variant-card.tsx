@@ -141,8 +141,6 @@ export function VariantCard({
       <p data-testid="approval-schedule">
         <Trans id="approval.variant.goes_out">Goes out</Trans>{" "}
         <LocalizedDateTime value={new Date(view.schedule.due_at)} timeZone={view.schedule.due_tz} />
-        {" · "}
-        <DirText dir="ltr">{view.schedule.due_tz}</DirText>
       </p>
     </article>
   );

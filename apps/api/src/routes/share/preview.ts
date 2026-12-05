@@ -1,0 +1,84 @@
+import { type SharePreviewRow, sharePreviewAnswer } from "@shoutory/core/portal/share-view";
+import type { StorageDriver } from "@shoutory/core/storage";
+import type { AppPool } from "@shoutory/db/pool";
+import { z } from "zod";
+import type { AuthService } from "../../auth/auth.js";
+import { requirePortal, withPortal } from "../../portal/session.js";
+import { type App, defineRoute } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
+import { type CommentChallenge, spendComment } from "../portal/comments.js";
+import { type Served, serveStored } from "../portal/media.js";
+
+// The one post a preview link pins, its media and its one comment. Every route answers only to a live preview session.
+const mediaParams = z.strictObject({
+  media_id: z.uuid().transform((id) => id.toLowerCase()),
+  profile: z.enum(["thumb", "stripped"]),
+});
+const commentBody = z.strictObject({ body: z.string().trim().min(1).max(2000) });
+const refuse: CommentChallenge = async () => false;
+
+export function registerSharePreview(
+  app: App,
+  auth: AuthService,
+  pool: AppPool,
+  challenge: CommentChallenge = refuse,
+): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/share/preview",
+    policy: "portal",
+    access: "none",
+    handler: async ({ portal }) => {
+      const session = await requirePortal(portal, "preview");
+      const { view } = await withPortal(pool, session, (tx) =>
+        callDefiner<{ view: SharePreviewRow }>(tx, "SELECT app.share_preview($1) AS view", [
+          session.workspaceId,
+        ]),
+      );
+      return sharePreviewAnswer(view);
+    },
+  });
+  defineRoute(app, {
+    method: "post",
+    path: "/api/share/preview/comment",
+    policy: "portal",
+    access: "none",
+    body: commentBody,
+    status: 201,
+    handler: async ({ c, portal, body }) => {
+      const session = await requirePortal(portal, "preview");
+      const who = { grantId: session.grantId, clientAddress: c.get("clientAddress") };
+      await spendComment(auth, challenge, who, "share_comment");
+      await withPortal(pool, session, (tx) =>
+        callDefiner(tx, "SELECT app.share_preview_comment($1, $2, $3, $4) AS made", [
+          session.workspaceId,
+          body.body,
+          c.get("requestId"),
+          auth.ipHmac(who.clientAddress),
+        ]),
+      );
+      return { stored: true };
+    },
+  });
+}
+
+export function registerShareMedia(app: App, pool: AppPool, storage: StorageDriver): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/share/media/{media_id}/{profile}",
+    policy: "portal",
+    access: "none",
+    params: mediaParams,
+    handler: async ({ portal, params: ids }) => {
+      const session = await requirePortal(portal, "preview");
+      const found = await withPortal(pool, session, (tx) =>
+        callDefiner<Served>(tx, "SELECT * FROM app.share_media($1, $2, $3)", [
+          session.workspaceId,
+          ids.media_id,
+          ids.profile,
+        ]),
+      );
+      return serveStored(storage, found, ids.profile);
+    },
+  });
+}

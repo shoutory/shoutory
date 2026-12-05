@@ -50,6 +50,7 @@ import { PostsPage } from "./features/posts/posts-list";
 import { QueuesPage } from "./features/queues/queues-page";
 import { RecurrencePage } from "./features/recurrence/recurrence-page";
 import { RssPage } from "./features/rss/rss-page";
+import { SharePreviewPage } from "./features/share/share-preview";
 import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
@@ -94,6 +95,8 @@ const TITLES = {
   portalDecided: msg({ id: "portal.history.title", message: "Decided" }),
   portalRequest: msg({ id: "portal.request.title", message: "Review a post" }),
   shareLinks: msg({ id: "share_links.title", message: "Share links" }),
+  shareCalendar: msg({ id: "share.calendar.title", message: "Planned posts" }),
+  sharePreview: msg({ id: "share.preview.title", message: "A post to read" }),
   socialDone: msg({ id: "auth.social.done.title", message: "Finishing up" }),
   socialError: msg({ id: "auth.social.error.title", message: "We could not sign you in" }),
   sessionExpired: msg({ id: "system.session_expired.title", message: "Your session has ended" }),
@@ -221,6 +224,16 @@ export const routes: RouteObject[] = [
       { path: "auth/link", handle: handle(TITLES.link), element: <LinkPage /> },
       // A client opens a mailed review link here with no seat; the token is in the fragment, never the path.
       { path: "review", handle: handle(TITLES.review), element: <ReviewPage /> },
+      // The same for a calendar link, which a client reads with no seat; the calendar library loads with it.
+      {
+        path: "share/calendar",
+        handle: handle(TITLES.shareCalendar),
+        lazy: async () => ({
+          Component: (await import("./features/share/share-calendar")).ShareCalendarPage,
+        }),
+      },
+      // And for a preview link, which shows one post once.
+      { path: "share/preview", handle: handle(TITLES.sharePreview), element: <SharePreviewPage /> },
       {
         path: "portal",
         element: <PortalShellPage />,

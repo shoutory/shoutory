@@ -1,0 +1,115 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  byText,
+  callsTo,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  settle,
+  stubApi,
+} from "../../../test/support/app";
+
+afterEach(closeApp);
+// The route loads the page on first use; loading it first keeps a slow first import out of the waits.
+beforeAll(() => import("./share-calendar"));
+
+const TOKEN = `${"a".repeat(42)}A`;
+const LINK = `/share/calendar#token=${TOKEN}`;
+const openButton = (host: HTMLElement) => byText(host, "button", "Open the calendar");
+const window = { from: "2026-01-01T00:00:00.000Z", to: "2026-01-09T00:00:00.000Z" };
+const item = (over: Record<string, unknown> = {}) => ({
+  ref: 1,
+  local_due: `${new Date().toISOString().slice(0, 11)}10:00`,
+  due_tz: "Europe/Berlin",
+  status: "scheduled",
+  excerpt: "A shared excerpt",
+  channel_name: "Company page",
+  ...over,
+});
+
+describe("the shared calendar page", () => {
+  it("offers one open button, removes the token from the address and shows the calendar after the open", async () => {
+    const stub = stubApi({
+      shareCalendar: () => json({ data: { items: [item()], truncated: false, window } }),
+    });
+    const { host, router } = await openApp(LINK);
+    expect(router.state.location.hash).toBe("");
+    expect(stub.mock.calls.every(([url]) => !url.includes(TOKEN))).toBe(true);
+    expect(callsTo(stub, "GET", "/api/share/calendar")).toHaveLength(0);
+    click(openButton(host));
+    await settle();
+    expect(JSON.parse(String(callsTo(stub, "POST", "/api/share/open")[0]?.[1]?.body))).toEqual({
+      token: TOKEN,
+      kind: "calendar",
+      nonce: "nonce-1",
+      remember: false,
+    });
+    expect(host.textContent).toContain("Company page");
+    expect(host.textContent).toContain("A shared excerpt");
+    expect(host.textContent).toContain("Scheduled");
+  });
+
+  it("draws no draggable event and no way to edit", async () => {
+    stubApi({ shareCalendar: () => json({ data: { items: [item()], truncated: false, window } }) });
+    const { host } = await openApp("/share/calendar");
+    await settle();
+    expect(host.querySelector(".fc-event-draggable")).toBeNull();
+    expect(host.querySelector('[data-testid="calendar-new-here"]')).toBeNull();
+    expect(host.querySelector('[data-testid="share-truncated"]')).toBeNull();
+  });
+
+  it("says when only the first posts of the period are shown", async () => {
+    stubApi({ shareCalendar: () => json({ data: { items: [item()], truncated: true, window } }) });
+    const { host } = await openApp("/share/calendar");
+    await settle();
+    expect(host.textContent).toContain("Only the first 1000 posts of this period are shown.");
+  });
+
+  it("says a calendar with nothing planned is empty", async () => {
+    stubApi();
+    const { host } = await openApp("/share/calendar");
+    await settle();
+    expect(host.textContent).toContain("No posts are planned in this period");
+  });
+});
+
+describe("the shared calendar page: links that cannot be used", () => {
+  it.each([
+    ["dead", "This link no longer works here."],
+    ["consumed", "This link was already opened on another device."],
+    ["unavailable", "This link is not available right now."],
+  ])("a %s open answers its one text and no action", async (state, words) => {
+    stubApi({ shareOpen: () => json({ data: { state } }) });
+    const { host } = await openApp(LINK);
+    click(openButton(host));
+    await settle();
+    expect(host.textContent).toContain(words);
+    expect(() => openButton(host)).toThrow();
+  });
+
+  it("a session that ended while reading shows the one dead text", async () => {
+    stubApi({ shareCalendar: () => refusal("unauthenticated", 401) });
+    const { host } = await openApp("/share/calendar");
+    await settle();
+    expect(host.textContent).toContain("This link no longer works here.");
+  });
+
+  it("a failed read says it could not load and offers a retry", async () => {
+    let working = false;
+    stubApi({
+      shareCalendar: () =>
+        working
+          ? json({ data: { items: [], truncated: false, window } })
+          : refusal("service_unavailable", 503),
+    });
+    const { host } = await openApp("/share/calendar");
+    await settle();
+    expect(host.textContent).toContain("We could not load this page. Try again.");
+    working = true;
+    click(byText(host, "button", "Try again"));
+    await settle();
+    expect(host.textContent).not.toContain("We could not load this page");
+  });
+});

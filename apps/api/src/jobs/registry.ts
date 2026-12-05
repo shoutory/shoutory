@@ -51,6 +51,7 @@ export const RETENTION_CLASSES = [
   "app.rss_items",
   "app.mention_cache",
   "app.portal_decision_ips",
+  "app.share_links",
   "auth.user_unverified",
 ] as const;
 

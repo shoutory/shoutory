@@ -21,6 +21,10 @@
       "source": "./src/portal/sanitize.ts",
       "default": "./dist/portal/sanitize.js"
     },
+    "./portal/share-view": {
+      "source": "./src/portal/share-view.ts",
+      "default": "./dist/portal/share-view.js"
+    },
     "./portal/view-model": {
       "source": "./src/portal/view-model.ts",
       "default": "./dist/portal/view-model.js"

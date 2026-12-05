@@ -137,6 +137,14 @@ export interface Api {
   portalOpen?: Answer;
   portalNewLink?: Answer;
   portalSession?: Answer;
+  sharePage?: Answer;
+  shareOpen?: Answer;
+  shareCalendar?: Answer;
+  sharePreview?: Answer;
+  shareComment?: Answer;
+  shareLinks?: Answer;
+  createShareLink?: Answer;
+  revokeShareLink?: Answer;
   portalContacts?: Answer;
   portalGrants?: Answer;
   addContact?: Answer;
@@ -501,6 +509,7 @@ const GRANT_BASE = {
   expires_at: "2099-12-01T10:00:00.000Z",
   created_at: "2026-11-21T10:00:00.000Z",
 };
+export const SHARE_URL = `https://app.example.test/share/calendar#token=${"c".repeat(43)}`;
 export const PORTAL_GRANTS = [
   { ...GRANT_BASE, id: "g-opened", revoked_at: null, token_consumed_at: "2026-11-22T10:00:00.000Z" },
   { ...GRANT_BASE, id: "g-unused", revoked_at: null, token_consumed_at: null },
@@ -521,6 +530,27 @@ function portalAnswers(api: Api, pathname: string, method: string): Answer | und
     [`${base}/grants:POST`]: api.issueGrant ?? (() => json({ data: { id: "g-new" } }, 201)),
     [`${base}/grants/*/resend:POST`]: api.resendGrant ?? (() => json({ data: { id: "g-new" } })),
     [`${base}/grants/*/revoke:POST`]: api.revokeGrant ?? (() => json({ data: { id: "g-unused" } })),
+  };
+  return answers[`${route}:${method}`];
+}
+
+// What a client reads through a share link, and what an agency does with the links.
+function shareAnswers(api: Api, pathname: string, method: string): Answer | undefined {
+  const route = pathname.replace(/\/share-links\/[^/]+\//, "/share-links/*/");
+  const links = "/api/v1/workspaces/w1/share-links";
+  const answers: Record<string, Answer> = {
+    "/api/share/page:GET": api.sharePage ?? (() => json({ data: { nonce: "nonce-1" } })),
+    "/api/share/open:POST": api.shareOpen ?? (() => json({ data: { state: "opened" } })),
+    "/api/share/calendar:GET":
+      api.shareCalendar ??
+      (() => json({ data: { items: [], truncated: false, window: { from: "a", to: "b" } } })),
+    "/api/share/preview:GET":
+      api.sharePreview ??
+      (() => json({ data: { variants: [], can_comment: true, expires_at: "2026-12-30T10:00:00.000Z" } })),
+    "/api/share/preview/comment:POST": api.shareComment ?? (() => json({ data: { stored: true } }, 201)),
+    [`${links}:GET`]: api.shareLinks ?? (() => page([])),
+    [`${links}:POST`]: api.createShareLink ?? (() => json({ data: { url: SHARE_URL } }, 201)),
+    [`${links}/*/revoke:POST`]: api.revokeShareLink ?? (() => json({ data: { id: "s1" } })),
   };
   return answers[`${route}:${method}`];
 }
@@ -689,6 +719,7 @@ export function stubApi(api: Api = {}) {
       answers[pathname] ??
       membersAnswers(api, pathname, method) ??
       portalAnswers(api, pathname, method) ??
+      shareAnswers(api, pathname, method) ??
       channelAnswers(api, pathname, method) ??
       archiveAnswers(api, pathname, method) ??
       hubAnswers(api, url, method, init?.body) ??

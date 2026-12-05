@@ -1,0 +1,144 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  byText,
+  callsTo,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  settle,
+  stubApi,
+} from "../../../test/support/app";
+import { byId, field, typeInto } from "../../../test/support/composer-api";
+
+afterEach(closeApp);
+
+const TOKEN = `${"b".repeat(42)}B`;
+const LINK = `/share/preview#token=${TOKEN}`;
+const text = (value: string) => [{ kind: "text", text: value }];
+const variant = (over: Record<string, unknown> = {}) => ({
+  ref: 0,
+  channel_name: "Company page",
+  locale: "en",
+  post_type: "post",
+  text: text("Hello from the preview"),
+  parts: [],
+  media: [],
+  schedule: { local_due: "2026-12-10T10:00:00", due_tz: "Europe/Berlin", due_at: "2026-12-10T09:00:00.000Z" },
+  ...over,
+});
+const preview = (over: Record<string, unknown> = {}) =>
+  json({
+    data: { variants: [variant()], can_comment: true, expires_at: "2026-12-30T10:00:00.000Z", ...over },
+  });
+
+describe("the shared preview page", () => {
+  it("offers one open button, then shows the post with its channel, text and zone", async () => {
+    const stub = stubApi({ sharePreview: () => preview() });
+    const { host, router } = await openApp(LINK);
+    expect(router.state.location.hash).toBe("");
+    expect(callsTo(stub, "GET", "/api/share/preview")).toHaveLength(0);
+    click(byText(host, "button", "Open the post"));
+    await settle();
+    expect(JSON.parse(String(callsTo(stub, "POST", "/api/share/open")[0]?.[1]?.body))).toMatchObject({
+      token: TOKEN,
+      kind: "preview",
+    });
+    expect(host.textContent).toContain("Company page");
+    expect(host.textContent).toContain("Hello from the preview");
+    expect(host.textContent).toContain("Planned for December 10, 2026");
+    expect(host.textContent).toContain("GMT+1");
+  });
+
+  it.each(["en", "ar"] as const)("names the zone of the planned time once (%s)", async (locale) => {
+    const utc = { local_due: "2026-12-10T09:00:00", due_tz: "UTC", due_at: "2026-12-10T09:00:00.000Z" };
+    stubApi({ sharePreview: () => preview({ variants: [variant({ schedule: utc })] }) });
+    const { host } = await openApp("/share/preview", locale);
+    await settle();
+    const planned = host.querySelector('[data-testid="share-variant"] time')?.parentElement?.textContent;
+    expect(planned?.split("UTC")).toHaveLength(2);
+  });
+
+  it("writes the planned time in the language of the page", async () => {
+    stubApi({ sharePreview: () => preview() });
+    const { host } = await openApp("/share/preview", "ar");
+    await settle();
+    expect(host.textContent).toContain("ديسمبر");
+    expect(host.textContent).not.toContain("2026-12-10");
+  });
+
+  it("shows stored script tags and javascript links as inert text", async () => {
+    const body = '<script>alert(1)</script><a href="javascript:alert(2)">x</a>';
+    stubApi({ sharePreview: () => preview({ variants: [variant({ text: text(body) })] }) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(host.textContent).toContain(body);
+    expect(host.querySelector("script, a[href^='javascript:']")).toBeNull();
+  });
+
+  it("says nothing of a schedule a draft does not have", async () => {
+    stubApi({ sharePreview: () => preview({ variants: [variant({ schedule: null })] }) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(host.textContent).not.toContain("Planned for");
+  });
+});
+
+describe("the one comment of a preview", () => {
+  it("is sent once, then the box gives way to a thank-you", async () => {
+    const stub = stubApi({ sharePreview: () => preview() });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    typeInto(field("share-comment-body"), "Looks good to me");
+    click(byId("share-comment-send") as HTMLElement);
+    await settle();
+    expect(JSON.parse(String(callsTo(stub, "POST", "/api/share/preview/comment")[0]?.[1]?.body))).toEqual({
+      body: "Looks good to me",
+    });
+    expect(host.textContent).toContain("Your comment was sent. Thank you.");
+    expect(byId("share-comment-body")).toBeNull();
+  });
+
+  it("is not offered when a comment was already sent through the link", async () => {
+    stubApi({ sharePreview: () => preview({ can_comment: false }) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(host.textContent).toContain("A comment was already sent through this link.");
+    expect(byId("share-comment-body")).toBeNull();
+  });
+
+  it.each([
+    ["too_many_requests", 429, "Too many tries"],
+    ["not_found", 404, "We could not send your comment"],
+  ])("a %s refusal keeps the words and says why", async (code, status, words) => {
+    stubApi({ sharePreview: () => preview(), shareComment: () => refusal(code, status) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    typeInto(field("share-comment-body"), "A note");
+    click(byId("share-comment-send") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain(words);
+    expect((field("share-comment-body") as HTMLTextAreaElement).value).toBe("A note");
+  });
+});
+
+describe("the shared preview page: links that cannot be used", () => {
+  it.each([
+    ["dead", "This link no longer works here."],
+    ["consumed", "This link was already opened on another device."],
+  ])("a %s open answers its one text and no action", async (state, words) => {
+    stubApi({ shareOpen: () => json({ data: { state } }) });
+    const { host } = await openApp(LINK);
+    click(byText(host, "button", "Open the post"));
+    await settle();
+    expect(host.textContent).toContain(words);
+  });
+
+  it("a session that ended while reading shows the one dead text", async () => {
+    stubApi({ sharePreview: () => refusal("unauthenticated", 401) });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(host.textContent).toContain("This link no longer works here.");
+  });
+});

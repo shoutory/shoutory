@@ -728,6 +728,31 @@ const DEFINERS: Definer[] = [
   },
   { name: "portal_lock_grant", args: "p_ws uuid", callers: [] },
   {
+    name: "share_open",
+    args: "p_token bytea, p_kind text, p_new_device bytea, p_current bytea, p_request_id text, p_ip bytea, p_drained boolean",
+    callers: ["shoutory_app"],
+  },
+  { name: "share_context", args: "p_device bytea", callers: ["shoutory_app"] },
+  { name: "share_lock_link", args: "p_ws uuid, p_kind text", callers: [] },
+  {
+    name: "share_calendar_range",
+    args: "p_ws uuid, p_from timestamp with time zone, p_to timestamp with time zone",
+    callers: ["shoutory_app"],
+  },
+  { name: "share_preview", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "share_preview_comment",
+    args: "p_ws uuid, p_body text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "share_media", args: "p_ws uuid, p_media uuid, p_profile text", callers: ["shoutory_app"] },
+  {
+    name: "create_share_link",
+    args: "p_ws uuid, p_kind text, p_post uuid, p_expires timestamp with time zone, p_token_hash bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "revoke_share_link", args: "p_ws uuid, p_link uuid", callers: ["shoutory_app"] },
+  {
     name: "portal_review_list",
     args: "p_ws uuid, p_decided boolean, p_after jsonb",
     callers: ["shoutory_app"],

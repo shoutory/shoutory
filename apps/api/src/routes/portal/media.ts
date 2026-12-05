@@ -13,7 +13,7 @@ const params = z.strictObject({
   profile: z.enum(["thumb", "stripped"]),
 });
 
-interface Served extends Record<string, unknown> {
+export interface Served extends Record<string, unknown> {
   object_key: string;
   mime: string | null;
   byte_size: string;
@@ -28,7 +28,7 @@ export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDri
     access: "none",
     params,
     handler: async ({ portal, params: ids }) => {
-      const session = await requirePortal(portal);
+      const session = await requirePortal(portal, "review");
       const found = await withPortal(pool, session, (tx) =>
         callDefiner<Served>(tx, "SELECT * FROM app.portal_media($1, $2, $3)", [
           session.workspaceId,
@@ -36,21 +36,30 @@ export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDri
           ids.profile,
         ]),
       );
-      const size = Number(found.byte_size);
-      const head = await storage.head(found.object_key);
-      if (head === null || head.size !== size) throw new Refusal("not_found", "media object is missing");
-      const body = await storage.get(found.object_key, { start: 0, end: size - 1 });
-      if (body === null) throw new Refusal("not_found", "media object is missing");
-      return new Response(body, {
-        status: 200,
-        headers: {
-          "content-type": typeOf(ids.profile, found.mime),
-          "content-length": String(size),
-          "x-content-type-options": "nosniff",
-          etag: `"${found.sha256}"`,
-          "cache-control": "private, no-cache",
-        },
-      });
+      return serveStored(storage, found, ids.profile);
+    },
+  });
+}
+
+/** The stored object of a medium a definer showed, in full, as a download that no browser interprets. */
+export async function serveStored(
+  storage: StorageDriver,
+  found: Served,
+  profile: "thumb" | "stripped",
+): Promise<Response> {
+  const size = Number(found.byte_size);
+  const head = await storage.head(found.object_key);
+  if (head === null || head.size !== size) throw new Refusal("not_found", "media object is missing");
+  const body = await storage.get(found.object_key, { start: 0, end: size - 1 });
+  if (body === null) throw new Refusal("not_found", "media object is missing");
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": typeOf(profile, found.mime),
+      "content-length": String(size),
+      "x-content-type-options": "nosniff",
+      etag: `"${found.sha256}"`,
+      "cache-control": "private, no-cache",
     },
   });
 }

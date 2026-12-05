@@ -56,8 +56,16 @@ const SERVICE = (ws: string): TenantCtx => ({
   writeWorkspaceId: ws,
 });
 
-type Caller = "member" | "foreignMember" | "portal" | "foreignPortal" | "job" | "service";
-const ALL: Caller[] = ["member", "foreignMember", "portal", "foreignPortal", "job", "service"];
+type Caller = "member" | "foreignMember" | "portal" | "foreignPortal" | "calendarPortal" | "job" | "service";
+const ALL: Caller[] = [
+  "member",
+  "foreignMember",
+  "portal",
+  "foreignPortal",
+  "calendarPortal",
+  "job",
+  "service",
+];
 
 function contextOf(caller: Caller, w: World, other: World): { ctx: TenantCtx; kind: LinkKind | null } {
   switch (caller) {
@@ -69,6 +77,8 @@ function contextOf(caller: Caller, w: World, other: World): { ctx: TenantCtx; ki
       return { ctx: portalCtx(w.ws, w.grant), kind: "review" };
     case "foreignPortal":
       return { ctx: portalCtx(other.ws, other.grant), kind: "review" };
+    case "calendarPortal":
+      return { ctx: portalCtx(w.ws, w.grant), kind: "calendar" };
     case "job":
       return { ctx: JOB("maintenance", w.ws), kind: null };
     case "service":

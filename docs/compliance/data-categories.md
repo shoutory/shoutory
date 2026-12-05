@@ -75,6 +75,8 @@ when a row names a category that is not in the list.
 | `app.approval_step_portal_contacts` | `portal-contacts` |
 | `app.client_review_items` | `none` |
 | `app.portal_decision_ips` | `ip-address` |
+| `app.share_links` | `none` |
+| `app.share_link_items` | `none` |
 | `app.content_comments` | `content` |
 | `app.snippets` | `content` |
 | `app.hashtag_groups` | `content` |

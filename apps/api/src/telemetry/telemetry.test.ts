@@ -49,6 +49,7 @@ describe("telemetry strips sensitive attributes through the span processor", () 
     ["a path token in url.path", "url.path", "/share/path-value-0001", "/share/"],
     ["a path token in http.target", "http.target", "/verify/email/path-value-0001", "/verify/"],
     ["a percent-encoded prefix in url.path", "url.path", "/%73hare/path-value-0001", "/"],
+    ["a share open call", "http.target", "/api/share/open?token=query-value-0001", "/api/share/"],
     ["an unparsable url.path", "url.path", "//", "[unparsable]"],
     ["an unparsable http.target", "http.target", "http://", "[unparsable]"],
     ["an unparsable url.full", "url.full", "///", "[unparsable]"],

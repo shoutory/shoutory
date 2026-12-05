@@ -9562,6 +9562,299 @@ msgid "portal.review.throttled.meaning"
 msgstr "انتظر قليلًا ثم حاول من جديد. لم يتغيّر شيء."
 
 #. js-lingui-explicit-id
+msgid "share.ready.calendar"
+msgstr "يعرض هذا الرابط تقويمًا بالمنشورات المخطط لها. يعمل على جهاز واحد في كل مرة: فتحه هنا يُنهيه على أي جهاز آخر."
+
+#. js-lingui-explicit-id
+msgid "share.ready.preview"
+msgstr "يعرض هذا الرابط منشورًا واحدًا لتقرأه. يُفتح مرة واحدة: بعد أن تضغط الزر يصبح هذا الجهاز هو الوحيد القادر على قراءته."
+
+#. js-lingui-explicit-id
+msgid "share.remember"
+msgstr "أبقني مسجّلًا على هذا الجهاز"
+
+#. js-lingui-explicit-id
+msgid "share.open.calendar"
+msgstr "افتح التقويم"
+
+#. js-lingui-explicit-id
+msgid "share.open.preview"
+msgstr "افتح المنشور"
+
+#. js-lingui-explicit-id
+msgid "share.retry"
+msgstr "حاول من جديد"
+
+#. js-lingui-explicit-id
+msgid "share.throttled.what"
+msgstr "محاولات كثيرة"
+
+#. js-lingui-explicit-id
+msgid "share.throttled.meaning"
+msgstr "انتظر قليلًا ثم حاول من جديد. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "share.heading.link"
+msgstr "رابطك"
+
+#. js-lingui-explicit-id
+msgid "share.heading.calendar"
+msgstr "المنشورات المخطط لها"
+
+#. js-lingui-explicit-id
+msgid "share.heading.preview"
+msgstr "منشور للقراءة"
+
+#. js-lingui-explicit-id
+msgid "share.dead"
+msgstr "لم يعد هذا الرابط يعمل هنا. ربما انتهت مدته أو حلّ محله فتحه على جهاز آخر أو لم يكن موجودًا. اطلب ممّن أرسله أن يرسل لك رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "share.used"
+msgstr "فُتح هذا الرابط من قبل على جهاز آخر."
+
+#. js-lingui-explicit-id
+msgid "share.unavailable"
+msgstr "هذا الرابط غير متاح الآن. اسأل من أرسله."
+
+#. js-lingui-explicit-id
+msgid "share.stale"
+msgstr "بقيت هذه الصفحة مفتوحة وقتًا طويلًا. حمّلها من جديد للمتابعة."
+
+#. js-lingui-explicit-id
+msgid "share.failed"
+msgstr "تعذّر تحميل هذه الصفحة. حاول من جديد."
+
+#. js-lingui-explicit-id
+msgid "share.status.published"
+msgstr "نُشر"
+
+#. js-lingui-explicit-id
+msgid "share.status.scheduled"
+msgstr "مجدول"
+
+#. js-lingui-explicit-id
+msgid "share.empty"
+msgstr "لا توجد منشورات مخطط لها في هذه الفترة"
+
+#. js-lingui-explicit-id
+msgid "share.truncated"
+msgstr "تُعرض أول 1000 منشور فقط من هذه الفترة."
+
+#. js-lingui-explicit-id
+msgid "share.calendar.title"
+msgstr "المنشورات المخطط لها"
+
+#. js-lingui-explicit-id
+msgid "share.preview.title"
+msgstr "منشور للقراءة"
+
+#. js-lingui-explicit-id
+msgid "share.preview.planned"
+msgstr "مخطط له في"
+
+#. js-lingui-explicit-id
+msgid "share.comment.once"
+msgstr "يمكنك ترك تعليق واحد على هذا المنشور."
+
+#. js-lingui-explicit-id
+msgid "share.comment.label"
+msgstr "تعليقك"
+
+#. js-lingui-explicit-id
+msgid "share.comment.send"
+msgstr "إرسال التعليق"
+
+#. js-lingui-explicit-id
+msgid "share.comment.sent"
+msgstr "تم إرسال تعليقك. شكرًا لك."
+
+#. js-lingui-explicit-id
+msgid "share.comment.closed"
+msgstr "أُرسل تعليق بالفعل عبر هذا الرابط."
+
+#. js-lingui-explicit-id
+msgid "share.comment.limit.what"
+msgstr "محاولات كثيرة جدًا"
+
+#. js-lingui-explicit-id
+msgid "share.comment.limit.meaning"
+msgstr "انتظر قليلًا ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "share.comment.failed.what"
+msgstr "تعذّر إرسال تعليقك"
+
+#. js-lingui-explicit-id
+msgid "share.comment.failed.meaning"
+msgstr "ربما انتهى الرابط، أو أُرسل تعليق بالفعل. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "comments.from_share"
+msgstr "من رابط معاينة"
+
+#. js-lingui-explicit-id
+msgid "client_links.heading"
+msgstr "روابط التقويم والمنشورات"
+
+#. js-lingui-explicit-id
+msgid "client_links.make_calendar"
+msgstr "مشاركة التقويم"
+
+#. js-lingui-explicit-id
+msgid "client_links.make_preview"
+msgstr "مشاركة معاينة"
+
+#. js-lingui-explicit-id
+msgid "client_links.title_calendar"
+msgstr "مشاركة التقويم"
+
+#. js-lingui-explicit-id
+msgid "client_links.title_preview"
+msgstr "مشاركة هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "client_links.about_calendar"
+msgstr "يرى العميل المنشورات المخطط لها في مساحة العمل هذه للقراءة فقط. فتح الرابط على جهاز جديد ينهيه على الجهاز القديم."
+
+#. js-lingui-explicit-id
+msgid "client_links.about_preview"
+msgstr "يرى العميل هذا المنشور كما هو الآن، وله ترك تعليق واحد. يُفتح الرابط على جهاز واحد فقط."
+
+#. js-lingui-explicit-id
+msgid "client_links.expires"
+msgstr "مدة صلاحية الرابط"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: formatNumber(count, prefs)
+msgid "client_links.days"
+msgstr "{count, plural, zero {{0} يوم} one {يوم واحد} two {يومان} few {{0} أيام} many {{0} يومًا} other {{0} يوم}}"
+
+#. js-lingui-explicit-id
+msgid "client_links.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "client_links.create"
+msgstr "إنشاء الرابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.once"
+msgstr "يظهر هذا الرابط الآن فقط. انسخه وأرسله إلى عميلك، ولا يمكن عرضه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "client_links.address"
+msgstr "الرابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.copy"
+msgstr "نسخ الرابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.copied"
+msgstr "تم النسخ."
+
+#. js-lingui-explicit-id
+msgid "client_links.copy_failed"
+msgstr "تعذّر النسخ. حدد الرابط وانسخه."
+
+#. js-lingui-explicit-id
+msgid "client_links.done"
+msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "client_links.cap.what"
+msgstr "تعذّر إنشاء الرابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.cap.meaning"
+msgstr "بلغت مساحة العمل هذه أقصى عدد من الروابط الفعّالة. ألغِ رابطًا أولًا."
+
+#. js-lingui-explicit-id
+msgid "client_links.list"
+msgstr "روابط العملاء"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.link"
+msgstr "الرابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.status"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.expires"
+msgstr "يعمل حتى"
+
+#. js-lingui-explicit-id
+msgid "client_links.col.action"
+msgstr "الإجراء"
+
+#. js-lingui-explicit-id
+msgid "client_links.kind_preview"
+msgstr "معاينة منشور"
+
+#. js-lingui-explicit-id
+msgid "client_links.kind_calendar"
+msgstr "التقويم"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.revoked"
+msgstr "ملغى"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.expired"
+msgstr "منتهي"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.opened"
+msgstr "مفتوح"
+
+#. js-lingui-explicit-id
+msgid "client_links.status.active"
+msgstr "فعّال"
+
+#. js-lingui-explicit-id
+msgid "client_links.revoke"
+msgstr "إلغاء الرابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.revoke_title"
+msgstr "إلغاء هذا الرابط؟"
+
+#. js-lingui-explicit-id
+msgid "client_links.revoke_body"
+msgstr "يتوقف الرابط عن العمل فورًا، حتى لمن فتحه بالفعل."
+
+#. js-lingui-explicit-id
+msgid "client_links.load_more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "client_links.empty"
+msgstr "لا توجد روابط للعملاء"
+
+#. js-lingui-explicit-id
+msgid "client_links.empty_body"
+msgstr "يظهر هنا أي رابط تنشئه للتقويم أو لمنشور."
+
+#. js-lingui-explicit-id
+msgid "client_links.filter"
+msgstr "عرض"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_all"
+msgstr "كل الروابط"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_calendar"
+msgstr "روابط التقويم"
+
+#. js-lingui-explicit-id
+msgid "client_links.filter_preview"
+msgstr "روابط المنشورات"
+
+#. js-lingui-explicit-id
 msgid "share_links.title"
 msgstr "روابط المشاركة"
 

@@ -1047,6 +1047,33 @@ export const portalDecisionIps = app.table(
   (table) => [primaryKey({ columns: [table.workspaceId, table.decisionId] })],
 );
 
+// A read-only link to the calendar or to one post. Written only through definers; the digests are never read.
+export const shareLinks = app.table("share_links", {
+  id: id(),
+  workspaceId: uuid("workspace_id").notNull(),
+  kind: text("kind").notNull(),
+  tokenHash: bytea("token_hash").notNull(),
+  deviceCookieHash: bytea("device_cookie_hash"),
+  expiresAt: stamp("expires_at").notNull().default(sql`clock_timestamp() + interval '14 days'`),
+  revokedAt: stamp("revoked_at"),
+  lastUsedAt: stamp("last_used_at"),
+  consumedAt: stamp("consumed_at"),
+  commentAt: stamp("comment_at"),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+});
+
+export const shareLinkItems = app.table(
+  "share_link_items",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    versionId: uuid("version_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.linkId, table.postId] })],
+);
+
 // Saved text, templates, ideas and the mention lookup cache. Written only through their definers.
 export const snippets = app.table("snippets", {
   id: id(),

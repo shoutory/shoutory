@@ -50,7 +50,6 @@ describe("what the request shows", () => {
     const settings = allById("approval-setting").map((one) => one.textContent ?? "");
     expect(settings[0]).not.toContain("default");
     expect(settings[1]).toContain("default");
-    expect(byId("approval-schedule")?.textContent).toContain("Africa/Cairo");
     expect(byId("approval-steps")?.textContent).toContain("Mona, former member");
     expect(byId("approval-state")?.dataset.state).toBe("open");
   });
@@ -122,6 +121,7 @@ describe("the comments of the request's post", () => {
         version_id: requestView().version_id,
         anchor: null,
         anchor_state: null,
+        author_kind: "member",
         visibility: "team",
         can_change_visibility: true,
         body: "Check the date",
@@ -170,6 +170,20 @@ describe("the words of the request screen", () => {
     expect(text()).toContain("طلب الموافقة");
     expect(byId("approval-text")?.getAttribute("dir")).toBe("auto");
   });
+});
+
+describe("the time a target goes out", () => {
+  it.each(["en", "ar"] as const)(
+    "ends with the zone name the formatter wrote, and no zone id (%s)",
+    async (locale) => {
+      await open(requestView(), undefined, { locale });
+      const schedule = byId("approval-schedule");
+      const written = schedule?.querySelector("time")?.textContent ?? "";
+      expect(written).not.toBe("");
+      expect(schedule?.textContent?.endsWith(written)).toBe(true);
+      expect(schedule?.textContent).not.toContain("Africa/Cairo");
+    },
+  );
 });
 
 describe("loading and failing", () => {

@@ -12,8 +12,11 @@ import {
   portalDecideParams,
   portalExec,
 } from "../support/portal-seed.js";
+import { plantShareLink, plantShown, shareCtx } from "../support/share-seed.js";
 
 const t = approvalDb();
+const SHARE_RANGE = "SELECT * FROM app.share_calendar_range($1, $2::timestamptz, $3::timestamptz)";
+const SHARE_PREVIEW = "SELECT app.share_preview($1) AS view";
 const PORTAL_TABLES = ["app.client_review_items", "app.content_comments"];
 
 const LIST = "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)";
@@ -94,7 +97,54 @@ describe("the portal principal and the tenant tables", () => {
       expect(leaks).toEqual([]);
     },
   );
+});
 
+describe("the share principal and the tenant tables", () => {
+  it.each(["calendar", "preview"] as const)(
+    "a calendar link reads zero rows of every tenant table, share tables included; a preview link too (%s)",
+    async (kind) => {
+      const w = await world();
+      const shown = await t.admin(async (client) => {
+        const planted = await plantShown(client, w.ws, { scheduleState: "scheduled" });
+        const linked = await plantShareLink(client, w.ws, kind, {
+          item: { post: planted.post, version: planted.version },
+        });
+        await plantShareLink(client, w.ws, "calendar");
+        return { link: linked.link };
+      });
+      const tables = await tenantTables();
+      expect(tables).toEqual(expect.arrayContaining(["app.share_links", "app.share_link_items"]));
+      const leaks: string[] = [];
+      for (const table of tables) {
+        const answer = await portalExec(
+          t.pool("app"),
+          shareCtx(w.ws, shown.link),
+          kind,
+          `SELECT count(*)::int AS n FROM ${table}`,
+        );
+        if (answer.error && answer.error.code !== "42501") throw answer.error;
+        if ((answer.rows[0]?.n ?? 0) !== 0) leaks.push(table);
+      }
+      expect(leaks).toEqual([]);
+      const positive = await portalExec(
+        t.pool("app"),
+        shareCtx(w.ws, shown.link),
+        kind,
+        kind === "calendar" ? SHARE_RANGE : SHARE_PREVIEW,
+        kind === "calendar"
+          ? [
+              w.ws,
+              new Date(Date.now() - 30 * 86_400_000).toISOString(),
+              new Date(Date.now() + 30 * 86_400_000).toISOString(),
+            ]
+          : [w.ws],
+      );
+      expect([positive.error, positive.rows.length]).toEqual([undefined, 1]);
+    },
+  );
+});
+
+describe("a portal context without a link kind", () => {
   it("a portal context with no link kind reads nothing of the portal tables", async () => {
     const w = await world();
     expect(await countOf(w, null, "app.client_review_items")).toBe(0);
