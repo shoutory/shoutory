@@ -1,0 +1,327 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import type { TenantCtx } from "../../src/context/with-tenant.js";
+import { approvalDb, LEDGER } from "../support/approval-db.js";
+import {
+  freshWorkspace,
+  plantOperation,
+  plantPolicy,
+  plantPost,
+  plantRequest,
+  seat,
+} from "../support/approval-seed.js";
+import { asUser, U } from "../support/members-seed.js";
+import { plantContact } from "../support/portal-seed.js";
+
+// The floor of the notification centre: a notification comes from an outbox row once, reaches only people who may have
+// it, and is read only by its own reader through the read-state definers. Every row that expects nothing written also
+// holds a positive control, so a missing definer cannot pass it.
+const t = approvalDb();
+
+const fanOut = (type: string, outbox: string, workspace: string, payload: object, ctx: TenantCtx = LEDGER) =>
+  t.exec(
+    ctx,
+    "SELECT app.notification_fan_out($1, $2, $3, $4::jsonb) AS written",
+    [type, outbox, workspace, JSON.stringify(payload)],
+    "worker",
+  );
+
+async function failedOperation(ws: string, author: string = U.editor, kind: "user" | "service" = "user") {
+  return t.admin(async (client) => {
+    const planted = await plantPost(client, ws, { author, state: "scheduled" });
+    if (kind === "service") {
+      await client.query("UPDATE app.posts SET author_kind = 'service' WHERE workspace_id = $1 AND id = $2", [
+        ws,
+        planted.post,
+      ]);
+    }
+    const [variant, channel] = [planted.variants[0] as string, planted.channels[0] as string];
+    const operation = await plantOperation(client, ws, { variant, channel, state: "failed" });
+    return { post: planted.post, operation };
+  });
+}
+const failed = (operation: string) => ({ operation_id: operation, from: "processing", to: "failed" });
+const forSource = (outbox: string) =>
+  t.rows("SELECT user_id FROM app.notifications WHERE source_outbox_id = $1 ORDER BY user_id", [outbox]);
+const forSubject = (subject: string) =>
+  t.rows("SELECT user_id FROM app.notifications WHERE subject_id = $1 ORDER BY user_id", [subject]);
+const sorted = (users: string[]) => [...users].sort();
+const twoFresh = async () => {
+  const [first, second] = await t.admin(async (client) => [
+    await freshWorkspace(client),
+    await freshWorkspace(client),
+  ]);
+  return [first as string, second as string] as const;
+};
+
+async function requested(ws: string, approvers: string[]) {
+  return t.admin(async (client) => {
+    const { policy, plan } = await plantPolicy(client, ws, {
+      steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers }],
+    });
+    const planted = await plantPost(client, ws, { author: U.editor });
+    const request = await plantRequest(client, ws, { planted, policy, plan, requestedBy: U.editor });
+    return { request, post: planted.post };
+  });
+}
+const requestedEvent = (made: { request: string; post: string }) => ({
+  request_id: made.request,
+  post_id: made.post,
+  kind: "publish",
+});
+
+describe("replaying an outbox row creates no second notification for a user", () => {
+  it.each([
+    [
+      "operation.failed",
+      async (ws: string) => {
+        const made = await failedOperation(ws);
+        return { payload: failed(made.operation), subject: made.operation, users: [U.editor] };
+      },
+    ],
+    [
+      "approval.requested",
+      async (ws: string) => {
+        const made = await requested(ws, [U.approver, U.admin]);
+        return { payload: requestedEvent(made), subject: made.request, users: [U.approver, U.admin] };
+      },
+    ],
+  ])("%s: the second delivery of one row writes nothing, another row writes again", async (type, plant) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const { payload, subject, users } = await plant(ws);
+    const outbox = randomUUID();
+    const first = await fanOut(type, outbox, ws, payload);
+    expect([first.error, first.rows[0]?.written]).toEqual([undefined, users.length]);
+    const replay = await fanOut(type, outbox, ws, payload);
+    expect([replay.error, replay.rows[0]?.written]).toEqual([undefined, 0]);
+    expect((await forSource(outbox)).map((row) => row.user_id)).toEqual(sorted(users));
+    const again = await fanOut(type, randomUUID(), ws, payload);
+    expect([again.error, again.rows[0]?.written]).toEqual([undefined, users.length]);
+    expect(await forSubject(subject)).toHaveLength(users.length * 2);
+  });
+});
+
+const removeMember = (ws: string, user: string) =>
+  t.admin((client) =>
+    client.query("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [ws, user]),
+  );
+const suspendMember = (ws: string, user: string) =>
+  t.admin((client) =>
+    client.query(
+      "UPDATE app.workspace_members SET status = 'suspended' WHERE workspace_id = $1 AND user_id = $2",
+      [ws, user],
+    ),
+  );
+type Who = { who: string; kind: "user" | "service" };
+const userAuthor = (who: string): Who => ({ who, kind: "user" });
+const afterwards = (change: (ws: string) => Promise<unknown>, who: string) => async (ws: string) => {
+  await change(ws);
+  return userAuthor(who);
+};
+const REFUSED: [string, (ws: string) => Promise<Who>][] = [
+  ["a member removed after the event", afterwards((ws) => removeMember(ws, U.viewer), U.viewer)],
+  ["a suspended member", afterwards((ws) => suspendMember(ws, U.viewer), U.viewer)],
+  ["a user who was never a member", async () => userAuthor(U.outsider)],
+  ["a service author", async () => ({ who: U.editor, kind: "service" })],
+  ["a portal contact", async (ws) => userAuthor(await t.admin((client) => plantContact(client, ws)))],
+];
+
+describe("the fan-out writes nothing for a person who may not have the notification", () => {
+  it.each(REFUSED)("%s", async (_name, plant) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const control = await failedOperation(ws);
+    const kept = await fanOut("operation.failed", randomUUID(), ws, failed(control.operation));
+    expect([kept.error, kept.rows[0]?.written]).toEqual([undefined, 1]);
+    const { who, kind } = await plant(ws);
+    const made = await failedOperation(ws, who, kind);
+    const answer = await fanOut("operation.failed", randomUUID(), ws, failed(made.operation));
+    expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, 0]);
+    expect(await forSubject(made.operation)).toEqual([]);
+    expect((await forSubject(control.operation)).map((row) => row.user_id)).toEqual([U.editor]);
+  });
+
+  it("a candidate removed after the request is not told, and the other candidate is", async () => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const made = await requested(ws, [U.approver, U.admin]);
+    await removeMember(ws, U.admin);
+    const answer = await fanOut("approval.requested", randomUUID(), ws, requestedEvent(made));
+    expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, 1]);
+    expect((await forSubject(made.request)).map((row) => row.user_id)).toEqual([U.approver]);
+  });
+});
+
+async function world() {
+  const [ws, other] = await twoFresh();
+  const subjects = { expiry: randomUUID(), review: randomUUID() };
+  const planted: Record<string, string> = {};
+  const rows: [string, string, string, string, string, string][] = [
+    ["olderLevel", ws, U.admin, "token_expiry", subjects.expiry, "g1:14d"],
+    ["newerLevel", ws, U.admin, "token_expiry", subjects.expiry, "g1:7d"],
+    ["review", ws, U.admin, "needs_human", subjects.review, "escalation_0"],
+    ["ownersExpiry", ws, U.owner, "token_expiry", subjects.expiry, "g1:7d"],
+    ["inOtherWorkspace", other, U.admin, "token_expiry", subjects.expiry, "g1:7d"],
+  ];
+  for (const [key, ...values] of rows) {
+    planted[key] = (
+      await t.rows(
+        `INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        values,
+      )
+    )[0]?.id as string;
+  }
+  return { ws, other, planted };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+async function unread(w: World): Promise<string[]> {
+  const names = new Map(Object.entries(w.planted).map(([name, id]) => [id, name]));
+  const found = await t.rows(
+    "SELECT id FROM app.notifications WHERE workspace_id = ANY ($1) AND read_at IS NULL",
+    [[w.ws, w.other]],
+  );
+  return found.map((row) => names.get(row.id) as string).sort();
+}
+const EVERYTHING = ["inOtherWorkspace", "newerLevel", "olderLevel", "ownersExpiry", "review"];
+const without = (...gone: string[]) => EVERYTHING.filter((name) => !gone.includes(name));
+const markRead = (who: string, ws: string, id: string) =>
+  t.exec(seat(who, ws), "SELECT app.notification_mark_read($1, $2) AS changed", [ws, id]);
+const markAll = (who: string, ws: string) =>
+  t.exec(seat(who, ws), "SELECT app.notification_mark_all_read($1) AS changed", [ws]);
+
+describe("mark read and mark all read touch only the caller's rows of this workspace", () => {
+  it.each<[string, (w: World) => ReturnType<typeof markRead>, number, string[]]>([
+    [
+      "an item of one's own: every level of it is read, nothing else",
+      (w) => markRead(U.admin, w.ws, w.planted.newerLevel as string),
+      1,
+      without("olderLevel", "newerLevel"),
+    ],
+    [
+      "another user's id changes nothing",
+      (w) => markRead(U.admin, w.ws, w.planted.ownersExpiry as string),
+      0,
+      EVERYTHING,
+    ],
+    [
+      "one's own id in another workspace changes nothing when called for this one",
+      (w) => markRead(U.admin, w.ws, w.planted.inOtherWorkspace as string),
+      0,
+      EVERYTHING,
+    ],
+    [
+      "an id that does not exist changes nothing",
+      (w) => markRead(U.admin, w.ws, randomUUID()),
+      0,
+      EVERYTHING,
+    ],
+  ])("mark read: %s", async (_name, call, changed, left) => {
+    const w = await world();
+    const answer = await call(w);
+    expect([answer.error, answer.rows[0]?.changed]).toEqual([undefined, changed]);
+    expect(await unread(w)).toEqual(left);
+  });
+
+  it("mark all read marks the caller's items of this workspace, counts items, and a second call changes nothing", async () => {
+    const w = await world();
+    const first = await markAll(U.admin, w.ws);
+    expect([first.error, first.rows[0]?.changed]).toEqual([undefined, 2]);
+    expect(await unread(w)).toEqual(without("olderLevel", "newerLevel", "review"));
+    const second = await markAll(U.admin, w.ws);
+    expect([second.error, second.rows[0]?.changed]).toEqual([undefined, 0]);
+    expect(await unread(w)).toEqual(without("olderLevel", "newerLevel", "review"));
+  });
+});
+
+const MAX_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+const READER: TenantCtx = { principalKind: "job", jobPurpose: "calendar_events" };
+const jobWith = (jobPurpose?: string): TenantCtx => ({
+  principalKind: "job",
+  principalId: randomUUID(),
+  ...(jobPurpose === undefined ? {} : { jobPurpose }),
+});
+const outsideOf = (outside: string): TenantCtx => ({ ...asUser(U.admin), workspaceIds: [outside] });
+
+interface Call {
+  readonly sql: string;
+  readonly params: unknown[];
+  readonly legit: [TenantCtx, "app" | "worker"];
+  readonly refused: [TenantCtx, "app" | "worker"][];
+}
+// The caller each definer serves, and the callers it must refuse: another principal, another purpose, no purpose, a
+// workspace the user is not in.
+const calls: [string, (ws: string, outside: string, operation: string) => Call][] = [
+  [
+    "the fan-out: only the worker's ledger job",
+    (ws, _outside, operation) => ({
+      sql: "SELECT app.notification_fan_out($1, $2, $3, $4::jsonb)",
+      params: ["operation.failed", randomUUID(), ws, JSON.stringify(failed(operation))],
+      legit: [LEDGER, "worker"],
+      refused: [
+        [seat(U.admin, ws), "app"],
+        [jobWith("share_open"), "worker"],
+        [jobWith(), "worker"],
+      ],
+    }),
+  ],
+  [
+    "mark read: only a user of the workspace",
+    (ws, outside) => ({
+      sql: "SELECT app.notification_mark_read($1, $2)",
+      params: [ws, randomUUID()],
+      legit: [seat(U.admin, ws), "app"],
+      refused: [
+        [outsideOf(outside), "app"],
+        [LEDGER, "worker"],
+      ],
+    }),
+  ],
+  [
+    "mark all read: only a user of the workspace",
+    (ws, outside) => ({
+      sql: "SELECT app.notification_mark_all_read($1)",
+      params: [ws],
+      legit: [seat(U.admin, ws), "app"],
+      refused: [
+        [outsideOf(outside), "app"],
+        [LEDGER, "worker"],
+      ],
+    }),
+  ],
+  [
+    "the replay reader: only a user of the workspace",
+    (ws, outside) => ({
+      sql: "SELECT * FROM app.notification_events_after($1, pg_current_xact_id(), $2::uuid, 10)",
+      params: [ws, MAX_UUID],
+      legit: [seat(U.admin, ws), "app"],
+      refused: [
+        [outsideOf(outside), "app"],
+        [LEDGER, "worker"],
+      ],
+    }),
+  ],
+  [
+    "the live reader: only the stream reader's job",
+    (ws) => ({
+      sql: "SELECT * FROM app.notification_events_since(pg_current_xact_id(), $1::uuid, 10)",
+      params: [MAX_UUID],
+      legit: [READER, "worker"],
+      refused: [
+        [seat(U.admin, ws), "app"],
+        [LEDGER, "worker"],
+      ],
+    }),
+  ],
+];
+
+describe("the notification definers refuse a caller that is not theirs", () => {
+  it.each(calls)("%s", async (_name, build) => {
+    const [ws, outside] = await twoFresh();
+    const { operation } = await failedOperation(ws);
+    const call = build(ws, outside, operation);
+    const run = ([ctx, pool]: [TenantCtx, "app" | "worker"]) => t.exec(ctx, call.sql, call.params, pool);
+    expect((await run(call.legit)).error).toBeUndefined();
+    const refused = await Promise.all(call.refused.map(run));
+    expect(refused.map((answer) => answer.error?.code)).toEqual(call.refused.map(() => "42501"));
+  });
+});
