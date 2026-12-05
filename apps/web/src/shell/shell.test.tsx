@@ -63,6 +63,17 @@ describe("the Calendar link", () => {
   });
 });
 
+describe("the Board link", () => {
+  it("sits after Calendar in the rail and goes to the workspace's board", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const rail = [...host.querySelectorAll<HTMLAnchorElement>("nav a")];
+    const names = rail.map((link) => link.textContent);
+    expect(names.indexOf("Board")).toBe(names.indexOf("Calendar") + 1);
+    expect(rail[names.indexOf("Board")]?.getAttribute("href")).toBe("/w/w1/board");
+  });
+});
+
 describe("the bottom navigation", () => {
   it("More lists the remaining links and opens and closes by keyboard", async () => {
     stubApi();

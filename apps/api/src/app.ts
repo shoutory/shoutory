@@ -57,6 +57,7 @@ import { registerPortalContacts } from "./routes/portal/contacts.js";
 import { registerPortalMedia } from "./routes/portal/media.js";
 import { registerPortalOpen } from "./routes/portal/open.js";
 import { registerPortalReview } from "./routes/portal/review.js";
+import { registerBoard } from "./routes/posts/board.js";
 import { registerPosts } from "./routes/posts/posts.js";
 import { registerProviderMetadata } from "./routes/provider-metadata/provider-metadata.js";
 import { registerProviders } from "./routes/providers/providers.js";
@@ -299,6 +300,7 @@ export function createApp(options: AppOptions): App {
   const providers = channelRoutes?.check.providers ?? {};
   registerPlanningRoutes(app, providers, options);
   registerCalendar(app, providers, options);
+  registerBoard(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes);
   if (channelRoutes) registerMentions(app, channelRoutes.check);
   registerProviders(app, providers, options.publicOrigin);

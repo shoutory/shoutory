@@ -18,6 +18,7 @@ const base = (role: keyof typeof ROLE_PERMISSIONS, over: Partial<ActionFacts> = 
   principalId: "someone-else",
   permissions: new Set(ROLE_PERMISSIONS[role]),
   provider: { capabilities: ["text", "edit", "delete"], editWindowSeconds: 3600 },
+  requesters: [],
   now: NOW,
   ...over,
 });
@@ -37,7 +38,7 @@ const CASES: [string, ActionFacts, string[]][] = [
   [
     "a target waiting for approval",
     base("editor", { scheduleState: "needs_approval" }),
-    ["edit", "schedule", "duplicate"],
+    ["edit", "schedule", "unschedule", "duplicate"],
   ],
   [
     "a waiting operation to a non-author editor",
@@ -109,6 +110,31 @@ const CASES: [string, ActionFacts, string[]][] = [
     ["duplicate"],
   ],
   ["a published target being removed", published({ presence: "removal_pending" }), ["duplicate"]],
+  [
+    "a waiting target to an editor who did not ask for the request",
+    base("editor", { scheduleState: "needs_approval", requesters: ["someone-who-asked"] }),
+    ["edit", "schedule", "duplicate"],
+  ],
+  [
+    "a scheduled target of a post whose other target another member's request holds",
+    base("editor", { scheduleState: "scheduled", requesters: ["someone-who-asked"] }),
+    ["schedule", "publish_now", "duplicate"],
+  ],
+  [
+    "a waiting target to the editor who asked",
+    base("editor", { scheduleState: "needs_approval", requesters: ["someone-else"] }),
+    ["edit", "schedule", "unschedule", "duplicate"],
+  ],
+  [
+    "a waiting target to an admin who did not ask",
+    base("admin", { scheduleState: "needs_approval", requesters: ["someone-who-asked"] }),
+    ["edit", "schedule", "unschedule", "duplicate"],
+  ],
+  [
+    "a waiting target to the editor when two members asked",
+    base("editor", { scheduleState: "needs_approval", requesters: ["someone-else", "someone-who-asked"] }),
+    ["edit", "schedule", "duplicate"],
+  ],
 ];
 
 describe("targetActions", () => {

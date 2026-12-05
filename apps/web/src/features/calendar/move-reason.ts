@@ -24,6 +24,11 @@ export function reasonWords(reason: string | null | undefined, t: Say): string |
       id: "calendar.move.unknown",
       message: "We could not confirm what happened to this post, so it cannot be moved.",
     }),
+    not_requester: t({
+      id: "board.move.not_requester",
+      message:
+        "Only the person who asked for the approval request, an Owner or an Admin can take this post back to draft.",
+    }),
   };
   // A move of a published post is refused as `use_edit`, which says the same as a published item.
   const key = reason === "use_edit" ? "post_published" : reason;

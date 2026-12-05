@@ -3,6 +3,9 @@
 # 2026-11-28 and a release must be 14 days old before it is taken, so both ignores end on 2026-12-12; then an override of
 # execa's cross-spawn to 7.1.0 replaces them. Format: https://google.github.io/osv-scanner/configuration/ (read 2026-12-01);
 # the second advisory was read 2026-12-04.
+# 2026-12-05: GHSA-w3gc-668g-rf8f (cross-spawn 7.0.6, Windows only, fixed in 7.1.1, published 2026-11-28) is the same case and
+# ends on 2026-12-12. GHSA-3924-r96c-gp9w (minimatch 11.0.9, low severity, a __proto__ key in matcher options; fixed in 11.0.10,
+# published 2026-11-30) also reaches the mutation-testing tool only and ends on 2026-12-14. Both advisory pages were read 2026-12-05.
 [[IgnoredVulns]]
 id = "GHSA-ghv9-86vm-4v8m"
 ignoreUntil = 2026-12-12
@@ -12,3 +15,13 @@ reason = "Windows-only, reached through the mutation-testing tool only; a releas
 id = "GHSA-m6qr-m48x-3xhh"
 ignoreUntil = 2026-12-12
 reason = "Windows-only, reached through the mutation-testing tool only; a release younger than 14 days is not taken"
+
+[[IgnoredVulns]]
+id = "GHSA-w3gc-668g-rf8f"
+ignoreUntil = 2026-12-12
+reason = "Windows-only, reached through the mutation-testing tool only; a release younger than 14 days is not taken"
+
+[[IgnoredVulns]]
+id = "GHSA-3924-r96c-gp9w"
+ignoreUntil = 2026-12-14
+reason = "Reached through the mutation-testing tool only; a release younger than 14 days is not taken"

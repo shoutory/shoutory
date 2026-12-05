@@ -10155,7 +10155,7 @@ msgid "portal.history.title"
 msgstr "تم اتخاذ القرار"
 
 #. js-lingui-explicit-id
-msgid "portal.request.title"
+msgid "portal.request.page_title"
 msgstr "مراجعة منشور"
 
 #. js-lingui-explicit-id
@@ -10581,3 +10581,131 @@ msgstr "توقفت التحديثات المباشرة، والبيانات ال
 #. js-lingui-explicit-id
 msgid "notices.paused_unknown"
 msgstr "توقفت التحديثات المباشرة. جارٍ إعادة الاتصال."
+
+#. js-lingui-explicit-id
+msgid "board.title"
+msgstr "اللوحة"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.board"
+msgstr "اللوحة"
+
+#. js-lingui-explicit-id
+msgid "board.list_link"
+msgstr "عرض القائمة"
+
+#. js-lingui-explicit-id
+msgid "board.readonly"
+msgstr "يمكنك قراءة اللوحة. نقل المنشورات يتطلب دورًا يستطيع تعديلها."
+
+#. js-lingui-explicit-id
+msgid "board.empty.title"
+msgstr "لا توجد منشورات بعد"
+
+#. js-lingui-explicit-id
+msgid "board.empty.meaning"
+msgstr "المنشورات التي تكتبها لقنواتك تظهر هنا بحسب حالتها."
+
+#. js-lingui-explicit-id
+msgid "board.columns"
+msgstr "أعمدة اللوحة"
+
+#. js-lingui-explicit-id
+msgid "board.loading"
+msgstr "جارٍ تحميل اللوحة"
+
+#. js-lingui-explicit-id
+msgid "board.failed.what"
+msgstr "تعذّر تحميل هذا العمود"
+
+#. js-lingui-explicit-id
+msgid "board.failed.meaning"
+msgstr "لم يتغيّر شيء. الأعمدة الأخرى محدّثة."
+
+#. js-lingui-explicit-id
+msgid "board.retry"
+msgstr "حاول مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "board.column.empty"
+msgstr "لا توجد منشورات في هذا العمود."
+
+#. js-lingui-explicit-id
+msgid "board.more_failed"
+msgstr "تعذّر تحميل المزيد من المنشورات. المنشورات أعلاه ما زالت محدّثة."
+
+#. js-lingui-explicit-id
+msgid "board.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "board.approval.step"
+msgstr "الخطوة <0/> من <1/>"
+
+#. js-lingui-explicit-id
+msgid "board.approval.stale"
+msgstr "تغيّر بعد إرساله"
+
+#. js-lingui-explicit-id
+msgid "board.card.submit"
+msgstr "إرسال للموافقة"
+
+#. js-lingui-explicit-id
+msgid "board.move.open"
+msgstr "نقل إلى"
+
+#. js-lingui-explicit-id
+msgid "board.move.impact_review"
+msgstr "ينتهي طلب الموافقة ويصبح المنشور مسودة. لا يُحذف شيء."
+
+#. js-lingui-explicit-id
+msgid "board.move.impact"
+msgstr "لن يعود المنشور مجدولًا ويصبح مسودة. يمكنك جدولته مرة أخرى من المحرّر."
+
+#. js-lingui-explicit-id
+msgid "board.move.done"
+msgstr "نُقل إلى المسودة."
+
+#. js-lingui-explicit-id
+msgid "board.move.title"
+msgstr "نقل هذا المنشور إلى المسودة؟"
+
+#. js-lingui-explicit-id
+msgid "board.move.confirm"
+msgstr "نقل إلى المسودة"
+
+#. js-lingui-explicit-id
+msgid "board.move.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.done"
+msgstr "تم سحب الطلب."
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.open"
+msgstr "سحب الطلب"
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.impact"
+msgstr "يُغلق الطلب ولا يُنشر المنشور. يبقى المنشور قيد المراجعة حتى يُرسل مرة أخرى. لا يُحذف شيء."
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "board.move.not_requester"
+msgstr "الشخص الذي طلب الموافقة أو المالك أو المسؤول فقط يمكنه إعادة هذا المنشور إلى المسودة."
+
+#. js-lingui-explicit-id
+msgid "board.refused.not_requester.what"
+msgstr "الشخص الذي طلب الموافقة وحده يستطيع فعل هذا"
+
+#. js-lingui-explicit-id
+msgid "board.refused.not_requester.meaning"
+msgstr "المالك أو المسؤول يستطيعان أيضًا. المنشور كما كان. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "board.refresh_failed"
+msgstr "تعذّر تحديث هذا العمود، لذا قد تكون هذه المنشورات قديمة."

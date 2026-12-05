@@ -697,6 +697,8 @@ const DEFINERS: Definer[] = [
   { name: "approval_step_candidates", args: "p_ws uuid, p_step jsonb", callers: [] },
   { name: "approval_no_eligible", args: "p_ws uuid, p_plan jsonb, p_post uuid, p_version uuid", callers: [] },
   { name: "approval_lock_open", args: "p_ws uuid, p_post uuid", callers: [] },
+  { name: "approval_lock_held", args: "p_ws uuid, p_post uuid", callers: [] },
+  { name: "approval_unschedule_hold", args: "p_ws uuid, p_locked uuid[]", callers: [] },
   { name: "approval_lock_policy", args: "p_ws uuid", callers: [] },
   { name: "approval_scope_rows", args: "p_ws uuid, p_post uuid, p_version uuid, p_step jsonb", callers: [] },
   {

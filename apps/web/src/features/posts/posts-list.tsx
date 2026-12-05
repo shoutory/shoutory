@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { POST_STATUSES } from "@shoutory/core/board";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { z } from "zod";
@@ -39,19 +40,7 @@ interface Narrowed {
 // pages up to this bound and keeps the rows that need a person.
 const ATTENTION_PAGE = 100;
 const ATTENTION_PAGES = 5;
-const STATUS_FILTERS = [
-  "draft",
-  "in_review",
-  "changes_requested",
-  "approved",
-  "scheduled",
-  "publishing",
-  "published",
-  "partially_published",
-  "failed",
-  "missed",
-  "archived",
-] as const;
+const STATUS_FILTERS = POST_STATUSES.filter((status) => status !== "needs_attention");
 type Show = "all" | "attention" | (typeof STATUS_FILTERS)[number];
 
 interface Ready {
@@ -468,6 +457,13 @@ function Posts({ ws }: { ws: string }) {
         <Filter show={show} onChange={(next) => choose(next)} />
         <NarrowFilters workspace={ws} narrow={narrow} onChange={(to) => choose(show, { ...narrow, ...to })} />
         <PostSearch initial={narrow.q} onSearch={(q) => choose(show, { ...narrow, q })} />
+        <Link
+          to={`/w/${ws}/board`}
+          data-testid="posts-board"
+          className="inline-flex min-h-10 pointer-coarse:min-h-11 items-center rounded-md border border-border-control px-5 text-md text-link underline"
+        >
+          <Trans id="shell.nav.board">Board</Trans>
+        </Link>
         {canCompose ? (
           <Link
             to={`/w/${ws}/posts/new`}

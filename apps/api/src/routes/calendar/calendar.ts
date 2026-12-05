@@ -48,7 +48,10 @@ const ITEMS = `
     SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
       v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
       v.operation_state, v.operation_effect, v.locale,
-      (SELECT p.origin FROM app.posts AS p WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id) AS origin
+      (SELECT p.origin FROM app.posts AS p WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id) AS origin,
+      coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
+        WHERE x.workspace_id = v.workspace_id AND x.post_id = v.post_id AND x.state IN ('open', 'changes_requested')),
+        '{}') AS requesters
     FROM app.calendar_items_v AS v
     WHERE v.workspace_id = $1 AND v.due_at >= $2 AND v.due_at < $3
       AND ($4::uuid[] IS NULL OR v.channel_id = ANY ($4))
@@ -65,7 +68,7 @@ const ITEMS = `
   SELECT page.variant_id, page.post_id, page.channel_id, page.provider_id, page.due_at, page.local_due, page.due_tz,
     page.state, page.hold_reason, page.author_kind, page.author_id, page.excerpt, page.labels, page.schedule_state,
     page.presence, page.published_at, page.operation_state, page.operation_effect, page.locale,
-    covers.covered AS approval_covers
+    page.requesters, covers.covered AS approval_covers
   FROM page JOIN covers ON covers.origin IS NOT DISTINCT FROM page.origin
   ORDER BY page.due_at, page.variant_id`;
 
@@ -90,6 +93,7 @@ interface Row {
   operation_effect: string | null;
   locale: string | null;
   approval_covers: boolean;
+  requesters: string[];
 }
 
 // The provider and the author stay out of the answer: a screen works from the actions, not from who the provider is.
@@ -114,6 +118,7 @@ function itemOf(
     principalId: scope.principalId,
     permissions: scope.permissions,
     provider: providerFactsOf(manifest),
+    requesters: row.requesters,
     now,
   };
   const move = moveVerdict(facts);

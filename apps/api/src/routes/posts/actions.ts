@@ -35,6 +35,8 @@ export interface ActionFacts {
         readonly deleteWindowSeconds?: number;
       }
     | undefined;
+  /** Who asked for each approval request of the post that is open or waits for changes; empty when none is. */
+  readonly requesters: readonly string[];
   readonly now: Date;
 }
 
@@ -173,6 +175,16 @@ export function moveVerdict(facts: ActionFacts): MoveVerdict {
   return mayResolve(facts) ? { allowed: true, reason: null } : refused(null);
 }
 
+// Taking a post back to draft ends every request it has, so it is offered only to who may withdraw them all: the
+// requester of each, or an Owner or an Admin (the people who hold `publish.resolve`).
+const mayEndRequests = (facts: ActionFacts): boolean =>
+  facts.permissions.has("publish.resolve") ||
+  facts.requesters.every((requester) => requester === facts.principalId);
+
+/** Whether someone who may edit is kept from taking the post back to draft only by another member's request. */
+export const heldByOthers = (facts: ActionFacts): boolean =>
+  facts.permissions.has("posts.edit") && facts.requesters.length > 0 && !mayEndRequests(facts);
+
 export function targetActions(facts: ActionFacts): TargetAction[] {
   if (!facts.permissions.has("posts.edit")) return [];
   const op = facts.operation;
@@ -184,7 +196,8 @@ export function targetActions(facts: ActionFacts): TargetAction[] {
       : facts.scheduleState === "scheduled"
         ? ["schedule", "publish_now", "unschedule"]
         : facts.scheduleState === "needs_approval"
-          ? ["edit", "schedule"]
+          ? ["edit", "schedule", "unschedule"]
           : [];
-  return [...draftSide, ...operationActions(facts, mayAct), ...publishedActions(facts, busy), "duplicate"];
+  const offered = mayEndRequests(facts) ? draftSide : draftSide.filter((action) => action !== "unschedule");
+  return [...offered, ...operationActions(facts, mayAct), ...publishedActions(facts, busy), "duplicate"];
 }

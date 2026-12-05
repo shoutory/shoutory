@@ -41,6 +41,10 @@
       "source": "./src/authz/scope.ts",
       "default": "./dist/authz/scope.js"
     },
+    "./board": {
+      "source": "./src/board/columns.ts",
+      "default": "./dist/board/columns.js"
+    },
     "./calendar": {
       "source": "./src/calendar/states.ts",
       "default": "./dist/calendar/states.js"

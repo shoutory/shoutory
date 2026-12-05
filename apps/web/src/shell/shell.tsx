@@ -100,6 +100,7 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
       : []),
     // Not in the bottom bar: with a fourth link the bar needs a second row at 320 px.
     own(here("/calendar"), "calendar", t({ id: "shell.nav.calendar", message: "Calendar" })),
+    own(here("/board"), "board", t({ id: "shell.nav.board", message: "Board" })),
     own(here("/labels"), "labels", t({ id: "shell.nav.labels", message: "Labels" })),
     own(here("/utm-presets"), "utm-presets", t({ id: "shell.nav.utm_presets", message: "UTM presets" })),
     own(here("/campaigns"), "campaigns", t({ id: "shell.nav.campaigns", message: "Campaigns" })),

@@ -504,6 +504,75 @@ export async function fulfilCalendar(page: Page, workspace: string): Promise<voi
   await fulfilHub(page, workspace);
 }
 
+// The board with a card in each column that shows one, in a workspace that has an approval policy: a post to schedule from
+// the composer, one in review that changed since it was sent, one the server lets move to Draft, one that cannot move, and
+// an excerpt that mixes directions.
+const boardCard = (n: number, status: string, excerpt: string, change: object = {}) => ({
+  id: `0190a000-0000-7000-8000-0000000009a${n}`,
+  status,
+  author_kind: "user",
+  updated_at: "2026-12-01T10:00:00.000Z",
+  excerpt,
+  labels: [],
+  published_count: 0,
+  target_count: 1,
+  targets: [
+    {
+      variant_id: `0190a000-0000-7000-8000-0000000009b${n}`,
+      channel_id: CHANNEL_CARDS[0]?.id,
+      locale: null,
+      schedule_state: "draft",
+      due_at: null,
+      due_tz: null,
+      local_due: null,
+      published_at: null,
+      hold_reason: null,
+      operation_state: null,
+      actions: [],
+    },
+  ],
+  approval_covers: true,
+  moves: [],
+  move_reason: null,
+  ...change,
+});
+const BOARD_COLUMN_CARDS: Readonly<Record<string, readonly object[]>> = {
+  draft: [boardCard(1, "draft", "A draft to schedule from the composer")],
+  in_review: [
+    boardCard(2, "in_review", "عرض Promo for the launch", {
+      approval: {
+        request_id: "0190a000-0000-7000-8000-0000000009c2",
+        step: 1,
+        step_count: 2,
+        stale: true,
+        can_withdraw: true,
+      },
+      moves: [{ column: "draft", variant_ids: ["0190a000-0000-7000-8000-0000000009b2"] }],
+    }),
+  ],
+  scheduled: [
+    boardCard(3, "scheduled", "Launch day teaser", {
+      moves: [{ column: "draft", variant_ids: ["0190a000-0000-7000-8000-0000000009b3"] }],
+    }),
+  ],
+  published: [boardCard(4, "published", "Already out", { move_reason: "post_published" })],
+};
+
+export async function fulfilBoard(page: Page, workspace: string): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.clock.setFixedTime(FIXED_NOW);
+  await page.route(`**/api/v1/workspaces/${workspace}/board?*`, (route) => {
+    const column = new URL(route.request().url()).searchParams.get("column") ?? "";
+    return route.fulfill(
+      reply({
+        data: BOARD_COLUMN_CARDS[column] ?? [],
+        meta: { next_cursor: null, approval_policy: true },
+      }),
+    );
+  });
+  await fulfilHub(page, workspace);
+}
+
 // Labels and a campaign in every colour family a screen can show, one with a name that mixes directions.
 export const LABEL_ANSWERS = [
   { id: "0190a000-0000-7000-8000-0000000007a1", name: "Promo", colour: "red", version: 1, post_count: 3 },
@@ -1391,6 +1460,17 @@ export const SCREENS: readonly Screen[] = [
       await page.goto(`/w/${context.workspace}/calendar?view=week&date=${CALENDAR_DATE}`);
       await page.getByTestId("calendar-grid").waitFor();
       await page.getByTestId("calendar-card").first().waitFor();
+      await expectNoPolicyViolation(page);
+    },
+  },
+  {
+    id: "board",
+    pattern: "/w/:ws/board",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilBoard(page, context.workspace);
+      await page.goto(`/w/${context.workspace}/board`);
+      await page.getByTestId("board-card").first().waitFor();
       await expectNoPolicyViolation(page);
     },
   },

@@ -2,6 +2,7 @@ import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../../channels/health.js";
 import {
+  type ActionFacts,
   mayResolve,
   providerFactsOf,
   type Resolution,
@@ -21,6 +22,11 @@ export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.med
               JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id
             WHERE hp.workspace_id = s.workspace_id AND hp.id = s.post_id AND hq.paused_at IS NOT NULL)
             THEN 'held_queue_paused' END`;
+
+// Who asked for each approval request of the post that is open or waits for changes (`p` is the post row).
+export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
+      WHERE x.workspace_id = p.workspace_id AND x.post_id = p.id AND x.state IN ('open', 'changes_requested')),
+      '{}') AS requesters`;
 
 export const TARGETS_COLUMN = `
     coalesce((SELECT jsonb_agg(t.obj ORDER BY t.id) FROM (
@@ -52,11 +58,18 @@ export const TARGETS_COLUMN = `
       FROM app.post_variants AS s JOIN app.channels AS c ON c.workspace_id = s.workspace_id AND c.id = s.channel_id
       WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t), '[]'::jsonb) AS targets`;
 
-interface RawTarget {
+export interface RawTarget {
+  variant_id: string;
+  channel_id: string;
+  locale: string | null;
   provider_id: string;
   schedule_state: string;
   presence: string;
   published_at: string | null;
+  due_at: string | null;
+  due_tz: string | null;
+  local_due: string | null;
+  hold_reason: string | null;
   operation:
     | ({
         state: string;
@@ -73,7 +86,30 @@ export interface DetailFacts {
   readonly scope: AuthorizedScope;
   readonly providers: Readonly<Record<string, HealthProvider>>;
   readonly authorId: string | null;
+  /** Who asked for each live approval request of the post. */
+  readonly requesters: readonly string[];
   readonly now: Date;
+}
+
+const manifestOf = (target: RawTarget, facts: DetailFacts) =>
+  Object.hasOwn(facts.providers, target.provider_id)
+    ? facts.providers[target.provider_id]?.manifest
+    : undefined;
+
+/** What the server decides about one target from the facts of the person and the provider. */
+export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFacts {
+  return {
+    scheduleState: target.schedule_state,
+    presence: target.presence,
+    publishedAt: target.published_at === null ? null : new Date(target.published_at),
+    operation: target.operation,
+    postAuthorId: facts.authorId,
+    principalId: facts.scope.principalId,
+    permissions: facts.scope.permissions,
+    provider: providerFactsOf(manifestOf(target, facts)),
+    requesters: facts.requesters,
+    now: facts.now,
+  };
 }
 
 // The provider id leaves the answer: the screens work from the actions, not from who the provider is.
@@ -85,30 +121,16 @@ export function targetsWithActions(
   actions: TargetAction[];
   confirms: boolean;
 })[] {
-  return targets.map(({ provider_id: providerId, ...target }) => {
-    const manifest = Object.hasOwn(facts.providers, providerId)
-      ? facts.providers[providerId]?.manifest
-      : undefined;
-    const person = {
-      postAuthorId: facts.authorId,
-      principalId: facts.scope.principalId,
-      permissions: facts.scope.permissions,
-    };
-    const actions = targetActions({
-      scheduleState: target.schedule_state,
-      presence: target.presence,
-      publishedAt: target.published_at === null ? null : new Date(target.published_at),
-      operation: target.operation,
-      ...person,
-      provider: providerFactsOf(manifest),
-      now: facts.now,
-    });
+  return targets.map((raw) => {
+    const { provider_id: _providerId, ...target } = raw;
+    const actionFacts = actionFactsOf(raw, facts);
     const op = target.operation;
-    const operation = op === null ? null : { ...op, resolutions: resolutionsOf(op, mayResolve(person)) };
+    const operation = op === null ? null : { ...op, resolutions: resolutionsOf(op, mayResolve(actionFacts)) };
+    const manifest = manifestOf(raw, facts);
     return {
       ...target,
       operation,
-      actions,
+      actions: targetActions(actionFacts),
       confirms: manifest !== undefined && manifest.readBackMode !== "E",
     };
   });

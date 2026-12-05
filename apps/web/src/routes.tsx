@@ -27,6 +27,7 @@ import { BillingPage } from "./billing/billing";
 import { ApprovalInboxPage } from "./features/approval/inbox/inbox-page";
 import { ApprovalPolicyPage } from "./features/approval/policy-editor/policy-editor";
 import { ApprovalRequestPage } from "./features/approval/request/request-page";
+import { BoardPage } from "./features/board/board-page";
 import { CampaignsPage } from "./features/campaigns/campaigns-page";
 import { ChannelDetailPage } from "./features/channels/channel-detail";
 import { ChannelsHubPage } from "./features/channels/channels-hub";
@@ -94,7 +95,7 @@ const TITLES = {
   review: msg({ id: "portal.review.title", message: "Open your review" }),
   portalWaiting: msg({ id: "portal.waiting.title", message: "Waiting for you" }),
   portalDecided: msg({ id: "portal.history.title", message: "Decided" }),
-  portalRequest: msg({ id: "portal.request.title", message: "Review a post" }),
+  portalRequest: msg({ id: "portal.request.page_title", message: "Review a post" }),
   shareLinks: msg({ id: "share_links.title", message: "Share links" }),
   shareCalendar: msg({ id: "share.calendar.title", message: "Planned posts" }),
   sharePreview: msg({ id: "share.preview.title", message: "A post to read" }),
@@ -112,6 +113,7 @@ const TITLES = {
   media: msg({ id: "media.title", message: "Media" }),
   queues: msg({ id: "queues.title", message: "Queues" }),
   calendar: msg({ id: "calendar.title", message: "Calendar" }),
+  board: msg({ id: "board.title", message: "Board" }),
   recurring: msg({ id: "recurring.title", message: "Recurring posts" }),
   import: msg({ id: "import.title", message: "Import posts" }),
   rss: msg({ id: "rss.title", message: "Feeds" }),
@@ -368,6 +370,11 @@ export const routes: RouteObject[] = [
                 lazy: async () => ({
                   Component: (await import("./features/calendar/calendar-page")).CalendarPage,
                 }),
+              },
+              {
+                path: "w/:ws/board",
+                handle: titled(TITLES.board, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <BoardPage />,
               },
               {
                 path: "w/:ws/media",

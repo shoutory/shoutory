@@ -1,5 +1,6 @@
 import { type ReviewerSteps, reviewerSteps } from "@shoutory/core/approval/view-model";
 import type { Permission } from "@shoutory/core/authz";
+import { POST_STATUSES } from "@shoutory/core/board";
 import { draftSchema } from "@shoutory/core/content";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
@@ -16,6 +17,7 @@ import {
   confirmingOperations,
   firstConfirmedPost,
   HOLD_REASON,
+  REQUESTERS_COLUMN,
   TARGETS_COLUMN,
   targetsWithActions,
 } from "./post-detail.js";
@@ -75,25 +77,12 @@ const READ_POST = `
           FROM app.post_media AS m WHERE m.workspace_id = p.workspace_id AND m.variant_id = s.id), '[]'::json) AS media
       FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::json) AS variants,
     ${TARGETS_COLUMN},
+    ${REQUESTERS_COLUMN},
     ${LABELS_COLUMN},
     (SELECT jsonb_build_object('id', k.id, 'name', k.name, 'colour', k.colour, 'archived', k.archived_at IS NOT NULL)
       FROM app.campaigns AS k WHERE k.workspace_id = p.workspace_id AND k.id = p.campaign_id) AS campaign
   FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2 AND p.deleted_at IS NULL`;
 
-const POST_STATUSES = [
-  "draft",
-  "in_review",
-  "changes_requested",
-  "approved",
-  "scheduled",
-  "publishing",
-  "published",
-  "partially_published",
-  "needs_attention",
-  "failed",
-  "missed",
-  "archived",
-] as const;
 // Comma-separated ids, at most ten. A post matches `labels` when it carries any of them; every filter must hold.
 export const idList = z
   .string()
@@ -128,7 +117,7 @@ const LIST_POSTS = `
       ORDER BY s.id), '[]'::jsonb) AS targets,
       count(*)::int AS target_count, count(s.published_at)::int AS published_count
     FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS t
-  WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ($4::text IS NULL OR p.status = $4)
+  WHERE p.workspace_id = $1 AND p.deleted_at IS NULL AND ($4::text[] IS NULL OR p.status = ANY ($4))
     AND ($3::uuid IS NULL OR (p.updated_at <= c.updated_at AND (p.updated_at < c.updated_at OR p.id < c.id)))
     AND ($5::uuid[] IS NULL OR EXISTS (SELECT 1 FROM app.post_labels AS j
       WHERE j.workspace_id = p.workspace_id AND j.post_id = p.id AND j.label_id = ANY ($5)))
@@ -137,6 +126,29 @@ const LIST_POSTS = `
       WHERE m.workspace_id = p.workspace_id AND m.post_id = p.id AND ${foldedMatch("$7", "m.search_text")}))
   ORDER BY p.updated_at DESC, p.id DESC
   LIMIT $2`;
+
+interface PostsPage {
+  readonly limit: number;
+  readonly cursor?: string | undefined;
+  /** The statuses a post may have, or all of them when absent: one list read for the posts list and the board. */
+  readonly statuses?: readonly string[] | undefined;
+  readonly labels?: string[] | undefined;
+  readonly campaigns?: string[] | undefined;
+  readonly q?: string | undefined;
+}
+
+export async function readPostsPage(tx: TenantTx, workspace: string, page: PostsPage) {
+  const found = await tx.query(LIST_POSTS, [
+    workspace,
+    page.limit,
+    page.cursor ?? null,
+    page.statuses ?? null,
+    page.labels ?? null,
+    page.campaigns ?? null,
+    page.q ?? null,
+  ]);
+  return found.rows;
+}
 
 function registerList(app: App): void {
   defineRoute(app, {
@@ -148,16 +160,11 @@ function registerList(app: App): void {
     query: listQuery,
     handler: async ({ c, tx, scope, query }) => {
       await boundSearch(tx, query.q);
-      const found = await tx.query(LIST_POSTS, [
-        scope.workspaceId,
-        query.limit,
-        query.cursor ?? null,
-        query.status ?? null,
-        query.labels ?? null,
-        query.campaigns ?? null,
-        query.q ?? null,
-      ]);
-      return pageAnswer(c, found.rows, query.limit);
+      const rows = await readPostsPage(tx, scope.workspaceId, {
+        ...query,
+        statuses: query.status === undefined ? undefined : [query.status],
+      });
+      return pageAnswer(c, rows, query.limit);
     },
   });
 }
@@ -207,12 +214,13 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         sees("posts.edit"),
         sees("publish.resolve"),
       ]);
-      const post = read.rows[0];
-      if (!post) throw new Refusal("not_found", "post row not visible");
+      if (!read.rows[0]) throw new Refusal("not_found", "post row not visible");
+      const { requesters, ...post } = read.rows[0];
       const targets = targetsWithActions(post.targets, {
         scope,
         providers,
         authorId: post.author_id,
+        requesters,
         now: now(),
       });
       const covers = await tx.query<{ covered: boolean }>(

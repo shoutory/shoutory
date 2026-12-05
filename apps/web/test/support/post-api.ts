@@ -12,6 +12,9 @@ interface Call {
 export interface PostApi extends ChannelApi {
   workspace?: () => Answer;
   postList?: (query: URLSearchParams) => Answer;
+  /** One column of the board; an empty page when not given. */
+  board?: (query: URLSearchParams) => Answer;
+  withdraw?: (call: Call) => Answer;
   postDetail?: () => Answer;
   postVersion?: () => Answer;
   postCreate?: (call: Call) => Answer;
@@ -171,6 +174,18 @@ function operationAnswers(api: PostApi, url: URL, init: RequestInit | undefined)
   return api.resolve?.({ ...callOf(init), confirmed: route.endsWith("/confirmed") });
 }
 
+const BOARD_PATH = /^\/api\/v1\/workspaces\/[^/]+\/board$/;
+const WITHDRAW_PATH = /^\/api\/v1\/workspaces\/[^/]+\/approval-requests\/[^/]+\/withdraw$/;
+
+function boardAnswers(api: PostApi, url: URL, init: RequestInit | undefined): Answer | undefined {
+  if (BOARD_PATH.test(url.pathname)) {
+    return (
+      api.board?.(url.searchParams) ?? json({ data: [], meta: { next_cursor: null, approval_policy: false } })
+    );
+  }
+  return WITHDRAW_PATH.test(url.pathname) ? api.withdraw?.(callOf(init)) : undefined;
+}
+
 const COMMENT_PATH = /^\/api\/v1\/workspaces\/[^/]+\/(posts\/[^/]+\/comments|comments\/[^/]+(?:\/\w+)?)$/;
 
 function commentAnswers(api: PostApi, url: URL, init: RequestInit | undefined): Answer | undefined {
@@ -192,6 +207,7 @@ export function stubPostApi(api: PostApi = {}) {
     const answer =
       postAnswers(api, url, init) ??
       operationAnswers(api, url, init) ??
+      boardAnswers(api, url, init) ??
       commentAnswers(api, url, init) ??
       (groupings ? (api.groupings?.(groupings[1] as string) ?? json({ data: [] })) : undefined) ??
       (profile ? (api.workspace?.() ?? json({ data: { default_tz: "Africa/Cairo" } })) : undefined);

@@ -544,6 +544,20 @@ function approvalWords(reason: string | undefined): { what: ReactNode; meaning: 
 export function refusalWords(error: ApiError): { what: ReactNode; meaning: ReactNode } {
   const known = reasonWords(error.details?.reason);
   if (known) return known;
+  if (error.details?.reason === "not_requester") {
+    return {
+      what: (
+        <Trans id="board.refused.not_requester.what">
+          Only the person who asked for the request can do this
+        </Trans>
+      ),
+      meaning: (
+        <Trans id="board.refused.not_requester.meaning">
+          An Owner or an Admin can too. The post is as it was. Nothing was changed.
+        </Trans>
+      ),
+    };
+  }
   if (error.state === "forbidden") {
     return {
       what: <Trans id="posts.refused.forbidden.what">You cannot do this</Trans>,

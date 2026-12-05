@@ -1,3 +1,4 @@
+import { POST_STATUSES } from "@shoutory/core/board";
 import { z } from "zod";
 import { chipSchema, filingSchema } from "../labels/label-data";
 
@@ -409,20 +410,7 @@ export interface Headline {
   readonly waiting: number;
 }
 
-const POST_STATUS_KEYS: ReadonlySet<string> = new Set([
-  "draft",
-  "in_review",
-  "changes_requested",
-  "approved",
-  "scheduled",
-  "publishing",
-  "published",
-  "partially_published",
-  "needs_attention",
-  "failed",
-  "missed",
-  "archived",
-]);
+const POST_STATUS_KEYS: ReadonlySet<string> = new Set(POST_STATUSES);
 
 const fromStatus = (status: string): HeadlineKey =>
   POST_STATUS_KEYS.has(status) ? (status as HeadlineKey) : "unknown";

@@ -10155,7 +10155,7 @@ msgid "portal.history.title"
 msgstr "Decided"
 
 #. js-lingui-explicit-id
-msgid "portal.request.title"
+msgid "portal.request.page_title"
 msgstr "Review a post"
 
 #. js-lingui-explicit-id
@@ -10581,3 +10581,131 @@ msgstr "Live updates paused, showing data as of <0/>. Reconnecting."
 #. js-lingui-explicit-id
 msgid "notices.paused_unknown"
 msgstr "Live updates paused. Reconnecting."
+
+#. js-lingui-explicit-id
+msgid "board.title"
+msgstr "Board"
+
+#. js-lingui-explicit-id
+msgid "shell.nav.board"
+msgstr "Board"
+
+#. js-lingui-explicit-id
+msgid "board.list_link"
+msgstr "List view"
+
+#. js-lingui-explicit-id
+msgid "board.readonly"
+msgstr "You can read the board. Moving posts needs a role that can edit them."
+
+#. js-lingui-explicit-id
+msgid "board.empty.title"
+msgstr "No posts yet"
+
+#. js-lingui-explicit-id
+msgid "board.empty.meaning"
+msgstr "Posts you write for your channels show here, by where they stand."
+
+#. js-lingui-explicit-id
+msgid "board.columns"
+msgstr "Board columns"
+
+#. js-lingui-explicit-id
+msgid "board.loading"
+msgstr "Loading the board"
+
+#. js-lingui-explicit-id
+msgid "board.failed.what"
+msgstr "We could not load this column"
+
+#. js-lingui-explicit-id
+msgid "board.failed.meaning"
+msgstr "Nothing was changed. The other columns are current."
+
+#. js-lingui-explicit-id
+msgid "board.retry"
+msgstr "Try again"
+
+#. js-lingui-explicit-id
+msgid "board.column.empty"
+msgstr "No posts in this column."
+
+#. js-lingui-explicit-id
+msgid "board.more_failed"
+msgstr "We could not load more posts. The ones above are still current."
+
+#. js-lingui-explicit-id
+msgid "board.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "board.approval.step"
+msgstr "Step <0/> of <1/>"
+
+#. js-lingui-explicit-id
+msgid "board.approval.stale"
+msgstr "Changed since it was sent"
+
+#. js-lingui-explicit-id
+msgid "board.card.submit"
+msgstr "Submit for approval"
+
+#. js-lingui-explicit-id
+msgid "board.move.open"
+msgstr "Move to"
+
+#. js-lingui-explicit-id
+msgid "board.move.impact_review"
+msgstr "The approval request ends and the post becomes a draft. Nothing is deleted."
+
+#. js-lingui-explicit-id
+msgid "board.move.impact"
+msgstr "The post is no longer scheduled and becomes a draft. You can schedule it again from the composer."
+
+#. js-lingui-explicit-id
+msgid "board.move.done"
+msgstr "Moved to Draft."
+
+#. js-lingui-explicit-id
+msgid "board.move.title"
+msgstr "Move this post to Draft?"
+
+#. js-lingui-explicit-id
+msgid "board.move.confirm"
+msgstr "Move to Draft"
+
+#. js-lingui-explicit-id
+msgid "board.move.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.done"
+msgstr "The request is withdrawn."
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.open"
+msgstr "Withdraw request"
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.impact"
+msgstr "The request closes and the post is not published. The post stays in review until it is sent again. Nothing is deleted."
+
+#. js-lingui-explicit-id
+msgid "board.withdraw.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "board.move.not_requester"
+msgstr "Only the person who asked for the approval request, an Owner or an Admin can take this post back to draft."
+
+#. js-lingui-explicit-id
+msgid "board.refused.not_requester.what"
+msgstr "Only the person who asked for the request can do this"
+
+#. js-lingui-explicit-id
+msgid "board.refused.not_requester.meaning"
+msgstr "An Owner or an Admin can too. The post is as it was. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "board.refresh_failed"
+msgstr "We could not refresh this column, so these posts may be out of date."
