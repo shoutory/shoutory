@@ -174,7 +174,7 @@ interface FormProps {
 }
 
 // The UTF-16 range the person selected inside `container`, or null when nothing in it is selected.
-function selectedUnits(container: HTMLElement): [number, number] | null {
+export function selectedUnits(container: HTMLElement): [number, number] | null {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);

@@ -1,5 +1,6 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Link } from "react-router";
 import { z } from "zod";
 import { authCopy } from "../../auth/auth-copy";
 import { AuthFrame, useActions } from "../../auth/auth-frame";
@@ -130,11 +131,14 @@ function Body({ review }: { review: Review }) {
       return <ReadyView review={review} />;
     case "opened":
       return (
-        <p role="status">
-          <Trans id="portal.review.opened_body">
-            Your review is open on this device. Nothing is waiting for you yet.
-          </Trans>
-        </p>
+        <div className="flex flex-col gap-3">
+          <p role="status">
+            <Trans id="portal.review.opened_body">Your review is open on this device.</Trans>
+          </p>
+          <Link to="/portal" className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline">
+            <Trans id="portal.review.go">See what is waiting for you</Trans>
+          </Link>
+        </div>
       );
     case "sent":
       return (

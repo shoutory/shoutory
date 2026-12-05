@@ -351,7 +351,7 @@ describe("scope grants and a concurrent submit", () => {
 });
 
 describe("a grant revoked against a portal write", () => {
-  const COMMENT = "SELECT app.portal_comment($1, $2, $3, $4)";
+  const COMMENT = "SELECT app.portal_comment($1, $2, $3, $4::jsonb, $5, $6, $7)";
 
   it.each([
     ["decide", "the revoke first"],
@@ -370,7 +370,15 @@ describe("a grant revoked against a portal write", () => {
     const act = (client: PoolClient) => {
       if (client === admin) return client.query(REVOKE, [h.ws, mine.grant]);
       if (write === "decide") return client.query(call.sql, call.params);
-      return client.query(COMMENT, [h.ws, h.post, items[0]?.version_id, "a late comment"]);
+      return client.query(COMMENT, [
+        h.ws,
+        h.post,
+        items[0]?.version_id,
+        null,
+        "a late comment",
+        requestId(),
+        IP,
+      ]);
     };
     const [first, second] = order === "the revoke first" ? [admin, portal] : [portal, admin];
     const raced = await holdThenRace(t.rows, first, second, (client) => act(client));

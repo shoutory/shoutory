@@ -74,6 +74,83 @@ const founder = (
   scrollRegions: readonly string[] = [],
 ): Screen => ({ id, pattern, audience: "founder", open: visit(path), scrollRegions });
 
+// The client review pages need a live portal session, so they are shown from fixed answers: nothing here reads or
+// spends a grant, and the same screen opens in every cell.
+const PORTAL_REQUEST = "0190a000-0000-7000-8000-0000000000b1";
+const PORTAL_POST = "0190a000-0000-7000-8000-0000000000c1";
+const PORTAL_VERSION = "0190a000-0000-7000-8000-0000000000d1";
+const portalCard = {
+  request_id: PORTAL_REQUEST,
+  post_id: PORTAL_POST,
+  version_id: PORTAL_VERSION,
+  kind: "publish",
+  due_at: "2099-06-01T09:00:00.000Z",
+  preview: "Launch day is here",
+  channels: ["Acme Page"],
+  thumb_media_id: null,
+  decision: null,
+  decided_at: null,
+  open_comments: 0,
+};
+const portalView = {
+  request_id: PORTAL_REQUEST,
+  post_id: PORTAL_POST,
+  version_id: PORTAL_VERSION,
+  version_no: 1,
+  kind: "publish",
+  state: "open",
+  stale: false,
+  replaced: false,
+  can_decide: true,
+  decide_reason: null,
+  undo_until: null,
+  due_at: "2099-06-01T09:00:00.000Z",
+  decisions: [],
+  variants: [
+    {
+      ref: 0,
+      channel: { display_name: "Acme Page", handle: null },
+      locale: null,
+      post_type: "text",
+      text: [{ kind: "text", text: "Launch day is here" }],
+      text_is_draft: false,
+      parts: [],
+      media: [],
+      schedule: { local_due: "2099-06-01T09:00:00", due_tz: "UTC", due_at: "2099-06-01T09:00:00.000Z" },
+    },
+  ],
+};
+const PORTAL_SHELL = {
+  contact_name: "Client One",
+  workspace_name: "Acme One",
+  expires_at: "2099-12-01T10:00:00.000Z",
+};
+const portalBody = (pathname: string, decided: boolean, locale: string) => {
+  if (pathname === "/api/portal/shell") return { data: { ...PORTAL_SHELL, locale } };
+  if (pathname === "/api/portal/review") {
+    const done = decided ? { decision: "approve", decided_at: "2099-05-01T10:00:00.000Z" } : {};
+    return { data: [{ ...portalCard, ...done }], meta: { next_cursor: null } };
+  }
+  return { data: pathname.endsWith("/comments") ? [] : portalView };
+};
+const portalScreen = (id: string, pattern: string, path: string): Screen => ({
+  id,
+  pattern,
+  audience: "signed-out",
+  open: async (page, context) => {
+    // A client's page speaks the language of their contact, so the fixed answer follows the language the cell set.
+    await page.route("**/api/portal/**", async (route) => {
+      const url = new URL(route.request().url());
+      const stored = await page.evaluate(() => localStorage.getItem("shoutory.locale"));
+      const locale = stored === "ar" ? "ar" : "en";
+      return route.fulfill({
+        json: portalBody(url.pathname, url.searchParams.get("decided") === "true", locale),
+      });
+    });
+    await visit(() => path)(page, context);
+  },
+});
+
 // The image registers no channel routes (the app is built with no provider), so the channels hub is shown from fixed
 // answers. The columns of a channel are read from the route that writes them, so a column added there is a field here.
 const CHANNEL_CARDS = [
@@ -977,6 +1054,9 @@ export const SCREENS: readonly Screen[] = [
   signedOut("link-dead", "/auth/link"),
   // The page read only hands out a nonce; nothing is opened until the button is pressed.
   signedOut("review", "/review", `/review#token=${LINK_PART}`),
+  portalScreen("portal", "/portal", "/portal"),
+  portalScreen("portal-decided", "/portal/decided", "/portal/decided"),
+  portalScreen("portal-request", "/portal/r/:request", `/portal/r/${PORTAL_REQUEST}`),
   {
     id: "review-dead",
     pattern: "/review",

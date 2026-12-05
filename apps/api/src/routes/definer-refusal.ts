@@ -267,14 +267,22 @@ function databaseRefusal(error: unknown): Refusal | undefined {
 
 // The one way a route calls a definer: its refusals, and the database refusals a post write can meet, answer as they do
 // for every post write.
+export async function callDefinerRows<Row extends Record<string, unknown>>(
+  tx: TenantTx,
+  sql: string,
+  params: unknown[],
+): Promise<Row[]> {
+  try {
+    return (await tx.query(sql, params)).rows as Row[];
+  } catch (error) {
+    throw definerRefusal(error) ?? databaseRefusal(error) ?? error;
+  }
+}
+
 export async function callDefiner<Row extends Record<string, unknown> = Record<string, string>>(
   tx: TenantTx,
   sql: string,
   params: unknown[],
 ): Promise<Row> {
-  try {
-    return ((await tx.query(sql, params)).rows[0] ?? {}) as Row;
-  } catch (error) {
-    throw definerRefusal(error) ?? databaseRefusal(error) ?? error;
-  }
+  return (await callDefinerRows<Row>(tx, sql, params))[0] ?? ({} as Row);
 }

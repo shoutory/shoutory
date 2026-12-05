@@ -210,6 +210,7 @@ export const workspaces = app.table("workspaces", {
   weekStart: smallint("week_start"),
   weekendDays: smallint("weekend_days").array(),
   region: text("region").notNull().default("default"),
+  portalDefaultLocale: text("portal_default_locale").notNull().default("en"),
   deletionRequestedAt: stamp("deletion_requested_at"),
   archivedAt: stamp("archived_at"),
 });

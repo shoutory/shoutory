@@ -119,7 +119,7 @@ function registerList(app: App): void {
 }
 
 // A stripped copy keeps the type of its original only when that is a media type; a thumbnail is always WebP.
-const typeOf = (profile: "thumb" | "stripped", mime: string | null) => {
+export const typeOf = (profile: "thumb" | "stripped", mime: string | null) => {
   if (profile === "thumb") return "image/webp";
   return mime !== null && (isImageType(mime) || isVideoType(mime)) ? mime : "application/octet-stream";
 };

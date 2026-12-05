@@ -17,6 +17,14 @@
       "source": "./src/approval/view-model.ts",
       "default": "./dist/approval/view-model.js"
     },
+    "./portal/sanitize": {
+      "source": "./src/portal/sanitize.ts",
+      "default": "./dist/portal/sanitize.js"
+    },
+    "./portal/view-model": {
+      "source": "./src/portal/view-model.ts",
+      "default": "./dist/portal/view-model.js"
+    },
     "./comments": {
       "source": "./src/comments/anchor.ts",
       "default": "./dist/comments/anchor.js"

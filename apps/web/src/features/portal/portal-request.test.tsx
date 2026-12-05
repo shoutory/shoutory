@@ -1,0 +1,213 @@
+import { act } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  byText,
+  callsTo,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  settle,
+  type,
+} from "../../../test/support/app";
+import { REQUEST_ID, requestView, stubPortal } from "../../../test/support/portal";
+
+afterEach(closeApp);
+
+const PATH = `/portal/r/${REQUEST_ID}`;
+const BASE = `/api/portal/review/${REQUEST_ID}`;
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const bodyOf = (stub: ReturnType<typeof stubPortal>, part: string) =>
+  JSON.parse(String(callsTo(stub, "POST", part)[0]?.[1]?.body));
+const fill = (name: string, text: string) =>
+  type(dialog()?.querySelector(`input[name="${name}"]`) as HTMLInputElement, text);
+const typeInto = (field: HTMLElement, text: string) => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const APPROVED = {
+  decision: "approve",
+  comment: null,
+  decided_at: "2099-06-01T09:00:00.000Z",
+  claimed_name: "A",
+};
+
+describe("a post in the client's review", () => {
+  it("shows the text as plain text and a link with the safe relation, and the schedule with its zone", async () => {
+    stubPortal();
+    const { host } = await openApp(PATH);
+    const text = host.querySelector("[data-variant-text]") as HTMLElement;
+    expect(text.textContent).toContain("<script>alert(1)</script>");
+    expect(text.querySelector("script")).toBeNull();
+    const link = text.querySelector("a") as HTMLAnchorElement;
+    expect([link.getAttribute("href"), link.getAttribute("rel")]).toEqual([
+      "https://example.test/launch",
+      "noopener noreferrer nofollow",
+    ]);
+    expect(host.textContent).toContain("This will go to");
+    expect(host.textContent).toContain("UTC");
+  });
+
+  it("approves only after the answer, then says so and offers the undo with its end time", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    let view = requestView();
+    const stub = stubPortal({
+      decide: () => new Promise<Response>((resolve) => (answer = resolve)),
+      view: () => json({ data: view }),
+    });
+    const { host } = await openApp(PATH);
+    click(byId("portal-approve") as HTMLElement);
+    await settle();
+    fill("email", "client@example.test");
+    click(byId("identity-confirm") as HTMLElement);
+    await settle();
+    expect(host.textContent).not.toContain("Thank you");
+    view = requestView({
+      can_decide: false,
+      decide_reason: "already_decided",
+      undo_until: "2099-06-01T09:10:00.000Z",
+      decisions: [APPROVED],
+    });
+    await act(async () => answer(json({ data: { outcome: "approved", request_state: "approved" } })));
+    expect(bodyOf(stub, `${BASE}/decide`)).toEqual({
+      decision: "approve",
+      name: "Client One",
+      email: "client@example.test",
+    });
+    expect(host.textContent).toContain("Thank you.");
+    expect(host.textContent).toContain("has been told.");
+    expect(host.textContent).toContain("You can take this approval back until");
+    expect(byId("portal-approve")).toBeNull();
+  });
+});
+
+describe("a post in the client's review: changes", () => {
+  it("asks for the note before changes can be sent, and sends request_changes with it", async () => {
+    const stub = stubPortal();
+    await openApp(PATH);
+    click(byId("portal-request-changes") as HTMLElement);
+    await settle();
+    expect(byId("portal-request-changes")?.getAttribute("aria-disabled")).toBe("true");
+    const hint = document.getElementById(
+      byId("portal-request-changes")?.getAttribute("aria-describedby") ?? "",
+    );
+    expect(hint?.textContent).toContain("Write what should change");
+    click(byId("portal-request-changes") as HTMLElement);
+    await settle();
+    expect(dialog()).toBeNull();
+    typeInto(byId("portal-changes-note") as HTMLElement, "Shorten the second line");
+    click(byId("portal-request-changes") as HTMLElement);
+    await settle();
+    fill("email", "client@example.test");
+    click(byId("identity-confirm") as HTMLElement);
+    await settle();
+    expect(bodyOf(stub, `${BASE}/decide`)).toMatchObject({
+      decision: "request_changes",
+      note: "Shorten the second line",
+    });
+  });
+});
+
+describe("a post in the client's review after a decision", () => {
+  it("shows a decided post without buttons, and says why the undo is over", async () => {
+    stubPortal({
+      view: () =>
+        json({
+          data: requestView({ can_decide: false, decide_reason: "already_decided", decisions: [APPROVED] }),
+        }),
+    });
+    const { host } = await openApp(PATH);
+    expect(byId("portal-decide")).toBeNull();
+    expect(host.textContent).toContain("You approved this on");
+    expect(host.textContent).toContain("can no longer be taken back");
+  });
+
+  it("explains that a changed post reset the review", async () => {
+    stubPortal({
+      view: () => json({ data: requestView({ can_decide: false, stale: true, decisions: [APPROVED] }) }),
+    });
+    const { host } = await openApp(PATH);
+    expect(host.textContent).toContain("Reset because the text changed");
+    expect(byId("portal-decide")).toBeNull();
+  });
+
+  it("takes an approval back with the withdrawn copy, and names the reason when the window closed", async () => {
+    let refused = true;
+    const stub = stubPortal({
+      view: () => json({ data: requestView({ can_decide: false, undo_until: "2099-06-01T09:10:00.000Z" }) }),
+      undo: () =>
+        refused
+          ? refusal("conflict", 409, { reason: "undo_window_closed" })
+          : json({ data: { request_id: REQUEST_ID, state: "open" } }),
+    });
+    const { host } = await openApp(PATH);
+    click(byId("portal-undo") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("Your approval can no longer be taken back");
+    refused = false;
+    click(byId("portal-undo") as HTMLElement);
+    await settle();
+    expect(callsTo(stub, "POST", `${BASE}/undo`)).toHaveLength(2);
+    expect(host.textContent).toContain("Your approval is withdrawn and the review starts again");
+  });
+});
+
+describe("the client's comments", () => {
+  it("lists open threads and folds the resolved ones, with the team's reply marked", async () => {
+    stubPortal();
+    const { host } = await openApp(PATH);
+    expect(host.querySelectorAll('[data-testid="portal-comment"]')).toHaveLength(2);
+    expect(byId("portal-resolved")?.textContent).toContain("Resolved (1)");
+    expect(byId("portal-resolved")?.textContent).toContain("Acme One");
+    expect(host.textContent).toContain("Visible to client");
+  });
+
+  it("lets mixed-direction text pick its own direction in the post, the comments and the quote", async () => {
+    stubPortal();
+    const { host } = await openApp(PATH);
+    const own = [
+      host.querySelector("[data-variant-text]"),
+      ...host.querySelectorAll('[data-testid="portal-comment"] p'),
+    ];
+    expect(own.length).toBeGreaterThan(1);
+    expect(own.map((element) => element?.getAttribute("dir"))).toEqual(own.map(() => "auto"));
+  });
+
+  it("sends a comment on selected words with the variant's number and the quote", async () => {
+    const stub = stubPortal();
+    const { host } = await openApp(PATH);
+    const text = host.querySelector("[data-variant-text]") as HTMLElement;
+    const node = text.firstChild?.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 6);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    click(byId("portal-comment-selection") as HTMLElement);
+    await settle();
+    typeInto(byId("portal-comment-body") as HTMLElement, "Is this the final name?");
+    click(byId("portal-comment-send") as HTMLElement);
+    await settle();
+    expect(bodyOf(stub, `${BASE}/comments`)).toEqual({
+      body: "Is this the final name?",
+      anchor: { variant: 0, start: 0, end: 6, quote: "Launch" },
+    });
+    expect(callsTo(stub, "GET", `${BASE}/comments`).length).toBeGreaterThan(1);
+    expect(byText(host, "button", "Send comment")).toBeTruthy();
+  });
+
+  it("says to select words first when nothing is selected, and sends nothing", async () => {
+    const stub = stubPortal();
+    const { host } = await openApp(PATH);
+    window.getSelection()?.removeAllRanges();
+    click(byId("portal-comment-selection") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("Select the words to comment on first");
+    expect(callsTo(stub, "POST", "/comments")).toHaveLength(0);
+  });
+});

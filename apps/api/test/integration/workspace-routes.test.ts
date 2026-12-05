@@ -108,7 +108,7 @@ describe("who may change the workspace settings, and a slug that is taken", () =
 });
 
 describe("workspace profile answers", () => {
-  it("answers GET and PATCH with exactly the eleven allowlisted fields", async () => {
+  it("answers GET and PATCH with exactly the twelve allowlisted fields", async () => {
     const answers = [
       await patch({ name: "Allowlist check", colour: "#112233" }),
       await fx.request(workspacePath(workspaceId), { headers: { cookie } }),
@@ -125,6 +125,7 @@ describe("workspace profile answers", () => {
         "lateness_tolerance_minutes",
         "name",
         "organization_id",
+        "portal_default_locale",
         "slug",
         "week_start",
         "weekend_days",
@@ -320,6 +321,31 @@ const weekOf = async (id: string) =>
       client.query("SELECT week_start, weekend_days FROM app.workspaces WHERE id = $1", [id]),
     )
   ).rows[0];
+
+const portalLocaleOf = async (id: string) =>
+  (
+    await fx.admin((client) =>
+      client.query("SELECT portal_default_locale FROM app.workspaces WHERE id = $1", [id]),
+    )
+  ).rows[0].portal_default_locale;
+
+describe("the default language of the client review pages", () => {
+  it.each(["en", "ar"])("stores %s and answers it back", async (locale) => {
+    const id = await fresh();
+    const done = await send("PATCH", workspacePath(id), { portal_default_locale: locale });
+    expect(((await done.json()) as { data: Record<string, unknown> }).data.portal_default_locale).toBe(
+      locale,
+    );
+    expect(await portalLocaleOf(id)).toBe(locale);
+  });
+
+  it.each([["fr"], [""], [null]])("refuses %j with 400 and keeps English", async (locale) => {
+    const id = await fresh();
+    const answer = await send("PATCH", workspacePath(id), { portal_default_locale: locale });
+    expect(answer.status).toBe(400);
+    expect(await portalLocaleOf(id)).toBe("en");
+  });
+});
 
 describe("the week start and the weekend of a workspace", () => {
   it("lets an Admin set both and answers both back to every member, a Viewer included", async () => {

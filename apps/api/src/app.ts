@@ -52,8 +52,11 @@ import { registerMembers } from "./routes/members/members.js";
 import { registerNotices } from "./routes/notices/notices.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerOrganizations } from "./routes/organizations/organization.js";
+import { type CommentChallenge, registerPortalComments } from "./routes/portal/comments.js";
 import { registerPortalContacts } from "./routes/portal/contacts.js";
+import { registerPortalMedia } from "./routes/portal/media.js";
 import { registerPortalOpen } from "./routes/portal/open.js";
+import { registerPortalReview } from "./routes/portal/review.js";
 import { registerPosts } from "./routes/posts/posts.js";
 import { registerProviderMetadata } from "./routes/provider-metadata/provider-metadata.js";
 import { registerProviders } from "./routes/providers/providers.js";
@@ -79,6 +82,8 @@ export interface AppOptions {
   readonly logger: Logger;
   readonly auth: AuthService;
   readonly now?: () => number;
+  /** Asked when a client has used up their comments, to let one more through; absent, the answer is no. */
+  readonly commentChallenge?: CommentChallenge;
   /** The live-update hub of the process; absent, the app has no event stream route. */
   readonly events?: EventHub;
   readonly storage?: StorageDriver;
@@ -247,6 +252,8 @@ function registerPlanningRoutes(
   registerApprovalRequests(app, options.auth, providers, options.logger);
   registerPortalOpen(app, options.auth, options.pool);
   registerPortalContacts(app, options.auth);
+  registerPortalReview(app, options.auth, options.pool, providers, options.logger);
+  registerPortalComments(app, options.auth, options.pool, options.commentChallenge);
   registerComments(app, providers, options);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);
@@ -301,8 +308,10 @@ export function createApp(options: AppOptions): App {
   registerInstance(app, options.pool, options.now ?? Date.now);
   registerAdminRoutes(app, options);
   const { storage } = options;
-  if (storage)
+  if (storage) {
     registerMedia(app, { storage, providers }, options, () => new Date(options.now?.() ?? Date.now()));
+    registerPortalMedia(app, options.pool, storage);
+  }
   if (storage && options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
   app.notFound((c) => errorResponse(c, new Refusal("not_found", "no such route")));
   // Last, so a route added before it is never shadowed by the shell.

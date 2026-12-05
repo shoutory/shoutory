@@ -84,7 +84,7 @@ interface Spec {
   behaviour: (w: World, rows: Record<string, unknown>[], fresh: string) => Promise<void>;
 }
 
-const LIST_ITEMS = "SELECT * FROM app.portal_list_items($1, $2)";
+const LIST = "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)";
 
 const SPECS: Spec[] = [
   {
@@ -125,29 +125,10 @@ const SPECS: Spec[] = [
     },
   },
   {
-    name: "portal_list_items",
-    allowed: "portal",
-    sql: LIST_ITEMS,
-    params: (w) => [w.ws, null],
-    behaviour: async (w, rows) => {
-      expect(rows.map((row) => row.post_id)).toEqual([w.post]);
-    },
-  },
-  {
-    name: "portal_read_item",
-    allowed: "portal",
-    sql: "SELECT * FROM app.portal_read_item($1, $2, $3)",
-    params: (w) => [w.ws, w.post, w.version],
-    behaviour: async (w, rows) => {
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ post_id: w.post, version_id: w.version });
-    },
-  },
-  {
     name: "portal_comment",
     allowed: "portal",
-    sql: "SELECT app.portal_comment($1, $2, $3, $4) AS id",
-    params: (w) => [w.ws, w.post, w.version, "a client comment"],
+    sql: "SELECT app.portal_comment($1, $2, $3, $4::jsonb, $5, $6, $7) AS id",
+    params: (w) => [w.ws, w.post, w.version, null, "a client comment", requestId(), IP],
     behaviour: async (w, rows) => {
       const stored = await t.rows("SELECT author_id, visibility FROM app.content_comments WHERE id = $1", [
         rows[0]?.id,
@@ -426,27 +407,85 @@ describe("portal_decide input and locks", () => {
   });
 });
 
-describe("the items a portal session lists", () => {
-  it("come in pages of 50 by version id, each page starting after the cursor", async () => {
-    const { ws, grant, versions } = await t.admin(async (client) => {
+describe("the requests a portal session lists", () => {
+  it("come in pages of 50 by request id, each page starting after the cursor", async () => {
+    const { ws, grant, requests } = await t.admin(async (client) => {
       const made = await freshWorkspace(client);
       const contact = await plantContact(client, made);
+      const { policy, plan } = await plantPortalPolicy(client, made, [contact]);
       const items = [];
+      const ids: string[] = [];
       for (let at = 0; at < 51; at += 1) {
         const planted = await plantPost(client, made);
         items.push({ post: planted.post, version: planted.version });
+        ids.push(await plantRequest(client, made, { planted, policy, plan }));
       }
       const planted = await plantGrant(client, made, contact, { items });
-      return { ws: made, grant: planted.grant, versions: items.map((item) => item.version).sort() };
+      return { ws: made, grant: planted.grant, requests: ids.sort() };
     });
     const page = async (after: string | null) =>
-      (await portalExec(t.pool("app"), portalCtx(ws, grant), "review", LIST_ITEMS, [ws, after])).rows.map(
-        (row) => row.version_id as string,
-      );
+      (
+        await portalExec(t.pool("app"), portalCtx(ws, grant), "review", LIST, [
+          ws,
+          false,
+          after === null ? null : JSON.stringify({ request_id: after }),
+        ])
+      ).rows.map((row) => row.request_id as string);
     const first = await page(null);
     const second = await page(first[first.length - 1] ?? null);
     expect([first.length, second.length]).toEqual([50, 1]);
-    expect([...first, ...second]).toEqual(versions);
+    expect([...first, ...second]).toEqual(requests);
+  });
+});
+
+describe("what the list shows of a request that waits", () => {
+  const listAs = async (ws: string, grant: string, decided: boolean) =>
+    (await portalExec(t.pool("app"), portalCtx(ws, grant), "review", LIST, [ws, decided, null])).rows;
+
+  it("counts the comments still open for the contact on the current version, and no other", async () => {
+    const w = await world();
+    const comment = (visibility: string, resolved: boolean, kind = "member", author: string = U.editor) =>
+      t.rows(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id,
+           body, resolved_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'a comment', ${resolved ? "now()" : "NULL"})`,
+        [w.ws, w.post, w.version, visibility, kind, author],
+      );
+    await comment("client", false);
+    await comment("client", false, "portal", w.contact);
+    await comment("client", true);
+    await comment("team", false);
+    await comment("client", false, "portal", randomUUID());
+    const [row] = await listAs(w.ws, w.grant, false);
+    expect(row?.open_comments).toBe(2);
+  });
+
+  it("no longer lists a request this contact decided under an earlier grant, and keeps it out of the new grant's history", async () => {
+    const { ws, request, contact, items, first } = await t.admin(async (client) => {
+      const made = await freshWorkspace(client);
+      const reviewer = await plantContact(client, made);
+      const other = await plantContact(client, made);
+      const planted = await plantPost(client, made);
+      const { policy, plan } = await plantPortalPolicy(client, made, [reviewer, other], 2);
+      const asked = await plantRequest(client, made, { planted, policy, plan });
+      const list = [{ post: planted.post, version: planted.version }];
+      const one = await plantGrant(client, made, reviewer, { items: list });
+      return { ws: made, request: asked, contact: reviewer, items: list, first: one.grant };
+    });
+    const decided = await portalExec(
+      t.pool("app"),
+      portalCtx(ws, first),
+      "review",
+      PORTAL_DECIDE,
+      portalDecideParams(ws, request, FACTS, requestId(), IP),
+    );
+    expect(decided.error).toBeUndefined();
+    const second = await t.admin(async (client) => {
+      await client.query("UPDATE app.portal_grants SET revoked_at = now() WHERE id = $1", [first]);
+      return (await plantGrant(client, ws, contact, { items })).grant;
+    });
+    expect(await listAs(ws, second, false)).toEqual([]);
+    expect(await listAs(ws, second, true)).toEqual([]);
   });
 });
 

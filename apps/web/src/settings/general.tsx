@@ -12,6 +12,7 @@ import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
+import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
 import { ArchiveControl } from "./archive";
@@ -31,6 +32,7 @@ const profileSchema = z.object({
   lateness_tolerance_minutes: z.number().int(),
   week_start: z.number().int().nullable().default(null),
   weekend_days: z.array(z.number().int()).nullable().default(null),
+  portal_default_locale: z.enum(["en", "ar"]).default("en"),
 });
 type Profile = z.infer<typeof profileSchema>;
 
@@ -42,6 +44,7 @@ interface Draft {
   /** Minutes as typed: it stays text so a half-typed or wrong value is shown, not corrected. */
   lateness: string;
   week: WeekDraft;
+  portalLocale: string;
 }
 const draftOf = (profile: Profile): Draft => ({
   name: profile.name,
@@ -50,6 +53,7 @@ const draftOf = (profile: Profile): Draft => ({
   zone: profile.default_tz,
   lateness: String(profile.lateness_tolerance_minutes),
   week: { start: profile.week_start, weekend: profile.weekend_days },
+  portalLocale: profile.portal_default_locale,
 });
 
 const LATENESS_MIN = 5;
@@ -71,6 +75,7 @@ function changesOf(draft: Draft, saved: Profile) {
   const changes: Record<string, string | number | readonly number[] | null> = {};
   if (draft.week.start !== saved.week_start) changes.week_start = draft.week.start;
   if (!sameDays(draft.week.weekend, saved.weekend_days)) changes.weekend_days = draft.week.weekend;
+  if (draft.portalLocale !== saved.portal_default_locale) changes.portal_default_locale = draft.portalLocale;
   if (draft.name.trim() !== saved.name) changes.name = draft.name.trim();
   if (draft.slug.trim() !== saved.slug) changes.slug = draft.slug.trim();
   if (draft.colour !== null && draft.colour !== saved.colour) changes.colour = draft.colour;
@@ -320,6 +325,17 @@ function GeneralForm({ profile, canEdit }: { profile: Profile; canEdit: boolean 
         isReadOnly={!canEdit}
       />
       <WeekFields value={g.draft.week} onChange={(week) => g.edit({ week })} readOnly={!canEdit} />
+      <Select
+        label={t({ id: "settings.general.portal_locale", message: "Language of client review pages" })}
+        testId="portal-locale"
+        value={g.draft.portalLocale}
+        unavailable={!canEdit}
+        onChange={(portalLocale) => g.edit({ portalLocale })}
+        options={[
+          { value: "en", label: "English" },
+          { value: "ar", label: "العربية" },
+        ]}
+      />
       {canEdit ? (
         <SubmitButton pending={g.save.pending} online={g.save.online}>
           <Trans id="account.profile.save">Save</Trans>

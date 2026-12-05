@@ -727,11 +727,29 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "portal_lock_grant", args: "p_ws uuid", callers: [] },
-  { name: "portal_list_items", args: "p_ws uuid, p_after uuid", callers: ["shoutory_app"] },
-  { name: "portal_read_item", args: "p_ws uuid, p_post uuid, p_version uuid", callers: ["shoutory_app"] },
+  {
+    name: "portal_review_list",
+    args: "p_ws uuid, p_decided boolean, p_after jsonb",
+    callers: ["shoutory_app"],
+  },
+  { name: "portal_review_view", args: "p_ws uuid, p_request uuid", callers: ["shoutory_app"] },
+  { name: "portal_shell", args: "p_ws uuid", callers: ["shoutory_app"] },
+  { name: "portal_comments", args: "p_ws uuid, p_post uuid, p_version uuid", callers: ["shoutory_app"] },
+  { name: "portal_media", args: "p_ws uuid, p_media uuid, p_profile text", callers: ["shoutory_app"] },
+  {
+    name: "portal_undo",
+    args: "p_ws uuid, p_request uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "approval_undo",
+    args: "p_ws uuid, p_request uuid, p_kind text, p_decider uuid, p_grant uuid",
+    callers: [],
+  },
+  { name: "approval_undo_until", args: "p_decided timestamp with time zone", callers: [], helper: true },
   {
     name: "portal_comment",
-    args: "p_ws uuid, p_post uuid, p_version uuid, p_body text",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_anchor jsonb, p_body text, p_request_id text, p_ip bytea",
     callers: ["shoutory_app"],
   },
   {

@@ -25,7 +25,9 @@ type Scope =
   | "portal_new_link"
   | "portal_lock_notice"
   | "portal_mail"
-  | "portal_read";
+  | "portal_read"
+  | "portal_decide"
+  | "portal_comment";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;

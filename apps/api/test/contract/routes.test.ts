@@ -56,7 +56,7 @@ describe("media route registration", () => {
     const presigner = { presignPut: signed, presignPart: signed };
     const mediaOf = (app: ReturnType<typeof createApp>) =>
       registeredRoutes(app)
-        .filter((route) => route.path.includes("/media"))
+        .filter((route) => route.path.startsWith("/api/v1/") && route.path.includes("/media"))
         .map(
           (route) =>
             `${route.method} ${route.policy} ${(route.access as { permission?: string }).permission}`,

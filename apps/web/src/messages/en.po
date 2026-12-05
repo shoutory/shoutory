@@ -9527,7 +9527,7 @@ msgstr "Open your review"
 
 #. js-lingui-explicit-id
 msgid "portal.review.opened_body"
-msgstr "Your review is open on this device. Nothing is waiting for you yet."
+msgstr "Your review is open on this device."
 
 #. js-lingui-explicit-id
 msgid "portal.review.sent"
@@ -9700,3 +9700,351 @@ msgstr "Try again"
 #. js-lingui-explicit-id
 msgid "share_links.load_more"
 msgstr "Load more"
+
+#. js-lingui-explicit-id
+msgid "portal.review.go"
+msgstr "See what is waiting for you"
+
+#. js-lingui-explicit-id
+msgid "portal.nav.label"
+msgstr "Your review"
+
+#. js-lingui-explicit-id
+msgid "portal.nav.waiting"
+msgstr "Waiting for you"
+
+#. js-lingui-explicit-id
+msgid "portal.nav.decided"
+msgstr "Decided"
+
+#. js-lingui-explicit-id
+msgid "portal.record_note"
+msgstr "We record the date and the IP address of your decision for the audit trail, for {days} days."
+
+#. js-lingui-explicit-id
+msgid "portal.ended.title"
+msgstr "This link is no longer active"
+
+#. js-lingui-explicit-id
+msgid "portal.ended.body"
+msgstr "Nothing more can be done here. Ask the person who sent it for a new link."
+
+#. js-lingui-explicit-id
+msgid "portal.failed.what"
+msgstr "We could not load this page"
+
+#. js-lingui-explicit-id
+msgid "portal.failed.meaning"
+msgstr "Try again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "portal.waiting.title"
+msgstr "Waiting for you"
+
+#. js-lingui-explicit-id
+msgid "portal.history.title"
+msgstr "Decided"
+
+#. js-lingui-explicit-id
+msgid "portal.request.title"
+msgstr "Review a post"
+
+#. js-lingui-explicit-id
+msgid "portal.kind.publish"
+msgstr "New post"
+
+#. js-lingui-explicit-id
+msgid "portal.kind.edit"
+msgstr "Change to a published post"
+
+#. js-lingui-explicit-id
+msgid "portal.kind.delete"
+msgstr "Removal of a published post"
+
+#. js-lingui-explicit-id
+msgid "portal.card.no_text"
+msgstr "A post without text"
+
+#. js-lingui-explicit-id
+msgid "portal.card.select"
+msgstr "Select this post"
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.result"
+msgstr "{approved} approved. {left} not changed: open each one to see why."
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.approve"
+msgstr "Approve selected ({count})"
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.title"
+msgstr "Approve the selected posts"
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.confirm"
+msgstr "Approve"
+
+#. js-lingui-explicit-id
+msgid "portal.empty.title"
+msgstr "Nothing to review right now"
+
+#. js-lingui-explicit-id
+msgid "portal.empty.body"
+msgstr "When something is ready for your OK, it will appear here."
+
+#. js-lingui-explicit-id
+msgid "portal.group.undated"
+msgstr "No date yet"
+
+#. js-lingui-explicit-id
+msgid "portal.decision.approved"
+msgstr "Approved"
+
+#. js-lingui-explicit-id
+msgid "portal.decision.changes"
+msgstr "Changes requested"
+
+#. js-lingui-explicit-id
+msgid "portal.history.empty"
+msgstr "You have not decided anything yet"
+
+#. js-lingui-explicit-id
+msgid "portal.history.empty_body"
+msgstr "Your decisions on this link will be listed here."
+
+#. js-lingui-explicit-id
+msgid "portal.history.post"
+msgstr "Post"
+
+#. js-lingui-explicit-id
+msgid "portal.history.decision"
+msgstr "Your decision"
+
+#. js-lingui-explicit-id
+msgid "portal.history.date"
+msgstr "Date"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.note"
+msgstr "Nobody checks this. We keep it with your decision as what you told us."
+
+#. js-lingui-explicit-id
+msgid "portal.identity.name"
+msgstr "Your name"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.name_bad"
+msgstr "Enter your name."
+
+#. js-lingui-explicit-id
+msgid "portal.identity.email"
+msgstr "Your email"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.email_bad"
+msgstr "Enter a valid email address."
+
+#. js-lingui-explicit-id
+msgid "portal.identity.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.confirm"
+msgstr "Send"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.title_approve"
+msgstr "Approve this post"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.title_changes"
+msgstr "Send your request for changes"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.limit.what"
+msgstr "Too many tries"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.limit.meaning"
+msgstr "Wait a while, then try again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.undo_closed.what"
+msgstr "Your approval can no longer be taken back"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.undo_closed.meaning"
+msgstr "The 10 minutes passed, or the post is already being published. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.decided.what"
+msgstr "This post was already decided"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.decided.meaning"
+msgstr "Reload the page to see the decision. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.stale.what"
+msgstr "This post changed after it was sent"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.stale.meaning"
+msgstr "Open the new review from your list. Nothing was recorded."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.ended.what"
+msgstr "This link is no longer active"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.ended.meaning"
+msgstr "Nothing was recorded. Ask for a new link."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.other.what"
+msgstr "We could not save that"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.other.meaning"
+msgstr "Try again. Nothing was recorded."
+
+#. js-lingui-explicit-id
+msgid "portal.request.goes_to"
+msgstr "This will go to {channel} on {date} at {time}, {zone}"
+
+#. js-lingui-explicit-id
+msgid "portal.seen.approved"
+msgstr "You approved this on {date}."
+
+#. js-lingui-explicit-id
+msgid "portal.seen.changes"
+msgstr "You asked for changes on {date}: <0>{asked}</0>"
+
+#. js-lingui-explicit-id
+msgid "portal.why.reset"
+msgstr "Reset because the text changed. Open the new review from your list to decide again."
+
+#. js-lingui-explicit-id
+msgid "portal.why.changed"
+msgstr "This post changed after it was sent. Open the new review from your list."
+
+#. js-lingui-explicit-id
+msgid "portal.why.decided"
+msgstr "This post was already decided, so there is nothing more to do."
+
+#. js-lingui-explicit-id
+msgid "portal.why.not_yours"
+msgstr "This post is not waiting for you now."
+
+#. js-lingui-explicit-id
+msgid "portal.undo.over"
+msgstr "This approval can no longer be taken back: the 10 minutes passed, or the post is already being published."
+
+#. js-lingui-explicit-id
+msgid "portal.undo.until"
+msgstr "You can take this approval back until {until}. The review would start again."
+
+#. js-lingui-explicit-id
+msgid "portal.undo.button"
+msgstr "Undo approval"
+
+#. js-lingui-explicit-id
+msgid "portal.changes.label"
+msgstr "What should change?"
+
+#. js-lingui-explicit-id
+msgid "portal.changes.needs_note"
+msgstr "Write what should change before you send it."
+
+#. js-lingui-explicit-id
+msgid "portal.changes.send"
+msgstr "Send request for changes"
+
+#. js-lingui-explicit-id
+msgid "portal.changes.start"
+msgstr "Request changes"
+
+#. js-lingui-explicit-id
+msgid "portal.approve"
+msgstr "Approve"
+
+#. js-lingui-explicit-id
+msgid "portal.request.title"
+msgstr "Review this post"
+
+#. js-lingui-explicit-id
+msgid "portal.said.approved"
+msgstr "Thank you. {agency} has been told."
+
+#. js-lingui-explicit-id
+msgid "portal.said.changes"
+msgstr "Thank you. {agency} has your request for changes."
+
+#. js-lingui-explicit-id
+msgid "portal.said.undone"
+msgstr "Your approval is withdrawn and the review starts again"
+
+#. js-lingui-explicit-id
+msgid "portal.back"
+msgstr "Back to your list"
+
+#. js-lingui-explicit-id
+msgid "portal.comments.title"
+msgstr "Comments"
+
+#. js-lingui-explicit-id
+msgid "portal.comments.none"
+msgstr "No comments yet."
+
+#. js-lingui-explicit-id
+msgid "portal.comments.resolved"
+msgstr "Resolved ({count})"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.team"
+msgstr "{agency} replied"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.you"
+msgstr "You"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.visible"
+msgstr "Visible to client"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.label"
+msgstr "Your comment"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.send"
+msgstr "Send comment"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.on_selection"
+msgstr "Comment on the selected words"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.clear"
+msgstr "Comment on the whole post"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.pick_empty"
+msgstr "Select the words to comment on first, up to 500 characters, or comment on the whole post."
+
+#. js-lingui-explicit-id
+msgid "portal.comment.pick_not_draft"
+msgstr "These words cannot be picked. Comment on the whole post."
+
+#. js-lingui-explicit-id
+msgid "portal.missing.title"
+msgstr "This post is not on your list"
+
+#. js-lingui-explicit-id
+msgid "share_links.language"
+msgstr "Language of the review pages"
+
+#. js-lingui-explicit-id
+msgid "settings.general.portal_locale"
+msgstr "Language of client review pages"

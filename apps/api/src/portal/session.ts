@@ -1,8 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { type TenantTx, withTenant } from "@shoutory/db/context";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import { cookieValue } from "../auth/cookie.js";
+import { Refusal } from "../errors/refusal.js";
 
 const PORTAL_COOKIE = "__Host-shoutory-portal";
 export const PORTAL_NONCE_COOKIE = "__Host-shoutory-portal-nonce";
@@ -54,10 +56,44 @@ export function presentedDevice(headers: Headers): Buffer | undefined {
 
 export interface PortalSession {
   readonly grantId: string;
+  readonly workspaceId: string;
+  readonly organizationId: string;
   readonly expiresAt: Date;
 }
 
-const sessionRow = z.object({ grant_id: z.uuid(), expires_at: z.coerce.date() });
+const sessionRow = z.object({
+  grant_id: z.uuid(),
+  workspace_id: z.uuid(),
+  organization_id: z.uuid(),
+  expires_at: z.coerce.date(),
+});
+
+/** The live session of a review route, or the one refusal every dead cookie gets. */
+export async function requirePortal(
+  portal: () => Promise<PortalSession | undefined>,
+): Promise<PortalSession> {
+  const session = await portal();
+  if (session === undefined) throw new Refusal("unauthenticated", "no live review session");
+  return session;
+}
+
+/** Runs as the portal principal of a live review session: its workspace and its grant, and nothing else. */
+export const withPortal = <T>(
+  pool: AppPool,
+  session: PortalSession,
+  run: (tx: TenantTx) => Promise<T>,
+): Promise<T> =>
+  withTenant(
+    pool,
+    {
+      principalKind: "portal",
+      portalGrantId: session.grantId,
+      portalLinkKind: "review",
+      organizationId: session.organizationId,
+      workspaceIds: [session.workspaceId],
+    },
+    run,
+  );
 
 /** The live grant behind the device cookie of a request, or undefined. */
 export async function resolvePortal(pool: AppPool, headers: Headers): Promise<PortalSession | undefined> {
@@ -69,5 +105,10 @@ export async function resolvePortal(pool: AppPool, headers: Headers): Promise<Po
   const row = found.rows[0];
   if (row === undefined) return undefined;
   const parsed = sessionRow.parse(row);
-  return { grantId: parsed.grant_id, expiresAt: parsed.expires_at };
+  return {
+    grantId: parsed.grant_id,
+    workspaceId: parsed.workspace_id,
+    organizationId: parsed.organization_id,
+    expiresAt: parsed.expires_at,
+  };
 }

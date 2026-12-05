@@ -271,7 +271,7 @@ function registerBulk(
 
 // A failure that is not a refusal of the item (the database, a bug) stops the run: the items done stay done, the failed
 // one and the rest are named so the screen shows where it stopped.
-async function approveEach(
+export async function approveEach(
   requests: readonly string[],
   attempt: (request: string) => Promise<unknown>,
   onFailure: (error: unknown) => void,
@@ -293,7 +293,7 @@ async function approveEach(
 }
 
 // A bulk approval is for requests to publish; an edit or a delete is decided on its own screen, where its window shows.
-const NOT_PUBLISH = "not_publish";
+export const NOT_PUBLISH = "not_publish";
 const ENDS_RUN = new Set(["internal_error", "service_unavailable"]);
 
 async function approveOne(
@@ -302,7 +302,7 @@ async function approveOne(
 ): Promise<BulkAnswer["results"][number]> {
   try {
     const answer = await attempt();
-    if (answer === NOT_PUBLISH) return { request_id: request, outcome: "refused", reason: NOT_PUBLISH };
+    if (typeof answer === "string") return { request_id: request, outcome: "refused", reason: answer };
     const { outcome } = decideAnswer.parse(answer);
     if (outcome === "stale_version")
       return { request_id: request, outcome: "refused", reason: "stale_version" };

@@ -16,8 +16,10 @@ import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
+import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
 
+const workspaceLocale = z.object({ portal_default_locale: z.enum(["en", "ar"]) });
 const MAX_EMAIL = 254;
 const MAX_NAME = 200;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -69,17 +71,50 @@ function linkCopy(error: ApiError) {
   return changeCopy(error);
 }
 
-function AddContactForm({ workspace, onAdded }: { workspace: Workspace; onAdded: () => void }) {
-  const { t, i18n } = useLingui();
+// Read once with the page, not each time the dialog opens.
+function useDefaultLocale(workspaceId: string): string {
+  const { i18n } = useLingui();
+  const defaults = useLoad(workspaceLocale, `/api/v1/workspaces/${workspaceId}`);
+  return defaults.state.status === "done" ? defaults.state.data.portal_default_locale : i18n.locale;
+}
+
+function LocaleSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useLingui();
+  return (
+    <Select
+      label={t({ id: "share_links.language", message: "Language of the review pages" })}
+      testId="contact-locale"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "en", label: "English" },
+        { value: "ar", label: "العربية" },
+      ]}
+    />
+  );
+}
+
+function AddContactForm({
+  workspace,
+  preset,
+  onAdded,
+}: {
+  workspace: Workspace;
+  preset: string;
+  onAdded: () => void;
+}) {
+  const { t } = useLingui();
   const form = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const locale = chosen ?? preset;
   const add = useChange(async () => {
     const body = {
       email: email.trim(),
       ...(name.trim() === "" ? {} : { display_name: name.trim() }),
-      locale: i18n.locale,
+      locale,
     };
     await request(made, `/api/v1/workspaces/${workspace.id}/portal/contacts`, { method: "POST", body });
     onAdded();
@@ -118,6 +153,7 @@ function AddContactForm({ workspace, onAdded }: { workspace: Workspace; onAdded:
         value={name}
         onChange={setName}
       />
+      <LocaleSelect value={locale} onChange={setChosen} />
       {add.failure ? <ErrorPanel focusOnMount error={add.failure} {...linkCopy(add.failure)} /> : null}
       <SubmitButton pending={add.pending} online={add.online}>
         <Trans id="share_links.add_submit">Add contact</Trans>
@@ -128,6 +164,7 @@ function AddContactForm({ workspace, onAdded }: { workspace: Workspace; onAdded:
 
 function AddContact({ workspace, onAdded }: { workspace: Workspace; onAdded: () => void }) {
   const [open, setOpen] = useState(false);
+  const preset = useDefaultLocale(workspace.id);
   return (
     <>
       <Button onPress={() => setOpen(true)}>
@@ -140,6 +177,7 @@ function AddContact({ workspace, onAdded }: { workspace: Workspace; onAdded: () 
       >
         <AddContactForm
           workspace={workspace}
+          preset={preset}
           onAdded={() => {
             setOpen(false);
             onAdded();

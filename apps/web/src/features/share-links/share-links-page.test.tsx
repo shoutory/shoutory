@@ -51,6 +51,23 @@ describe("the share links manager", () => {
     expect(grantWith(host, "items@example.test").textContent).toContain("Revoke");
     expect(grantWith(host, "items@example.test").textContent).not.toContain("Resend");
   });
+});
+
+describe("the share links manager: adding a contact", () => {
+  it("preselects the workspace's default language for a new contact's review pages", async () => {
+    const stub = stubApi({
+      workspaces: roleOf("admin"),
+      workspaceProfile: () => json({ data: { portal_default_locale: "ar" } }),
+    });
+    const { host } = await openApp(PATH);
+    click(byText(host, "button", "Add contact"));
+    await settle();
+    type(dialog().querySelector('input[name="email"]') as HTMLInputElement, "new@example.test");
+    click(byText(dialog(), "button", "Add contact"));
+    await settle();
+    const [call] = callsTo(stub, "POST", `${BASE}/contacts`);
+    expect(JSON.parse(String(call?.[1]?.body)).locale).toBe("ar");
+  });
 
   it("adds a contact with the address, name and page language, then reads the lists again", async () => {
     const stub = stubApi({ workspaces: roleOf("admin") });

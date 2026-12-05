@@ -280,6 +280,8 @@ export interface FixtureOptions {
   readonly now?: () => number;
   /** The storage driver of the app; absent, the app has no storage routes. */
   readonly storage?: StorageDriver;
+  /** Lets a client past the comment limit; absent, the app refuses past it. */
+  readonly commentChallenge?: AppOptions["commentChallenge"];
   /** The upload-URL signer of the app; absent, the app has no register or complete routes. */
   readonly presigner?: AppOptions["presigner"];
   /** The server side of S3 multipart uploads; absent, a file above 64 MiB is refused. */
@@ -396,6 +398,7 @@ function buildOn(
   });
   const clock = options.now ? { now: options.now } : {};
   const storage = options.storage ? { storage: options.storage } : {};
+  const challenge = options.commentChallenge ? { commentChallenge: options.commentChallenge } : {};
   const signer = options.presigner ? { presigner: options.presigner } : {};
   const parts = options.multipart ? { multipart: options.multipart } : {};
   const imports = options.mediaImportFetch ? { mediaImportFetch: options.mediaImportFetch } : {};
@@ -417,6 +420,7 @@ function buildOn(
     ...clock,
     ...(hub ? { events: hub } : {}),
     ...storage,
+    ...challenge,
     ...signer,
     ...parts,
     ...imports,

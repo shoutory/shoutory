@@ -12,6 +12,7 @@ import {
   openApp,
   PROFILE,
   pageOf,
+  pick,
   refusal,
   roleOf,
   settle,
@@ -60,6 +61,15 @@ describe("the workspace General page", () => {
   ])("changing %s sends only what changed", async (_what, edits) => {
     const { stub } = await change({}, edits);
     expect(JSON.parse(String(patches(stub)[0]?.[1]?.body))).toEqual(edits);
+  });
+
+  it("sends the chosen language of the client review pages", async () => {
+    const stub = stubApi();
+    const { host } = await openApp(PATH);
+    pick(host, "Language of client review pages", "العربية");
+    click(save(host));
+    await settle();
+    expect(JSON.parse(String(patches(stub)[0]?.[1]?.body))).toEqual({ portal_default_locale: "ar" });
   });
 
   it("an empty name is refused before any call", async () => {

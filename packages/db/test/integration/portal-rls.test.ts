@@ -4,7 +4,6 @@ import { freshWorkspace, plantPost, plantRequest, seat } from "../support/approv
 import { U } from "../support/members-seed.js";
 import {
   type LinkKind,
-  openPortalTx,
   PORTAL_DECIDE,
   plantContact,
   plantGrant,
@@ -17,9 +16,10 @@ import {
 const t = approvalDb();
 const PORTAL_TABLES = ["app.client_review_items", "app.content_comments"];
 
-const LIST = "SELECT * FROM app.portal_list_items($1, $2)";
-const READ = "SELECT * FROM app.portal_read_item($1, $2, $3)";
-const COMMENT = "SELECT app.portal_comment($1, $2, $3, $4)";
+const LIST = "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)";
+const VIEW = "SELECT app.portal_review_view($1, $2) AS view";
+const COMMENTS = "SELECT * FROM app.portal_comments($1, $2, $3)";
+const COMMENT = "SELECT app.portal_comment($1, $2, $3, $4::jsonb, $5, $6, $7)";
 
 interface World {
   ws: string;
@@ -67,24 +67,19 @@ async function tenantTables(): Promise<string[]> {
 }
 
 describe("the portal principal and the tenant tables", () => {
-  it("reads zero rows of every non-portal tenant table and its own grant's rows of the two portal tables", async () => {
+  it("reads zero rows of every tenant table, the two portal tables included", async () => {
     const w = await world();
     await plantComment(w, "team");
     await plantComment(w, "client");
     const tables = await tenantTables();
-    const others = tables.filter((table) => !PORTAL_TABLES.includes(table));
     expect(tables).toEqual(expect.arrayContaining(PORTAL_TABLES));
     const leaks: string[] = [];
-    for (const table of others) {
+    for (const table of tables) {
       if ((await countOf(w, "review", table)) !== 0) leaks.push(table);
     }
     expect(leaks).toEqual([]);
     const member = await t.exec(seat(U.owner, w.ws), "SELECT count(*)::int AS n FROM app.post_versions");
     expect(member.rows[0]?.n).toBeGreaterThanOrEqual(1);
-    expect(await countOf(w, "review", "app.client_review_items")).toBe(1);
-    expect((await asPortal(w, "review", "SELECT visibility FROM app.content_comments")).rows).toEqual([
-      { visibility: "client" },
-    ]);
   });
 
   it.each(["calendar", "preview", "connect"] as const)(
@@ -97,7 +92,6 @@ describe("the portal principal and the tenant tables", () => {
         if ((await countOf(w, kind, table)) !== 0) leaks.push(table);
       }
       expect(leaks).toEqual([]);
-      expect(await countOf(w, "review", "app.client_review_items")).toBe(1);
     },
   );
 
@@ -142,9 +136,7 @@ function restrictiveProblems(byTable: Map<string, PolicyRow[]>): string[] {
     if (tenant && !restrictive) problems.push(`${tbl} has no portal_restrictive`);
     if (restrictive?.qual.includes("portal_link_kind")) aware.push(tbl);
   }
-  if (JSON.stringify(aware.sort()) !== JSON.stringify(P_TABLES)) {
-    problems.push(`the portal-aware list is [${aware.join(",")}]`);
-  }
+  if (aware.length > 0) problems.push(`the portal-aware list is [${aware.sort().join(",")}]`);
   return problems;
 }
 
@@ -158,9 +150,10 @@ function shapeProblems(tbl: string, list: PolicyRow[]): string[] {
       JSON.stringify(policy?.roles) === JSON.stringify(["shoutory_app", "shoutory_worker"]),
       "names the roles",
     ],
-    [/portal_grant_id/.test(qual), "names portal_grant_id"],
-    [/portal_link_kind/.test(qual), "names portal_link_kind"],
-    [/review/.test(qual), "names the review kind"],
+    [
+      /principal_kind/.test(qual) && !/portal_link_kind|current_user/i.test(qual),
+      "refuses every portal principal",
+    ],
   ];
   const extra = list.filter(
     (row) => row.permissive && row.roles.includes("shoutory_app") && !TEMPLATE_POLICIES.includes(row.polname),
@@ -179,8 +172,18 @@ function portalViolations(rows: PolicyRow[]): string[] {
   ];
 }
 
+describe("the portal restrictive policies and the definer role", () => {
+  it.each(["shoutory_app", "shoutory_worker"])(
+    "the definer role is not a member of %s, so a portal policy named for that role never applies to it",
+    async (role) => {
+      const [row] = await t.rows("SELECT pg_has_role('shoutory_definer', $1, 'USAGE') AS member", [role]);
+      expect(row?.member).toBe(false);
+    },
+  );
+});
+
 describe("the portal policy catalog contract", () => {
-  it("holds for the catalog: an exact two-table portal-aware list, and a restrictive policy on every tenant table", async () => {
+  it("holds for the catalog: no portal-aware policy, and a restrictive policy on every tenant table", async () => {
     expect(portalViolations((await t.rows(POLICIES)) as PolicyRow[])).toEqual([]);
   });
 
@@ -207,34 +210,15 @@ describe("a grant that ends after the context was set", () => {
   };
 
   it.each(Object.keys(END))(
-    "a %s grant reads zero rows of both portal tables on the next statement",
-    async (how) => {
-      const w = await world();
-      await plantComment(w, "client");
-      const client = await openPortalTx(t.pool("app"), portalCtx(w.ws, w.grant));
-      const count = async (table: string) =>
-        (await client.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n as number;
-      try {
-        expect(await count("app.client_review_items")).toBe(1);
-        await t.rows(`UPDATE app.client_review_items SET ${END[how]} WHERE grant_id = $1`, [w.grant]);
-        await t.rows(`UPDATE app.portal_grants SET ${END[how]} WHERE id = $1`, [w.grant]);
-        expect([await count("app.client_review_items"), await count("app.content_comments")]).toEqual([0, 0]);
-      } finally {
-        await client.query("ROLLBACK");
-        client.release();
-      }
-    },
-  );
-
-  it.each(Object.keys(END))(
     "every portal definer refuses a %s grant even while its item rows still look live",
     async (how) => {
       const w = await world();
       await t.rows(`UPDATE app.portal_grants SET ${END[how]} WHERE id = $1`, [w.grant]);
       const calls: [string, string, unknown[]][] = [
-        ["list", LIST, [w.ws, null]],
-        ["read", READ, [w.ws, w.post, w.version]],
-        ["comment", COMMENT, [w.ws, w.post, w.version, "late"]],
+        ["list", LIST, [w.ws, false, null]],
+        ["view", VIEW, [w.ws, w.request]],
+        ["comments", COMMENTS, [w.ws, w.post, w.version]],
+        ["comment", COMMENT, [w.ws, w.post, w.version, null, "late", requestId(), IP]],
         ["decide", PORTAL_DECIDE, portalDecideParams(w.ws, w.request, FACTS, requestId(), IP)],
       ];
       const codes = [];
@@ -250,7 +234,6 @@ describe("another workspace's grant", () => {
   it("its items, names and counts cannot be inferred from this grant", async () => {
     const mine = await world();
     const theirs = await world();
-    expect(await countOf(mine, "review", "app.client_review_items")).toBe(1);
     const probes = [
       `SELECT count(*)::int AS n FROM app.client_review_items WHERE grant_id = '${theirs.grant}'`,
       `SELECT count(*)::int AS n FROM app.client_review_items WHERE workspace_id = '${theirs.ws}'`,
@@ -277,18 +260,18 @@ describe("another workspace's grant", () => {
     const theirs = await world();
     const missing = "00000000-0000-4000-8000-000000000000";
     const answers = [];
-    for (const [ws, post, version] of [
-      [theirs.ws, theirs.post, theirs.version],
-      [mine.ws, theirs.post, theirs.version],
-      [mine.ws, missing, missing],
+    for (const [ws, request] of [
+      [theirs.ws, theirs.request],
+      [mine.ws, theirs.request],
+      [mine.ws, missing],
     ]) {
-      const read = await asPortal(mine, "review", READ, [ws, post, version]);
+      const read = await asPortal(mine, "review", VIEW, [ws, request]);
       answers.push([read.error?.code, read.error?.message]);
     }
     expect(answers[0]).toEqual(["42501", expect.any(String)]);
     expect(answers[1]).toEqual(answers[0]);
     expect(answers[2]).toEqual(answers[0]);
-    expect((await asPortal(mine, "review", LIST, [theirs.ws, null])).error?.code).toBe("42501");
+    expect((await asPortal(mine, "review", LIST, [theirs.ws, false, null])).error?.code).toBe("42501");
   });
 });
 
@@ -303,17 +286,33 @@ describe("comments and the portal", () => {
        VALUES ($1, $2, $3, 'client', 'member', $4, 'client comment on a post outside the grant')`,
       [w.ws, other.post, other.version, U.editor],
     );
-    const seen = await asPortal(w, "review", "SELECT body FROM app.content_comments ORDER BY body");
-    expect(seen.rows).toEqual([{ body: "client comment" }]);
+    const seen = await asPortal(w, "review", COMMENTS, [w.ws, w.post, w.version]);
+    expect(seen.rows.map((row) => row.body)).toEqual(["client comment"]);
 
-    const written = await asPortal(w, "review", COMMENT, [w.ws, w.post, w.version, "looks good"]);
+    const written = await asPortal(w, "review", COMMENT, [
+      w.ws,
+      w.post,
+      w.version,
+      null,
+      "looks good",
+      requestId(),
+      IP,
+    ]);
     expect(written.error).toBeUndefined();
     const stored = await t.rows(
       "SELECT visibility, author_kind, author_id FROM app.content_comments WHERE body = 'looks good'",
     );
     expect(stored).toEqual([{ visibility: "client", author_kind: "portal", author_id: w.contact }]);
 
-    const outside = await asPortal(w, "review", COMMENT, [w.ws, other.post, other.version, "not mine"]);
+    const outside = await asPortal(w, "review", COMMENT, [
+      w.ws,
+      other.post,
+      other.version,
+      null,
+      "not mine",
+      requestId(),
+      IP,
+    ]);
     expect(outside.error?.code).toBe("42501");
     const direct = await asPortal(
       w,

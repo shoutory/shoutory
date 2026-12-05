@@ -24,6 +24,7 @@ const profile = z
     lateness_tolerance_minutes: z.number().int(),
     week_start: z.number().int().nullable(),
     weekend_days: z.array(z.number().int()).nullable(),
+    portal_default_locale: z.enum(["en", "ar"]),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, "at least one field");
@@ -52,9 +53,10 @@ function slugOf(name: string): string {
   return derived === "" ? "workspace" : derived;
 }
 
-const COLUMNS = ["name", "slug", "colour", "default_tz", "week_start"] as const;
+const COLUMNS = ["name", "slug", "colour", "default_tz", "week_start", "portal_default_locale"] as const;
 const ANSWER = `id, organization_id, name, slug, colour, default_tz, archived_at, avatar,
-  (extract(epoch FROM lateness_tolerance) / 60)::integer AS lateness_tolerance_minutes, week_start, weekend_days`;
+  (extract(epoch FROM lateness_tolerance) / 60)::integer AS lateness_tolerance_minutes, week_start, weekend_days,
+  portal_default_locale`;
 const LATENESS_MINUTES = { min: 5, max: 1440 } as const;
 const WEEKDAYS = 7;
 

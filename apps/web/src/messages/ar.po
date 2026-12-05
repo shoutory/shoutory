@@ -9527,7 +9527,7 @@ msgstr "افتح المراجعة"
 
 #. js-lingui-explicit-id
 msgid "portal.review.opened_body"
-msgstr "مراجعتك مفتوحة على هذا الجهاز. لا شيء بانتظارك الآن."
+msgstr "مراجعتك مفتوحة على هذا الجهاز."
 
 #. js-lingui-explicit-id
 msgid "portal.review.sent"
@@ -9700,3 +9700,351 @@ msgstr "حاول من جديد"
 #. js-lingui-explicit-id
 msgid "share_links.load_more"
 msgstr "تحميل المزيد"
+
+#. js-lingui-explicit-id
+msgid "portal.review.go"
+msgstr "اطّلع على ما ينتظر موافقتك"
+
+#. js-lingui-explicit-id
+msgid "portal.nav.label"
+msgstr "مراجعتك"
+
+#. js-lingui-explicit-id
+msgid "portal.nav.waiting"
+msgstr "بانتظارك"
+
+#. js-lingui-explicit-id
+msgid "portal.nav.decided"
+msgstr "تم اتخاذ القرار"
+
+#. js-lingui-explicit-id
+msgid "portal.record_note"
+msgstr "نسجّل تاريخ قرارك وعنوان IP الخاص بك لأغراض سجل التدقيق، لمدة {days} يومًا."
+
+#. js-lingui-explicit-id
+msgid "portal.ended.title"
+msgstr "هذا الرابط لم يعد فعّالًا"
+
+#. js-lingui-explicit-id
+msgid "portal.ended.body"
+msgstr "لا يمكن فعل شيء آخر هنا. اطلب رابطًا جديدًا ممن أرسله لك."
+
+#. js-lingui-explicit-id
+msgid "portal.failed.what"
+msgstr "تعذّر تحميل هذه الصفحة"
+
+#. js-lingui-explicit-id
+msgid "portal.failed.meaning"
+msgstr "حاول من جديد. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "portal.waiting.title"
+msgstr "بانتظارك"
+
+#. js-lingui-explicit-id
+msgid "portal.history.title"
+msgstr "تم اتخاذ القرار"
+
+#. js-lingui-explicit-id
+msgid "portal.request.title"
+msgstr "مراجعة منشور"
+
+#. js-lingui-explicit-id
+msgid "portal.kind.publish"
+msgstr "منشور جديد"
+
+#. js-lingui-explicit-id
+msgid "portal.kind.edit"
+msgstr "تعديل على منشور تم نشره"
+
+#. js-lingui-explicit-id
+msgid "portal.kind.delete"
+msgstr "حذف منشور تم نشره"
+
+#. js-lingui-explicit-id
+msgid "portal.card.no_text"
+msgstr "منشور بلا نص"
+
+#. js-lingui-explicit-id
+msgid "portal.card.select"
+msgstr "حدّد هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.result"
+msgstr "تمت الموافقة على {approved}. لم يتغيّر {left}: افتح كل واحد لترى السبب."
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.approve"
+msgstr "الموافقة على المحدد ({count})"
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.title"
+msgstr "الموافقة على المنشورات المحددة"
+
+#. js-lingui-explicit-id
+msgid "portal.bulk.confirm"
+msgstr "موافقة"
+
+#. js-lingui-explicit-id
+msgid "portal.empty.title"
+msgstr "لا شيء للمراجعة الآن"
+
+#. js-lingui-explicit-id
+msgid "portal.empty.body"
+msgstr "عندما يصبح شيء جاهزًا لموافقتك سيظهر هنا."
+
+#. js-lingui-explicit-id
+msgid "portal.group.undated"
+msgstr "بلا تاريخ بعد"
+
+#. js-lingui-explicit-id
+msgid "portal.decision.approved"
+msgstr "تمت الموافقة"
+
+#. js-lingui-explicit-id
+msgid "portal.decision.changes"
+msgstr "طُلبت تعديلات"
+
+#. js-lingui-explicit-id
+msgid "portal.history.empty"
+msgstr "لم تتخذ أي قرار بعد"
+
+#. js-lingui-explicit-id
+msgid "portal.history.empty_body"
+msgstr "ستظهر هنا قراراتك على هذا الرابط."
+
+#. js-lingui-explicit-id
+msgid "portal.history.post"
+msgstr "المنشور"
+
+#. js-lingui-explicit-id
+msgid "portal.history.decision"
+msgstr "قرارك"
+
+#. js-lingui-explicit-id
+msgid "portal.history.date"
+msgstr "التاريخ"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.note"
+msgstr "لا أحد يتحقق من هذا. نحفظه مع قرارك كما أخبرتنا."
+
+#. js-lingui-explicit-id
+msgid "portal.identity.name"
+msgstr "اسمك"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.name_bad"
+msgstr "أدخل اسمك."
+
+#. js-lingui-explicit-id
+msgid "portal.identity.email"
+msgstr "بريدك الإلكتروني"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.email_bad"
+msgstr "أدخل عنوان بريد إلكتروني صحيحًا."
+
+#. js-lingui-explicit-id
+msgid "portal.identity.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.confirm"
+msgstr "إرسال"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.title_approve"
+msgstr "الموافقة على هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "portal.identity.title_changes"
+msgstr "إرسال طلب التعديلات"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.limit.what"
+msgstr "محاولات كثيرة"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.limit.meaning"
+msgstr "انتظر قليلًا ثم حاول من جديد. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.undo_closed.what"
+msgstr "لا يمكن التراجع عن موافقتك الآن"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.undo_closed.meaning"
+msgstr "انقضت الدقائق العشر، أو أن المنشور قيد النشر بالفعل. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.decided.what"
+msgstr "تم اتخاذ قرار بشأن هذا المنشور من قبل"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.decided.meaning"
+msgstr "أعد تحميل الصفحة لترى القرار. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.stale.what"
+msgstr "تغيّر هذا المنشور بعد إرساله"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.stale.meaning"
+msgstr "افتح المراجعة الجديدة من قائمتك. لم يُسجَّل شيء."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.ended.what"
+msgstr "هذا الرابط لم يعد فعّالًا"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.ended.meaning"
+msgstr "لم يُسجَّل شيء. اطلب رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.other.what"
+msgstr "تعذّر حفظ ذلك"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.other.meaning"
+msgstr "حاول من جديد. لم يُسجَّل شيء."
+
+#. js-lingui-explicit-id
+msgid "portal.request.goes_to"
+msgstr "سيُنشر هذا على {channel} في {date} الساعة {time}، {zone}"
+
+#. js-lingui-explicit-id
+msgid "portal.seen.approved"
+msgstr "وافقت على هذا في {date}."
+
+#. js-lingui-explicit-id
+msgid "portal.seen.changes"
+msgstr "طلبت تعديلات في {date}: <0>{asked}</0>"
+
+#. js-lingui-explicit-id
+msgid "portal.why.reset"
+msgstr "أُعيد ضبطه لأن النص تغيّر. افتح المراجعة الجديدة من قائمتك لتقرر من جديد."
+
+#. js-lingui-explicit-id
+msgid "portal.why.changed"
+msgstr "تغيّر هذا المنشور بعد إرساله. افتح المراجعة الجديدة من قائمتك."
+
+#. js-lingui-explicit-id
+msgid "portal.why.decided"
+msgstr "تم اتخاذ قرار بشأن هذا المنشور، فلا شيء آخر مطلوب."
+
+#. js-lingui-explicit-id
+msgid "portal.why.not_yours"
+msgstr "هذا المنشور لا ينتظر موافقتك الآن."
+
+#. js-lingui-explicit-id
+msgid "portal.undo.over"
+msgstr "لا يمكن التراجع عن هذه الموافقة الآن: انقضت الدقائق العشر، أو أن المنشور قيد النشر بالفعل."
+
+#. js-lingui-explicit-id
+msgid "portal.undo.until"
+msgstr "يمكنك سحب هذه الموافقة حتى {until}. وستبدأ المراجعة من جديد."
+
+#. js-lingui-explicit-id
+msgid "portal.undo.button"
+msgstr "التراجع عن الموافقة"
+
+#. js-lingui-explicit-id
+msgid "portal.changes.label"
+msgstr "ما الذي يجب أن يتغيّر؟"
+
+#. js-lingui-explicit-id
+msgid "portal.changes.needs_note"
+msgstr "اكتب ما الذي يجب أن يتغيّر قبل الإرسال."
+
+#. js-lingui-explicit-id
+msgid "portal.changes.send"
+msgstr "إرسال طلب التعديلات"
+
+#. js-lingui-explicit-id
+msgid "portal.changes.start"
+msgstr "طلب تعديلات"
+
+#. js-lingui-explicit-id
+msgid "portal.approve"
+msgstr "موافقة"
+
+#. js-lingui-explicit-id
+msgid "portal.request.title"
+msgstr "مراجعة هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "portal.said.approved"
+msgstr "شكرًا لك. تم إبلاغ {agency}."
+
+#. js-lingui-explicit-id
+msgid "portal.said.changes"
+msgstr "شكرًا لك. وصل طلب التعديلات إلى {agency}."
+
+#. js-lingui-explicit-id
+msgid "portal.said.undone"
+msgstr "تم سحب موافقتك وتبدأ المراجعة من جديد"
+
+#. js-lingui-explicit-id
+msgid "portal.back"
+msgstr "العودة إلى قائمتك"
+
+#. js-lingui-explicit-id
+msgid "portal.comments.title"
+msgstr "التعليقات"
+
+#. js-lingui-explicit-id
+msgid "portal.comments.none"
+msgstr "لا توجد تعليقات بعد."
+
+#. js-lingui-explicit-id
+msgid "portal.comments.resolved"
+msgstr "تمت معالجتها ({count})"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.team"
+msgstr "ردّ {agency}"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.you"
+msgstr "أنت"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.visible"
+msgstr "ظاهر للعميل"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.label"
+msgstr "تعليقك"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.send"
+msgstr "إرسال التعليق"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.on_selection"
+msgstr "التعليق على الكلمات المحددة"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.clear"
+msgstr "التعليق على المنشور كله"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.pick_empty"
+msgstr "حدّد الكلمات المراد التعليق عليها أولًا (حتى 500 حرف)، أو علّق على المنشور كله."
+
+#. js-lingui-explicit-id
+msgid "portal.comment.pick_not_draft"
+msgstr "لا يمكن تحديد هذه الكلمات. علّق على المنشور كله."
+
+#. js-lingui-explicit-id
+msgid "portal.missing.title"
+msgstr "هذا المنشور ليس في قائمتك"
+
+#. js-lingui-explicit-id
+msgid "share_links.language"
+msgstr "لغة صفحات المراجعة"
+
+#. js-lingui-explicit-id
+msgid "settings.general.portal_locale"
+msgstr "لغة صفحات مراجعة العميل"
