@@ -14,6 +14,7 @@ import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
 import { Invitations } from "./invitations";
+import { InviteButton } from "./invite";
 import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "./member-actions";
 import { ADMIN_RANK, assignableFor, ROLES, rankOf } from "./roles";
 
@@ -296,7 +297,17 @@ function MemberTable({ members, actor }: { members: Member[]; actor: Actor }) {
   );
 }
 
-function ManageMembers({ workspace, focusHeading }: { workspace: Workspace; focusHeading: () => void }) {
+function ManageMembers({
+  workspace,
+  focusHeading,
+  stamp,
+  bump,
+}: {
+  workspace: Workspace;
+  focusHeading: () => void;
+  stamp: number;
+  bump: () => void;
+}) {
   const session = useRouteLoaderData<Session>(SESSION_ROUTE_ID);
   const { state, reload, refresh } = useLoad(
     membersSchema,
@@ -304,10 +315,9 @@ function ManageMembers({ workspace, focusHeading }: { workspace: Workspace; focu
     0,
     requestPages,
   );
-  const [stamp, setStamp] = useState(0);
   const refreshAll = () => {
     refresh();
-    setStamp((now) => now + 1);
+    bump();
   };
   const actor = {
     workspace,
@@ -336,13 +346,20 @@ function Members({ workspace }: { workspace: Workspace }) {
   const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
   const canManage = permissions[workspace.role]?.includes("settings.manage") ?? false;
   const heading = useHeadingFocus();
+  // The invitations list reads again when the stamp changes. The Invite button sits in the heading row, above both
+  // lists, so it stays where it is while they load.
+  const [stamp, setStamp] = useState(0);
+  const bump = () => setStamp((now) => now + 1);
   return (
     <>
-      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
-        <Trans id="members.title">Members</Trans>
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
+          <Trans id="members.title">Members</Trans>
+        </h1>
+        {canManage ? <InviteButton workspace={workspace} onSent={bump} /> : null}
+      </div>
       {canManage ? (
-        <ManageMembers workspace={workspace} focusHeading={heading.move} />
+        <ManageMembers workspace={workspace} focusHeading={heading.move} stamp={stamp} bump={bump} />
       ) : (
         <>
           <p>

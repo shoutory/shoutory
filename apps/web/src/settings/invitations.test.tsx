@@ -32,6 +32,16 @@ async function invite(caller: string, api = {}, address = "new@example.test") {
   return opened;
 }
 
+describe("the Invite control while the members list loads", () => {
+  it("is rendered and enabled above the list, so it does not move when the list arrives", async () => {
+    const { host } = await openMembers("admin", { members: () => new Promise<Response>(() => undefined) });
+    const button = byText(host, "button", "Invite");
+    const loading = byText(host, 'p[role="status"]', "Loading");
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(button.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe("inviting a person", () => {
   it.each([
     ["the default role and 48 hours", {}, { role_key: "viewer", expires_in: 172_800 }],

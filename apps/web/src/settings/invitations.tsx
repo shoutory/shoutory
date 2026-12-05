@@ -9,7 +9,6 @@ import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedDateTime } from "../ui/localized";
-import { InviteButton } from "./invite";
 import { ConfirmChange, Listed, useHeadingFocus } from "./member-actions";
 import { ROLES } from "./roles";
 
@@ -132,9 +131,6 @@ export function Invitations({ workspace, stamp }: { workspace: Workspace; stamp:
       <h2 ref={heading.ref} tabIndex={-1} className="font-heading text-xl outline-none">
         <Trans id="invitations.title">Pending invitations</Trans>
       </h2>
-      <div>
-        <InviteButton workspace={workspace} onSent={refresh} />
-      </div>
       <Listed state={state} reload={reload}>
         {(invitations) =>
           invitations.length === 0 ? (
