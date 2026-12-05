@@ -150,6 +150,43 @@ describe("the fan-out writes nothing for a person who may not have the notificat
   });
 });
 
+const countIn = (ws: string) =>
+  t.rows("SELECT count(*)::int AS n FROM app.notifications WHERE workspace_id = $1", [ws]);
+
+// Each id of the payload is looked up inside the workspace of the outbox row, so a row of one workspace that names an
+// object of another finds nothing there. The same row in its own workspace is the control.
+describe("an outbox row names only objects of its own workspace", () => {
+  it.each([
+    [
+      "operation.failed",
+      async (ws: string) => ({ payload: failed((await failedOperation(ws)).operation), users: 1 }),
+    ],
+    [
+      "approval.requested",
+      async (ws: string) => {
+        const made = await requested(ws, [U.approver, U.admin]);
+        return { payload: requestedEvent(made), users: 2 };
+      },
+    ],
+    [
+      "approval.withdrawn",
+      async (ws: string) => {
+        const made = await requested(ws, [U.approver]);
+        return { payload: { request_id: made.request, post_id: made.post, reason: "superseded" }, users: 1 };
+      },
+    ],
+  ])("%s of workspace A naming an object of workspace B writes nothing", async (type, plant) => {
+    const [mine, theirs] = await twoFresh();
+    const { payload, users } = await plant(theirs);
+    const control = await fanOut(type, randomUUID(), theirs, payload);
+    expect([control.error, control.rows[0]?.written]).toEqual([undefined, users]);
+    const before = await countIn(mine);
+    const answer = await fanOut(type, randomUUID(), mine, payload);
+    expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, 0]);
+    expect(await countIn(mine)).toEqual(before);
+  });
+});
+
 async function world() {
   const [ws, other] = await twoFresh();
   const subjects = { expiry: randomUUID(), review: randomUUID() };
@@ -230,6 +267,25 @@ describe("mark read and mark all read touch only the caller's rows of this works
     const second = await markAll(U.admin, w.ws);
     expect([second.error, second.rows[0]?.changed]).toEqual([undefined, 0]);
     expect(await unread(w)).toEqual(without("olderLevel", "newerLevel", "review"));
+  });
+});
+
+describe("a member removed after receiving a notification", () => {
+  it("changes nothing with mark read or mark all read, and a member who stayed still can", async () => {
+    const w = await world();
+    await removeMember(w.ws, U.admin);
+    const answers = [
+      await markRead(U.admin, w.ws, w.planted.newerLevel as string),
+      await markAll(U.admin, w.ws),
+    ];
+    for (const answer of answers) {
+      expect([undefined, "42501"]).toContain(answer.error?.code);
+      if (answer.error === undefined) expect(answer.rows[0]?.changed).toBe(0);
+    }
+    expect(await unread(w)).toEqual(EVERYTHING);
+    const kept = await markRead(U.owner, w.ws, w.planted.ownersExpiry as string);
+    expect([kept.error, kept.rows[0]?.changed]).toEqual([undefined, 1]);
+    expect(await unread(w)).toEqual(without("ownersExpiry"));
   });
 });
 
