@@ -91,6 +91,7 @@ const MIGRATED_TABLES = [
   "app.mention_cache",
   "app.notifications",
   "app.oauth_flows",
+  "app.organization_invitations",
   "app.organization_members",
   "app.organizations",
   "app.outbox",

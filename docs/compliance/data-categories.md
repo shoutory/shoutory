@@ -90,6 +90,8 @@ when a row names a category that is not in the list.
 | `app.link_shortener_configs` | `channel-credentials` |
 | `app.short_links` | `content` |
 | `app.notification_kind_groups` | `none` |
+| `app.permission_codes` | `none` |
+| `app.organization_invitations` | `tenancy` |
 | `app.notification_preferences` | `tenancy` |
 | `app.digest_runs` | `tenancy` |
 | `app.notification_targets` | `channel-credentials` |

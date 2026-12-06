@@ -12,7 +12,7 @@ import { pageAnswer, pageQuery } from "../input.js";
 // settings.manage; the definers check the caller's rank again. No answer carries a token or a link: the link exists
 // only in the mail, sealed in the outbox.
 const BASE = "/api/v1/workspaces/{workspace_id}/portal";
-const MANAGE = { workspace: "workspace_id", permission: "settings.manage" } as const;
+const MANAGE = { workspace: "workspace_id", permission: "portal.manage" } as const;
 const workspaceId = z.uuid().transform((id) => id.toLowerCase());
 const lowerUuid = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: workspaceId });

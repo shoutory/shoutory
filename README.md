@@ -156,7 +156,7 @@ requires `TZ=UTC`.
 | `SHOUTORY_MAIL_MARKETING_FROM`                                              | The sender of marketing mail; optional, and it must differ from `SHOUTORY_MAIL_FROM`: marketing mail is refused without it                                                                                                                             |
 | `SHOUTORY_MAIL_DKIM_SELECTOR`                                               | The DKIM selector `shoutory mail check` looks up; optional                                                                                                                                                                                             |
 | `SHOUTORY_RELEASE_CHANNEL`                                                  | The release channel of this build, `stable` (default), `beta` or `nightly`; the image sets it, and the admin screen shows it                                                                                                                           |
-| `SHOUTORY_DATABASE_URL_OWNER`, `_APP`, `_WORKER`, `_AUTH`                   | One connection URL per database role; a process reads only its own: `api` app and auth, `worker` worker, `all` app, auth and worker. The owner URL is read by `migrate` and `audit verify` only (run the latter with `-e SHOUTORY_DATABASE_URL_OWNER`) |
+| `SHOUTORY_DATABASE_URL_OWNER`, `_APP`, `_WORKER`, `_AUTH`                   | One connection URL per database role; a process reads only its own: `api` app and auth, `worker` worker and auth (it ends the sessions of a member removed from an organization), `all` app, auth and worker. The owner URL is read by `migrate` and `audit verify` only (run the latter with `-e SHOUTORY_DATABASE_URL_OWNER`) |
 | `SHOUTORY_DATABASE_PASSWORD_OWNER`, `_APP`, `_WORKER`, `_AUTH`, `_READONLY` | The password each database role is created with; only the PostgreSQL container reads them, the app does not                                                                                                                                            |
 | `SHOUTORY_PUBLIC_ORIGIN`                                                    | The exact origin the web app is served from (`https://host[:port]`, no path, query or userinfo); no default; a worker may omit it                                                                                                                      |
 | `SHOUTORY_WEB_ROOT`                                                         | The absolute folder of the built web app; unset serves no web. Its `index.html` must hold exactly one inline script                                                                                                                                    |
@@ -380,6 +380,20 @@ in front of a sign-in mail, and a digest is tried three times.
 A member can choose the digest for each event group in the notification settings. The `worker` role cuts each member's period
 in their own zone (the workspace's zone when they chose none), sends nothing for a period with nothing new, and tells the
 settings screen when the last digest could not be sent. A digest has no unsubscribe header: the way to stop it is in the settings.
+
+### Roles and organization members
+
+A workspace has five built-in roles (Owner, Admin, Editor, Approver, Viewer) that never change. An Owner or an Admin can also
+build roles of their own on the Roles settings page, by cloning a built-in role or starting empty and ticking permissions from
+a fixed list. A person can only give permissions they hold themselves, and can only change a role or a member whose
+permissions are a strict subset of their own. A role that a member, a pending invitation or an approval step still names cannot
+be archived, and an archived role cannot be given to anyone. Every screen and route checks the permissions a role holds, never
+its name.
+
+An organization has its own members and invitations (the Organization members page). An invitation is a link
+by mail: opening it shows a page, and only pressing Accept on that page joins the organization. Removing a person from an
+organization ends their access to every workspace of it and signs them out of every device; the last Owner cannot be removed.
+An ended invitation is deleted 30 days after it was accepted, revoked or expired.
 
 ### Team chat
 

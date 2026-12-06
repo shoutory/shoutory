@@ -64,12 +64,32 @@ const isolate = (value: string) =>
   `${String.fromCodePoint(0x2068)}${value.replaceAll(/\p{Bidi_Control}/gu, "")}${String.fromCodePoint(0x2069)}`;
 
 const ROLE_LABELS: Record<MailLocale, Record<string, string>> = {
-  en: { owner: "Owner", admin: "Admin", editor: "Editor", approver: "Approver", viewer: "Viewer" },
-  ar: { owner: "مالك", admin: "مدير", editor: "محرّر", approver: "معتمِد", viewer: "مشاهد" },
+  en: {
+    owner: "Owner",
+    admin: "Admin",
+    editor: "Editor",
+    approver: "Approver",
+    viewer: "Viewer",
+    member: "Member",
+    billing: "Billing",
+  },
+  ar: {
+    owner: "مالك",
+    admin: "مدير",
+    editor: "محرّر",
+    approver: "معتمِد",
+    viewer: "مشاهد",
+    member: "عضو",
+    billing: "الفوترة",
+  },
 };
-// A custom role has no translation: its key is shown as written.
-const roleLabel = (locale: MailLocale, key: string) =>
-  isolate((Object.hasOwn(ROLE_LABELS[locale], key) ? ROLE_LABELS[locale][key] : undefined) ?? key);
+// A custom role has no translation: it is shown by the name its workspace gave it, on one line, never by its key.
+const roleLabel = (locale: MailLocale, key: string, name?: string) =>
+  isolate(
+    name === undefined
+      ? ((Object.hasOwn(ROLE_LABELS[locale], key) ? ROLE_LABELS[locale][key] : undefined) ?? key)
+      : name.replaceAll(/\s+/g, " ").trim(),
+  );
 
 const IGNORE = "If you did not expect this message, you can ignore it.";
 const IGNORE_AR = "إن لم تكن تتوقع هذه الرسالة فيمكنك تجاهلها.";
@@ -79,6 +99,8 @@ export const MAGIC_LINK_MINUTES = 15;
 const invitationVars = z.strictObject({
   workspaceName: z.string().min(1).max(128),
   role: z.string().min(1).max(32),
+  /** Set for a custom role, whose key is not for people to read. */
+  roleName: z.string().min(1).max(128).optional(),
 });
 
 const noticeVars = z.strictObject({
@@ -454,12 +476,12 @@ const LINK_TEMPLATES = {
       en: {
         subject: ({ workspaceName }) => `You are invited to ${isolate(workspaceName)}`,
         text: ({ link, vars }) =>
-          `You are invited to join ${isolate(vars.workspaceName)} as ${roleLabel("en", vars.role)}. Open this link to accept:\n\n${link}\n\n${IGNORE}\n`,
+          `You are invited to join ${isolate(vars.workspaceName)} as ${roleLabel("en", vars.role, vars.roleName)}. Open this link to accept:\n\n${link}\n\n${IGNORE}\n`,
       },
       ar: {
         subject: ({ workspaceName }) => `دعوة للانضمام إلى ${isolate(workspaceName)}`,
         text: ({ link, vars }) =>
-          `دُعيت للانضمام إلى ${isolate(vars.workspaceName)} بدور ${roleLabel("ar", vars.role)}. افتح هذا الرابط لقبول الدعوة:\n\n${link}\n\n${IGNORE_AR}\n`,
+          `دُعيت للانضمام إلى ${isolate(vars.workspaceName)} بدور ${roleLabel("ar", vars.role, vars.roleName)}. افتح هذا الرابط لقبول الدعوة:\n\n${link}\n\n${IGNORE_AR}\n`,
       },
     },
   }),

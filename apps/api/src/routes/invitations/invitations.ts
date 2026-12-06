@@ -5,6 +5,7 @@ import type { AuthService } from "../../auth/auth.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { type MailLocale, requestLocale } from "../../mail/templates.js";
 import { type App, defineRoute } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
 
 const workspaceId = z.uuid().transform((id) => id.toLowerCase());
@@ -25,6 +26,15 @@ const PAGE = 100;
 
 // The caller's own workspace is not readable in a user-only transaction, so its name for the mail comes from the
 // switcher definer, page by page (it lists the caller's reachable workspaces by id).
+// A custom role of the workspace is named in the mail by the name the workspace gave it; a built-in one by its label.
+async function customRoleName(tx: TenantTx, workspace: string, key: string): Promise<string | undefined> {
+  const found = await tx.query<{ name: string }>(
+    "SELECT r.name FROM app.roles AS r WHERE r.workspace_id = $1 AND r.key = $2",
+    [workspace, key],
+  );
+  return found.rows[0]?.name;
+}
+
 async function workspaceName(tx: TenantTx, id: string): Promise<string> {
   let after: string | null = null;
   for (;;) {
@@ -60,7 +70,8 @@ async function createInvitation(
   const link = `${auth.publicOrigin}/invite/${token.toString("base64url")}`;
   const span = body.expires_in === undefined ? null : `${body.expires_in} seconds`;
   const id = await inUserTx(async (tx) => {
-    const made = await tx.query<{ id: string }>(
+    const made = await callDefiner<{ id: string }>(
+      tx,
       "SELECT app.invitation_create($1, $2, $3, $4::interval, $5, $6, $7) AS id",
       [
         workspace,
@@ -72,9 +83,14 @@ async function createInvitation(
         input.ipHmac,
       ],
     );
-    const newId = made.rows[0]?.id;
+    const newId = made.id;
     if (!newId) throw new Error("invitation_create returned no id");
-    const vars = { workspaceName: await workspaceName(tx, workspace), role: body.role_key };
+    const customName = await customRoleName(tx, workspace, body.role_key);
+    const vars = {
+      workspaceName: await workspaceName(tx, workspace),
+      role: body.role_key,
+      ...(customName === undefined ? {} : { roleName: customName }),
+    };
     await enqueueMail(
       tx,
       {
@@ -103,14 +119,14 @@ function registerCreate(app: App, auth: AuthService): void {
     method: "post",
     path: "/api/v1/workspaces/{workspace_id}/invitations",
     policy: "session",
-    access: "user",
+    access: { workspace: "workspace_id", permission: "settings.manage" },
     status: 201,
     params,
     body: create,
-    handler: async ({ c, params: path, body, clientAddress, inUserTx }) => {
+    handler: async ({ c, params: path, body, clientAddress, tx }) => {
       await auth.throttle.spend("invite", c.get("session").userId);
       await auth.throttle.spendIp("invite", clientAddress);
-      return createInvitation(auth, inUserTx, {
+      return createInvitation(auth, (run) => run(tx), {
         workspace: path.workspace_id,
         body,
         requestId: c.get("requestId"),
@@ -159,7 +175,7 @@ function registerListAndRevoke(app: App, auth: AuthService): void {
     query: pageQuery,
     handler: async ({ c, tx, scope, query }) => {
       const found = await tx.query<{ id: string }>(
-        `SELECT i.id, i.email, r.key AS role_key, i.expires_at
+        `SELECT i.id, i.email, r.key AS role_key, r.name AS role_name, i.expires_at
          FROM app.invitations AS i JOIN app.roles AS r ON r.id = i.role_id
          WHERE i.workspace_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL
            AND ($2::uuid IS NULL OR i.id > $2)
@@ -173,16 +189,15 @@ function registerListAndRevoke(app: App, auth: AuthService): void {
     method: "delete",
     path: "/api/v1/workspaces/{workspace_id}/invitations/{invitation_id}",
     policy: "session",
-    access: "user",
+    access: { workspace: "workspace_id", permission: "settings.manage" },
     params: revokeParams,
-    handler: ({ c, params: path, clientAddress, inUserTx }) =>
-      inUserTx(async (tx) => {
-        await tx.query("SELECT app.invitation_revoke($1, $2, $3, $4)", [
-          path.workspace_id,
-          path.invitation_id,
-          c.get("requestId"),
-          auth.ipHmac(clientAddress),
-        ]);
-      }),
+    handler: async ({ c, params: path, clientAddress, tx }) => {
+      await callDefiner(tx, "SELECT app.invitation_revoke($1, $2, $3, $4)", [
+        path.workspace_id,
+        path.invitation_id,
+        c.get("requestId"),
+        auth.ipHmac(clientAddress),
+      ]);
+    },
   });
 }

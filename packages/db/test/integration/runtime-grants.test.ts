@@ -218,6 +218,17 @@ const COLUMN_GRANTS = [
     "revoked_at",
     "invited_by",
   ].map((column) => `shoutory_app invitations.${column} SELECT`),
+  ...[
+    "id",
+    "organization_id",
+    "email",
+    "org_role",
+    "expires_at",
+    "accepted_at",
+    "accepted_by",
+    "revoked_at",
+    "invited_by",
+  ].map((column) => `shoutory_app organization_invitations.${column} SELECT`),
 ];
 
 interface Held {

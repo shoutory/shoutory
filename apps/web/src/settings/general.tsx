@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useRef, useState } from "react";
 import { Form, Label, Radio, RadioGroup } from "react-aria-components";
 import { useNavigate, useParams, useRevalidator } from "react-router";
@@ -366,8 +365,7 @@ const WorkspaceHeading = () => (
 // The profile is read here because the workspace lists hold no colour or zone.
 function General({ workspace }: { workspace: Workspace }) {
   const { state, reload } = useLoad(profileSchema, `/api/v1/workspaces/${workspace.id}`);
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  const allowed = permissions[workspace.role]?.includes("settings.manage") ?? false;
+  const allowed = workspace.permissions.includes("settings.manage");
   // An archived workspace is read-only; the banner above offers Restore.
   const canEdit = allowed && !workspace.archived_at;
   return (

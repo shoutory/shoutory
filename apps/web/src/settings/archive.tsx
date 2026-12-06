@@ -8,7 +8,6 @@ import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { ConfirmChange, changeCopy, useChange } from "./member-actions";
-import { ADMIN_RANK, rankOf } from "./roles";
 
 const answer = z.object({ id: z.string(), archived_at: z.string().nullable() });
 
@@ -23,7 +22,7 @@ function useArchiveCall(workspace: Workspace, action: "archive" | "unarchive") {
   };
 }
 
-const mayArchive = (workspace: Workspace) => rankOf(workspace.role) >= ADMIN_RANK;
+const mayArchive = (workspace: Workspace) => workspace.permissions.includes("settings.manage");
 
 /** A list states the reason once and each unavailable control points to it, instead of one note per row. */
 export const archiveBlockedIn = (workspaces: Workspace[]) =>

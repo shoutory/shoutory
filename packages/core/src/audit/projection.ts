@@ -12,6 +12,8 @@ const CHANNEL_WAS = ["provider_id", "was"] as const;
 const SCHEDULED = ["variants", "outcome"] as const;
 const VERSION = ["version"] as const;
 const ROLE = ["role"] as const;
+// The id of a custom role; its name is free text and is never listed.
+const ROLE_ID = ["role_id"] as const;
 const FROM_TO = ["from", "to"] as const;
 const PORTAL_GRANT = ["portal_contact_id", "scope", "expires_at"] as const;
 export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]>> = {
@@ -80,6 +82,10 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "operation.cancelled": ["kind", "variant_id"],
   "operation.resolved": ["kind", "variant_id", "new_operation_id"],
   "organization.created": NONE,
+  "organization.invitation_accepted": ROLE,
+  "organization.invitation_created": ROLE,
+  "organization.invitation_revoked": NONE,
+  "organization.member_removed": ROLE,
   "portal.comment_created": [...POST, "version_id", "portal_grant_id"],
   "portal.contact_added": ["locale"],
   "portal.grant_issued": PORTAL_GRANT,
@@ -106,6 +112,9 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "recurrence.paused": ["removed"],
   "recurrence.resumed": NONE,
   "recurrence.updated": ["replaced"],
+  "role.archived": ROLE_ID,
+  "role.created": ROLE_ID,
+  "role.updated": ROLE_ID,
   "share.commented": NONE,
   "share.created": ["kind", "expires_at"],
   "share.link_locked": NONE,

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  builtInRoles,
   byText,
   callsTo,
   click,
   closeApp,
   INVITATIONS,
+  json,
   openMembers,
   optionTexts,
   pageOf,
@@ -87,6 +89,52 @@ describe("inviting a person", () => {
     const { stub } = await invite("admin", {}, address);
     expect(callsTo(stub, "POST", "/invitations")).toHaveLength(0);
     expect(dialog().textContent).toMatch(/valid email/i);
+  });
+});
+
+describe("the role of an invitation waits for the roles", () => {
+  const sendButton = () => byText(dialog(), "button", "Send invitation");
+  const open = async (roles: () => Promise<Response> | Response) => {
+    const opened = await openMembers("admin", { roles });
+    click(byText(opened.host, "button", "Invite"));
+    await settle();
+    type(email(), "new@example.test");
+    return opened;
+  };
+
+  it("shows that the roles are loading, keeps Send unavailable and posts nothing", async () => {
+    const { stub } = await open(() => new Promise<Response>(() => undefined));
+    expect(dialog().textContent).toMatch(/loading roles/i);
+    expect(sendButton().getAttribute("aria-disabled")).toBe("true");
+    click(sendButton());
+    await settle();
+    expect(callsTo(stub, "POST", "/invitations")).toHaveLength(0);
+  });
+
+  it("shows a failed read with Retry, keeps Send unavailable, and offers the roles after Retry", async () => {
+    let fail = true;
+    const { stub } = await open(() =>
+      fail ? refusal("service_unavailable", 503) : json({ data: builtInRoles() }),
+    );
+    expect(dialog().querySelector('[role="alert"]')).not.toBeNull();
+    expect(sendButton().getAttribute("aria-disabled")).toBe("true");
+    const before = callsTo(stub, "GET", "/roles").length;
+    fail = false;
+    click(byText(dialog(), "button", "Retry"));
+    await settle();
+    expect(callsTo(stub, "GET", "/roles")).toHaveLength(before + 1);
+    expect(dialog().querySelector('[role="alert"]')).toBeNull();
+    expect(sendButton().getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  it("posts the role the person sees chosen once the roles are in, Viewer by default", async () => {
+    const { stub } = await open(() => json({ data: builtInRoles() }));
+    expect(dialog().textContent).not.toMatch(/loading roles/i);
+    expect(sendButton().getAttribute("aria-disabled")).not.toBe("true");
+    click(sendButton());
+    await settle();
+    const [call] = callsTo(stub, "POST", "/invitations");
+    expect(JSON.parse(String(call?.[1]?.body)).role_key).toBe("viewer");
   });
 });
 

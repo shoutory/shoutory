@@ -3,6 +3,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
+import { authCopy } from "../auth/auth-copy";
 import { SubmitButton } from "../auth/auth-frame";
 import { type ApiError, request } from "../http/client";
 import type { Workspace } from "../shell/shell-data";
@@ -12,7 +13,7 @@ import { ErrorPanel } from "../ui/error-panel";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 import { changeCopy, useChange } from "./member-actions";
-import { assignableFor, ROLES, rankOf } from "./roles";
+import { roleOptions, useRoleRows } from "./roles";
 
 const MAX_EMAIL = 254;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -50,6 +51,51 @@ function inviteCopy(error: ApiError) {
   return changeCopy(error);
 }
 
+type Say = ReturnType<typeof useLingui>["t"];
+
+// Why an invitation cannot be sent yet: the roles are on their way, could not be read, or none can be chosen.
+function waitingFor(status: "loading" | "done" | "failed", role: string, t: Say): string | undefined {
+  if (status === "loading") return t({ id: "invite.roles_loading", message: "Loading roles…" });
+  if (status === "failed") return t({ id: "invite.roles_failed", message: "The roles could not be loaded." });
+  return role === "" ? t({ id: "invite.role_none", message: "No role can be given." }) : undefined;
+}
+
+function useRolePick(workspace: Workspace) {
+  const { t, i18n } = useLingui();
+  const [picked, setPicked] = useState("");
+  const read = useRoleRows(workspace.id, workspace.permissions);
+  const roles = roleOptions(i18n, read.rows);
+  // Viewer is the first choice once the roles are in, and only if the person may give it; until then nothing is chosen.
+  const role = picked !== "" ? picked : (roles.find((option) => option.value === "viewer")?.value ?? "");
+  return { read, roles, role, setPicked, wait: waitingFor(read.state.status, role, t) };
+}
+
+function RoleField({ pick }: { pick: ReturnType<typeof useRolePick> }) {
+  const { t } = useLingui();
+  const { read, roles, role, setPicked, wait } = pick;
+  return (
+    <>
+      {read.state.status === "failed" ? (
+        <ErrorPanel
+          focusOnMount
+          error={read.state.error}
+          onRetry={read.reload}
+          {...authCopy("link", read.state.error)}
+        />
+      ) : null}
+      <Select
+        label={t({ id: "invite.role", message: "Role" })}
+        testId="invite-role"
+        value={role}
+        onChange={setPicked}
+        options={roles}
+        unavailable={read.state.status !== "done"}
+        reason={wait ?? ""}
+      />
+    </>
+  );
+}
+
 function EmailField(props: { value: string; invalid: boolean; onChange: (value: string) => void }) {
   const { t } = useLingui();
   return (
@@ -72,18 +118,15 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
   const { t, i18n } = useLingui();
   const form = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("viewer");
   const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
   const [invalid, setInvalid] = useState(false);
+  const pick = useRolePick(workspace);
+  const { role, wait } = pick;
   const invite = useChange(async () => {
     const body = { email: email.trim(), role_key: role, expires_in: Number(expiry) };
     await request(sent, `/api/v1/workspaces/${workspace.id}/invitations`, { method: "POST", body });
     onSent();
   });
-  const roles = assignableFor(rankOf(workspace.role)).map((value) => ({
-    value,
-    label: i18n._(ROLES[value]),
-  }));
   const expiries = EXPIRIES.map((option) => ({ value: String(option.seconds), label: i18n._(option.label) }));
   return (
     <Form
@@ -91,6 +134,7 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
       validationBehavior="aria"
       onSubmit={(event) => {
         event.preventDefault();
+        if (wait !== undefined) return;
         const bad = !EMAIL.test(email.trim());
         setInvalid(bad);
         if (bad) form.current?.querySelector<HTMLInputElement>('input[name="email"]')?.focus();
@@ -106,13 +150,7 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
           setInvalid(false);
         }}
       />
-      <Select
-        label={t({ id: "invite.role", message: "Role" })}
-        testId="invite-role"
-        value={role}
-        onChange={setRole}
-        options={roles}
-      />
+      <RoleField pick={pick} />
       <Select
         label={t({ id: "invite.expiry", message: "Expires after" })}
         value={expiry}
@@ -122,7 +160,12 @@ function InviteForm({ workspace, onSent }: { workspace: Workspace; onSent: () =>
       {invite.failure ? (
         <ErrorPanel focusOnMount error={invite.failure} {...inviteCopy(invite.failure)} />
       ) : null}
-      <SubmitButton testId="invite-submit" pending={invite.pending} online={invite.online}>
+      <SubmitButton
+        testId="invite-submit"
+        pending={invite.pending}
+        online={invite.online}
+        {...(wait === undefined ? {} : { unavailable: wait })}
+      >
         <Trans id="invite.send">Send invitation</Trans>
       </SubmitButton>
     </Form>

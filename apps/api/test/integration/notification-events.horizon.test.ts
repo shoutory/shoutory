@@ -99,7 +99,11 @@ describe("a notification event reaches only its recipient's stream", () => {
 describe("a member whose role cannot see the workspace's posts", () => {
   it("is refused the stream with 403 and still reads the list and the count and marks them read, without live updates", async () => {
     const limited = await signedUser(fx, "notification-limited");
+    // The guard on roles refuses a list without posts.view, so no role can be made like this any more: the row is
+    // planted with triggers off to keep the route's own check of the code tested.
     await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
       const role = await client.query(
         "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, 'nobody', 'Nobody', '{}') RETURNING id",
         [ws],
@@ -108,6 +112,7 @@ describe("a member whose role cannot see the workspace's posts", () => {
         "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
         [ws, limited.id, role.rows[0].id],
       );
+      await client.query("COMMIT");
     });
     const stream = await connect(limited);
     expect(stream.status).toBe(403);

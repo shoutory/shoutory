@@ -272,6 +272,67 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "tenancy_lock", args: "ws uuid", callers: [], helper: true },
+  { name: "admin_codes", args: "", callers: [] },
+  { name: "permission_tier", args: "codes text[]", callers: [] },
+  { name: "member_permissions", args: "ws uuid, who uuid", callers: [], helper: true },
+  { name: "has_permission", args: "ws uuid, who uuid, code text", callers: [], helper: true },
+  {
+    name: "permission_enter",
+    args: "fname text, ws uuid, caller uuid, need text",
+    callers: [],
+    helper: true,
+  },
+  { name: "permissions_valid", args: "codes text[]", callers: [] },
+  { name: "role_by_key", args: "ws uuid, role_key text", callers: [], helper: true },
+  {
+    name: "organization_invitation_create",
+    args: "organization_id uuid, email text, org_role text, expires_in interval, token_digest bytea, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "organization_invitation_revoke",
+    args: "organization_id uuid, invitation_id uuid, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "organization_invitation_accept",
+    args: "token_digest bytea, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "organization_member_remove",
+    args: "organization_id uuid, user_id uuid, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "organization_member_list",
+    args: "p_org uuid, p_limit integer, p_after uuid",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "organization_invitation_list",
+    args: "p_org uuid, p_limit integer, p_after uuid",
+    callers: ["shoutory_app"],
+  },
+  { name: "approval_eligible", args: "perms text[]", callers: [], helper: true },
+  { name: "role_named_in_approvals", args: "ws uuid, role_key text", callers: [] },
+  { name: "roles_guard", args: "", callers: [] },
+  { name: "role_workspace_guard", args: "", callers: [] },
+  {
+    name: "role_create",
+    args: "workspace_id uuid, name text, permissions text[], request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "role_update",
+    args: "workspace_id uuid, role_id uuid, name text, permissions text[], request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "role_archive",
+    args: "workspace_id uuid, role_id uuid, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
   { name: "workspace_owner_guard", args: "", callers: [] },
   {
     name: "invitation_accept",
@@ -1043,7 +1104,7 @@ const DEFINERS: Definer[] = [
     args: "p_workspace_id uuid, p_operation_id uuid, p_step integer",
     callers: ["shoutory_worker"],
   },
-  { name: "credential_caller", args: "workspace_id uuid", callers: [], helper: true },
+  { name: "credential_caller", args: "workspace_id uuid, need text", callers: [], helper: true },
   { name: "workspace_salt_ensure", args: "workspace_id uuid, salt bytea", callers: APP_WORKER },
   {
     name: "channel_connect",
@@ -1485,7 +1546,7 @@ describe("row security catalog: what the definer role may do to the tenancy tabl
   // column grant (a member's role, and the id column that the organization row lock needs), never table-wide.
   it.each([
     ["UPDATE", []],
-    ["DELETE", ["workspace_members"]],
+    ["DELETE", ["organization_members", "workspace_members"]],
     ["TRUNCATE", []],
   ])("the definer role holds %s on a tenancy table only where listed", async (privilege, listed) => {
     const found = await owner().query(

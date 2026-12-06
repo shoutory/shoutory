@@ -1,5 +1,4 @@
 import { Trans } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
@@ -39,9 +38,8 @@ function useUnfinishedSteps(ws: string): Step[] {
 }
 
 // The post step is shown only to a role that may edit posts, by the same check that shows the navigation link.
-export function UnfinishedSteps({ ws, role }: { ws: string; role: string }) {
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  const canCompose = permissions[role]?.includes("posts.edit") ?? false;
+export function UnfinishedSteps({ ws, permissions }: { ws: string; permissions: readonly string[] }) {
+  const canCompose = permissions.includes("posts.edit");
   const steps = useUnfinishedSteps(ws).filter((step) => step === "channel" || canCompose);
   if (steps.length === 0) return null;
   return (

@@ -1,9 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { type ReactNode, useRef, useState } from "react";
 import { useNavigate, useParams, useRevalidator, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
+import { authCopy } from "../auth/auth-copy";
 import { useStepUp } from "../auth/step-up";
 import { type ApiError, request, requestPages } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
@@ -16,16 +16,28 @@ import { Select } from "../ui/select";
 import { Invitations } from "./invitations";
 import { InviteButton } from "./invite";
 import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "./member-actions";
-import { ADMIN_RANK, assignableFor, ROLES, rankOf } from "./roles";
+import { holdsStrictlyMore, type RoleRow, roleLabel, roleOptions, useRoleRows } from "./roles";
 
 export const membersSchema = z.array(
-  z.object({ user_id: z.string(), name: z.string(), role: z.string(), status: z.string() }),
+  z.object({
+    user_id: z.string(),
+    name: z.string(),
+    role: z.string(),
+    role_name: z.string(),
+    permissions: z.array(z.string()),
+    status: z.string(),
+  }),
 );
 export type Member = z.infer<typeof membersSchema>[number];
 
+// The one code only an Owner holds: it marks who may hand the workspace on and who cannot leave it.
+const OWNER_CODE = "workspace.danger";
+
 interface Actor {
   readonly workspace: Workspace;
-  readonly rank: number;
+  /** The roles the person may give, from the server, and whether that read has answered. */
+  readonly roles: readonly RoleRow[];
+  readonly rolesStatus: "loading" | "done" | "failed";
   readonly me: string | undefined;
   readonly refresh: () => void;
   readonly refreshAll: () => void;
@@ -51,11 +63,15 @@ function RoleCell({ member, actor }: { member: Member; actor: Actor }) {
   }, whenForbidden(actor));
   const { name } = member;
   const label = t({ id: "members.role_of", message: `Role of ${name}` });
-  const saving = t({ id: "members.saving", message: "Saving the new role…" });
-  const options = assignableFor(actor.rank).map((role) => ({
-    value: role,
-    label: i18n._(ROLES[role]),
-  }));
+  const waiting = actor.rolesStatus !== "done";
+  const saving = waiting
+    ? actor.rolesStatus === "loading"
+      ? t({ id: "invite.roles_loading", message: "Loading roles…" })
+      : t({ id: "invite.roles_failed", message: "The roles could not be loaded." })
+    : t({ id: "members.saving", message: "Saving the new role…" });
+  const current = { value: member.role, label: roleLabel(i18n, member.role, member.role_name) };
+  const offered = roleOptions(i18n, actor.roles);
+  const options = offered.some((option) => option.value === current.value) ? offered : [current, ...offered];
   return (
     <>
       <Select
@@ -63,7 +79,7 @@ function RoleCell({ member, actor }: { member: Member; actor: Actor }) {
         label={label}
         value={member.role}
         options={options}
-        unavailable={change.pending}
+        unavailable={change.pending || waiting}
         reason={saving}
         onChange={(role) => {
           chosen.current = role;
@@ -220,11 +236,13 @@ function LeaveWorkspace({ workspace }: { workspace: Workspace }) {
 
 function MemberRow({ member, actor }: { member: Member; actor: Actor }) {
   const { i18n } = useLingui();
-  const role = ROLES[member.role as keyof typeof ROLES];
   const self = member.user_id === actor.me;
-  const below = !self && rankOf(member.role) < actor.rank && actor.rank >= ADMIN_RANK;
+  const isOwner = member.permissions.includes(OWNER_CODE);
+  // Someone whose codes are a strict subset of the person's own: never an equal peer, never someone above.
+  const below = !self && holdsStrictlyMore(actor.workspace.permissions, member.permissions);
   // Only the stored Owner may hand the workspace on; an organization admin is never one here.
-  const transferable = actor.workspace.role === "owner" && !self && member.status === "active";
+  const transferable =
+    actor.workspace.permissions.includes(OWNER_CODE) && !self && member.status === "active";
   return (
     <tr>
       <td className="py-2 pe-5 wrap-anywhere">
@@ -240,9 +258,9 @@ function MemberRow({ member, actor }: { member: Member; actor: Actor }) {
         {below && member.status === "active" ? (
           <RoleCell member={member} actor={actor} />
         ) : (
-          i18n._(role ?? ROLES.member)
+          roleLabel(i18n, member.role, member.role_name)
         )}
-        {member.role === "owner" ? (
+        {isOwner ? (
           <p className="text-sm text-text-muted">
             <Trans id="members.one_owner">A workspace needs one Owner.</Trans>
           </p>
@@ -259,7 +277,7 @@ function MemberRow({ member, actor }: { member: Member; actor: Actor }) {
         <div className="flex flex-wrap gap-2">
           {transferable ? <MakeOwnerCell member={member} actor={actor} /> : null}
           {below ? <RemoveCell member={member} actor={actor} /> : null}
-          {self && member.role !== "owner" ? <LeaveWorkspace workspace={actor.workspace} /> : null}
+          {self && !isOwner ? <LeaveWorkspace workspace={actor.workspace} /> : null}
         </div>
       </td>
     </tr>
@@ -319,9 +337,11 @@ function ManageMembers({
     refresh();
     bump();
   };
+  const read = useRoleRows(workspace.id, workspace.permissions);
   const actor = {
     workspace,
-    rank: rankOf(workspace.role),
+    roles: read.rows,
+    rolesStatus: read.state.status,
     me: session?.user.id,
     refresh,
     refreshAll,
@@ -334,6 +354,14 @@ function ManageMembers({
           Organization owners and admins have access to every workspace without being listed here.
         </Trans>
       </p>
+      {read.state.status === "failed" ? (
+        <ErrorPanel
+          focusOnMount
+          error={read.state.error}
+          onRetry={read.reload}
+          {...authCopy("link", read.state.error)}
+        />
+      ) : null}
       <Listed state={state} reload={reload} reserve="min-h-56">
         {(members) => <MemberTable members={members} actor={actor} />}
       </Listed>
@@ -343,8 +371,7 @@ function ManageMembers({
 }
 
 function Members({ workspace }: { workspace: Workspace }) {
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  const canManage = permissions[workspace.role]?.includes("settings.manage") ?? false;
+  const canManage = workspace.permissions.includes("settings.manage");
   const heading = useHeadingFocus();
   // The invitations list reads again when the stamp changes. The Invite button sits in the heading row, above both
   // lists, so it stays where it is while they load.

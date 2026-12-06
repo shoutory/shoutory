@@ -138,6 +138,7 @@ describe("the worker's ledger tick", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
+      authPool: db.pool("auth"),
       logger,
       role: "worker",
       media,
@@ -170,6 +171,7 @@ describe("the publish subscription", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
+      authPool: db.pool("auth"),
       logger,
       role: "worker",
       media,
@@ -204,6 +206,7 @@ describe("a worker that starts with posts already due", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
+      authPool: db.pool("auth"),
       logger,
       role: "worker",
       media,
@@ -248,6 +251,7 @@ describe("a post admitted ahead of its time", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
+      authPool: db.pool("auth"),
       logger,
       role: "worker",
       media,
@@ -297,6 +301,7 @@ describe("a provider added without a migrate", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
+      authPool: db.pool("auth"),
       logger,
       role: "worker",
       media,
@@ -519,6 +524,7 @@ describe("the outbox after a ledger move", () => {
     const worker = await startWorker({
       connectionString: db.url("worker"),
       pool: db.pool("worker"),
+      authPool: db.pool("auth"),
       logger,
       role: "worker",
       media,

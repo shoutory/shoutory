@@ -13,7 +13,7 @@ import { linkable, needsInstanceHost } from "../providers/providers.js";
 // link is shown once, in the answer to its creation: only the digest of its token is stored, so nothing can show it
 // again, and a list never carries a token, a digest or a device.
 const BASE = "/api/v1/workspaces/{workspace_id}/share-links";
-const MANAGE = { workspace: "workspace_id", permission: "settings.manage" } as const;
+const MANAGE = { workspace: "workspace_id", permission: "share.manage" } as const;
 const lowerUuid = z.uuid().transform((id) => id.toLowerCase());
 const params = z.strictObject({ workspace_id: lowerUuid });
 const linkParams = z.strictObject({ workspace_id: lowerUuid, link_id: lowerUuid });

@@ -1,4 +1,3 @@
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { ApiError, request, requestPages } from "../http/client";
@@ -16,6 +15,9 @@ const workspace = z.object({
   name: z.string(),
   slug: z.string(),
   role: z.string(),
+  // The role's name for display, and the codes it holds: what the screens show or hide by, never the role's name.
+  role_name: z.string(),
+  permissions: z.array(z.string()),
   archived_at: z.string().nullable(),
   avatar: z.string().nullable(),
   // Carried on the workspace because a member of only this workspace never sees its organization.
@@ -77,12 +79,11 @@ export const useShellData = (): ShellData => {
   return data;
 };
 
-/** Whether the person's role in this workspace holds the permission. */
+/** Whether the person's role in this workspace holds the permission code, as the server answered it. */
 export function useCan(workspace: string, permission: string): boolean {
   const data = useShellData();
-  const role = "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.role;
-  const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-  return role !== undefined && (permissions[role]?.includes(permission) ?? false);
+  const held = "error" in data ? undefined : data.workspaces.find((one) => one.id === workspace)?.permissions;
+  return held?.includes(permission) ?? false;
 }
 
 /** Whether the workspace belongs to an organization that has clients: a personal one has none. */

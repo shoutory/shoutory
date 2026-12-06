@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { z } from "zod";
@@ -105,8 +104,6 @@ function useBoot(
   };
 }
 
-const permissions: Readonly<Record<string, readonly string[] | undefined>> = ROLE_PERMISSIONS;
-
 function useRefs(base: string) {
   const providers = useLoad(providerList, `${base}/providers`);
   const channels = useLoad(channelList, `${base}/channels?limit=100`, 0, requestPages);
@@ -126,10 +123,10 @@ function useRefs(base: string) {
   return { refs, failed };
 }
 
-// The role decides what is offered; the server still decides every write.
+// The codes of the role decide what is offered; the server still decides every write.
 function useMayEdit(workspace: Workspace) {
   const { t } = useLingui();
-  const allowed = permissions[workspace.role]?.includes("posts.edit") ?? false;
+  const allowed = workspace.permissions.includes("posts.edit");
   const canEdit = allowed && !workspace.archived_at;
   const reason = allowed
     ? t({ id: "composer.readonly.archived", message: "View only: this workspace is archived." })

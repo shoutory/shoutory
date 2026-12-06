@@ -53,7 +53,15 @@ describe("the policy input", () => {
     ["a repeated origin", { covered_origins: ["ui", "ui"] }],
     ["a role step needing 26 approvals", { steps: [{ kind: "role", min_approvals: 26, role_key: "admin" }] }],
     ["a portal step", { steps: [{ kind: "portal", min_approvals: 1 }] }],
-    ["a role the policy cannot name", { steps: [{ kind: "role", min_approvals: 1, role_key: "viewer" }] }],
+    ["a role key of the wrong shape", { steps: [{ kind: "role", min_approvals: 1, role_key: "Not A Key" }] }],
+    [
+      "a built-in role that never decides",
+      { steps: [{ kind: "role", min_approvals: 1, role_key: "viewer" }] },
+    ],
+    [
+      "a custom role key of the wrong length",
+      { steps: [{ kind: "role", min_approvals: 1, role_key: "custom_0f1e2d3c4b5a69788796a5b4c3d2e1f0" }] },
+    ],
     ["an unknown key", { workspace_id: A }],
   ])("refuses %s", (_title, overrides) => {
     expect(approvalPolicyInput.safeParse(policy(overrides)).success).toBe(false);
@@ -64,6 +72,10 @@ describe("the policy input", () => {
     ["a subset of origins", { covered_origins: ["ui", "csv"] }],
     ["five steps", { steps: Array.from({ length: 5 }, () => members([A])) }],
     ["a role step needing 25 approvals", { steps: [{ kind: "role", min_approvals: 25, role_key: "admin" }] }],
+    [
+      "a custom role key",
+      { steps: [{ kind: "role", min_approvals: 1, role_key: "custom_0f1e2d3c4b5a69788796a5b4c" }] },
+    ],
   ])("accepts %s", (_title, overrides) => {
     expect(approvalPolicyInput.safeParse(policy(overrides)).success).toBe(true);
   });

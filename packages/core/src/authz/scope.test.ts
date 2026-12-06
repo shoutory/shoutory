@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Permission } from "./matrix.js";
+import { type Permission, ROLE_PERMISSIONS, type WorkspaceRole } from "./matrix.js";
 
 // The module is loaded inside the tests so that a missing scope module fails each case with its own reason.
 const load = () => import("./scope.js");
@@ -9,9 +9,12 @@ const ORGANIZATION = "0198c0de-0000-7000-8000-000000000002";
 const OTHER = "0198c0de-0000-7000-8000-000000000003";
 const PRINCIPAL = "0198c0de-0000-7000-8000-000000000004";
 
+// What the database answers for a built-in role: its key and the codes it holds; an unknown key holds none.
+const held = (roleKey: string): readonly string[] =>
+  Object.hasOwn(ROLE_PERMISSIONS, roleKey) ? ROLE_PERMISSIONS[roleKey as WorkspaceRole] : [];
 const rows = (roleKey: string) => [
-  { workspace_id: WORKSPACE, organization_id: ORGANIZATION, role_key: roleKey },
-  { workspace_id: OTHER, organization_id: ORGANIZATION, role_key: "owner" },
+  { workspace_id: WORKSPACE, organization_id: ORGANIZATION, role_key: roleKey, permissions: held(roleKey) },
+  { workspace_id: OTHER, organization_id: ORGANIZATION, role_key: "owner", permissions: held("owner") },
 ];
 
 describe("mintScope", () => {
@@ -48,6 +51,48 @@ describe("mintScope", () => {
       expect([...result.scope.permissions].sort()).toEqual([...expected].sort());
     },
   );
+});
+
+describe("mintScope reads the codes the database returned", () => {
+  it.each<[string, string, string[], Permission, "granted" | "forbidden"]>([
+    [
+      "a custom role is granted a code in its array",
+      "custom_0a1b2c",
+      ["posts.view", "library.view"],
+      "library.view",
+      "granted",
+    ],
+    [
+      "a custom role is refused a code outside its array",
+      "custom_0a1b2c",
+      ["posts.view", "library.view"],
+      "posts.edit",
+      "forbidden",
+    ],
+    [
+      "a row keyed editor is refused what its own array lacks (the key never selects a matrix)",
+      "editor",
+      ["posts.view"],
+      "posts.edit",
+      "forbidden",
+    ],
+    [
+      "a row keyed viewer is granted what its own array holds",
+      "viewer",
+      ["posts.view", "settings.manage"],
+      "settings.manage",
+      "granted",
+    ],
+  ])("%s", async (_title, roleKey, permissions, asked, expected) => {
+    const { mintScope } = await load();
+    const resolved = [
+      { workspace_id: WORKSPACE, organization_id: ORGANIZATION, role_key: roleKey, permissions },
+    ];
+    const result = mintScope(resolved, PRINCIPAL, WORKSPACE, asked);
+    expect(result.kind).toBe(expected);
+    if (result.kind === "granted")
+      expect([...result.scope.permissions].sort()).toEqual([...permissions].sort());
+  });
 
   it("a granted scope names the workspace and its organization taken from the resolved row", async () => {
     const { mintScope } = await load();

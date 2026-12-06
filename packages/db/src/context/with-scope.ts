@@ -34,7 +34,7 @@ const DEFINER_DENIALS: Readonly<Record<string, ScopeDenial>> = {
 async function resolveAccess(tx: TenantTx): Promise<ResolvedAccess[]> {
   try {
     const found = await tx.query<ResolvedAccess>(
-      "SELECT workspace_id, organization_id, role_key FROM app.resolve_workspace_access()",
+      "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access()",
     );
     return found.rows;
   } catch (error) {
@@ -71,7 +71,11 @@ async function narrow(tx: TenantTx, scope: AuthorizedScope, write: boolean): Pro
 export interface OrganizationScope {
   readonly principalId: string;
   readonly organizationId: string;
-  readonly workspaces: readonly { readonly workspace_id: string; readonly role_key: string }[];
+  readonly workspaces: readonly {
+    readonly workspace_id: string;
+    readonly role_key: string;
+    readonly permissions: readonly string[];
+  }[];
 }
 
 const ORG_ADMIN_ROLES = new Set(["owner", "admin"]);
@@ -114,7 +118,11 @@ async function enterOrganization(
   return {
     principalId,
     organizationId,
-    workspaces: workspaces.map(({ workspace_id, role_key }) => ({ workspace_id, role_key })),
+    workspaces: workspaces.map(({ workspace_id, role_key, permissions }) => ({
+      workspace_id,
+      role_key,
+      permissions,
+    })),
   };
 }
 

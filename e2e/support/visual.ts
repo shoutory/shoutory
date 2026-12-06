@@ -19,6 +19,9 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   security: cells("sessions-scroll", 1, 2),
   general: ['main input[name="name"]', 'main input[name="slug"]', '[data-testid="workspace-avatar"]'],
   members: [...cells("members-scroll", 1), ...cells("invitations-scroll", 1, 3)],
+  // A custom role is named with a run's tag by the journeys, and its member and invitation counts follow them.
+  roles: cells("roles-scroll", 1, 3, 4),
+  "org-members": [...cells("org-members-scroll", 1), ...cells("org-invitations-scroll", 1, 3)],
   clients: cells("clients-scroll", 1, 2),
   flags: ['[data-testid="flag-remove-by"]'],
   queue: [...cells("queue-scroll", 1, 3), "main dl > div:nth-child(-n+2) dd"],

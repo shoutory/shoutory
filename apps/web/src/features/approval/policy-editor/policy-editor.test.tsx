@@ -1,13 +1,17 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  builtInRoles,
   click,
   closeApp,
   confirmPassword,
   json,
   openApp,
+  optionTexts,
+  pick,
   refusal,
   roleOf,
+  selectTrigger,
   settle,
 } from "../../../../test/support/app";
 import {
@@ -364,6 +368,111 @@ describe("turning approval off", () => {
     await press("approval-off");
     expect(text()).toContain("Someone changed the approval rules first");
     expect(byId("approval-off-confirm")?.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+const REVIEWER_KEY = "custom_0f1e2d3c4b5a";
+const reviewer = (permissions: string[], name = "Senior reviewer") => ({
+  id: "role-reviewer",
+  key: REVIEWER_KEY,
+  name,
+  permissions,
+  custom: true,
+  member_count: 0,
+  invitation_count: 0,
+});
+const serverRoles =
+  (...custom: ReturnType<typeof reviewer>[]) =>
+  (c: Call) =>
+    c.method === "GET" && c.path === "roles" ? json({ data: [...builtInRoles(), ...custom] }) : undefined;
+const dialog = () =>
+  document.querySelector<HTMLElement>('[data-testid="approval-step-dialog"]') as HTMLElement;
+const roleOptions = () => {
+  click(selectTrigger(dialog(), "Role that decides"));
+  return optionTexts();
+};
+
+describe("the role of a step comes from the server", () => {
+  it("offers the roles that may decide, a custom one by its name, never one without the codes", async () => {
+    await open({
+      answer: serverRoles(reviewer(["posts.view", "approval.decide"]), {
+        ...reviewer(["posts.view", "library.view"], "Library only"),
+        id: "role-lib",
+        key: "custom_aa",
+      }),
+    });
+    await press("approval-step-add");
+    await press("approval-kind-role");
+    expect(roleOptions()).toEqual(["Owner", "Admin", "Editor", "Approver", "Senior reviewer"]);
+  });
+
+  it("sends the key of a custom role and says its name in the step and the preview", async () => {
+    const { stub } = await open({
+      answer: (c) =>
+        serverRoles(reviewer(["posts.view", "approval.decide"]))(c) ??
+        (c.method === "PUT" ? saved() : undefined),
+    });
+    await press("approval-step-add");
+    await press("approval-kind-role");
+    pick(dialog(), "Role that decides", "Senior reviewer");
+    await press("approval-step-save");
+    expect(text()).toContain("Step 3: At least 1 from anyone with the Senior reviewer role");
+    await press("approval-save");
+    expect((sent(stub).steps as unknown[])[2]).toEqual({
+      kind: "role",
+      min_approvals: 1,
+      role_key: REVIEWER_KEY,
+    });
+  });
+
+  it("says a failed read of the roles and offers a retry in the dialog, saving nothing", async () => {
+    await open({
+      answer: (c) => (c.method === "GET" && c.path === "roles" ? refusal("server_error", 500) : undefined),
+    });
+    await press("approval-step-add");
+    await press("approval-kind-role");
+    expect(dialog().textContent).toContain("We could not load the roles");
+    expect(dialog().querySelector('[data-testid="approval-step-role"]')).toBeNull();
+  });
+});
+
+describe("a step that names a custom role before the roles are known", () => {
+  // The key a saved policy holds has the shape the server gives a custom role.
+  const KEY = "custom_0f1e2d3c4b5a69788796a5b4c";
+  const held = policy({
+    steps: [{ step_no: 1, kind: "role", role_key: KEY, min_approvals: 1, approver_ids: [] }],
+  });
+
+  it("shows a neutral word while the roles load, never the key, and the name once they are in", async () => {
+    let release: (answer: Response) => void = () => undefined;
+    await open({
+      held,
+      answer: (c) =>
+        c.method === "GET" && c.path === "roles"
+          ? new Promise<Response>((resolve) => {
+              release = resolve;
+            })
+          : undefined,
+    });
+    expect(text()).not.toContain("custom_");
+    expect(text().slice(text().indexOf("Step 1"), text().indexOf("Step 1") + 80)).toContain(
+      "anyone with the custom role",
+    );
+    release(
+      json({ data: [...builtInRoles(), { ...reviewer(["posts.view", "approval.decide"]), key: KEY }] }),
+    );
+    await settle();
+    expect(text()).toContain("anyone with the Senior reviewer role");
+    expect(text()).not.toContain("custom_");
+  });
+
+  it("keeps the neutral word when the roles cannot be read, and for a role that is gone", async () => {
+    await open({
+      held,
+      answer: (c) => (c.method === "GET" && c.path === "roles" ? refusal("server_error", 500) : undefined),
+    });
+    expect(text()).not.toContain("custom_");
+    expect(text()).toContain("anyone with the custom role");
   });
 });
 

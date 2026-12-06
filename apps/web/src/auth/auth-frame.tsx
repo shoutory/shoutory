@@ -98,21 +98,25 @@ export function SubmitButton({
   children,
   ref,
   testId,
+  unavailable,
 }: {
   pending: boolean;
   online: boolean;
   children: ReactNode;
   ref?: Ref<HTMLButtonElement>;
   testId?: string;
+  /** Why the button cannot be pressed yet, when something it needs has not arrived. */
+  unavailable?: string;
 }) {
   const { t } = useLingui();
-  const reason = t({ id: "auth.offline", message: "You are offline. This needs the server." });
+  const offline = t({ id: "auth.offline", message: "You are offline. This needs the server." });
+  const reason = online ? unavailable : offline;
   return (
     <Button
       type="submit"
       busy={pending}
-      aria-disabled={pending || !online}
-      {...(online ? {} : { reason })}
+      aria-disabled={pending || !online || unavailable !== undefined}
+      {...(reason === undefined ? {} : { reason })}
       {...(ref ? { ref } : {})}
       {...(testId ? { "data-testid": testId } : {})}
     >

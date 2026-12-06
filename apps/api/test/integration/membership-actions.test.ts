@@ -97,7 +97,15 @@ describe("members", () => {
       meta: Record<string, unknown>;
     };
     expect(page.data).toHaveLength(1);
-    expect(Object.keys(page.data[0] ?? {}).sort()).toEqual(["image", "name", "role", "status", "user_id"]);
+    expect(Object.keys(page.data[0] ?? {}).sort()).toEqual([
+      "image",
+      "name",
+      "permissions",
+      "role",
+      "role_name",
+      "status",
+      "user_id",
+    ]);
     expect(typeof page.meta.next_cursor).toBe("string");
     const rest = (await listed(`?cursor=${page.meta.next_cursor}`)) as { data: unknown[] };
     expect(rest.data.length).toBeGreaterThan(0);

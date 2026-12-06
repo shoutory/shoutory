@@ -127,7 +127,7 @@ function workspaceLinks(
 }
 
 // Approval is for workspaces of a shared organization: whoever can read posts sees the inbox, whoever manages settings
-// the policy and the share links.
+// the policy, the share links and the roles.
 function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }, t: Say): RailLink[] {
   return [
     ...(can.canView
@@ -145,6 +145,7 @@ function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }
             "share-links",
             t({ id: "share_links.title", message: "Share links" }),
           ),
+          own(`/w/${ws}/settings/roles`, "roles", t({ id: "roles.title", message: "Roles" })),
         ]
       : []),
   ];
@@ -186,6 +187,11 @@ function organizationLinks(
       : []),
     ...(admin
       ? [
+          own(
+            `/o/${orgId}/members`,
+            "org-members",
+            t({ id: "shell.nav.org_members", message: "Organization members" }),
+          ),
           own(
             `/o/${orgId}/audit`,
             "org-audit",
@@ -250,6 +256,7 @@ function Rail() {
         <NavLink
           key={link.key}
           to={link.to}
+          data-testid={`nav-${link.key}`}
           {...(link.end ? { end: true } : {})}
           className={link.bar ? NAV_LINK : `${NAV_LINK} max-md:hidden`}
         >
@@ -376,7 +383,7 @@ export function WorkspaceHome() {
       <h1 className="font-heading text-2xl" data-testid="workspace-name">
         <DirText>{current.name}</DirText>
       </h1>
-      <UnfinishedSteps ws={current.id} role={current.role} />
+      <UnfinishedSteps ws={current.id} permissions={current.permissions} />
       <EmptyState kind="first-use" title={<Trans id="shell.workspace.empty_title">Nothing here yet</Trans>}>
         <Trans id="shell.workspace.empty_body">
           The screens for this workspace are not available in this version yet.

@@ -1,10 +1,10 @@
-import { type Permission, ROLE_PERMISSIONS, type WorkspaceRole } from "@shoutory/core/authz";
+import type { Permission } from "@shoutory/core/authz";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../define-route.js";
 
-export const permitted = (role: string, permission: Permission): boolean =>
-  Object.hasOwn(ROLE_PERMISSIONS, role) && ROLE_PERMISSIONS[role as WorkspaceRole].includes(permission);
+export const permitted = (held: readonly string[], permission: Permission): boolean =>
+  held.includes(permission);
 
 // The all-clients reads share one way in (an organization the caller reaches) and one way of paging: a keyset the
 // last row carries, 50 rows at most, and no total, so a page never says how many clients lie beyond the caller's reach.

@@ -1,5 +1,6 @@
 import { i18n, type Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryRouter, type RouteObject, RouterProvider } from "react-router";
@@ -92,6 +93,42 @@ export const pagesOf = (...pages: unknown[][]) => {
 };
 export const settle = () => act(async () => undefined);
 
+// The server answers each workspace with the name and the codes of the caller's role. A fixture names only the role,
+// so the codes of that built-in role are filled in here, as the server derives them.
+const ROLE_NAMES: Record<string, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  editor: "Editor",
+  approver: "Approver",
+  viewer: "Viewer",
+};
+export const builtInRoles = () =>
+  Object.keys(ROLE_NAMES).map((key) => ({
+    id: `role-${key}`,
+    key,
+    name: ROLE_NAMES[key] ?? key,
+    permissions: [...((ROLE_PERMISSIONS as Record<string, readonly string[] | undefined>)[key] ?? [])],
+    custom: false,
+    member_count: 0,
+    invitation_count: 0,
+  }));
+function filledRow(row: Record<string, unknown>): Record<string, unknown> {
+  const role = typeof row.role === "string" ? row.role : undefined;
+  const invited = typeof row.role_key === "string" ? row.role_key : undefined;
+  if (invited !== undefined && row.role_name === undefined)
+    return { ...row, role_name: ROLE_NAMES[invited] ?? invited };
+  if (role === undefined || row.permissions !== undefined) return row;
+  const held = (ROLE_PERMISSIONS as Record<string, readonly string[] | undefined>)[role] ?? [];
+  return { ...row, role_name: row.role_name ?? ROLE_NAMES[role] ?? role, permissions: [...held] };
+}
+const withCodes = (answer: () => Response | Promise<Response>) => async (): Promise<Response> => {
+  const response = await answer();
+  if (!response.ok) return response;
+  const body = (await response.clone().json()) as { data?: Array<Record<string, unknown>> };
+  if (!Array.isArray(body.data)) return response;
+  return json({ ...body, data: body.data.map(filledRow) }, response.status);
+};
+
 type Answer = () => Response | Promise<Response>;
 export interface Api {
   session?: Answer;
@@ -127,7 +164,17 @@ export interface Api {
   twoFactorStatus?: Answer;
   generateCodes?: Answer;
   members?: Answer;
+  roles?: Answer;
+  createRole?: Answer;
+  updateRole?: Answer;
+  archiveRole?: Answer;
   invitations?: Answer;
+  orgMembers?: Answer;
+  orgInvitations?: Answer;
+  inviteToOrg?: Answer;
+  removeOrgMember?: Answer;
+  revokeOrgInvitation?: Answer;
+  acceptOrgInvitation?: Answer;
   changeRole?: Answer;
   removeMember?: Answer;
   leave?: Answer;
@@ -485,16 +532,59 @@ export const INVITATIONS = [
 function membersAnswers(api: Api, pathname: string, method: string): Answer | undefined {
   const base = "/api/v1/workspaces/w1";
   // A member or an invitation id in the path is any id: `*`.
-  const route = pathname.replace(/\/(members|invitations)\/(?!me\/)[^/]+$/, "/$1/*");
+  const route = pathname.replace(/\/(members|invitations|roles)\/(?!me\/)[^/]+$/, "/$1/*");
   const answers: Record<string, Answer> = {
-    [`${base}/members:GET`]: api.members ?? (() => page(membersFor("admin"))),
-    [`${base}/invitations:GET`]: api.invitations ?? (() => page(INVITATIONS)),
+    [`${base}/members:GET`]: withCodes(api.members ?? (() => page(membersFor("admin")))),
+    [`${base}/invitations:GET`]: withCodes(api.invitations ?? (() => page(INVITATIONS))),
+    [`${base}/roles:GET`]: api.roles ?? (() => json({ data: builtInRoles() })),
+    [`${base}/roles:POST`]:
+      api.createRole ?? (() => json({ data: { id: "role-new", name: "New", permissions: [] } }, 201)),
+    [`${base}/roles/*:PATCH`]:
+      api.updateRole ?? (() => json({ data: { id: "role-custom", name: "Custom", permissions: [] } })),
+    [`${base}/roles/*:DELETE`]: api.archiveRole ?? (() => json({ data: null })),
     [`${base}/members/me/leave:POST`]: api.leave ?? (() => json({ data: null })),
     [`${base}/invitations:POST`]:
       api.invite ?? (() => json({ data: { id: "i3", email: "new@example.test", role_key: "viewer" } }, 201)),
     [`${base}/members/*:PATCH`]: api.changeRole ?? (() => json({ data: { user_id: "u3", role: "viewer" } })),
     [`${base}/members/*:DELETE`]: api.removeMember ?? (() => json({ data: null })),
     [`${base}/invitations/*:DELETE`]: api.revokeInvitation ?? (() => json({ data: null })),
+  };
+  return answers[`${route}:${method}`];
+}
+
+export function orgMembersFor(role: string) {
+  const row = (id: string, name: string, as: string) => ({ user_id: id, name, image: null, org_role: as });
+  const others = [
+    row("u2", "Admin Two", "admin"),
+    row("u3", "Member Three", "member"),
+    row("u4", "Billing Four", "billing"),
+  ];
+  const self = row("u1", "Person Sample", role);
+  return role === "owner" ? [self, ...others] : [row("u0", "Owner Zero", "owner"), self, ...others];
+}
+export const ORG_INVITATIONS = [
+  {
+    id: "oi1",
+    email: "pending-org@example.test",
+    org_role: "member",
+    expires_at: "2099-11-21T10:00:00.000Z",
+  },
+  { id: "oi2", email: "old-org@example.test", org_role: "admin", expires_at: "2026-11-01T10:00:00.000Z" },
+];
+
+function organizationAnswers(api: Api, pathname: string, method: string): Answer | undefined {
+  const base = "/api/v1/organizations/o1";
+  const route = pathname.replace(/\/(members|invitations)\/[^/]+$/, "/$1/*");
+  const answers: Record<string, Answer> = {
+    [`${base}/members:GET`]: api.orgMembers ?? (() => page(orgMembersFor("owner"))),
+    [`${base}/members/*:DELETE`]: api.removeOrgMember ?? (() => json({ data: null })),
+    [`${base}/invitations:GET`]: api.orgInvitations ?? (() => page(ORG_INVITATIONS)),
+    [`${base}/invitations:POST`]:
+      api.inviteToOrg ??
+      (() => json({ data: { id: "oi3", email: "new@example.test", org_role: "member" } }, 201)),
+    [`${base}/invitations/*:DELETE`]: api.revokeOrgInvitation ?? (() => json({ data: null })),
+    "/api/v1/organization-invitations/accept:POST":
+      api.acceptOrgInvitation ?? (() => json({ data: { organization_id: NEW_ORG } })),
   };
   return answers[`${route}:${method}`];
 }
@@ -733,7 +823,7 @@ export function stubApi(api: Api = {}) {
   const answers: Record<string, Answer> = {
     "/api/auth/get-session": api.session ?? (() => json(SESSION)),
     "/api/v1/organizations": api.organizations ?? (() => page(ORGS)),
-    "/api/v1/workspaces": api.workspaces ?? (() => page(WORKSPACES)),
+    "/api/v1/workspaces": withCodes(api.workspaces ?? (() => page(WORKSPACES))),
     "/api/auth/sign-out": api.signOut ?? (() => json({ success: true })),
     // The library-forwarded answers are bare: no `{data}` envelope.
     "/api/auth/sign-in/email": api.signIn ?? (() => json({ user: USER })),
@@ -754,6 +844,7 @@ export function stubApi(api: Api = {}) {
       answers[`${pathname}:${method}`] ??
       answers[pathname] ??
       membersAnswers(api, pathname, method) ??
+      organizationAnswers(api, pathname, method) ??
       noticeAnswers(api, pathname, method) ??
       portalAnswers(api, pathname, method) ??
       shareAnswers(api, pathname, method) ??

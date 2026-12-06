@@ -61,6 +61,7 @@ import { SharePreviewPage } from "./features/share/share-preview";
 import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
+import { OrganizationMembersPage } from "./org/members";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
 import { AboutPage } from "./pages/about";
 import {
@@ -75,6 +76,7 @@ import { SessionEnd } from "./session/session-end";
 import { GeneralPage } from "./settings/general";
 import { MembersPage } from "./settings/members";
 import { NotificationsSettingsPage } from "./settings/notifications";
+import { RolesPage } from "./settings/roles-page";
 import { Shell, StartPage, WorkspaceHome } from "./shell/shell";
 import {
   isUnknownOrganization,
@@ -137,6 +139,8 @@ const TITLES = {
   utmPresets: msg({ id: "links.presets.title", message: "UTM presets" }),
   shortener: msg({ id: "links.shortener.title", message: "Link shortener" }),
   notifications: msg({ id: "settings.notifications.title", message: "Notifications" }),
+  roles: msg({ id: "roles.title", message: "Roles" }),
+  orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
   approvalRequest: msg({ id: "approval.request.title", message: "Approval request" }),
@@ -274,6 +278,13 @@ export const routes: RouteObject[] = [
         loader: inviteLoader,
         hydrateFallbackElement: <Pending />,
         element: <InvitePage />,
+      },
+      {
+        path: "org-invite/:token",
+        handle: handle(TITLES.invite),
+        loader: inviteLoader,
+        hydrateFallbackElement: <Pending />,
+        element: <InvitePage kind="organization" />,
       },
       { path: "session-expired", handle: handle(TITLES.sessionExpired), element: <SessionExpiredPage /> },
       { path: "about", handle: handle(TITLES.about), element: <AboutPage /> },
@@ -468,6 +479,11 @@ export const routes: RouteObject[] = [
                 element: <MembersPage />,
               },
               {
+                path: "w/:ws/settings/roles",
+                handle: titled(TITLES.roles, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <RolesPage />,
+              },
+              {
                 path: "w/:ws/settings/share-links",
                 handle: titled(TITLES.shareLinks, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <ShareLinksPage />,
@@ -481,6 +497,13 @@ export const routes: RouteObject[] = [
                 path: "o/:org/audit",
                 handle: titled(TITLES.orgAudit, (shell, params) => isUnknownOrganization(shell, params.org)),
                 element: <OrganizationAuditPage />,
+              },
+              {
+                path: "o/:org/members",
+                handle: titled(TITLES.orgMembers, (shell, params) =>
+                  isUnknownOrganization(shell, params.org),
+                ),
+                element: <OrganizationMembersPage />,
               },
               {
                 path: "o/:org/billing",

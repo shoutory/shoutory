@@ -2876,6 +2876,18 @@ msgid "invite.role"
 msgstr "الدور"
 
 #. js-lingui-explicit-id
+msgid "invite.role_none"
+msgstr "لا يمكن منح أي دور."
+
+#. js-lingui-explicit-id
+msgid "invite.roles_failed"
+msgstr "تعذّر تحميل الأدوار."
+
+#. js-lingui-explicit-id
+msgid "invite.roles_loading"
+msgstr "جارٍ تحميل الأدوار…"
+
+#. js-lingui-explicit-id
 msgid "admin.queue.col_role"
 msgstr "الدور"
 
@@ -8507,6 +8519,10 @@ msgid "approval.member_gone"
 msgstr "عضو سابق"
 
 #. js-lingui-explicit-id
+msgid "approval.role_unknown"
+msgstr "مخصص"
+
+#. js-lingui-explicit-id
 msgid "approval.cannot_approve"
 msgstr "{name} (لم يعد بإمكانه الموافقة)"
 
@@ -11721,3 +11737,291 @@ msgstr "حذف"
 #. js-lingui-explicit-id
 msgid "channels.detail.op.kind.reply"
 msgstr "رد"
+
+#. js-lingui-explicit-id
+msgid "roles.title"
+msgstr "الأدوار"
+
+#. js-lingui-explicit-id
+msgid "roles.area.posts"
+msgstr "المنشورات والموافقات"
+
+#. js-lingui-explicit-id
+msgid "roles.area.channels"
+msgstr "القنوات"
+
+#. js-lingui-explicit-id
+msgid "roles.area.library"
+msgstr "المكتبة"
+
+#. js-lingui-explicit-id
+msgid "roles.area.inbox"
+msgstr "صندوق الوارد"
+
+#. js-lingui-explicit-id
+msgid "roles.area.analytics"
+msgstr "التحليلات"
+
+#. js-lingui-explicit-id
+msgid "roles.area.developers"
+msgstr "المطوّرون"
+
+#. js-lingui-explicit-id
+msgid "roles.area.workspace"
+msgstr "مساحة العمل والعملاء"
+
+#. js-lingui-explicit-id
+msgid "roles.code.posts.view"
+msgstr "عرض المنشورات"
+
+#. js-lingui-explicit-id
+msgid "roles.code.posts.edit"
+msgstr "كتابة المنشورات وجدولتها"
+
+#. js-lingui-explicit-id
+msgid "roles.code.approval.decide"
+msgstr "الموافقة أو طلب التعديلات"
+
+#. js-lingui-explicit-id
+msgid "roles.code.publish.resolve"
+msgstr "حلّ المنشورات التي تحتاج إلى مراجعة"
+
+#. js-lingui-explicit-id
+msgid "roles.code.channels.view"
+msgstr "عرض القنوات"
+
+#. js-lingui-explicit-id
+msgid "roles.code.channels.manage"
+msgstr "ربط القنوات وفصلها"
+
+#. js-lingui-explicit-id
+msgid "roles.code.library.view"
+msgstr "عرض المكتبة"
+
+#. js-lingui-explicit-id
+msgid "roles.code.library.edit"
+msgstr "تعديل المكتبة"
+
+#. js-lingui-explicit-id
+msgid "roles.code.inbox.view"
+msgstr "عرض صندوق الوارد"
+
+#. js-lingui-explicit-id
+msgid "roles.code.inbox.act"
+msgstr "الرد في صندوق الوارد"
+
+#. js-lingui-explicit-id
+msgid "roles.code.analytics.view"
+msgstr "عرض التحليلات"
+
+#. js-lingui-explicit-id
+msgid "roles.code.developers.manage"
+msgstr "إدارة مفاتيح API وخطافات الويب وعملاء MCP"
+
+#. js-lingui-explicit-id
+msgid "roles.code.settings.manage"
+msgstr "إدارة الإعدادات والأعضاء وسياسة الموافقة"
+
+#. js-lingui-explicit-id
+msgid "roles.code.audit.read"
+msgstr "قراءة سجل التدقيق"
+
+#. js-lingui-explicit-id
+msgid "roles.code.portal.manage"
+msgstr "إدارة جهات اتصال بوابة العملاء ووصولهم"
+
+#. js-lingui-explicit-id
+msgid "roles.code.share.manage"
+msgstr "إنشاء روابط المشاركة وإلغاؤها"
+
+#. js-lingui-explicit-id
+msgid "roles.code.unknown"
+msgstr "صلاحية"
+
+#. js-lingui-explicit-id
+msgid "roles.code.not_held"
+msgstr "ليست لديك هذه الصلاحية، لذلك لا يمكنك منحها."
+
+#. js-lingui-explicit-id
+msgid "roles.code.every_role"
+msgstr "كل دور يملك هذه الصلاحية."
+
+#. js-lingui-explicit-id
+msgid "roles.code.needed"
+msgstr "الصلاحيات الأخرى في هذا القسم تحتاج إليها."
+
+#. js-lingui-explicit-id
+msgid "roles.name_taken.what"
+msgstr "هذا الاسم مستخدم بالفعل"
+
+#. js-lingui-explicit-id
+msgid "roles.name_taken.meaning"
+msgstr "دور آخر في مساحة العمل هذه يحمل هذا الاسم. اختر اسمًا مختلفًا. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "roles.cap.what"
+msgstr "تعذّر حفظ الدور"
+
+#. js-lingui-explicit-id
+msgid "roles.cap.meaning"
+msgstr "لدى مساحة العمل هذه 50 دورًا مخصصًا بالفعل، وهو أقصى ما تتسع له. أرشِف دورًا أولًا. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "roles.left_out"
+msgstr "حُذفت من هذه النسخة الصلاحيات التي لا تملكها أو التي يملكها المالك وحده."
+
+#. js-lingui-explicit-id
+msgid "roles.name"
+msgstr "اسم الدور"
+
+#. js-lingui-explicit-id
+msgid "roles.name_bad"
+msgstr "أدخل اسمًا للدور."
+
+#. js-lingui-explicit-id
+msgid "roles.save"
+msgstr "حفظ الدور"
+
+#. js-lingui-explicit-id
+msgid "roles.create"
+msgstr "إنشاء الدور"
+
+#. js-lingui-explicit-id
+msgid "roles.edit_title"
+msgstr "تعديل الدور"
+
+#. js-lingui-explicit-id
+msgid "roles.new_title"
+msgstr "دور جديد"
+
+#. js-lingui-explicit-id
+msgid "roles.in_use.what"
+msgstr "هذا الدور ما زال مستخدمًا"
+
+#. js-lingui-explicit-id
+msgid "roles.in_use.meaning"
+msgstr "الأعضاء الذين يحملونه: {members}. الدعوات المعلّقة التي تذكره: {invitations}. وقد يكون مذكورًا أيضًا في خطوة موافقة. انقلهم إلى دور آخر أولًا. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "roles.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "roles.clone"
+msgstr "نسخ"
+
+#. js-lingui-explicit-id
+msgid "roles.archive"
+msgstr "أرشفة"
+
+#. js-lingui-explicit-id
+msgid "roles.col_role"
+msgstr "الدور"
+
+#. js-lingui-explicit-id
+msgid "roles.col_permissions"
+msgstr "الصلاحيات"
+
+#. js-lingui-explicit-id
+msgid "roles.col_members"
+msgstr "الأعضاء"
+
+#. js-lingui-explicit-id
+msgid "roles.col_invitations"
+msgstr "الدعوات"
+
+#. js-lingui-explicit-id
+msgid "roles.built_in"
+msgstr "مدمج"
+
+#. js-lingui-explicit-id
+msgid "roles.copy_name"
+msgstr "نسخة من {name}"
+
+#. js-lingui-explicit-id
+msgid "roles.empty_title"
+msgstr "لا توجد أدوار مخصصة بعد"
+
+#. js-lingui-explicit-id
+msgid "roles.empty_body"
+msgstr "انسخ دورًا مدمجًا واحذف منه ما لا تحتاج إليه، أو ابدأ من الصفر."
+
+#. js-lingui-explicit-id
+msgid "roles.new"
+msgstr "دور جديد"
+
+#. js-lingui-explicit-id
+msgid "roles.archive_title"
+msgstr "أرشفة <0>{archived}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "roles.archive_impact"
+msgstr "الأعضاء الذين يحملونه: {members}. الدعوات المعلّقة التي تذكره: {invitations}. لا يمكن منح الدور المؤرشف بعد ذلك، ولا يمكن أرشفته وهو مستخدم."
+
+#. js-lingui-explicit-id
+msgid "roles.need_admin"
+msgstr "تحتاج إلى صلاحية إدارة الإعدادات والأعضاء وسياسة الموافقة لإدارة الأدوار. اسأل مالكًا أو مسؤولًا في مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "auth.invite.org_member.meaning"
+msgstr "يمكنك فتح هذه المؤسسة بالفعل."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.org_members"
+msgstr "أعضاء المؤسسة"
+
+#. js-lingui-explicit-id
+msgid "org.members.title"
+msgstr "أعضاء المؤسسة"
+
+#. js-lingui-explicit-id
+msgid "org.members.table"
+msgstr "أعضاء المؤسسة"
+
+#. js-lingui-explicit-id
+msgid "org.members.role.billing"
+msgstr "الفوترة"
+
+#. js-lingui-explicit-id
+msgid "org.members.workspace_owner.what"
+msgstr "هذا الشخص هو مالك مساحة عمل"
+
+#. js-lingui-explicit-id
+msgid "org.members.workspace_owner.meaning"
+msgstr "سلّم مساحة العمل تلك إلى شخص آخر أولًا. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "org.members.remove"
+msgstr "إزالة"
+
+#. js-lingui-explicit-id
+msgid "org.members.remove_title"
+msgstr "إزالة <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "org.members.remove_body"
+msgstr "يفقد وصوله إلى كل مساحات عمل هذه المؤسسة الآن ويُسجَّل خروجه من كل مكان. يمكنك دعوته من جديد."
+
+#. js-lingui-explicit-id
+msgid "org.members.one_owner"
+msgstr "تحتاج المؤسسة إلى مالك واحد."
+
+#. js-lingui-explicit-id
+msgid "org.members.invite_title"
+msgstr "دعوة شخص إلى المؤسسة"
+
+#. js-lingui-explicit-id
+msgid "org.members.need_admin"
+msgstr "يستطيع مالك المؤسسة أو مسؤولها فقط رؤية أعضائها."
+
+#. js-lingui-explicit-id
+msgid "approval.roles_loading"
+msgstr "جارٍ تحميل الأدوار"
+
+#. js-lingui-explicit-id
+msgid "approval.roles_failed"
+msgstr "تعذّر تحميل الأدوار"
+
+#. js-lingui-explicit-id
+msgid "approval.roles_failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."

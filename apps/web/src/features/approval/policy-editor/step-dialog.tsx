@@ -1,10 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { APPROVAL_LIMITS, STEP_ROLE_KEYS } from "@shoutory/core/approval/policy";
+import { APPROVAL_LIMITS } from "@shoutory/core/approval/policy";
 import { useState } from "react";
 import { Checkbox } from "react-aria-components";
 import type { Loaded } from "../../../account/use-load";
 import type { Member } from "../../../settings/members";
-import { ROLES } from "../../../settings/roles";
+import { ROLES, type RoleRow, roleLabel, roleOptions } from "../../../settings/roles";
 import { Button } from "../../../ui/button";
 import { Choice, Choices } from "../../../ui/choices";
 import { Dialog } from "../../../ui/dialog";
@@ -13,11 +13,29 @@ import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { Select } from "../../../ui/select";
 import { TextField } from "../../../ui/text-field";
-import { canDecide, type DraftStep, newStep, type StepProblem, stepProblem } from "./policy-data";
+import { canDecide, type DraftStep, mayDecide, newStep, type StepProblem, stepProblem } from "./policy-data";
 
 export interface MemberRead {
   state: Loaded<Member[]>;
   reload: () => void;
+}
+export interface RoleRead {
+  state: Loaded<RoleRow[]>;
+  reload: () => void;
+}
+
+/**
+ * A role's name for a sentence. A built-in role has its label at once; a custom role has its name once the list is in,
+ * and a neutral word until then, or when the list cannot say (a failed read, a role that is gone): its key is never shown.
+ */
+export function useRoleName(roles: readonly RoleRow[]) {
+  const { t, i18n } = useLingui();
+  const neutral = t({ id: "approval.role_unknown", message: "custom" });
+  return (key: string): string => {
+    const found = roles.find((role) => role.key === key);
+    if (found !== undefined) return roleLabel(i18n, key, found.name);
+    return Object.hasOwn(ROLES, key) ? roleLabel(i18n, key, key) : neutral;
+  };
 }
 
 /** A member's name; one who was listed and can no longer approve says so, and one who left is not named. */
@@ -103,15 +121,40 @@ function MemberBoxes({
   );
 }
 
-function RolePick({ value, onChange }: { value: string; onChange: (role: string) => void }) {
+function RolePick({
+  roles,
+  value,
+  onChange,
+}: {
+  roles: RoleRead;
+  value: string;
+  onChange: (role: string) => void;
+}) {
   const { t, i18n } = useLingui();
+  if (roles.state.status === "loading") {
+    return (
+      <LoadingStatus label={<Trans id="approval.roles_loading">Loading roles</Trans>} retry={roles.reload} />
+    );
+  }
+  if (roles.state.status === "failed") {
+    return (
+      <ErrorPanel
+        error={roles.state.error}
+        what={<Trans id="approval.roles_failed">We could not load the roles</Trans>}
+        meaning={<Trans id="approval.roles_failed.meaning">Nothing was changed. Try again.</Trans>}
+        onRetry={roles.reload}
+      />
+    );
+  }
+  // A role chosen earlier that can no longer decide stays listed, so the step still reads as it was saved.
+  const offered = roles.state.data.filter((role) => mayDecide(role.permissions) || role.key === value);
   return (
     <Select
       label={t({ id: "approval.step.role", message: "Role that decides" })}
       testId="approval-step-role"
       value={value}
       onChange={onChange}
-      options={STEP_ROLE_KEYS.map((role) => ({ value: role, label: i18n._(ROLES[role]) }))}
+      options={roleOptions(i18n, offered)}
     />
   );
 }
@@ -120,11 +163,13 @@ function RolePick({ value, onChange }: { value: string; onChange: (role: string)
 export function StepDialog({
   step,
   members,
+  roles,
   onSave,
   onClose,
 }: {
   step: DraftStep | null;
   members: MemberRead;
+  roles: RoleRead;
   onSave: (step: DraftStep) => void;
   onClose: () => void;
 }) {
@@ -138,7 +183,7 @@ export function StepDialog({
   const next: DraftStep = {
     ...base,
     kind,
-    role_key: STEP_ROLE_KEYS.find((key) => key === role) ?? "approver",
+    role_key: role,
     approver_ids: chosen,
     min_approvals: Number(minText),
   };
@@ -170,7 +215,7 @@ export function StepDialog({
           </Choice>
         </Choices>
         {kind === "role" ? (
-          <RolePick value={role} onChange={setRole} />
+          <RolePick roles={roles} value={role} onChange={setRole} />
         ) : (
           <MemberBoxes members={members} chosen={chosen} onChange={setChosen} />
         )}

@@ -459,5 +459,7 @@ if (import.meta.main) {
   const reasons = Object.fromEntries(entries.map((entry) => [entry.name, entry.reason]));
   const placeholders = entries.map((entry) => entry.name);
   const outputFile = process.env.GITHUB_OUTPUT;
-  process.exit(runSteps(selectSteps(process.argv.slice(2)), { placeholders, reasons, outputFile }));
+  // Not process.exit: a step's printed output is written to a pipe asynchronously, and exiting at once cuts it off
+  // mid-line, which hid the failing test of a failed step in CI.
+  process.exitCode = runSteps(selectSteps(process.argv.slice(2)), { placeholders, reasons, outputFile });
 }

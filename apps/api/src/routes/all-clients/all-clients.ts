@@ -97,7 +97,7 @@ function registerClients(app: App): void {
       await boundSearch(tx, asked.q);
       const after = asked.cursor;
       const channelsVisible = scope.workspaces
-        .filter((one) => permitted(one.role_key, "channels.view"))
+        .filter((one) => permitted(one.permissions, "channels.view"))
         .map((one) => one.workspace_id);
       const found = await tx.query(CLIENTS, [
         asked.q ?? null,

@@ -37,6 +37,7 @@ const pepper = new SealedSecret("worker-jobs-pepper-for-tests-0123456789");
 const options = (database: TestDatabase, smtpUrl = "smtp://127.0.0.1:9") => ({
   connectionString: database.url("worker"),
   pool: database.pool("worker"),
+  authPool: database.pool("auth"),
   logger,
   role: "worker" as const,
   media: {

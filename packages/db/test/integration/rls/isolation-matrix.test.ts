@@ -64,6 +64,22 @@ const REGISTRY: Record<string, Entry> = {
     insertForB: () => `INSERT INTO app.organization_members (organization_id, user_id, org_role)
                  VALUES ('${OB}', '${UA}', 'member')`,
   },
+  "app.organization_invitations": {
+    key: "organization_id",
+    a: OA,
+    b: OB,
+    seed: [
+      `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, expires_at, invited_by)
+         VALUES ('${OA}', 'org-inv-a@example.test', 'member', sha256(convert_to('${randomUUID()}', 'UTF8')),
+           now() + interval '1 day', '${UA}'),
+           ('${OB}', 'org-inv-b@example.test', 'member', sha256(convert_to('${randomUUID()}', 'UTF8')),
+           now() + interval '1 day', '${UB}')`,
+    ],
+    insertForB:
+      () => `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, expires_at, invited_by)
+                 VALUES ('${OB}', 'org-inv-new@example.test', 'member', sha256(convert_to('${randomUUID()}', 'UTF8')),
+                   now() + interval '1 day', '${UA}')`,
+  },
   "app.workspaces": {
     key: "id",
     a: WA,
@@ -89,14 +105,14 @@ const REGISTRY: Record<string, Entry> = {
     b: WB,
     seed: [
       `INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES
-         ('${WA}', 'custom-a', 'Custom A', '{}'), ('${WB}', 'custom-b', 'Custom B', '{}')`,
+         ('${WA}', 'custom-a', 'Custom A', '{posts.view}'), ('${WB}', 'custom-b', 'Custom B', '{posts.view}')`,
     ],
     insertForB: () => `INSERT INTO app.roles (workspace_id, key, name, permissions)
-                 VALUES ('${WB}', 'custom-new', 'Custom new', '{}')`,
+                 VALUES ('${WB}', 'custom-new', 'Custom new', '{posts.view}')`,
     write: {
       update: "UPDATE app.roles SET name = name",
       insertOwn: () =>
-        `INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ('${WA}', 'custom-own', 'Own', '{}')`,
+        `INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ('${WA}', 'custom-own', 'Own', '{posts.view}')`,
       insertWs: WA,
       changeWs: WA,
       changeKey: WA,
@@ -1024,6 +1040,7 @@ async function inTransaction(pool: Pool, settings: Settings, sql: string, before
 const SEED_ORDER = [
   "app.organizations",
   "app.organization_members",
+  "app.organization_invitations",
   "app.workspaces",
   "app.roles",
   "app.workspace_members",
@@ -1266,7 +1283,10 @@ describe("empty, forged and missing context reads nothing", () => {
       const counted = await inTransaction(plainApp(), settings ?? {}, sql);
       // An organization context alone still reads its organization tables: O is keyed on the organization.
       const orgOnly = settings?.["app.organization_id"] === OA && settings["app.principal_kind"] === "user";
-      const orgTable = table === "app.organizations" || table === "app.organization_members";
+      const orgTable =
+        table === "app.organizations" ||
+        table === "app.organization_members" ||
+        table === "app.organization_invitations";
       expect(counted.rows[0].n).toBe(orgOnly && orgTable ? 1 : 0);
     },
   );

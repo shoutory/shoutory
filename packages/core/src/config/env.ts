@@ -68,7 +68,8 @@ const schema = z.object({
 
 const URL_ROLES: Readonly<Record<"api" | "worker" | "all", readonly Role[]>> = {
   api: ["app", "auth"],
-  worker: ["worker"],
+  // The worker ends a removed member's sessions, which live in the auth role's schema.
+  worker: ["worker", "auth"],
   all: ["app", "auth", "worker"],
 };
 

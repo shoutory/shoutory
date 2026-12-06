@@ -13,7 +13,21 @@ import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
 
 // The token is 32 random bytes in base64url; anything else is never sent to the server.
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
-const joined = z.object({ workspace_id: z.uuid() });
+// A workspace invitation and an organization invitation share the page; they differ in where they are accepted and
+// where the person lands.
+const KINDS = {
+  workspace: {
+    prefix: "/invite",
+    accept: "/api/v1/invitations/accept",
+    joined: z.object({ workspace_id: z.uuid() }).transform((answer) => `/w/${answer.workspace_id}`),
+  },
+  organization: {
+    prefix: "/org-invite",
+    accept: "/api/v1/organization-invitations/accept",
+    joined: z.object({ organization_id: z.uuid() }).transform((answer) => `/o/${answer.organization_id}`),
+  },
+} as const;
+type Kind = keyof typeof KINDS;
 const status = z.object({ status: z.boolean() });
 const signedOutAnswer = z.object({ success: z.boolean() });
 
@@ -133,8 +147,23 @@ function SignOutButton({ path }: { path: string }) {
   );
 }
 
-function Notice({ outcome, path, email }: { outcome: Outcome; path: string; email: string }) {
-  const words = COPY[outcome];
+const ORGANIZATION_MEMBER = {
+  what: COPY.member.what,
+  meaning: <Trans id="auth.invite.org_member.meaning">You can already open this organization.</Trans>,
+};
+
+function Notice({
+  outcome,
+  path,
+  email,
+  kind,
+}: {
+  outcome: Outcome;
+  path: string;
+  email: string;
+  kind: Kind;
+}) {
+  const words = outcome === "member" && kind === "organization" ? ORGANIZATION_MEMBER : COPY[outcome];
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-heading text-xl">{words.what}</h2>
@@ -178,18 +207,27 @@ function SignedOut({ path }: { path: string }) {
   );
 }
 
-function AcceptForm({ token, onEnded }: { token: string; onEnded: (outcome: Outcome) => void }) {
+function AcceptForm({
+  token,
+  kind,
+  onEnded,
+}: {
+  token: string;
+  kind: Kind;
+  onEnded: (outcome: Outcome) => void;
+}) {
   const navigate = useNavigate();
+  const { accept: endpoint, joined, prefix } = KINDS[kind];
   const accept = useAction(
     async () => {
-      const answer = await request(joined, "/api/v1/invitations/accept", { method: "POST", body: { token } });
-      await navigate(`/w/${answer.workspace_id}`);
+      const landing = await request(joined, endpoint, { method: "POST", body: { token } });
+      await navigate(landing);
     },
     (error) => {
       const outcome = outcomeOf(error);
       if (outcome) onEnded(outcome);
       if (error.state === "session_expired") {
-        void navigate(`/sign-in?return-to=${encodeURIComponent(`/invite/${token}`)}`);
+        void navigate(`/sign-in?return-to=${encodeURIComponent(`${prefix}/${token}`)}`);
       }
     },
   );
@@ -210,19 +248,19 @@ function AcceptForm({ token, onEnded }: { token: string; onEnded: (outcome: Outc
   );
 }
 
-export function InvitePage() {
+export function InvitePage({ kind = "workspace" }: { kind?: Kind }) {
   const { token = "" } = useParams();
-  return <InviteBody key={token} token={token} />;
+  return <InviteBody key={token} token={token} kind={kind} />;
 }
 
-function InviteBody({ token }: { token: string }) {
+function InviteBody({ token, kind }: { token: string; kind: Kind }) {
   const session = useLoaderData<Session | null>();
   const [outcome, setOutcome] = useState<Outcome | null>(TOKEN_SHAPE.test(token) ? null : "unknown");
-  const path = `/invite/${token}`;
+  const path = `${KINDS[kind].prefix}/${token}`;
   let body: ReactNode;
-  if (outcome) body = <Notice outcome={outcome} path={path} email={session?.user.email ?? ""} />;
+  if (outcome) body = <Notice outcome={outcome} path={path} email={session?.user.email ?? ""} kind={kind} />;
   else if (!session) body = <SignedOut path={path} />;
-  else body = <AcceptForm token={token} onEnded={setOutcome} />;
+  else body = <AcceptForm token={token} kind={kind} onEnded={setOutcome} />;
   return (
     <AuthFrame title={<Trans id="auth.invite.title">Accept your invitation</Trans>} step={outcome ?? "form"}>
       {body}

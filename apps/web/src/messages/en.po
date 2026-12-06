@@ -2876,6 +2876,18 @@ msgid "invite.role"
 msgstr "Role"
 
 #. js-lingui-explicit-id
+msgid "invite.role_none"
+msgstr "No role can be given."
+
+#. js-lingui-explicit-id
+msgid "invite.roles_failed"
+msgstr "The roles could not be loaded."
+
+#. js-lingui-explicit-id
+msgid "invite.roles_loading"
+msgstr "Loading roles…"
+
+#. js-lingui-explicit-id
 msgid "admin.queue.col_role"
 msgstr "Role"
 
@@ -8507,6 +8519,10 @@ msgid "approval.member_gone"
 msgstr "a former member"
 
 #. js-lingui-explicit-id
+msgid "approval.role_unknown"
+msgstr "custom"
+
+#. js-lingui-explicit-id
 msgid "approval.cannot_approve"
 msgstr "{name} (can no longer approve)"
 
@@ -11721,3 +11737,293 @@ msgstr "Delete"
 #. js-lingui-explicit-id
 msgid "channels.detail.op.kind.reply"
 msgstr "Reply"
+
+#. js-lingui-explicit-id
+msgid "roles.title"
+msgstr "Roles"
+
+#. js-lingui-explicit-id
+msgid "roles.area.posts"
+msgstr "Posts and approvals"
+
+#. js-lingui-explicit-id
+msgid "roles.area.channels"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "roles.area.library"
+msgstr "Library"
+
+#. js-lingui-explicit-id
+msgid "roles.area.inbox"
+msgstr "Inbox"
+
+#. js-lingui-explicit-id
+msgid "roles.area.analytics"
+msgstr "Analytics"
+
+#. js-lingui-explicit-id
+msgid "roles.area.developers"
+msgstr "Developers"
+
+#. js-lingui-explicit-id
+msgid "roles.area.workspace"
+msgstr "Workspace and clients"
+
+#. js-lingui-explicit-id
+msgid "roles.code.posts.view"
+msgstr "View posts"
+
+#. js-lingui-explicit-id
+msgid "roles.code.posts.edit"
+msgstr "Write and schedule posts"
+
+#. js-lingui-explicit-id
+msgid "roles.code.approval.decide"
+msgstr "Approve or request changes"
+
+#. js-lingui-explicit-id
+msgid "roles.code.publish.resolve"
+msgstr "Resolve posts that need a check"
+
+#. js-lingui-explicit-id
+msgid "roles.code.channels.view"
+msgstr "View channels"
+
+#. js-lingui-explicit-id
+msgid "roles.code.channels.manage"
+msgstr "Connect and disconnect channels"
+
+#. js-lingui-explicit-id
+msgid "roles.code.library.view"
+msgstr "View the library"
+
+#. js-lingui-explicit-id
+msgid "roles.code.library.edit"
+msgstr "Edit the library"
+
+#. js-lingui-explicit-id
+msgid "roles.code.inbox.view"
+msgstr "View the inbox"
+
+#. js-lingui-explicit-id
+msgid "roles.code.inbox.act"
+msgstr "Reply in the inbox"
+
+#. js-lingui-explicit-id
+msgid "roles.code.analytics.view"
+msgstr "View analytics"
+
+#. js-lingui-explicit-id
+msgid "roles.code.developers.manage"
+msgstr "Manage API keys, webhooks and MCP clients"
+
+#. js-lingui-explicit-id
+msgid "roles.code.settings.manage"
+msgstr "Manage settings, members and approval policy"
+
+#. js-lingui-explicit-id
+msgid "roles.code.audit.read"
+msgstr "Read the audit log"
+
+#. js-lingui-explicit-id
+msgid "roles.code.portal.manage"
+msgstr "Manage client portal contacts and access"
+
+#. js-lingui-explicit-id
+msgid "roles.code.share.manage"
+msgstr "Create and revoke share links"
+
+#. js-lingui-explicit-id
+msgid "roles.code.unknown"
+msgstr "Permission"
+
+#. js-lingui-explicit-id
+msgid "roles.code.not_held"
+msgstr "You do not hold this permission, so you cannot give it."
+
+#. js-lingui-explicit-id
+msgid "roles.code.every_role"
+msgstr "Every role holds this permission."
+
+#. js-lingui-explicit-id
+msgid "roles.code.needed"
+msgstr "The other permissions of this area need it."
+
+#. js-lingui-explicit-id
+msgid "roles.name_taken.what"
+msgstr "That name is already used"
+
+#. js-lingui-explicit-id
+msgid "roles.name_taken.meaning"
+msgstr "Another role in this workspace has that name. Choose a different one. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "roles.cap.what"
+msgstr "We could not save the role"
+
+#. js-lingui-explicit-id
+msgid "roles.cap.meaning"
+msgstr "This workspace already has 50 custom roles, the most it can hold. Archive one first. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "roles.left_out"
+msgstr "Permissions you do not hold, or that only the Owner holds, were left out of this copy."
+
+#. js-lingui-explicit-id
+msgid "roles.name"
+msgstr "Role name"
+
+#. js-lingui-explicit-id
+msgid "roles.name_bad"
+msgstr "Enter a name for the role."
+
+#. js-lingui-explicit-id
+msgid "roles.save"
+msgstr "Save role"
+
+#. js-lingui-explicit-id
+msgid "roles.create"
+msgstr "Create role"
+
+#. js-lingui-explicit-id
+msgid "roles.edit_title"
+msgstr "Edit role"
+
+#. js-lingui-explicit-id
+msgid "roles.new_title"
+msgstr "New role"
+
+#. js-lingui-explicit-id
+msgid "roles.in_use.what"
+msgstr "This role is still in use"
+
+#. js-lingui-explicit-id
+msgid "roles.in_use.meaning"
+msgstr "Members holding it: {members}. Pending invitations naming it: {invitations}. It may also be named in an approval step. Move them to another role first. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "roles.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "roles.clone"
+msgstr "Clone"
+
+#. js-lingui-explicit-id
+msgid "roles.archive"
+msgstr "Archive"
+
+#. js-lingui-explicit-id
+msgid "roles.col_role"
+msgstr "Role"
+
+#. js-lingui-explicit-id
+msgid "roles.col_permissions"
+msgstr "Permissions"
+
+#. js-lingui-explicit-id
+msgid "roles.col_members"
+msgstr "Members"
+
+#. js-lingui-explicit-id
+msgid "roles.col_invitations"
+msgstr "Invitations"
+
+#. js-lingui-explicit-id
+msgid "roles.built_in"
+msgstr "Built in"
+
+#. js-lingui-explicit-id
+msgid "roles.copy_name"
+msgstr "{name} copy"
+
+#. js-lingui-explicit-id
+msgid "roles.empty_title"
+msgstr "No custom roles yet"
+
+#. js-lingui-explicit-id
+msgid "roles.empty_body"
+msgstr "Clone a built-in role and take away what it does not need, or start from nothing."
+
+#. js-lingui-explicit-id
+msgid "roles.new"
+msgstr "New role"
+
+#. js-lingui-explicit-id
+msgid "roles.archive_title"
+msgstr "Archive <0>{archived}</0>?"
+
+#. js-lingui-explicit-id
+msgid "roles.archive_impact"
+msgstr "Members holding it: {members}. Pending invitations naming it: {invitations}. An archived role can no longer be given, and it cannot be archived while it is in use."
+
+#. js-lingui-explicit-id
+msgid "roles.need_admin"
+msgstr ""
+"You need the permission to manage settings, members and approval policy to manage roles. Ask an owner or "
+"admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "auth.invite.org_member.meaning"
+msgstr "You can already open this organization."
+
+#. js-lingui-explicit-id
+msgid "shell.nav.org_members"
+msgstr "Organization members"
+
+#. js-lingui-explicit-id
+msgid "org.members.title"
+msgstr "Organization members"
+
+#. js-lingui-explicit-id
+msgid "org.members.table"
+msgstr "Organization members"
+
+#. js-lingui-explicit-id
+msgid "org.members.role.billing"
+msgstr "Billing"
+
+#. js-lingui-explicit-id
+msgid "org.members.workspace_owner.what"
+msgstr "That person is the Owner of a workspace"
+
+#. js-lingui-explicit-id
+msgid "org.members.workspace_owner.meaning"
+msgstr "Hand that workspace to someone else first. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.members.remove"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "org.members.remove_title"
+msgstr "Remove <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "org.members.remove_body"
+msgstr "They lose access to every workspace of this organization now and are signed out everywhere. You can invite them again."
+
+#. js-lingui-explicit-id
+msgid "org.members.one_owner"
+msgstr "An organization needs one Owner."
+
+#. js-lingui-explicit-id
+msgid "org.members.invite_title"
+msgstr "Invite someone to the organization"
+
+#. js-lingui-explicit-id
+msgid "org.members.need_admin"
+msgstr "Only an owner or admin of this organization can see its members."
+
+#. js-lingui-explicit-id
+msgid "approval.roles_loading"
+msgstr "Loading roles"
+
+#. js-lingui-explicit-id
+msgid "approval.roles_failed"
+msgstr "We could not load the roles"
+
+#. js-lingui-explicit-id
+msgid "approval.roles_failed.meaning"
+msgstr "Nothing was changed. Try again."

@@ -21,6 +21,12 @@ export async function revokeSession(auth: AuthService, current: AuthSession, id:
   });
 }
 
+/** Ends every session of a user: the one for a member who was removed from an organization, who is not the caller. */
+export async function revokeAllSessions(auth: AuthService, userId: string): Promise<void> {
+  const context = await auth.library.$context;
+  await context.adapter.deleteMany({ model: "session", where: [{ field: "userId", value: userId }] });
+}
+
 export async function revokeOtherSessions(auth: AuthService, current: AuthSession): Promise<void> {
   const context = await auth.library.$context;
   await context.adapter.deleteMany({

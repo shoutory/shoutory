@@ -7,7 +7,9 @@ export const APPROVAL_LIMITS = { steps: 5, approversPerStep: 25 } as const;
 /** The origins a policy can cover. A policy that names none covers every origin, including later ones. */
 export const APPROVAL_ORIGINS = ["ui", "csv", "rss", "recurrence", "evergreen"] as const;
 export type ApprovalOrigin = (typeof APPROVAL_ORIGINS)[number];
-export const STEP_ROLE_KEYS = ["owner", "admin", "approver", "editor"] as const;
+// A role key: one of the built-in roles that can decide, or the key of a custom role (`custom_` and 25 hex digits).
+// Whether that role exists in the workspace and may decide is the database's check.
+const roleKey = z.string().regex(/^(?:owner|admin|approver|editor|custom_[0-9a-f]{25})$/);
 
 const minApprovals = z.number().int().min(1).max(APPROVAL_LIMITS.approversPerStep);
 const membersStep = z
@@ -22,7 +24,7 @@ const membersStep = z
     message: "min_approvals exceeds the listed members",
   });
 const roleStep = z
-  .object({ kind: z.literal("role"), min_approvals: minApprovals, role_key: z.enum(STEP_ROLE_KEYS) })
+  .object({ kind: z.literal("role"), min_approvals: minApprovals, role_key: roleKey })
   .strict();
 
 const approvalStepSchema = z.union([membersStep, roleStep]);
@@ -58,7 +60,7 @@ export const approvalPolicyAnswer = z.object({
         z.object({
           step_no: z.number().int(),
           kind: z.enum(["members", "role"]),
-          role_key: z.enum(STEP_ROLE_KEYS).nullable(),
+          role_key: roleKey.nullable(),
           min_approvals: z.number().int(),
           approver_ids: z.array(z.string()),
         }),

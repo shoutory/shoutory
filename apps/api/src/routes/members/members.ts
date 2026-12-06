@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../define-route.js";
+import { callDefiner } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -13,7 +14,7 @@ type IpHmac = (address: string) => Buffer;
 // The names come from the directory definer (the app role reads no user row); the role joins by user id inside the
 // same scope transaction. Implicit organization admins hold no row and are not listed.
 const LIST = `
-  SELECT d.user_id, d.name, d.image, r.key AS role, m.status
+  SELECT d.user_id, d.name, d.image, r.key AS role, r.name AS role_name, r.permissions, m.status
   FROM app.member_directory($1, $2, $3) AS d
   JOIN app.workspace_members AS m ON m.workspace_id = $1 AND m.user_id = d.user_id
   JOIN app.roles AS r ON r.id = m.role_id
@@ -39,39 +40,36 @@ function registerChanges(app: App, ipHmac: IpHmac): void {
     method: "patch",
     path: "/api/v1/workspaces/{workspace_id}/members/{user_id}",
     policy: "step_up",
-    access: "user",
+    access: { workspace: "workspace_id", permission: "settings.manage" },
     params: memberParams,
     body: roleBody,
-    handler: ({ c, params, body, clientAddress, inUserTx }) =>
-      inUserTx(async (tx) => {
-        await tx.query("SELECT app.member_role_set($1, $2, $3, $4, $5)", [
-          params.workspace_id,
-          params.user_id,
-          body.role_key,
-          c.get("requestId"),
-          ipHmac(clientAddress),
-        ]);
-        return { user_id: params.user_id, role: body.role_key };
-      }),
+    handler: async ({ c, params, body, clientAddress, tx }) => {
+      await callDefiner(tx, "SELECT app.member_role_set($1, $2, $3, $4, $5)", [
+        params.workspace_id,
+        params.user_id,
+        body.role_key,
+        c.get("requestId"),
+        ipHmac(clientAddress),
+      ]);
+      return { user_id: params.user_id, role: body.role_key };
+    },
   });
   defineRoute(app, {
     method: "delete",
     path: "/api/v1/workspaces/{workspace_id}/members/{user_id}",
     policy: "step_up",
-    access: "user",
+    access: { workspace: "workspace_id", permission: "settings.manage" },
     params: memberParams,
-    handler: ({ c, params, clientAddress, inUserTx }) => {
+    handler: async ({ c, params, clientAddress, tx }) => {
       if (params.user_id === c.get("session").userId) {
         throw new Refusal("conflict", "removing yourself is leaving", { details: { reason: "use_leave" } });
       }
-      return inUserTx(async (tx) => {
-        await tx.query("SELECT app.member_remove($1, $2, $3, $4)", [
-          params.workspace_id,
-          params.user_id,
-          c.get("requestId"),
-          ipHmac(clientAddress),
-        ]);
-      });
+      await callDefiner(tx, "SELECT app.member_remove($1, $2, $3, $4)", [
+        params.workspace_id,
+        params.user_id,
+        c.get("requestId"),
+        ipHmac(clientAddress),
+      ]);
     },
   });
 }

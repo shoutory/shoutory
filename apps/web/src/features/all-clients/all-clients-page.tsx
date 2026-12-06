@@ -1,5 +1,4 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
@@ -136,11 +135,7 @@ function NewPost({ org }: { org: string }) {
       ? []
       : shell.workspaces.filter(
           (one) =>
-            one.organization_id === org &&
-            one.archived_at === null &&
-            (ROLE_PERMISSIONS as Record<string, readonly string[] | undefined>)[one.role]?.includes(
-              "posts.edit",
-            ),
+            one.organization_id === org && one.archived_at === null && one.permissions.includes("posts.edit"),
         );
   const none = offered.length === 0;
   return (

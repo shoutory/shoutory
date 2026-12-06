@@ -173,7 +173,7 @@ describe("what the job re-checks when it runs", () => {
     const reader = await signedUser(fx, "export-run-reader");
     const id = await fx.admin(async (a) => {
       const role = await a.query(
-        "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, 'audit-reader', 'Audit reader', ARRAY['audit.read']) RETURNING id",
+        "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, 'audit-reader', 'Audit reader', ARRAY['posts.view', 'audit.read']) RETURNING id",
         [ws],
       );
       await a.query(

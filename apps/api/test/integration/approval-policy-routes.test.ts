@@ -369,3 +369,40 @@ describe("what saving and turning off answer to a changed policy", () => {
     });
   });
 });
+
+describe("a step that names a custom role", () => {
+  const makeRole = async (permissions: string[]): Promise<string> => {
+    const made = await send(user("owner"), "POST", `/api/v1/workspaces/${ws}/roles`, {
+      name: `Step role ${crypto.randomUUID().slice(0, 8)}`,
+      permissions,
+    });
+    expect(made.status).toBe(201);
+    const { id } = ((await made.json()) as { data: { id: string } }).data;
+    const listed = (await (await send(user("owner"), "GET", `/api/v1/workspaces/${ws}/roles`)).json()) as {
+      data: { id: string; key: string }[];
+    };
+    const key = listed.data.find((role) => role.id === id)?.key ?? "";
+    expect(key).toMatch(/^custom_[0-9a-f]{25}$/);
+    return key;
+  };
+  const roleStep = (key: string) => saveBody({ steps: [{ kind: "role", min_approvals: 1, role_key: key }] });
+
+  it("an eligible custom role is saved and read back by its key", async () => {
+    await freshWorkspace();
+    const key = await makeRole(["posts.view", "posts.edit"]);
+    const saved = await send(user("owner"), "PUT", policyPath(ws), roleStep(key));
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const read = (await (await send(user("owner"), "GET", policyPath(ws))).json()) as {
+      data: { policy: { steps: { kind: string; role_key: string | null }[] } };
+    };
+    expect(read.data.policy.steps).toMatchObject([{ kind: "role", role_key: key }]);
+  });
+
+  it("a custom role that cannot decide is refused and nothing is saved", async () => {
+    await freshWorkspace();
+    const key = await makeRole(["posts.view"]);
+    const refused = await send(user("owner"), "PUT", policyPath(ws), roleStep(key));
+    expect(refused.status).toBe(400);
+    expect(await policyRows(ws)).toEqual([]);
+  });
+});

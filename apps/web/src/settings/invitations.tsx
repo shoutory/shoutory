@@ -10,13 +10,14 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedDateTime } from "../ui/localized";
 import { ConfirmChange, Listed, useHeadingFocus } from "./member-actions";
-import { ROLES } from "./roles";
+import { roleLabel } from "./roles";
 
 const invitationsSchema = z.array(
   z.object({
     id: z.string(),
     email: z.string(),
     role_key: z.string(),
+    role_name: z.string(),
     expires_at: z.iso.datetime({ offset: true }),
   }),
 );
@@ -37,13 +38,12 @@ function revokeCopy(error: ApiError) {
 function InvitationRow({ invitation, onRevoke }: { invitation: Invitation; onRevoke: () => void }) {
   const { i18n } = useLingui();
   const at = new Date(invitation.expires_at);
-  const role = ROLES[invitation.role_key as keyof typeof ROLES];
   return (
     <tr>
       <td className="py-2 pe-5 wrap-anywhere">
         <DirText dir="ltr">{invitation.email}</DirText>
       </td>
-      <td className="py-2 pe-5">{i18n._(role ?? ROLES.member)}</td>
+      <td className="py-2 pe-5">{roleLabel(i18n, invitation.role_key, invitation.role_name)}</td>
       <td className="py-2 pe-5">
         {at.getTime() < Date.now() ? (
           <Trans id="invitations.expired">Expired</Trans>

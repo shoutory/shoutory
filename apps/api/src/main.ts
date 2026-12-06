@@ -277,18 +277,28 @@ async function checkVideoTools(config: Config, logger: Logger): Promise<void> {
   await checkFfmpegPath(config.videoTools.ffmpeg);
 }
 
-async function startWorkerRole(
-  config: Config,
-  logger: Logger,
-  role: "worker" | "all",
-  env: NodeJS.ProcessEnv,
-): Promise<{ close(): Promise<void> }> {
+// The sessions of a member removed from an organization live in the auth role's schema, so the worker that ends them
+// holds that role's pool as well.
+function workerPools(config: Config, logger: Logger) {
   const url = databaseUrlOf(config, "worker").expose();
   const pool = createAppPool(
     url,
     (error) => logger.error({ err: error }, "worker database pool error"),
     WORKER_POOL_MAX,
   );
+  const authPool = createAppPool(databaseUrlOf(config, "auth").expose(), (error) =>
+    logger.error({ err: error }, "worker auth database pool error"),
+  );
+  return { url, pool, authPool };
+}
+
+async function startWorkerRole(
+  config: Config,
+  logger: Logger,
+  role: "worker" | "all",
+  env: NodeJS.ProcessEnv,
+): Promise<{ close(): Promise<void> }> {
+  const { url, pool, authPool } = workerPools(config, logger);
   // The same storage as the api reads: the image pipeline runs here, and a driver that cannot open stops the start.
   let storage: StorageDriver | undefined;
   try {
@@ -307,6 +317,7 @@ async function startWorkerRole(
     const worker = await startWorker({
       connectionString: url,
       pool,
+      authPool,
       logger,
       role,
       mail,
@@ -329,14 +340,14 @@ async function startWorkerRole(
       close: async () => {
         await worker.close();
         storage?.close?.();
-        await pool.end();
+        await Promise.all([pool.end(), authPool.end()]);
       },
     };
   } catch (error) {
     storage?.close?.();
-    await pool
-      .end()
-      .catch((endError: unknown) => logger.error({ err: endError }, "worker database pool did not close"));
+    await Promise.all([pool.end(), authPool.end()]).catch((endError: unknown) =>
+      logger.error({ err: endError }, "worker database pool did not close"),
+    );
     throw error;
   }
 }

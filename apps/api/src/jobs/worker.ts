@@ -40,12 +40,15 @@ import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from ".
 import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
+import { sessionsRevokeHandler } from "./sessions-revoke.js";
 import { createTargetDelivery, type TargetDelivery } from "./target-delivery.js";
 import { recomputeZones } from "./zone-recompute.js";
 
 export interface WorkerOptions {
   readonly connectionString: string;
   readonly pool: AppPool;
+  /** The auth role's pool: every worker that runs the outbox relay ends a removed member's sessions with it. */
+  readonly authPool: AppPool;
   readonly logger: Logger;
   readonly role: "worker" | "all";
   readonly media: Pick<PipelineDeps, "storage" | "scan" | "video" | "scratchDir"> & {
@@ -357,6 +360,7 @@ function deliveryOf(
 }
 
 type RelayHandlerDeps = Pick<WorkerOptions, "pool" | "logger" | "media" | "adapters" | "resolveTxt"> & {
+  readonly authPool: AppPool;
   readonly registry: Registry;
   readonly credentials: ReturnType<typeof createCredentialService>;
   readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
@@ -370,10 +374,12 @@ function relayHandlers({
   adapters = {},
   credentials,
   registry,
+  authPool,
   ...egress
 }: RelayHandlerDeps) {
   return {
     ...notificationHandlers({ pool }),
+    ...sessionsRevokeHandler(authPool),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
     "audit.export_requested": auditExportHandler({ pool, storage: media.storage, logger }),
     "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
@@ -385,6 +391,7 @@ function relayHandlers({
 export async function startWorker({
   connectionString,
   pool,
+  authPool,
   logger,
   role,
   media,
@@ -412,7 +419,8 @@ export async function startWorker({
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
-  const handlers = relayHandlers({ pool, logger, media, registry, adapters, credentials, ...egress });
+  const relayDeps = { pool, authPool, logger, media, registry, adapters, credentials, ...egress };
+  const handlers = relayHandlers(relayDeps);
   const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
   const sends = { pool, boss, registry, logger, adapters, ...egress, credentials, storage: media.storage };
   const ledger = createLedgerTick({

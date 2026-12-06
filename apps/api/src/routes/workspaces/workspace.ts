@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute, type InUserTx } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
+import { callDefiner, definerRefusal } from "../definer-refusal.js";
 import { createdAnswer, createKey, nameSchema, pageAnswer, pageQuery } from "../input.js";
 
 // Lowercased, as the tenant context does, so the caller's own workspace is found whatever the case of its id.
@@ -199,15 +199,17 @@ function registerArchive(app: App, auth: Pick<AuthService, "ipHmac">, action: "a
     method: "post",
     path: `/api/v1/workspaces/{workspace_id}/${action}`,
     policy: "session",
-    access: "user",
+    // Split, so a read scope passes an archived workspace: restoring one is the point of the route.
+    access: { workspace: "workspace_id", permission: "settings.manage", split: true },
     params,
-    handler: ({ c, params: { workspace_id }, clientAddress, inUserTx }) =>
-      inUserTx(async (tx) => {
-        const done = await tx.query<{ archived_at: Date | null }>(
+    handler: ({ c, params: { workspace_id }, clientAddress, scoped }) =>
+      scoped(false, async (tx) => {
+        const done = await callDefiner<{ archived_at: Date | null }>(
+          tx,
           `SELECT app.workspace_${action}($1, $2, $3) AS archived_at`,
           [workspace_id, c.get("requestId"), auth.ipHmac(clientAddress)],
         );
-        return { id: workspace_id, archived_at: done.rows[0]?.archived_at ?? null };
+        return { id: workspace_id, archived_at: done.archived_at ?? null };
       }),
   });
 }
@@ -222,7 +224,8 @@ export function registerWorkspaces(app: App, auth: Pick<AuthService, "ipHmac" | 
     handler: async ({ c, query, inUserTx }) => {
       const rows = await inUserTx(async (tx) => {
         const found = await tx.query<{ id: string }>(
-          `SELECT workspace_id AS id, organization_id, name, slug, role_key AS role, archived_at, avatar, organization_type
+          `SELECT workspace_id AS id, organization_id, name, slug, role_key AS role, role_name, permissions,
+                  archived_at, avatar, organization_type
              FROM app.my_workspaces($1, $2)`,
           [query.limit, query.cursor ?? null],
         );

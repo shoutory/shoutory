@@ -9,7 +9,7 @@ import { SubmitButton, useAction } from "../auth/auth-frame";
 import { type ApiError, keyedPost } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { ArchiveControl, ArchiveReason, archiveBlockedIn } from "../settings/archive";
-import { ROLES } from "../settings/roles";
+import { roleLabel } from "../settings/roles";
 import { WorkspaceAvatar } from "../settings/workspace-avatar";
 import { ArchivedMark } from "../shell/choice-list";
 import { type Organization, useShellData, type Workspace } from "../shell/shell-data";
@@ -181,7 +181,6 @@ const ROW_LINK = "inline-flex min-h-6 min-w-6 pointer-coarse:min-h-11 items-cent
 
 function ClientRow({ client, noteId }: { client: Workspace; noteId: string | undefined }) {
   const { i18n } = useLingui();
-  const role = ROLES[client.role as keyof typeof ROLES];
   return (
     <tr data-archived={client.archived_at ? "true" : undefined}>
       <td className="py-2 pe-5 wrap-anywhere">
@@ -196,7 +195,7 @@ function ClientRow({ client, noteId }: { client: Workspace; noteId: string | und
       <td className="py-2 pe-5">
         <DirText dir="ltr">{client.slug}</DirText>
       </td>
-      <td className="py-2 pe-5">{i18n._(role ?? ROLES.member)}</td>
+      <td className="py-2 pe-5">{roleLabel(i18n, client.role, client.role_name)}</td>
       <td className="py-2">
         <div className="flex flex-wrap items-center gap-3">
           <Link to={`/w/${client.id}/settings/general`} className={ROW_LINK}>

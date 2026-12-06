@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Api,
+  builtInRoles,
   byText,
   callsTo,
   click,
@@ -251,6 +252,36 @@ describe("changing a role", () => {
     await settle();
     const bodies = callsTo(stub, "PATCH", "/members/u3").map(([, init]) => JSON.parse(String(init?.body)));
     expect(bodies).toEqual([{ role_key: "viewer" }, { role_key: "viewer" }]);
+  });
+});
+
+describe("changing a role waits for the roles", () => {
+  it("while the roles load, a role control is unavailable, says why and sends nothing", async () => {
+    const { stub, host } = await openMembers("admin", {
+      roles: () => new Promise<Response>(() => undefined),
+    });
+    const row = rowOf(host, "Editor Three");
+    expect(selectTrigger(row, "Role").getAttribute("aria-disabled")).toBe("true");
+    expect(row.textContent).toMatch(/loading roles/i);
+    click(selectTrigger(row, "Role"));
+    expect(optionTexts()).toEqual([]);
+    expect(callsTo(stub, "PATCH", "/members/u3")).toHaveLength(0);
+  });
+
+  it("a failed read shows the error panel with Retry, keeps the controls unavailable, and Retry frees them", async () => {
+    let fail = true;
+    const { stub, host } = await openMembers("admin", {
+      roles: () => (fail ? refusal("service_unavailable", 503) : json({ data: builtInRoles() })),
+    });
+    expect(host.querySelector('main [role="alert"]')).not.toBeNull();
+    const row = rowOf(host, "Editor Three");
+    expect(selectTrigger(row, "Role").getAttribute("aria-disabled")).toBe("true");
+    fail = false;
+    click(byText(host, "main button", "Retry"));
+    await settle();
+    expect(callsTo(stub, "GET", "/roles")).toHaveLength(2);
+    expect(host.querySelector('main [role="alert"]')).toBeNull();
+    expect(selectTrigger(rowOf(host, "Editor Three"), "Role").getAttribute("aria-disabled")).not.toBe("true");
   });
 });
 

@@ -4,23 +4,24 @@ import { useState } from "react";
 import { GridList, GridListItem, Button as PlainButton, useDragAndDrop } from "react-aria-components";
 import { formatNumber } from "../../../i18n/i18n";
 import type { Member } from "../../../settings/members";
-import { ROLES } from "../../../settings/roles";
+import type { RoleRow } from "../../../settings/roles";
 import { Button } from "../../../ui/button";
 import { useFormatPrefs } from "../../../ui/localized";
 import { type Draft, type DraftStep, moveStep, planOf } from "./policy-data";
-import { type MemberRead, StepDialog, useMemberName } from "./step-dialog";
+import { type MemberRead, type RoleRead, StepDialog, useMemberName, useRoleName } from "./step-dialog";
 
 const isolate = (text: string) => `⁨${text}⁩`;
 
 /** One step in a sentence, the same words in a row of the list and in the preview. */
-function useSentence(members: readonly Member[]) {
-  const { t, i18n } = useLingui();
+function useSentence(members: readonly Member[], roles: readonly RoleRow[]) {
+  const { t } = useLingui();
   const prefs = useFormatPrefs();
   const nameOf = useMemberName(members);
+  const roleName = useRoleName(roles);
   return (step: PlannedStep): string => {
     const count = formatNumber(step.minApprovals, prefs);
     if (step.roleKey !== null) {
-      const role = i18n._(ROLES[step.roleKey as keyof typeof ROLES]);
+      const role = roleName(step.roleKey);
       return t({
         id: "approval.sentence.role",
         message: `At least ${count} from anyone with the ${role} role`,
@@ -32,9 +33,17 @@ function useSentence(members: readonly Member[]) {
 }
 
 /** What a post would go through, in order: shown beside the editor so a change is seen before it is saved. */
-export function Preview({ draft, members }: { draft: Draft; members: readonly Member[] }) {
+export function Preview({
+  draft,
+  members,
+  roles,
+}: {
+  draft: Draft;
+  members: readonly Member[];
+  roles: readonly RoleRow[];
+}) {
   const { t } = useLingui();
-  const sentence = useSentence(members);
+  const sentence = useSentence(members, roles);
   const prefs = useFormatPrefs();
   return (
     <section
@@ -157,15 +166,20 @@ function useReorder(steps: DraftStep[], move: (from: number, to: number) => void
 export function StepList({
   steps,
   members,
+  roles,
   onChange,
 }: {
   steps: DraftStep[];
   members: MemberRead;
+  roles: RoleRead;
   onChange: (steps: DraftStep[]) => void;
 }) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
-  const sentence = useSentence(members.state.status === "done" ? members.state.data : []);
+  const sentence = useSentence(
+    members.state.status === "done" ? members.state.data : [],
+    roles.state.status === "done" ? roles.state.data : [],
+  );
   const [announced, setAnnounced] = useState("");
   const [editing, setEditing] = useState<DraftStep | "new" | null>(null);
   const plan = planOf(steps);
@@ -208,6 +222,7 @@ export function StepList({
         <StepDialog
           step={editing === "new" ? null : editing}
           members={members}
+          roles={roles}
           onClose={() => setEditing(null)}
           onSave={(saved) => {
             onChange(

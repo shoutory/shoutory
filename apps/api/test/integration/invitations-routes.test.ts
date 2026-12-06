@@ -3,6 +3,7 @@ import { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ipSubject } from "../../src/auth/throttle.js";
+import { TEMPLATES } from "../../src/mail/templates.js";
 import {
   addWorkspaceMember,
   seedOrganization,
@@ -116,6 +117,34 @@ describe("the token", () => {
     ["a role_key in the body", ACCEPT, { token: "abc", role_key: "admin" }],
   ])("accept refuses %s with 400", async (_label, path, body) => {
     expect((await send(admin, "POST", path, body)).status).toBe(400);
+  });
+});
+
+describe("an invitation to a custom role", () => {
+  it("carries the role's name in the mail and the list, never the key", async () => {
+    const name = `Social reviewer ${unique("name")}`;
+    const made = await send(owner, "POST", `${base(ws)}/roles`, { name, permissions: ["posts.view"] });
+    expect(made.status).toBe(201);
+    const roles = (await (await send(owner, "GET", `${base(ws)}/roles`)).json()) as {
+      data: { key: string; name: string }[];
+    };
+    const key = roles.data.find((role) => role.name === name)?.key ?? "";
+    const email = newEmail();
+    const answer = await send(admin, "POST", `${base(ws)}/invitations`, { email, role_key: key });
+    expect(answer.status).toBe(201);
+    const queued = await fx.admin(
+      async (client) =>
+        (await client.query("SELECT vars FROM app.email_outbox WHERE recipient = $1", [email])).rows[0]
+          ?.vars as Record<string, string>,
+    );
+    expect(queued.roleName).toBe(name);
+    const { text } = TEMPLATES.invitation.render("en", "LINK", queued as never);
+    expect(text).toContain(name);
+    expect(text).not.toContain(key);
+    const listed = (await (await send(admin, "GET", `${base(ws)}/invitations`)).json()) as {
+      data: { email: string; role_name: string }[];
+    };
+    expect(listed.data.find((row) => row.email === email)?.role_name).toBe(name);
   });
 });
 

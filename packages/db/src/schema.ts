@@ -206,6 +206,23 @@ export const organizationMembers = app.table(
   (table) => [primaryKey({ columns: [table.organizationId, table.userId] })],
 );
 
+export const organizationInvitations = app.table("organization_invitations", {
+  id: id(),
+  organizationId: uuid("organization_id")
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  orgRole: text("org_role").notNull(),
+  tokenHash: bytea("token_hash").notNull(),
+  expiresAt: stamp("expires_at").notNull(),
+  acceptedAt: stamp("accepted_at"),
+  acceptedBy: uuid("accepted_by").references(() => authUser.id),
+  revokedAt: stamp("revoked_at"),
+  invitedBy: uuid("invited_by")
+    .notNull()
+    .references(() => authUser.id),
+});
+
 export const workspaces = app.table("workspaces", {
   id: id(),
   organizationId: uuid("organization_id")
@@ -233,6 +250,7 @@ export const roles = app.table("roles", {
   key: text("key").notNull(),
   name: text("name").notNull(),
   permissions: text("permissions").array().notNull(),
+  archivedAt: stamp("archived_at"),
 });
 
 export const workspaceMembers = app.table("workspace_members", {

@@ -50,7 +50,7 @@ beforeAll(async () => {
   await withAdminClient(env, db.name, async (admin) => {
     await seedMembers(admin);
     await admin.query(
-      "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, 'custom-m06a', 'Custom', '{}')",
+      "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, 'custom-m06a', 'Custom', '{posts.view}')",
       [WA],
     );
   });
@@ -196,8 +196,8 @@ describe("accept: the answers are fixed by who asks and in what state the row is
     expect(await rows(COUNT)).toEqual(before);
   });
 
-  it("a forged token, a planted owner row and a non-built-in role row answer with one identical message", async () => {
-    const tokens = ACCEPT_CASES.slice(0, 3).map((c) => `accept-${c.title}`);
+  it("a forged token and a planted owner row answer with one identical message", async () => {
+    const tokens = ACCEPT_CASES.slice(0, 2).map((c) => `accept-${c.title}`);
     const messages = await Promise.all(
       tokens.map(async (token) => {
         const result = await attempt(app(), asUser(U.invitee), ACCEPT, [digestOf(token)]);

@@ -7,6 +7,19 @@ const dialog = () => document.querySelector('[role="dialog"]');
 const search = () => document.querySelector<HTMLInputElement>('[role="dialog"] input') as HTMLInputElement;
 const options = () => [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
 
+// A list that scrolls needs a keyboard stop, and the options take virtual focus from the search field, so the list does
+// not scroll on its own: a long one scrolls the dialog, which holds the search field.
+describe("the command palette list", () => {
+  it("has no scroll of its own", async () => {
+    stubApi();
+    await openApp("/w/w1");
+    press(document.body, "k", { ctrlKey: true });
+    const list = document.querySelector<HTMLElement>('[role="dialog"] [role="listbox"]');
+    expect(list).not.toBeNull();
+    expect(list?.className).not.toMatch(/overflow|max-h/);
+  });
+});
+
 describe("the command palette", () => {
   it.each([
     ["Ctrl+K", { ctrlKey: true }],

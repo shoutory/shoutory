@@ -341,7 +341,7 @@ function registerOverride(
     method: "post",
     path: `${BASE}/override`,
     policy: "step_up",
-    access: { workspace: "workspace_id", permission: "approval.decide" },
+    access: { workspace: "workspace_id", permission: "publish.override" },
     params,
     body: overrideBody,
     handler: async ({ c, tx, scope, params: ids, body }) => {

@@ -140,6 +140,10 @@ describe("the invitation", () => {
     ["ar", "editor", "محرّر"],
     ["en", "approver", "Approver"],
     ["ar", "viewer", "مشاهد"],
+    ["en", "member", "Member"],
+    ["ar", "member", "عضو"],
+    ["en", "billing", "Billing"],
+    ["ar", "billing", "الفوترة"],
   ] as const)("in %s names the built-in role %s as %s", (locale, role, label) => {
     expect(render(locale, role).text).toContain(`${FSI}${label}${PDI}`);
   });
@@ -149,6 +153,21 @@ describe("the invitation", () => {
     (locale) => {
       expect(render(locale, "seo-lead").text).toContain(`${FSI}seo-lead${PDI}`);
       expect(render(locale, `seo${PDI}-lead`).text).toContain(`${FSI}seo-lead${PDI}`);
+    },
+  );
+
+  it.each(["en", "ar"] as const)(
+    "in %s names a custom role by the name its workspace gave it, never by its key, on one line",
+    (locale) => {
+      const key = "custom_0f1e2d3c4b5a69788796a5b4c";
+      const { text } = TEMPLATES.invitation.render(locale, LINK, {
+        workspaceName: "Copy Room 1",
+        role: key,
+        roleName: `Social\n\nreviewer${PDI}`,
+      });
+      expect(text).toContain(`${FSI}Social reviewer${PDI}`);
+      expect(text).not.toContain(key);
+      expect(text.trim().split(/\n{2,}/)).toHaveLength(3);
     },
   );
 

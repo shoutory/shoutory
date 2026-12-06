@@ -27,13 +27,6 @@ export const ACCEPT_CASES: AcceptCase[] = [
     message: NOT_INVITABLE,
   },
   {
-    title: "a planted non-built-in role row",
-    planted: { token: "", role: "custom-m06a" },
-    caller: U.invitee,
-    state: "42501",
-    message: NOT_INVITABLE,
-  },
-  {
     title: "another account on a live row",
     planted: { token: "" },
     caller: U.outsider,

@@ -5,7 +5,6 @@ import {
   type ApprovalPolicyInput,
   type ApprovalStep,
   type approvalPolicyAnswer,
-  STEP_ROLE_KEYS,
   stepPlan,
 } from "@shoutory/core/approval/policy";
 import type { z } from "zod";
@@ -16,17 +15,17 @@ import type { Member } from "../../../settings/members";
 // obviously wrong draft from being sent.
 export type PolicyAnswer = z.infer<typeof approvalPolicyAnswer>;
 type Policy = NonNullable<PolicyAnswer["policy"]>;
-type RoleKey = (typeof STEP_ROLE_KEYS)[number];
 
-/** Roles that may decide, so the members a picker offers. A Viewer never can. */
-const DECIDING_ROLES = new Set<string>(STEP_ROLE_KEYS);
-export const canDecide = (member: Member) => member.status === "active" && DECIDING_ROLES.has(member.role);
+/** A role decides a step when it holds approval.decide or posts.edit, as the server checks; a Viewer never does. */
+export const mayDecide = (codes: readonly string[]) =>
+  codes.includes("approval.decide") || codes.includes("posts.edit");
+export const canDecide = (member: Member) => member.status === "active" && mayDecide(member.permissions);
 
 export interface DraftStep {
   /** Identity on screen only: it keeps a step's row through a reorder and is never sent. */
   readonly key: string;
   kind: "members" | "role";
-  role_key: RoleKey;
+  role_key: string;
   approver_ids: string[];
   min_approvals: number;
 }

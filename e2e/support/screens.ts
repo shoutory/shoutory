@@ -1513,6 +1513,7 @@ export const SCREENS: readonly Screen[] = [
   },
   signedOut("social-error", "/auth/social/error", "/auth/social/error?reason=not_linked"),
   signedOut("invite", "/invite/:token", `/invite/${LINK_PART}`),
+  signedOut("org-invite", "/org-invite/:token", `/org-invite/${LINK_PART}`),
   signedOut("session-expired", "/session-expired"),
   signedOut("about", "/about"),
   signedOut("not-found", "*", "/no-such-screen"),
@@ -1574,6 +1575,9 @@ export const SCREENS: readonly Screen[] = [
     "members-scroll",
     "invitations-scroll",
   ]),
+  founder("roles", "/w/:ws/settings/roles", (c) => `/w/${c.workspace}/settings/roles`, ["roles-scroll"]),
+  // The invitations table is only there when an invitation is pending, and none is on this screen.
+  founder("org-members", "/o/:org/members", (c) => `/o/${c.organization}/members`, ["org-members-scroll"]),
   {
     id: "share-links",
     pattern: "/w/:ws/settings/share-links",
@@ -2095,6 +2099,15 @@ export const DIALOGS: readonly Dialog[] = [
     titleId: "invite.title",
     open: async (page) => {
       await page.getByTestId("invite-open").click();
+      await dialog(page);
+    },
+  },
+  {
+    id: "role-new",
+    screen: "roles",
+    titleId: "roles.new_title",
+    open: async (page) => {
+      await page.getByTestId("role-new").click();
       await dialog(page);
     },
   },

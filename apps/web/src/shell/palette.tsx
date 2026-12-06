@@ -68,7 +68,9 @@ export function Palette({ workspaces }: { workspaces: Workspace[] }) {
                 <Trans id="shell.palette.empty">Nothing found</Trans>
               </p>
             )}
-            className="max-h-72 overflow-auto p-2 outline-none"
+            // No scroll of its own: a long list scrolls the dialog, which holds the search field, so the scrolling
+            // region has something a keyboard can reach.
+            className="p-2 outline-none"
           >
             {(workspace: Workspace) => (
               <ListBoxItem

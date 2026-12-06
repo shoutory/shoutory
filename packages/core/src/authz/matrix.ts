@@ -16,6 +16,8 @@ export const PERMISSIONS = [
   "keys.auto_approve",
   "settings.manage",
   "audit.read",
+  "portal.manage",
+  "share.manage",
   "workspace.danger",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -23,7 +25,12 @@ export type Permission = (typeof PERMISSIONS)[number];
 export const WORKSPACE_ROLES = ["owner", "admin", "editor", "approver", "viewer"] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
-const ADMIN_LACKS: readonly Permission[] = ["publish.override", "keys.auto_approve", "workspace.danger"];
+/** The codes only the Owner holds: no custom role and no Admin may hold one. */
+export const ADMIN_LACKS: readonly Permission[] = [
+  "publish.override",
+  "keys.auto_approve",
+  "workspace.danger",
+];
 
 export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, readonly Permission[]>> = {
   owner: PERMISSIONS,

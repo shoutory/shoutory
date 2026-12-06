@@ -8,6 +8,7 @@ import { useStepUp } from "../../../auth/step-up";
 import { ApiError, request, requestPages } from "../../../http/client";
 import { NotFoundPage } from "../../../pages/system-pages";
 import { type Member, membersSchema } from "../../../settings/members";
+import { rolesSchema } from "../../../settings/roles";
 import { useOnline } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
@@ -27,7 +28,7 @@ import {
 } from "./policy-data";
 import { Preview, StepList } from "./policy-steps";
 import { TurnOffDialog } from "./policy-turn-off";
-import type { MemberRead } from "./step-dialog";
+import type { MemberRead, RoleRead } from "./step-dialog";
 
 function useOriginWords(): Record<(typeof APPROVAL_ORIGINS)[number], string> {
   const { t } = useLingui();
@@ -194,12 +195,14 @@ function PolicyForm({
   ws,
   answer,
   members,
+  roles,
   onReload,
   onTurnedOff,
 }: {
   ws: string;
   answer: PolicyAnswer;
   members: MemberRead;
+  roles: RoleRead;
   onReload: () => void;
   onTurnedOff: () => void;
 }) {
@@ -228,8 +231,13 @@ function PolicyForm({
       <LeaveGuard dirty={dirty} />
       <Toggles draft={draft} onChange={edit} />
       <Origins draft={draft} onChange={(origins) => edit({ ...draft, origins })} />
-      <StepList steps={draft.steps} members={members} onChange={(steps) => edit({ ...draft, steps })} />
-      <Preview draft={draft} members={list} />
+      <StepList
+        steps={draft.steps}
+        members={members}
+        roles={roles}
+        onChange={(steps) => edit({ ...draft, steps })}
+      />
+      <Preview draft={draft} members={list} roles={roles.state.status === "done" ? roles.state.data : []} />
       {save.refused ? <Refusal error={save.refused} onReload={onReload} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
@@ -304,6 +312,7 @@ function Editor({ ws }: { ws: string }) {
     0,
     requestPages,
   );
+  const roles = useLoad(rolesSchema, `/api/v1/workspaces/${ws}/roles`);
   const [off, setOff] = useState(false);
   if (load.state.status === "failed") {
     if (load.state.error.state === "forbidden") return <Denied />;
@@ -343,6 +352,7 @@ function Editor({ ws }: { ws: string }) {
         ws={ws}
         answer={load.state.data}
         members={members}
+        roles={roles}
         onReload={load.reload}
         onTurnedOff={() => {
           setOff(true);

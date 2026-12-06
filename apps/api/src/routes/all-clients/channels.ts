@@ -60,8 +60,8 @@ export function registerChannelHealth(app: App, providers: Readonly<Record<strin
     params: organizationParams,
     query,
     handler: async ({ c, tx, scope, query: asked }) => {
-      const roles = new Map(scope.workspaces.map((one) => [one.workspace_id, one.role_key]));
-      const visible = [...roles].filter(([, role]) => permitted(role, "channels.view")).map(([id]) => id);
+      const held = new Map(scope.workspaces.map((one) => [one.workspace_id, one.permissions]));
+      const visible = [...held].filter(([, codes]) => permitted(codes, "channels.view")).map(([id]) => id);
       const waiting = await tx.query<Found>(WAITING, [visible]);
       const expiring = await tx.query<Found>(EXPIRING, [visible]);
       const truncated = waiting.rows.length > CAP || expiring.rows.length > CAP;
@@ -69,7 +69,7 @@ export function registerChannelHealth(app: App, providers: Readonly<Record<strin
       const providerOf = (row: Found) =>
         Object.hasOwn(providers, row.provider_id) ? providers[row.provider_id] : undefined;
       const connect = (row: Found) =>
-        permitted(roles.get(row.workspace_id) ?? "", "channels.manage") &&
+        permitted(held.get(row.workspace_id) ?? [], "channels.manage") &&
         providerOf(row)?.adapter.connect !== undefined;
       const pasted = (row: Found) => {
         const method = providerOf(row)?.manifest.auth.method;
