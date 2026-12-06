@@ -195,12 +195,15 @@ const shareScreen = (
   path: string,
   answer: unknown,
   scrollRegions: readonly string[] = [],
+  // A screen that shows the week it is opened in takes the fixed instant the other calendar screens take.
+  pinClock = false,
 ): Screen => ({
   id,
   pattern,
   audience: "signed-out",
   scrollRegions,
   open: async (page, context) => {
+    if (pinClock) await page.clock.setFixedTime(FIXED_NOW);
     await page.route("**/api/share/**", (route) => route.fulfill({ json: { data: answer } }));
     await visit(() => path)(page, context);
   },
@@ -1237,7 +1240,14 @@ export const SCREENS: readonly Screen[] = [
   portalScreen("portal", "/portal", "/portal"),
   portalScreen("portal-decided", "/portal/decided", "/portal/decided"),
   portalScreen("portal-request", "/portal/r/:request", `/portal/r/${PORTAL_REQUEST}`),
-  shareScreen("share-calendar", "/share/calendar", "/share/calendar", SHARE_CALENDAR, ["calendar-grid"]),
+  shareScreen(
+    "share-calendar",
+    "/share/calendar",
+    "/share/calendar",
+    SHARE_CALENDAR,
+    ["calendar-grid"],
+    true,
+  ),
   shareScreen("share-preview", "/share/preview", "/share/preview", SHARE_PREVIEW),
   shareScreen("share-connect", "/share/connect", "/share/connect", SHARE_CONNECT),
   {
