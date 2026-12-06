@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { posix, win32 } from "node:path";
 import { z } from "zod";
+import { AuditKeyError, type AuditKeys, parseAuditKeys } from "../audit/signing.js";
 import { SealedSecret } from "../crypto/envelope.js";
 import { EnvKeyProvider, KeyError, type KeyProvider } from "../crypto/keys.js";
 import { isMetadataOrLinkLocal } from "../net/address.js";
@@ -74,6 +75,7 @@ const URL_ROLES: Readonly<Record<"api" | "worker" | "all", readonly Role[]>> = {
 // Covers every database URL and password name, not only the ones this process needs: an operator may still set them.
 export const SECRET_VARIABLES: readonly string[] = [
   ...Object.keys(schema.shape),
+  "SHOUTORY_AUDIT_SIGNING_KEY",
   ...ROLES.map((r) => roleVariable("SHOUTORY_DATABASE_PASSWORD_", r)),
   ...ROLES.map((r) => roleVariable("SHOUTORY_DATABASE_URL_", r)),
 ];
@@ -321,6 +323,7 @@ export interface Config {
   egressAllowCidrs: readonly string[];
   webRoot: string | undefined;
   keys: KeyProvider;
+  auditKeys: AuditKeys;
   hmacPepper: SealedSecret;
   sessionSecret: SealedSecret;
   smtpUrl: SealedSecret;
@@ -354,6 +357,15 @@ export function parseKeyRing(env: Env): KeyProvider {
   } catch (error) {
     if (error instanceof KeyError)
       throw new ConfigError(error.variable ?? "SHOUTORY_ACTIVE_KEY_ID", error.message);
+    throw error;
+  }
+}
+
+function parseAuditKeysEnv(env: Env): AuditKeys {
+  try {
+    return parseAuditKeys(env);
+  } catch (error) {
+    if (error instanceof AuditKeyError) throw new ConfigError(error.variable, error.message);
     throw error;
   }
 }
@@ -411,6 +423,7 @@ export function parseEnv(env: Env): Config {
     egressAllowCidrs: http.data.SHOUTORY_EGRESS_ALLOW_CIDRS,
     webRoot: http.data.SHOUTORY_WEB_ROOT,
     keys: parseKeyRing(env),
+    auditKeys: parseAuditKeysEnv(env),
     hmacPepper: secret("SHOUTORY_HMAC_PEPPER"),
     sessionSecret: secret("SHOUTORY_SESSION_SECRET"),
     smtpUrl: secret("SHOUTORY_SMTP_URL"),

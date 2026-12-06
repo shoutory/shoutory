@@ -142,6 +142,8 @@ interface Definer {
   helper?: true;
   /** A function that waits for row locks gives up after this long, set on the function itself. */
   lockTimeout?: string;
+  /** A function that scans a day of the log gives up after this long, set on the function itself. */
+  statementTimeout?: string;
 }
 const AUTH_APP_WORKER = ["shoutory_auth", "shoutory_app", "shoutory_worker"];
 const SEALED_LINK =
@@ -306,7 +308,96 @@ const DEFINERS: Definer[] = [
     args: RESEAL_WRITE.replace("p_id uuid", "p_id text"),
     callers: ["shoutory_worker"],
   },
-  { name: "audit_chain_check", args: "day date", callers: ["shoutory_owner"] },
+  {
+    name: "audit_chain_check",
+    args: "day date, only_workspace uuid, scoped boolean",
+    callers: ["shoutory_owner"],
+  },
+  { name: "audit_actor_labels", args: "p_ids uuid[]", callers: ["shoutory_app"] },
+  { name: "audit_day_chains", args: "p_day date", callers: ["shoutory_owner"], statementTimeout: "10min" },
+  { name: "audit_retention_get", args: "p_workspace uuid", callers: ["shoutory_app"] },
+  {
+    name: "audit_export_request",
+    args: "p_workspace uuid, p_from date, p_to date, p_now timestamp with time zone, p_cap integer, p_lease_seconds integer, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "audit_export_claim",
+    args: "p_export uuid, p_workspace uuid, p_now timestamp with time zone, p_lease_seconds integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "audit_export_page",
+    args: "p_export uuid, p_workspace uuid, p_now timestamp with time zone, p_after_at timestamp with time zone, p_after_id uuid, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "audit_export_keys_named", args: "p_keys text[]", callers: ["shoutory_worker"] },
+  {
+    name: "audit_export_end",
+    args: "p_export uuid, p_workspace uuid, p_claimed text, p_ready boolean, p_reason text, p_rows integer, p_bytes bigint, p_expires_at timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "audit_exports_expired",
+    args: "p_now timestamp with time zone, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "audit_export_remove", args: "p_export uuid, p_workspace uuid", callers: ["shoutory_worker"] },
+  {
+    name: "audit_retention_set",
+    args: "p_workspace uuid, p_months integer, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "audit_retention_floor_get", args: "p_org uuid", callers: ["shoutory_app"] },
+  {
+    name: "audit_retention_floor_set",
+    args: "p_org uuid, p_months integer, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "audit_org_log",
+    args: "p_org uuid, p_limit integer, p_cursor uuid, p_now timestamp with time zone, p_actor text, p_action text, p_resource_kind text, p_resource_id text, p_from date, p_to date",
+    callers: ["shoutory_app"],
+    statementTimeout: "10s",
+  },
+  { name: "audit_longest_window", args: "", callers: ["shoutory_worker"] },
+  {
+    name: "audit_heads_gone",
+    args: "p_days jsonb, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "audit_effective_retention",
+    args: "p_workspace uuid",
+    callers: ["shoutory_app", "shoutory_worker"],
+  },
+  {
+    name: "audit_retention_cutoff",
+    args: "p_workspace uuid, p_now timestamp with time zone",
+    callers: ["shoutory_app", "shoutory_worker"],
+  },
+  {
+    name: "audit_verify_day",
+    args: "p_workspace uuid, p_day date",
+    callers: ["shoutory_app"],
+    statementTimeout: "10s",
+  },
+  {
+    name: "audit_heads_unsigned",
+    args: "p_cutoff date, p_limit integer, p_after_day date, p_after_workspace uuid",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "audit_head_check",
+    args: "p_workspace uuid, p_day date",
+    callers: ["shoutory_worker"],
+    statementTimeout: "10s",
+  },
+  {
+    name: "audit_head_sign",
+    args: "p_workspace uuid, p_day date, p_head bytea, p_signature bytea, p_alg text, p_key_id text",
+    callers: ["shoutory_worker"],
+  },
   { name: "worker_heartbeat", args: "worker_id text, role text", callers: ["shoutory_worker"] },
   { name: "zone_recompute_candidates", args: "p_after uuid, p_limit integer", callers: ["shoutory_worker"] },
   {
@@ -1351,6 +1442,7 @@ describe("row security catalog: definers", () => {
           proconfig: [
             `search_path=${d.helper ? "pg_catalog, pg_temp" : "pg_catalog, app, pg_temp"}`,
             ...(d.lockTimeout === undefined ? [] : [`lock_timeout=${d.lockTimeout}`]),
+            ...(d.statementTimeout === undefined ? [] : [`statement_timeout=${d.statementTimeout}`]),
           ],
         },
       ]);

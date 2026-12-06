@@ -200,6 +200,113 @@ describe("ownership and leaf privileges", () => {
   });
 });
 
+// The trigger already refuses TRUNCATE for everyone; this pins the privileges themselves, so a dropped or detached
+// partition and a rewritten head are refused to every runtime role too (only purge_expired drops a leaf).
+describe("no runtime role can empty, drop, detach or rewrite the audit tables", () => {
+  const t = useDatabase();
+  const ROLES = ["app", "worker", "auth", "readonly"] as const;
+  const leafName = async () =>
+    (await t.rows(`SELECT inhrelid::regclass::text AS name FROM (${LEAVES}) l ORDER BY 1 LIMIT 1`))[0]
+      ?.name as string;
+
+  it.each(ROLES)(
+    "the %s role is refused TRUNCATE, DROP and DETACH PARTITION, with the tables unchanged",
+    async (role) => {
+      const leaf = await leafName();
+      const pool = t.db().pool(role);
+      for (const sql of [
+        "TRUNCATE app.audit_logs",
+        `TRUNCATE ${leaf}`,
+        "TRUNCATE app.audit_heads",
+        `DROP TABLE ${leaf}`,
+        "DROP TABLE app.audit_logs",
+        "DROP TABLE app.audit_heads",
+        `ALTER TABLE app.audit_logs DETACH PARTITION ${leaf}`,
+      ]) {
+        await expect(pool.query(sql), sql).rejects.toMatchObject({ code: "42501" });
+      }
+      expect(
+        await t.rows(`SELECT count(*)::int AS n FROM (${LEAVES}) l WHERE inhrelid = '${leaf}'::regclass`),
+      ).toEqual([{ n: 1 }]);
+    },
+  );
+
+  it("no runtime role holds a write, truncate or trigger privilege on the log, its leaves or the heads", async () => {
+    const held = await t.rows(
+      `SELECT c.oid::regclass::text AS rel, r.rolname AS role, p AS privilege
+       FROM pg_class c CROSS JOIN pg_roles r CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'TRIGGER', 'REFERENCES']) AS p
+       WHERE r.rolname = ANY ($1) AND has_table_privilege(r.oid, c.oid, p)
+         AND (c.oid IN ('app.audit_logs'::regclass, 'app.audit_heads'::regclass) OR c.oid IN (${LEAVES}))`,
+      [RUNTIME_ROLES],
+    );
+    expect(held).toEqual([]);
+  });
+});
+
+describe("the chain check of one workspace", () => {
+  const t = useDatabase();
+
+  it("reads a workspace's chain and the instance chain through an index on the log, never a scan of it", async () => {
+    const plans = await t.admin(async (a) => {
+      // Enough other chains that the index on the workspace is the cheapest way in, whatever the table's size.
+      await a.query(
+        `INSERT INTO app.audit_logs (at, workspace_id, actor_kind, actor_ref, action, resource_kind, resource_id,
+           prev_hash, hash)
+         SELECT now(), CASE WHEN n % 100 = 0 THEN NULL WHEN n % 100 = 1 THEN $1::uuid ELSE uuidv7() END,
+           'user', 'chain-plan', 'post.created', 'post', 'chain-plan-' || n, decode(repeat('00', 32), 'hex'),
+           decode(repeat('01', 32), 'hex')
+         FROM generate_series(1, 5000) AS n`,
+        [WA],
+      );
+      await a.query("ANALYZE app.audit_logs");
+      const logged: string[] = [];
+      a.on("notice", (note) => logged.push(note.message ?? ""));
+      for (const setting of [
+        "LOAD 'auto_explain'",
+        "SET auto_explain.log_min_duration = 0",
+        "SET auto_explain.log_nested_statements = on",
+        "SET client_min_messages = log",
+        "SET enable_seqscan = off",
+      ])
+        await a.query(setting);
+      for (const only of [WA, null])
+        await a.query(`SELECT * FROM app.audit_chain_check(${TODAY}, $1, true)`, [only]);
+      return logged.filter((message) => message.includes("audit_logs"));
+    });
+    expect(plans).toHaveLength(2);
+    for (const plan of plans) {
+      expect(plan).toMatch(/Index Scan using audit_logs\S*workspace\S* on audit_logs\S+ l/);
+      expect(plan).not.toMatch(/Seq Scan on audit_logs/);
+    }
+  });
+});
+
+describe("the search indexes of the audit log", () => {
+  const t = useDatabase();
+  const SEARCHES = [
+    ["a person's entries", "(workspace_id, actor_ref, at DESC)"],
+    ["an action's entries", "(workspace_id, action, at DESC)"],
+    ["the entries written for an organization", "(organization_id, at DESC) WHERE (workspace_id IS NULL)"],
+  ] as const;
+
+  it.each(SEARCHES)("%s have an index on the table and on every leaf", async (_what, definition) => {
+    const tables = await t.rows(
+      `SELECT 'app.audit_logs' AS name UNION ALL SELECT inhrelid::regclass::text FROM (${LEAVES}) l`,
+    );
+    const defs = await t.rows(
+      "SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'app' AND tablename LIKE 'audit_logs%'",
+    );
+    for (const { name } of tables) {
+      const short = String(name).replace("app.", "");
+      const own = defs.filter((row) => row.tablename === short).map((row) => String(row.indexdef));
+      expect(
+        own.some((def) => def.includes(definition)),
+        `${name}: ${definition}`,
+      ).toBe(true);
+    }
+  });
+});
+
 describe("the hash chain", () => {
   const t = useDatabase();
   const headOf = (workspace: string) =>

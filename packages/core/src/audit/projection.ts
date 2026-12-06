@@ -1,0 +1,166 @@
+import type { AuditAction } from "./actions.js";
+
+// The metadata keys of each action a reader may see, one entry for every action: an action that writes no metadata lists
+// none, and a new action does not compile until it says so. A key joins its action's list only when someone has checked
+// what the key can hold, so no token, address or free text leaves by accident; a key a writer adds and the list lacks
+// fails the audit-metadata contract.
+const NONE: readonly string[] = [];
+const POST = ["post_id"] as const;
+const AUTH = ["method", "provider"] as const;
+const CHANNEL = ["provider_id"] as const;
+const CHANNEL_WAS = ["provider_id", "was"] as const;
+const SCHEDULED = ["variants", "outcome"] as const;
+const VERSION = ["version"] as const;
+const ROLE = ["role"] as const;
+const FROM_TO = ["from", "to"] as const;
+const PORTAL_GRANT = ["portal_contact_id", "scope", "expires_at"] as const;
+export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]>> = {
+  "approval.decided": [...POST, "decision", "step_no", "outcome", "portal_grant_id"],
+  "approval.owner_override_changed": NONE,
+  "approval.owner_override_used": POST,
+  "approval.policy_deactivated": VERSION,
+  "approval.policy_saved": VERSION,
+  "approval.requested": POST,
+  "approval.undone": [...POST, "step_no", "portal_grant_id"],
+  "approval.withdrawn": POST,
+  "audit.export_requested": FROM_TO,
+  "audit.retention_changed": ["months", "previous"],
+  "auth.sign_in": AUTH,
+  "auth.social_link": AUTH,
+  "auth.social_unlink": AUTH,
+  "auth.step_up": AUTH,
+  "campaign.archived": NONE,
+  "campaign.created": NONE,
+  "campaign.updated": NONE,
+  "channel.connect_refused": ["outcome", "provider_id"],
+  "channel.confirmed": CHANNEL,
+  "channel.connected": CHANNEL,
+  "channel.disabled": CHANNEL_WAS,
+  "channel.disconnected": CHANNEL_WAS,
+  "channel.enabled": CHANNEL,
+  "channel.reconnect_needed": ["reason"],
+  "comment.visibility_changed": [...POST, "comment_id", ...FROM_TO],
+  "evergreen.item_added": NONE,
+  "evergreen.item_removed": NONE,
+  "evergreen.pool_created": NONE,
+  "evergreen.pool_deleted": NONE,
+  "evergreen.pool_updated": NONE,
+  "feed.created": NONE,
+  "feed.deleted": NONE,
+  "feed.paused": NONE,
+  "feed.resumed": NONE,
+  "flag.override_set": ["on"],
+  "hashtag.group_created": NONE,
+  "hashtag.group_deleted": NONE,
+  "hashtag.group_updated": NONE,
+  "idea.converted": POST,
+  "idea.created": NONE,
+  "idea.deleted": NONE,
+  "idea.updated": NONE,
+  "import.cancelled": NONE,
+  "import.committed": ["imported", "failed"],
+  "import.staged": ["rows"],
+  "import.validated": ["total", "valid", "invalid"],
+  "instance.app_replaced": CHANNEL,
+  "instance.app_stored": NONE,
+  "instance.setting_set": NONE,
+  "instance.social_provider_set": ["key", "configured"],
+  "invitation.accepted": ROLE,
+  "invitation.created": ROLE,
+  "invitation.revoked": NONE,
+  "label.created": NONE,
+  "label.deleted": NONE,
+  "label.updated": NONE,
+  "member.left": ROLE,
+  "member.removed": ROLE,
+  "member.role_changed": FROM_TO,
+  "notification.target_created": ["kind"],
+  "notification.target_deleted": ["kind"],
+  "notification.target_rotated": ["kind"],
+  "operation.cancelled": ["kind", "variant_id"],
+  "operation.resolved": ["kind", "variant_id", "new_operation_id"],
+  "organization.created": NONE,
+  "portal.comment_created": [...POST, "version_id", "portal_grant_id"],
+  "portal.contact_added": ["locale"],
+  "portal.grant_issued": PORTAL_GRANT,
+  "portal.grant_revoked": ["portal_contact_id", "scope"],
+  "portal.link_locked": NONE,
+  "portal.link_opened": NONE,
+  "portal.new_link_requested": ["previous_grant_id"],
+  "post.campaign_set": NONE,
+  "post.delete_requested": NONE,
+  "post.edit_requested": NONE,
+  "post.labels_set": NONE,
+  "post.publish_now": SCHEDULED,
+  "post.queued": ["queue_id", "slot_at", "variants"],
+  "post.rescheduled": ["variant_id", "outcome"],
+  "post.scheduled": SCHEDULED,
+  "post.unscheduled": ["variants"],
+  "queue.created": NONE,
+  "queue.deleted": ["unlinked"],
+  "queue.paused": NONE,
+  "queue.resumed": NONE,
+  "queue.updated": NONE,
+  "recurrence.created": NONE,
+  "recurrence.deleted": ["removed", "kept"],
+  "recurrence.paused": ["removed"],
+  "recurrence.resumed": NONE,
+  "recurrence.updated": ["replaced"],
+  "share.commented": NONE,
+  "share.created": ["kind", "expires_at"],
+  "share.link_locked": NONE,
+  "share.opened": NONE,
+  "share.revoked": ["kind"],
+  "shortener.deleted": NONE,
+  "shortener.saved": NONE,
+  "snippet.created": NONE,
+  "snippet.deleted": NONE,
+  "snippet.updated": NONE,
+  "template.applied": POST,
+  "template.created": NONE,
+  "template.deleted": NONE,
+  "template.updated": NONE,
+  "utm.preset_deleted": NONE,
+  "utm.preset_saved": NONE,
+  "workspace.archived": NONE,
+  "workspace.created": NONE,
+  "workspace.owner_transferred": FROM_TO,
+  "workspace.restored": NONE,
+};
+
+export interface AuditRowFacts {
+  readonly id: string;
+  readonly at: Date | string;
+  readonly actor_kind: string;
+  readonly actor_ref: string;
+  readonly action: string;
+  readonly resource_kind: string;
+  readonly resource_id: string;
+  readonly request_id: string | null;
+  readonly metadata: Record<string, unknown>;
+}
+
+function allowedMetadata(action: string, metadata: Record<string, unknown>): Record<string, unknown> {
+  const keys = Object.hasOwn(AUDIT_METADATA_KEYS, action)
+    ? AUDIT_METADATA_KEYS[action as AuditAction]
+    : undefined;
+  if (keys === undefined || keys.length === 0) return {};
+  return Object.fromEntries(Object.entries(metadata).filter(([key]) => keys.includes(key)));
+}
+
+/** The one view of an audit row that the list and the export share: no digest, hash or unlisted metadata key. */
+export function projectAuditRow(row: AuditRowFacts): Omit<AuditRowFacts, "metadata"> & {
+  readonly metadata: Record<string, unknown>;
+} {
+  return {
+    id: row.id,
+    at: row.at,
+    actor_kind: row.actor_kind,
+    actor_ref: row.actor_ref,
+    action: row.action,
+    resource_kind: row.resource_kind,
+    resource_id: row.resource_id,
+    request_id: row.request_id,
+    metadata: allowedMetadata(row.action, row.metadata),
+  };
+}

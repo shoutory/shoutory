@@ -18,6 +18,8 @@ import { providerLimits } from "../evergreen/facts.js";
 import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import type { TargetFetchFor } from "../notify/targets/send.js";
+import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
+import { type CloseDeps, closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
 import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
@@ -54,6 +56,8 @@ export interface WorkerOptions {
     MailSenderOptions,
     "keys" | "pepper" | "smtpUrl" | "from" | "marketingFrom" | "publicOrigin"
   >;
+  /** Where the audit signing key is read from; absent, the daily close signs nothing. */
+  readonly auditEnv?: NodeJS.ProcessEnv;
   readonly registry?: Registry;
   /** The egress client feeds are read with (a user URL under the operator policy); absent, no feed is read. */
   readonly feedFetch?: FeedFetch;
@@ -115,6 +119,23 @@ function logged(logger: Logger, queue: string, run: () => Promise<unknown>): Pro
       throw error;
     },
   );
+}
+
+async function scheduleAuditClose(boss: PgBoss, deps: Omit<CloseDeps, "now">): Promise<void> {
+  await boss.work("audit_head_close", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(deps.logger as Logger, "audit_head_close", async () => {
+      for (const job of jobs) parseJobPayload("audit_head_close", job.data);
+      await closeAuditHeads({ ...deps, now: new Date() });
+    }),
+  );
+  await boss.schedule("audit_head_close", JOB_QUEUES.audit_head_close.cron, {}, { missed: "once" });
+  await boss.work("audit_export_sweep", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(deps.logger as Logger, "audit_export_sweep", async () => {
+      for (const job of jobs) parseJobPayload("audit_export_sweep", job.data);
+      await sweepAuditExports({ pool: deps.pool, storage: deps.storage, now: new Date() });
+    }),
+  );
+  await boss.schedule("audit_export_sweep", JOB_QUEUES.audit_export_sweep.cron, {}, { missed: "once" });
 }
 
 // Another driver removes a stale schedule: one left from a time the instance ran on the filesystem would never be
@@ -289,7 +310,7 @@ async function register(
   await boss.work("purge_expired", options, (jobs) =>
     logged(logger, "purge_expired", async () => {
       for (const job of jobs)
-        await purgeExpired(pool, parseJobPayload("purge_expired", job.data).class, logger);
+        await purgeExpired(pool, parseJobPayload("purge_expired", job.data).class, logger, media.storage);
     }),
   );
   const missed = { missed: "once" } as const;
@@ -335,6 +356,30 @@ function deliveryOf(
   });
 }
 
+type RelayHandlerDeps = Pick<WorkerOptions, "pool" | "logger" | "media" | "adapters" | "resolveTxt"> & {
+  readonly registry: Registry;
+  readonly credentials: ReturnType<typeof createCredentialService>;
+  readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
+};
+
+// One handler for each outbox type a worker acts on.
+function relayHandlers({
+  pool,
+  logger,
+  media,
+  adapters = {},
+  credentials,
+  registry,
+  ...egress
+}: RelayHandlerDeps) {
+  return {
+    ...notificationHandlers({ pool }),
+    "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
+    "audit.export_requested": auditExportHandler({ pool, storage: media.storage, logger }),
+    "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
+  };
+}
+
 // The first beat is made before this returns, so a worker that cannot reach the database fails its start instead of
 // looking alive.
 export async function startWorker({
@@ -344,6 +389,7 @@ export async function startWorker({
   role,
   media,
   mail,
+  auditEnv = {},
   registry = createRegistry(builtInManifests),
   feedFetch,
   adapters = {},
@@ -366,11 +412,7 @@ export async function startWorker({
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
-  const handlers = {
-    ...notificationHandlers({ pool }),
-    "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
-    "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
-  };
+  const handlers = relayHandlers({ pool, logger, media, registry, adapters, credentials, ...egress });
   const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
   const sends = { pool, boss, registry, logger, adapters, ...egress, credentials, storage: media.storage };
   const ledger = createLedgerTick({
@@ -384,6 +426,7 @@ export async function startWorker({
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
     await register(boss, pool, logger, media, limits);
+    await scheduleAuditClose(boss, { pool, logger, storage: media.storage, env: auditEnv });
     await scheduleManifestRecheck(boss, { pool, logger, registry });
     if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });

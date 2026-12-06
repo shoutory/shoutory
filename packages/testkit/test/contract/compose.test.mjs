@@ -127,7 +127,10 @@ test("every README operator variable is in a compose service environment", () =>
     const prefix = names[0]?.replace(/[A-Z]+$/, "") ?? "";
     for (const m of cell.matchAll(/`_([A-Z]+)`/g)) names.push(`${prefix}${m[1]}`);
     for (const name of names) {
-      const keyFile = /^SHOUTORY_(KEK_<ID>|ACTIVE_KEY_ID)$/.test(name) && services.shoutory.env_file;
+      const keyFile =
+        /^SHOUTORY_(KEK_<ID>|ACTIVE_KEY_ID|AUDIT_SIGNING_KEY|AUDIT_SIGNING_KEY_ID|AUDIT_PUBLIC_KEY_<ID>)$/.test(
+          name,
+        ) && services.shoutory.env_file;
       const found = keyFile || present.has(name);
       if (!found && !exempt.has(name)) missing.push(name);
     }

@@ -11041,3 +11041,335 @@ msgstr "{name} will no longer receive these events. Deliveries already sent stay
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.remove.confirm"
 msgstr "Remove target"
+
+#. js-lingui-explicit-id
+msgid "audit.title"
+msgstr "Audit log"
+
+#. js-lingui-explicit-id
+msgid "audit.org.title"
+msgstr "Organization audit log"
+
+#. js-lingui-explicit-id
+msgid "audit.filters"
+msgstr "Filter the audit log"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.action"
+msgstr "Action"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.action_any"
+msgstr "Any action"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.from"
+msgstr "From (UTC date)"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.to"
+msgstr "To (UTC date)"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.clear"
+msgstr "Clear filters"
+
+#. js-lingui-explicit-id
+msgid "audit.actor.deleted"
+msgstr "Deleted user"
+
+#. js-lingui-explicit-id
+msgid "audit.table"
+msgstr "Audit log"
+
+#. js-lingui-explicit-id
+msgid "audit.col.when"
+msgstr "When"
+
+#. js-lingui-explicit-id
+msgid "audit.col.who"
+msgstr "Who"
+
+#. js-lingui-explicit-id
+msgid "audit.col.what"
+msgstr "What"
+
+#. js-lingui-explicit-id
+msgid "audit.col.target"
+msgstr "Target"
+
+#. js-lingui-explicit-id
+msgid "audit.col.request"
+msgstr "Request"
+
+#. js-lingui-explicit-id
+msgid "audit.loading"
+msgstr "Loading the audit log"
+
+#. js-lingui-explicit-id
+msgid "audit.failed.what"
+msgstr "We could not load the audit log"
+
+#. js-lingui-explicit-id
+msgid "audit.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "audit.empty.title"
+msgstr "No entries match"
+
+#. js-lingui-explicit-id
+msgid "audit.empty.meaning"
+msgstr "Entries older than the retention period are hidden by policy."
+
+#. js-lingui-explicit-id
+msgid "audit.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "audit.more_failed"
+msgstr "We could not load older entries. The ones above are still current."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.title"
+msgstr "Verify the log"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.from"
+msgstr "From (UTC date)"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.to"
+msgstr "To (UTC date)"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.run"
+msgstr "Verify"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.failed.what"
+msgstr "We could not verify the log"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.failed.meaning"
+msgstr "Nothing was changed. Choose at most 31 days and try again."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.verified"
+msgstr "Verified against its signed head"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.open"
+msgstr "Open, not yet signed"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.unsigned"
+msgstr "Unsigned: no signing key was set when the day closed"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.empty"
+msgstr "No entries"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: answer.first_broken_id
+msgid "audit.verify.broken"
+msgstr "Broken: the first bad row is {0}"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.rows_missing"
+msgstr "The day has a signed head but no entries. Entries were removed: keep this result and ask your instance operator to restore them from a backup."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.head_missing"
+msgstr "The signed head of this day is missing. Ask your instance operator to restore it from a backup of the database or of the stored heads."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.signature_invalid"
+msgstr "The signature does not match the head, so the head or the entries were changed after signing. Keep this result and ask your instance operator to investigate."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.signature_missing"
+msgstr "The head has no signature although a signed copy exists. Ask your instance operator to run the closing job again."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.key_unknown"
+msgstr "The key that signed this day is not known to this instance. Ask your instance operator to add its public key."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.object_missing"
+msgstr "The copy kept outside the database is missing. The entries still match their signature; ask your instance operator to restore the copy from a backup of the storage."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.object_mismatch"
+msgstr "The copy kept outside the database differs from the head in the database. Keep this result and ask your instance operator to compare both."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.unknown"
+msgstr "This day cannot be checked from this page. Keep this result and ask your instance operator to check the log."
+
+#. js-lingui-explicit-id
+msgid "audit.export.title"
+msgstr "Export"
+
+#. js-lingui-explicit-id
+msgid "audit.export.from"
+msgstr "From (UTC date)"
+
+#. js-lingui-explicit-id
+msgid "audit.export.to"
+msgstr "To (UTC date)"
+
+#. js-lingui-explicit-id
+msgid "audit.export.run"
+msgstr "Export"
+
+#. js-lingui-explicit-id
+msgid "audit.export.download"
+msgstr "Download the file (kept for 7 days)"
+
+#. js-lingui-explicit-id
+msgid "audit.export.too_large"
+msgstr "The export is too large. Choose a shorter range and try again."
+
+#. js-lingui-explicit-id
+msgid "audit.export.failed"
+msgstr "The export could not be made. Try again."
+
+#. js-lingui-explicit-id
+msgid "audit.export.expired"
+msgstr "The file has expired. Request a new export."
+
+#. js-lingui-explicit-id
+msgid "audit.export.generating"
+msgstr "Preparing the file"
+
+#. js-lingui-explicit-id
+msgid "audit.export.failed.what"
+msgstr "We could not start the export"
+
+#. js-lingui-explicit-id
+msgid "audit.export.failed.meaning"
+msgstr "Nothing was exported. One export runs at a time, for at most 366 days."
+
+#. js-lingui-explicit-id
+msgid "audit.export.list_failed.what"
+msgstr "We could not list your exports"
+
+#. js-lingui-explicit-id
+msgid "audit.export.list_failed.meaning"
+msgstr "Files you already made are not affected."
+
+#. js-lingui-explicit-id
+msgid "audit.export.more"
+msgstr "Show older exports"
+
+#. js-lingui-explicit-id
+msgid "audit.export.more_failed"
+msgstr "We could not load older exports. The ones above are current."
+
+#. js-lingui-explicit-id
+msgid "audit.retention.title"
+msgstr "Retention"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.label"
+msgstr "Keep entries for"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: months / 12
+msgid "audit.retention.option"
+msgstr "{0} years"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: current.effective_months
+#. placeholder {1}: current.floor_months
+msgid "audit.retention.effect"
+msgstr "Entries older than {0} months are hidden by policy until their storage is removed. Your organization requires at least {1} months."
+
+#. js-lingui-explicit-id
+msgid "audit.retention.failed.what"
+msgstr "We could not change the retention"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "audit.workspace.organization"
+msgstr "Organization"
+
+#. js-lingui-explicit-id
+msgid "audit.detail.none"
+msgstr "No further details"
+
+#. js-lingui-explicit-id
+msgid "audit.detail.toggle"
+msgstr "Details of this entry"
+
+#. js-lingui-explicit-id
+msgid "audit.col.workspace"
+msgstr "Workspace"
+
+#. js-lingui-explicit-id
+msgid "audit.col.details"
+msgstr "Details"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.title"
+msgstr "Retention floor"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.current"
+msgstr "Every workspace of this organization keeps its entries for at least {saved} months."
+
+#. js-lingui-explicit-id
+msgid "audit.floor.failed.what"
+msgstr "We could not change the retention floor"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "audit.floor.label"
+msgstr "Keep every workspace's entries for at least"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.preview_higher"
+msgstr "Once saved, every workspace keeps its entries for at least {months} months; a workspace set lower is raised to it."
+
+#. js-lingui-explicit-id
+msgid "audit.floor.preview_lower"
+msgstr "Once saved, a workspace may keep its entries for as little as {months} months; entries older than a workspace's own window are hidden."
+
+#. js-lingui-explicit-id
+msgid "audit.export.expired_link"
+msgstr "The file you opened has expired. Request a new export below."
+
+#. js-lingui-explicit-id
+msgid "audit.export.item.download"
+msgstr "Download"
+
+#. js-lingui-explicit-id
+msgid "audit.export.unreachable"
+msgstr "We could not check the export. It may still be running."
+
+#. js-lingui-explicit-id
+msgid "audit.export.check"
+msgstr "Check again"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.preview_shorter"
+msgstr "Entries older than {months} months will be hidden as soon as you save, and their storage is removed later."
+
+#. js-lingui-explicit-id
+msgid "audit.retention.preview_longer"
+msgstr "Entries up to {months} months old will be kept. Entries already past the saved window stay hidden."

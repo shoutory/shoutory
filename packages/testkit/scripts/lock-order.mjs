@@ -65,6 +65,8 @@ export const RANKS = new Map([
     table,
     10,
   ]),
+  // An export request is taken after the outbox and before the audit head: the row of the one export in flight.
+  ["audit_exports", 10.5],
   ["audit_heads", 11],
 ]);
 

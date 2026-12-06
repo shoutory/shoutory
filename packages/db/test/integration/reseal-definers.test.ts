@@ -153,7 +153,9 @@ describe("sealed_key_ids", () => {
       `SELECT c.table_name, c.column_name FROM information_schema.columns AS c
          JOIN information_schema.tables AS t USING (table_schema, table_name)
         WHERE c.table_schema = 'app' AND t.table_type = 'BASE TABLE'
-          AND (c.column_name = 'key_id' OR c.column_name LIKE '%\\_key\\_id')`,
+          AND (c.column_name = 'key_id' OR c.column_name LIKE '%\\_key\\_id')
+          -- the signing key id of an audit head names a public key kept for verifying, not a key-encryption key
+          AND c.table_name <> 'audit_heads'`,
     );
     const [definition] = await rows("SELECT pg_get_functiondef('app.sealed_key_ids'::regproc) AS body");
     const body = String(definition?.body);

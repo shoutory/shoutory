@@ -8,6 +8,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   type LifecycleRule,
+  ListObjectsV2Command,
   ListPartsCommand,
   PutObjectCommand,
   S3Client,
@@ -17,9 +18,12 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { StorageConfig } from "@shoutory/core/config";
 import {
+  checkListRequest,
   checkRange,
+  LIST_MAX,
   type StorageDriver,
   StorageError,
+  type StorageList,
   type StorageWarning,
   storageKeySegments,
 } from "@shoutory/core/storage";
@@ -476,6 +480,24 @@ async function putBounded(
   }
 }
 
+async function listObjects(
+  client: S3Client,
+  Bucket: string,
+  prefix: string,
+  options: { cursor?: string; limit?: number } | undefined,
+): Promise<StorageList> {
+  checkListRequest(prefix, options?.limit);
+  const command = new ListObjectsV2Command({
+    Bucket,
+    Prefix: prefix,
+    MaxKeys: options?.limit ?? LIST_MAX,
+    ContinuationToken: options?.cursor,
+  });
+  const answer = await guarded(() => client.send(command));
+  const keys = (answer.Contents ?? []).flatMap((object) => (object.Key === undefined ? [] : [object.Key]));
+  return { keys, next: answer.IsTruncated === true ? (answer.NextContinuationToken ?? null) : null };
+}
+
 // The bucket must exist: the driver never creates one. The credentials are read from their sealed form only when the
 // SDK asks for them.
 export function createS3Driver(config: S3Config, options: { bodyDeadlineMs?: number } = {}): StorageDriver {
@@ -528,6 +550,7 @@ export function createS3Driver(config: S3Config, options: { bodyDeadlineMs?: num
       storageKeySegments(key);
       await guarded(() => client.send(new DeleteObjectCommand({ Bucket, Key: key })));
     },
+    list: (prefix, listOptions) => listObjects(client, Bucket, prefix, listOptions),
     // An S3 bucket has no free-space figure to report; its advice is the lifecycle rule that aborts abandoned uploads.
     check: async () => ({ freeBytes: null, warnings: await lifecycleAdvice(client, Bucket) }),
     close() {

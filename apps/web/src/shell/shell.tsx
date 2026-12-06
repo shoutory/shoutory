@@ -15,7 +15,7 @@ import { AccountMenu } from "./account-menu";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { type MoreLink, MoreMenu } from "./more-menu";
 import { OfflineBanner } from "./offline-banner";
-import { useCan, useCanEditPosts, useShellData } from "./shell-data";
+import { type Organization, useCan, useCanEditPosts, useShellData } from "./shell-data";
 import { Switchers } from "./switcher";
 
 const HELP_URL = "https://docs.shoutory.com";
@@ -84,7 +84,11 @@ const own = (to: string, key: string, label: string, flags: Partial<RailLink> = 
 
 type Say = ReturnType<typeof useLingui>["t"];
 
-function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
+function workspaceLinks(
+  ws: string,
+  { canCompose, canAudit }: { canCompose: boolean; canAudit: boolean },
+  t: Say,
+): RailLink[] {
   const here = (path: string) => `/w/${ws}${path}`;
   return [
     own(here(""), "home", t({ id: "shell.nav.home", message: "Home" }), { bar: true, end: true }),
@@ -116,6 +120,9 @@ function workspaceLinks(ws: string, canCompose: boolean, t: Say): RailLink[] {
       t({ id: "shell.nav.notifications", message: "Notifications" }),
     ),
     own(here("/media"), "media", t({ id: "shell.nav.media", message: "Media" })),
+    ...(canAudit
+      ? [own(here("/settings/audit"), "audit", t({ id: "audit.title", message: "Audit log" }))]
+      : []),
   ];
 }
 
@@ -143,6 +150,30 @@ function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }
   ];
 }
 
+function useCanAudit(): boolean {
+  const { ws } = useParams();
+  return useCan(ws ?? "", "audit.read");
+}
+
+// A shared organization has Clients and Billing for its members; its owners and admins also read its audit log.
+function organizationLinks(org: Organization | undefined, t: Say): RailLink[] {
+  if (org === undefined || org.type === "personal") return [];
+  const admin = org.org_role === "owner" || org.org_role === "admin";
+  return [
+    own(`/o/${org.id}/clients`, "clients", t({ id: "shell.nav.clients", message: "Clients" })),
+    own(`/o/${org.id}/billing`, "billing", t({ id: "shell.nav.billing", message: "Billing" })),
+    ...(admin
+      ? [
+          own(
+            `/o/${org.id}/audit`,
+            "org-audit",
+            t({ id: "audit.org.title", message: "Organization audit log" }),
+          ),
+        ]
+      : []),
+  ];
+}
+
 // The links in the order of the side rail. New post is offered only to a role that may edit posts, the organization
 // links to a shared organization, Members to a workspace of one, and Admin to an instance admin.
 function useRailLinks(): RailLink[] {
@@ -152,20 +183,14 @@ function useRailLinks(): RailLink[] {
   const canCompose = useCanEditPosts(ws ?? "");
   const canManage = useCan(ws ?? "", "settings.manage");
   const canView = useCan(ws ?? "", "posts.view");
+  const canAudit = useCanAudit();
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
-  const shared = lists?.organizations.some(
-    (candidate) => candidate.id === orgId && candidate.type !== "personal",
-  );
+  const orgOf = lists?.organizations.find((candidate) => candidate.id === orgId);
   return [
-    ...(ws ? workspaceLinks(ws, canCompose, t) : []),
-    ...(shared
-      ? [
-          own(`/o/${orgId}/clients`, "clients", t({ id: "shell.nav.clients", message: "Clients" })),
-          own(`/o/${orgId}/billing`, "billing", t({ id: "shell.nav.billing", message: "Billing" })),
-        ]
-      : []),
+    ...(ws ? workspaceLinks(ws, { canCompose, canAudit }, t) : []),
+    ...organizationLinks(orgOf, t),
     ...(current && current.organization_type !== "personal"
       ? [own(`/w/${ws}/settings/members`, "members", t({ id: "shell.nav.members", message: "Members" }))]
       : []),

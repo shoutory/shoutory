@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseImportFile } from "../import/csv.js";
-import { errorsCsv, templateCsv, writeCsv } from "./csv.js";
+import { csvHead, csvRows, errorsCsv, templateCsv, writeCsv } from "./csv.js";
 
 const BOM = String.fromCodePoint(0xfeff);
 const textOf = (csv: string) => new TextEncoder().encode(csv);
@@ -20,6 +20,11 @@ describe("writeCsv", () => {
 
   it("starts with a byte order mark and uses CRLF line ends", () => {
     expect(writeCsv(["a", "b"], [["1", "2"]])).toBe(`${BOM}a,b\r\n1,2\r\n`);
+  });
+
+  it("a file built in parts, with the header once, is the file built whole", () => {
+    const parts = csvHead(["a"]) + csvRows([["=1"], ["2"]]) + csvRows([["3"]]);
+    expect(parts).toBe(writeCsv(["a"], [["=1"], ["2"], ["3"]]));
   });
 
   it("quotes a cell holding a comma, a quote or a line break", () => {

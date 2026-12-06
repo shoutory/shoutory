@@ -58,6 +58,7 @@ const MIGRATED_TABLES = [
   "app.approval_requests",
   "app.approval_step_approvers",
   "app.approval_step_portal_contacts",
+  "app.audit_exports",
   "app.audit_heads",
   "app.audit_logs",
   "app.bot_claims",

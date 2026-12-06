@@ -1,3 +1,10 @@
+import {
+  HEAD_OBJECT_FOLDER,
+  headObjectKey,
+  INSTANCE_CHAIN,
+  parseHeadObjectKey,
+} from "@shoutory/core/audit/signing";
+import { listedPages, type StorageDriver } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
 import { withAdvisoryLock } from "@shoutory/db/locks";
 import type { AppPool } from "@shoutory/db/pool";
@@ -27,14 +34,81 @@ export function ensurePartitions(pool: AppPool): Promise<number> {
   );
 }
 
+interface DroppedHead {
+  readonly workspace_id: string | null;
+  readonly day: string;
+}
+
+// The heads of a dropped leaf are gone from the database; their copies outside it go after the transaction. A delete
+// that fails is tried for every day and then fails the job, so the operator sees it.
+async function deleteHeadObjects(
+  storage: StorageDriver,
+  dropped: readonly DroppedHead[],
+  logger: Logger,
+): Promise<void> {
+  let failure: unknown;
+  for (const head of dropped) {
+    try {
+      await storage.delete(headObjectKey(head.workspace_id ?? INSTANCE_CHAIN, head.day));
+    } catch (error) {
+      logger.error({ err: error, day: head.day }, "an audit head object was not deleted");
+      failure ??= error;
+    }
+  }
+  if (failure !== undefined) throw failure;
+}
+
+// Head objects whose day is past the longest window and has neither a head nor a row left: what a delete that failed
+// after its leaf was dropped left behind. The keys come sorted by day, oldest first, so the old ones are reached first.
+async function sweepHeadObjects(pool: AppPool, storage: StorageDriver, now: Date): Promise<void> {
+  for await (const keys of listedPages(storage, HEAD_OBJECT_FOLDER)) {
+    const named = keys.flatMap((key) => {
+      const found = parseHeadObjectKey(key);
+      return found === undefined
+        ? []
+        : [{ key, day: found.day, workspace_id: found.chain === INSTANCE_CHAIN ? null : found.chain }];
+    });
+    if (named.length === 0) continue;
+    const days = JSON.stringify(named.map(({ day, workspace_id }) => ({ day, workspace_id })));
+    const gone = await withSystem(pool, "maintenance", (tx) =>
+      tx.query<{ workspace_id: string | null; day: string }>(
+        "SELECT workspace_id, day::text AS day FROM app.audit_heads_gone($1::jsonb, $2)",
+        [days, now],
+      ),
+    );
+    const goneKeys = new Set(
+      gone.rows.map((row) => headObjectKey(row.workspace_id ?? INSTANCE_CHAIN, row.day)),
+    );
+    for (const { key } of named) if (goneKeys.has(key)) await storage.delete(key);
+  }
+}
+
+export async function purgeExpired(
+  pool: AppPool,
+  retentionClass: string,
+  logger: Logger,
+  storage?: StorageDriver,
+  now: Date = new Date(),
+): Promise<number> {
+  const total = await purgeCalls(pool, retentionClass, logger, storage);
+  if (storage && retentionClass === "audit_logs") await sweepHeadObjects(pool, storage, now);
+  return total;
+}
+
 // A partition class takes the same lock as `ensurePartitions`, so a purge never races it on one parent.
-export async function purgeExpired(pool: AppPool, retentionClass: string, logger: Logger): Promise<number> {
+async function purgeCalls(
+  pool: AppPool,
+  retentionClass: string,
+  logger: Logger,
+  storage: StorageDriver | undefined,
+): Promise<number> {
   let total = 0;
   const partitioned = (PARTITION_CLASSES as readonly string[]).includes(retentionClass);
   const purge = (tx: SystemTx) =>
-    tx.query<{ removed: string; skipped: string[] }>("SELECT removed, skipped FROM app.purge_expired($1)", [
-      retentionClass,
-    ]);
+    tx.query<{ removed: string; skipped: string[]; dropped: DroppedHead[] }>(
+      "SELECT removed, skipped, dropped FROM app.purge_expired($1)",
+      [retentionClass],
+    );
   for (let call = 0; call < MAX_PURGE_CALLS; call++) {
     const result = await (partitioned
       ? underPartitionLock(pool, purge)
@@ -42,6 +116,7 @@ export async function purgeExpired(pool: AppPool, retentionClass: string, logger
     const row = result.rows[0];
     const removed = Number(row?.removed ?? 0);
     total += removed;
+    if (storage && row?.dropped.length) await deleteHeadObjects(storage, row.dropped, logger);
     if (row?.skipped.length) {
       logger.warn(
         { class: retentionClass, skipped: row.skipped },

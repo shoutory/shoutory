@@ -148,6 +148,8 @@ requires `TZ=UTC`.
 | `SHOUTORY_ACTIVE_KEY_ID`                                                    | The id of the key that seals new secrets: 1-32 characters from `a-z`, `0-9` and `-`                                                                                                                                                                    |
 | `SHOUTORY_KEK_<ID>`                                                         | A key-encryption key: base64 of exactly 32 random bytes; the id in uppercase with `-` as `_`                                                                                                                                                           |
 | `SHOUTORY_HMAC_PEPPER`                                                      | The pepper for API-key and token digests: at least 32 bytes                                                                                                                                                                                            |
+| `SHOUTORY_AUDIT_SIGNING_KEY`, `SHOUTORY_AUDIT_SIGNING_KEY_ID`               | Optional, no default. The Ed25519 key that signs each closed audit day: base64 of a PKCS#8 DER key, with its id (1-32 characters from `a-z`, `0-9` and `-`). The start refuses a key of the wrong size, an all-zero key, or one that repeats the pepper, the session secret or a key-encryption key. Without it audit days stay "unsigned" |
+| `SHOUTORY_AUDIT_PUBLIC_KEY_<ID>`                                            | A public key that audit heads are verified against: base64 of an SPKI DER key, the id in uppercase with `-` as `_`. The signing key's own public half is always known; keep the public keys of retired signing keys here so old days still verify |
 | `SHOUTORY_SESSION_SECRET`                                                   | The session and two-factor secret: at least 32 bytes                                                                                                                                                                                                   |
 | `SHOUTORY_SMTP_URL`                                                         | The mail server, `smtp://` (STARTTLS required; add `?requireTLS=false` for a loopback relay with no TLS) or `smtps://`, with its credentials                                                                                                           |
 | `SHOUTORY_MAIL_FROM`                                                        | The sender of transactional mail (`user@domain` or `Name <user@domain>`); required for the `worker` and `all` roles                                                                                                                                    |
@@ -266,7 +268,10 @@ the workspace's late window ends, the target is recorded as missed.
 Generate real values with `openssl rand -base64 32`. The values below are examples only and are refused at start-up, as is
 a pepper, session secret or key that repeats another one's value. With compose, `SHOUTORY_ACTIVE_KEY_ID` and every
 `SHOUTORY_KEK_<ID>` go in `docker/keys.env` (one `NAME=value` per line, git-ignored), so any number of keys reaches the app;
-the file needs Docker Compose 2.24 or later, and compose refuses to start without it.
+the file needs Docker Compose 2.24 or later, and compose refuses to start without it. The optional audit signing key
+(`SHOUTORY_AUDIT_SIGNING_KEY` with its `_KEY_ID`) and the `SHOUTORY_AUDIT_PUBLIC_KEY_<ID>` entries go in the same file; make a
+key with `openssl genpkey -algorithm ed25519 -outform DER | base64 -w0` and its public half with
+`openssl pkey -inform DER -pubout -outform DER | base64 -w0`.
 
 To rotate a key:
 

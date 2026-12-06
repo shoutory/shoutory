@@ -37,6 +37,18 @@
       "source": "./src/audit/actions.ts",
       "default": "./dist/audit/actions.js"
     },
+    "./audit/export": {
+      "source": "./src/audit/export.ts",
+      "default": "./dist/audit/export.js"
+    },
+    "./audit/projection": {
+      "source": "./src/audit/projection.ts",
+      "default": "./dist/audit/projection.js"
+    },
+    "./audit/signing": {
+      "source": "./src/audit/signing.ts",
+      "default": "./dist/audit/signing.js"
+    },
     "./authz/scope": {
       "source": "./src/authz/scope.ts",
       "default": "./dist/authz/scope.js"

@@ -10,10 +10,21 @@ function cellOf(value: string): string {
   return NEEDS_QUOTES.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
+const lineOf = (cells: readonly string[]): string => `${cells.map(cellOf).join(",")}\r\n`;
+
+/** The byte order mark and the header line: written once, at the start of a file built in parts. */
+export function csvHead(header: readonly string[]): string {
+  return `${BOM}${lineOf(header)}`;
+}
+
+/** The lines of some rows, for a file built in parts; formula starts are neutralised. */
+export function csvRows(rows: readonly (readonly string[])[]): string {
+  return rows.map(lineOf).join("");
+}
+
 /** UTF-8 with a byte order mark and CRLF line ends, as a spreadsheet opens it; formula starts are neutralised. */
 export function writeCsv(header: readonly string[], rows: readonly (readonly string[])[]): string {
-  const lines = [header, ...rows].map((line) => line.map(cellOf).join(","));
-  return `${BOM}${lines.join("\r\n")}\r\n`;
+  return csvHead(header) + csvRows(rows);
 }
 
 const EXAMPLE: Cells = {

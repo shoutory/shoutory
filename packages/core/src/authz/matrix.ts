@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   "developers.manage",
   "keys.auto_approve",
   "settings.manage",
+  "audit.read",
   "workspace.danger",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];

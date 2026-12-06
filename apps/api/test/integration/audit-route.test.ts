@@ -71,17 +71,6 @@ describe("GET /api/v1/workspaces/{workspace_id}/audit-logs", () => {
     expect(all).not.toContain(foreignInvitation);
   });
 
-  it.each([
-    ["an Admin", () => audit(ws, admin)],
-    ["a Viewer", () => audit(ws, viewer)],
-  ])("%s gets 403 forbidden and no row", async (_label, ask) => {
-    const answer = await ask();
-    const text = await answer.text();
-    expect(answer.status).toBe(403);
-    expect(text).toContain("forbidden");
-    expect(text).not.toContain(invited[0]);
-  });
-
   it("a non-member and a member of another workspace get the 404 of a missing workspace, with no row", async () => {
     expect((await audit(ws, owner)).status).toBe(200);
     const missing = await audit(MISSING, outsider);
@@ -110,7 +99,9 @@ describe("the audit page's cursor and fields", () => {
     for (const row of data) {
       expect(Object.keys(row).sort()).toEqual([
         "action",
+        "actor_deleted",
         "actor_kind",
+        "actor_name",
         "actor_ref",
         "at",
         "id",

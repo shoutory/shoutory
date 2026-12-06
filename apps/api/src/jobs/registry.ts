@@ -7,6 +7,8 @@ export const JOB_QUEUES = {
   ensure_partitions: { payload: z.strictObject({}), cron: "17 2 * * *" },
   purge_expired: { payload: z.strictObject({ class: retentionClass }), cron: "41 2 * * *" },
   media_gc: { payload: z.strictObject({}), cron: "11 3 * * *" },
+  audit_head_close: { payload: z.strictObject({}), cron: "23 1 * * *" },
+  audit_export_sweep: { payload: z.strictObject({}), cron: "37 2 * * *" },
   zone_recompute: { payload: z.strictObject({}), cron: "17 3 * * *" },
   recurrence_expand: { payload: z.strictObject({}), cron: "* * * * *" },
   evergreen_fill: { payload: z.strictObject({}), cron: "* * * * *" },

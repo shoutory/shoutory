@@ -55,11 +55,11 @@ const deliveryOf = async (subject: string) =>
   (
     await fx.admin((client) =>
       client.query(
-        "SELECT state, attempts, last_error_code FROM app.notification_deliveries WHERE subject_id = $1",
+        "SELECT state, attempts, waits, last_error_code FROM app.notification_deliveries WHERE subject_id = $1",
         [subject],
       ),
     )
-  ).rows[0] as { state: string; attempts: number; last_error_code: string | null };
+  ).rows[0] as { state: string; attempts: number; waits: number; last_error_code: string | null };
 const targetOf = async (id: string) =>
   (
     await fx.admin((client) =>
@@ -205,8 +205,10 @@ describe("a target that fails", () => {
     await failTimes(target, 4);
     egress.answer(() => ok(429, { "retry-after": "1" }));
     const waiting = await plantDelivery(target);
-    await until(async () => egress.calls.length > 4 * 3);
-    expect((await deliveryOf(waiting)).state).toBe("pending");
+    // The request is recorded before its answer is marked, so the wait is for the marked 429: the delivery is held once
+    // and, with the retry schedule left alone, not claimed again for the second the target asked for.
+    await until(async () => (await deliveryOf(waiting)).waits >= 1, false);
+    expect(await deliveryOf(waiting)).toMatchObject({ state: "pending", attempts: 0 });
     expect((await targetOf(target)).consecutive_failures).toBe(4);
   });
 });

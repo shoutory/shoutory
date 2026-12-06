@@ -110,6 +110,69 @@ describe("start-up refusal", () => {
   });
 });
 
+// The audit signing key is base64 of a PKCS#8 DER Ed25519 key; its public half is base64 SPKI DER.
+const PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const signingKey = (fill: number) => Buffer.concat([PKCS8_PREFIX, Buffer.alloc(32, fill)]).toString("base64");
+const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const withSigning = (change: Env = {}): Env => ({
+  ...valid,
+  SHOUTORY_AUDIT_SIGNING_KEY: signingKey(9),
+  SHOUTORY_AUDIT_SIGNING_KEY_ID: "audit-1",
+  SHOUTORY_AUDIT_PUBLIC_KEY_audit_2: Buffer.concat([SPKI_PREFIX, Buffer.alloc(32, 5)]).toString("base64"),
+  ...change,
+});
+
+describe("start-up: the audit signing key", () => {
+  it.each([
+    [
+      "a key of the wrong length",
+      { SHOUTORY_AUDIT_SIGNING_KEY: signingKey(9).slice(0, 40) },
+      "SHOUTORY_AUDIT_SIGNING_KEY",
+    ],
+    [
+      "a key that is not base64",
+      { SHOUTORY_AUDIT_SIGNING_KEY: "not base64 !!" },
+      "SHOUTORY_AUDIT_SIGNING_KEY",
+    ],
+    [
+      "a key whose seed is all zero",
+      { SHOUTORY_AUDIT_SIGNING_KEY: signingKey(0) },
+      "SHOUTORY_AUDIT_SIGNING_KEY",
+    ],
+    [
+      "a key whose seed is a KEK",
+      { SHOUTORY_AUDIT_SIGNING_KEY: signingKey(7) },
+      "SHOUTORY_AUDIT_SIGNING_KEY",
+    ],
+    ["a key equal to the pepper", { SHOUTORY_HMAC_PEPPER: signingKey(9) }, "SHOUTORY_AUDIT_SIGNING_KEY"],
+    ["a key with no key id", { SHOUTORY_AUDIT_SIGNING_KEY_ID: "" }, "SHOUTORY_AUDIT_SIGNING_KEY_ID"],
+    [
+      "a key id outside the id alphabet",
+      { SHOUTORY_AUDIT_SIGNING_KEY_ID: "Audit_1" },
+      "SHOUTORY_AUDIT_SIGNING_KEY_ID",
+    ],
+    [
+      "a public key that is not an Ed25519 SPKI document",
+      { SHOUTORY_AUDIT_PUBLIC_KEY_audit_2: signingKey(9) },
+      "SHOUTORY_AUDIT_PUBLIC_KEY_audit_2",
+    ],
+    [
+      "a public key under the signing key's id with other bytes",
+      {
+        SHOUTORY_AUDIT_PUBLIC_KEY_audit_1: Buffer.concat([SPKI_PREFIX, Buffer.alloc(32, 6)]).toString(
+          "base64",
+        ),
+      },
+      "SHOUTORY_AUDIT_PUBLIC_KEY_audit_1",
+    ],
+  ])("refuses %s, naming the variable and never printing the value", (_name, change, variable) => {
+    expect(refusedVariable(withSigning())).toBeUndefined();
+    const refused = refusal(withSigning(change));
+    expect(refused?.variable).toBe(variable);
+    for (const value of Object.values(change)) if (value) expect(refused?.shown).not.toContain(value);
+  });
+});
+
 describe("start-up: shipped examples and printing", () => {
   // The shipped examples (README, compose) are format-valid, so only the known-default rule can refuse them.
   it("refuses every shipped example value, and the examples cover the pepper, session secret and a KEK", () => {

@@ -9,6 +9,8 @@ export const AUDIT_ACTIONS = [
   "approval.requested",
   "approval.undone",
   "approval.withdrawn",
+  "audit.export_requested",
+  "audit.retention_changed",
   "auth.sign_in",
   "auth.social_link",
   "auth.social_unlink",

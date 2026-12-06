@@ -426,6 +426,16 @@ REGISTRY["app.notifications"] = {
   seed: [noticeRow(WA), noticeRow(WB)],
   insertForB: () => noticeRow(WB),
 };
+const exportRow = (workspace: string) =>
+  `INSERT INTO app.audit_exports (workspace_id, requested_by, from_day, to_day, state, lease_expires_at, created_at)
+   VALUES ('${workspace}', '${UA}', '2026-01-01', '2026-01-02', 'failed', now(), now())`;
+REGISTRY["app.audit_exports"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [exportRow(WA), exportRow(WB)],
+  insertForB: () => exportRow(WB),
+};
 const QA = randomUUID();
 const QB = randomUUID();
 const queueRow = (id: string, workspace: string, name: string) =>
@@ -1081,6 +1091,7 @@ const SEED_ORDER = [
   "app.operation_evidence",
   "app.operation_resolutions",
   "app.notifications",
+  "app.audit_exports",
 ];
 
 async function seed(admin: Client): Promise<void> {

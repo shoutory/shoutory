@@ -1,5 +1,6 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { type AuditKeys, parseAuditKeys } from "@shoutory/core/audit/signing";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import { type Entitlements, entitlements as selfHost } from "@shoutory/core/entitlements";
 import type { KeyProvider } from "@shoutory/core/keys";
@@ -31,7 +32,7 @@ import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
 import { registerApprovalPolicy } from "./routes/approval/policy.js";
 import { registerApprovalRequests } from "./routes/approval/requests.js";
-import { registerAudit } from "./routes/audit/audit.js";
+import { type AuditRouteDeps, registerAudit } from "./routes/audit/audit.js";
 import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
 import { registerComments } from "./routes/comments/comments.js";
@@ -95,6 +96,8 @@ export interface AppOptions {
   /** The live-update hub of the process; absent, the app has no event stream route. */
   readonly events?: EventHub;
   readonly storage?: StorageDriver;
+  /** The public keys audit heads are verified against; absent, a signed day cannot be verified. */
+  readonly auditKeys?: AuditKeys | undefined;
   /** Signs upload URLs (the S3 driver only); absent, the app has no register or complete routes for uploads. */
   readonly presigner?: S3Presigner;
   /** The server side of S3 multipart uploads (the S3 driver only); absent, a file above 64 MiB is refused. */
@@ -128,6 +131,13 @@ export interface AppOptions {
     readonly pepper: SealedSecret;
   };
 }
+
+const auditDeps = (options: AppOptions): AuditRouteDeps => ({
+  storage: options.storage,
+  keys: options.auditKeys ?? parseAuditKeys({}),
+  now: options.now ?? Date.now,
+  ipHmac: options.auth.ipHmac,
+});
 
 interface ChannelServices {
   readonly check: ChannelCheck;
@@ -321,7 +331,7 @@ export function createApp(options: AppOptions): App {
   registerInvitations(app, options.auth);
   registerMembers(app, options.auth.ipHmac);
   registerOperations(app, options.auth.ipHmac);
-  registerAudit(app);
+  registerAudit(app, auditDeps(options));
   registerNotices(app);
   registerUnsubscribe(app, options.auth, options.pool);
   registerInstance(app, options.pool, options.now ?? Date.now);

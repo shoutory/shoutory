@@ -155,6 +155,7 @@ function appSettingsOf(config: Config) {
     releaseChannel: config.releaseChannel,
     mediaWorkspaceMaxBytes: config.mediaWorkspaceMaxBytes,
     scratchDir: config.scratchDir,
+    auditKeys: config.auditKeys,
     channels: {
       providers: builtInProviders(),
       fetch: refuseEgress(),
@@ -266,6 +267,7 @@ async function startWorkerRole(
   config: Config,
   logger: Logger,
   role: "worker" | "all",
+  env: NodeJS.ProcessEnv,
 ): Promise<{ close(): Promise<void> }> {
   const url = databaseUrlOf(config, "worker").expose();
   const pool = createAppPool(
@@ -294,6 +296,7 @@ async function startWorkerRole(
       logger,
       role,
       mail,
+      auditEnv: env,
       media: {
         storage,
         scratchDir: config.scratchDir,
@@ -324,12 +327,12 @@ async function startWorkerRole(
   }
 }
 
-async function startRole(config: Config, logger: Logger): Promise<Started> {
-  if (config.role === "worker") return { worker: await startWorkerRole(config, logger, "worker") };
+async function startRole(config: Config, logger: Logger, env: NodeJS.ProcessEnv): Promise<Started> {
+  if (config.role === "worker") return { worker: await startWorkerRole(config, logger, "worker", env) };
   const server = await startServer(config, logger);
   if (config.role === "api") return { server };
   try {
-    const worker = await startWorkerRole(config, logger, "all");
+    const worker = await startWorkerRole(config, logger, "all", env);
     return {
       server: {
         port: server.port,
@@ -356,7 +359,7 @@ async function start(env: NodeJS.ProcessEnv, io: CliIo): Promise<Started> {
   });
   let started: Started;
   try {
-    started = await startRole(config, logger);
+    started = await startRole(config, logger, env);
   } catch (error) {
     await telemetry
       ?.shutdown()

@@ -27,6 +27,7 @@ import { BillingPage } from "./billing/billing";
 import { ApprovalInboxPage } from "./features/approval/inbox/inbox-page";
 import { ApprovalPolicyPage } from "./features/approval/policy-editor/policy-editor";
 import { ApprovalRequestPage } from "./features/approval/request/request-page";
+import { AuditPage, OrganizationAuditPage } from "./features/audit/audit-page";
 import { BoardPage } from "./features/board/board-page";
 import { CampaignsPage } from "./features/campaigns/campaigns-page";
 import { ChannelDetailPage } from "./features/channels/channel-detail";
@@ -98,6 +99,8 @@ const TITLES = {
   portalDecided: msg({ id: "portal.history.title", message: "Decided" }),
   portalRequest: msg({ id: "portal.request.page_title", message: "Review a post" }),
   shareLinks: msg({ id: "share_links.title", message: "Share links" }),
+  audit: msg({ id: "audit.title", message: "Audit log" }),
+  orgAudit: msg({ id: "audit.org.title", message: "Organization audit log" }),
   shareCalendar: msg({ id: "share.calendar.title", message: "Planned posts" }),
   sharePreview: msg({ id: "share.preview.title", message: "A post to read" }),
   shareConnect: msg({ id: "share.connect.title", message: "Connect your account" }),
@@ -460,6 +463,16 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/share-links",
                 handle: titled(TITLES.shareLinks, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <ShareLinksPage />,
+              },
+              {
+                path: "w/:ws/settings/audit",
+                handle: titled(TITLES.audit, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <AuditPage />,
+              },
+              {
+                path: "o/:org/audit",
+                handle: titled(TITLES.orgAudit, (shell, params) => isUnknownOrganization(shell, params.org)),
+                element: <OrganizationAuditPage />,
               },
               {
                 path: "o/:org/billing",

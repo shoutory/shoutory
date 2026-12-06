@@ -107,6 +107,7 @@ when a row names a category that is not in the list.
 | `app.operation_evidence` | `platform-data` |
 | `app.audit_logs` | `audit` |
 | `app.audit_heads` | `audit` |
+| `app.audit_exports` | `audit` |
 | `app.operation_resolutions` | `audit` |
 | `app.provider_apps` | `secrets` |
 | `app.provider_instance_apps` | `secrets` |

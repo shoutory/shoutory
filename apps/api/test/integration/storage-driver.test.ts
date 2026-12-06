@@ -156,6 +156,52 @@ describe.each(["fs", "s3"] as const)("%s driver: head and ranged get", (name) =>
   });
 });
 
+describe.each(["fs", "s3"] as const)("%s driver: list", (name) => {
+  const KEYS = ["listed/a/1", "listed/a/2", "listed/b/1", "listed-other/x"];
+
+  it("lists the keys under a prefix in key order a page at a time, and none outside the prefix", async () => {
+    const shared = pick(name);
+    for (const key of KEYS) await shared.put(key, stream("x"), MAX);
+    expect(await shared.list("listed/")).toEqual({
+      keys: ["listed/a/1", "listed/a/2", "listed/b/1"],
+      next: null,
+    });
+    const first = await shared.list("listed/", { limit: 2 });
+    expect(first.keys).toEqual(["listed/a/1", "listed/a/2"]);
+    expect(first.next).not.toBeNull();
+    expect(await shared.list("listed/", { limit: 2, cursor: first.next as string })).toEqual({
+      keys: ["listed/b/1"],
+      next: null,
+    });
+    expect(await shared.list("listed/none/")).toEqual({ keys: [], next: null });
+    for (const key of KEYS) await shared.delete(key);
+  });
+
+  it("keeps the order of whole keys one key at a time, a folder among names that sort before and after its slash", async () => {
+    const shared = pick(name);
+    const keys = ["ordered/a-b", "ordered/a.c", "ordered/a/1", "ordered/a/2", "ordered/b"];
+    for (const key of [...keys].reverse()) await shared.put(key, stream("x"), MAX);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await shared.list("ordered/", { limit: 1, ...(cursor === undefined ? {} : { cursor }) });
+      seen.push(...page.keys);
+      cursor = page.next ?? undefined;
+    } while (cursor !== undefined);
+    expect(seen).toEqual(keys);
+    for (const key of keys) await shared.delete(key);
+  });
+
+  it.each(["../x", "a//b", "a/./b", ""])(
+    "refuses the prefix %j and a limit past the bound",
+    async (prefix) => {
+      const shared = pick(name);
+      await expect(shared.list(prefix)).rejects.toMatchObject({ kind: "invalid_key" });
+      await expect(shared.list("listed/", { limit: 1001 })).rejects.toMatchObject({ kind: "invalid_key" });
+    },
+  );
+});
+
 describe("s3 driver: a presigned PUT", () => {
   it("stores the bytes at 14 minutes and answers 403 at 16 minutes; another key or a changed length is refused", async () => {
     const config = parseStorageEnv(s3Env(BUCKET)) as Extract<StorageConfig, { driver: "s3" }>;

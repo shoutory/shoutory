@@ -1,4 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
+import type { AuditKeys } from "@shoutory/core/audit/signing";
 import { open, SealedSecret, type StoredSecret } from "@shoutory/core/crypto";
 import type { Entitlements } from "@shoutory/core/entitlements";
 import { EnvKeyProvider } from "@shoutory/core/keys";
@@ -283,6 +284,8 @@ export interface FixtureOptions {
   readonly now?: () => number;
   /** The storage driver of the app; absent, the app has no storage routes. */
   readonly storage?: StorageDriver;
+  /** The public keys audit heads are verified against. */
+  readonly auditKeys?: AuditKeys | undefined;
   /** Lets a client past the comment limit; absent, the app refuses past it. */
   readonly commentChallenge?: AppOptions["commentChallenge"];
   /** The upload-URL signer of the app; absent, the app has no register or complete routes. */
@@ -453,6 +456,7 @@ function buildOn(
     ...channels,
     ...cap,
     ...scratch,
+    auditKeys: options.auditKeys,
   });
   return { app, auth };
 }

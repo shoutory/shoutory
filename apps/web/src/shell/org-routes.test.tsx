@@ -21,6 +21,13 @@ const workspaceOnly = {
   organizations: page([]),
   workspaces: page([{ ...WORKSPACES[0], role: "editor", organization_type: "team" }]),
 };
+const ORG_ADMIN: Organization = {
+  id: "o1",
+  name: "Beta Team",
+  slug: "beta",
+  type: "team",
+  org_role: "admin",
+};
 const linkTo = (host: ParentNode, href: string) => host.querySelector(`nav a[href="${href}"]`);
 
 describe("the organization and settings routes", () => {
@@ -56,6 +63,29 @@ describe("the rail", () => {
     expect(linkTo(host, "/o/o1/clients")?.textContent ?? null).toBe(org ? "Clients" : null);
     expect(linkTo(host, "/o/o1/billing")?.textContent ?? null).toBe(org ? "Billing" : null);
     expect(linkTo(host, "/w/w1/settings/members")?.textContent ?? null).toBe(members ? "Members" : null);
+  });
+});
+
+describe("the organization audit log in the rail (O-09)", () => {
+  const asMember = {
+    organizations: page([
+      { id: "o1", name: "Acme Agency", slug: "acme", type: "agency", org_role: "member" },
+    ]),
+  };
+  it.each([
+    ["an owner of an agency organization", {}, "Organization audit log"],
+    [
+      "an admin of a team organization",
+      { organizations: page([{ ...ORG_ADMIN }]) },
+      "Organization audit log",
+    ],
+    ["a plain member of the organization", asMember, null],
+    ["a personal organization", personal, null],
+    ["a workspace-only member", workspaceOnly, null],
+  ])("%s", async (_name, api, label) => {
+    stubApi(api);
+    const { host } = await openApp("/w/w1");
+    expect(linkTo(host, "/o/o1/audit")?.textContent ?? null).toBe(label);
   });
 });
 

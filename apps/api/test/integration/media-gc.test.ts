@@ -29,6 +29,7 @@ const storage: StorageDriver = {
   put: (...args) => real.put(...args),
   get: (...args) => real.get(...args),
   head: (...args) => real.head(...args),
+  list: (...args) => real.list(...args),
   check: () => real.check(),
   async delete(key) {
     deleted.push(key);

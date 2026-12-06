@@ -191,6 +191,7 @@ export const organizations = app.table("organizations", {
   region: text("region").notNull().default("default"),
   planRef: text("plan_ref"),
   deletionRequestedAt: stamp("deletion_requested_at"),
+  auditRetentionFloorMonths: integer("audit_retention_floor_months").notNull().default(12),
 });
 
 export const organizationMembers = app.table(
@@ -222,6 +223,7 @@ export const workspaces = app.table("workspaces", {
   portalDefaultLocale: text("portal_default_locale").notNull().default("en"),
   deletionRequestedAt: stamp("deletion_requested_at"),
   archivedAt: stamp("archived_at"),
+  auditRetentionMonths: integer("audit_retention_months").notNull().default(24),
 });
 
 // workspaceId is NULL for a built-in role.
@@ -367,6 +369,29 @@ export const auditHeads = app.table("audit_heads", {
   workspaceId: uuid("workspace_id"),
   day: date("day").notNull(),
   headHash: bytea("head_hash").notNull(),
+  signature: bytea("signature"),
+  alg: text("alg"),
+  keyId: text("key_id"),
+});
+
+// Rows come from the audit export definers; the workspace reads its own through row security.
+export const auditExports = app.table("audit_exports", {
+  id: id(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id),
+  requestedBy: uuid("requested_by").notNull(),
+  fromDay: date("from_day").notNull(),
+  toDay: date("to_day").notNull(),
+  state: text("state").notNull(),
+  reason: text("reason"),
+  rowCount: integer("row_count"),
+  byteSize: bigint("byte_size", { mode: "number" }),
+  objectKey: text("object_key"),
+  attempts: integer("attempts").notNull().default(0),
+  leaseExpiresAt: stamp("lease_expires_at").notNull(),
+  createdAt: stamp("created_at").notNull(),
+  expiresAt: stamp("expires_at"),
 });
 
 // Rows come from connect definers; the app role writes the nickname only.

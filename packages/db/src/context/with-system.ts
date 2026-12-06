@@ -7,6 +7,8 @@ export const SYSTEM_PURPOSES = [
   "outbox_relay",
   "mail_sender",
   "maintenance",
+  "audit_head_close",
+  "audit_export",
   "heartbeat",
   "ledger",
   "credential_refresh",

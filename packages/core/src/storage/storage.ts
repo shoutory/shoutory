@@ -32,6 +32,16 @@ export function storageKeySegments(key: string): string[] {
   return key.split("/");
 }
 
+/** The most keys one `list` call returns. */
+export const LIST_MAX = 1_000;
+
+/** A listing is of a folder: the prefix ends with `/` and the rest is a valid key. */
+export function checkListRequest(prefix: string, limit: number | undefined): void {
+  if (!prefix.endsWith("/") || !isStorageKey(prefix.slice(0, -1))) throw new StorageError("invalid_key");
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > LIST_MAX))
+    throw new StorageError("invalid_key");
+}
+
 export function checkRange(range: { start: number; end: number }): void {
   const { start, end } = range;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start)
@@ -50,6 +60,11 @@ export interface StorageCheckInfo {
   readonly warnings?: readonly StorageWarning[];
 }
 
+export interface StorageList {
+  readonly keys: string[];
+  readonly next: string | null;
+}
+
 export interface StorageDriver {
   readonly name: "fs" | "s3";
   // Leaves nothing when the body passes `maxBytes`. With `ifAbsent` an existing object is kept and the write fails with
@@ -63,6 +78,24 @@ export interface StorageDriver {
   get(key: string, range?: { start: number; end: number }): Promise<ReadableStream<Uint8Array> | null>;
   head(key: string): Promise<{ size: number; sha256?: string } | null>;
   delete(key: string): Promise<void>;
+  /**
+   * The keys under a folder prefix (`a/b/`) in key order, at most `limit` (default and bound 1,000) at a time. `next` is
+   * the cursor for the following call, or null at the end.
+   */
+  list(prefix: string, options?: { cursor?: string; limit?: number }): Promise<StorageList>;
   check(): Promise<StorageCheckInfo>;
   close?(): void;
+}
+
+const LIST_PAGES = 100;
+
+/** The listing of a folder one page of keys at a time, at most 100 pages, so a loop over a folder is bounded. */
+export async function* listedPages(storage: StorageDriver, prefix: string): AsyncGenerator<string[]> {
+  let cursor: string | undefined;
+  for (let page = 0; page < LIST_PAGES; page++) {
+    const listed = await storage.list(prefix, cursor === undefined ? {} : { cursor });
+    yield listed.keys;
+    if (listed.next === null) return;
+    cursor = listed.next;
+  }
 }

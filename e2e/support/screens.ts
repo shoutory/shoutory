@@ -67,6 +67,43 @@ const signedOut = (id: string, pattern: string, path = pattern): Screen => ({
   audience: "signed-out",
   open: visit(() => path),
 });
+// The audit log is shown from fixed rows: the live ones carry times and request ids that change on every run.
+const AUDIT_ROWS = [
+  {
+    id: "0190a000-0000-7000-8000-00000000e001",
+    at: "2026-11-27T10:00:00.000Z",
+    actor_kind: "user",
+    actor_ref: "0190a000-0000-7000-8000-0000000000aa",
+    actor_name: "Person Sample",
+    actor_deleted: false,
+    action: "approval.requested",
+    resource_kind: "approval_request",
+    resource_id: "request-1",
+    request_id: "req-1",
+    metadata: {},
+    workspace_id: null,
+  },
+  {
+    id: "0190a000-0000-7000-8000-00000000e002",
+    at: "2026-11-27T09:00:00.000Z",
+    actor_kind: "user",
+    actor_ref: "0190a000-0000-7000-8000-0000000000bb",
+    actor_name: null,
+    actor_deleted: true,
+    action: "post.created",
+    resource_kind: "post",
+    resource_id: "post-1",
+    request_id: "req-2",
+    metadata: {},
+    workspace_id: null,
+  },
+];
+const fulfilAudit = (page: Page, path: string) =>
+  page.route(
+    (url) => url.pathname === path,
+    (route) => route.fulfill({ json: { data: AUDIT_ROWS, meta: { next_cursor: null } } }),
+  );
+
 const founder = (
   id: string,
   pattern: string,
@@ -1382,6 +1419,32 @@ export const SCREENS: readonly Screen[] = [
           route.request().method() === "GET" ? route.fulfill({ json: CLIENT_LINKS }) : route.fallback(),
       );
       await visit((c) => `/w/${c.workspace}/settings/share-links`)(page, context);
+    },
+  },
+  {
+    id: "audit",
+    pattern: "/w/:ws/settings/audit",
+    audience: "founder",
+    scrollRegions: ["audit-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await fulfilAudit(page, `/api/v1/workspaces/${context.workspace}/audit-logs`);
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/audit-retention`,
+        (route) => route.fulfill({ json: { data: { months: 24, floor_months: 12, effective_months: 24 } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/audit`)(page, context);
+    },
+  },
+  {
+    id: "org-audit",
+    pattern: "/o/:org/audit",
+    audience: "founder",
+    scrollRegions: ["audit-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await fulfilAudit(page, `/api/v1/organizations/${context.organization}/audit-logs`);
+      await visit((c) => `/o/${c.organization}/audit`)(page, context);
     },
   },
   {

@@ -11041,3 +11041,335 @@ msgstr "لن تستقبل {name} هذه الأحداث بعد الآن. ما أ�
 #. js-lingui-explicit-id
 msgid "settings.notifications.target.remove.confirm"
 msgstr "حذف الوجهة"
+
+#. js-lingui-explicit-id
+msgid "audit.title"
+msgstr "سجل التدقيق"
+
+#. js-lingui-explicit-id
+msgid "audit.org.title"
+msgstr "سجل تدقيق المنظمة"
+
+#. js-lingui-explicit-id
+msgid "audit.filters"
+msgstr "تصفية سجل التدقيق"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.action"
+msgstr "الإجراء"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.action_any"
+msgstr "أي إجراء"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.from"
+msgstr "من (تاريخ UTC)"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.to"
+msgstr "إلى (تاريخ UTC)"
+
+#. js-lingui-explicit-id
+msgid "audit.filter.clear"
+msgstr "مسح عوامل التصفية"
+
+#. js-lingui-explicit-id
+msgid "audit.actor.deleted"
+msgstr "مستخدم محذوف"
+
+#. js-lingui-explicit-id
+msgid "audit.table"
+msgstr "سجل التدقيق"
+
+#. js-lingui-explicit-id
+msgid "audit.col.when"
+msgstr "متى"
+
+#. js-lingui-explicit-id
+msgid "audit.col.who"
+msgstr "من"
+
+#. js-lingui-explicit-id
+msgid "audit.col.what"
+msgstr "ماذا"
+
+#. js-lingui-explicit-id
+msgid "audit.col.target"
+msgstr "الهدف"
+
+#. js-lingui-explicit-id
+msgid "audit.col.request"
+msgstr "الطلب"
+
+#. js-lingui-explicit-id
+msgid "audit.loading"
+msgstr "جارٍ تحميل سجل التدقيق"
+
+#. js-lingui-explicit-id
+msgid "audit.failed.what"
+msgstr "تعذّر تحميل سجل التدقيق"
+
+#. js-lingui-explicit-id
+msgid "audit.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "audit.empty.title"
+msgstr "لا توجد إدخالات مطابقة"
+
+#. js-lingui-explicit-id
+msgid "audit.empty.meaning"
+msgstr "الإدخالات الأقدم من مدة الاحتفاظ مخفية بحكم السياسة."
+
+#. js-lingui-explicit-id
+msgid "audit.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "audit.more_failed"
+msgstr "تعذّر تحميل الإدخالات الأقدم. الإدخالات أعلاه ما زالت حديثة."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.title"
+msgstr "التحقق من السجل"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.from"
+msgstr "من (تاريخ UTC)"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.to"
+msgstr "إلى (تاريخ UTC)"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.run"
+msgstr "تحقّق"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.failed.what"
+msgstr "تعذّر التحقق من السجل"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.failed.meaning"
+msgstr "لم يتغيّر شيء. اختر 31 يومًا على الأكثر وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.verified"
+msgstr "تم التحقق منه مقابل رأسه الموقّع"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.open"
+msgstr "مفتوح، لم يُوقَّع بعد"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.unsigned"
+msgstr "غير موقّع: لم يكن هناك مفتاح توقيع عند إغلاق اليوم"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.empty"
+msgstr "لا توجد إدخالات"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: answer.first_broken_id
+msgid "audit.verify.broken"
+msgstr "مكسور: أول صف تالف هو {0}"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.rows_missing"
+msgstr "لليوم رأس موقّع لكن لا توجد له سجلات. أُزيلت السجلات: احتفظ بهذه النتيجة واطلب من مشغّل نسختك استعادتها من نسخة احتياطية."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.head_missing"
+msgstr "الرأس الموقّع لهذا اليوم مفقود. اطلب من مشغّل نسختك استعادته من نسخة احتياطية لقاعدة البيانات أو للرؤوس المخزّنة."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.signature_invalid"
+msgstr "التوقيع لا يطابق الرأس، فقد تغيّر الرأس أو السجلات بعد التوقيع. احتفظ بهذه النتيجة واطلب من مشغّل نسختك التحقيق في الأمر."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.signature_missing"
+msgstr "لا يحمل الرأس توقيعًا مع أن نسخة موقّعة موجودة. اطلب من مشغّل نسختك إعادة تشغيل مهمة الإغلاق."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.key_unknown"
+msgstr "المفتاح الذي وقّع هذا اليوم غير معروف لهذه النسخة. اطلب من مشغّل نسختك إضافة مفتاحه العام."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.object_missing"
+msgstr "النسخة المحفوظة خارج قاعدة البيانات مفقودة. ما زالت السجلات تطابق توقيعها؛ اطلب من مشغّل نسختك استعادة النسخة من نسخة احتياطية للتخزين."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.object_mismatch"
+msgstr "النسخة المحفوظة خارج قاعدة البيانات تختلف عن الرأس في قاعدة البيانات. احتفظ بهذه النتيجة واطلب من مشغّل نسختك المقارنة بينهما."
+
+#. js-lingui-explicit-id
+msgid "audit.verify.unknown"
+msgstr "لا يمكن فحص هذا اليوم من هذه الصفحة. احتفظ بهذه النتيجة واطلب من مشغّل نسختك فحص السجل."
+
+#. js-lingui-explicit-id
+msgid "audit.export.title"
+msgstr "التصدير"
+
+#. js-lingui-explicit-id
+msgid "audit.export.from"
+msgstr "من (تاريخ UTC)"
+
+#. js-lingui-explicit-id
+msgid "audit.export.to"
+msgstr "إلى (تاريخ UTC)"
+
+#. js-lingui-explicit-id
+msgid "audit.export.run"
+msgstr "صدّر"
+
+#. js-lingui-explicit-id
+msgid "audit.export.download"
+msgstr "نزّل الملف (يُحفظ 7 أيام)"
+
+#. js-lingui-explicit-id
+msgid "audit.export.too_large"
+msgstr "التصدير كبير جدًا. اختر نطاقًا أقصر وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "audit.export.failed"
+msgstr "تعذّر إنشاء التصدير. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "audit.export.expired"
+msgstr "انتهت صلاحية الملف. اطلب تصديرًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "audit.export.generating"
+msgstr "جارٍ تجهيز الملف"
+
+#. js-lingui-explicit-id
+msgid "audit.export.failed.what"
+msgstr "تعذّر بدء التصدير"
+
+#. js-lingui-explicit-id
+msgid "audit.export.failed.meaning"
+msgstr "لم يُصدَّر شيء. يعمل تصدير واحد في كل مرة، ولمدة 366 يومًا على الأكثر."
+
+#. js-lingui-explicit-id
+msgid "audit.export.list_failed.what"
+msgstr "تعذّر عرض قائمة عمليات التصدير"
+
+#. js-lingui-explicit-id
+msgid "audit.export.list_failed.meaning"
+msgstr "الملفات التي أنشأتها من قبل لم تتأثر."
+
+#. js-lingui-explicit-id
+msgid "audit.export.more"
+msgstr "عرض عمليات التصدير الأقدم"
+
+#. js-lingui-explicit-id
+msgid "audit.export.more_failed"
+msgstr "تعذّر تحميل عمليات التصدير الأقدم. ما فوق محدَّث."
+
+#. js-lingui-explicit-id
+msgid "audit.retention.title"
+msgstr "مدة الاحتفاظ"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.label"
+msgstr "الاحتفاظ بالإدخالات لمدة"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: months / 12
+msgid "audit.retention.option"
+msgstr "{0} سنوات"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: current.effective_months
+#. placeholder {1}: current.floor_months
+msgid "audit.retention.effect"
+msgstr "الإدخالات الأقدم من {0} شهرًا مخفية بحكم السياسة إلى أن يُزال تخزينها. تشترط منظمتك {1} شهرًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "audit.retention.failed.what"
+msgstr "تعذّر تغيير مدة الاحتفاظ"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "audit.workspace.organization"
+msgstr "المؤسسة"
+
+#. js-lingui-explicit-id
+msgid "audit.detail.none"
+msgstr "لا تفاصيل أخرى"
+
+#. js-lingui-explicit-id
+msgid "audit.detail.toggle"
+msgstr "تفاصيل هذا السجل"
+
+#. js-lingui-explicit-id
+msgid "audit.col.workspace"
+msgstr "مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "audit.col.details"
+msgstr "التفاصيل"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.title"
+msgstr "الحدّ الأدنى للاحتفاظ"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.current"
+msgstr "تحتفظ كل مساحة عمل في هذه المؤسسة بسجلاتها {saved} شهرًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "audit.floor.failed.what"
+msgstr "تعذّر تغيير الحدّ الأدنى للاحتفاظ"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "audit.floor.label"
+msgstr "احتفظ بسجلات كل مساحة عمل لمدة لا تقل عن"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "audit.floor.preview_higher"
+msgstr "بعد الحفظ تحتفظ كل مساحة عمل بسجلاتها {months} شهرًا على الأقل، وتُرفع إليه أي مساحة ضُبطت على مدة أقل."
+
+#. js-lingui-explicit-id
+msgid "audit.floor.preview_lower"
+msgstr "بعد الحفظ قد تحتفظ مساحة العمل بسجلاتها {months} شهرًا فقط، وتُخفى السجلات الأقدم من مدة مساحة العمل نفسها."
+
+#. js-lingui-explicit-id
+msgid "audit.export.expired_link"
+msgstr "انتهت صلاحية الملف الذي فتحته. اطلب تصديرًا جديدًا أدناه."
+
+#. js-lingui-explicit-id
+msgid "audit.export.item.download"
+msgstr "تنزيل"
+
+#. js-lingui-explicit-id
+msgid "audit.export.unreachable"
+msgstr "تعذّر التحقق من التصدير. قد يكون ما زال قيد التنفيذ."
+
+#. js-lingui-explicit-id
+msgid "audit.export.check"
+msgstr "تحقّق مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "audit.retention.preview_shorter"
+msgstr "ستُخفى السجلات الأقدم من {months} شهرًا فور الحفظ، وتُزال مساحتها لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "audit.retention.preview_longer"
+msgstr "ستُحفظ السجلات حتى عمر {months} شهرًا. أما السجلات التي تجاوزت المدة المحفوظة فتبقى مخفية."
