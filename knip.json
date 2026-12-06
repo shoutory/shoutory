@@ -16,7 +16,8 @@
       "ignoreDependencies": ["happy-dom", "@lingui/cli", "cldr-dates-full"]
     },
     "apps/api": {
-      "entry": ["src/main.ts", "src/jobs/media/sharp-child.ts", "scripts/*.mjs"],
+      "entry": ["src/jobs/media/sharp-child.ts", "scripts/*.mjs"],
+      "includeEntryExports": true,
       "project": ["src/**", "test/**", "scripts/**"]
     }
   }

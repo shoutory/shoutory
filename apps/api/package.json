@@ -4,6 +4,20 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
+  "exports": {
+    ".": {
+      "source": "./src/main.ts",
+      "default": "./dist/main.js"
+    },
+    "./define-route": {
+      "source": "./src/routes/define-route.ts",
+      "default": "./dist/routes/define-route.js"
+    },
+    "./logger": {
+      "source": "./src/logging/logger.ts",
+      "default": "./dist/logging/logger.js"
+    }
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1161.0",
     "@aws-sdk/s3-request-presigner": "3.1161.0",

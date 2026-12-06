@@ -37,7 +37,7 @@ import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
 import { registerComments } from "./routes/comments/comments.js";
 import { registerConnect } from "./routes/connect/connect.js";
-import { type App, type AppEnv, initRoutes } from "./routes/define-route.js";
+import { type App, type AppEnv, initRoutes, type RouteRegister, registerFor } from "./routes/define-route.js";
 import { registerEvergreen } from "./routes/evergreen/evergreen.js";
 import { registerHelpers } from "./routes/helpers/helpers.js";
 import { registerMentions } from "./routes/helpers/mentions.js";
@@ -118,6 +118,8 @@ export interface AppOptions {
   readonly releaseChannel?: string;
   readonly mail?: MailSettings;
   readonly entitlements?: Entitlements;
+  /** Adds routes after the core ones; each goes through the same session, CSRF, body limit and error shape. */
+  readonly routes?: (register: RouteRegister) => void;
   readonly channels?: {
     readonly providers: Readonly<Record<string, HealthProvider>>;
     readonly fetch: typeof fetch;
@@ -290,6 +292,19 @@ function registerPlanningRoutes(
   }
 }
 
+function registerStorageRoutes(
+  app: App,
+  providers: Readonly<Record<string, HealthProvider>>,
+  options: AppOptions,
+): void {
+  const { storage } = options;
+  if (!storage) return;
+  registerMedia(app, { storage, providers }, options, () => new Date(options.now?.() ?? Date.now()));
+  registerPortalMedia(app, options.pool, storage);
+  registerShareMedia(app, options.pool, storage);
+  if (options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
+}
+
 export function createApp(options: AppOptions): App {
   // Read once, first: a shell that cannot be hashed refuses the start, and the copy hashed here is the one served.
   const shell = options.webRoot ? readShell(options.webRoot) : undefined;
@@ -336,13 +351,8 @@ export function createApp(options: AppOptions): App {
   registerUnsubscribe(app, options.auth, options.pool);
   registerInstance(app, options.pool, options.now ?? Date.now);
   registerAdminRoutes(app, options);
-  const { storage } = options;
-  if (storage) {
-    registerMedia(app, { storage, providers }, options, () => new Date(options.now?.() ?? Date.now()));
-    registerPortalMedia(app, options.pool, storage);
-    registerShareMedia(app, options.pool, storage);
-  }
-  if (storage && options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
+  registerStorageRoutes(app, providers, options);
+  options.routes?.(registerFor(app));
   app.notFound((c) => errorResponse(c, new Refusal("not_found", "no such route")));
   // Last, so a route added before it is never shadowed by the shell.
   if (options.webRoot) registerStatic(app, options.webRoot, shell);

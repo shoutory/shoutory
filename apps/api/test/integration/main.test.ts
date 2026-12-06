@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,8 @@ import { closeEgress } from "@shoutory/provider-sdk/egress";
 import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { listenLoopback } from "@shoutory/provider-sdk/loopback";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
-import { main, type Started } from "../../src/main.js";
+import { z } from "zod";
+import { type Composition, main, type Started } from "../../src/main.js";
 
 vi.mock("@shoutory/provider-sdk/egress/policy", async (original) => {
   const actual = await original<typeof import("@shoutory/provider-sdk/egress/policy")>();
@@ -28,7 +29,7 @@ vi.mock("@shoutory/provider-sdk/egress", async (original) => {
 
 const testEnv = readTestEnv();
 const ROLES = ["owner", "app", "worker", "auth", "readonly"] as const;
-const logins: Partial<Record<"app" | "worker", RoleLogin>> = {};
+const logins: Partial<Record<"app" | "worker" | "auth", RoleLogin>> = {};
 const PEPPER = "pepper-for-main-tests-0123456789ab";
 
 async function freePort(): Promise<number> {
@@ -38,9 +39,9 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-// Only the app and worker roles connect, through logins whose passwords start-up accepts; the others are never opened.
+// Only the app, worker and auth roles connect, through logins whose passwords start-up accepts; the others are never opened.
 const urlFor = (role: string, db: TestDatabase) =>
-  role === "app" || role === "worker"
+  role === "app" || role === "worker" || role === "auth"
     ? (logins[role] as RoleLogin).url(db.name)
     : `postgres://shoutory_${role}:${role}-test-secret-1@localhost:5432/${db.name}`;
 
@@ -87,6 +88,7 @@ beforeAll(async () => {
   blank = await emptyDatabase(testEnv);
   logins.app = await createRoleLogin(testEnv, "app");
   logins.worker = await createRoleLogin(testEnv, "worker");
+  logins.auth = await createRoleLogin(testEnv, "auth");
 });
 afterAll(async () => {
   await migrated.drop();
@@ -207,6 +209,182 @@ describe("the egress policy", () => {
     await started.server.close();
     const [operator] = vi.mocked(createOperatorPolicy).mock.results;
     expect(vi.mocked(closeEgress).mock.calls).toEqual([[operator?.value]]);
+  });
+});
+
+const WEB = {
+  "sec-fetch-site": "same-origin",
+  "x-shoutory-client": "web",
+  origin: "https://app.example.test",
+  "content-type": "application/json",
+};
+const PROBE = "/api/v1/composition-probe";
+
+const probeRoutes: Composition["routes"] = ({ defineRoute }) => {
+  defineRoute({
+    method: "post",
+    path: PROBE,
+    policy: "session",
+    access: "user",
+    body: z.strictObject({ name: z.string().min(1) }),
+    handler: ({ body }) => ({ greeted: body.name }),
+  });
+  defineRoute({
+    method: "get",
+    path: `${PROBE}/ping`,
+    policy: "session",
+    access: "user",
+    handler: () => ({ ping: true }),
+  });
+};
+
+async function bootWith(composition: Composition | undefined, extra: Record<string, string> = {}) {
+  const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+  const port = await freePort();
+  const sink = io();
+  const started = await main([], envFor(db, { SHOUTORY_PORT: String(port), ...extra }), sink.io, composition);
+  if (!("server" in started)) throw new Error(`did not start: ${sink.err.join("; ")}`);
+  const base = `http://127.0.0.1:${port}`;
+  const close = async () => {
+    await started.server.close();
+    await db.drop();
+  };
+  return { db, base, close };
+}
+
+// A member signs up and signs in over the wire; the address is marked verified directly, as no mail is delivered here.
+async function sessionOn(db: TestDatabase, base: string): Promise<string> {
+  const email = "composition-1@example.test";
+  const password = "password-test-1234";
+  await withAdminClient(testEnv, db.name, (admin) =>
+    admin.query("INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb)"),
+  );
+  const up = await fetch(`${base}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: WEB,
+    body: JSON.stringify({ name: "Test", email, password }),
+  });
+  expect(up.status).toBe(200);
+  await withAdminClient(testEnv, db.name, (admin) =>
+    admin.query('UPDATE auth."user" SET email_verified = true WHERE email = $1', [email]),
+  );
+  const answer = await fetch(`${base}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: WEB,
+    body: JSON.stringify({ email, password }),
+  });
+  expect(answer.status).toBe(200);
+  return answer.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
+}
+
+type Booted = Awaited<ReturnType<typeof bootWith>>;
+
+async function shellRoot(): Promise<string> {
+  const webRoot = await mkdtemp(join(tmpdir(), "main-web-"));
+  await writeFile(join(webRoot, "index.html"), "<html><script>1</script><body>shell</body></html>");
+  return webRoot;
+}
+
+const CROSS_SITE = { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" };
+const REFUSED = [
+  ["has no session", false, { name: "x" }, {}, 401, "unauthenticated"],
+  ["has a wrong origin", false, { name: "x" }, CROSS_SITE, 403, "csrf_rejected"],
+  ["has a malformed body", true, { name: "" }, {}, 400, "validation_failed"],
+] as const;
+
+async function bootComposed(webRoot: string) {
+  const seen: { keys: string[] } = { keys: [] };
+  const routes: Composition["routes"] = (register) => {
+    seen.keys = Object.keys(register);
+    probeRoutes(register);
+  };
+  const booted = await bootWith({ routes }, { SHOUTORY_WEB_ROOT: webRoot });
+  return { booted, seen, cookie: await sessionOn(booted.db, booted.base) };
+}
+
+// One boot and one member serve every case: the cases only read.
+describe("a server started with a composition", () => {
+  let webRoot: string;
+  let booted: Booted;
+  let cookie: string;
+  let seen: { keys: string[] };
+  beforeAll(async () => {
+    webRoot = await shellRoot();
+    ({ booted, cookie, seen } = await bootComposed(webRoot));
+  });
+  afterAll(async () => {
+    await booted?.close();
+    await rm(webRoot, { recursive: true, force: true });
+  });
+
+  it.each(REFUSED)(
+    "a request that %s is refused with the core error shape",
+    async (_name, signedIn, body, headers, status, code) => {
+      const answer = await fetch(`${booted.base}${PROBE}`, {
+        method: "POST",
+        headers: { ...WEB, ...headers, ...(signedIn ? { cookie } : {}) },
+        body: JSON.stringify(body),
+      });
+      expect(answer.status).toBe(status);
+      expect(await answer.json()).toMatchObject({ error: { code } });
+    },
+  );
+
+  it("answers a signed-in member in the data envelope and never lets a shared cache keep it", async () => {
+    const answer = await fetch(`${booted.base}${PROBE}`, {
+      method: "POST",
+      headers: { ...WEB, cookie },
+      body: JSON.stringify({ name: "ada" }),
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get("cache-control")).toBe("no-store");
+    expect(await answer.json()).toEqual({ data: { greeted: "ada" } });
+  });
+
+  it("hands the composition a handle that holds defineRoute and nothing else", () => {
+    expect(seen.keys).toEqual(["defineRoute"]);
+  });
+
+  it("does not let the shell route shadow a composition route", async () => {
+    const answer = await fetch(`${booted.base}${PROBE}/ping`, { headers: { ...WEB, cookie } });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ data: { ping: true } });
+  });
+
+  // Last: the server drops the connection after refusing the body, and a case that reused it would be reset.
+  it("refuses an oversized body with payload_too_large", async () => {
+    const answer = await fetch(`${booted.base}${PROBE}`, {
+      method: "POST",
+      headers: { ...WEB, cookie },
+      body: JSON.stringify({ name: "x".repeat(1024 * 1024 + 1) }),
+    });
+    expect(answer.status).toBe(413);
+    expect(await answer.json()).toMatchObject({ error: { code: "payload_too_large" } });
+  });
+});
+
+describe("a server started with no composition", () => {
+  let webRoot: string;
+  let booted: Booted;
+  beforeAll(async () => {
+    webRoot = await shellRoot();
+    booted = await bootWith(undefined, { SHOUTORY_WEB_ROOT: webRoot });
+  });
+  afterAll(async () => {
+    await booted?.close();
+    await rm(webRoot, { recursive: true, force: true });
+  });
+
+  it("answers an unknown api path not_found and still serves the shell", async () => {
+    const unknown = await fetch(`${booted.base}${PROBE}/ping`);
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toMatchObject({ error: { code: "not_found" } });
+    const shell = await fetch(`${booted.base}/some/page`);
+    expect(shell.status).toBe(200);
+    expect(await shell.text()).toContain("shell");
   });
 });
 

@@ -18,7 +18,7 @@ import {
 import { egressResolveTxt } from "@shoutory/provider-sdk/egress/txt";
 import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { createRegistry } from "@shoutory/provider-sdk/registry";
-import { createApp } from "./app.js";
+import { type AppOptions, createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
 import { RANGE_HOST } from "./auth/hibp.js";
 import { GITHUB_API_HOST } from "./auth/social-credentials.js";
@@ -44,6 +44,7 @@ import {
 } from "./storage/s3-driver.js";
 import { telemetry, telemetryFailure } from "./telemetry/preload.js";
 
+/** @public */
 export interface RunningServer {
   readonly port: number;
   close(): Promise<void>;
@@ -52,6 +53,14 @@ export type Started =
   | { readonly exitCode: number }
   | { readonly server: RunningServer }
   | { readonly worker: { close(): Promise<void> } };
+
+/**
+ * What a plug-in build adds to the server; the self-host start has none.
+ * @public
+ */
+export interface Composition {
+  readonly routes: NonNullable<AppOptions["routes"]>;
+}
 
 const EXIT_FAILED = 1;
 
@@ -201,7 +210,11 @@ function createServerAuth(
   });
 }
 
-async function startServer(config: Config, logger: Logger): Promise<RunningServer> {
+async function startServer(
+  config: Config,
+  logger: Logger,
+  composition: Composition | undefined,
+): Promise<RunningServer> {
   const appUrl = databaseUrlOf(config, "app").expose();
   const pool = createAppPool(appUrl, (error) => logger.error({ err: error }, "database pool error"));
   const authPool = createAppPool(databaseUrlOf(config, "auth").expose(), (error) =>
@@ -233,6 +246,7 @@ async function startServer(config: Config, logger: Logger): Promise<RunningServe
       events: hub,
       ...stores,
       ...appSettingsOf(config),
+      ...(composition === undefined ? {} : { routes: composition.routes }),
     });
     const server = await listen(app.fetch, config.port, config.host);
     logger.info({ port: server.port, role: config.role }, "listening");
@@ -327,9 +341,14 @@ async function startWorkerRole(
   }
 }
 
-async function startRole(config: Config, logger: Logger, env: NodeJS.ProcessEnv): Promise<Started> {
+async function startRole(
+  config: Config,
+  logger: Logger,
+  env: NodeJS.ProcessEnv,
+  composition: Composition | undefined,
+): Promise<Started> {
   if (config.role === "worker") return { worker: await startWorkerRole(config, logger, "worker", env) };
-  const server = await startServer(config, logger);
+  const server = await startServer(config, logger, composition);
   if (config.role === "api") return { server };
   try {
     const worker = await startWorkerRole(config, logger, "all", env);
@@ -349,7 +368,11 @@ async function startRole(config: Config, logger: Logger, env: NodeJS.ProcessEnv)
   }
 }
 
-async function start(env: NodeJS.ProcessEnv, io: CliIo): Promise<Started> {
+async function start(
+  env: NodeJS.ProcessEnv,
+  io: CliIo,
+  composition: Composition | undefined,
+): Promise<Started> {
   if (telemetryFailure) throw telemetryFailure;
   assertUtc(env);
   const config = parseEnv(env);
@@ -359,7 +382,7 @@ async function start(env: NodeJS.ProcessEnv, io: CliIo): Promise<Started> {
   });
   let started: Started;
   try {
-    started = await startRole(config, logger, env);
+    started = await startRole(config, logger, env, composition);
   } catch (error) {
     await telemetry
       ?.shutdown()
@@ -382,10 +405,15 @@ async function start(env: NodeJS.ProcessEnv, io: CliIo): Promise<Started> {
   return "server" in started ? { server: { port: started.server.port, close } } : { worker: { close } };
 }
 
-export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: CliIo): Promise<Started> {
+export async function main(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  io: CliIo,
+  composition?: Composition,
+): Promise<Started> {
   if (argv.length > 0) return { exitCode: await run(argv, env, io) };
   try {
-    return await start(env, io);
+    return await start(env, io, composition);
   } catch (error) {
     const message = error instanceof Error ? error.message : "the process failed to start";
     io.stderr(String(createScrubber(collectSecrets(env))(message)));
@@ -393,12 +421,16 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv, io: 
   }
 }
 
-async function runProcess(): Promise<void> {
+/**
+ * The process wrapper: starts `main` on the real process and drains on SIGINT or SIGTERM.
+ * @public
+ */
+export async function runProcess(composition?: Composition): Promise<void> {
   const io: CliIo = {
     stdout: (line) => void process.stdout.write(`${line}\n`),
     stderr: (line) => void process.stderr.write(`${line}\n`),
   };
-  const started = await main(process.argv.slice(2), process.env, io);
+  const started = await main(process.argv.slice(2), process.env, io, composition);
   if ("exitCode" in started) {
     process.exitCode = started.exitCode;
     return;

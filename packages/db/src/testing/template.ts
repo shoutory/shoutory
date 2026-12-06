@@ -66,7 +66,10 @@ export interface RoleLogin {
 
 // The development password of a role is a known example value that the API refuses at start-up, so a start-up test
 // needs a login with another password.
-export async function createRoleLogin(env: TestEnv, role: "app" | "worker" = "app"): Promise<RoleLogin> {
+export async function createRoleLogin(
+  env: TestEnv,
+  role: "app" | "worker" | "auth" = "app",
+): Promise<RoleLogin> {
   const id = randomUUID().replaceAll("-", "_");
   const name = `shoutory_login_${id}`;
   const password = `login-secret-${id}`;

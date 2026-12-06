@@ -416,3 +416,22 @@ export function defineRoute<
     csrf: spec.csrf ?? "web",
   });
 }
+
+/**
+ * What a plug-in build gets to add routes: `defineRoute` bound to the app it extends, and no way to reach the app.
+ * @public
+ */
+export interface RouteRegister {
+  readonly defineRoute: <
+    B extends Shape | undefined = undefined,
+    Q extends Shape = typeof noInput,
+    P extends Shape | undefined = undefined,
+    A extends Access = Access,
+  >(
+    spec: RouteSpec<B, Q, P, A>,
+  ) => void;
+}
+
+export const registerFor = (app: App): RouteRegister => ({
+  defineRoute: (spec) => defineRoute(app, spec),
+});
