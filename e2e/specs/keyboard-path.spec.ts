@@ -4,13 +4,13 @@ import { nextTotp } from "../support/totp";
 
 const MAX_TABS = 20;
 
-async function tabTo(page: Page, id: string): Promise<void> {
+async function tabTo(page: Page, id: string, direction: "Tab" | "Shift+Tab" = "Tab"): Promise<void> {
   for (let presses = 0; presses <= MAX_TABS; presses += 1) {
     const active = await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
     if (active === id) return;
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(direction);
   }
-  throw new Error(`${id} is not reachable by Tab within ${MAX_TABS} presses`);
+  throw new Error(`${id} is not reachable by ${direction} within ${MAX_TABS} presses`);
 }
 
 test("keyboard only: sign-in, MFA, workspace switch", async ({ page, browser }) => {
@@ -39,11 +39,13 @@ test("keyboard only: sign-in, MFA, workspace switch", async ({ page, browser }) 
   await tabTo(seen, "mfa-code");
   await keys.type(await nextTotp(secret));
   await keys.press("Enter");
-  await seen.waitForURL(/\/w\//);
+  // Two clients, so the sign-in lands on All clients, with the focus on the main area that follows the bar: a person
+  // goes back to the switcher with Shift+Tab (forward Tab only wraps round on a page with few controls).
+  await seen.waitForURL(/\/o\//);
+  await expect(seen.locator("main#main")).toBeFocused();
 
-  const open = (await seen.getByTestId("workspace-name").textContent())?.trim();
-  const target = open === second.name ? founder.workspace : second;
-  await tabTo(seen, "switcher-workspace");
+  const target = second;
+  await tabTo(seen, "switcher-workspace", "Shift+Tab");
   await keys.type(target.name);
   await keys.press("ArrowDown");
   await keys.press("Enter");

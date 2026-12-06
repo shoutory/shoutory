@@ -133,10 +133,10 @@ describe("where the provider sends the browser back", () => {
   });
 
   it.each([
-    ["nothing stored", null, "/w/w1"],
+    ["nothing stored", null, "/o/o1"],
     ["a stored page of the app", "/w/w1/posts", "/w/w1/posts"],
-    ["another site", "https://evil.example.test/x", "/w/w1"],
-    ["a protocol-relative address", "//evil.example.test/x", "/w/w1"],
+    ["another site", "https://evil.example.test/x", "/o/o1"],
+    ["a protocol-relative address", "//evil.example.test/x", "/o/o1"],
   ])("a finished sign-in with %s goes to %s", async (_what, stored, landed) => {
     stubApi();
     if (stored !== null) sessionStorage.setItem(RETURN_KEY, stored);

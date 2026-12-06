@@ -35,7 +35,7 @@ describe("a route change", () => {
   });
 
   it.each([
-    ["the start redirect", {}, "/", "/w/w1"],
+    ["the start redirect", {}, "/", "/o/o1"],
     ["a guard redirect", { session: () => refusal("unauthenticated", 401) }, "/w/w1", "/sign-in"],
   ])("%s moves no focus", async (_name, api, from, lands) => {
     stubApi(api);

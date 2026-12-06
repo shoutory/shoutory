@@ -115,7 +115,7 @@ describe("the sign-in link page", () => {
   it("signs in and leaves the page", async () => {
     const { host, router } = await open();
     await press(host);
-    expect(router.state.location.pathname).toBe("/w/w1");
+    expect(router.state.location.pathname).toBe("/o/o1");
   });
 
   it("shows its button and a dead link in Arabic", async () => {

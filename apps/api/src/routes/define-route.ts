@@ -3,7 +3,14 @@ import { PERMISSIONS, type Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import type { ErrorCode } from "@shoutory/core/errors";
 import type { TenantTx } from "@shoutory/db/context";
-import { type ScopeDenial, type ScopeRequest, withScope, withUser } from "@shoutory/db/context/scope";
+import {
+  type OrganizationScope,
+  type ScopeDenial,
+  type ScopeRequest,
+  withOrganization,
+  withScope,
+  withUser,
+} from "@shoutory/db/context/scope";
 import type { AppPool } from "@shoutory/db/pool";
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -36,7 +43,10 @@ export interface RouteAuth {
 export type Access =
   | "none"
   | "user"
-  | { readonly workspace: string; readonly permission?: Permission; readonly split?: true };
+  | { readonly workspace: string; readonly permission?: Permission; readonly split?: true }
+  | { readonly organization: string };
+
+type OrganizationAccess = Extract<Access, { readonly organization: string }>;
 
 /** The access of every route that writes posts, queues, labels or recurrence rules. */
 export const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
@@ -78,7 +88,9 @@ interface Input<B, Q, P, A extends Access> {
     ? undefined
     : A extends { workspace: string }
       ? AuthorizedScope
-      : undefined;
+      : A extends { organization: string }
+        ? OrganizationScope
+        : undefined;
   readonly scoped: A extends { split: true } ? Scoped : undefined;
   readonly inUserTx: A extends "user" ? InUserTx : undefined;
 }
@@ -225,7 +237,9 @@ function assertStrict(where: string, schema: Shape | undefined): void {
 
 function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>): void {
   const { access, policy, method, params } = spec;
-  const bodyOwner = access === "user" || (typeof access === "object" && access.permission !== undefined);
+  const bodyOwner =
+    access === "user" ||
+    (typeof access === "object" && "permission" in access && access.permission !== undefined);
   if (spec.rawBody && (method !== "put" || spec.body || !bodyOwner)) {
     throw new Error(
       `defineRoute: ${method} ${spec.path}: a raw body is for a PUT by a user or with a workspace permission, and no JSON body`,
@@ -252,10 +266,32 @@ function accessProblem(
     return isMemberless(policy) ? undefined : "access none is only for a public or portal route";
   if (isMemberless(policy)) return `a ${policy} route has no member principal, so its access is none`;
   if (access === "user") return undefined;
-  if (typeof access !== "object" || access === null || typeof access.workspace !== "string") {
-    return "access is none, user or a workspace access";
-  }
   const shape = (params?._zod.def as z.core.$ZodObjectDef | undefined)?.shape ?? {};
+  if (typeof access === "object" && access !== null && "organization" in access) {
+    return organizationProblem(access, method, shape);
+  }
+  if (typeof access !== "object" || access === null || typeof access.workspace !== "string") {
+    return "access is none, user, a workspace access or an organization access";
+  }
+  return workspaceProblem(access, method, shape);
+}
+
+function organizationProblem(
+  access: OrganizationAccess,
+  method: string,
+  shape: Record<string, unknown>,
+): string | undefined {
+  if (method !== "get") return "an organization access is read-only";
+  return Object.hasOwn(shape, access.organization)
+    ? undefined
+    : `the organization parameter ${access.organization} is not in params`;
+}
+
+function workspaceProblem(
+  access: Extract<Access, { readonly workspace: string }>,
+  method: string,
+  shape: Record<string, unknown>,
+): string | undefined {
   if (!Object.hasOwn(shape, access.workspace))
     return `the workspace parameter ${access.workspace} is not in params`;
   if (access.permission === undefined) {
@@ -297,6 +333,22 @@ function scopeRequest(
     : { target, permission: access.permission, write };
 }
 
+// Any refusal is the one `not_found`, so an absent organization and one the caller cannot reach look the same.
+async function runOrganization(
+  state: RouteState,
+  spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>,
+  base: Base,
+  session: AuthSession,
+  access: OrganizationAccess,
+): Promise<unknown> {
+  const target = String((base.params as Record<string, unknown> | undefined)?.[access.organization]);
+  const outcome = await withOrganization(state.pool, session.userId, target, (tx, scope) =>
+    Promise.resolve(spec.handler({ ...base, tx, scope, inUserTx: undefined } as never)),
+  );
+  if (!outcome.ok) throw new Refusal(DENIALS[outcome.denial], `scope denied: ${outcome.denial}`);
+  return outcome.value;
+}
+
 async function runScoped(
   state: RouteState,
   spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>,
@@ -308,6 +360,7 @@ async function runScoped(
     const inUserTx = access === "user" ? userTx(state.pool, session.userId) : undefined;
     return spec.handler({ ...base, tx: undefined, scope: undefined, inUserTx } as never);
   }
+  if ("organization" in access) return runOrganization(state, spec, base, session, access);
   const params = base.params as Record<string, unknown> | undefined;
   const entered = async <T>(
     method: string,

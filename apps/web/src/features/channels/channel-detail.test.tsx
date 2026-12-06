@@ -264,3 +264,61 @@ describe("turn off and on", () => {
     expect(byId(host, "detail-disable")?.getAttribute("aria-busy")).toBeNull();
   });
 });
+
+describe("the channel page health detail", () => {
+  const seen = {
+    snapshot: {
+      api_version: "v2",
+      sunset_at: "2027-03-01T00:00:00.000Z",
+      capabilities: ["text", "video"],
+      observed_at: "2026-12-05T10:00:00.000Z",
+    },
+    operations: [
+      { id: "o1", kind: "publish", state: "published", updated_at: "2026-12-05T11:00:00.000Z" },
+      { id: "o2", kind: "publish", state: "unknown_external_state", updated_at: "2026-12-05T12:00:00.000Z" },
+    ],
+    quotas: [{ name: "posts", capacity: 10, window_seconds: 3600, used: 4 }],
+  };
+
+  it("shows what was offered at the last check with the sunset notice, the quota use and the recent operations", async () => {
+    setZone("UTC");
+    const { host } = await visit({ detail: () => json({ data: seen }) });
+    expect(textOf(host, "detail-snapshot")).toContain("Video");
+    expect(textOf(host, "detail-sunset")).toContain("ends on");
+    expect(textOf(host, "detail-quotas")).toContain("4 of 10 in 1 hour");
+    const meter = byId(host, "detail-quotas")?.querySelector("progress");
+    expect([meter?.getAttribute("value"), meter?.getAttribute("max")]).toEqual(["4", "10"]);
+    const states = [...host.querySelectorAll('[data-testid="detail-operation"]')].map((row) =>
+      row.getAttribute("data-state"),
+    );
+    expect(states).toEqual(["published", "unknown_external_state"]);
+    expect(byId(host, "channel-operations-scroll")).not.toBeNull();
+  });
+
+  it.each([
+    ["unknown_external_state", "Not confirmed yet"],
+    ["needs_human", "Not confirmed yet"],
+    ["unverified", "Not confirmed yet"],
+    ["reconciling", "Not confirmed yet"],
+    ["superseded_after_unknown_outcome", "Not confirmed yet"],
+    ["paused", "Paused"],
+    ["retry_wait", "In progress"],
+    ["blocked_reconnect", "Held or being checked"],
+    ["published", "Published"],
+    ["failed", "Did not go out"],
+  ])("reads the operation state %s as %s", async (state, word) => {
+    const operations = [{ id: "o1", kind: "publish", state, updated_at: "2026-12-05T11:00:00.000Z" }];
+    const { host } = await visit({ detail: () => json({ data: { ...seen, operations } }) });
+    const row = byId(host, "detail-operation");
+    expect(row?.querySelectorAll("td")[2]?.textContent).toBe(word);
+  });
+
+  it("says not available before a first check, and that a withdrawn type has no limits to show", async () => {
+    const { host } = await visit({
+      detail: () => json({ data: { snapshot: null, operations: [], quotas: null } }),
+    });
+    expect(byId(host, "detail-snapshot-none")?.textContent).toMatch(/Not available/);
+    expect(byId(host, "detail-withdrawn")).not.toBeNull();
+    expect(byId(host, "detail-quotas")).toBeNull();
+  });
+});

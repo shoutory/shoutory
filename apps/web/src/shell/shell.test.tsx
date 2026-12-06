@@ -5,6 +5,7 @@ import {
   click,
   closeApp,
   json,
+  ORGS,
   openApp,
   pageOf,
   press,
@@ -130,6 +131,24 @@ function unreadableStorage() {
   });
 }
 
+describe("the All clients link", () => {
+  const allClients = (host: HTMLElement) =>
+    [...host.querySelectorAll<HTMLAnchorElement>("nav a")].find((one) => one.textContent === "All clients");
+
+  it("is in the rail for a person who reaches several clients, and not for a member of one", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    expect(allClients(host)?.getAttribute("href")).toBe("/o/o1");
+    closeApp();
+    stubApi({
+      organizations: pageOf(ORGS.map((one) => ({ ...one, org_role: "member" }))),
+      workspaces: pageOf([WORKSPACES[0]]),
+    });
+    const alone = await openApp("/w/w1");
+    expect(allClients(alone.host)).toBeUndefined();
+  });
+});
+
 describe("opening a workspace", () => {
   it.each([
     ["nothing stored", null, "/w/w1"],
@@ -137,7 +156,9 @@ describe("opening a workspace", () => {
     ["a stored id that no longer exists", "gone", "/w/w1"],
     ["unreadable storage", "throws", "/w/w1"],
   ])("`/` with %s opens the expected workspace", async (_name, stored, expected) => {
-    stubApi();
+    // One client each: a person who reaches several clients of an organization lands on All clients instead.
+    const one = (id: string) => ({ ...WORKSPACES[0], id, organization_id: id });
+    stubApi({ workspaces: pageOf([one("w1"), one("w2")]) });
     if (stored === "throws") unreadableStorage();
     else if (stored) localStorage.setItem(WORKSPACE_KEY, stored);
     const { router } = await openApp("/");

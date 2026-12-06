@@ -85,8 +85,8 @@ describe("the sign-in form (security floor)", () => {
 describe("after a successful sign-in", () => {
   it.each([
     ["a path on this origin", "/w/w2", "/w/w2"],
-    ["a protocol-relative URL", "//evil.example.test", "/w/w1"],
-    ["an absolute URL", "https://evil.example.test/x", "/w/w1"],
+    ["a protocol-relative URL", "//evil.example.test", "/o/o1"],
+    ["an absolute URL", "https://evil.example.test/x", "/o/o1"],
   ])("return-to as %s lands on %s", async (_name, value, lands) => {
     const { router } = await submit(`/sign-in?return-to=${encodeURIComponent(value)}`);
     expect(router.state.location.pathname).toBe(lands);

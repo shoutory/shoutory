@@ -33,8 +33,12 @@ export type ShellData =
 export const isUnknownWorkspace = (data: ShellData, id: string | undefined): boolean =>
   !("error" in data) && data.workspaces.length > 0 && !data.workspaces.some((w) => w.id === id);
 
+// A person with a seat in a workspace only has no seat in its organization, so the organization list does not hold it;
+// the workspaces they reach name it too, and the server decides whether they may open it.
 export const isUnknownOrganization = (data: ShellData, id: string | undefined): boolean =>
-  !("error" in data) && !data.organizations.some((org) => org.id === id && org.type !== "personal");
+  !("error" in data) &&
+  !data.organizations.some((org) => org.id === id && org.type !== "personal") &&
+  !data.workspaces.some((w) => w.organization_id === id && w.organization_type !== "personal");
 
 export const SHELL_ROUTE_ID = "shell";
 

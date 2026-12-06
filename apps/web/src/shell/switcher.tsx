@@ -49,12 +49,14 @@ export function Switchers({
   workspaces: Workspace[];
 }) {
   const navigate = useNavigate();
-  const { ws } = useParams();
+  const { ws, org } = useParams();
   const current = workspaces.find((workspace) => workspace.id === ws);
   // The choice belongs to the workspace it was made on: opening another workspace follows that workspace's organization.
   const [chosen, setChosen] = useState<{ on: string | undefined; id: string } | null>(null);
   const organizationId =
-    chosen && chosen.on === current?.id ? chosen.id : (current?.organization_id ?? organizations[0]?.id);
+    chosen && chosen.on === current?.id
+      ? chosen.id
+      : (current?.organization_id ?? org ?? organizations[0]?.id);
   const organization = organizations.find((candidate) => candidate.id === organizationId);
   const visible = workspaces.filter((workspace) => workspace.organization_id === organizationId);
 

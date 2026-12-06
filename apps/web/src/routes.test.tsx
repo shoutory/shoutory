@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { closeApp, openApp, stubApi } from "../test/support/app";
+import { closeApp, openApp, pageOf, stubApi, WORKSPACES } from "../test/support/app";
 import { routes } from "./routes";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -62,10 +62,16 @@ async function visit(path: string, answer?: () => Promise<Response>) {
 describe("the session guard", () => {
   // The shell loader asks for the organizations and workspaces too, so each path has its own answer (the harness).
   it("lets a signed-in visitor in: `/` opens the first workspace in the shell", async () => {
-    stubApi();
+    stubApi({ workspaces: pageOf([WORKSPACES[0]]) });
     const { host, router } = await openApp("/");
     expect(router.state.location.pathname).toBe("/w/w1");
     expect(host.querySelector("main h1")?.textContent).toBe("Acme One");
+  });
+
+  it("`/` opens All clients for a person who reaches several clients of one organization", async () => {
+    stubApi();
+    const { router } = await openApp("/");
+    expect(router.state.location.pathname).toBe("/o/o1");
   });
 
   it("sends a signed-out visitor to sign-in with the page they asked for", async () => {

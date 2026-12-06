@@ -157,7 +157,8 @@ describe("how a delivery is tried again", () => {
     const target = await create("slack", "episode-secret-wait");
     egress.answer(() => ok(429, { "retry-after": "86400" }));
     const subject = await plantDelivery(target);
-    await until(async () => egress.calls.length > 0, false);
+    // The request is recorded before its answer is marked: until the 429 is marked the delivery is still being sent.
+    await until(async () => (await deliveryOf(subject)).waits >= 1, false);
     const waiting = await fx.admin((client) =>
       client.query(
         `SELECT state, attempts, extract(epoch FROM next_attempt_at - now())::int AS seconds

@@ -63,6 +63,15 @@ export async function signInWithCode(page: Page, account: Account, secret: strin
   await page.waitForURL(/\/mfa/);
   await field(page, "mfa-code").fill(await nextTotp(secret));
   await field(page, "mfa-submit").click();
+  // A person who reaches several clients of an organization lands on All clients, the others on their workspace.
+  await page.waitForURL(/\/(w|o)\//);
+}
+
+/** Opens the client named `name` from the page the sign-in landed on, as a person does: search All clients, follow the row. */
+export async function openClient(page: Page, name: string): Promise<void> {
+  if (new URL(page.url()).pathname.startsWith("/w/")) return;
+  await field(page, "all-clients-search").fill(name);
+  await page.getByTestId("all-clients-row").filter({ hasText: name }).getByRole("link").click();
   await page.waitForURL(/\/w\//);
 }
 
@@ -107,6 +116,18 @@ export async function createClient(
   if (!added) throw new Error("the new client is not in the workspace list");
   await page.goto(`/w/${added.id}`);
   return { id: added.id, name, organization };
+}
+
+/**
+ * The founder's own first client, as `createClient` returns one. A person may make ten workspaces and organizations a day
+ * and the specs before the late ones use all but a few, so a spec that needs only a client to read from takes this one.
+ */
+export async function founderClient(page: Page): Promise<{ id: string; name: string; organization: string }> {
+  const { workspace } = await loadFounder();
+  const mine = (await (await page.request.get("/api/v1/workspaces")).json()) as Listed;
+  const found = mine.data.find((one) => one.id === workspace.id);
+  if (!found) throw new Error("the founder's workspace is not in the workspace list");
+  return { id: found.id, name: found.name, organization: found.organization_id };
 }
 
 export async function enrolTotp(page: Page, account: Account): Promise<string> {

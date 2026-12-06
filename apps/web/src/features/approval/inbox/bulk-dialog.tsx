@@ -20,7 +20,10 @@ type Phase =
   | { at: "failed"; error: ApiError }
   | { at: "done"; answer: BulkAnswer };
 
-function Summary({ items }: { items: InboxItem[] }) {
+/** What the dialog shows of a request; the all-clients queue passes its own rows. */
+type BulkItem = Pick<InboxItem, "request_id" | "preview" | "version_no">;
+
+function Summary({ items }: { items: BulkItem[] }) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
   return (
@@ -78,7 +81,7 @@ function useOutcomeWord(): (row: BulkAnswer["results"][number]) => string {
   };
 }
 
-function Results({ items, answer }: { items: InboxItem[]; answer: BulkAnswer }) {
+function Results({ items, answer }: { items: BulkItem[]; answer: BulkAnswer }) {
   const word = useOutcomeWord();
   const { t } = useLingui();
   const names = new Map(items.map((item) => [item.request_id, item.preview]));
@@ -102,7 +105,7 @@ export function BulkDialog({
   onClose,
 }: {
   ws: string;
-  items: InboxItem[];
+  items: BulkItem[];
   onClose: (changed: boolean) => void;
 }) {
   const needs = useNeedsServer();

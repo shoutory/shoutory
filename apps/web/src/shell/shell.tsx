@@ -15,7 +15,7 @@ import { AccountMenu } from "./account-menu";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { type MoreLink, MoreMenu } from "./more-menu";
 import { OfflineBanner } from "./offline-banner";
-import { type Organization, useCan, useCanEditPosts, useShellData } from "./shell-data";
+import { type ShellData, useCan, useCanEditPosts, useShellData } from "./shell-data";
 import { Switchers } from "./switcher";
 
 const HELP_URL = "https://docs.shoutory.com";
@@ -155,17 +155,39 @@ function useCanAudit(): boolean {
   return useCan(ws ?? "", "audit.read");
 }
 
-// A shared organization has Clients and Billing for its members; its owners and admins also read its audit log.
-function organizationLinks(org: Organization | undefined, t: Say): RailLink[] {
-  if (org === undefined || org.type === "personal") return [];
-  const admin = org.org_role === "owner" || org.org_role === "admin";
+// The organization links of a shared organization. All clients is for a person who reaches several of its clients or
+// owns or administers it: the server answers not-found to anyone else. Clients, Billing and the audit log are for a
+// person with a seat in the organization (its owners and admins read the audit log); one who only holds a seat in a
+// workspace sees All clients alone.
+function organizationLinks(
+  lists: Extract<ShellData, { organizations: unknown }> | undefined,
+  orgId: string | undefined,
+  t: Say,
+): RailLink[] {
+  const org = lists?.organizations.find((candidate) => candidate.id === orgId);
+  const type = org?.type ?? lists?.workspaces.find((w) => w.organization_id === orgId)?.organization_type;
+  if (!lists || type === undefined || type === "personal") return [];
+  const admin = org?.org_role === "owner" || org?.org_role === "admin";
+  const reaches = lists.workspaces.filter((w) => w.organization_id === orgId && !w.archived_at).length;
+  const all = admin || reaches > 1;
   return [
-    own(`/o/${org.id}/clients`, "clients", t({ id: "shell.nav.clients", message: "Clients" })),
-    own(`/o/${org.id}/billing`, "billing", t({ id: "shell.nav.billing", message: "Billing" })),
+    ...(all
+      ? [
+          own(`/o/${orgId}`, "all-clients", t({ id: "all_clients.title", message: "All clients" }), {
+            end: true,
+          }),
+        ]
+      : []),
+    ...(org
+      ? [
+          own(`/o/${orgId}/clients`, "clients", t({ id: "shell.nav.clients", message: "Clients" })),
+          own(`/o/${orgId}/billing`, "billing", t({ id: "shell.nav.billing", message: "Billing" })),
+        ]
+      : []),
     ...(admin
       ? [
           own(
-            `/o/${org.id}/audit`,
+            `/o/${orgId}/audit`,
             "org-audit",
             t({ id: "audit.org.title", message: "Organization audit log" }),
           ),
@@ -187,10 +209,9 @@ function useRailLinks(): RailLink[] {
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
-  const orgOf = lists?.organizations.find((candidate) => candidate.id === orgId);
   return [
     ...(ws ? workspaceLinks(ws, { canCompose, canAudit }, t) : []),
-    ...organizationLinks(orgOf, t),
+    ...organizationLinks(lists, orgId, t),
     ...(current && current.organization_type !== "personal"
       ? [own(`/w/${ws}/settings/members`, "members", t({ id: "shell.nav.members", message: "Members" }))]
       : []),
@@ -322,6 +343,13 @@ export function StartPage() {
     const candidates = active.length > 0 ? active : data.workspaces;
     const stored = lastWorkspace();
     const target = candidates.find((workspace) => workspace.id === stored) ?? candidates[0];
+    // A person who reaches several clients of the organization lands on all of them, not on one.
+    const siblings = active.filter((workspace) => workspace.organization_id === target?.organization_id);
+    if (target && target.organization_type !== "personal" && siblings.length > 1) {
+      // The list does not say a workspace is waiting for deletion, so the page can send the person back here when the
+      // server says the organization is not theirs to see.
+      return <Navigate to={`/o/${target.organization_id}`} replace state={{ home: `/w/${target.id}` }} />;
+    }
     return <Navigate to={`/w/${target?.id}`} replace />;
   }
   // An organization I own or administer with no workspace is always resumed, `?new` or not: a reload after a failed

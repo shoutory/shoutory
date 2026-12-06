@@ -24,6 +24,10 @@ import { StepUpProvider } from "./auth/step-up";
 import { TwoFactorSetupPage } from "./auth/two-factor-setup";
 import { VerifyPage } from "./auth/verify";
 import { BillingPage } from "./billing/billing";
+import { AllCalendarPage } from "./features/all-clients/all-clients-calendar";
+import { AllChannelsPage } from "./features/all-clients/all-clients-channels";
+import { AllClientsPage } from "./features/all-clients/all-clients-page";
+import { AllApprovalsPage } from "./features/all-clients/approvals/all-approvals-page";
 import { ApprovalInboxPage } from "./features/approval/inbox/inbox-page";
 import { ApprovalPolicyPage } from "./features/approval/policy-editor/policy-editor";
 import { ApprovalRequestPage } from "./features/approval/request/request-page";
@@ -137,6 +141,10 @@ const TITLES = {
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
   approvalRequest: msg({ id: "approval.request.title", message: "Approval request" }),
   billing: msg({ id: "billing.title", message: "Billing" }),
+  allClients: msg({ id: "all_clients.title", message: "All clients" }),
+  allCalendar: msg({ id: "all_clients.calendar.title", message: "Calendar of all clients" }),
+  allApprovals: msg({ id: "all_clients.approvals.title", message: "Approvals of all clients" }),
+  allChannels: msg({ id: "all_clients.channels.title", message: "Channels that need you" }),
   members: msg({ id: "members.title", message: "Members" }),
   admin: msg({ id: "admin.title", message: "Admin" }),
   adminFlags: msg({ id: "admin.flags.title", message: "Feature flags" }),
@@ -483,6 +491,34 @@ export const routes: RouteObject[] = [
                 path: "o/:org/clients",
                 handle: titled(TITLES.clients, (shell, params) => isUnknownOrganization(shell, params.org)),
                 element: <ClientsPage />,
+              },
+              {
+                path: "o/:org",
+                handle: titled(TITLES.allClients, (shell, params) =>
+                  isUnknownOrganization(shell, params.org),
+                ),
+                element: <AllClientsPage />,
+              },
+              {
+                path: "o/:org/calendar",
+                handle: titled(TITLES.allCalendar, (shell, params) =>
+                  isUnknownOrganization(shell, params.org),
+                ),
+                element: <AllCalendarPage />,
+              },
+              {
+                path: "o/:org/approvals",
+                handle: titled(TITLES.allApprovals, (shell, params) =>
+                  isUnknownOrganization(shell, params.org),
+                ),
+                element: <AllApprovalsPage />,
+              },
+              {
+                path: "o/:org/channels",
+                handle: titled(TITLES.allChannels, (shell, params) =>
+                  isUnknownOrganization(shell, params.org),
+                ),
+                element: <AllChannelsPage />,
               },
             ],
           },

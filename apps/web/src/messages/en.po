@@ -11373,3 +11373,351 @@ msgstr "Entries older than {months} months will be hidden as soon as you save, a
 #. js-lingui-explicit-id
 msgid "audit.retention.preview_longer"
 msgstr "Entries up to {months} months old will be kept. Entries already past the saved window stay hidden."
+
+#. js-lingui-explicit-id
+msgid "all_clients.title"
+msgstr "All clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav"
+msgstr "All clients views"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.clients"
+msgstr "Clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.calendar"
+msgstr "Calendar"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.approvals"
+msgstr "Approvals"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.channels"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "all_clients.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "all_clients.more_failed"
+msgstr "We could not load more. The rows above are still current. Try again."
+
+#. js-lingui-explicit-id
+msgid "all_clients.not_available"
+msgstr "Not available"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.client"
+msgstr "Client"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.needs_check"
+msgstr "Needs your check"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.failed"
+msgstr "Failed"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.reconnect"
+msgstr "Reconnect"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.approvals"
+msgstr "Approvals waiting"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.next_post"
+msgstr "Next post"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.last_result"
+msgstr "Last result"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.health"
+msgstr "Channel health"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post"
+msgstr "New post"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.none"
+msgstr "You cannot write posts in any client."
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.title"
+msgstr "Which client is this post for?"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.client"
+msgstr "Client"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.choose"
+msgstr "Choose a client first."
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.continue"
+msgstr "Continue"
+
+#. js-lingui-explicit-id
+msgid "all_clients.search"
+msgstr "Search clients by name"
+
+#. js-lingui-explicit-id
+msgid "all_clients.load.what"
+msgstr "We could not load your clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "all_clients.loading"
+msgstr "Loading your clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.empty.title"
+msgstr "No clients yet"
+
+#. js-lingui-explicit-id
+msgid "all_clients.empty.body"
+msgstr "A client is a workspace with its own channels, calendar and approvals."
+
+#. js-lingui-explicit-id
+msgid "all_clients.empty.filtered"
+msgstr "No client matches that name"
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.title"
+msgstr "Approvals of all clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.empty.body"
+msgstr "When a post in one of your clients needs approval it appears here."
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.why.not_yours"
+msgstr "You cannot decide this request. Open it to read it."
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.viewer"
+msgstr "You cannot decide any request in <0>{0}</0>."
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.one_client"
+msgstr "Bulk actions work on one client at a time. Selected: {0}"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.title"
+msgstr "Channels that need you"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.load.what"
+msgstr "We could not load the channels"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.loading"
+msgstr "Loading the channels"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.empty.title"
+msgstr "All channels are connected"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.empty.body"
+msgstr "No channel of your clients is waiting for a reconnect or about to lose its access."
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_channel"
+msgstr "Channel"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_state"
+msgstr "State"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_deadline"
+msgstr "Deadline"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_action"
+msgstr "Action"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.no_deadline"
+msgstr "No deadline"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.expires"
+msgstr "Access ends <0/>"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.open"
+msgstr "Open the channel to reconnect"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.cannot"
+msgstr "You cannot reconnect channels in <0>{0}</0>."
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.title"
+msgstr "Calendar of all clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.client"
+msgstr "Client"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.all"
+msgstr "All clients"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.prev"
+msgstr "Earlier week"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.today"
+msgstr "This week"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.next"
+msgstr "Later week"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.days_from"
+msgstr "7 days from {0}"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.loading"
+msgstr "Loading the planned posts"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.load.what"
+msgstr "We could not load the planned posts"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.empty.title"
+msgstr "Nothing is planned this week"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.empty.body"
+msgstr "Posts scheduled in your clients for this week show here."
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.truncated"
+msgstr "This week holds more posts than are shown. Pick one client to see all of its posts."
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.truncated"
+msgstr "There are more channels than are shown. Open a client to see all of its channels."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.health.loading"
+msgstr "Loading the channel's activity"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.health.failed.what"
+msgstr "We could not load this channel's activity"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.health.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.snapshot"
+msgstr "What this channel offered at the last check"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.snapshot.seen"
+msgstr "Seen <0/>"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.snapshot.none"
+msgstr "Not available: this channel has not been checked yet."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.sunset"
+msgstr "The version of the provider's interface in use ends on <0/>. Posting keeps working until then."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.withdrawn"
+msgstr "This type of channel is no longer offered. Its limits and use are not available."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.quota"
+msgstr "Use of the provider's limits"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.quota.used"
+msgstr "{0} of {1} in {2}"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations"
+msgstr "Recent activity"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.none"
+msgstr "Nothing was sent through this channel yet."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.col_when"
+msgstr "When"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.col_kind"
+msgstr "What"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.col_outcome"
+msgstr "Outcome"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.working"
+msgstr "In progress"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.held"
+msgstr "Held or being checked"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.unconfirmed"
+msgstr "Not confirmed yet"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.paused"
+msgstr "Paused"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.done"
+msgstr "Published"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.stopped"
+msgstr "Did not go out"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.unknown"
+msgstr "Unknown"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.publish"
+msgstr "Publish"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.reply"
+msgstr "Reply"

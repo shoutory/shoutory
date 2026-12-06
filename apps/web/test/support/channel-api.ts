@@ -8,6 +8,7 @@ export interface ChannelApi extends Api {
   rename?: (body: unknown) => Response | Promise<Response>;
   move?: (move: string) => Response | Promise<Response>;
   impact?: Answer;
+  detail?: Answer;
   disconnect?: (headers: Record<string, string>) => Response | Promise<Response>;
   notices?: (query: URLSearchParams) => Response | Promise<Response>;
 }
@@ -28,8 +29,15 @@ function overlay(api: ChannelApi, path: string, init: RequestInit | undefined) {
   if (method === "POST" && move === "disconnect") {
     return api.disconnect?.(init?.headers as Record<string, string>);
   }
-  if (method === "GET" && url.pathname.endsWith("/disconnect-impact")) return api.impact?.();
-  if (method === "GET" && url.pathname.endsWith("/notifications")) return api.notices?.(url.searchParams);
+  return method === "GET" ? reads(api, url) : undefined;
+}
+
+function reads(api: ChannelApi, url: URL) {
+  if (url.pathname.endsWith("/disconnect-impact")) return api.impact?.();
+  if (/\/channels\/[^/]+\/detail$/.test(url.pathname)) {
+    return api.detail?.() ?? json({ data: { snapshot: null, operations: [], quotas: [] } });
+  }
+  if (url.pathname.endsWith("/notifications")) return api.notices?.(url.searchParams);
   return undefined;
 }
 

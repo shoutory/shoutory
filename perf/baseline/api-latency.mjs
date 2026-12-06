@@ -148,10 +148,23 @@ export async function registerFounder(name) {
   return { account, signIn };
 }
 
-// The first organization already holds one workspace; the others are made here, 100 each.
 // A person may make 10 organizations and workspaces a day and sign in 100 times a day: the measurement empties those
-// buckets as the superuser (`refill`) so the counts can be made; no timed call is affected.
-async function createWorkspaces(first, refill) {
+// buckets as the superuser so the counts can be made; no timed call is affected.
+export const refillBuckets = (database) => () =>
+  docker(
+    "exec",
+    database,
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shoutory",
+    "-c",
+    "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'login_account', 'login_ip')",
+  );
+
+// The first organization already holds one workspace; the others are made here, 100 each.
+export async function createWorkspaces(first, refill) {
   const creates = [];
   const organizations = [
     first,
@@ -233,18 +246,7 @@ async function main() {
     await sleep(IDLE_SECONDS);
     const idle = { appMiB: memoryMiB(app), databaseMiB: memoryMiB(database) };
 
-    const refill = () =>
-      docker(
-        "exec",
-        database,
-        "psql",
-        "-U",
-        "postgres",
-        "-d",
-        "shoutory",
-        "-c",
-        "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'login_account', 'login_ip')",
-      );
+    const refill = refillBuckets(database);
     const creates = await createWorkspaces(first, refill);
     const afterLoadMiB = memoryMiB(app);
     const sizes = await measureSizes({ signIn, firstWorkspace, app, refill });

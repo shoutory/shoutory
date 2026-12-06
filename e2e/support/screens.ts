@@ -389,6 +389,25 @@ async function fulfilDetail(page: Page, workspace: string): Promise<void> {
       reply({ data: { ...channel, token_expires_at: "2026-12-20T09:30:00.000Z", actions: DETAIL_ACTIONS } }),
     ),
   );
+  await page.route(`**/api/v1/workspaces/${workspace}/channels/${channel?.id}/detail`, (route) =>
+    route.fulfill(
+      reply({
+        data: {
+          snapshot: {
+            api_version: "v2",
+            sunset_at: "2099-03-01T00:00:00.000Z",
+            capabilities: ["text", "image"],
+            observed_at: "2026-12-05T10:00:00.000Z",
+          },
+          operations: [
+            { id: "op1", kind: "publish", state: "published", updated_at: "2026-12-05T11:00:00.000Z" },
+            { id: "op2", kind: "publish", state: "failed", updated_at: "2026-12-05T12:00:00.000Z" },
+          ],
+          quotas: [{ name: "posts", capacity: 300, window_seconds: 3600, used: 12 }],
+        },
+      }),
+    ),
+  );
   await fulfilProviders(page, workspace);
 }
 
@@ -901,6 +920,134 @@ export async function fulfilApprovalInbox(page: Page, workspace: string): Promis
   );
 }
 
+// The all-clients reads from fixed answers, so a table, a queue and a channel list look the same on every run. One client
+// has a name that mixes directions, one has nothing to report and one cannot be read in full, to show each cell state.
+const ALL_CLIENTS_ROWS = [
+  {
+    workspace_id: "0190a000-0000-7000-8000-0000000011a1",
+    name: "عميل Acme الأول",
+    colour: "#3366cc",
+    needs_check: 2,
+    failed: 1,
+    reconnect: 1,
+    approvals_waiting: 3,
+    next_post_at: "2099-06-01T09:00:00.000Z",
+    last_result_at: "2026-01-01T09:00:00.000Z",
+    channel_health: "degraded",
+    urgency: 4,
+  },
+  {
+    workspace_id: "0190a000-0000-7000-8000-0000000011a2",
+    name: "Beta Studio",
+    colour: null,
+    needs_check: 0,
+    failed: 0,
+    reconnect: 0,
+    approvals_waiting: 0,
+    next_post_at: null,
+    last_result_at: null,
+    channel_health: null,
+    urgency: 0,
+  },
+];
+const ALL_CLIENTS_APPROVALS = [
+  {
+    workspace_id: ALL_CLIENTS_ROWS[0]?.workspace_id,
+    workspace_name: "عميل Acme الأول",
+    workspace_colour: "#3366cc",
+    request_id: "0190a000-0000-7000-8000-0000000011b1",
+    post_id: "0190a000-0000-7000-8000-0000000011c1",
+    kind: "publish",
+    version_no: 1,
+    created_at: "2026-01-01T09:00:00.000Z",
+    may_decide: true,
+    stale: false,
+    preview: "Launch day is here",
+    channels: ["Acme Page"],
+  },
+  {
+    workspace_id: ALL_CLIENTS_ROWS[1]?.workspace_id,
+    workspace_name: "Beta Studio",
+    workspace_colour: null,
+    request_id: "0190a000-0000-7000-8000-0000000011b2",
+    post_id: "0190a000-0000-7000-8000-0000000011c2",
+    kind: "edit",
+    version_no: 2,
+    created_at: "2026-01-02T09:00:00.000Z",
+    may_decide: false,
+    stale: false,
+    preview: "A correction to the opening hours",
+    channels: ["Beta Page"],
+  },
+];
+const ALL_CLIENTS_CHANNELS = [
+  {
+    workspace_id: ALL_CLIENTS_ROWS[0]?.workspace_id,
+    channel_id: "0190a000-0000-7000-8000-0000000011d1",
+    workspace_name: "عميل Acme الأول",
+    workspace_colour: "#3366cc",
+    display_name: "Acme Page",
+    nickname: null,
+    provider_id: "fixture_oauth",
+    provider_name: "Fixture Network",
+    secret_kind: null,
+    connection_state: "needs_reconnect",
+    reconnect_deadline: "2099-06-01T09:00:00.000Z",
+    token_expires_at: null,
+    can_reconnect: true,
+  },
+  {
+    workspace_id: ALL_CLIENTS_ROWS[1]?.workspace_id,
+    channel_id: "0190a000-0000-7000-8000-0000000011d2",
+    workspace_name: "Beta Studio",
+    workspace_colour: null,
+    display_name: "Beta Page",
+    nickname: null,
+    provider_id: "fixture_oauth",
+    provider_name: "Fixture Network",
+    secret_kind: null,
+    connection_state: "connected",
+    reconnect_deadline: null,
+    token_expires_at: "2099-05-01T09:00:00.000Z",
+    can_reconnect: false,
+  },
+];
+const ALL_CLIENTS_CALENDAR = {
+  truncated: false,
+  items: [
+    {
+      workspace_id: ALL_CLIENTS_ROWS[0]?.workspace_id,
+      workspace_name: "عميل Acme الأول",
+      workspace_colour: "#3366cc",
+      variant_id: "0190a000-0000-7000-8000-0000000011e1",
+      post_id: "0190a000-0000-7000-8000-0000000011c1",
+      due_at: "2099-06-01T09:00:00.000Z",
+      local_due: "2099-06-01T09:00",
+      due_tz: "UTC",
+      state: "scheduled",
+      excerpt: "Launch day is here",
+    },
+  ],
+};
+
+export async function fulfilAllClients(page: Page, organization: string): Promise<void> {
+  const base = `/api/v1/organizations/${organization}/all-clients`;
+  await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await page.route(
+    (url) => url.pathname.startsWith(base),
+    (route) => {
+      const part = new URL(route.request().url()).pathname.slice(base.length);
+      const answers: Record<string, unknown> = {
+        "": { data: ALL_CLIENTS_ROWS, meta: { next_cursor: null } },
+        "/approvals": { data: ALL_CLIENTS_APPROVALS, meta: { next_cursor: null } },
+        "/channels": { data: ALL_CLIENTS_CHANNELS, meta: { next_cursor: null } },
+        "/calendar": { data: ALL_CLIENTS_CALENDAR },
+      };
+      return route.fulfill(reply(answers[part] ?? { data: [], meta: { next_cursor: null } }));
+    },
+  );
+}
+
 export async function fulfilApprovalRequest(page: Page, workspace: string): Promise<void> {
   const base = `/api/v1/workspaces/${workspace}`;
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
@@ -1262,6 +1409,26 @@ async function archiveInList(page: Page, workspace: string): Promise<void> {
   });
 }
 
+// The four all-clients screens; the calendar has no scroll region of its own and the other three are wide tables.
+function allClientsScreens(): Screen[] {
+  const screen = (id: string, part: string, scrollRegions: readonly string[]): Screen => ({
+    id,
+    pattern: `/o/:org${part}`,
+    audience: "founder",
+    scrollRegions,
+    open: async (page, context) => {
+      await fulfilAllClients(page, context.organization);
+      await visit((c) => `/o/${c.organization}${part}`)(page, context);
+    },
+  });
+  return [
+    screen("all-clients", "", ["all-clients-scroll"]),
+    screen("all-clients-calendar", "/calendar", []),
+    screen("all-clients-approvals", "/approvals", ["all-clients-approvals-scroll"]),
+    screen("all-clients-channels", "/channels", ["all-clients-channels-scroll"]),
+  ];
+}
+
 export const SCREENS: readonly Screen[] = [
   signedOut("sign-in", "/sign-in"),
   // The challenge screen is open only after a password step; the spec makes that step before it opens this.
@@ -1349,7 +1516,8 @@ export const SCREENS: readonly Screen[] = [
   signedOut("session-expired", "/session-expired"),
   signedOut("about", "/about"),
   signedOut("not-found", "*", "/no-such-screen"),
-  founder("start", "/", () => "/"),
+  // The start page opens All clients for a person who reaches several clients: its table scrolls inside its own region.
+  founder("start", "/", () => "/", ["all-clients-scroll"]),
   founder("profile", "/account/profile", () => "/account/profile"),
   founder("security", "/account/security", () => "/account/security", ["sessions-scroll"]),
   {
@@ -1460,6 +1628,7 @@ export const SCREENS: readonly Screen[] = [
     id: "channel-detail",
     pattern: "/w/:ws/channels/:channelId",
     audience: "founder",
+    scrollRegions: ["channel-operations-scroll"],
     open: async (page, context) => {
       await fulfilDetail(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/channels/${CHANNEL_CARDS[0]?.id}`)(page, context);
@@ -1660,6 +1829,7 @@ export const SCREENS: readonly Screen[] = [
   // The outcome that needs no channel read, so the screen is the same on every run.
   founder("connect-result", "/connect/result", () => "/connect/result?reason=rate_limited"),
   founder("clients", "/o/:org/clients", (c) => `/o/${c.organization}/clients`, ["clients-scroll"]),
+  ...allClientsScreens(),
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
   founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),

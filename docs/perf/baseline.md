@@ -52,6 +52,7 @@ node perf/baseline/api-latency.mjs     # also times the post list and the channe
 node perf/baseline/page-load.mjs [20]  # cold loads of the composer and of a post's page on the image
 node perf/dispatch.mjs                 # the delay of a due post at the 30 s tick (needs the built packages)
 node perf/queue-load.mjs               # the job queue under load: idle, steady posts with images, a burst (about 20 minutes)
+node perf/all-clients.mjs [200]        # the all-clients reads over 500 reachable workspaces (5 organizations of 100), each holding 200 posts, 5 channels with credentials and 5 open approval requests: the clients table, the approvals queue and the channel list, one page of 50, before and after ANALYZE, and the approval inbox timed against its earlier version; the clients table must stay under 300 ms at p95
 ```
 
 `pgboss-idle.mjs` now also prints the commits per poll. A run is valid only on a host with nothing else running and no
@@ -255,6 +256,40 @@ database clock is never used.
   statistics). In the kept run no table showed `last_analyze` or `last_autoanalyze` before or after the first reads.
 - **Moves.** Each post moved one day further ahead at the same time of day, with a new `Idempotency-Key` and the
   `expected_due_at` it was planted with, one at a time; a move with no event in 10 s would be a counted miss.
+
+## All-clients reads (500 reachable workspaces)
+
+`node perf/all-clients.mjs`, on the e2e image stack (role `all`) built with `pnpm build` from the tree of `3d9441c0`, run
+alone on 2026-12-06 from 10:58:57Z to 11:05:32Z with `docker ps -a` empty first and nothing else running. Machine: Intel Core
+i7-9850H (6 cores, 12 threads), 16 GiB RAM, Windows 11 10.0.26300, Docker Desktop engine 29.9.3 (12 CPUs, about 7.75 GiB);
+the client was Node v26.13.1. Milliseconds from the client over `localhost:3000`, one monotonic clock.
+
+Data: 500 workspaces as 5 organizations of 100, each with 200 posts and a variant across eight statuses, 5 channels (two
+waiting for a reconnect, three connected with a credential, one of them ending in two days with no refresh token and one in
+three days with one) and 5 open approval requests that the caller may decide, planted by one statement each (25 s for all
+500). One page of 50 clients of the organization that holds 100 workspaces; 10 warm-up reads, then 200 timed reads per
+series. "As planted" is the tables with no statistics yet, the case of a fresh install.
+
+| Read | Statistics | n | p50 | p95 | max |
+|---|---|---|---|---|---|
+| O-01 clients table | as planted | 200 | 183.8 | **208.6** | 274.0 |
+| O-01 clients table | after `ANALYZE` | 200 | 145.3 | **166.7** | 200.9 |
+| O-04 approvals queue | as planted | 200 | 182.6 | 205.5 | 222.9 |
+| O-04 approvals queue | after `ANALYZE` | 200 | 172.2 | 195.3 | 215.4 |
+| O-05 channel list | as planted | 200 | 95.7 | 107.2 | 129.0 |
+| O-05 channel list | after `ANALYZE` | 200 | 80.9 | 90.0 | 106.5 |
+
+`approval_inbox` on the same data, 200 calls inside one transaction as the owner of one workspace: 68.2 ms for the inline
+test of the inbox against 67.9 ms for the version that asked the shared may-decide function.
+
+- **Budget (p95 under 300 ms for one page of 50 clients over 500 reachable workspaces): met.** The p95 of the clients table was
+  208.6 ms as planted and 166.7 ms after `ANALYZE`.
+- **What changed it.** An earlier run on the same data (clients table p95 697.3 ms as planted, 631.2 ms after `ANALYZE`) had
+  646 of 667 ms in the waiting count, which asked the may-decide rule once for each request. The count now reads a client's
+  open requests in one statement, and two partial indexes lead with the workspace for the attention counts and the next
+  scheduled post.
+- **The seed.** The credentials use the stack's active key id; with another id the app's readiness check fails and the
+  container restarts. The script waits 10 s after the seed so the client's idle connection is closed before the first read.
 
 ## Limits of these numbers
 

@@ -11373,3 +11373,351 @@ msgstr "ستُخفى السجلات الأقدم من {months} شهرًا فور
 #. js-lingui-explicit-id
 msgid "audit.retention.preview_longer"
 msgstr "ستُحفظ السجلات حتى عمر {months} شهرًا. أما السجلات التي تجاوزت المدة المحفوظة فتبقى مخفية."
+
+#. js-lingui-explicit-id
+msgid "all_clients.title"
+msgstr "كل العملاء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav"
+msgstr "عروض كل العملاء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.clients"
+msgstr "العملاء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.calendar"
+msgstr "التقويم"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.approvals"
+msgstr "الموافقات"
+
+#. js-lingui-explicit-id
+msgid "all_clients.nav.channels"
+msgstr "القنوات"
+
+#. js-lingui-explicit-id
+msgid "all_clients.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "all_clients.more_failed"
+msgstr "تعذّر تحميل المزيد. الصفوف أعلاه ما زالت حديثة. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "all_clients.not_available"
+msgstr "غير متاح"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.client"
+msgstr "العميل"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.needs_check"
+msgstr "تحتاج مراجعتك"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.failed"
+msgstr "فشلت"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.reconnect"
+msgstr "إعادة الربط"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.approvals"
+msgstr "موافقات في الانتظار"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.next_post"
+msgstr "المنشور التالي"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.last_result"
+msgstr "آخر نتيجة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.col.health"
+msgstr "حالة القنوات"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post"
+msgstr "منشور جديد"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.none"
+msgstr "لا يمكنك كتابة منشورات في أي عميل."
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.title"
+msgstr "لأي عميل هذا المنشور؟"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.client"
+msgstr "العميل"
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.choose"
+msgstr "اختر عميلًا أولًا."
+
+#. js-lingui-explicit-id
+msgid "all_clients.new_post.continue"
+msgstr "متابعة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.search"
+msgstr "ابحث عن العملاء بالاسم"
+
+#. js-lingui-explicit-id
+msgid "all_clients.load.what"
+msgstr "تعذّر تحميل عملائك"
+
+#. js-lingui-explicit-id
+msgid "all_clients.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "all_clients.loading"
+msgstr "جارٍ تحميل عملائك"
+
+#. js-lingui-explicit-id
+msgid "all_clients.empty.title"
+msgstr "لا عملاء بعد"
+
+#. js-lingui-explicit-id
+msgid "all_clients.empty.body"
+msgstr "العميل مساحة عمل لها قنواتها وتقويمها وموافقاتها."
+
+#. js-lingui-explicit-id
+msgid "all_clients.empty.filtered"
+msgstr "لا عميل يطابق هذا الاسم"
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.title"
+msgstr "موافقات كل العملاء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.empty.body"
+msgstr "حين يحتاج منشور في أحد عملائك إلى موافقة يظهر هنا."
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.why.not_yours"
+msgstr "لا يمكنك البتّ في هذا الطلب. افتحه لقراءته."
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.viewer"
+msgstr "لا يمكنك البتّ في أي طلب في <0>{0}</0>."
+
+#. js-lingui-explicit-id
+msgid "all_clients.approvals.one_client"
+msgstr "الإجراءات الجماعية تعمل على عميل واحد في كل مرة. المحدد: {0}"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.title"
+msgstr "قنوات تحتاج إليك"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.load.what"
+msgstr "تعذّر تحميل القنوات"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.loading"
+msgstr "جارٍ تحميل القنوات"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.empty.title"
+msgstr "كل القنوات متصلة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.empty.body"
+msgstr "لا توجد قناة لعملائك تنتظر إعادة الربط أو توشك أن تفقد وصولها."
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_channel"
+msgstr "القناة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_state"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_deadline"
+msgstr "الموعد النهائي"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.col_action"
+msgstr "الإجراء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.no_deadline"
+msgstr "لا موعد نهائي"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.expires"
+msgstr "ينتهي الوصول في <0/>"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.open"
+msgstr "افتح القناة لإعادة الربط"
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.cannot"
+msgstr "لا يمكنك إعادة ربط القنوات في <0>{0}</0>."
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.title"
+msgstr "تقويم كل العملاء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.client"
+msgstr "العميل"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.all"
+msgstr "كل العملاء"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.prev"
+msgstr "الأسبوع السابق"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.today"
+msgstr "هذا الأسبوع"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.next"
+msgstr "الأسبوع التالي"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.days_from"
+msgstr "7 أيام من {0}"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.loading"
+msgstr "جارٍ تحميل المنشورات المجدولة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.load.what"
+msgstr "تعذّر تحميل المنشورات المجدولة"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.empty.title"
+msgstr "لا شيء مجدول هذا الأسبوع"
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.empty.body"
+msgstr "تظهر هنا المنشورات المجدولة لعملائك في هذا الأسبوع."
+
+#. js-lingui-explicit-id
+msgid "all_clients.calendar.truncated"
+msgstr "في هذا الأسبوع منشورات أكثر مما يُعرض. اختر عميلًا واحدًا لرؤية كل منشوراته."
+
+#. js-lingui-explicit-id
+msgid "all_clients.channels.truncated"
+msgstr "هناك قنوات أكثر مما يُعرض. افتح عميلًا لرؤية كل قنواته."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.health.loading"
+msgstr "جارٍ تحميل نشاط القناة"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.health.failed.what"
+msgstr "تعذّر تحميل نشاط هذه القناة"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.health.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.snapshot"
+msgstr "ما أتاحته هذه القناة عند آخر فحص"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.snapshot.seen"
+msgstr "شوهد في <0/>"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.snapshot.none"
+msgstr "غير متاح: لم تُفحص هذه القناة بعد."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.sunset"
+msgstr "ينتهي إصدار واجهة المزوّد المستخدم في <0/>. يستمر النشر بالعمل حتى ذلك الحين."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.withdrawn"
+msgstr "لم يعد هذا النوع من القنوات متاحًا. حدوده واستخدامه غير متاحين."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.quota"
+msgstr "استخدام حدود المزوّد"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.quota.used"
+msgstr "{0} من {1} خلال {2}"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations"
+msgstr "النشاط الأخير"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.none"
+msgstr "لم يُرسل شيء عبر هذه القناة بعد."
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.col_when"
+msgstr "الوقت"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.col_kind"
+msgstr "ماذا"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.operations.col_outcome"
+msgstr "النتيجة"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.working"
+msgstr "قيد التنفيذ"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.held"
+msgstr "معلّق أو قيد الفحص"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.unconfirmed"
+msgstr "لم يُؤكَّد بعد"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.paused"
+msgstr "متوقف مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.done"
+msgstr "نُشر"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.stopped"
+msgstr "لم يخرج"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.unknown"
+msgstr "غير معروف"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.publish"
+msgstr "نشر"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "channels.detail.op.kind.reply"
+msgstr "رد"

@@ -9,6 +9,7 @@ import { nameOf } from "../../names.js";
 import { type App, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
+import { registerChannelDetail } from "./detail.js";
 import { registerDisconnectRoutes } from "./disconnect.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -237,6 +238,7 @@ export interface ChannelCheck {
 
 export function registerChannels(app: App, ipHmac: IpHmac, check?: ChannelCheck): void {
   registerReads(app, check);
+  registerChannelDetail(app, check);
   registerRename(app, check);
   registerMoves(app, ipHmac, check);
   registerDisconnectRoutes(app, ipHmac, check);

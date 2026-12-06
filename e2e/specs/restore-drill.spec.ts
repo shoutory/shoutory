@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { loadFounder, signInWithCode, workspaceIdOf } from "../support/journey";
+import { loadFounder, openClient, signInWithCode, workspaceIdOf } from "../support/journey";
 import {
   databaseFacts,
   dumpAndLoseTheVolume,
@@ -54,6 +54,7 @@ test("restore drill: the founder signs in with password and code after dump, vol
     const page = await context.newPage();
     await waitForFreshCode();
     await signInWithCode(page, account, secret);
+    await openClient(page, workspace.name);
     await expect(page.getByTestId("workspace-name")).toHaveText(workspace.name);
     expect(workspaceIdOf(page.url())).toBe(workspace.id);
     await page.goto(`/w/${workspace.id}/settings/members`);

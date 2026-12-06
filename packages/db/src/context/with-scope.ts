@@ -45,17 +45,99 @@ async function resolveAccess(tx: TenantTx): Promise<ResolvedAccess[]> {
   }
 }
 
-async function narrow(tx: TenantTx, scope: AuthorizedScope, write: boolean): Promise<void> {
+async function setReach(
+  tx: TenantTx,
+  organizationId: string,
+  workspaceIds: readonly string[],
+  writeWorkspaceId: string,
+): Promise<void> {
   await tx.query(
     `SELECT set_config('app.organization_id', $1, true), set_config('app.workspace_ids', $2, true),
             set_config('app.write_workspace_id', $3, true)`,
-    [scope.organizationId, `{${scope.workspaceId}}`, write ? scope.workspaceId : ""],
+    [organizationId, `{${workspaceIds.join(",")}}`, writeWorkspaceId],
   );
+}
+
+async function narrow(tx: TenantTx, scope: AuthorizedScope, write: boolean): Promise<void> {
+  await setReach(tx, scope.organizationId, [scope.workspaceId], write ? scope.workspaceId : "");
   if (!write) return;
   const found = await tx.query("SELECT 1 FROM app.workspaces WHERE id = $1 AND archived_at IS NOT NULL", [
     scope.workspaceId,
   ]);
   if (found.rowCount) throw new Denied("archived");
+}
+
+/** The reachable, active workspaces of one organization with the role the caller holds in each. */
+export interface OrganizationScope {
+  readonly principalId: string;
+  readonly organizationId: string;
+  readonly workspaces: readonly { readonly workspace_id: string; readonly role_key: string }[];
+}
+
+const ORG_ADMIN_ROLES = new Set(["owner", "admin"]);
+
+// The organization row and the caller's own membership are read only after the reach is set to the caller's own
+// workspaces; a caller with no reach and no membership gets the same answer as an absent organization.
+async function enterOrganization(
+  tx: TenantTx,
+  principalId: string,
+  organizationId: string,
+): Promise<OrganizationScope> {
+  const reached = (await resolveAccess(tx)).filter((row) => row.organization_id === organizationId);
+  await setReach(
+    tx,
+    organizationId,
+    reached.map((row) => row.workspace_id),
+    "",
+  );
+  const org = await tx.query<{ type: string; org_role: string | null }>(
+    `SELECT o.type, (SELECT m.org_role FROM app.organization_members AS m
+        WHERE m.organization_id = o.id AND m.user_id = $2) AS org_role
+       FROM app.organizations AS o WHERE o.id = $1`,
+    [organizationId, principalId],
+  );
+  const found = org.rows[0];
+  if (!found || found.type === "personal") throw new Denied("not_found");
+  const live = await tx.query<{ id: string }>(
+    "SELECT id FROM app.workspaces WHERE archived_at IS NULL AND deletion_requested_at IS NULL",
+  );
+  const active = new Set(live.rows.map((row) => row.id));
+  const workspaces = reached.filter((row) => active.has(row.workspace_id));
+  const admin = found.org_role !== null && ORG_ADMIN_ROLES.has(found.org_role);
+  if (!admin && workspaces.length < 2) throw new Denied("not_found");
+  await setReach(
+    tx,
+    organizationId,
+    workspaces.map((row) => row.workspace_id),
+    "",
+  );
+  return {
+    principalId,
+    organizationId,
+    workspaces: workspaces.map(({ workspace_id, role_key }) => ({ workspace_id, role_key })),
+  };
+}
+
+/**
+ * A transaction over the caller's reachable, active workspaces of one organization with no write workspace, so row
+ * security refuses a write to any of them. It opens for an organization Owner or Admin and for a member who reaches
+ * more than one workspace there; anything else, and an organization that does not exist, is the same `not_found`.
+ */
+export async function withOrganization<T>(
+  pool: Pool,
+  principalId: string,
+  organizationId: string,
+  run: (tx: TenantTx, scope: OrganizationScope) => Promise<T>,
+): Promise<ScopeResult<T>> {
+  try {
+    const value = await withTenant(pool, { principalKind: "user", principalId }, async (tx) =>
+      run(tx, await enterOrganization(tx, principalId, organizationId)),
+    );
+    return { ok: true, value };
+  } catch (error) {
+    if (error instanceof Denied) return { ok: false, denial: error.denial };
+    throw error;
+  }
 }
 
 export function withUser<T>(pool: Pool, principalId: string, run: (tx: TenantTx) => Promise<T>): Promise<T> {

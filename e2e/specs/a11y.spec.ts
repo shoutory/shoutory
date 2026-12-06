@@ -69,6 +69,26 @@ test("axe finds no violation on the open notification panel (390 px, ar, dark)",
   });
 });
 
+// The all-clients screens and the channel's own screen, whose tables turn into cards on the narrowest screen.
+for (const id of [
+  "all-clients",
+  "all-clients-calendar",
+  "all-clients-approvals",
+  "all-clients-channels",
+  "channel-detail",
+]) {
+  test(`axe finds no violation on the ${id} screen (390 px, ar, dark)`, async ({ browser }) => {
+    const screen = SCREENS.find((entry) => entry.id === id);
+    if (!screen) throw new Error(`no ${id} screen`);
+    const viewport = { width: 390, height: 844 };
+    await inPage(browser, { audience: "founder", locale: "ar", theme: "dark", viewport }, async (page) => {
+      await openScreen(page, screen, browser);
+      await expectCell(page, "ar", "dark");
+      expect(await violations(page)).toEqual([]);
+    });
+  });
+}
+
 // The gate of a share link, before it is opened and after each way the open can end, on the narrowest screen.
 for (const locale of LOCALES) {
   for (const kind of ["calendar", "preview", "connect"] as const) {

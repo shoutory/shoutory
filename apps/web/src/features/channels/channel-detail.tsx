@@ -26,6 +26,7 @@ import {
   useProviderNames,
   useWords,
 } from "./channel-facts";
+import { ChannelHealth } from "./channel-health";
 import { ReconnectOf, useSignIn } from "./channels-hub";
 
 type State =
@@ -218,6 +219,7 @@ function Body({ ws, base, row, info, onChange, onReload }: BodyProps) {
         <DirText>{row.display_name}</DirText>
       </h1>
       <Facts row={row} info={info} zone={readZone()} />
+      <ChannelHealth base={base} />
       <div className="flex flex-col items-start gap-5">
         {has("rename") ? <Rename row={row} base={base} onChange={onChange} /> : null}
         {has("disable") ? <Move move="disable" base={base} onChange={onChange} /> : null}

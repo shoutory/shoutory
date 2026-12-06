@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { cookieOf, type Fixture, PASSWORD, startFixture, tokenOf } from "./harness.js";
 
 let fx: Fixture;
@@ -94,47 +94,45 @@ describe("the instance owner", () => {
   });
 });
 
+// Each test needs an instance nobody has claimed. Cloning one is slow when the host is busy, so it is done in a hook,
+// which has the long hook timeout, and not in the test, whose 5 s must hold only the sign-ins.
 describe("the instance owner's claim", () => {
+  let fx2: Fixture;
+  beforeEach(async () => {
+    fx2 = await startFixture();
+  });
+  afterEach(() => fx2.close());
+
   it("a second verified user is not owner, whatever ran before", async () => {
-    const fx2 = await startFixture();
-    try {
-      await fx2.signedIn("first-owner-1@example.test");
-      await fx2.signedIn("second-user-1@example.test");
-      const admins = await fx2.admin(
-        async (client) =>
-          (
-            await client.query(
-              `SELECT u.email FROM app.instance_admins a JOIN auth."user" u ON u.id = a.user_id`,
-            )
-          ).rows,
-      );
-      expect(admins).toEqual([{ email: "first-owner-1@example.test" }]);
-    } finally {
-      await fx2.close();
-    }
+    await fx2.signedIn("first-owner-1@example.test");
+    await fx2.signedIn("second-user-1@example.test");
+    const admins = await fx2.admin(
+      async (client) =>
+        (
+          await client.query(
+            `SELECT u.email FROM app.instance_admins a JOIN auth."user" u ON u.id = a.user_id`,
+          )
+        ).rows,
+    );
+    expect(admins).toEqual([{ email: "first-owner-1@example.test" }]);
   });
 
   it("a first user whose claim failed at verification becomes owner at the next sign-in", async () => {
-    const fx2 = await startFixture();
-    try {
-      await fx2.request("/api/auth/sign-up/email", {
-        body: { name: "T", email: "stranded-1@example.test", password: PASSWORD },
-      });
-      await fx2.admin((client) => client.query(`UPDATE auth."user" SET email_verified = true`));
-      const answer = await fx2.request("/api/auth/sign-in/email", {
-        body: { email: "stranded-1@example.test", password: PASSWORD },
-      });
-      expect(answer.status).toBe(200);
-      const owners = await fx2.admin(async (client) =>
-        Number(
-          (await client.query("SELECT count(*) AS n FROM app.instance_admins WHERE granted_by IS NULL"))
-            .rows[0].n,
-        ),
-      );
-      expect(owners).toBe(1);
-    } finally {
-      await fx2.close();
-    }
+    await fx2.request("/api/auth/sign-up/email", {
+      body: { name: "T", email: "stranded-1@example.test", password: PASSWORD },
+    });
+    await fx2.admin((client) => client.query(`UPDATE auth."user" SET email_verified = true`));
+    const answer = await fx2.request("/api/auth/sign-in/email", {
+      body: { email: "stranded-1@example.test", password: PASSWORD },
+    });
+    expect(answer.status).toBe(200);
+    const owners = await fx2.admin(async (client) =>
+      Number(
+        (await client.query("SELECT count(*) AS n FROM app.instance_admins WHERE granted_by IS NULL")).rows[0]
+          .n,
+      ),
+    );
+    expect(owners).toBe(1);
   });
 });
 

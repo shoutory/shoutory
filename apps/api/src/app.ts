@@ -30,6 +30,7 @@ import { registerMetrics } from "./routes/admin/metrics.js";
 import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
+import { registerAllClients } from "./routes/all-clients/all-clients.js";
 import { registerApprovalPolicy } from "./routes/approval/policy.js";
 import { registerApprovalRequests } from "./routes/approval/requests.js";
 import { type AuditRouteDeps, registerAudit } from "./routes/audit/audit.js";
@@ -283,6 +284,7 @@ function registerPlanningRoutes(
   registerComments(app, providers, options);
   registerHelpers(app, providers, options);
   registerUtmPresets(app, options);
+  registerAllClients(app, providers);
   if (options.shortenerFetch) {
     registerShortenerConfig(app, { ...options, shortenerFetch: options.shortenerFetch });
   }

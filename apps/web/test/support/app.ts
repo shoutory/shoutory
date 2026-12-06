@@ -725,6 +725,10 @@ function socialAnswers(api: Api): Record<string, Answer> {
   };
 }
 
+// The clients table of an organization answers with no rows unless a test says otherwise, so the start page's landing on
+// All clients is not sent back to the workspace by a read the test never meant to refuse.
+const ALL_CLIENTS_READ = /^\/api\/v1\/organizations\/[^/]+\/all-clients$/;
+
 export function stubApi(api: Api = {}) {
   const answers: Record<string, Answer> = {
     "/api/auth/get-session": api.session ?? (() => json(SESSION)),
@@ -756,7 +760,8 @@ export function stubApi(api: Api = {}) {
       channelAnswers(api, pathname, method) ??
       archiveAnswers(api, pathname, method) ??
       hubAnswers(api, url, method, init?.body) ??
-      adminAnswers(api, pathname, method);
+      adminAnswers(api, pathname, method) ??
+      (method === "GET" && ALL_CLIENTS_READ.test(pathname) ? () => page([]) : undefined);
     return Promise.resolve(answer ? answer() : refusal("not_found", 404));
   });
   vi.stubGlobal("fetch", stub);
