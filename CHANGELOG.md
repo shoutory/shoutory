@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.4.0](https://github.com/shoutory/shoutory/compare/v0.3.0...v0.4.0) (2026-12-06)
+
+
+### Features
+
+* **api:** let a plug-in build add routes through a composition entry ([7eb12ae](https://github.com/shoutory/shoutory/commit/7eb12aecc6267e229f989e30aa286cd5dd7dd477))
+* **approval:** hold covered posts for approval and publish them only with a matching grant ([8429483](https://github.com/shoutory/shoutory/commit/8429483c08d56d1bc9a8296bc837e0c241b9ea1e))
+* **approval:** let Owners and Admins set an approval policy for a workspace ([de95bfe](https://github.com/shoutory/shoutory/commit/de95bfe4e48d88492fa5ea1f9617601f5be2488e))
+* **approval:** review, approve and send back posts from an approvals inbox ([a698991](https://github.com/shoutory/shoutory/commit/a698991f3b07afbdc1ae8460b5230e9bd5f6f01e))
+* **audit:** search, export and verify the audit log with signed daily heads ([368f603](https://github.com/shoutory/shoutory/commit/368f6032256d6da623853cf85021154aaf380615))
+* **board:** show posts as a board by state and move a post to draft from its menu ([3e40844](https://github.com/shoutory/shoutory/commit/3e40844eebdf5b4cf30ddcc3419a15bda06c0005))
+* **comments:** discuss a post in anchored comments and apply suggestions ([f5ed8c0](https://github.com/shoutory/shoutory/commit/f5ed8c02041d524eb829590e7f2b9c67989ea283))
+* **connect:** let a client connect an account through a link and a member confirm it ([f4e1077](https://github.com/shoutory/shoutory/commit/f4e1077004d24f7f216765693edf7e9ef256ee49))
+* **notifications:** let members pick what reaches them, get a digest and alert team chat ([c8cde46](https://github.com/shoutory/shoutory/commit/c8cde462b100731febfa8fe6fb7c022e7e4bfffe))
+* **notifications:** show approvals and failed posts in a bell with live updates ([e52250f](https://github.com/shoutory/shoutory/commit/e52250fad3567c2988671860121f74c2e852e62e))
+* **portal:** let a client open a mailed review link once and ask for a new one ([d9d50f1](https://github.com/shoutory/shoutory/commit/d9d50f1596675f5a487541c16d7ad1713e5f075a))
+* **portal:** let a client review, decide, comment on and take back posts from the review page ([c9ffc13](https://github.com/shoutory/shoutory/commit/c9ffc1385d897b0008e33ba68abee7e7b2b98885))
+* **portal:** let a client reviewer read and decide only the posts its review link names ([a3b16d7](https://github.com/shoutory/shoutory/commit/a3b16d7738796f2b39c0cb503a8126a705b1744c))
+* **share:** let a client view a shared calendar or post through a share link ([e7f84c2](https://github.com/shoutory/shoutory/commit/e7f84c2614fc2ad48cfd0ee3966d026dfd105725))
+
+
+### Bug Fixes
+
+* **web:** keep the Invite button still while the members list loads ([928dec7](https://github.com/shoutory/shoutory/commit/928dec72a98c3943e47caf24f3f2fdb3cb1a6f5a))
+
 ## [0.3.0](https://github.com/shoutory/shoutory/compare/v0.2.0...v0.3.0) (2026-12-03)
 
 
