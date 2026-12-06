@@ -9,8 +9,8 @@ import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
-import { NoticeItem, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
-import { useMarkRead, useNotices, useRefreshOnNotice, useUnreadCount } from "./use-notices";
+import { NoticeItem, type Shown, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
+import { shownOf, useMarkRead, useNotices, useRefreshOnNotice, useUnreadCount } from "./use-notices";
 
 const PANEL = 10;
 const ANNOUNCED_MS = 3_000;
@@ -123,18 +123,18 @@ function Items({
 function Footer({
   ws,
   unread,
-  shownAt,
+  shown,
   marking,
   close,
 }: {
   ws: string;
   unread: number | null;
-  shownAt: string | undefined;
+  shown: Shown | undefined;
   marking: ReturnType<typeof useMarkRead>;
   close: () => void;
 }) {
   const done = useMarkedSummary(marking.changed);
-  const { unavailable, reason } = useMarkAllState(unread, shownAt);
+  const { unavailable, reason } = useMarkAllState(unread, shown);
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button
@@ -142,7 +142,7 @@ function Footer({
         busy={marking.busy.has("all")}
         aria-disabled={unavailable}
         {...(reason === undefined ? {} : { reason })}
-        onPress={() => void (shownAt && marking.markAll(shownAt))}
+        onPress={() => void (shown && marking.markAll(shown))}
       >
         <Trans id="notices.mark_all">Mark all as read</Trans>
       </Button>
@@ -224,7 +224,7 @@ export function NotificationBell({ ws }: { ws: string }) {
             <Footer
               ws={ws}
               unread={unread}
-              shownAt={list.state.status === "ready" ? list.state.rows[0]?.created_at : undefined}
+              shown={shownOf(list.state)}
               marking={marking}
               close={() => setOpen(false)}
             />

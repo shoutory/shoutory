@@ -141,6 +141,7 @@ export const notifications = app.table("notifications", {
   readAt: stamp("read_at"),
   sourceOutboxId: uuid("source_outbox_id"),
   xid: xid8("xid"),
+  inApp: boolean("in_app").notNull().default(true),
 });
 
 // The sealed fields of a stored secret are raw bytes; Drizzle has no bytea builder at the pin.
@@ -169,6 +170,8 @@ export const emailOutbox = app.table("email_outbox", {
   linkGeneration: integer("link_generation"),
   linkDigest: text("link_digest"),
   claimedUntil: stamp("claimed_until"),
+  priority: smallint("priority").notNull().default(0),
+  maxAttempts: smallint("max_attempts").notNull().default(5),
 });
 
 export const instanceAdmins = app.table("instance_admins", {

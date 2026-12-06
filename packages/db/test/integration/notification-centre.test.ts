@@ -95,6 +95,12 @@ describe("replaying an outbox row creates no second notification for a user", ()
     const replay = await fanOut(type, outbox, ws, payload);
     expect([replay.error, replay.rows[0]?.written]).toEqual([undefined, 0]);
     expect((await forSource(outbox)).map((row) => row.user_id)).toEqual(sorted(users));
+    const mails = await t.rows(
+      "SELECT recipient, count(*)::int AS n FROM app.email_outbox WHERE workspace_id = $1 GROUP BY recipient",
+      [ws],
+    );
+    expect(mails).toHaveLength(users.length);
+    expect(mails.every((row) => row.n === 1)).toBe(true);
     const again = await fanOut(type, randomUUID(), ws, payload);
     expect([again.error, again.rows[0]?.written]).toEqual([undefined, users.length]);
     expect(await forSubject(subject)).toHaveLength(users.length * 2);
@@ -256,8 +262,15 @@ const without = (...gone: string[]) => EVERYTHING.filter((name) => !gone.include
 const markRead = (who: string, ws: string, id: string) =>
   t.exec(seat(who, ws), "SELECT app.notification_mark_read($1, $2) AS changed", [ws, id]);
 const FOREVER = "2100-01-01T00:00:00.000Z";
+// A snapshot from which every transaction so far has ended: it sees every row, so the time decides for the rows
+// planted without a transaction id.
+const SEES_ALL = "3:2000000000:";
 const markAll = (who: string, ws: string, upTo: string = FOREVER) =>
-  t.exec(seat(who, ws), "SELECT app.notification_mark_all_read($1, $2::timestamptz) AS changed", [ws, upTo]);
+  t.exec(
+    seat(who, ws),
+    "SELECT app.notification_mark_all_read($1, $2::timestamptz, $3::pg_snapshot) AS changed",
+    [ws, upTo, SEES_ALL],
+  );
 const shownAt = async (id: string) =>
   (
     await t.rows(
@@ -325,11 +338,14 @@ describe("mark all read touches only the caller's items at or before the time it
     expect(await unread(w)).toEqual(without("olderLevel", "newerLevel"));
   });
 
-  it("mark all read refuses a missing time", async () => {
+  it.each([
+    ["a missing time", "NULL::timestamptz, '3:2000000000:'::pg_snapshot"],
+    ["a missing snapshot", "now(), NULL::pg_snapshot"],
+  ])("mark all read refuses %s", async (_name, args) => {
     const w = await world();
     const answer = await t.exec(
       seat(U.admin, w.ws),
-      "SELECT app.notification_mark_all_read($1, NULL::timestamptz) AS changed",
+      `SELECT app.notification_mark_all_read($1, ${args}) AS changed`,
       [w.ws],
     );
     expect(answer.error?.code).toBe("42501");
@@ -399,8 +415,8 @@ const calls: [string, (ws: string, outside: string, operation: string) => Call][
   [
     "mark all read: only a user of the workspace",
     (ws) => ({
-      sql: "SELECT app.notification_mark_all_read($1, $2::timestamptz)",
-      params: [ws, "2100-01-01T00:00:00.000Z"],
+      sql: "SELECT app.notification_mark_all_read($1, $2::timestamptz, $3::pg_snapshot)",
+      params: [ws, "2100-01-01T00:00:00.000Z", SEES_ALL],
       legit: [asUser(U.admin), "app"],
       refused: [
         [asUser(U.outsider), "app"],

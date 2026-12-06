@@ -3,14 +3,28 @@ import { z } from "zod";
 import { ApiError, request } from "../../http/client";
 import { useLiveStream } from "../../live/live-stream";
 import { useSignIn } from "../channels/channels-hub";
-import { type Notice, noticePageSchema } from "./notice-items";
+import { type Notice, noticePageSchema, type Shown } from "./notice-items";
 
 type Page = z.infer<typeof noticePageSchema>;
 
 export type NoticeList =
   | { status: "loading" }
   | { status: "failed"; error: ApiError }
-  | { status: "ready"; rows: Notice[]; next: string | null; more: "idle" | "busy" | "failed"; asOf: Date };
+  | {
+      status: "ready";
+      rows: Notice[];
+      next: string | null;
+      more: "idle" | "busy" | "failed";
+      asOf: Date;
+      // What the first page could see, as the server stated it with the page.
+      snapshot: string | null;
+    };
+
+export function shownOf(state: NoticeList): Shown | undefined {
+  if (state.status !== "ready" || state.snapshot === null) return undefined;
+  const newest = state.rows[0];
+  return newest === undefined ? undefined : { at: newest.created_at, snapshot: state.snapshot };
+}
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}/notifications`;
 const readPage = (path: string, limit: number, cursor?: string) =>
@@ -28,6 +42,7 @@ const firstPage = (page: Page): NoticeList => ({
   next: page.meta.next_cursor,
   more: "idle",
   asOf: new Date(),
+  snapshot: page.meta.snapshot ?? null,
 });
 
 /**
@@ -148,7 +163,7 @@ export function useMarkRead(ws: string, after: (changed: number) => void) {
     failed,
     changed,
     markOne: (id: string) => run(id, `${base(ws)}/${id}/read`),
-    markAll: (shownAt: string) => run("all", `${base(ws)}/read`, { up_to: shownAt }),
+    markAll: (shown: Shown) => run("all", `${base(ws)}/read`, { up_to: shown.at, snapshot: shown.snapshot }),
   };
 }
 

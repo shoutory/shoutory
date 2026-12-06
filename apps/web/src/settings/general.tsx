@@ -16,6 +16,7 @@ import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
 import { ArchiveControl } from "./archive";
+import { NotificationSettingsLink } from "./notifications";
 import { SWATCHES } from "./swatches";
 import { type WeekDraft, WeekFields } from "./week-fields";
 import { AvatarPicker } from "./workspace-avatar";
@@ -372,6 +373,7 @@ function General({ workspace }: { workspace: Workspace }) {
   return (
     <>
       <WorkspaceHeading />
+      <NotificationSettingsLink workspace={workspace.id} />
       <AvatarPicker workspace={workspace} canEdit={canEdit} />
       {state.status === "loading" ? (
         <p role="status">

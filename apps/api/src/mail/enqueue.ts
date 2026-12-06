@@ -19,6 +19,9 @@ const mailSchema = z.strictObject({
   vars: z.record(z.string(), z.unknown()),
   // Only a template with a sealed link takes one, and it needs one.
   link: z.string().min(1).max(MAX_LINK_LENGTH).optional(),
+  // Priority 0 goes first; a digest waits behind sign-in mail with a lower number of attempts.
+  priority: z.number().int().min(0).max(9).default(0),
+  maxAttempts: z.number().int().min(1).max(5).default(5),
 });
 
 export type MailInput = z.input<typeof mailSchema>;
@@ -53,7 +56,7 @@ export async function enqueueMail(db: MailDb, input: MailInput, deps: MailDeps):
   const sealed =
     mail.link === undefined ? undefined : seal(mail.link, emailLinkAad(id, mail.workspaceId, 0), deps.keys);
   await db.query(
-    `SELECT app.email_outbox_enqueue($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    `SELECT app.email_outbox_enqueue($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
     [
       id,
       mail.workspaceId,
@@ -70,6 +73,8 @@ export async function enqueueMail(db: MailDb, input: MailInput, deps: MailDeps):
       sealed?.keyId ?? null,
       sealed?.formatVersion ?? null,
       mail.link === undefined ? null : digestOf(mail.link, deps.pepper),
+      mail.priority,
+      mail.maxAttempts,
     ],
   );
   return id;

@@ -20,6 +20,7 @@ import type { FeedFetch } from "./feeds/read.js";
 import { registerHealth } from "./health/health.js";
 import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
+import type { TargetFetchFor } from "./notify/targets/send.js";
 import type { EventHub } from "./realtime/hub.js";
 import { registerAdmin } from "./routes/admin/admin.js";
 import { type MailSettings, registerMailChecks } from "./routes/admin/mail.js";
@@ -50,6 +51,8 @@ import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
 import { registerMembers } from "./routes/members/members.js";
 import { registerNotices } from "./routes/notices/notices.js";
+import { registerNotificationPreferences } from "./routes/notices/preferences.js";
+import { registerNotificationTargets } from "./routes/notices/targets.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerOrganizations } from "./routes/organizations/organization.js";
 import { type CommentChallenge, registerPortalComments } from "./routes/portal/comments.js";
@@ -102,6 +105,8 @@ export interface AppOptions {
   readonly feedFetch?: FeedFetch;
   /** The egress fetch the link shortener is called with (a member-chosen URL under the operator policy); absent, there are no shortener routes and no link is shortened. */
   readonly shortenerFetch?: ShortenerFetch;
+  /** The egress fetch of the team-chat targets, bound to the host of each kind; absent, there are no target routes. */
+  readonly targetFetch?: TargetFetchFor;
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number | undefined;
   /** The folder the profile picture decoder works in; with `storage`, the app has the profile picture routes. */
@@ -268,6 +273,10 @@ function registerPlanningRoutes(
   registerUtmPresets(app, options);
   if (options.shortenerFetch) {
     registerShortenerConfig(app, { ...options, shortenerFetch: options.shortenerFetch });
+  }
+  registerNotificationPreferences(app);
+  if (options.targetFetch) {
+    registerNotificationTargets(app, { ...options, targetFetch: options.targetFetch });
   }
 }
 

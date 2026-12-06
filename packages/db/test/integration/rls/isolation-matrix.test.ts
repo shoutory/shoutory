@@ -911,6 +911,53 @@ REGISTRY["app.short_links"] = {
   seed: [shortRow(WA, PA, VA, "https://a.example.test/1"), shortRow(WB, PB, VB, "https://b.example.test/1")],
   insertForB: () => shortRow(WB, PB, VB, "https://b.example.test/2"),
 };
+const memberOf = (workspace: string, user: string) =>
+  `(SELECT id FROM app.workspace_members WHERE workspace_id = '${workspace}' AND user_id = '${user}')`;
+const preferenceRow = (workspace: string, user: string, group: string) =>
+  `INSERT INTO app.notification_preferences (workspace_id, member_id, event_type, channel, enabled)
+   VALUES ('${workspace}', ${memberOf(workspace, user)}, '${group}', 'email', false)`;
+REGISTRY["app.notification_preferences"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [preferenceRow(WA, UA, "post_failed"), preferenceRow(WB, UB, "post_failed")],
+  insertForB: () => preferenceRow(WB, UB, "post_missed"),
+};
+const digestRow = (workspace: string, user: string, day: number) =>
+  `INSERT INTO app.digest_runs (workspace_id, member_id, period_start, period_end, snapshot)
+   VALUES ('${workspace}', ${memberOf(workspace, user)}, now() - interval '${day + 1} days',
+     now() - interval '${day} days', pg_current_snapshot())`;
+REGISTRY["app.digest_runs"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [digestRow(WA, UA, 1), digestRow(WB, UB, 1)],
+  insertForB: () => digestRow(WB, UB, 3),
+};
+const TA = randomUUID();
+const TB = randomUUID();
+const targetRow = (id: string, workspace: string, name: string) =>
+  `INSERT INTO app.notification_targets (id, workspace_id, kind, name, event_groups, secret_format_version,
+     secret_key_id, secret_iv, secret_ciphertext, secret_auth_tag, secret_wrap_iv, secret_wrap_tag, secret_wrapped_dek)
+   VALUES ('${id}', '${workspace}', 'slack', '${name}', ARRAY['post_failed'], 1, 'k1', '\\x00', '\\x00', '\\x00',
+     '\\x00', '\\x00', '\\x00')`;
+REGISTRY["app.notification_targets"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [targetRow(TA, WA, "target-a"), targetRow(TB, WB, "target-b")],
+  insertForB: () => targetRow(randomUUID(), WB, "target-b2"),
+};
+const deliveryRow = (workspace: string, target: string) =>
+  `INSERT INTO app.notification_deliveries (workspace_id, target_id, source_outbox_id, kind, subject_id, level)
+   VALUES ('${workspace}', '${target}', gen_random_uuid(), 'operation_failed', gen_random_uuid(), 'failed')`;
+REGISTRY["app.notification_deliveries"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [deliveryRow(WA, TA), deliveryRow(WB, TB)],
+  insertForB: () => deliveryRow(WB, TB),
+};
 const LEDGER_PARENTS = new Set(["app.channels", "app.posts", "app.post_variants", "app.media_assets"]);
 const TABLES = Object.keys(REGISTRY);
 const WRITABLE = TABLES.filter((table) => REGISTRY[table]?.write);
@@ -1023,6 +1070,10 @@ const SEED_ORDER = [
   "app.utm_presets",
   "app.link_shortener_configs",
   "app.short_links",
+  "app.notification_preferences",
+  "app.digest_runs",
+  "app.notification_targets",
+  "app.notification_deliveries",
   "app.idempotency_keys",
   "app.operations",
   "app.operation_media",

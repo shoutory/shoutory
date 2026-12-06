@@ -184,7 +184,7 @@ describe("the agency mail", { timeout: 30_000 }, () => {
     const { id: contact, email } = await addContact();
     await fx.admin((c) =>
       c.query(
-        "ALTER FUNCTION app.email_outbox_enqueue(uuid, uuid, text, text, text, jsonb, bytea, bytea, bytea, bytea, bytea, bytea, text, integer, text) RENAME TO email_outbox_enqueue_off",
+        "ALTER FUNCTION app.email_outbox_enqueue(uuid, uuid, text, text, text, jsonb, bytea, bytea, bytea, bytea, bytea, bytea, text, integer, text, smallint, smallint) RENAME TO email_outbox_enqueue_off",
       ),
     );
     try {
@@ -193,7 +193,7 @@ describe("the agency mail", { timeout: 30_000 }, () => {
     } finally {
       await fx.admin((c) =>
         c.query(
-          "ALTER FUNCTION app.email_outbox_enqueue_off(uuid, uuid, text, text, text, jsonb, bytea, bytea, bytea, bytea, bytea, bytea, text, integer, text) RENAME TO email_outbox_enqueue",
+          "ALTER FUNCTION app.email_outbox_enqueue_off(uuid, uuid, text, text, text, jsonb, bytea, bytea, bytea, bytea, bytea, bytea, text, integer, text, smallint, smallint) RENAME TO email_outbox_enqueue",
         ),
       );
     }

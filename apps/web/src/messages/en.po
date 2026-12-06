@@ -10709,3 +10709,335 @@ msgstr "An Owner or an Admin can too. The post is as it was. Nothing was changed
 #. js-lingui-explicit-id
 msgid "board.refresh_failed"
 msgstr "We could not refresh this column, so these posts may be out of date."
+
+#. js-lingui-explicit-id
+msgid "notices.target_failing"
+msgstr "The team chat {who} keeps failing. Open the notification settings to see why."
+
+#. js-lingui-explicit-id
+msgid "notices.open_chat_settings"
+msgstr "Open the notification settings"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.title"
+msgstr "Notifications"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.link"
+msgstr "Notification settings"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.loading"
+msgstr "Loading your notification settings"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.load.what"
+msgstr "We could not load your notification settings"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.save.what"
+msgstr "We could not save this setting"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.save.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.saving"
+msgstr "Saving"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.matrix.title"
+msgstr "What reaches you"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.matrix.group"
+msgstr "Event"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.matrix.note"
+msgstr "An event switched off in the app still counts for your digest."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.in_app"
+msgstr "In the app"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.email"
+msgstr "Email"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.digest"
+msgstr "Digest"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.push"
+msgstr "Web push"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.push.later"
+msgstr "Coming later"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.approval_requests"
+msgstr "Approval requests"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.approval_results"
+msgstr "Approval results"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.post_failed"
+msgstr "Posts that failed"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.post_missed"
+msgstr "Posts that were missed"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.post_held"
+msgstr "Posts held back"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.needs_check"
+msgstr "Items that need a check"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.channel_access"
+msgstr "Channel access"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.feed_stopped"
+msgstr "Feeds that stopped"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.title"
+msgstr "Digest"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.intro"
+msgstr "One email with what you did not read, sent at this time. Choose the events in the Digest column above. A period with nothing new sends nothing."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.frequency"
+msgstr "How often"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.daily"
+msgstr "Every day"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.weekly"
+msgstr "Every Monday"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.time"
+msgstr "Local time (24 hours)"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.zone"
+msgstr "Time zone (empty: the workspace's)"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.summary"
+msgstr "Sent at {at}, {place}."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.save"
+msgstr "Save schedule"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.saved"
+msgstr "Schedule saved."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.failed.title"
+msgstr "Digest not delivered"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.failed.meaning"
+msgstr "The last digest could not be sent after 3 attempts. The next one is sent at the usual time."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.title"
+msgstr "Team chat"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.only_admins"
+msgstr "Only Admins manage team chat targets"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.loading"
+msgstr "Loading the team chat targets"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.load.what"
+msgstr "We could not load the team chat targets"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.load.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.empty"
+msgstr "No team chat targets yet. Add one to send events to your team's chat."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.add"
+msgstr "Add target"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.groups"
+msgstr "Events it receives"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.token"
+msgstr "Bot token"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.chat"
+msgstr "Chat id or @channel"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.url"
+msgstr "Webhook address (https)"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.kind_field"
+msgstr "Chat"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.secret_note"
+msgstr "The address is stored sealed and is never shown again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.add.title"
+msgstr "Add a team chat target"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.rotate.title"
+msgstr "Replace the address"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.save"
+msgstr "Save target"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.save_failed.what"
+msgstr "We could not save the target"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.save_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.refused.what"
+msgstr "This address is not allowed"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.refused.meaning"
+msgstr "Use the address your team chat gave you for this kind. Other hosts and private addresses are refused."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.limit.meaning"
+msgstr "This workspace holds the most targets it can. Remove one first."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.row.kind"
+msgstr "Chat: {name}"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.row.groups"
+msgstr "Receives: {groups}"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.row.failing"
+msgstr "Failing since <0/>. It is still tried."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test"
+msgstr "Send test message"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.rotate"
+msgstr "Replace address"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test.ok"
+msgstr "Sent. The chat answered."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test.failed"
+msgstr "The test message was not delivered"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test.action"
+msgstr "Check the address, or replace it, and send the test again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test_error.what"
+msgstr "We could not run the test"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test_error.slow"
+msgstr "Too many tests. Wait a few minutes and try again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test_error.meaning"
+msgstr "Nothing was sent. Try again."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.blocked_address"
+msgstr "The address now points somewhere that is not allowed."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.redirect_refused"
+msgstr "The chat tried to send us somewhere else, which is refused."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.timeout"
+msgstr "The chat did not answer in time."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.size_exceeded"
+msgstr "The chat answered with too much data."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.upstream_error"
+msgstr "The chat reported a problem on its side."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.upstream_rejected"
+msgstr "The chat refused the message. The address may have been removed or changed."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.unreachable"
+msgstr "The chat could not be reached."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove.title"
+msgstr "Remove this target?"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove.impact"
+msgstr "{name} will no longer receive these events. Deliveries already sent stay sent."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove.confirm"
+msgstr "Remove target"

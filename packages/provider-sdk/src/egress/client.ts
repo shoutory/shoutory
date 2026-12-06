@@ -18,6 +18,8 @@ export interface EgressRequest {
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
   readonly signal?: AbortSignal;
+  /** False for a caller whose path carries a secret: any redirect fails as `redirect_refused` and is not followed. */
+  readonly followRedirects?: boolean;
 }
 
 export interface EgressResponse {
@@ -213,6 +215,8 @@ export async function egressFetch(req: EgressRequest, policy: EgressPolicy): Pro
     const response = await attempt(hop, policy, req, signal, timing);
     const next = nextHop(hop, response);
     if (next === undefined) return response;
+    if (req.followRedirects === false)
+      throw new EgressError({ class: "redirect_refused", host: hop.url.hostname });
     if (redirects >= MAX_REDIRECTS)
       throw new EgressError({ class: "too_many_redirects", host: hop.url.hostname });
     checkUrl(next.url.href, policy.request, policy.operator);

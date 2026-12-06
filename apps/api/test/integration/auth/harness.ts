@@ -295,6 +295,8 @@ export interface FixtureOptions {
   readonly feedFetch?: AppOptions["feedFetch"];
   /** The egress fetch the link shortener is called with; absent, the app has no shortener routes. */
   readonly shortenerFetch?: AppOptions["shortenerFetch"];
+  /** The egress fetch of the team-chat targets, bound to the host of each kind; absent, the app has no target routes. */
+  readonly targetFetch?: (kind: string) => (request: EgressRequest) => Promise<EgressResponse>;
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number;
   /** The folder the profile picture decoder works in; absent, the app has no profile picture routes. */
@@ -390,6 +392,14 @@ interface Parts {
   readonly hub: EventHub | undefined;
 }
 
+// The egress clients a test hands the app: the link shortener's, and the team-chat targets' one bound for each kind.
+function egressOptions(options: FixtureOptions) {
+  return {
+    ...(options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {}),
+    ...(options.targetFetch ? { targetFetch: options.targetFetch } : {}),
+  };
+}
+
 function buildOn(
   { logger, hibp, social, authPool, appPool, options, hub }: Parts,
   libraryPool: Parts["authPool"],
@@ -416,7 +426,7 @@ function buildOn(
   const parts = options.multipart ? { multipart: options.multipart } : {};
   const imports = options.mediaImportFetch ? { mediaImportFetch: options.mediaImportFetch } : {};
   const feeds = options.feedFetch ? { feedFetch: options.feedFetch } : {};
-  const shorteners = options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {};
+  const shorteners = egressOptions(options);
   const limits = options.entitlements ? { entitlements: options.entitlements } : {};
   const channels = options.channels ? { channels: options.channels } : {};
   const cap = options.mediaWorkspaceMaxBytes

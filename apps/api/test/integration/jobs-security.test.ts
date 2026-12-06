@@ -14,6 +14,8 @@ describe("job payloads", () => {
     ["media_gc", {}, true],
     ["media_gc", { role: "owner" }, false],
     ["media_gc", { workspaceId: WORKSPACE }, false],
+    ["digest", {}, true],
+    ["digest", { workspaceId: WORKSPACE }, false],
     ["zone_recompute", {}, true],
     ["zone_recompute", { workspaceId: WORKSPACE }, false],
     ["recurrence_expand", {}, true],

@@ -92,6 +92,8 @@ const RETAINED = [
   ["app.mention_cache", "app.mention_cache"],
   ["app.portal_decision_ips", "app.portal_decision_ips"],
   ["app.share_links", "app.share_links"],
+  ["app.notification_deliveries", "app.notification_deliveries"],
+  ["app.digest_runs", "app.digest_runs"],
 ] as const;
 
 describe("a row dated past the last leaf", () => {

@@ -25,9 +25,15 @@ const noticeSchema = z.object({
 });
 export type Notice = z.infer<typeof noticeSchema>;
 
+/** What the screen showed, which mark all read sends back: the newest time on it and the snapshot it was read in. */
+export interface Shown {
+  readonly at: string;
+  readonly snapshot: string;
+}
+
 export const noticePageSchema = z.object({
   data: z.array(noticeSchema),
-  meta: z.object({ next_cursor: z.string().nullable() }),
+  meta: z.object({ next_cursor: z.string().nullable(), snapshot: z.string().optional() }),
 });
 
 // The days come from the notice's own variable, else from its level (`g1:7d`: the credential's generation, then the days).
@@ -93,6 +99,11 @@ function useScanSentence() {
         return t({
           id: "notices.feed_failing",
           message: `The feed ${who} has stopped posting. Open feeds to see why.`,
+        });
+      case "target_failing":
+        return t({
+          id: "notices.target_failing",
+          message: `The team chat ${who} keeps failing. Open the notification settings to see why.`,
         });
       default:
         return undefined;
@@ -202,7 +213,7 @@ export function useMarkedSummary(done: number | null): string {
  * Whether mark all can run now: it needs something unread and the time of the newest item on screen, which it sends so
  * that a notice that came after the screen was read stays unread. When it cannot, `reason` says why.
  */
-export function useMarkAllState(unread: number | null, shownAt: string | undefined) {
+export function useMarkAllState(unread: number | null, shown: Shown | undefined) {
   const { t } = useLingui();
   if (unread === 0) {
     return {
@@ -210,7 +221,7 @@ export function useMarkAllState(unread: number | null, shownAt: string | undefin
       reason: t({ id: "notices.mark_all.none", message: "You have no unread notifications." }),
     };
   }
-  if (shownAt === undefined) {
+  if (shown === undefined) {
     return {
       unavailable: true,
       reason: t({ id: "notices.mark_all.waiting", message: "Your notifications are not loaded yet." }),
@@ -219,7 +230,7 @@ export function useMarkAllState(unread: number | null, shownAt: string | undefin
   return { unavailable: false, reason: undefined };
 }
 
-type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "policy";
+type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "policy" | "chat";
 
 // The subject of a token or reconnect notice is a credential and of a post notice an operation or a variant, so a link to
 // one post comes only from a notice that names its post.
@@ -239,6 +250,8 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
       return { to: `/w/${ws}/posts/${notice.subject_id}`, label: "post" };
     case "feed_failing":
       return { to: `/w/${ws}/rss`, label: "feeds" };
+    case "target_failing":
+      return { to: `/w/${ws}/settings/notifications`, label: "chat" };
     case "approval_requested":
     case "approval_progress":
       return { to: `/w/${ws}/approvals/${notice.subject_id}`, label: "request" };
@@ -267,6 +280,7 @@ const STEP_WORDS: Record<StepLabel, React.ReactNode> = {
   feeds: <Trans id="notices.open_feeds">Open feeds</Trans>,
   request: <Trans id="notices.open_request">Open the request</Trans>,
   policy: <Trans id="notices.open_policy">Open the approval policy</Trans>,
+  chat: <Trans id="notices.open_chat_settings">Open the notification settings</Trans>,
 };
 
 /** One notification: its words, its time, whether it is unread, its next step and, when it is unread, the way to mark it read. */

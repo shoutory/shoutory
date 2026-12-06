@@ -17,9 +17,11 @@ import {
 import { providerLimits } from "../evergreen/facts.js";
 import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
+import type { TargetFetchFor } from "../notify/targets/send.js";
 import { createBoss } from "./boss.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
 import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
+import { runDigests } from "./digest.js";
 import { fillPools } from "./evergreen-fill.js";
 import { refuseEgress } from "./ledger/held.js";
 import { subscribePublish } from "./ledger/subscribe.js";
@@ -36,6 +38,7 @@ import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from ".
 import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
+import { createTargetDelivery, type TargetDelivery } from "./target-delivery.js";
 import { recomputeZones } from "./zone-recompute.js";
 
 export interface WorkerOptions {
@@ -62,6 +65,9 @@ export interface WorkerOptions {
   readonly relayIntervalMs?: number;
   readonly mailIntervalMs?: number;
   readonly ledgerIntervalMs?: number;
+  /** The egress client of each kind of team chat; absent, no delivery is sent and the rows wait. */
+  readonly targetFetch?: TargetFetchFor;
+  readonly targetDeliveryIntervalMs?: number;
 }
 export interface StartedWorker {
   close(): Promise<void>;
@@ -256,6 +262,12 @@ async function register(
       await recomputeZones({ pool, logger });
     }),
   );
+  await boss.work("digest", options, (jobs) =>
+    logged(logger, "digest", async () => {
+      for (const job of jobs) parseJobPayload("digest", job.data);
+      await runDigests({ pool, logger });
+    }),
+  );
   await boss.work("recurrence_expand", options, (jobs) =>
     logged(logger, "recurrence_expand", async () => {
       for (const job of jobs) parseJobPayload("recurrence_expand", job.data);
@@ -284,6 +296,7 @@ async function register(
   await boss.schedule("ensure_partitions", JOB_QUEUES.ensure_partitions.cron, {}, missed);
   await boss.schedule("media_gc", JOB_QUEUES.media_gc.cron, {}, missed);
   await boss.schedule("zone_recompute", JOB_QUEUES.zone_recompute.cron, {}, missed);
+  await boss.schedule("digest", JOB_QUEUES.digest.cron, {}, missed);
   await boss.schedule("recurrence_expand", JOB_QUEUES.recurrence_expand.cron, {}, missed);
   await boss.schedule("evergreen_fill", JOB_QUEUES.evergreen_fill.cron, {}, missed);
   for (const name of RETENTION_CLASSES) {
@@ -306,6 +319,22 @@ const mailSecrets = (mail: WorkerOptions["mail"]) => ({
   now: () => new Date(),
 });
 
+// The team-chat delivery runs only in a worker that was given the egress clients to send with.
+function deliveryOf(
+  options: Pick<WorkerOptions, "pool" | "logger" | "mail" | "targetFetch" | "targetDeliveryIntervalMs">,
+): TargetDelivery | undefined {
+  const { pool, logger, mail, targetFetch, targetDeliveryIntervalMs } = options;
+  if (targetFetch === undefined) return undefined;
+  return createTargetDelivery({
+    pool,
+    logger,
+    keys: mail.keys,
+    fetchFor: targetFetch,
+    publicOrigin: mail.publicOrigin,
+    ...(targetDeliveryIntervalMs === undefined ? {} : { intervalMs: targetDeliveryIntervalMs }),
+  });
+}
+
 // The first beat is made before this returns, so a worker that cannot reach the database fails its start instead of
 // looking alive.
 export async function startWorker({
@@ -324,6 +353,7 @@ export async function startWorker({
   relayIntervalMs = RELAY_INTERVAL_MS,
   mailIntervalMs = RELAY_INTERVAL_MS,
   ledgerIntervalMs,
+  ...chat
 }: WorkerOptions): Promise<StartedWorker> {
   const boss = createBoss(connectionString, (error) => logger.error({ err: error }, "job queue error"));
   const workerId = randomUUID();
@@ -331,6 +361,7 @@ export async function startWorker({
   const beat = () =>
     withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role]));
   const sender = createMailSender({ ...mail, pool, logger, intervalMs: mailIntervalMs });
+  const deliveries = deliveryOf({ pool, logger, mail, ...chat });
   const egress = { fetchFor, resolveTxt };
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
@@ -364,9 +395,7 @@ export async function startWorker({
       .catch((stopError: unknown) => logger.error({ err: stopError }, "job queue did not stop"));
     throw error;
   }
-  relays.start();
-  sender.start();
-  ledger.start();
+  for (const loop of [relays, sender, deliveries, ledger]) loop?.start();
   const timer = setInterval(() => {
     beat().catch((error: unknown) => logger.error({ err: error }, "worker heartbeat failed"));
   }, heartbeatMs);
@@ -377,7 +406,7 @@ export async function startWorker({
       closing.abort();
       // The tick stops first: it sends wake-ups through the queue client, which stops last.
       await ledger.stop();
-      await Promise.all([relays.stop(), sender.stop()]);
+      await Promise.all([relays.stop(), sender.stop(), deliveries?.stop()]);
       await boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
     },
   };

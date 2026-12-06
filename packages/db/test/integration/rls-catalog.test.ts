@@ -173,7 +173,7 @@ const DEFINERS: Definer[] = [
   { name: "bucket_limits", args: "scope text", callers: [], helper: true },
   {
     name: "email_outbox_enqueue",
-    args: `id uuid, workspace_id uuid, recipient text, template text, locale text, vars jsonb, ${SEALED_LINK}, link_digest text`,
+    args: `id uuid, workspace_id uuid, recipient text, template text, locale text, vars jsonb, ${SEALED_LINK}, link_digest text, priority smallint, max_attempts smallint`,
     callers: ["shoutory_auth", "shoutory_app"],
   },
   { name: "sealed_key_ids", args: "", callers: ["shoutory_app", "shoutory_worker"] },
@@ -545,6 +545,33 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_worker"],
   },
   {
+    name: "notification_target_open",
+    args: "workspace_id uuid, target_id uuid",
+    callers: ["shoutory_app", "shoutory_worker"],
+  },
+  {
+    name: "notification_target_save",
+    args: "p_ws uuid, p_id uuid, p_kind text, p_name text, p_groups text[], p_generation integer, p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "notification_target_delete", args: "p_ws uuid, p_id uuid", callers: ["shoutory_app"] },
+  { name: "notification_delivery_claim", args: "p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "notification_delivery_mark",
+    args: "p_id uuid, p_attempt integer, p_outcome text, p_cause text, p_retry_after integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "notification_targets_reseal_batch",
+    args: "lim integer, active_key_id text, after_id uuid",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "notification_targets_reseal_write",
+    args: "p_id uuid, p_generation integer, p_ciphertext bytea, p_iv bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_key_id text, p_format_version integer",
+    callers: ["shoutory_worker"],
+  },
+  {
     name: "calendar_events_after",
     args: "workspace_id uuid, after_xid xid8, after_id uuid, lim integer",
     callers: ["shoutory_app"],
@@ -876,7 +903,25 @@ const DEFINERS: Definer[] = [
   { name: "notification_mark_read", args: "p_ws uuid, p_id uuid", callers: ["shoutory_app"] },
   {
     name: "notification_mark_all_read",
-    args: "p_ws uuid, p_up_to timestamp with time zone",
+    args: "p_ws uuid, p_up_to timestamp with time zone, p_snapshot pg_snapshot",
+    callers: ["shoutory_app"],
+  },
+  { name: "notification_preferences_read", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "notification_preference_set",
+    args: "p_ws uuid, p_group text, p_channel text, p_enabled boolean",
+    callers: ["shoutory_app"],
+  },
+  { name: "digest_due", args: "p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "digest_claim",
+    args: "p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  { name: "digest_state", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "notification_digest_schedule_set",
+    args: "p_ws uuid, p_frequency text, p_local_time time without time zone, p_tz text",
     callers: ["shoutory_app"],
   },
   {

@@ -31,6 +31,8 @@ import { sweepScratch } from "./jobs/media/scratch.js";
 import { startWorker } from "./jobs/worker.js";
 import { createLogger, type Logger } from "./logging/logger.js";
 import { collectSecrets, createScrubber } from "./logging/scrub.js";
+import { TARGET_HOSTS } from "./notify/targets/kinds.js";
+import type { TargetFetchFor } from "./notify/targets/send.js";
 import { createEventHub, type EventHub } from "./realtime/hub.js";
 import { closeServer, closeTogether, drain, firstOnly } from "./shutdown.js";
 import { createStorageDriver } from "./storage/driver.js";
@@ -92,6 +94,25 @@ function githubEgress(config: Config) {
   const operator = operatorOf(config);
   const request = { kind: "provider", egressHosts: [GITHUB_API_HOST] } as const;
   return (req: EgressRequest) => egressFetch(req, { request, operator });
+}
+
+// One client for each kind of team chat, held to that kind's own host.
+function targetEgress(config: Config): TargetFetchFor {
+  const operator = operatorOf(config);
+  return (kind) => {
+    const request = { kind: "provider", egressHosts: [TARGET_HOSTS[kind]] } as const;
+    return (req: EgressRequest) => egressFetch(req, { request, operator });
+  };
+}
+
+// The egress clients of the API process: the three that take an address a member names, and the team chats' own.
+function apiEgress(config: Config) {
+  return {
+    mediaImportFetch: importFetch(config),
+    feedFetch: importFetch(config),
+    shortenerFetch: importFetch(config),
+    targetFetch: targetEgress(config),
+  };
 }
 
 function importFetch(config: Config) {
@@ -195,12 +216,7 @@ async function startServer(config: Config, logger: Logger): Promise<RunningServe
     const auth = createServerAuth(config, publicOrigin, { pool, authPool }, logger);
     // The library starts asynchronously; a bad configuration refuses the start here, not on the first request.
     await auth.library.$context;
-    const stores = {
-      ...storageOptions(config.storage),
-      mediaImportFetch: importFetch(config),
-      feedFetch: importFetch(config),
-      shortenerFetch: importFetch(config),
-    };
+    const stores = { ...storageOptions(config.storage), ...apiEgress(config) };
     opened = stores.storage;
     // The profile picture is decoded in this process, so its scratch folder is swept here as the worker sweeps its own.
     await sweepScratch(config.scratchDir);
@@ -289,6 +305,7 @@ async function startWorkerRole(
       fetchFor: providerFetch(config),
       resolveTxt: providerTxt(config),
       feedFetch: importFetch(config),
+      targetFetch: targetEgress(config),
     });
     logger.info({ role }, "worker started");
     return {

@@ -608,3 +608,19 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   table, and answers `getTimeZoneTransition` like the native one.
 - Rejected: `luxon`, `moment-timezone` and `date-fns-tz` (a second zone engine that would disagree with the server in
   gaps and folds), and hand-written offset arithmetic.
+
+## @react-email/components 1.0.12
+
+- Used for: building the HTML of every mail template in both languages at development time
+  (`apps/api/scripts/build-mail-html.mjs`, run with `--write`; the `render` call is documented at
+  https://react.email/docs/utilities/render, read 2026-12-06). It is a development dependency of `apps/api` together with
+  `react` and `react-dom` 19.3.1: the committed `src/mail/html.generated.ts` holds the result, the send fills its
+  placeholders with escaped values, and React is never loaded by the running API. A contract test builds the HTML again and
+  fails when it differs from the committed file.
+- Licence: MIT. Published 2026-04-09, more than 14 days before adoption. Its 36 dependencies are the small
+  `@react-email/*` component packages, `react` and `react-dom`; the package manager's release-age and supply-chain
+  policies passed on install.
+- Advisories: none read at adoption (to be re-read at each upgrade). The registry marks this version deprecated ("Package
+  no longer supported"); the pin follows the register and the replacement is the lead's decision.
+- Rejected: hand-written HTML strings per template (a second place for escaping and direction rules), and MJML (a second
+  template language and its own runtime).

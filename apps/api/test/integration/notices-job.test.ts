@@ -227,15 +227,23 @@ const KINDS: [string, () => Promise<string>, Person[]][] = [
   ],
 ];
 
+// A stopped feed is told by the bell only until a member switches its mail on.
+const MAIL_OFF_BY_DEFAULT = new Set(["feed_failing"]);
+
 describe("who gets each notice, and in which language", () => {
   it.each(KINDS)(
     "%s goes to its recipients once, each mail in their language, and never again",
     async (kind, plant, expected) => {
       const subject = await plant();
+      const mails = MAIL_OFF_BY_DEFAULT.has(kind) ? 0 : 1;
       await run();
       expect(await whoOf(subject)).toEqual([...expected].sort());
       for (const person of expected) {
         const [mail] = await mailsFor(kind, person);
+        if (mails === 0) {
+          expect(mail).toBeUndefined();
+          continue;
+        }
         expect([mail?.locale, mail?.link_ciphertext]).toEqual([person === "admin" ? "ar" : "en", null]);
         expect(TEMPLATES[kind as keyof typeof TEMPLATES].vars.safeParse(mail?.vars).success).toBe(true);
       }
@@ -243,7 +251,7 @@ describe("who gets each notice, and in which language", () => {
       await run();
       await run();
       expect((await noticesOf(subject)).length).toBe(before);
-      for (const person of expected) expect(await mailsFor(kind, person)).toHaveLength(1);
+      for (const person of expected) expect(await mailsFor(kind, person)).toHaveLength(mails);
     },
   );
 });

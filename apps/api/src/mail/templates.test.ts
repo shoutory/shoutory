@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAGIC_LINK_SECONDS } from "../auth/magic-link.js";
-import { mailLocale, requestLocale, TEMPLATE_NAMES, TEMPLATES } from "./templates.js";
+import { digestLines, mailLocale, requestLocale, TEMPLATE_NAMES, TEMPLATES } from "./templates.js";
 
 const LINK = "https://app.example.test/auth/verify#token=copy-1";
 const FSI = String.fromCodePoint(0x2068);
@@ -13,6 +13,32 @@ describe("verify_email copy", () => {
     const { text } = TEMPLATES.verify_email.render("en", LINK, {});
     expect(text).toContain("An account was created with this email address");
     expect(text).toContain("do not open the link");
+  });
+});
+
+describe("the digest mail", () => {
+  const vars = { total: 5, groups: { post_failed: 2, approval_requests: 3 } };
+
+  it.each([
+    ["en", ["Approval requests: 3", "Posts that failed: 2"]],
+    ["ar", ["طلبات الاعتماد: 3", "منشورات فشل نشرها: 2"]],
+  ] as const)("lists the groups that have notifications in the screen's order in %s", (locale, lines) => {
+    expect(digestLines(locale, vars)).toEqual(lines);
+  });
+
+  it("lists nothing when no group is known", () => {
+    expect(digestLines("en", { total: 1, groups: { unknown_group: 1 } })).toEqual([]);
+  });
+
+  it.each([
+    ["en", 1, "Your Shoutory digest: 1 update"],
+    ["en", 5, "Your Shoutory digest: 5 updates"],
+    ["ar", 1, "ملخصك من شاوتوري: تحديث واحد"],
+    ["ar", 5, "ملخصك من شاوتوري: 5 تحديثات"],
+  ] as const)("the subject in %s for %i of them is %s", (locale, total, expected) => {
+    expect(TEMPLATES.digest.render(locale, "", { total, groups: { post_failed: total } }).subject).toBe(
+      expected,
+    );
   });
 });
 

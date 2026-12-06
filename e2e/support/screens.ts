@@ -1348,6 +1348,13 @@ export const SCREENS: readonly Screen[] = [
     "/w/:ws/settings/link-shortener",
     (c) => `/w/${c.workspace}/settings/link-shortener`,
   ),
+  founder(
+    "notification-settings",
+    "/w/:ws/settings/notifications",
+    (c) => `/w/${c.workspace}/settings/notifications`,
+    // The matrix of event groups by route is a table and scrolls sideways on a narrow screen.
+    ["notification-matrix-scroll"],
+  ),
   founder("members", "/w/:ws/settings/members", (c) => `/w/${c.workspace}/settings/members`, [
     "members-scroll",
     "invitations-scroll",
@@ -1664,6 +1671,45 @@ export const DIALOGS: readonly Dialog[] = [
   requestDialog("approval-reject", "approval-reject", "approval.reject.title"),
   requestDialog("approval-changes", "approval-request-changes", "approval.changes.title"),
   requestDialog("approval-undo", "approval-undo", "approval.undo.title"),
+  {
+    id: "notification-target-add",
+    screen: "notification-settings",
+    titleId: "settings.notifications.target.add.title",
+    open: async (page) => {
+      await page.getByTestId("target-add").click();
+      await dialog(page);
+    },
+  },
+  {
+    id: "notification-target-remove",
+    screen: "notification-settings",
+    titleId: "settings.notifications.target.remove.title",
+    role: "alertdialog",
+    // The list answers one target, so the screen offers its removal.
+    open: async (page, context) => {
+      await page.route(`**/api/v1/workspaces/${context.workspace}/notification-targets`, (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill(
+              reply({
+                data: [
+                  {
+                    id: "0190a000-0000-7000-8000-00000000f001",
+                    kind: "slack",
+                    name: "Team room",
+                    event_groups: ["post_failed"],
+                    failing_since: null,
+                    last_error_code: null,
+                  },
+                ],
+              }),
+            )
+          : route.fallback(),
+      );
+      await page.reload();
+      await page.getByTestId("target-remove").click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
   {
     id: "share-link-calendar",
     screen: "share-links",

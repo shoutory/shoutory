@@ -18,6 +18,8 @@ export const JOB_QUEUES = {
   credential_refresh: { payload: z.strictObject({}), cron: "* * * * *" },
   // Each run polls every two seconds for under a minute, so a word typed into a chat is seen within seconds.
   connect_challenge_poll: { payload: z.strictObject({}), cron: "* * * * *" },
+  // The definer cuts each member's period itself, so a missed minute is caught up by the next run.
+  digest: { payload: z.strictObject({}), cron: "* * * * *" },
 } as const;
 export type JobQueue = keyof typeof JOB_QUEUES;
 
@@ -47,6 +49,8 @@ export const RETENTION_CLASSES = [
   "app.rate_buckets",
   "app.worker_heartbeats",
   "app.notifications",
+  "app.notification_deliveries",
+  "app.digest_runs",
   "app.import_jobs",
   "app.rss_items",
   "app.mention_cache",

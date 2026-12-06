@@ -214,6 +214,144 @@ const NOTICE_TEMPLATES = {
   }),
 } as const;
 
+// The mails of the events of approvals, failed posts and failing chat targets: a subject and one plain sentence, with the
+// name of the channel or target where there is one. Like a notice they carry no link.
+const filled = (locale: MailLocale, text: string, vars: NoticeVars): string =>
+  // A function, so a `$` in a name is never read as a pattern of the replacement.
+  text.replace("{name}", () =>
+    vars.name === undefined ? (locale === "en" ? "a channel" : "قناة") : isolate(vars.name),
+  );
+function event(en: readonly [string, string], ar: readonly [string, string]): MailTemplate {
+  return notice({
+    en: { subject: (v) => filled("en", en[0], v), text: (v) => filled("en", en[1], v) },
+    ar: { subject: (v) => filled("ar", ar[0], v), text: (v) => filled("ar", ar[1], v) },
+  });
+}
+
+const EVENT_TEMPLATES = {
+  approval_requested: event(
+    ["A post needs your approval", "A post is waiting for your decision. Open Approvals to review it."],
+    ["منشور ينتظر اعتمادك", "ينتظر منشور قرارك. افتح صفحة الموافقات لمراجعته."],
+  ),
+  approval_progress: event(
+    [
+      "A post is still waiting for your approval",
+      "A post you may approve has not been decided yet. Open Approvals to review it.",
+    ],
+    ["منشور ما زال ينتظر اعتمادك", "لم يُحسم بعد منشور يمكنك اعتماده. افتح صفحة الموافقات لمراجعته."],
+  ),
+  approval_no_approver: event(
+    [
+      "No one can approve a post",
+      "A post is waiting for approval, but no member is able to decide on it. Open the approval policy to fix it.",
+    ],
+    [
+      "لا أحد يستطيع اعتماد منشور",
+      "ينتظر منشور الاعتماد لكن لا يوجد عضو يستطيع البت فيه. افتح سياسة الموافقة لتصحيح ذلك.",
+    ],
+  ),
+  approval_approved: event(
+    ["Your post was approved", "A post of yours was approved. Open it to see what happens next."],
+    ["اعتُمد منشورك", "اعتُمد أحد منشوراتك. افتحه لترى الخطوة التالية."],
+  ),
+  approval_rejected: event(
+    ["Your post was rejected", "A post of yours was rejected. Open it to see why and decide what to do."],
+    ["رُفض منشورك", "رُفض أحد منشوراتك. افتحه لترى السبب وتقرر ما تفعله."],
+  ),
+  approval_changes_requested: event(
+    [
+      "Changes were requested on your post",
+      "Someone asked for changes to a post of yours. Open it to read them and edit the post.",
+    ],
+    ["طُلبت تعديلات على منشورك", "طلب أحدهم تعديلات على أحد منشوراتك. افتحه لتقرأها وتعدّل المنشور."],
+  ),
+  approval_undone: event(
+    [
+      "A decision on your post was undone",
+      "A decision on a post of yours was undone. Open the post to see where it stands.",
+    ],
+    ["أُلغي قرار على منشورك", "أُلغي قرار على أحد منشوراتك. افتح المنشور لترى حالته."],
+  ),
+  approval_blocked: event(
+    [
+      "A post could not go out without approval",
+      "A post was due but is not approved, so it did not go out. Open it to ask for approval.",
+    ],
+    ["تعذّر نشر منشور دون اعتماد", "حان موعد منشور غير معتمد فلم يُنشر. افتحه لطلب الاعتماد."],
+  ),
+  approval_grant_revoked: event(
+    [
+      "The approval of a post no longer holds",
+      "A post you scheduled lost its approval. Open it to send it for approval again.",
+    ],
+    ["لم يعد اعتماد منشور ساريًا", "فقد منشور جدولته اعتماده. افتحه لإرساله للاعتماد من جديد."],
+  ),
+  approval_invalidated: event(
+    [
+      "An approval request was closed",
+      "An approval request of yours was closed because the approval policy changed. Open the post to send it again.",
+    ],
+    ["أُغلق طلب اعتماد", "أُغلق طلب اعتماد لك لأن سياسة الموافقة تغيّرت. افتح المنشور لإرساله من جديد."],
+  ),
+  approval_manifest_changed: event(
+    [
+      "A post changed after it was sent for approval",
+      "What a post would publish changed after its approval was asked for. Open it to check and ask again.",
+    ],
+    [
+      "تغيّر منشور بعد إرساله للاعتماد",
+      "تغيّر ما سينشره منشور بعد طلب اعتماده. افتحه لتتحقق واطلب الاعتماد من جديد.",
+    ],
+  ),
+  approval_withdrawn: event(
+    [
+      "An approval request was withdrawn",
+      "The approval request of a post of yours was withdrawn. Open the post to see why.",
+    ],
+    ["سُحب طلب اعتماد", "سُحب طلب اعتماد أحد منشوراتك. افتح المنشور لترى السبب."],
+  ),
+  operation_failed: event(
+    [
+      "A post to {name} failed",
+      "A post to {name} could not be published. Open the post to see why and try again.",
+    ],
+    [
+      "فشل منشور على القناة {name}",
+      "تعذّر نشر منشور على القناة {name}. افتح المنشور لترى السبب وحاول من جديد.",
+    ],
+  ),
+  operation_late_evidence: event(
+    [
+      "A post to {name} was confirmed late",
+      "A post to {name} was confirmed after its time. Open the post to see what happened.",
+    ],
+    [
+      "تأكّد نشر منشور على القناة {name} متأخرًا",
+      "تأكّد نشر منشور على القناة {name} بعد موعده. افتح المنشور لترى ما حدث.",
+    ],
+  ),
+  operation_missed: event(
+    [
+      "A post to {name} was missed",
+      "A post to {name} was not published in time. Open the post to choose what to do.",
+    ],
+    [
+      "فات موعد منشور على القناة {name}",
+      "لم يُنشر منشور على القناة {name} في موعده. افتح المنشور لتختار ما تفعله.",
+    ],
+  ),
+  target_failing: event(
+    [
+      "The chat target {name} is failing",
+      "Five messages in a row to {name} could not be delivered. Open the notification settings to check the target.",
+    ],
+    [
+      "هدف الدردشة {name} يفشل",
+      "تعذّر تسليم خمس رسائل متتالية إلى {name}. افتح إعدادات الإشعارات لفحص الهدف.",
+    ],
+  ),
+} as const;
+
 const LINK_TEMPLATES = {
   verify_email: template({
     class: "transactional",
@@ -454,9 +592,70 @@ const ACCOUNT_SECURITY = template({
   },
 });
 
+const digestVars = z.strictObject({
+  total: z.number().int().min(1).max(100_000),
+  groups: z.record(z.string().regex(/^[a-z_]{1,32}$/), z.number().int().min(1).max(100_000)),
+});
+
+// The order is the one the screen lists the groups in; a group this list does not know is left out of the lines
+// and stays in the total.
+const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>> = {
+  en: [
+    ["approval_requests", "Approval requests"],
+    ["approval_results", "Approval results"],
+    ["post_failed", "Posts that failed"],
+    ["post_missed", "Posts that were missed"],
+    ["post_held", "Posts held back"],
+    ["needs_check", "Items that need a check"],
+    ["channel_access", "Channel access"],
+    ["feed_stopped", "Feeds that stopped"],
+  ],
+  ar: [
+    ["approval_requests", "طلبات الاعتماد"],
+    ["approval_results", "نتائج الاعتماد"],
+    ["post_failed", "منشورات فشل نشرها"],
+    ["post_missed", "منشورات فاتها موعدها"],
+    ["post_held", "منشورات محتجزة"],
+    ["needs_check", "عناصر تحتاج إلى مراجعة"],
+    ["channel_access", "الوصول إلى القنوات"],
+    ["feed_stopped", "مصادر توقفت"],
+  ],
+};
+
+/** The lines of a digest: one per event group that has notifications, in the screen's order. Empty when none. */
+export function digestLines(locale: MailLocale, vars: z.infer<typeof digestVars>): string[] {
+  return DIGEST_GROUPS[locale].flatMap(([group, label]) => {
+    const count = vars.groups[group];
+    return count === undefined ? [] : [`${label}: ${count}`];
+  });
+}
+
+// Transactional with no sealed link and no unsubscribe header: it is queued by its own definer, never by a caller.
+const DIGEST = template({
+  class: "transactional",
+  sealedLink: false,
+  vars: digestVars,
+  copy: {
+    en: {
+      subject: ({ total }) =>
+        total === 1 ? "Your Shoutory digest: 1 update" : `Your Shoutory digest: ${total} updates`,
+      text: ({ vars }) =>
+        `Here is what happened since your last digest.\n\n${digestLines("en", vars).join("\n")}\n\nOpen the notification centre to see each one.\n`,
+    },
+    ar: {
+      subject: ({ total }) =>
+        total === 1 ? "ملخصك من شاوتوري: تحديث واحد" : `ملخصك من شاوتوري: ${total} تحديثات`,
+      text: ({ vars }) =>
+        `هذا ما حدث منذ ملخصك الأخير.\n\n${digestLines("ar", vars).join("\n")}\n\nافتح مركز الإشعارات لترى كل واحد منها.\n`,
+    },
+  },
+});
+
 export const TEMPLATES = {
   ...LINK_TEMPLATES,
   ...NOTICE_TEMPLATES,
+  ...EVENT_TEMPLATES,
+  digest: DIGEST,
   portal_link_locked: PORTAL_LINK_LOCKED,
   account_security: ACCOUNT_SECURITY,
 } as const;

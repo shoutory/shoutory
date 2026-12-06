@@ -74,6 +74,17 @@ describe("the Board link", () => {
   });
 });
 
+describe("the rail and the notification settings", () => {
+  it("has no link of its own to the notification settings, which a Settings page leads to", async () => {
+    stubApi();
+    const { host } = await openApp("/w/w1");
+    const hrefs = [...host.querySelectorAll<HTMLAnchorElement>("nav a")].map((link) =>
+      link.getAttribute("href"),
+    );
+    expect(hrefs.filter((href) => href?.includes("/settings/notifications"))).toEqual([]);
+  });
+});
+
 describe("the bottom navigation", () => {
   it("More lists the remaining links and opens and closes by keyboard", async () => {
     stubApi();

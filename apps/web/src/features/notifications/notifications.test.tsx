@@ -47,6 +47,12 @@ describe("the notices page", () => {
     expect(host.querySelector('[data-kind="cleared"] h2')?.textContent).toBe("You are all caught up");
   });
 
+  it("leads to the notification settings of its workspace", async () => {
+    const { host } = await visit({ notices: () => page([]) });
+    const link = byId(host, "notification-settings-link");
+    expect(link?.getAttribute("href")).toBe(`/w/${CONNECT_WS}/settings/notifications`);
+  });
+
   it("shows a loading line while the first page is read", async () => {
     const { host } = await visit({ notices: () => new Promise<Response>(() => undefined) });
     expect(state(host)?.dataset.state).toBe("loading");
@@ -121,6 +127,13 @@ describe("one sentence and one next step per kind", () => {
       { name: "feed.example.test" },
       /The feed .*feed\.example\.test.* has stopped posting/,
       `${home}/rss`,
+    ],
+    [
+      "target_failing",
+      "e1796508311189",
+      { name: "Team room" },
+      /The team chat .*Team room.* keeps failing/,
+      `${home}/settings/notifications`,
     ],
   ])("%s at level %s", async (kind, level, vars, words, href) => {
     const { host } = await visit({ notices: () => page([notice(1, { kind, level, vars })]) });

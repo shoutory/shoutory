@@ -10709,3 +10709,335 @@ msgstr "المالك أو المسؤول يستطيعان أيضًا. المنش
 #. js-lingui-explicit-id
 msgid "board.refresh_failed"
 msgstr "تعذّر تحديث هذا العمود، لذا قد تكون هذه المنشورات قديمة."
+
+#. js-lingui-explicit-id
+msgid "notices.target_failing"
+msgstr "دردشة الفريق {who} تفشل باستمرار. افتح إعدادات الإشعارات لترى السبب."
+
+#. js-lingui-explicit-id
+msgid "notices.open_chat_settings"
+msgstr "افتح إعدادات الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.title"
+msgstr "الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.link"
+msgstr "إعدادات الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.loading"
+msgstr "جارٍ تحميل إعدادات الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.load.what"
+msgstr "تعذّر تحميل إعدادات الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.save.what"
+msgstr "تعذّر حفظ هذا الإعداد"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.save.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.saving"
+msgstr "جارٍ الحفظ"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.matrix.title"
+msgstr "ما يصلك"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.matrix.group"
+msgstr "الحدث"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.matrix.note"
+msgstr "الحدث المُعطَّل في التطبيق يظل يُحتسب في ملخصك."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.in_app"
+msgstr "في التطبيق"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.email"
+msgstr "البريد"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.digest"
+msgstr "الملخص"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.channel.push"
+msgstr "إشعارات المتصفح"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.push.later"
+msgstr "قريبًا"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.approval_requests"
+msgstr "طلبات الاعتماد"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.approval_results"
+msgstr "نتائج الاعتماد"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.post_failed"
+msgstr "منشورات فشل نشرها"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.post_missed"
+msgstr "منشورات فاتها موعدها"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.post_held"
+msgstr "منشورات محتجزة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.needs_check"
+msgstr "عناصر تحتاج إلى مراجعة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.channel_access"
+msgstr "الوصول إلى القنوات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.feed_stopped"
+msgstr "مصادر توقفت"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.title"
+msgstr "الملخص"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.intro"
+msgstr "رسالة بريد واحدة بما لم تقرأه، تُرسل في هذا الوقت. اختر الأحداث من عمود الملخص أعلاه. الفترة التي لا جديد فيها لا يُرسل لها شيء."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.frequency"
+msgstr "كم مرة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.daily"
+msgstr "كل يوم"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.weekly"
+msgstr "كل اثنين"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.time"
+msgstr "الوقت المحلي (24 ساعة)"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.zone"
+msgstr "المنطقة الزمنية (فارغة: منطقة مساحة العمل)"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.summary"
+msgstr "يُرسل في {at}، {place}."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.save"
+msgstr "حفظ الجدول"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.saved"
+msgstr "تم حفظ الجدول."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.failed.title"
+msgstr "لم يصل الملخص"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.digest.failed.meaning"
+msgstr "تعذّر إرسال آخر ملخص بعد 3 محاولات. سيُرسل الذي يليه في موعده المعتاد."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.title"
+msgstr "دردشة الفريق"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.only_admins"
+msgstr "المديرون وحدهم يديرون وجهات دردشة الفريق"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.loading"
+msgstr "جارٍ تحميل وجهات دردشة الفريق"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.load.what"
+msgstr "تعذّر تحميل وجهات دردشة الفريق"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.load.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.empty"
+msgstr "لا توجد وجهات لدردشة الفريق بعد. أضف واحدة لإرسال الأحداث إلى دردشة فريقك."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.targets.add"
+msgstr "إضافة وجهة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.groups"
+msgstr "الأحداث التي تستقبلها"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.token"
+msgstr "رمز البوت"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.chat"
+msgstr "معرّف الدردشة أو @القناة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.url"
+msgstr "عنوان الويب هوك (https)"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.kind_field"
+msgstr "الدردشة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.secret_note"
+msgstr "يُخزَّن العنوان مختومًا ولا يُعرض مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.add.title"
+msgstr "إضافة وجهة دردشة للفريق"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.rotate.title"
+msgstr "استبدال العنوان"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.save"
+msgstr "حفظ الوجهة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.save_failed.what"
+msgstr "تعذّر حفظ الوجهة"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.save_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.refused.what"
+msgstr "هذا العنوان غير مسموح به"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.refused.meaning"
+msgstr "استخدم العنوان الذي أعطتك إياه دردشة فريقك لهذا النوع. العناوين على مضيفين آخرين والعناوين الخاصة مرفوضة."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.limit.meaning"
+msgstr "بلغت مساحة العمل الحد الأقصى من الوجهات. احذف واحدة أولًا."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.row.kind"
+msgstr "الدردشة: {name}"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.row.groups"
+msgstr "تستقبل: {groups}"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.row.failing"
+msgstr "تفشل منذ <0/>. ما زالت تُجرَّب."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test"
+msgstr "إرسال رسالة اختبار"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.rotate"
+msgstr "استبدال العنوان"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test.ok"
+msgstr "أُرسلت. ردّت الدردشة."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test.failed"
+msgstr "لم تصل رسالة الاختبار"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test.action"
+msgstr "تحقق من العنوان أو استبدله ثم أرسل الاختبار مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test_error.what"
+msgstr "تعذّر تشغيل الاختبار"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test_error.slow"
+msgstr "اختبارات كثيرة. انتظر بضع دقائق ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.test_error.meaning"
+msgstr "لم تُرسل أي رسالة. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.blocked_address"
+msgstr "صار العنوان يشير إلى مكان غير مسموح به."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.redirect_refused"
+msgstr "حاولت الدردشة تحويلنا إلى مكان آخر، وهذا مرفوض."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.timeout"
+msgstr "لم تردّ الدردشة في الوقت المناسب."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.size_exceeded"
+msgstr "ردّت الدردشة بكمية بيانات أكبر من اللازم."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.upstream_error"
+msgstr "أبلغت الدردشة عن مشكلة من جانبها."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.upstream_rejected"
+msgstr "رفضت الدردشة الرسالة. ربما حُذف العنوان أو تغيّر."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.cause.unreachable"
+msgstr "تعذّر الوصول إلى الدردشة."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove.title"
+msgstr "حذف هذه الوجهة؟"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove.impact"
+msgstr "لن تستقبل {name} هذه الأحداث بعد الآن. ما أُرسل سابقًا يبقى مُرسَلًا."
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.target.remove.confirm"
+msgstr "حذف الوجهة"

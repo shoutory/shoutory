@@ -19,7 +19,7 @@ const list = (workspace: string, who: User | undefined, query = "") =>
   });
 const pageOf = async (answer: Response) => {
   expect(answer.status).toBe(200);
-  return (await answer.json()) as { data: Row[]; meta: { next_cursor: string | null } };
+  return (await answer.json()) as { data: Row[]; meta: { next_cursor: string | null; snapshot?: string } };
 };
 async function notice(workspace: string, who: User, kind: string, level: string, vars = {}): Promise<string> {
   const subject = randomUUID();
@@ -148,7 +148,10 @@ const call = (method: "GET" | "POST", path: string, who: User | undefined, body?
     headers: who === undefined ? {} : { cookie: who.cookie },
     ...(body === undefined ? {} : { body }),
   });
-const markAll = (who: User | undefined, up_to: string = FOREVER) => call("POST", "/read", who, { up_to });
+// A snapshot from which every transaction so far has ended, so it sees every row there is.
+const EVERYTHING = "3:2000000000:";
+const markAll = (who: User | undefined, up_to: string = FOREVER, snapshot: string = EVERYTHING) =>
+  call("POST", "/read", who, { up_to, snapshot });
 const unreadOf = async (who: User) =>
   ((await (await call("GET", "/count", who)).json()) as { data: { unread: number } }).data.unread;
 const changedBy = async (answer: Response) => {
@@ -176,6 +179,33 @@ describe("one item for each thing a person is told about, counted once", () => {
     expect(items.filter((row) => row.subject_id === subject).map((row) => row.level)).toEqual(["g1:1d"]);
     expect(items).toHaveLength(2);
     expect(await unreadOf(reader)).toBe(2);
+  });
+
+  it("shows nothing of a thing whose newest level the member switched off in the app, not its older level", async () => {
+    const reader = await signedUser(fx, "ntc-off");
+    await addWorkspaceMember(fx, ws, reader.id, "editor");
+    const subject = randomUUID();
+    const level = (name: string) =>
+      withSystem(fx.db.pool("worker"), "ledger", (tx) =>
+        tx.query("SELECT app.notice_create($1, $2, 'token_expiry', $3, $4, '{}'::jsonb)", [
+          ws,
+          reader.id,
+          subject,
+          name,
+        ]),
+      );
+    await level("g2:14d");
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.notification_preferences (workspace_id, member_id, event_type, channel, enabled)
+         SELECT $1, m.id, 'channel_access', 'in_app', false FROM app.workspace_members AS m
+         WHERE m.workspace_id = $1 AND m.user_id = $2`,
+        [ws, reader.id],
+      ),
+    );
+    await level("g2:1d");
+    expect((await pageOf(await list(ws, reader))).data).toEqual([]);
+    expect(await unreadOf(reader)).toBe(0);
   });
 });
 
@@ -214,18 +244,24 @@ describe("the unread count and the read state", () => {
     const reader = await signedUser(fx, "ntc-upto");
     await addWorkspaceMember(fx, ws, reader.id, "editor");
     await notice(ws, reader, "token_expiry", "x1");
-    const shown = (await pageOf(await list(ws, reader))).data[0]?.created_at as string;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const page = await pageOf(await list(ws, reader));
+    const shown = page.data[0]?.created_at as string;
     await notice(ws, reader, "held_media", "x1");
-    expect(await changedBy(await markAll(reader, shown))).toBe(1);
+    expect(await changedBy(await markAll(reader, shown, page.meta.snapshot))).toBe(1);
     expect(await unreadOf(reader)).toBe(1);
   });
 
   it.each([
     ["no body", undefined],
     ["no time", {}],
-    ["a time that is not a time", { up_to: "yesterday" }],
-    ["a field that is not known", { up_to: FOREVER, extra: 1 }],
+    ["a time that is not a time", { up_to: "yesterday", snapshot: EVERYTHING }],
+    ["no snapshot", { up_to: FOREVER }],
+    ["a snapshot that is not one", { up_to: FOREVER, snapshot: "not-a-snapshot" }],
+    ["a field that is not known", { up_to: FOREVER, snapshot: EVERYTHING, extra: 1 }],
+    [
+      "a snapshot of the right shape that the database refuses",
+      { up_to: FOREVER, snapshot: "1:4294967296000:" },
+    ],
   ] as const)("refuses mark all read with %s with 400", async (_name, body) => {
     expect((await call("POST", "/read", as("editor"), body)).status).toBe(400);
   });
@@ -256,5 +292,37 @@ describe("who can mark, and what the marks refuse", () => {
 
   it("refuses an id that is not a uuid with 400", async () => {
     expect((await call("POST", "/not-a-uuid/read", as("editor"))).status).toBe(400);
+  });
+});
+
+describe("mark all read and a notice that commits after the list was read", () => {
+  const insert = (
+    client: { query: (sql: string, params: unknown[]) => Promise<unknown> },
+    who: User,
+    ago: number,
+  ) =>
+    client.query(
+      `INSERT INTO app.notifications (workspace_id, user_id, kind, subject_id, level, created_at, xid)
+       VALUES ($1, $2, 'held_media', $3, 'held', now() - make_interval(secs => $4), pg_current_xact_id())`,
+      [ws, who.id, randomUUID(), ago],
+    );
+
+  it("takes what the list's snapshot could see and leaves the later commit unread, though its time is earlier", async () => {
+    const reader = await signedUser(fx, "ntc-snapshot");
+    await addWorkspaceMember(fx, ws, reader.id, "editor");
+    await fx.admin((client) => insert(client, reader, 60));
+    const seen = await fx.admin(async (late) => {
+      await late.query("BEGIN");
+      await insert(late, reader, 120);
+      const read = await pageOf(await list(ws, reader));
+      await late.query("COMMIT");
+      return read;
+    });
+    const { snapshot } = seen.meta;
+    expect(typeof snapshot).toBe("string");
+    expect(seen.data).toHaveLength(1);
+    const marked = await call("POST", "/read", reader, { up_to: seen.data[0]?.created_at, snapshot });
+    expect(await changedBy(marked)).toBe(1);
+    expect(await unreadOf(reader)).toBe(1);
   });
 });

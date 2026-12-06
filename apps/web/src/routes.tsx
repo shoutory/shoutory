@@ -69,6 +69,7 @@ import { SESSION_ROUTE_ID, sessionGuard } from "./session/session";
 import { SessionEnd } from "./session/session-end";
 import { GeneralPage } from "./settings/general";
 import { MembersPage } from "./settings/members";
+import { NotificationsSettingsPage } from "./settings/notifications";
 import { Shell, StartPage, WorkspaceHome } from "./shell/shell";
 import {
   isUnknownOrganization,
@@ -128,6 +129,7 @@ const TITLES = {
   general: msg({ id: "settings.general.title", message: "General" }),
   utmPresets: msg({ id: "links.presets.title", message: "UTM presets" }),
   shortener: msg({ id: "links.shortener.title", message: "Link shortener" }),
+  notifications: msg({ id: "settings.notifications.title", message: "Notifications" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
   approvalRequest: msg({ id: "approval.request.title", message: "Approval request" }),
@@ -419,6 +421,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/utm-presets",
                 handle: titled(TITLES.utmPresets, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <PresetsPage />,
+              },
+              {
+                path: "w/:ws/settings/notifications",
+                handle: titled(TITLES.notifications, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <NotificationsSettingsPage />,
               },
               {
                 path: "w/:ws/settings/link-shortener",

@@ -186,6 +186,7 @@ describe("a notice mail that has no link", () => {
     expect(message).not.toMatch(/^List-Unsubscribe/im);
     expect(`${subjectOf(message)}${message}`).toContain(words);
     expect(message).not.toMatch(/https?:\/\//);
+    expect(message).toMatch(/^Content-Type: text\/html; charset=utf-8/im);
     const after = await row(id);
     expect([after.state, after.attempts]).toEqual(["sent", 1]);
   });

@@ -365,6 +365,26 @@ check` reads the sending domain of `SHOUTORY_MAIL_FROM` and prints whether its S
 missing record is advice and the command still exits 0. What each record is and how to read it with `dig`:
 [docs/self-host/mail-authentication.md](docs/self-host/mail-authentication.md).
 
+Every mail goes out as text and as HTML. The HTML of each template in each language is built from `@react-email/components` at
+development time and is committed (`apps/api/src/mail/html.generated.ts`); after changing a template or
+`apps/api/scripts/build-mail-html.mjs`, run `node scripts/build-mail-html.mjs --write` in `apps/api` and commit the file,
+because a contract test fails when it is stale. A
+mail has a priority and its own number of attempts: the sender takes the lowest priority number first, so a digest never waits
+in front of a sign-in mail, and a digest is tried three times.
+
+A member can choose the digest for each event group in the notification settings. The `worker` role cuts each member's period
+in their own zone (the workspace's zone when they chose none), sends nothing for a period with nothing new, and tells the
+settings screen when the last digest could not be sent. A digest has no unsubscribe header: the way to stop it is in the settings.
+
+### Team chat
+
+Owners and Admins can add up to ten Slack, Discord or Telegram targets to a workspace in the notification settings. Each kind
+has one fixed host (`hooks.slack.com`, `discord.com`, `api.telegram.org`) on port 443, so the `worker` and `api` roles need
+outbound access to those three hosts; a name that resolves to a private address is refused as for any outbound request. The address is sealed with the workspace key and is
+never shown again. A message is a fixed sentence and, only when `SHOUTORY_PUBLIC_ORIGIN` is an https address, a link to the app.
+A request is tried three times, waits as long as the chat asks when it is rate limited, and is never sent after its claim lapsed.
+A target that fails five deliveries in a row is marked failing, still tried, and the Owners and Admins are told once.
+
 ### Storage
 
 Uploaded media and exports go to the folder `SHOUTORY_DATA_DIR`, which the operator creates and mounts; the server never

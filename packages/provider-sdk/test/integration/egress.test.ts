@@ -192,6 +192,27 @@ describe("what a redirect hop keeps", () => {
 
 // The origin comparison is one check on scheme, host and port together, so a hop to another port stands for a hop to
 // another scheme too: a second plain-http server cannot present a second scheme.
+describe("egressFetch with redirects off", () => {
+  // A caller that sends a secret in its path asks for no redirect following at all: the answer is a closed failure.
+  const off = () => ({ ...post(), followRedirects: false });
+
+  it.each([301, 302, 303, 307, 308])(
+    "a %i is not followed: it fails as redirect_refused and the next host is never asked",
+    async (status) => {
+      const seen = redirecting(status, `http://b.test:${port}/next`);
+      const failure = await refusal(egressFetch(off(), twoHosts()));
+      expect(failure.class).toBe("redirect_refused");
+      expect(seen.map((one) => one.host)).toEqual([`a.test:${port}`]);
+    },
+  );
+
+  it("an answer that is not a redirect comes back as it is", async () => {
+    handler = (_req, res) => res.end("ok");
+    const answered = await egressFetch(off(), twoHosts());
+    expect([answered.status, new TextDecoder().decode(answered.body)]).toEqual([200, "ok"]);
+  });
+});
+
 describe("egressFetch a hop to another port or another scheme", () => {
   it("sends the secret headers to neither, only the safe ones", async () => {
     const received: IncomingMessage["headers"][] = [];

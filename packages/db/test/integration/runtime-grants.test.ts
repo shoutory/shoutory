@@ -94,6 +94,11 @@ const EXACT: Record<string, Record<string, string[]>> = {
   utm_presets: { shoutory_app: READ },
   link_shortener_configs: {},
   short_links: { shoutory_app: READ },
+  notification_kind_groups: {},
+  notification_preferences: { shoutory_app: READ },
+  digest_runs: { shoutory_app: READ },
+  notification_targets: {},
+  notification_deliveries: { shoutory_app: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
   operation_media: { shoutory_app: READ, shoutory_worker: READ },
@@ -162,6 +167,20 @@ const COLUMN_GRANTS = [
     "created_at",
     "updated_at",
   ].map((column) => `shoutory_app link_shortener_configs.${column} SELECT`),
+  // The sealed secret of a chat target is the other set of columns the app role never reads.
+  ...[
+    "id",
+    "workspace_id",
+    "kind",
+    "name",
+    "event_groups",
+    "generation",
+    "consecutive_failures",
+    "failing_since",
+    "last_error_code",
+    "created_at",
+    "updated_at",
+  ].map((column) => `shoutory_app notification_targets.${column} SELECT`),
   // The digests of a client grant are the two columns the app role never reads.
   ...[
     "id",

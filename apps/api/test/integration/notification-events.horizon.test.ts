@@ -119,11 +119,32 @@ describe("a member whose role cannot see the workspace's posts", () => {
       const answer = await fx.request(`/api/v1/workspaces/${ws}/notifications${path}`, {
         method: "POST",
         headers: { cookie: limited.cookie },
-        body: { up_to: "2100-01-01T00:00:00.000Z" },
+        body: { up_to: "2100-01-01T00:00:00.000Z", snapshot: "3:2000000000:" },
       });
       return [answer.status, ((await answer.json()) as { data?: { changed: number } }).data?.changed];
     };
     expect(await mark("/read")).toEqual([200, 1]);
     expect(await read("/count").then((answer) => answer.json())).toEqual({ data: { unread: 0 } });
+  });
+});
+
+describe("a notification the member switched off in the app", () => {
+  it("is never streamed, and the stream carries the next one once the switch is on again", async () => {
+    const person = user("recipient");
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.notification_preferences (workspace_id, member_id, event_type, channel, enabled)
+         VALUES ($1, (SELECT m.id FROM app.workspace_members m WHERE m.workspace_id = $1 AND m.user_id = $2),
+           'channel_access', 'in_app', false)`,
+        [ws, person.id],
+      ),
+    );
+    const stream = await connect(person);
+    await notify(ws, person);
+    await quiet();
+    expect(stream.frames().filter(isNotification)).toEqual([]);
+    await fx.admin((client) => client.query("DELETE FROM app.notification_preferences"));
+    await notify(ws, person);
+    expect(await stream.waitFor(isNotification, 3_000)).toBe(true);
   });
 });

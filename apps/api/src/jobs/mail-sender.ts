@@ -5,6 +5,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { createTransport, type Transporter } from "nodemailer";
 import type { Logger } from "../logging/logger.js";
 import { emailLinkAad } from "../mail/enqueue.js";
+import { mailHtml } from "../mail/html.js";
 import { type MailTemplate, mailLocale, TEMPLATES } from "../mail/templates.js";
 import { unsubscribeToken } from "../routes/unsubscribe.js";
 import { intervalLoop } from "./outbox-relay.js";
@@ -152,9 +153,13 @@ async function send(ctx: Sending, row: Claimed): Promise<void> {
   // The guard runs before the link is opened: a refused mail never touches the sealed link or the network.
   const envelope = envelopeOf(ctx.options, found, row.recipient);
   const link = found.sealedLink ? openLink(row, ctx.options.keys) : "";
-  const { subject, text } = found.render(mailLocale(row.locale), link, row.vars);
+  const locale = mailLocale(row.locale);
+  const { subject, text } = found.render(locale, link, row.vars);
+  const html = mailHtml(row.template, locale, subject, text, link);
   await within(
-    ctx.transport().sendMail({ ...envelope, to: row.recipient, subject, text }),
+    ctx
+      .transport()
+      .sendMail({ ...envelope, to: row.recipient, subject, text, ...(html === undefined ? {} : { html }) }),
     ctx.sendTimeoutMs,
   );
 }

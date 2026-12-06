@@ -193,6 +193,10 @@
       "source": "./src/time/resolve-local.ts",
       "default": "./dist/time/resolve-local.js"
     },
+    "./time/digest-period": {
+      "source": "./src/time/digest-period.ts",
+      "default": "./dist/time/digest-period.js"
+    },
     "./time/rrule": {
       "source": "./src/time/rrule.ts",
       "default": "./dist/time/rrule.js"

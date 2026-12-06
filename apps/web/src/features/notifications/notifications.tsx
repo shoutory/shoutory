@@ -2,12 +2,20 @@ import { Trans } from "@lingui/react/macro";
 import { useParams } from "react-router";
 import type { ApiError } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
+import { NotificationSettingsLink } from "../../settings/notifications";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
-import { NoticeItem, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
-import { type NoticeList, useMarkRead, useNotices, useRefreshOnNotice, useUnreadCount } from "./use-notices";
+import { NoticeItem, type Shown, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
+import {
+  type NoticeList,
+  shownOf,
+  useMarkRead,
+  useNotices,
+  useRefreshOnNotice,
+  useUnreadCount,
+} from "./use-notices";
 
 const PAGE = 20;
 
@@ -81,16 +89,16 @@ function Loaded({
 // server refuses.
 function MarkAll({
   unread,
-  shownAt,
+  shown,
   marking,
 }: {
   unread: number | null;
-  shownAt: string | undefined;
+  shown: Shown | undefined;
   marking: ReturnType<typeof useMarkRead>;
 }) {
   const working = marking.busy.has("all");
   const done = useMarkedSummary(marking.changed);
-  const { unavailable, reason } = useMarkAllState(unread, shownAt);
+  const { unavailable, reason } = useMarkAllState(unread, shown);
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button
@@ -98,7 +106,7 @@ function MarkAll({
         busy={working}
         aria-disabled={unavailable}
         {...(reason === undefined ? {} : { reason })}
-        onPress={() => void (shownAt && marking.markAll(shownAt))}
+        onPress={() => void (shown && marking.markAll(shown))}
       >
         <Trans id="notices.mark_all">Mark all as read</Trans>
       </Button>
@@ -133,8 +141,9 @@ function Notices({ ws }: { ws: string }) {
       <h1 className="font-heading text-2xl">
         <Trans id="notices.title">Notifications</Trans>
       </h1>
+      <NotificationSettingsLink workspace={ws} />
       {state.status === "ready" && state.rows.length > 0 ? (
-        <MarkAll unread={count.unread} shownAt={state.rows[0]?.created_at} marking={marking} />
+        <MarkAll unread={count.unread} shown={shownOf(state)} marking={marking} />
       ) : null}
       {state.status === "loading" ? (
         <div role="status" aria-busy="true">

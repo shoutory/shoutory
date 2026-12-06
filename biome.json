@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!pnpm-lock.yaml", "!LICENSE"] },
+  "files": { "includes": ["**", "!pnpm-lock.yaml", "!LICENSE", "!**/*.generated.ts"] },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
@@ -117,6 +117,10 @@
           }
         }
       }
+    },
+    {
+      "includes": ["apps/api/**"],
+      "linter": { "domains": { "react": "none" } }
     },
     {
       "includes": ["apps/web/src/**"],

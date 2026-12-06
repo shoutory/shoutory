@@ -53,6 +53,13 @@ export const RANKS = new Map([
   ...["media_assets", "media_derivatives", "media_uploads"].map((table) => [table, 7.5]),
   ["channel_credentials", 8],
   ["connect_challenges", 8.5],
+  // All four sit between the credentials and the first counter. A failed delivery locks its target (the failure count
+  // and the episode), then its delivery row, and only then writes the Admin notice; the fan-out writes deliveries, reads
+  // preferences, then writes notifications; the digest claim locks the member's runs.
+  ["notification_targets", 8.7],
+  ["notification_deliveries", 8.8],
+  ["notification_preferences", 8.85],
+  ["digest_runs", 8.9],
   ...COUNTERS.map((table, at) => [table, 9 + at / 10]),
   ...["idempotency_keys", "outbox", "webhook_deliveries", "webhook_endpoint_sequences"].map((table) => [
     table,

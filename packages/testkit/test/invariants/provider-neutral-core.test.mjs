@@ -10,8 +10,13 @@ const ROOTS = ["apps/api/src", "apps/web/src/messages", "packages/core/src", "pa
 const SKIPPED = new Set(["node_modules", "dist", ".git", ".artifacts", ".turbo"]);
 const EXTENSIONS = ["ts", "tsx", "mts", "js", "cjs", "mjs", "json", "po", "md"];
 
+// The team-chat kinds are product kinds, not publishing providers: their one folder names them, since each kind has a
+// fixed host the code must hold. No other file in the roots may.
+const EXEMPT = ["apps/api/src/notify/targets/"];
+
 // The distinctive names of the planned provider portfolio. Names that are ordinary words (Meta, X,
-// Threads, Medium, Slack) are left out: `import.meta` and plain prose would fire on them, and review catches those.
+// Threads, Medium) are left out: `import.meta` and plain prose would fire on them, and review catches those. Slack is
+// matched as a whole word only, since `slack` inside another word is not the product.
 const NAMES = [
   "Bluesky",
   "Mastodon",
@@ -31,7 +36,7 @@ const NAMES = [
 // Substring match, so identifiers such as `blueskyClient` and `TELEGRAM_TOKEN` are caught. Two names need care: Google
 // Business may be joined by a space, underscore or hyphen, and Dev.to must not match `devtools`.
 const PATTERN = new RegExp(
-  [...NAMES, "google[ _-]?business", "dev\\.to(?!ols)", "devto(?!ols)"].join("|"),
+  [...NAMES, "google[ _-]?business", "dev\\.to(?!ols)", "devto(?!ols)", "(?<![a-z])slack(?![a-z])"].join("|"),
   "i",
 );
 
@@ -39,6 +44,7 @@ function scannedFiles(base) {
   const exclude = (name) => SKIPPED.has(name);
   return ROOTS.flatMap((dir) => globSync(`${dir}/**/*.{${EXTENSIONS.join(",")}}`, { cwd: base, exclude }))
     .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => !EXEMPT.some((prefix) => file.startsWith(prefix)))
     .sort();
 }
 
@@ -78,6 +84,8 @@ const FLAGGED = [
     ["Dev.to", 'const a = "https://dev.to/api";'],
     ["devto", "const devtoClient = 1;"],
     ["DEVTO_TOKEN", "const DEVTO_TOKEN = 1;"],
+    ["Slack as a word", "// post to Slack"],
+    ["slack in snake case", "const post_to_slack = 1;"],
   ].map(([title, content], i) => [`an identifier: ${title}`, `packages/core/src/id${i}.ts`, `${content}\n`]),
 ];
 for (const [title, file, content] of FLAGGED) {
@@ -99,6 +107,8 @@ const SPARED = [
     "const a = import.meta.url; // Threads, Meta, X\n",
   ],
   ["devtools", "packages/core/src/c.ts", "import { devtools } from './tools';\n"],
+  ["slack inside another word", "packages/core/src/f.ts", "const slackers = 1; // slackness\n"],
+  ["the team-chat kinds folder", "apps/api/src/notify/targets/g.ts", `const kinds = ["slack", "${NAME}"];\n`],
   ["a file outside the roots", "packages/testkit/src/d.ts", `// ${NAME}\n`],
   ["an unscanned extension", "packages/core/src/e.txt", `${NAME}\n`],
 ];

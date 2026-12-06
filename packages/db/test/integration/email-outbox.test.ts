@@ -135,6 +135,27 @@ describe("email_outbox: definers restore the job purpose", () => {
   });
 });
 
+const enqueue = (n: number, priority: number, attempts: number) =>
+  pool("auth").query(
+    `SELECT app.email_outbox_enqueue(id => $1, workspace_id => NULL, recipient => 'priority-1@example.test',
+       template => 'verify_email', locale => 'en', vars => '{}'::jsonb, link_ciphertext => NULL, link_iv => NULL,
+       link_auth_tag => NULL, link_wrap_iv => NULL, link_wrap_tag => NULL, link_wrapped_dek => NULL,
+       link_key_id => NULL, link_format_version => NULL, link_digest => NULL, priority => $2, max_attempts => $3)`,
+    [id(n), priority, attempts],
+  );
+
+describe("email_outbox: enqueue checks", () => {
+  beforeEach(clear);
+
+  it.each([
+    [10, 5],
+    [0, 6],
+    [0, 0],
+  ])("priority %i with %i attempts is refused", async (priority, attempts) => {
+    await expect(enqueue(1, priority, attempts)).rejects.toMatchObject({ code: "22023" });
+  });
+});
+
 describe("email_outbox: key ids and reseal batches", () => {
   beforeEach(clear);
   const worker = (): Pool => pool("worker");

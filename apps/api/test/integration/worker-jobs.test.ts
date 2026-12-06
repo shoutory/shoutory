@@ -77,6 +77,7 @@ describe("the scheduled upkeep of the worker role", () => {
       expect(schedules).toEqual([
         { name: "connect_challenge_poll", key: "" },
         { name: "credential_refresh", key: "" },
+        { name: "digest", key: "" },
         { name: "ensure_partitions", key: "" },
         { name: "evergreen_fill", key: "" },
         { name: "manifest_fingerprint_recheck", key: "" },

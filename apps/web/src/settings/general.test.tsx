@@ -40,6 +40,15 @@ async function change(api: Parameters<typeof stubApi>[0], edits: Record<string, 
   return { ...opened, stub };
 }
 
+describe("the way from the General page to the other settings", () => {
+  it("leads to the notification settings, which the rail has no link for", async () => {
+    stubApi();
+    const { host } = await openApp(PATH);
+    const link = host.querySelector('[data-testid="notification-settings-link"]');
+    expect(link?.getAttribute("href")).toBe("/w/w1/settings/notifications");
+  });
+});
+
 describe("the workspace General page", () => {
   it("shows the current name, slug and zone, and says Unsaved changes after an edit and Saved after the answer", async () => {
     stubApi();

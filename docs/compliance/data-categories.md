@@ -89,6 +89,11 @@ when a row names a category that is not in the list.
 | `app.utm_presets` | `none` |
 | `app.link_shortener_configs` | `channel-credentials` |
 | `app.short_links` | `content` |
+| `app.notification_kind_groups` | `none` |
+| `app.notification_preferences` | `tenancy` |
+| `app.digest_runs` | `tenancy` |
+| `app.notification_targets` | `channel-credentials` |
+| `app.notification_deliveries` | `none` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

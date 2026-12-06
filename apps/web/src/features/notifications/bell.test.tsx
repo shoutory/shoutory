@@ -7,7 +7,6 @@ import {
   closeApp,
   json,
   openApp,
-  pageOf,
   press,
   refusal,
   roleOf,
@@ -15,7 +14,7 @@ import {
   stubApi,
 } from "../../../test/support/app";
 import { openCalendar, waitForCards } from "../../../test/support/calendar-api";
-import { FakeEventSource, installEventSource } from "../../../test/support/fake-event-source";
+import { type FakeEventSource, installEventSource } from "../../../test/support/fake-event-source";
 
 // The bell of the top bar: the count comes from the server, the panel lists the newest items with their next step, a
 // mark waits for the server, and a stream that is lost says so with the time of the data on screen.
@@ -25,6 +24,10 @@ afterEach(() => {
 });
 
 const COUNT = "/notifications/count";
+const SNAPSHOT = "812:812:";
+// A page of the list as the server answers it: the rows and the snapshot they were read in.
+const pageOf = (rows: unknown[]) => () =>
+  json({ data: rows, meta: { next_cursor: null, snapshot: SNAPSHOT } });
 const item = (n: number, change: Record<string, unknown> = {}) => ({
   id: `0190a000-0000-7000-8000-00000000c${String(n).padStart(3, "0")}`,
   kind: "approval_requested",
@@ -200,7 +203,10 @@ describe("mark all as read", () => {
     click(document.body.querySelector('[data-testid="bell-read-all"]') as HTMLElement);
     await settle();
     const [call] = callsTo(stub, "POST", "/notifications/read");
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ up_to: "2026-12-02T10:00:00.250Z" });
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      up_to: "2026-12-02T10:00:00.250Z",
+      snapshot: SNAPSHOT,
+    });
   });
 
   it("at zero unread says why it does nothing, and sends no call", async () => {
