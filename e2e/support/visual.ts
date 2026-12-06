@@ -13,7 +13,6 @@ const cells = (table: string, ...columns: number[]): string[] =>
 
 // Only what differs from run to run is masked (random names, addresses, times, counts); the rest is compared.
 const VOLATILE: Readonly<Record<string, readonly string[]>> = {
-  start: [HEADING],
   workspace: [HEADING],
   "archived-workspace": [HEADING],
   profile: ['main input[name="name"]', 'main input[type="email"]'],
@@ -52,6 +51,15 @@ export async function freezeVolatileValues(page: Page): Promise<void> {
   };
   await rewrite(/\/invitations\?/, (_, rows) => {
     for (const row of rows) row.expires_at = FIXED_FUTURE;
+  });
+  // The page lists every client of the organization, including those other specs seeded with random names and a next
+  // post built from the clock, so the rewrite ignores the server's times and sets them by row position to keep the picture the same every run.
+  await rewrite(/\/all-clients(\?[^/]*)?$/, (_, rows) => {
+    for (const [index, row] of rows.entries()) {
+      row.name = `Client ${String(index + 1).padStart(2, "0")}`;
+      row.next_post_at = index === 0 ? FIXED_FUTURE : null;
+      row.last_result_at = null;
+    }
   });
   await rewrite(/\/api\/auth\/sessions$/, (_, rows) => {
     for (const row of rows) row.createdAt = FIXED_PAST;
