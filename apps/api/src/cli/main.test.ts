@@ -1,6 +1,25 @@
+import { EnvKeyProvider } from "@shoutory/core/keys";
+import { sealedKeyIds } from "@shoutory/db/startup";
+import { closeEgress } from "@shoutory/provider-sdk/egress";
+import { createOperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { describe, expect, it, vi } from "vitest";
+import type { Composition } from "../main.js";
 import { run } from "./main.js";
 import { migrateCommand } from "./migrate.js";
+
+// The real functions stay in place; single rows make them fail, and the policy and its closing are counted.
+vi.mock("@shoutory/db/startup", async (original) => {
+  const actual = await original<typeof import("@shoutory/db/startup")>();
+  return { ...actual, sealedKeyIds: vi.fn(actual.sealedKeyIds) };
+});
+vi.mock("@shoutory/provider-sdk/egress", async (original) => {
+  const actual = await original<typeof import("@shoutory/provider-sdk/egress")>();
+  return { ...actual, closeEgress: vi.fn(actual.closeEgress) };
+});
+vi.mock("@shoutory/provider-sdk/egress/policy", async (original) => {
+  const actual = await original<typeof import("@shoutory/provider-sdk/egress/policy")>();
+  return { ...actual, createOperatorPolicy: vi.fn(actual.createOperatorPolicy) };
+});
 
 // The real command stays in place; one row makes it throw so the assertion is on `run`'s own output.
 vi.mock("./migrate.js", async (importOriginal) => {
@@ -63,5 +82,77 @@ describe("a command failure is printed without a registered secret", () => {
     expect(code).toBe(1);
     expect(sink.err).toHaveLength(1);
     for (const spelling of spellings(CANARY)) expect(sink.err[0]).not.toContain(spelling);
+  });
+});
+
+const REFUSED = "key service refused the request";
+const KEK = Buffer.alloc(32, 7).toString("base64");
+// A port nothing listens on, so a command that goes on to open the database fails at once.
+const WORKER_URL = "postgres://shoutory_worker:worker-test-secret-1@127.0.0.1:1/shoutory";
+
+describe("the secrets commands with a key loader", () => {
+  const refusing = () =>
+    vi.fn<NonNullable<Composition["keys"]>>(async () => {
+      throw new Error(REFUSED);
+    });
+
+  it.each([["secrets check"], ["secrets reseal"]])(
+    "%s takes its ring from the loader, once, and reports the loader's refusal",
+    async (command) => {
+      const keys = refusing();
+      const sink = io();
+      const env = { SHOUTORY_DATABASE_URL_WORKER: WORKER_URL };
+      expect(await run(command.split(" "), env, sink.io, { routes: () => undefined, keys })).toBe(1);
+      expect(keys).toHaveBeenCalledTimes(1);
+      const [seen, context] = keys.mock.calls[0] ?? [];
+      expect(seen).toBe(env);
+      expect(context?.operator.allows).toBeTypeOf("function");
+      expect(sink.err.join("\n")).toContain(REFUSED);
+    },
+  );
+
+  it.each([["secrets check"], ["secrets reseal"]])(
+    "%s refuses a SHOUTORY_KEK_ variable, names it, prints no value and never asks the loader",
+    async (command) => {
+      const keys = refusing();
+      const sink = io();
+      const env = {
+        SHOUTORY_DATABASE_URL_WORKER: WORKER_URL,
+        SHOUTORY_ACTIVE_KEY_ID: "k1",
+        SHOUTORY_KEK_K1: KEK,
+      };
+      expect(await run(command.split(" "), env, sink.io, { routes: () => undefined, keys })).toBe(1);
+      expect(keys).not.toHaveBeenCalled();
+      expect(sink.err.join("\n")).toContain("SHOUTORY_KEK_K1");
+      expect(sink.err.join("\n")).not.toContain(KEK);
+    },
+  );
+});
+
+describe("the secrets commands after the key load", () => {
+  const ring = () => new EnvKeyProvider({ SHOUTORY_ACTIVE_KEY_ID: "k1", SHOUTORY_KEK_K1: KEK });
+  const loading = () => ({ routes: () => undefined, keys: async () => ring() });
+
+  it.each([["secrets check"], ["secrets reseal"]])(
+    "%s closes the operator policy it loaded with exactly once when it fails after the load",
+    async (command) => {
+      vi.mocked(createOperatorPolicy).mockClear();
+      vi.mocked(closeEgress).mockClear();
+      const env = { SHOUTORY_DATABASE_URL_WORKER: WORKER_URL };
+      expect(await run(command.split(" "), env, io().io, loading())).toBe(1);
+      const made = vi.mocked(createOperatorPolicy).mock.results.map((result) => result.value);
+      expect(made).toHaveLength(1);
+      expect(vi.mocked(closeEgress).mock.calls.map(([operator]) => operator)).toEqual(made);
+    },
+  );
+
+  it.each(spellings(KEK))("prints no KEK for a failure after the load, planted as %s", async (planted) => {
+    vi.mocked(sealedKeyIds).mockRejectedValueOnce(new Error(`listing failed near ${planted}`));
+    const sink = io();
+    const env = { SHOUTORY_DATABASE_URL_WORKER: WORKER_URL };
+    expect(await run(["secrets", "check"], env, sink.io, loading())).toBe(1);
+    const printed = sink.err.join("\n");
+    expect(printed).toContain("listing failed");
+    for (const form of spellings(KEK)) expect(printed).not.toContain(form);
   });
 });

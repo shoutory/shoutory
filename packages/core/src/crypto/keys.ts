@@ -20,6 +20,7 @@ export class KeyError extends Error {
 // The cloud's KMS provider is the second implementation.
 export interface KeyProvider {
   activeKeyId(): string;
+  keyIds(): readonly string[];
   has(keyId: string): boolean;
   getKey(keyId: string): Buffer;
 }
@@ -40,6 +41,7 @@ function parseKek(value: string, variable: string): Buffer {
 
 export class EnvKeyProvider implements KeyProvider {
   readonly #active: string;
+  // By key id; the id is the variable's suffix, lower case with `_` as `-` (see `kekVariable`).
   readonly #keys = new Map<string, Buffer>();
 
   constructor(env: Readonly<Record<string, string | undefined>>) {
@@ -48,7 +50,8 @@ export class EnvKeyProvider implements KeyProvider {
       if (!KEK_SUFFIX.test(variable.slice(KEK_PREFIX.length))) {
         throw new KeyError(`${variable} does not name a key id`, variable);
       }
-      this.#keys.set(variable, parseKek(value, variable));
+      const id = variable.slice(KEK_PREFIX.length).toLowerCase().replaceAll("_", "-");
+      this.#keys.set(id, parseKek(value, variable));
     }
     const active = env[ACTIVE_VARIABLE];
     if (!active || !KEY_ID.test(active)) {
@@ -65,14 +68,26 @@ export class EnvKeyProvider implements KeyProvider {
     return this.#active;
   }
 
+  keyIds(): readonly string[] {
+    return [...this.#keys.keys()];
+  }
+
   has(keyId: string): boolean {
-    return KEY_ID.test(keyId) && this.#keys.has(kekVariable(keyId));
+    return KEY_ID.test(keyId) && this.#keys.has(keyId);
   }
 
   getKey(keyId: string): Buffer {
-    const key = KEY_ID.test(keyId) ? this.#keys.get(kekVariable(keyId)) : undefined;
+    const key = KEY_ID.test(keyId) ? this.#keys.get(keyId) : undefined;
     if (!key) throw new KeyError(`no key is loaded for key id "${keyId.slice(0, 32)}"`);
     return Buffer.from(key);
+  }
+}
+
+// A ring a loader built can disagree with itself; the process must not start on one that cannot seal.
+export function assertActiveKeyLoaded(keys: KeyProvider): void {
+  const active = keys.activeKeyId();
+  if (!KEY_ID.test(active) || !keys.has(active) || !keys.keyIds().includes(active)) {
+    throw new KeyError(`the active key id "${active.slice(0, 32)}" is not among the loaded key ids`);
   }
 }
 

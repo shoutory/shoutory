@@ -73,6 +73,7 @@ describe("open surfaces a failure that is not an authentication failure", () => 
   it("lets an unexpected provider error through instead of calling it a bad secret", () => {
     const failing = {
       activeKeyId: () => "k1",
+      keyIds: () => ["k1"],
       has: () => true,
       getKey: (): Buffer => {
         throw new RangeError("key store unavailable");

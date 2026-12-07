@@ -273,6 +273,13 @@ the file needs Docker Compose 2.24 or later, and compose refuses to start withou
 key with `openssl genpkey -algorithm ed25519 -outform DER | base64 -w0` and its public half with
 `openssl pkey -inform DER -pubout -outform DER | base64 -w0`.
 
+A build that wraps the core in its own entry (`main` and `runProcess` of `@shoutory/api` take a composition) can supply the
+key ring itself: its `keys` loader is called once at start, with the environment and the instance's operator egress
+policy, and returns the ring. The loader replaces the `SHOUTORY_KEK_<ID>` variables, so the process refuses to start when
+one is set beside it, and when the ring's active key id is not among its key ids. The server, the worker and
+`secrets check` and `secrets reseal` all take their ring from it; `migrate` needs none and never calls it. The self-host
+image has no loader and reads the variables above.
+
 To rotate a key:
 
 1. Add the new `SHOUTORY_KEK_<ID>`, point `SHOUTORY_ACTIVE_KEY_ID` at it, keep the old key, and recreate the app

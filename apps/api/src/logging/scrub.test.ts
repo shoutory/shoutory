@@ -1,3 +1,4 @@
+import { EnvKeyProvider } from "@shoutory/core/keys";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "./logger.js";
 import { collectSecrets } from "./scrub.js";
@@ -51,6 +52,38 @@ describe("collectSecrets", () => {
     ]),
   )("collects %s so the logger never prints it", (name, value) => {
     expect(collectSecrets({ [name as string]: value })).toContain(value);
+  });
+});
+
+describe("a key ring supplied by a loader", () => {
+  const first = Buffer.alloc(32, 7).toString("base64");
+  const retired = Buffer.alloc(32, 9).toString("base64");
+  const ring = new EnvKeyProvider({
+    SHOUTORY_ACTIVE_KEY_ID: "k1",
+    SHOUTORY_KEK_K1: first,
+    SHOUTORY_KEK_OLD_1: retired,
+  });
+
+  it("is collected with no key variable in the environment, every loaded KEK as its base64 string", () => {
+    expect(collectSecrets({}, ring).sort()).toEqual([first, retired].sort());
+  });
+
+  it.each([
+    ["raw", (v: string) => v],
+    ["percent-encoded", (v: string) => encodeURIComponent(v)],
+    ["hex", (v: string) => Buffer.from(v).toString("hex")],
+    ["base64", (v: string) => Buffer.from(v).toString("base64")],
+    ["JSON-escaped", (v: string) => JSON.stringify(v).slice(1, -1)],
+  ])("never lets a KEK reach a logged line in its %s form", (_name, spell) => {
+    const lines: string[] = [];
+    const logger = createLogger({
+      secrets: collectSecrets({}, ring),
+      stream: { write: (line) => void lines.push(line) },
+    });
+    logger.info({ note: `${spell(first)} and ${spell(retired)}` }, `${spell(first)} ${spell(retired)}`);
+    const printed = lines.join("");
+    expect(printed).toContain("[Redacted]");
+    for (const kek of [first, retired]) expect(printed).not.toContain(spell(kek));
   });
 });
 

@@ -1,4 +1,5 @@
 import { SECRET_VARIABLES, STORAGE_SECRET_VARIABLES } from "@shoutory/core/config";
+import type { KeyProvider } from "@shoutory/core/keys";
 
 const KEK_PREFIX = "SHOUTORY_KEK_";
 const OTLP_HEADER_VARIABLES = ["OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS"];
@@ -65,7 +66,11 @@ function safeDecode(value: string): string {
   }
 }
 
-export function collectSecrets(env: NodeJS.ProcessEnv): string[] {
+// A loaded KEK is registered as its base64 string, the form an environment KEK takes.
+const loadedKeks = (keys: KeyProvider | undefined): string[] =>
+  keys?.keyIds().map((id) => keys.getKey(id).toString("base64")) ?? [];
+
+export function collectSecrets(env: NodeJS.ProcessEnv, keys?: KeyProvider): string[] {
   const headers = OTLP_HEADER_VARIABLES.flatMap((name) => headerValues(env[name] ?? ""));
   const names = [
     ...SECRET_VARIABLES,
@@ -76,7 +81,7 @@ export function collectSecrets(env: NodeJS.ProcessEnv): string[] {
     const value = env[name];
     return value ? [value, decodedPassword(value)] : [];
   });
-  const usable = [...values, ...headers].filter(
+  const usable = [...values, ...headers, ...loadedKeks(keys)].filter(
     (v): v is string => v !== undefined && v.length >= MIN_SECRET_LENGTH,
   );
   return [...new Set(usable)];

@@ -11,8 +11,10 @@ import {
 } from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
 import type { AppPool } from "@shoutory/db/pool";
+import type { LoadedRing } from "../../keys/loader.js";
 import { shortenerKeyAad } from "../../links/shortener.js";
 import { emailLinkAad } from "../../mail/enqueue.js";
+import type { Composition } from "../../main.js";
 import { notificationTargetAad } from "../../notify/targets/secret.js";
 import type { CliIo } from "../main.js";
 import { openCustody } from "./check.js";
@@ -194,13 +196,18 @@ async function resealTable(pool: AppPool, keys: KeyProvider, table: SealedTable,
  * and left for a rerun. Rows already under the active key are never touched, so a rerun is safe; OAuth flows expire
  * within minutes and are never resealed.
  */
-export async function resealCommand(env: NodeJS.ProcessEnv, io: CliIo): Promise<number> {
-  const { pool, keys } = openCustody(env, io);
+export async function resealCommand(
+  env: NodeJS.ProcessEnv,
+  io: CliIo,
+  composition: Composition | undefined,
+  seen: LoadedRing,
+): Promise<number> {
+  const { pool, keys, close } = await openCustody(env, io, composition, seen);
   const tally: Tally = { counts: { resealed: 0, moved: 0, busy: 0 }, skipped: new Map() };
   try {
     for (const table of TABLES) await resealTable(pool, keys, table, tally);
   } finally {
-    await pool.end();
+    await close();
   }
   io.stdout(`resealed ${tally.counts.resealed} under ${keys.activeKeyId()}`);
   if (tally.counts.moved > 0) io.stdout(`moved by another writer: ${tally.counts.moved}`);

@@ -8,6 +8,7 @@ import { readApp } from "../../src/channels/instance-app.js";
 import { run } from "../../src/cli/main.js";
 import { shortenerKeyAad } from "../../src/links/shortener.js";
 import { emailLinkAad } from "../../src/mail/enqueue.js";
+import type { Composition } from "../../src/main.js";
 import { leaks } from "../support/canary.js";
 
 // One rotation from k1 to k2 across every sealed table, through the CLI an operator runs.
@@ -219,10 +220,10 @@ async function plantFlowAndLink(): Promise<void> {
   );
 }
 
-function command(argv: string[], keys: Record<string, string>) {
+function command(argv: string[], keys: Record<string, string>, composition?: Composition) {
   const out: string[] = [];
   const io = { stdout: (line: string) => out.push(line), stderr: (line: string) => out.push(line) };
-  const done = run(argv, { SHOUTORY_DATABASE_URL_WORKER: db.url("worker"), ...keys }, io);
+  const done = run(argv, { SHOUTORY_DATABASE_URL_WORKER: db.url("worker"), ...keys }, io, composition);
   return { done, text: () => out.join("\n") };
 }
 const exitOf = (argv: string[], keys: Record<string, string>) => command(argv, keys).done;
@@ -329,6 +330,24 @@ describe("a resealed row is bound to its owner", () => {
     );
     const aad = aadOf(NIL_SCOPE, randomUUID(), "provider_instance_app", 2);
     expect(() => open(stored, aad, NEW)).toThrow(EnvelopeError);
+  });
+});
+
+describe("a rotation whose ring comes from a key loader", () => {
+  const loaderOf = (ring: Record<string, string>): Composition => ({
+    routes: () => undefined,
+    keys: async () => new EnvKeyProvider(ring),
+  });
+
+  it("reseals under the loader's active key and then checks clean, with no key variable in the environment", async () => {
+    await fresh();
+    const channel = await plantOne();
+    const resealed = command(["secrets", "reseal"], {}, loaderOf(ROTATED));
+    expect(await resealed.done, resealed.text()).toBe(0);
+    expect((await credentialOf(channel)).key_id).toBe("k2");
+    const checked = command(["secrets", "check"], {}, loaderOf(RETIRED));
+    expect(await checked.done, checked.text()).toBe(0);
+    expect(checked.text()).toContain("under the active key k2");
   });
 });
 

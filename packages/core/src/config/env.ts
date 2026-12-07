@@ -110,6 +110,11 @@ const cidrList = z
   )
   .pipe(z.array(z.string().refine(isCidr, "must be a comma-separated list of CIDR ranges")));
 
+const egressCidrs = cidrList.refine(
+  (list) => list.every((entry) => !isMetadataOrLinkLocal(entry.split("/")[0] ?? "")),
+  "must not list a metadata or link-local range",
+);
+
 const RELEASE_CHANNELS = ["stable", "beta", "nightly"] as const;
 
 // The origin has no default: a default would let CSRF accept a wrong origin.
@@ -129,10 +134,7 @@ const httpSchema = z
         z.number().min(1, "must be a port from 1 to 65535").max(MAX_PORT, "must be a port from 1 to 65535"),
       ),
     SHOUTORY_TRUSTED_PROXIES: cidrList,
-    SHOUTORY_EGRESS_ALLOW_CIDRS: cidrList.refine(
-      (list) => list.every((entry) => !isMetadataOrLinkLocal(entry.split("/")[0] ?? "")),
-      "must not list a metadata or link-local range",
-    ),
+    SHOUTORY_EGRESS_ALLOW_CIDRS: egressCidrs,
     SHOUTORY_WEB_ROOT: z
       .string()
       .refine((value) => isAbsolutePath(value), "must be an absolute path")
@@ -403,7 +405,21 @@ function assertDistinctSecrets(env: Env): void {
   }
 }
 
+export function parseEgressAllowCidrs(env: Env): readonly string[] {
+  return parseWith(z.object({ SHOUTORY_EGRESS_ALLOW_CIDRS: egressCidrs }), env).SHOUTORY_EGRESS_ALLOW_CIDRS;
+}
+
+// A build that loads its key ring at start holds no key variable; one found beside the loader is a mistake.
+export function assertNoKekVariables(env: Env): void {
+  const found = Object.keys(env).find((name) => name.startsWith("SHOUTORY_KEK_") && env[name] !== undefined);
+  if (found) throw new ConfigError(found, `${found} is not accepted when the key ring is loaded at start`);
+}
+
 export function parseEnv(env: Env): Config {
+  return { ...parseEnvWithoutKeys(env), keys: parseKeyRing(env) };
+}
+
+export function parseEnvWithoutKeys(env: Env): Omit<Config, "keys"> {
   assertNoLibrarySwitches(env);
   const parsed = schema.safeParse(env);
   if (!parsed.success) throw refusal(parsed.error);
@@ -423,7 +439,6 @@ export function parseEnv(env: Env): Config {
     trustedProxies: http.data.SHOUTORY_TRUSTED_PROXIES,
     egressAllowCidrs: http.data.SHOUTORY_EGRESS_ALLOW_CIDRS,
     webRoot: http.data.SHOUTORY_WEB_ROOT,
-    keys: parseKeyRing(env),
     auditKeys: parseAuditKeysEnv(env),
     hmacPepper: secret("SHOUTORY_HMAC_PEPPER"),
     sessionSecret: secret("SHOUTORY_SESSION_SECRET"),

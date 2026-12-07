@@ -1,4 +1,6 @@
+import type { LoadedRing } from "../keys/loader.js";
 import { collectSecrets, createScrubber } from "../logging/scrub.js";
+import type { Composition } from "../main.js";
 import { auditVerifyCommand } from "./audit-verify.js";
 import { mailCheckCommand } from "./mail-check.js";
 import { migrateCommand } from "./migrate.js";
@@ -14,7 +16,12 @@ export interface CliIo {
 const USAGE =
   "usage: shoutory <command>; commands: migrate, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD]";
 
-type Command = (env: NodeJS.ProcessEnv, io: CliIo) => Promise<number>;
+type Command = (
+  env: NodeJS.ProcessEnv,
+  io: CliIo,
+  composition: Composition | undefined,
+  loaded: LoadedRing,
+) => Promise<number>;
 
 // A command is the whole argument list, so an extra or a missing word is a usage error.
 const COMMANDS: ReadonlyMap<string, Command> = new Map([
@@ -31,7 +38,12 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["secrets reseal", resealCommand],
 ]);
 
-export async function run(argv: readonly string[], env: NodeJS.ProcessEnv, io: CliIo): Promise<number> {
+export async function run(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  io: CliIo,
+  composition?: Composition,
+): Promise<number> {
   // `audit verify` is the one command with an argument of its own (a day); it checks that argument itself.
   const withDay = argv[0] === "audit" && argv[1] === "verify";
   const command = withDay
@@ -41,11 +53,12 @@ export async function run(argv: readonly string[], env: NodeJS.ProcessEnv, io: C
     io.stderr(USAGE);
     return 2;
   }
+  const loaded: LoadedRing = {};
   try {
-    return await command(env, io);
+    return await command(env, io, composition, loaded);
   } catch (error) {
     const message = error instanceof Error ? error.message : "the command failed";
-    io.stderr(String(createScrubber(collectSecrets(env))(message)));
+    io.stderr(String(createScrubber(collectSecrets(env, loaded.keys))(message)));
     return 1;
   }
 }

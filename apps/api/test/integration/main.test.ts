@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EnvKeyProvider, kekVariable } from "@shoutory/core/keys";
 import {
   cloneTemplate,
   createRoleLogin,
@@ -183,6 +184,68 @@ describe("process entry and held key ids", () => {
       const sink = io();
       const port = await freePort();
       const started = await main([], envFor(held, { SHOUTORY_PORT: String(port) }), sink.io);
+      expect(refusal(started)).toBeGreaterThan(0);
+      expect(sink.err.join("\n")).toContain("held");
+      await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
+    } finally {
+      await held.drop();
+    }
+  });
+});
+
+describe("process entry with a key loader", () => {
+  const ringOf = (id: string) =>
+    new EnvKeyProvider({
+      SHOUTORY_ACTIVE_KEY_ID: id,
+      [kekVariable(id)]: Buffer.alloc(32, 3).toString("base64"),
+    });
+  // The environment carries no key variable: the ring can only come from the loader.
+  const withoutKeys = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+    ...env,
+    SHOUTORY_ACTIVE_KEY_ID: undefined,
+    SHOUTORY_KEK_K1: undefined,
+  });
+
+  it.each(["api", "worker", "all"] as const)(
+    "role %s starts with the ring the loader supplies, which it asks once",
+    async (role) => {
+      const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+      const keys = vi.fn<NonNullable<Composition["keys"]>>(async () => ringOf("cloud-k"));
+      const sink = io();
+      const port = await freePort();
+      const env = withoutKeys(envFor(db, { SHOUTORY_ROLE: role, SHOUTORY_PORT: String(port) }));
+      const started = await main([], env, sink.io, { routes: () => undefined, keys });
+      try {
+        if (!("server" in started) && !("worker" in started)) {
+          throw new Error(`did not start: ${sink.err.join("; ")}`);
+        }
+        expect(keys).toHaveBeenCalledTimes(1);
+      } finally {
+        const running =
+          "server" in started ? started.server : "worker" in started ? started.worker : undefined;
+        await running?.close();
+        await db.drop();
+      }
+    },
+  );
+
+  it("refuses a sealed row whose key id is not in the loader's ring before listening, and names the key id", async () => {
+    const held = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
+    try {
+      await withAdminClient(testEnv, held.name, (admin) =>
+        admin.query(
+          `INSERT INTO app.email_outbox (id, recipient, template, locale, vars, link_ciphertext, link_iv, link_auth_tag,
+               link_wrap_iv, link_wrap_tag, link_wrapped_dek, link_key_id, link_format_version, link_generation, link_digest)
+             VALUES (uuidv7(), 'held-2@example.test', 'verify_email', 'en', '{}', '\\x01', '\\x01', '\\x01', '\\x01', '\\x01',
+               '\\x01', 'held', 1, 0, $1)`,
+          ["d".repeat(64)],
+        ),
+      );
+      const sink = io();
+      const port = await freePort();
+      const keys = vi.fn<NonNullable<Composition["keys"]>>(async () => ringOf("cloud-k"));
+      const env = withoutKeys(envFor(held, { SHOUTORY_PORT: String(port) }));
+      const started = await main([], env, sink.io, { routes: () => undefined, keys });
       expect(refusal(started)).toBeGreaterThan(0);
       expect(sink.err.join("\n")).toContain("held");
       await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();

@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import type { Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import { assertUtc, type Config, databaseUrlOf, parseEnv } from "@shoutory/core/config";
+import { assertUtc, type Config, databaseUrlOf, parseEnv, parseEnvWithoutKeys } from "@shoutory/core/config";
 import { assertKeyIdsLoaded } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { type AppPool, createAppPool, createAuthDb, WORKER_POOL_MAX } from "@shoutory/db/pool";
@@ -29,6 +29,7 @@ import { checkFfmpegPath, checkFfprobePath } from "./jobs/media/probe-run.js";
 import { createClamdScan } from "./jobs/media/scan.js";
 import { sweepScratch } from "./jobs/media/scratch.js";
 import { startWorker } from "./jobs/worker.js";
+import { type KeyLoader, type LoadedRing, loadKeyRing } from "./keys/loader.js";
 import { createLogger, type Logger } from "./logging/logger.js";
 import { collectSecrets, createScrubber } from "./logging/scrub.js";
 import { TARGET_HOSTS } from "./notify/targets/kinds.js";
@@ -43,6 +44,9 @@ import {
   type S3Presigner,
 } from "./storage/s3-driver.js";
 import { telemetry, telemetryFailure } from "./telemetry/preload.js";
+
+/** @public */
+export type { KeyLoader, KeyLoaderContext } from "./keys/loader.js";
 
 /** @public */
 export interface RunningServer {
@@ -60,6 +64,8 @@ export type Started =
  */
 export interface Composition {
   readonly routes: NonNullable<AppOptions["routes"]>;
+  /** Supplies the key ring once at start; when set, no SHOUTORY_KEK_ variable is accepted. */
+  readonly keys?: KeyLoader;
 }
 
 const EXIT_FAILED = 1;
@@ -379,25 +385,52 @@ async function startRole(
   }
 }
 
+// With a key loader the whole environment is checked first, then the loader runs once and its operator policy is the
+// one the process keeps.
+async function configOf(
+  env: NodeJS.ProcessEnv,
+  composition: Composition | undefined,
+  loaded: LoadedRing,
+): Promise<Config> {
+  if (composition?.keys === undefined) return parseEnv(env);
+  const rest = parseEnvWithoutKeys(env);
+  const { keys, operator } = await loadKeyRing(env, composition.keys, rest.egressAllowCidrs, loaded);
+  const config = { ...rest, keys };
+  operators.set(config, operator);
+  return config;
+}
+
+// Only a policy that exists is closed: a start that failed before anything used one has none. The logger is missing
+// when it was the logger that failed to build.
+async function stopAfterFailure(config: Config, logger: Logger | undefined, io: CliIo): Promise<void> {
+  const operator = operators.get(config);
+  try {
+    await Promise.all([telemetry?.shutdown(), operator && closeEgress(operator)]);
+  } catch (stopError) {
+    if (logger) logger.error({ err: stopError }, "telemetry or egress did not shut down");
+    else io.stderr("telemetry or egress did not shut down");
+  }
+}
+
 async function start(
   env: NodeJS.ProcessEnv,
   io: CliIo,
   composition: Composition | undefined,
+  loaded: LoadedRing,
 ): Promise<Started> {
   if (telemetryFailure) throw telemetryFailure;
   assertUtc(env);
-  const config = parseEnv(env);
-  const logger = createLogger({
-    secrets: collectSecrets(env),
-    stream: { write: (line) => io.stdout(line.trimEnd()) },
-  });
+  const config = await configOf(env, composition, loaded);
+  let logger: Logger | undefined;
   let started: Started;
   try {
+    logger = createLogger({
+      secrets: collectSecrets(env, config.keys),
+      stream: { write: (line) => io.stdout(line.trimEnd()) },
+    });
     started = await startRole(config, logger, env, composition);
   } catch (error) {
-    await telemetry
-      ?.shutdown()
-      .catch((stopError: unknown) => logger.error({ err: stopError }, "telemetry did not shut down"));
+    await stopAfterFailure(config, logger, io);
     throw error;
   }
   const running = "server" in started ? started.server : "worker" in started ? started.worker : undefined;
@@ -422,12 +455,13 @@ export async function main(
   io: CliIo,
   composition?: Composition,
 ): Promise<Started> {
-  if (argv.length > 0) return { exitCode: await run(argv, env, io) };
+  if (argv.length > 0) return { exitCode: await run(argv, env, io, composition) };
+  const loaded: LoadedRing = {};
   try {
-    return await start(env, io, composition);
+    return await start(env, io, composition, loaded);
   } catch (error) {
     const message = error instanceof Error ? error.message : "the process failed to start";
-    io.stderr(String(createScrubber(collectSecrets(env))(message)));
+    io.stderr(String(createScrubber(collectSecrets(env, loaded.keys))(message)));
     return { exitCode: EXIT_FAILED };
   }
 }
