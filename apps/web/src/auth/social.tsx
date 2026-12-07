@@ -38,7 +38,7 @@ const RETURN_KEY = "shoutory.social-return";
 
 // Only this browser tab knows where the person was going; the server sends every return to the same page. Storage can
 // be unavailable (a private window), and then the person lands on the start page.
-function rememberReturn(path: string): void {
+export function rememberReturn(path: string): void {
   try {
     sessionStorage.setItem(RETURN_KEY, path);
   } catch (error) {
@@ -202,9 +202,15 @@ export function SocialDonePage() {
 }
 
 /** Where the server sends the browser when the provider flow failed; only a reason word arrives, never text. */
-export function SocialErrorPage() {
+export function SocialErrorPage({
+  reasons = REASONS,
+  fallback = REFUSED,
+}: {
+  reasons?: Record<string, { what: ReactNode; meaning: ReactNode }>;
+  fallback?: { what: ReactNode; meaning: ReactNode };
+}) {
   const [params] = useSearchParams();
-  const words = REASONS[params.get("reason") ?? ""] ?? REFUSED;
+  const words = reasons[params.get("reason") ?? ""] ?? fallback;
   return (
     <AuthFrame title={<Trans id="auth.social.error.title">We could not sign you in</Trans>}>
       <ErrorPanel focusOnMount {...words} />

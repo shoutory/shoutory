@@ -9,9 +9,10 @@ import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
 import { authCopy } from "./auth-copy";
-import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
+import { AuthFrame, SubmitButton, useAction, useActions } from "./auth-frame";
 import { EmailLinkForm } from "./link";
 import { SocialButtons } from "./social";
+import { SsoEntry } from "./sso";
 
 const answer = z.union([
   z.object({ user: z.object({ id: z.string() }) }),
@@ -97,6 +98,7 @@ export function SignInPage() {
   const [password, setPassword] = useState("");
   const [byLink, setByLink] = useState(false);
   const submit = useRef<HTMLButtonElement>(null);
+  const company = useActions();
 
   const signIn = useAction(
     async () => navigate(await credentialsStep(email, password, returnTo)),
@@ -118,7 +120,7 @@ export function SignInPage() {
       <Form
         onSubmit={(event) => {
           event.preventDefault();
-          void signIn.run();
+          if (company.busy === null) void signIn.run();
         }}
         className="flex flex-col gap-5"
       >
@@ -142,6 +144,7 @@ export function SignInPage() {
       <Button data-testid="sign-in-by-link" onPress={() => setByLink(true)}>
         <Trans id="auth.sign_in.by_link">Email me a sign-in link</Trans>
       </Button>
+      <SsoEntry email={email} returnTo={returnTo} actions={company} otherBusy={signIn.pending} />
       <SocialButtons returnTo={returnTo} />
       {failure?.code === "email_not_verified" ? <ResendLink email={email} /> : null}
       {failure?.code === "password_reset_required" ? (

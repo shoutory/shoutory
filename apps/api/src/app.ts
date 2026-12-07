@@ -58,6 +58,7 @@ import { registerNotificationTargets } from "./routes/notices/targets.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerOrganizationMembers } from "./routes/organizations/members.js";
 import { registerOrganizations } from "./routes/organizations/organization.js";
+import { registerSso } from "./routes/organizations/sso.js";
 import { type CommentChallenge, registerPortalComments } from "./routes/portal/comments.js";
 import { registerPortalContacts } from "./routes/portal/contacts.js";
 import { registerPortalMedia } from "./routes/portal/media.js";
@@ -351,6 +352,7 @@ export function createApp(options: AppOptions): App {
   registerMembers(app, options.auth.ipHmac);
   registerRoles(app, options.auth);
   registerOrganizationMembers(app, options.auth, options.logger);
+  registerSso(app, options.auth);
   registerOperations(app, options.auth.ipHmac);
   registerAudit(app, auditDeps(options));
   registerNotices(app);

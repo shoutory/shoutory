@@ -53,7 +53,7 @@ export const linkSecondFactor = createAuthMiddleware(async (ctx) => {
   await ctx.setSignedCookie(cookie.name, identifier, ctx.context.secret, cookie.attributes);
   // A provider callback answers with a redirect the handler builds, so it only learns the challenge was set.
   if (ctx.path === CALLBACK_PATH) {
-    noteTwoFactor();
+    noteTwoFactor(identifier);
     return;
   }
   return ctx.json({ twoFactorRedirect: true });

@@ -10,11 +10,12 @@ import type { SocialId } from "./social-credentials.js";
 const DONE_PATH = "/auth/social/done";
 const FAILED_PATH = "/auth/social/error";
 const MFA_PATH = "/mfa";
-const ERROR_HEADERS = Symbol.for("better-call:api-error-headers");
+export const ERROR_HEADERS = Symbol.for("better-call:api-error-headers");
 
 const NAMES: Readonly<Record<SocialId, string>> = { google: "Google", github: "GitHub" };
 
 type Reason =
+  | "sso_required"
   | "unverified"
   | "not_linked"
   | "closed"
@@ -38,7 +39,7 @@ const LIBRARY_ERRORS: Readonly<Record<string, Reason>> = {
 };
 
 /** The browser is sent to a fixed place of the web app; nothing the provider or the library said is put in it. */
-function sendTo(ctx: Ctx, path: string, cookies: readonly string[], reason?: Reason): Response {
+export function sendTo(ctx: Ctx, path: string, cookies: readonly string[], reason?: string): Response {
   const target = new URL(path, ctx.auth.publicOrigin);
   if (reason !== undefined) target.searchParams.set("reason", reason);
   const response = new Response(null, { status: 302 });
@@ -49,7 +50,7 @@ function sendTo(ctx: Ctx, path: string, cookies: readonly string[], reason?: Rea
 }
 
 // A refused sign-in never carries a live session cookie, whatever the library set before it refused.
-const withoutSession = (cookies: readonly string[]): string[] =>
+export const withoutSession = (cookies: readonly string[]): string[] =>
   cookies.filter((line) => liveSessionCookie([line]) === undefined);
 
 const refuse = (ctx: Ctx, reason: Reason, cookies: readonly string[] = []): Response =>
@@ -111,7 +112,7 @@ const unlink: Handler = async (ctx) => {
 const CALLBACK_QUERY = ["code", "state", "error", "iss"] as const;
 const MAX_QUERY_VALUE = 2048;
 
-function callbackQuery(ctx: Ctx): Record<string, string> {
+export function callbackQuery(ctx: Ctx): Record<string, string> {
   const query: Record<string, string> = {};
   for (const key of CALLBACK_QUERY) {
     const value = ctx.c.req.query(key);
@@ -149,6 +150,7 @@ async function runLibraryCallback(ctx: Ctx, provider: SocialId, cell: SocialCell
 }
 
 function reasonOf(cell: SocialCell, error: string): Reason {
+  if (cell.enforced) return "sso_required";
   if (cell.unverified) return "unverified";
   if (error === "unable_to_create_user" && cell.email !== undefined && !cell.open) return "closed";
   return LIBRARY_ERRORS[error] ?? "provider_refused";

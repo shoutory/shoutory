@@ -43,7 +43,7 @@ const rowsOf = async (client: Pick<AppPool, "query">, userId: string): Promise<A
   ).rows as AccountRow[];
 
 // The caller rethrows the failure that led here; a failed rollback must not replace it.
-async function rolledBack(client: { query(text: string): Promise<unknown> }): Promise<boolean> {
+export async function rolledBack(client: { query(text: string): Promise<unknown> }): Promise<boolean> {
   try {
     await client.query("ROLLBACK");
     return true;

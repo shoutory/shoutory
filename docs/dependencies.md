@@ -194,6 +194,19 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   `kysely`, `nanostores` and `zod`, and the `@better-auth/*` packages of the same pin (`core`, `telemetry` and the
   `drizzle`, `kysely`, `memory`, `mongo` and `prisma` adapters). We import `better-auth/minimal`, which does not load Kysely.
 
+## jose 6.2.15
+
+- Used for: checking the id token of a company sign-in (`apps/api/src/auth/sso/`): `createRemoteJWKSet` with the
+  `customFetch` option over the egress client, and `jwtVerify` with the injected clock and an asymmetric algorithm
+  allowlist. It is imported nowhere else and is a direct dependency of `apps/api` at the exact pin the register names;
+  the same release is already installed under `better-auth`.
+- Licence: MIT. Published 2026-11-01, more than 14 days before adoption. No runtime dependencies.
+- Rejected: the Better-Auth sign-in plugins (the SSO package loads a SAML stack and fetches keys outside the egress
+  client; the generic OAuth plugin fetches discovery and keys with the global `fetch`) and a hand-written JWT check
+  (cryptography is not reinvented).
+- Advisories: VERIFY at the slice's review: the list of the `panva/jose` repository at 6.2.15 (access date to be
+  written in the review).
+
 ## Common-password list (data, packages/core)
 
 - Used for: the "bundled common-password list" of the password policy (`packages/core/src/password/`). It is data, not

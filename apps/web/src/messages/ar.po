@@ -12025,3 +12025,272 @@ msgstr "تعذّر تحميل الأدوار"
 #. js-lingui-explicit-id
 msgid "approval.roles_failed.meaning"
 msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.heading"
+msgstr "حساب الشركة"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.start"
+msgstr "سجّل الدخول بحساب شركتك"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.unverified.what"
+msgstr "لم يتحقق حساب شركتك من هذا البريد"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.unverified.meaning"
+msgstr "اطلب ممن يدير تسجيل الدخول في شركتك أن يتحقق منه، ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.no_access.what"
+msgstr "هذا التسجيل لا يمنحك الوصول"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.no_access.meaning"
+msgstr "لم تهيّئ مؤسستك مكاناً لهذا الحساب. اسأل أحد الملّاك. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.expired.what"
+msgstr "انتهت صلاحية تسجيل دخولك"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.expired.meaning"
+msgstr "ابدأ من جديد من صفحة تسجيل الدخول."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.refused.what"
+msgstr "لم يقبل حساب شركتك تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.refused.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى، أو اسأل من يديره."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.available"
+msgstr "تسجيل الدخول بحساب شركتك متاح لهذا العنوان."
+
+#. js-lingui-explicit-id
+msgid "org.sso.title"
+msgstr "تسجيل دخول الشركة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.need_admin"
+msgstr "يستطيع مالك المؤسسة أو مشرفها فقط رؤية هذه الصفحة."
+
+#. js-lingui-explicit-id
+msgid "org.sso.owners_only"
+msgstr "الملّاك وحدهم يديرون تسجيل دخول الشركة."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: data.provider.issuer
+msgid "org.sso.provider_read"
+msgstr "المزوّد: <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_step_up"
+msgstr "من يسجّل الدخول بحساب الشركة وحده ليست لديه خطوة ثانية لتأكيد التغيير في الوقت الحالي."
+
+#. js-lingui-explicit-id
+msgid "org.sso.provider"
+msgstr "المزوّد"
+
+#. js-lingui-explicit-id
+msgid "org.sso.issuer"
+msgstr "عنوان المُصدِر"
+
+#. js-lingui-explicit-id
+msgid "org.sso.client_id"
+msgstr "معرّف العميل"
+
+#. js-lingui-explicit-id
+msgid "org.sso.client_secret"
+msgstr "سرّ العميل"
+
+#. js-lingui-explicit-id
+msgid "org.sso.secret_note"
+msgstr "يُحفظ السرّ مختوماً ولا يُعرض مرة أخرى؛ أدخله من جديد لتغيير أي شيء هنا."
+
+#. js-lingui-explicit-id
+msgid "org.sso.groups"
+msgstr "حقل المجموعات"
+
+#. js-lingui-explicit-id
+msgid "org.sso.admin_switch"
+msgstr "السماح لمجموعة بمنح دور المشرف"
+
+#. js-lingui-explicit-id
+msgid "org.sso.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "org.sso.address.what"
+msgstr "هذا العنوان غير مسموح"
+
+#. js-lingui-explicit-id
+msgid "org.sso.address.meaning"
+msgstr "استخدم عنوان https على المنفذ 443. المزوّد على عنوان خاص يحتاج إلى قائمة السماح لدى المشغّل."
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_break_glass.what"
+msgstr "يلزم أولاً مالك للطوارئ"
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_break_glass.meaning"
+msgstr "سمِّ مالكاً لديه كلمة مرور وخطوة ثانية، ثم فعّل هذا. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "org.sso.domains"
+msgstr "النطاقات"
+
+#. js-lingui-explicit-id
+msgid "org.sso.domain"
+msgstr "النطاق"
+
+#. js-lingui-explicit-id
+msgid "org.sso.domain_add"
+msgstr "إضافة نطاق"
+
+#. js-lingui-explicit-id
+msgid "org.sso.domains_empty"
+msgstr "لا نطاق بعد. أضف نطاق عناوين البريد في شركتك."
+
+#. js-lingui-explicit-id
+msgid "org.sso.verified"
+msgstr "تم التحقق"
+
+#. js-lingui-explicit-id
+msgid "org.sso.not_verified"
+msgstr "لم يتم التحقق"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: row.record_name
+#. placeholder {1}: row.record_value ?? ""
+msgid "org.sso.record"
+msgstr "انشر سجل TXT على <0>{0}</0> بالقيمة <1>{1}</1>"
+
+#. js-lingui-explicit-id
+msgid "org.sso.check_now"
+msgstr "تحقّق الآن"
+
+#. js-lingui-explicit-id
+msgid "org.sso.check_missed"
+msgstr "لم يُعثر على السجل بعد. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "org.sso.require"
+msgstr "اشتراط تسجيل دخول الشركة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.stop_requiring"
+msgstr "إيقاف اشتراط تسجيل دخول الشركة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.require_title"
+msgstr "تغيير من يستطيع استخدام كلمة المرور"
+
+#. js-lingui-explicit-id
+msgid "org.sso.confirm"
+msgstr "تأكيد"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: row.people
+msgid "org.sso.impact_on"
+msgstr "{0, plural, zero {لا أحد على {where} سيستطيع بعد الآن استخدام كلمة مرور أو رابط.} one {شخص واحد على {where} لن يستطيع بعد الآن استخدام كلمة مرور أو رابط.} two {شخصان على {where} لن يستطيعا بعد الآن استخدام كلمة مرور أو رابط.} few {{shown} أشخاص على {where} لن يستطيعوا بعد الآن استخدام كلمة مرور أو رابط.} many {{shown} شخصاً على {where} لن يستطيعوا بعد الآن استخدام كلمة مرور أو رابط.} other {{shown} شخص على {where} لن يستطيعوا بعد الآن استخدام كلمة مرور أو رابط.}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: row.people
+msgid "org.sso.impact_off"
+msgstr "{0, plural, zero {لا أحد على {where} سيستعيد استخدام كلمة مرور أو رابط.} one {شخص واحد على {where} يستطيع استخدام كلمة مرور أو رابط من جديد.} two {شخصان على {where} يستطيعان استخدام كلمة مرور أو رابط من جديد.} few {{shown} أشخاص على {where} يستطيعون استخدام كلمة مرور أو رابط من جديد.} many {{shown} شخصاً على {where} يستطيعون استخدام كلمة مرور أو رابط من جديد.} other {{shown} شخص على {where} يستطيعون استخدام كلمة مرور أو رابط من جديد.}}"
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping"
+msgstr "ربط المجموعات"
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping_note"
+msgstr "لا يُستبدل دور حُدِّد يدوياً، ولا تجعل مجموعةٌ أحداً مالكاً."
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping_add"
+msgstr "حفظ الربط"
+
+#. js-lingui-explicit-id
+msgid "org.sso.group"
+msgstr "المجموعة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.group_role"
+msgstr "الدور"
+
+#. js-lingui-explicit-id
+msgid "org.sso.role.admin"
+msgstr "مشرف"
+
+#. js-lingui-explicit-id
+msgid "org.sso.role.member"
+msgstr "عضو"
+
+#. js-lingui-explicit-id
+msgid "org.sso.role.billing"
+msgstr "الفوترة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass"
+msgstr "ملّاك الطوارئ"
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass_note"
+msgstr "يستطيع مالكان على الأكثر تسجيل الدخول بكلمة مرور حين يكون تسجيل الدخول مشروطاً. يحتاج كل منهما إلى كلمة مرور وخطوة ثانية."
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass_add"
+msgstr "تسمية كمالك طوارئ"
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass_remove"
+msgstr "إزالة من ملّاك الطوارئ"
+
+#. js-lingui-explicit-id
+msgid "org.sso.lifetime"
+msgstr "مدة الجلسة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.hours"
+msgstr "الساعات قبل انتهاء جلسة الشركة (من 1 إلى 24)"
+
+#. js-lingui-explicit-id
+msgid "org.sso.hours_save"
+msgstr "حفظ المدة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.hours_bad"
+msgstr "أدخل عدداً صحيحاً من الساعات من {HOURS_MIN} إلى {HOURS_MAX}. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping_remove"
+msgstr "إزالة"
+
+#. js-lingui-explicit-id
+msgid "org.sso.mappings_empty"
+msgstr "لا يوجد ربط للمجموعات بعد. كل من يسجّل الدخول عضو."
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_provider.what"
+msgstr "احفظ المزوّد أولاً"
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_provider.meaning"
+msgstr "فعّل هذا بعد حفظ المزوّد. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "org.sso.required"
+msgstr "مطلوب"
+
+#. js-lingui-explicit-id
+msgid "org.sso.not_required"
+msgstr "غير مطلوب"
+
+#. js-lingui-explicit-id
+msgid "org.sso.saved"
+msgstr "تم الحفظ"

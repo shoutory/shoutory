@@ -12,6 +12,8 @@ export const SYSTEM_PURPOSES = [
   "heartbeat",
   "ledger",
   "credential_refresh",
+  "sso_domain_reverify",
+  "sso_sweep",
   "connect_challenge_poll",
   "provider_documents",
   "calendar_events",

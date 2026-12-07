@@ -451,6 +451,41 @@ describe("a server started with no composition", () => {
   });
 });
 
+// The server's own start-up gives the domain check its TXT lookup: without it the check answers service_unavailable.
+describe("a started server checks a company domain through its lookup", () => {
+  it("answers the check with a result of the lookup, never with unavailable", async () => {
+    const booted = await bootWith(undefined);
+    try {
+      const cookie = await sessionOn(booted.db, booted.base);
+      const domainId = await withAdminClient(testEnv, booted.db.name, async (admin) => {
+        const org = await admin.query(
+          "INSERT INTO app.organizations (name, slug, type) VALUES ('wired', 'wired', 'team') RETURNING id",
+        );
+        await admin.query(
+          `INSERT INTO app.organization_members (organization_id, user_id, org_role)
+             SELECT $1, id, 'owner' FROM auth."user" WHERE email = 'composition-1@example.test'`,
+          [org.rows[0].id],
+        );
+        const domain = await admin.query(
+          `INSERT INTO app.organization_sso_domains (organization_id, domain)
+             VALUES ($1, 'wired.example.test') RETURNING id`,
+          [org.rows[0].id],
+        );
+        return { org: org.rows[0].id as string, domain: domain.rows[0].id as string };
+      });
+      const answer = await fetch(
+        `${booted.base}/api/v1/organizations/${domainId.org}/sso/domains/${domainId.domain}/check`,
+        { method: "POST", headers: { ...WEB, cookie }, body: "{}" },
+      );
+      const body = (await answer.json()) as { error?: { code?: string } };
+      expect([answer.status, body.error?.code]).not.toContain("service_unavailable");
+      expect(answer.status).not.toBe(503);
+    } finally {
+      await booted.close();
+    }
+  });
+});
+
 describe("process entry start", () => {
   it("main starts on a migrated database, answers /healthz and /readyz and closes", async () => {
     const sink = io();

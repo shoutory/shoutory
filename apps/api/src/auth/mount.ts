@@ -23,6 +23,8 @@ import { AUTH_BASE, AUTH_PATHS } from "./paths.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.js";
 import { allowSignup } from "./signup-gate.js";
 import { SOCIAL_HANDLERS } from "./social-handlers.js";
+import { announceBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
+import { SSO_HANDLERS, ssoCallback } from "./sso/handlers.js";
 
 /**
  * A closed instance without an invitation for the address: the same throttles, password screen and one password hash
@@ -75,6 +77,7 @@ async function refuseBreached(ctx: Ctx, cookies: readonly string[]): Promise<nev
 const signIn: Handler = async (ctx) => {
   const email = text(ctx, "email");
   await ctx.auth.throttle.spendIp("login_ip", ctx.ip);
+  await refuseIfEnforced(ctx, email);
   if (!(await ctx.auth.throttle.tryAccount(email))) return refuseLocked(ctx);
   const { data, cookies } = await forward(ctx);
   await ctx.auth.throttle.refundAccount(email);
@@ -87,6 +90,7 @@ const signIn: Handler = async (ctx) => {
   if (created) {
     // The row comes first: no cookie leaves and no step-up is recorded for a sign-in that has no audit row.
     await audit(ctx, "auth.sign_in", created.userId, "password");
+    await announceBreakGlass(ctx, email);
     await ctx.auth.stepUp.record(created, "password");
   }
   // The first verified user becomes owner; this repeats the claim of the verification hook, which a failure can skip.
@@ -151,10 +155,17 @@ const revokeOthers: Handler = async (ctx) => {
   return respond(ctx.c, { data: { revoked: true } }, []);
 };
 
+// One return address for every provider: the company sign-in has its own steps after the library's.
+const CALLBACK = `GET ${AUTH_BASE}/callback/{id}`;
+const callback: Handler = (ctx) =>
+  ctx.c.req.param("id") === "sso" ? ssoCallback(ctx) : (SOCIAL_HANDLERS[CALLBACK] as Handler)(ctx);
+
 const HANDLERS: Readonly<Record<string, Handler>> = {
   ...CREDENTIAL_HANDLERS,
   ...LINK_HANDLERS,
   ...SOCIAL_HANDLERS,
+  ...SSO_HANDLERS,
+  [CALLBACK]: callback,
   [`POST ${AUTH_BASE}/sign-up/email`]: signUp,
   [`POST ${AUTH_BASE}/sign-in/email`]: signIn,
   [`POST ${AUTH_BASE}/sign-out`]: pass,

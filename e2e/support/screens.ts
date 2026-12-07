@@ -35,6 +35,7 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   admin: "the admin frame; its index only redirects to the flags screen",
   "auth/sign-in": "a redirect to the sign-in screen, for the link in a mailed message",
   "auth/social/done": "a moment of text before it sends the browser on to the start page",
+  "sso/done": "a moment of text before it sends the browser on to the page the person was going to",
 };
 
 // The mailed-link part the pages accept in shape: they open and consume nothing, so any 43 base64url characters show
@@ -1514,6 +1515,7 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   signedOut("social-error", "/auth/social/error", "/auth/social/error?reason=not_linked"),
+  signedOut("sso-error", "/sso/error", "/sso/error?reason=no_access"),
   signedOut("invite", "/invite/:token", `/invite/${LINK_PART}`),
   signedOut("org-invite", "/org-invite/:token", `/org-invite/${LINK_PART}`),
   signedOut("session-expired", "/session-expired"),
@@ -1837,6 +1839,7 @@ export const SCREENS: readonly Screen[] = [
   founder("connect-result", "/connect/result", () => "/connect/result?reason=rate_limited"),
   founder("clients", "/o/:org/clients", (c) => `/o/${c.organization}/clients`, ["clients-scroll"]),
   ...allClientsScreens(),
+  founder("org-sso", "/o/:org/sso", (c) => `/o/${c.organization}/sso`),
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
   founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),

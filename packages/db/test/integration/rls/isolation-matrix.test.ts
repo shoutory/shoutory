@@ -80,6 +80,58 @@ const REGISTRY: Record<string, Entry> = {
                  VALUES ('${OB}', 'org-inv-new@example.test', 'member', sha256(convert_to('${randomUUID()}', 'UTF8')),
                    now() + interval '1 day', '${UA}')`,
   },
+  "app.sso_providers": {
+    key: "organization_id",
+    a: OA,
+    b: OB,
+    seed: [
+      `INSERT INTO app.sso_providers (organization_id, issuer, client_id, secret_format_version, secret_key_id,
+         secret_iv, secret_ciphertext, secret_auth_tag, secret_wrap_iv, secret_wrap_tag, secret_wrapped_dek)
+         SELECT o, 'https://idp-' || o || '.example.test', 'client-' || o, 1, 'k1', '\\x000000000000000000000000'::bytea,
+           '\\x00'::bytea, '\\x00000000000000000000000000000000'::bytea, '\\x000000000000000000000000'::bytea,
+           '\\x00000000000000000000000000000000'::bytea, decode(repeat('00', 32), 'hex')
+         FROM (VALUES ('${OA}'::uuid), ('${OB}'::uuid)) AS v (o)`,
+    ],
+    insertForB:
+      () => `INSERT INTO app.sso_providers (organization_id, issuer, client_id, secret_format_version,
+         secret_key_id, secret_iv, secret_ciphertext, secret_auth_tag, secret_wrap_iv, secret_wrap_tag, secret_wrapped_dek)
+       VALUES ('${OB}', 'https://second.example.test', 'c', 1, 'k1', '\\x000000000000000000000000'::bytea, '\\x00'::bytea,
+         '\\x00000000000000000000000000000000'::bytea, '\\x000000000000000000000000'::bytea,
+         '\\x00000000000000000000000000000000'::bytea, decode(repeat('00', 32), 'hex'))`,
+  },
+  "app.sso_identity": {
+    key: "organization_id",
+    a: OA,
+    b: OB,
+    seed: [
+      `INSERT INTO app.sso_identity (issuer, sub, user_id, organization_id) VALUES
+         ('https://idp-a.example.test', 'sub-a', '${UA}', '${OA}'), ('https://idp-b.example.test', 'sub-b', '${UB}', '${OB}')`,
+    ],
+    insertForB: () => `INSERT INTO app.sso_identity (issuer, sub, user_id, organization_id)
+                 VALUES ('https://idp-b2.example.test', 'sub-b2', '${UA}', '${OB}')`,
+  },
+  "app.organization_sso_domains": {
+    key: "organization_id",
+    a: OA,
+    b: OB,
+    seed: [
+      `INSERT INTO app.organization_sso_domains (organization_id, domain) VALUES
+         ('${OA}', 'a.example.test'), ('${OB}', 'b.example.test')`,
+    ],
+    insertForB: () => `INSERT INTO app.organization_sso_domains (organization_id, domain)
+                 VALUES ('${OB}', 'b2.example.test')`,
+  },
+  "app.sso_group_mappings": {
+    key: "organization_id",
+    a: OA,
+    b: OB,
+    seed: [
+      `INSERT INTO app.sso_group_mappings (organization_id, idp_group, role_key) VALUES
+         ('${OA}', 'staff', 'member'), ('${OB}', 'staff', 'member')`,
+    ],
+    insertForB: () => `INSERT INTO app.sso_group_mappings (organization_id, idp_group, role_key)
+                 VALUES ('${OB}', 'ops', 'member')`,
+  },
   "app.workspaces": {
     key: "id",
     a: WA,
@@ -1041,6 +1093,10 @@ const SEED_ORDER = [
   "app.organizations",
   "app.organization_members",
   "app.organization_invitations",
+  "app.sso_providers",
+  "app.sso_identity",
+  "app.organization_sso_domains",
+  "app.sso_group_mappings",
   "app.workspaces",
   "app.roles",
   "app.workspace_members",
@@ -1128,10 +1184,11 @@ beforeAll(async () => {
     const db = await cloneTemplate(env, inject("shoutoryTemplate"));
     await withAdminClient(env, db.name, async (admin) => {
       await seed(admin);
-      // The idempotency keys and decision addresses carry no runtime grant (runtime-grants.test.ts); the matrix plants the read so its
-      // policies are the thing under test.
+      // The idempotency keys, decision addresses, company identities and group mappings carry no runtime read grant
+      // (runtime-grants.test.ts, sso-isolation.test.ts); the matrix plants the read so its policies are the thing under test.
       await admin.query(
-        "GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips, app.share_link_devices TO shoutory_app",
+        `GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips, app.share_link_devices,
+           app.sso_identity, app.sso_group_mappings TO shoutory_app`,
       );
       if (withGrants)
         await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${TABLES.join(", ")} TO shoutory_app`);
@@ -1286,7 +1343,11 @@ describe("empty, forged and missing context reads nothing", () => {
       const orgTable =
         table === "app.organizations" ||
         table === "app.organization_members" ||
-        table === "app.organization_invitations";
+        table === "app.organization_invitations" ||
+        table === "app.sso_providers" ||
+        table === "app.sso_identity" ||
+        table === "app.organization_sso_domains" ||
+        table === "app.sso_group_mappings";
       expect(counted.rows[0].n).toBe(orgOnly && orgTable ? 1 : 0);
     },
   );

@@ -229,6 +229,27 @@ const COLUMN_GRANTS = [
     "revoked_at",
     "invited_by",
   ].map((column) => `shoutory_app organization_invitations.${column} SELECT`),
+  // The app role never reads the sealed client secret of a provider, the domain's challenge digest, an organization's
+  // salt or a session's sealed refresh token.
+  ...[
+    "id",
+    "organization_id",
+    "issuer",
+    "client_id",
+    "groups_claim",
+    "admin_mapping_enabled",
+    "created_at",
+    "updated_at",
+  ].map((column) => `shoutory_app sso_providers.${column} SELECT`),
+  ...["id", "organization_id", "domain", "verified_at", "last_reverified_at", "enforced", "created_at"].map(
+    (column) => `shoutory_app organization_sso_domains.${column} SELECT`,
+  ),
+  ...["organization_id", "created_at"].map(
+    (column) => `shoutory_app organization_key_salts.${column} SELECT`,
+  ),
+  ...["session_id", "organization_id", "created_at"].map(
+    (column) => `shoutory_app sso_session_tokens.${column} SELECT`,
+  ),
 ];
 
 interface Held {

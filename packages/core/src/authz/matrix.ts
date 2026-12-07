@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   "audit.read",
   "portal.manage",
   "share.manage",
+  "sso.manage",
   "workspace.danger",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -29,6 +30,7 @@ export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 export const ADMIN_LACKS: readonly Permission[] = [
   "publish.override",
   "keys.auto_approve",
+  "sso.manage",
   "workspace.danger",
 ];
 

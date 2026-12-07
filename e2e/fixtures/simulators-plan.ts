@@ -10,10 +10,20 @@ export const BROWSER_ARGS_VARIABLE = "SHOUTORY_E2E_BROWSER_ARGS";
 // The feed the app reads is served here over https: a name the member types as a feed address.
 export const FEED_HOST = "feeds.test";
 
+// The company identity provider an organization signs in through. The client the spec types into the panel is fixed here
+// so the simulator and the spec agree; the person it signs in is fixed too. The company's own domain sits under the
+// provider's host, so the name looked up to verify it is one the telemetry spec already counts as a simulator name.
+export const OIDC_HOST = "idp.test";
+export const OIDC_CLIENT_ID = "e2e-company-client";
+export const OIDC_CLIENT_SECRET = `${OIDC_CLIENT_ID}-value`;
+export const OIDC_COMPANY_DOMAIN = `corp.${OIDC_HOST}`;
+export const OIDC_PERSON = { sub: "e2e-company-person", email: `person@${OIDC_COMPANY_DOMAIN}` } as const;
+
 // The Bluesky simulator's documents name these hosts themselves (its handle, PDS, authorization server and web DID), and
 // the adapter follows what they say, so the names cannot be chosen here.
 export const SIMULATOR_HOSTS = {
   feeds: [FEED_HOST],
+  oidc: [OIDC_HOST],
   telegram: ["api.telegram.org"],
   discord: ["discord.com"],
   mastodon: [MASTODON_HOST],

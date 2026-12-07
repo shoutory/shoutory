@@ -59,3 +59,21 @@ describe("egressResolveTxt (the _atproto lookup)", () => {
     },
   );
 });
+
+describe("egressResolveTxt reading a missing record as empty", () => {
+  it.each([
+    ["ENOTFOUND", []],
+    ["ENODATA", []],
+    ["ESERVFAIL", "dns"],
+    ["ETIMEOUT", "dns"],
+    ["EAI_AGAIN", "dns"],
+  ])("a %s lookup is %j", async (code, expected) => {
+    const policy = withAnswer(async () => {
+      throw Object.assign(new Error("queryTxt failed"), { code });
+    });
+    const answer = await egressResolveTxt("_shoutory-challenge.example.com", policy, {
+      absentIsEmpty: true,
+    }).catch((error: unknown) => (error as EgressError).class);
+    expect(answer).toEqual(expected);
+  });
+});

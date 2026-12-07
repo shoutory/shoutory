@@ -20,6 +20,7 @@ import { ResetPage } from "./auth/reset";
 import { SignInPage } from "./auth/sign-in";
 import { SignUpPage } from "./auth/sign-up";
 import { SocialDonePage, SocialErrorPage } from "./auth/social";
+import { SSO_REASONS, SSO_REFUSED } from "./auth/sso";
 import { StepUpProvider } from "./auth/step-up";
 import { TwoFactorSetupPage } from "./auth/two-factor-setup";
 import { VerifyPage } from "./auth/verify";
@@ -62,6 +63,7 @@ import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
 import { ClientsPage } from "./org/clients";
 import { OrganizationMembersPage } from "./org/members";
+import { OrganizationSsoPage } from "./org/sso";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
 import { AboutPage } from "./pages/about";
 import {
@@ -112,6 +114,7 @@ const TITLES = {
   shareConnect: msg({ id: "share.connect.title", message: "Connect your account" }),
   socialDone: msg({ id: "auth.social.done.title", message: "Finishing up" }),
   socialError: msg({ id: "auth.social.error.title", message: "We could not sign you in" }),
+  orgSso: msg({ id: "org.sso.title", message: "Company sign-in" }),
   sessionExpired: msg({ id: "system.session_expired.title", message: "Your session has ended" }),
   notFound: msg({ id: "system.not_found.title", message: "Page not found" }),
   workspace: msg({ id: "shell.workspace.title", message: "Workspace" }),
@@ -269,6 +272,13 @@ export const routes: RouteObject[] = [
       // The server sends the browser back here after a provider sign-in, with a reason word when it failed.
       { path: "auth/social/done", handle: handle(TITLES.socialDone), element: <SocialDonePage /> },
       { path: "auth/social/error", handle: handle(TITLES.socialError), element: <SocialErrorPage /> },
+      // The same for the company sign-in: the page is a fixed address, and a reason word says why it failed.
+      { path: "sso/done", handle: handle(TITLES.socialDone), element: <SocialDonePage /> },
+      {
+        path: "sso/error",
+        handle: handle(TITLES.socialError),
+        element: <SocialErrorPage reasons={SSO_REASONS} fallback={SSO_REFUSED} />,
+      },
       // The mailed link points at /auth/sign-in.
       { path: "auth/sign-in", loader: () => replace("/sign-in") },
       // The invitation page reads the session itself: a signed-out visitor must see it, not be sent away.
@@ -504,6 +514,11 @@ export const routes: RouteObject[] = [
                   isUnknownOrganization(shell, params.org),
                 ),
                 element: <OrganizationMembersPage />,
+              },
+              {
+                path: "o/:org/sso",
+                handle: titled(TITLES.orgSso, (shell, params) => isUnknownOrganization(shell, params.org)),
+                element: <OrganizationSsoPage />,
               },
               {
                 path: "o/:org/billing",

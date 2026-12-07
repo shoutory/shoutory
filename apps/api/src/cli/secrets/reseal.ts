@@ -60,6 +60,15 @@ const instanceAppAad = (row: Row, generation: number): Aad => ({
   generation,
 });
 
+// A company sign-in secret is sealed under its organization, bound to the provider (or to the session) it belongs to.
+const ssoAad = (row: Row, credentialKind: CredentialKind, generation: number): Aad => ({
+  formatVersion: FORMAT_VERSION,
+  scopeId: row.organization_id as string,
+  ownerId: row.id,
+  credentialKind,
+  generation,
+});
+
 const TABLES: readonly SealedTable[] = [
   {
     batch: "email_outbox_reseal_batch",
@@ -96,6 +105,22 @@ const TABLES: readonly SealedTable[] = [
     prefix: "secret_",
     generationOf: (row) => row.generation as number,
     aadOf: (row, generation) => notificationTargetAad(row.workspace_id as string, row.id, generation),
+    saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
+  },
+  {
+    batch: "sso_providers_reseal_batch",
+    write: "sso_providers_reseal_write",
+    prefix: "secret_",
+    generationOf: (row) => row.generation as number,
+    aadOf: (row, generation) => ssoAad(row, "sso_client_secret", generation),
+    saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
+  },
+  {
+    batch: "sso_session_tokens_reseal_batch",
+    write: "sso_session_tokens_reseal_write",
+    prefix: "secret_",
+    generationOf: (row) => row.generation as number,
+    aadOf: (row, generation) => ssoAad(row, "sso_refresh_token", generation),
     saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
   },
   {

@@ -14,10 +14,14 @@ export interface SocialCell {
   email?: string;
   /** Whether the sign-up gate lets that address create an account. */
   open: boolean;
+  /** The provider answered with an address on a domain that requires the company sign-in. */
+  enforced: boolean;
   /** The provider answered with an address it does not vouch for. */
   unverified: boolean;
   /** The second factor replaced the new session with a challenge. */
   twoFactor: boolean;
+  /** The identifier of the challenge that replaced the session. */
+  challenge?: string;
   userCreated: boolean;
   /** A provider identity was attached to an account that already existed. */
   linked: boolean;
@@ -29,6 +33,7 @@ const cells = new AsyncLocalStorage<SocialCell>();
 
 export const newSocialCell = (): SocialCell => ({
   open: false,
+  enforced: false,
   unverified: false,
   twoFactor: false,
   userCreated: false,
@@ -41,7 +46,15 @@ export const withSocialCell = <T>(cell: SocialCell, run: () => Promise<T>): Prom
 /** The library may create a user for the address the provider vouched for, when the gate allowed it. */
 export function socialSignupOpen(email: string): boolean {
   const cell = cells.getStore();
-  return cell !== undefined && cell.open && cell.email === email.toLowerCase();
+  return cell?.open === true && cell.email === email.toLowerCase();
+}
+
+/** A company sign-in decided that this address may get an account: the library may create the user. */
+export function openSignupFor(email: string): void {
+  const cell = cells.getStore();
+  if (!cell) return;
+  cell.email = email.toLowerCase();
+  cell.open = true;
 }
 
 export function noteUserCreated(): void {
@@ -56,10 +69,11 @@ export function noteAccountCreated(userId: string): void {
   cell.linkedUserId = userId;
 }
 
-export function noteTwoFactor(): boolean {
+export function noteTwoFactor(challenge: string): void {
   const cell = cells.getStore();
-  if (cell) cell.twoFactor = true;
-  return cell !== undefined;
+  if (!cell) return;
+  cell.twoFactor = true;
+  cell.challenge = challenge;
 }
 
 interface Profile {
@@ -73,7 +87,7 @@ interface Profile {
  * address is lowercased, and the sign-up gate is asked once for it.
  */
 async function identity(
-  gate: (email: string) => Promise<boolean>,
+  deps: Pick<Deps, "gate" | "enforced">,
   email: string,
   verified: boolean,
   profile: Profile,
@@ -86,7 +100,12 @@ async function identity(
   }
   const lowered = email.toLowerCase();
   cell.email = lowered;
-  cell.open = await gate(lowered);
+  // An address on a domain that requires the company sign-in makes no account and no session here.
+  if (await deps.enforced(lowered)) {
+    cell.enforced = true;
+    return null;
+  }
+  cell.open = await deps.gate(lowered);
   // The library keys the account on the subject in `data` (`sub` for Google, `id` for GitHub); each provider's own
   // profile type is far wider than the one field read, hence the cast.
   return {
@@ -137,21 +156,21 @@ export interface Deps {
   readonly credentials: SocialCredentials;
   readonly githubFetch: (request: EgressRequest) => Promise<EgressResponse>;
   readonly gate: (email: string) => Promise<boolean>;
+  /** Whether the address is on a domain that requires the company sign-in. */
+  readonly enforced: (email: string) => Promise<boolean>;
   readonly now: () => number;
   readonly publicOrigin: string;
 }
 
-const googleUserInfo =
-  ({ credentials, gate, now }: Deps) =>
-  async (tokens: { idToken?: string | undefined }) => {
-    const claims = readGoogleClaims(tokens.idToken, credentials.clientId("google"), now());
-    if (!claims?.email) return null;
-    return identity(gate, claims.email, claims.email_verified === true, {
-      id: claims.sub,
-      name: claims.name ?? "",
-      image: claims.picture,
-    });
-  };
+const googleUserInfo = (deps: Deps) => async (tokens: { idToken?: string | undefined }) => {
+  const claims = readGoogleClaims(tokens.idToken, deps.credentials.clientId("google"), deps.now());
+  if (!claims?.email) return null;
+  return identity(deps, claims.email, claims.email_verified === true, {
+    id: claims.sub,
+    name: claims.name ?? "",
+    image: claims.picture,
+  });
+};
 
 const githubProfile = z.object({
   id: z.union([z.number(), z.string()]),
@@ -188,7 +207,7 @@ const githubUserInfo = (deps: Deps) => async (tokens: { accessToken?: string | u
   if (!profile.success || !emails.success) return null;
   const primary = emails.data.find((entry) => entry.primary);
   if (!primary) return null;
-  return identity(deps.gate, primary.email, primary.verified, {
+  return identity(deps, primary.email, primary.verified, {
     id: String(profile.data.id),
     name: profile.data.name || profile.data.login || "",
     image: profile.data.avatar_url ?? undefined,

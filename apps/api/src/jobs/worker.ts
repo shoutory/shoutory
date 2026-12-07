@@ -4,6 +4,7 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { builtInManifests } from "@shoutory/provider-registry";
 import type { AdapterContext, AdapterMap } from "@shoutory/provider-sdk/adapter";
+import type { OperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { createRegistry, type Registry } from "@shoutory/provider-sdk/registry";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
@@ -41,6 +42,8 @@ import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
 import { sessionsRevokeHandler } from "./sessions-revoke.js";
+import { reverifyDomains } from "./sso-reverify.js";
+import { sweepSsoSessions } from "./sso-sweep.js";
 import { createTargetDelivery, type TargetDelivery } from "./target-delivery.js";
 import { recomputeZones } from "./zone-recompute.js";
 
@@ -75,6 +78,13 @@ export interface WorkerOptions {
   /** The egress client of each kind of team chat; absent, no delivery is sent and the rows wait. */
   readonly targetFetch?: TargetFetchFor;
   readonly targetDeliveryIntervalMs?: number;
+  /** What the company sign-in jobs reach the outside with; absent, they are not scheduled. */
+  readonly sso?: {
+    readonly resolveTxt: (name: string) => Promise<string[]>;
+    /** The provider calls of the session sweep, redirects refused and answers bounded. */
+    readonly fetch: typeof fetch;
+    readonly operator?: OperatorPolicy;
+  };
 }
 export interface StartedWorker {
   close(): Promise<void>;
@@ -193,6 +203,58 @@ async function scheduleManifestRecheck(
     {},
     { missed: "once" },
   );
+}
+
+async function scheduleSso(
+  boss: PgBoss,
+  options: {
+    pool: AppPool;
+    authPool: AppPool;
+    logger: Logger;
+    mail: Pick<WorkerOptions["mail"], "keys" | "pepper">;
+    sso: NonNullable<WorkerOptions["sso"]>;
+  },
+): Promise<void> {
+  const { pool, authPool, logger, mail, sso } = options;
+  const { resolveTxt } = sso;
+  await boss.work("sso_domain_reverify", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(logger, "sso_domain_reverify", async () => {
+      for (const job of jobs) parseJobPayload("sso_domain_reverify", job.data);
+      await reverifyDomains({ pool, logger, pepper: mail.pepper, resolveTxt });
+    }),
+  );
+  await boss.schedule("sso_domain_reverify", JOB_QUEUES.sso_domain_reverify.cron, {}, { missed: "once" });
+  await boss.work("sso_session_sweep", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(logger, "sso_session_sweep", async () => {
+      for (const job of jobs) parseJobPayload("sso_session_sweep", job.data);
+      await sweepSsoSessions({
+        pool,
+        authPool,
+        logger,
+        keys: mail.keys,
+        fetch: sso.fetch,
+        now: Date.now,
+        ...(sso.operator === undefined ? {} : { operator: sso.operator }),
+      });
+    }),
+  );
+  await boss.schedule("sso_session_sweep", JOB_QUEUES.sso_session_sweep.cron, {}, { missed: "once" });
+}
+
+// The jobs that run only in a worker that was given what they call out with.
+async function scheduleOptional(
+  boss: PgBoss,
+  options: Pick<WorkerOptions, "pool" | "authPool" | "logger" | "mail"> & {
+    registry: Registry;
+    feedFetch: WorkerOptions["feedFetch"] | undefined;
+    sso: WorkerOptions["sso"] | undefined;
+  },
+): Promise<void> {
+  const { pool, authPool, logger, registry, mail, feedFetch, sso } = options;
+  if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
+  if (sso) return scheduleSso(boss, { pool, authPool, logger, mail, sso });
+  await boss.unschedule("sso_domain_reverify");
+  await boss.unschedule("sso_session_sweep");
 }
 
 async function scheduleRefresh(
@@ -406,6 +468,7 @@ export async function startWorker({
   relayIntervalMs = RELAY_INTERVAL_MS,
   mailIntervalMs = RELAY_INTERVAL_MS,
   ledgerIntervalMs,
+  sso,
   ...chat
 }: WorkerOptions): Promise<StartedWorker> {
   const boss = createBoss(connectionString, (error) => logger.error({ err: error }, "job queue error"));
@@ -436,7 +499,7 @@ export async function startWorker({
     await register(boss, pool, logger, media, limits);
     await scheduleAuditClose(boss, { pool, logger, storage: media.storage, env: auditEnv });
     await scheduleManifestRecheck(boss, { pool, logger, registry });
-    if (feedFetch) await scheduleFeeds(boss, { pool, logger, registry, getFeed: feedFetch });
+    await scheduleOptional(boss, { pool, authPool, logger, registry, mail, feedFetch, sso });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });
     await beat();

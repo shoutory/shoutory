@@ -2,7 +2,7 @@ import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useRef, useState } from "react";
 import { Form } from "react-aria-components";
-import { useParams, useRouteLoaderData } from "react-router";
+import { Link, useParams, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
@@ -497,7 +497,14 @@ function Members({ org }: { org: Organization }) {
         <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
           <Trans id="org.members.title">Organization members</Trans>
         </h1>
-        {canManage ? <InviteButton org={org} onSent={() => setStamp((now) => now + 1)} /> : null}
+        {canManage ? (
+          <div className="flex flex-wrap items-center gap-4">
+            <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
+              <Trans id="org.sso.title">Company sign-in</Trans>
+            </Link>
+            <InviteButton org={org} onSent={() => setStamp((now) => now + 1)} />
+          </div>
+        ) : null}
       </div>
       {body}
     </>

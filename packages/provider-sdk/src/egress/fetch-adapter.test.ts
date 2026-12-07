@@ -66,6 +66,21 @@ describe("fetchOf", () => {
   });
 });
 
+describe("fetchOf options", () => {
+  it.each([
+    ["followRedirects false", { followRedirects: false }, { followRedirects: false }],
+    ["a size bound", { maxBytes: 65_536 }, { maxBytes: 65_536 }],
+  ] as const)("hands %s to the egress call", async (_title, options, expected) => {
+    const seen: EgressRequest[] = [];
+    const send = fetchOf(async (request) => {
+      seen.push(request);
+      return { status: 200, headers: {}, body: new Uint8Array() };
+    }, options);
+    await send("https://idp.fixture.example/.well-known/openid-configuration");
+    expect(seen[0]).toMatchObject(expected);
+  });
+});
+
 describe("fetchOf failures", () => {
   // [the egress failure, the error an adapter classifies]: nothing of the original travels on
   const FAILURES: [EgressErrorClass, "none" | "possible", { name?: string; code?: string }][] = [

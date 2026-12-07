@@ -6,6 +6,7 @@ import type { KeyProvider } from "@shoutory/core/keys";
 import type { AppPool, AuthDb } from "@shoutory/db/pool";
 import { authAccount, authSession, authTwoFactor, authUser, authVerification } from "@shoutory/db/schema";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
+import { createOperatorPolicy, type OperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import type { BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { betterAuth } from "better-auth/minimal";
@@ -33,6 +34,9 @@ import {
 } from "./social.js";
 import { createSocialAccounts, type SocialAccounts } from "./social-accounts.js";
 import { createSocialCredentials, type SocialCredentials } from "./social-credentials.js";
+import { ssoRequired } from "./sso/enforcement.js";
+import { ssoPlugin } from "./sso/plugin.js";
+import type { SsoConfig } from "./sso/provider.js";
 import { createStepUp, type StepUp } from "./step-up.js";
 import { createThrottle, type Throttle } from "./throttle.js";
 import { secondFactorThrottle } from "./two-factor.js";
@@ -66,6 +70,12 @@ export interface AuthOptions {
   readonly fetch: (request: EgressRequest) => Promise<EgressResponse>;
   /** Bound to the GitHub API host: the profile and address calls of a GitHub sign-in. */
   readonly githubFetch: (request: EgressRequest) => Promise<EgressResponse>;
+  /** The egress fetch of a company sign-in: discovery, keys, token and user-info calls, redirects refused. */
+  readonly ssoFetch?: typeof fetch;
+  /** The operator's egress policy; absent, the one with no private range allowed. */
+  readonly ssoOperator?: OperatorPolicy;
+  /** Reads the TXT records of a name through the egress client; absent, a domain cannot be checked. */
+  readonly ssoResolveTxt?: (name: string) => Promise<string[]>;
   readonly logger: Logger;
   readonly now?: () => number;
 }
@@ -83,6 +93,8 @@ export interface AuthService extends RouteAuth {
   readonly social: SocialCredentials;
   readonly logger: Logger;
   readonly socialAccounts: SocialAccounts;
+  /** What a company sign-in reaches the outside with. */
+  readonly sso: SsoRuntime;
   /** The first verified user becomes instance owner; the call is idempotent. */
   claimOwner(userId: string): Promise<void>;
   signupGate(email: string): Promise<boolean>;
@@ -106,10 +118,22 @@ export interface AuthService extends RouteAuth {
   audit(entry: AuditEntry): Promise<void>;
 }
 
+interface SsoRuntime {
+  readonly operator: OperatorPolicy;
+  readonly fetch: typeof fetch | undefined;
+  readonly resolveTxt: ((name: string) => Promise<string[]>) | undefined;
+  /** The auth role: the steps of a company sign-in that run before a session exists. */
+  readonly pool: AuthOptions["pool"];
+  /** One organization's provider with its secret open, or nothing when it is gone or its secret cannot be opened. */
+  readonly provider: (providerId: string) => Promise<SsoConfig | undefined>;
+}
+
+const noEgress: typeof fetch = () => Promise.reject(new TypeError("no egress is configured"));
+
 export interface AuditEntry {
   readonly action: Extract<AuditAction, `auth.${string}`>;
   readonly userId: string;
-  readonly method: "password" | "totp" | "backup_code" | "magic_link" | "social";
+  readonly method: "password" | "totp" | "backup_code" | "magic_link" | "social" | "sso";
   /** The provider of a social sign-in, link or unlink. */
   readonly provider?: string;
   readonly requestId: string;
@@ -245,7 +269,13 @@ const ACCOUNT = {
   updateAccountOnSignIn: false,
 } satisfies BetterAuthOptions["account"];
 
-function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttle, social: SocialDeps) {
+function createLibrary(
+  options: AuthOptions,
+  effects: Effects,
+  throttle: Throttle,
+  social: SocialDeps,
+  sso: ReturnType<typeof ssoPlugin>["plugin"],
+) {
   return betterAuth({
     baseURL: options.publicOrigin,
     secret: options.secret,
@@ -258,6 +288,7 @@ function createLibrary(options: AuthOptions, effects: Effects, throttle: Throttl
     plugins: [
       twoFactor({ issuer: ISSUER, backupCodeOptions: { storeBackupCodes: "encrypted" } }),
       magicLinkPlugin(options, effects),
+      sso,
     ],
     hooks: { before: secondFactorThrottle(throttle), after: linkSecondFactor },
     verification: { storeIdentifier: "hashed" },
@@ -352,6 +383,64 @@ const effectsOf = (options: AuthOptions, deps: MailDeps): Effects => ({
   },
 });
 
+// The library with the company sign-in plugin in it, and what the routes need to reach the same provider.
+function libraryWithSso(
+  options: AuthOptions,
+  parts: { effects: Effects; throttle: Throttle; social: SocialCredentials; now: () => number },
+  signupGate: (email: string) => Promise<boolean>,
+) {
+  const operator = options.ssoOperator ?? createOperatorPolicy({ allowCidrs: [] });
+  const company = ssoPlugin({
+    pool: options.pool,
+    keys: options.keys,
+    fetch: options.ssoFetch ?? noEgress,
+    operator,
+    now: parts.now,
+  });
+  const library = createLibrary(
+    options,
+    parts.effects,
+    parts.throttle,
+    {
+      credentials: parts.social,
+      githubFetch: options.githubFetch,
+      gate: signupGate,
+      enforced: (email) => ssoRequired(options.pool, email),
+      now: parts.now,
+      publicOrigin: options.publicOrigin,
+    },
+    company.plugin,
+  );
+  const sso: SsoRuntime = {
+    operator,
+    fetch: options.ssoFetch,
+    resolveTxt: options.ssoResolveTxt,
+    provider: company.config,
+    pool: options.pool,
+  };
+  return { library, sso };
+}
+
+// A failed write answers 503: an identity proof is never granted without its record.
+const auditWriter =
+  (pool: AuthOptions["pool"], ipHmac: (address: string) => Buffer): AuthService["audit"] =>
+  async ({ action, userId, method, provider, requestId, clientAddress }) => {
+    try {
+      await pool.query("SELECT app.audit_insert_instance($1, 'user', $2, $3, $4, $5)", [
+        action,
+        userId,
+        requestId,
+        ipHmac(clientAddress),
+        JSON.stringify(provider === undefined ? { method } : { method, provider }),
+      ]);
+    } catch (error) {
+      throw new Refusal("service_unavailable", "the audit write failed", {
+        cause: error,
+        details: { cause: "audit_unavailable" },
+      });
+    }
+  };
+
 export function createAuth(options: AuthOptions): AuthService {
   const deps = { keys: options.keys, pepper: options.pepper };
   const effects = effectsOf(options, deps);
@@ -359,13 +448,7 @@ export function createAuth(options: AuthOptions): AuthService {
   const now = options.now ?? Date.now;
   const social = createSocialCredentials(options.pool, options.keys, options.logger, now);
   const signupGate = signupGateOf(options.pool);
-  const library = createLibrary(options, effects, throttle, {
-    credentials: social,
-    githubFetch: options.githubFetch,
-    gate: signupGate,
-    now,
-    publicOrigin: options.publicOrigin,
-  });
+  const { library, sso } = libraryWithSso(options, { effects, throttle, social, now }, signupGate);
   const stepUp = createStepUp(options.pool);
   const ipHmac = auditIpHmac(options.pepper);
   return {
@@ -378,7 +461,15 @@ export function createAuth(options: AuthOptions): AuthService {
     social,
     logger: options.logger,
     socialAccounts: createSocialAccounts(options.pool),
-    resolveSession: (headers) => readSession(library, headers, now),
+    sso,
+    resolveSession: (headers) =>
+      readSession(library, headers, now, async (sessionId) => {
+        const found = await options.pool.query<{ cap: Date | null }>(
+          "SELECT app.sso_session_cap($1) AS cap",
+          [sessionId],
+        );
+        return found.rows[0]?.cap ?? null;
+      }),
     requireStepUp: (session) => stepUp.require(session),
     claimOwner: effects.claimOwner,
     signupGate,
@@ -387,21 +478,6 @@ export function createAuth(options: AuthOptions): AuthService {
     ipHmac,
     now,
     bucketKey: (scope, subject) => pepperDigest(options.pepper, scope, subject),
-    audit: async ({ action, userId, method, provider, requestId, clientAddress }) => {
-      try {
-        await options.pool.query("SELECT app.audit_insert_instance($1, 'user', $2, $3, $4, $5)", [
-          action,
-          userId,
-          requestId,
-          ipHmac(clientAddress),
-          JSON.stringify(provider === undefined ? { method } : { method, provider }),
-        ]);
-      } catch (error) {
-        throw new Refusal("service_unavailable", "the audit write failed", {
-          cause: error,
-          details: { cause: "audit_unavailable" },
-        });
-      }
-    },
+    audit: auditWriter(options.pool, ipHmac),
   };
 }

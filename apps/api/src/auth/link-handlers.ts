@@ -7,6 +7,7 @@ import { audit, type Ctx, type Handler, libraryHeaders, respond, sessionAfter, t
 import { MAGIC_LINK_SECONDS, withNonce } from "./magic-link.js";
 import { AUTH_BASE } from "./paths.js";
 import { revokeSession } from "./sessions.js";
+import { announceBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
 
 const NONCE_BYTES = 24;
 
@@ -22,6 +23,7 @@ const requestLink: Handler = async (ctx) => {
   const email = text(ctx, "email").toLowerCase();
   await ctx.auth.throttle.spend("magic_link_send_email", email);
   await ctx.auth.throttle.spendIp("magic_link_send_ip", ctx.ip);
+  await refuseIfEnforced(ctx, email);
   const nonce = randomBytes(NONCE_BYTES).toString("base64url");
   try {
     await mailFor(ctx, email, nonce);
@@ -79,8 +81,11 @@ const confirmLink: Handler = async (ctx) => {
   try {
     const created = await sessionAfter(ctx, cookies);
     if (!created) throw new Refusal("internal_error", "the link's session could not be read back");
+    // A link sent before the domain was enforced is spent here and makes no session.
+    await refuseIfEnforced(ctx, created.email);
     // The row comes first: no cookie leaves for a sign-in that has no audit row.
     await audit(ctx, "auth.sign_in", created.userId, "magic_link");
+    await announceBreakGlass(ctx, created.email);
     if (existing) await revokeSession(ctx.auth, existing, existing.id);
     // Repeats the claim of the verification hook, which a failure can skip, as the password sign-in does.
     await ctx.auth.claimOwner(created.userId);

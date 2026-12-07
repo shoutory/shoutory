@@ -12027,3 +12027,272 @@ msgstr "We could not load the roles"
 #. js-lingui-explicit-id
 msgid "approval.roles_failed.meaning"
 msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.heading"
+msgstr "Company account"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.start"
+msgstr "Sign in with your company account"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.unverified.what"
+msgstr "Your company account has not verified this email"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.unverified.meaning"
+msgstr "Ask the person who runs your company sign-in to verify it, then try again."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.no_access.what"
+msgstr "This sign-in does not give you access"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.no_access.meaning"
+msgstr "Your organization has not made room for this account. Ask an Owner. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.expired.what"
+msgstr "Your sign-in expired"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.expired.meaning"
+msgstr "Start again from the sign-in page."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.refused.what"
+msgstr "Your company account did not accept the sign-in"
+
+#. js-lingui-explicit-id
+msgid "auth.sso.refused.meaning"
+msgstr "Nothing was changed. Try again, or ask the person who runs it."
+
+#. js-lingui-explicit-id
+msgid "auth.sso.available"
+msgstr "Sign in with your company account is available for this address."
+
+#. js-lingui-explicit-id
+msgid "org.sso.title"
+msgstr "Company sign-in"
+
+#. js-lingui-explicit-id
+msgid "org.sso.need_admin"
+msgstr "Only an owner or admin of this organization can see this page."
+
+#. js-lingui-explicit-id
+msgid "org.sso.owners_only"
+msgstr "Only Owners manage company sign-in."
+
+#. js-lingui-explicit-id
+#. placeholder {0}: data.provider.issuer
+msgid "org.sso.provider_read"
+msgstr "Provider: <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_step_up"
+msgstr "People who sign in only with the company account have no second step to confirm a change at this time."
+
+#. js-lingui-explicit-id
+msgid "org.sso.provider"
+msgstr "Provider"
+
+#. js-lingui-explicit-id
+msgid "org.sso.issuer"
+msgstr "Issuer address"
+
+#. js-lingui-explicit-id
+msgid "org.sso.client_id"
+msgstr "Client ID"
+
+#. js-lingui-explicit-id
+msgid "org.sso.client_secret"
+msgstr "Client secret"
+
+#. js-lingui-explicit-id
+msgid "org.sso.secret_note"
+msgstr "The secret is kept sealed and never shown again; enter it again to change anything here."
+
+#. js-lingui-explicit-id
+msgid "org.sso.groups"
+msgstr "Groups claim"
+
+#. js-lingui-explicit-id
+msgid "org.sso.admin_switch"
+msgstr "Let a group give the Admin role"
+
+#. js-lingui-explicit-id
+msgid "org.sso.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "org.sso.address.what"
+msgstr "This address is not allowed"
+
+#. js-lingui-explicit-id
+msgid "org.sso.address.meaning"
+msgstr "Use an https address on port 443. A provider on a private address needs the operator's allowlist."
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_break_glass.what"
+msgstr "A break-glass Owner is needed first"
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_break_glass.meaning"
+msgstr "Name an Owner who has a password and a second factor, then turn this on. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.sso.domains"
+msgstr "Domains"
+
+#. js-lingui-explicit-id
+msgid "org.sso.domain"
+msgstr "Domain"
+
+#. js-lingui-explicit-id
+msgid "org.sso.domain_add"
+msgstr "Add domain"
+
+#. js-lingui-explicit-id
+msgid "org.sso.domains_empty"
+msgstr "No domain yet. Add the domain of your company email addresses."
+
+#. js-lingui-explicit-id
+msgid "org.sso.verified"
+msgstr "Verified"
+
+#. js-lingui-explicit-id
+msgid "org.sso.not_verified"
+msgstr "Not verified"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: row.record_name
+#. placeholder {1}: row.record_value ?? ""
+msgid "org.sso.record"
+msgstr "Publish a TXT record on <0>{0}</0> with the value <1>{1}</1>"
+
+#. js-lingui-explicit-id
+msgid "org.sso.check_now"
+msgstr "Check now"
+
+#. js-lingui-explicit-id
+msgid "org.sso.check_missed"
+msgstr "The record was not found yet. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.sso.require"
+msgstr "Require company sign-in"
+
+#. js-lingui-explicit-id
+msgid "org.sso.stop_requiring"
+msgstr "Stop requiring company sign-in"
+
+#. js-lingui-explicit-id
+msgid "org.sso.require_title"
+msgstr "Change who can use a password"
+
+#. js-lingui-explicit-id
+msgid "org.sso.confirm"
+msgstr "Confirm"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: row.people
+msgid "org.sso.impact_on"
+msgstr "{0, plural, one {{shown} person on {where} can no longer use a password or a link.} other {{shown} people on {where} can no longer use a password or a link.}}"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: row.people
+msgid "org.sso.impact_off"
+msgstr "{0, plural, one {{shown} person on {where} can use a password or a link again.} other {{shown} people on {where} can use a password or a link again.}}"
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping"
+msgstr "Group mapping"
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping_note"
+msgstr "A role set by hand is never overwritten, and a group never makes an Owner."
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping_add"
+msgstr "Save mapping"
+
+#. js-lingui-explicit-id
+msgid "org.sso.group"
+msgstr "Group"
+
+#. js-lingui-explicit-id
+msgid "org.sso.group_role"
+msgstr "Role"
+
+#. js-lingui-explicit-id
+msgid "org.sso.role.admin"
+msgstr "Admin"
+
+#. js-lingui-explicit-id
+msgid "org.sso.role.member"
+msgstr "Member"
+
+#. js-lingui-explicit-id
+msgid "org.sso.role.billing"
+msgstr "Billing"
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass"
+msgstr "Break-glass Owners"
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass_note"
+msgstr "At most two Owners can still sign in with a password when sign-in is required. Each needs a password and a second factor."
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass_add"
+msgstr "Name as break-glass"
+
+#. js-lingui-explicit-id
+msgid "org.sso.break_glass_remove"
+msgstr "Remove as break-glass"
+
+#. js-lingui-explicit-id
+msgid "org.sso.lifetime"
+msgstr "Session lifetime"
+
+#. js-lingui-explicit-id
+msgid "org.sso.hours"
+msgstr "Hours before a company session ends (1 to 24)"
+
+#. js-lingui-explicit-id
+msgid "org.sso.hours_save"
+msgstr "Save lifetime"
+
+#. js-lingui-explicit-id
+msgid "org.sso.hours_bad"
+msgstr "Enter a whole number of hours from {HOURS_MIN} to {HOURS_MAX}. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.sso.mapping_remove"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "org.sso.mappings_empty"
+msgstr "No group mapping yet. Everyone who signs in is a member."
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_provider.what"
+msgstr "Save the provider first"
+
+#. js-lingui-explicit-id
+msgid "org.sso.no_provider.meaning"
+msgstr "Turn this on after the provider is saved. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.sso.required"
+msgstr "Required"
+
+#. js-lingui-explicit-id
+msgid "org.sso.not_required"
+msgstr "Not required"
+
+#. js-lingui-explicit-id
+msgid "org.sso.saved"
+msgstr "Saved"

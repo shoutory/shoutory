@@ -192,6 +192,7 @@ export const organizations = app.table("organizations", {
   planRef: text("plan_ref"),
   deletionRequestedAt: stamp("deletion_requested_at"),
   auditRetentionFloorMonths: integer("audit_retention_floor_months").notNull().default(12),
+  ssoSessionMaxHours: integer("sso_session_max_hours").notNull().default(12),
 });
 
 export const organizationMembers = app.table(
@@ -202,6 +203,8 @@ export const organizationMembers = app.table(
       .references(() => organizations.id, { onDelete: "cascade" }),
     userId: userId(),
     orgRole: text("org_role").notNull(),
+    orgRoleManual: boolean("org_role_manual").notNull().default(false),
+    breakGlass: boolean("break_glass").notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.organizationId, table.userId] })],
 );

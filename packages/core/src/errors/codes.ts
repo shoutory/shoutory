@@ -19,6 +19,7 @@ export const errorCodeSchema = z.enum([
   "link_unusable",
   "step_up_required",
   "password_reset_required",
+  "sso_required",
   "too_many_requests",
   "service_unavailable",
   "internal_error",

@@ -67,6 +67,7 @@ services:
       default:
         aliases:
           - feeds.test
+          - idp.test
           - api.telegram.org
           - discord.com
           - social.test

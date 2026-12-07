@@ -274,6 +274,8 @@ const PUBLIC = [
   "/api/auth/callback/{id}",
   "/api/auth/social/providers",
   "/api/auth/social/start",
+  "/api/auth/sso/discover",
+  "/api/auth/sso/start",
 ];
 
 const STEP_UP = [

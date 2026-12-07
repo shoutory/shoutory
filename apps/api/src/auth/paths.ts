@@ -168,6 +168,20 @@ export const AUTH_PATHS: readonly AuthPath[] = [
   },
   {
     method: "POST",
+    path: `${AUTH_BASE}/sso/discover`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({ email }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/sso/start`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({ email }),
+  },
+  {
+    method: "POST",
     path: `${AUTH_BASE}/social/link`,
     policy: "step_up",
     ours: true,

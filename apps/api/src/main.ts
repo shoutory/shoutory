@@ -147,9 +147,29 @@ function providerFetch(config: Config) {
   };
 }
 
+// A company sign-in reaches its provider only through the operator's policy: a redirect is refused, and a document,
+// a key set or a token answer larger than this is too large to be one.
+const SSO_ANSWER_BYTES = 262_144;
+const SSO_TIMEOUT_MS = 10_000;
+
+function ssoEgress(config: Config): typeof fetch {
+  return fetchOf(importFetch(config), {
+    followRedirects: false,
+    maxBytes: SSO_ANSWER_BYTES,
+    timeoutMs: SSO_TIMEOUT_MS,
+  });
+}
+
 function providerTxt(config: Config) {
   const operator = operatorOf(config);
   return (name: string) => egressResolveTxt(name, operator);
+}
+
+// A company domain with no challenge record is a name that answers "no such record"; only that reads as empty, so a
+// resolver that failed never lapses a verified domain.
+function domainTxt(config: Config) {
+  const operator = operatorOf(config);
+  return (name: string) => egressResolveTxt(name, operator, { absentIsEmpty: true });
 }
 
 function builtInProviders(): Record<string, HealthProvider> {
@@ -212,6 +232,9 @@ function createServerAuth(
     appPool: pools.pool,
     fetch: boundEgress(config),
     githubFetch: githubEgress(config),
+    ssoFetch: ssoEgress(config),
+    ssoOperator: operatorOf(config),
+    ssoResolveTxt: domainTxt(config),
     logger,
   });
 }
@@ -340,6 +363,7 @@ async function startWorkerRole(
       resolveTxt: providerTxt(config),
       feedFetch: importFetch(config),
       targetFetch: targetEgress(config),
+      sso: { resolveTxt: domainTxt(config), fetch: ssoEgress(config), operator: operatorOf(config) },
     });
     logger.info({ role }, "worker started");
     return {

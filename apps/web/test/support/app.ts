@@ -171,6 +171,11 @@ export interface Api {
   invitations?: Answer;
   orgMembers?: Answer;
   orgInvitations?: Answer;
+  ssoDiscover?: Answer;
+  ssoStart?: Answer;
+  ssoConfig?: Answer;
+  ssoWrite?: Answer;
+  ssoCheck?: Answer;
   inviteToOrg?: Answer;
   removeOrgMember?: Answer;
   revokeOrgInvitation?: Answer;
@@ -572,10 +577,28 @@ export const ORG_INVITATIONS = [
   { id: "oi2", email: "old-org@example.test", org_role: "admin", expires_at: "2026-11-01T10:00:00.000Z" },
 ];
 
+export const SSO_CONFIG = {
+  can_manage: true,
+  session_max_hours: 12,
+  provider: null,
+  domains: [],
+  mappings: [],
+  owners: [{ user_id: "u1", name: "Person Sample", break_glass: false }],
+};
+
 function organizationAnswers(api: Api, pathname: string, method: string): Answer | undefined {
   const base = "/api/v1/organizations/o1";
-  const route = pathname.replace(/\/(members|invitations)\/[^/]+$/, "/$1/*");
+  const route = pathname.replace(/\/(members|invitations|break-glass)\/[^/]+$/, "/$1/*");
+  const writes = api.ssoWrite ?? (() => json({ data: null }));
   const answers: Record<string, Answer> = {
+    [`${base}/sso:GET`]: api.ssoConfig ?? (() => json({ data: SSO_CONFIG })),
+    [`${base}/sso/provider:PUT`]: writes,
+    [`${base}/sso/domains:POST`]: writes,
+    [`${base}/sso/domains/d1/enforcement:PUT`]: writes,
+    [`${base}/sso/domains/d1/check:POST`]: api.ssoCheck ?? (() => json({ data: { verified: false } })),
+    [`${base}/sso/break-glass/*:PUT`]: writes,
+    [`${base}/sso/mappings:PUT`]: writes,
+    [`${base}/sso/session-lifetime:PUT`]: writes,
     [`${base}/members:GET`]: api.orgMembers ?? (() => page(orgMembersFor("owner"))),
     [`${base}/members/*:DELETE`]: api.removeOrgMember ?? (() => json({ data: null })),
     [`${base}/invitations:GET`]: api.orgInvitations ?? (() => page(ORG_INVITATIONS)),
@@ -810,6 +833,8 @@ function socialAnswers(api: Api): Record<string, Answer> {
     "/api/auth/social/start": api.socialStart ?? toProvider,
     "/api/auth/social/link": api.socialLink ?? toProvider,
     "/api/auth/social/unlink": api.socialUnlink ?? (() => json({ status: true })),
+    "/api/auth/sso/discover": api.ssoDiscover ?? (() => json({ sso: false })),
+    "/api/auth/sso/start": api.ssoStart ?? (() => json({ url: "https://idp.example.test/authorize" })),
     "/api/v1/admin/social-providers/google:PUT": api.setSocial ?? configured,
     "/api/v1/admin/social-providers/github:PUT": api.setSocial ?? configured,
   };

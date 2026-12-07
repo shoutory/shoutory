@@ -23,10 +23,15 @@ export type SessionResolver = (headers: Headers) => Promise<ResolvedSession | nu
 export const SESSION_CAP_MS = 30 * 24 * 60 * 60 * 1000;
 
 // A failing database is a 503 (the cause chain is read), never a 401.
+/**
+ * The session of the person that the headers carry, or none. A session made by a company sign-in also ends at the
+ * lifetime of the organization that made it, counted from its creation, whatever the library's own refresh did.
+ */
 export async function readSession(
   library: BetterAuthInstance,
   headers: Headers,
   now: () => number,
+  ssoCap: (sessionId: string) => Promise<Date | null>,
 ): Promise<ResolvedSession | null> {
   try {
     // A page checking when its session ends is not the person's activity, so that check must not extend it.
@@ -38,8 +43,13 @@ export async function readSession(
     });
     if (!found.response) return null;
     const { session, user } = found.response;
+    const company = await ssoCap(session.id);
+    const limit = Math.min(
+      new Date(session.createdAt).getTime() + SESSION_CAP_MS,
+      company === null ? Number.POSITIVE_INFINITY : company.getTime(),
+    );
     // Written so that an age that cannot be computed (NaN) is over the cap: the check fails closed.
-    if (!(now() - new Date(session.createdAt).getTime() < SESSION_CAP_MS)) {
+    if (!(now() < limit)) {
       const context = await library.$context;
       await context.adapter.delete({ model: "session", where: [{ field: "id", value: session.id }] });
       return null;
@@ -53,9 +63,7 @@ export async function readSession(
         emailVerified: user.emailVerified,
         twoFactorEnabled: user.twoFactorEnabled === true,
         // A refresh may push the stored expiry past the cap; what the session reports never does.
-        expiresAt: new Date(
-          Math.min(session.expiresAt.getTime(), new Date(session.createdAt).getTime() + SESSION_CAP_MS),
-        ),
+        expiresAt: new Date(Math.min(session.expiresAt.getTime(), limit)),
       },
       cookies: sessionCookies(found.headers),
     };

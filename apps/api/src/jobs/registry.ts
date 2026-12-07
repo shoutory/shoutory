@@ -18,6 +18,10 @@ export const JOB_QUEUES = {
   // Scheduled only for the filesystem driver.
   sweep_upload_parts: { payload: z.strictObject({}), cron: "23 3 * * *" },
   credential_refresh: { payload: z.strictObject({}), cron: "* * * * *" },
+  // Domains of a company sign-in are looked at again after 30 days; the daily run takes those that are due.
+  sso_domain_reverify: { payload: z.strictObject({}), cron: "43 4 * * *" },
+  // Each provider is asked every 15 minutes whether a person it signed in still has access.
+  sso_session_sweep: { payload: z.strictObject({}), cron: "*/15 * * * *" },
   // Each run polls every two seconds for under a minute, so a word typed into a chat is seen within seconds.
   connect_challenge_poll: { payload: z.strictObject({}), cron: "* * * * *" },
   // The definer cuts each member's period itself, so a missed minute is caught up by the next run.

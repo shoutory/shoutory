@@ -33,7 +33,9 @@ type Scope =
   | "share_comment"
   | "connect_link_ip"
   | "connect_link"
-  | "connect_link_callback";
+  | "connect_link_callback"
+  | "sso_discover_ip"
+  | "sso_start_ip";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;

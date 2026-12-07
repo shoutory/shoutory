@@ -25,6 +25,7 @@ const PUBLIC: Record<ErrorCode, { status: ContentfulStatusCode; message: string 
   link_unusable: { status: 400, message: "The link can no longer be used." },
   step_up_required: { status: 403, message: "Confirm your identity again to continue." },
   password_reset_required: { status: 403, message: "Reset your password to continue." },
+  sso_required: { status: 403, message: "Sign in with your company account." },
   too_many_requests: { status: 429, message: "Too many requests. Try again later." },
   service_unavailable: { status: 503, message: "The service is not available right now." },
   internal_error: { status: 500, message: "Something went wrong." },

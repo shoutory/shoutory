@@ -614,6 +614,41 @@ const ACCOUNT_SECURITY = template({
   },
 });
 
+// The two company sign-in mails every Owner of an organization gets; they name the change in words and carry no link.
+const ssoNotice = (copy: Record<MailLocale, { subject: string; text: string }>) =>
+  template({
+    class: "transactional",
+    sealedLink: false,
+    vars: z.strictObject({}),
+    copy: {
+      en: { subject: () => copy.en.subject, text: () => `${copy.en.text}\n` },
+      ar: { subject: () => copy.ar.subject, text: () => `${copy.ar.text}\n` },
+    },
+  });
+
+const SSO_NOTICES = {
+  sso_enforcement_dropped: ssoNotice({
+    en: {
+      subject: "Company sign-in is no longer required for a domain",
+      text: "A domain of your organization could not be verified again, so company sign-in is no longer required for it. People on that domain can sign in with a password or a link until an Owner verifies the domain and turns the requirement on again.",
+    },
+    ar: {
+      subject: "لم يعد تسجيل الدخول بحساب الشركة مطلوباً لأحد النطاقات",
+      text: "تعذّر التحقق من أحد نطاقات مؤسستك مرة أخرى، لذلك لم يعد تسجيل الدخول بحساب الشركة مطلوباً له. يستطيع أصحاب ذلك النطاق الدخول بكلمة مرور أو برابط إلى أن يتحقق مالك من النطاق ويفعّل الشرط من جديد.",
+    },
+  }),
+  sso_break_glass_used: ssoNotice({
+    en: {
+      subject: "A break-glass Owner signed in with a password",
+      text: "A break-glass Owner of your organization signed in with a password instead of the company sign-in. If you did not expect this, review the sign-in settings of the organization.",
+    },
+    ar: {
+      subject: "دخل مالك الطوارئ بكلمة مرور",
+      text: "دخل أحد ملّاك الطوارئ في مؤسستك بكلمة مرور بدلاً من تسجيل الدخول بحساب الشركة. إن لم تكن تتوقع ذلك فراجع إعدادات تسجيل الدخول في المؤسسة.",
+    },
+  }),
+} as const;
+
 const digestVars = z.strictObject({
   total: z.number().int().min(1).max(100_000),
   groups: z.record(z.string().regex(/^[a-z_]{1,32}$/), z.number().int().min(1).max(100_000)),
@@ -680,6 +715,7 @@ export const TEMPLATES = {
   digest: DIGEST,
   portal_link_locked: PORTAL_LINK_LOCKED,
   account_security: ACCOUNT_SECURITY,
+  ...SSO_NOTICES,
 } as const;
 
 // The templates that carry a sealed link; the notices have none and are queued by their own definer.
@@ -687,4 +723,10 @@ export type TemplateName = keyof typeof LINK_TEMPLATES;
 export const TEMPLATE_NAMES = Object.keys(LINK_TEMPLATES) as [TemplateName, ...TemplateName[]];
 // What `enqueueMail` queues: the link templates, and the link-free mail the portal API and the sign-in handlers queue
 // themselves.
-export const QUEUED_TEMPLATE_NAMES = [...TEMPLATE_NAMES, "portal_link_locked", "account_security"] as const;
+export const QUEUED_TEMPLATE_NAMES = [
+  ...TEMPLATE_NAMES,
+  "portal_link_locked",
+  "account_security",
+  "sso_enforcement_dropped",
+  "sso_break_glass_used",
+] as const;

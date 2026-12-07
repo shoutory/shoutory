@@ -26,9 +26,22 @@ function bodyOf(body: RequestInit["body"]): { body?: string | Uint8Array } {
   throw new TypeError("the request body must be a string or bytes");
 }
 
+interface FetchOptions {
+  readonly timeoutMs?: number;
+  readonly followRedirects?: boolean;
+  readonly maxBytes?: number;
+}
+
+// Only the options that were given are passed on, so the egress call keeps its own defaults for the rest.
+const givenOptions = (options: FetchOptions): FetchOptions => ({
+  ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+  ...(options.followRedirects === undefined ? {} : { followRedirects: options.followRedirects }),
+  ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+});
+
 export function fetchOf(
   egress: (request: EgressRequest) => Promise<EgressResponse>,
-  options: { readonly timeoutMs?: number } = {},
+  options: FetchOptions = {},
 ): typeof fetch {
   return async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -39,7 +52,7 @@ export function fetchOf(
         method: init?.method ?? "GET",
         headers: Object.fromEntries(new Headers(init?.headers).entries()),
         ...body,
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...givenOptions(options),
         ...(init?.signal ? { signal: init.signal } : {}),
       });
       return new Response(NO_BODY.has(reply.status) ? null : reply.body, {

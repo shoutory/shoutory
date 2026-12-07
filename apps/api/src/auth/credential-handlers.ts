@@ -3,7 +3,10 @@ import type { AccountSecurityEvent } from "../mail/templates.js";
 import { liveSessionCookie } from "./cookie.js";
 import { audit, type Ctx, forward, type Handler, pass, respond, sessionAfter, text } from "./forward.js";
 import { AUTH_BASE } from "./paths.js";
-import { revokeOtherSessions } from "./sessions.js";
+import type { AuthSession } from "./session-check.js";
+import { revokeOtherSessions, revokeSession } from "./sessions.js";
+import { announceBreakGlass, keepLastBreakGlass, refuseIfEnforced } from "./sso/enforcement.js";
+import { dropPending, findPending, type Pending, settle } from "./sso/settle.js";
 
 /**
  * Every check of the session holder's password spends a login bucket keyed by the user id and refunds it on success.
@@ -55,6 +58,10 @@ const secondFactorChange = (event: AccountSecurityEvent | null) =>
     return respond(ctx.c, data, cookies);
   });
 
+const disableChange = secondFactorChange("factor_removed");
+const secondFactorDisable: Handler = (ctx) =>
+  keepLastBreakGlass(ctx, ctx.c.get("session").userId, () => disableChange(ctx));
+
 const backupCodesChange = guarded(async (ctx) => {
   const answer = await pass(ctx);
   await tell(ctx, ctx.c.get("session"), "recovery_codes_regenerated");
@@ -73,22 +80,60 @@ const secondFactorCode =
   async (ctx: Ctx) => {
     const before = (await ctx.auth.resolveSession(ctx.c.req.raw.headers))?.session ?? null;
     const hadSession = before !== null;
+    const pending = hadSession ? undefined : await findPending(ctx);
     const { data, cookies } = await forward(ctx);
     const session = await sessionAfter(ctx, cookies);
-    // The first code activates the second factor and swaps the session: every other one, one opened while the
-    // secret was being set up included, ends with the old one (a privilege change renews the sessions).
-    if (session && method === "totp" && before && !before.twoFactorEnabled) {
-      await revokeOtherSessions(ctx.auth, session);
-      await tell(ctx, session, "factor_added");
-    }
-    if (session && method === "backup_code") await tell(ctx, session, "recovery_code_used");
     if (session) {
+      if (!hadSession) await settleSignIn(ctx, session, pending);
+      await noteFactorUse(ctx, method, before, session);
       await audit(ctx, hadSession ? "auth.step_up" : "auth.sign_in", session.userId, method);
       await ctx.auth.stepUp.record(session, method);
+      if (liveSessionCookie(cookies)) await ctx.auth.claimOwner(session.userId);
     }
-    if (session && liveSessionCookie(cookies)) await ctx.auth.claimOwner(session.userId);
     return respond(ctx.c, data, cookies);
   };
+
+// The first code activates the second factor and swaps the session: every other one, one opened while the secret was
+// being set up included, ends with the old one (a privilege change renews the sessions).
+async function noteFactorUse(
+  ctx: Ctx,
+  method: "totp" | "backup_code",
+  before: AuthSession | null,
+  session: AuthSession,
+): Promise<void> {
+  if (method === "totp" && before && !before.twoFactorEnabled) {
+    await revokeOtherSessions(ctx.auth, session);
+    await tell(ctx, session, "factor_added");
+  }
+  if (method === "backup_code") await tell(ctx, session, "recovery_code_used");
+}
+
+// A second-factor sign-in is the last step of a password sign-in: a domain enforced since the first step makes no
+// session, and a break-glass Owner who got in is announced.
+async function settleSignIn(ctx: Ctx, session: AuthSession, pending: Pending | undefined): Promise<void> {
+  try {
+    if (pending) await finishCompanySignIn(ctx, session, pending);
+    else await refuseIfEnforced(ctx, session.email);
+  } catch (error) {
+    await revokeSession(ctx.auth, session, session.id);
+    throw error;
+  }
+  if (!pending) await announceBreakGlass(ctx, session.email);
+}
+
+// The provider already vouched for the person and the domain rules were applied when it answered, so enforcement is
+// not asked again here; the session is registered, then the identity and the role are written.
+async function finishCompanySignIn(ctx: Ctx, session: AuthSession, pending: Pending): Promise<void> {
+  try {
+    await settle(ctx, pending.settling, session.userId, session.id);
+  } catch (error) {
+    ctx.auth.logger.warn({ event: "sso_sign_in_refused", err: error }, "the company sign-in left no session");
+    throw new Refusal("forbidden", "the company sign-in could not be completed");
+  } finally {
+    await dropPending(ctx, pending);
+  }
+  if (pending.settling.decision?.outcome === "link") await audit(ctx, "auth.sso_link", session.userId, "sso");
+}
 
 const changePassword = guarded(async (ctx) => {
   const outcome = await ctx.auth.passwords.screen(text(ctx, "newPassword"));
@@ -113,11 +158,13 @@ const resetPassword: Handler = async (ctx) => {
   const token = await context.internalAdapter.findVerificationValue(`reset-password:${text(ctx, "token")}`);
   if (!token || token.expiresAt < new Date())
     throw new Refusal("link_unusable", "the reset link is unusable");
+  const user = await context.internalAdapter.findUserById(token.value);
+  // The link stays unspent: a person of an enforced domain has no password to set.
+  if (user) await refuseIfEnforced(ctx, user.email);
   const outcome = await ctx.auth.passwords.screen(text(ctx, "newPassword"));
   const answer = await pass(ctx);
   await ctx.auth.passwords.settle(token.value, outcome);
   // A completed recovery unlocks the address, as the sign-in bucket's lockout would otherwise outlast it.
-  const user = await context.internalAdapter.findUserById(token.value);
   if (user) await ctx.auth.throttle.refundAccount(user.email);
   return answer;
 };
@@ -128,7 +175,7 @@ export const CREDENTIAL_HANDLERS: Readonly<Record<string, Handler>> = {
   [`POST ${AUTH_BASE}/request-password-reset`]: requestReset,
   [`POST ${AUTH_BASE}/reset-password`]: resetPassword,
   [`POST ${AUTH_BASE}/two-factor/enable`]: secondFactorChange(null),
-  [`POST ${AUTH_BASE}/two-factor/disable`]: secondFactorChange("factor_removed"),
+  [`POST ${AUTH_BASE}/two-factor/disable`]: secondFactorDisable,
   [`POST ${AUTH_BASE}/two-factor/get-totp-uri`]: guarded(pass),
   [`POST ${AUTH_BASE}/two-factor/generate-backup-codes`]: backupCodesChange,
   [`POST ${AUTH_BASE}/two-factor/verify-totp`]: secondFactorCode("totp"),

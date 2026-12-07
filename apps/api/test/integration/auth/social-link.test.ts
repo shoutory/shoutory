@@ -9,7 +9,6 @@ import {
   configure,
   login,
   sessionCookieOf,
-  start,
 } from "./social-fake.js";
 
 let fx: Fixture;

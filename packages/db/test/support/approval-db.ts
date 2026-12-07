@@ -17,7 +17,7 @@ export interface Answer {
   error: { code?: string; message?: string } | undefined;
 }
 
-export type Pools = "app" | "worker";
+export type Pools = "app" | "worker" | "auth";
 
 // One migrated clone of the template for a test file, with the superuser helpers the approval tests share.
 export function approvalDb() {
@@ -41,7 +41,7 @@ export function approvalDb() {
   const rows = (sql: string, params: unknown[] = []) =>
     admin(async (client) => (await client.query(sql, params)).rows);
   // Runs one statement as the role and context a caller would have, and answers its rows or its error.
-  async function exec(ctx: TenantCtx, sql: string, params: unknown[] = [], pool: Pools = "app") {
+  async function exec(ctx: TenantCtx | null, sql: string, params: unknown[] = [], pool: Pools = "app") {
     const client = await openTx(need(db).pool(pool), ctx);
     const answer: Answer = { rows: [], error: undefined };
     try {

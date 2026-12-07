@@ -37,6 +37,9 @@ const ALLOWED = new Set([
   "member_role_set",
   // An organization's roles are a closed list of three kept on the member row, not workspace roles with codes.
   "organization_invitation_create",
+  // The group mapping targets the same closed list of organization roles.
+  "sso_mapping_set",
+  "sso_membership_apply",
 ]);
 
 const WEIGHT_CALL = /\brole_weight\s*\(/i;
@@ -134,7 +137,7 @@ describe("the code table", () => {
         (await client.query("SELECT code, tier, owner_only FROM app.permission_codes ORDER BY code")).rows,
     );
     const ownerOnly = codes.filter((row) => row.owner_only).map((row) => row.code);
-    expect(ownerOnly).toEqual(["keys.auto_approve", "publish.override", "workspace.danger"]);
+    expect(ownerOnly).toEqual(["keys.auto_approve", "publish.override", "sso.manage", "workspace.danger"]);
     expect(codes.map((row) => row.code)).toEqual(
       expect.arrayContaining(["portal.manage", "share.manage", "audit.read", "settings.manage"]),
     );

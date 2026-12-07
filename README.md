@@ -369,6 +369,24 @@ still asks for its code after the provider returns. Linking and removing a provi
 way to sign in cannot be removed; a person who signed up with a provider has no password and sets one through the password
 reset email to pass an identity check.
 
+### Company sign-in (OpenID Connect)
+
+An Owner of an organization opens Members, Company sign-in, and enters the issuer address, client ID and client secret of an
+OpenID Connect app registered with the company's identity provider. The redirect address to register is
+`<SHOUTORY_PUBLIC_ORIGIN>/api/auth/callback/sso`. The secret is sealed under the active key, never shown again and moved by
+`shoutory secrets reseal`. Only people the provider signs in with a verified email on a verified company domain can use it.
+
+A domain is verified by publishing the text record shown on the panel at `_shoutory-challenge.<domain>`; the instance looks
+at each verified domain again every 30 days and the domain stops counting when the record is gone. Requiring company sign-in
+for a domain refuses passwords, email links and the social providers for its addresses, and needs at least one break-glass
+Owner (at most two, who keep their password and two-step code for the day the provider is down). Group mappings give a role
+but never Owner. A company session ends at the organization's session lifetime, or earlier when the provider refuses to
+renew it.
+
+Egress: the provider's documents, keys and token endpoint are fetched over https on port 443 only, and never follow a
+redirect. An identity provider on a private address (an on-premises one) is reachable only when the operator lists its range
+in `SHOUTORY_EGRESS_ALLOW_CIDRS`; a cloud instance never allows one.
+
 ### Mail
 
 A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Marketing mail is a

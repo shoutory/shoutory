@@ -26,6 +26,8 @@ export const SAMPLE: Record<string, unknown> = {
   "/api/auth/sign-in/email": { email: "table-1@example.test", password: PASSWORD },
   "/api/auth/sign-in/magic-link": { email: "table-1@example.test" },
   "/api/auth/social/start": { provider: "google" },
+  "/api/auth/sso/discover": { email: "table-1@example.test" },
+  "/api/auth/sso/start": { email: "table-1@example.test" },
   "/api/auth/social/link": { provider: "google" },
   "/api/auth/social/unlink": { accountId: "00000000-0000-7000-8000-000000000001" },
   "/api/auth/magic-link/confirm": { token: "token-sample-1" },
@@ -282,6 +284,8 @@ export interface FixtureOptions {
   /** Sign-up is open to anyone unless a test says `false`: the first verified user closes it by becoming the owner. */
   readonly signupOpen?: boolean;
   readonly now?: () => number;
+  /** The fetch a company sign-in reaches its provider with (the simulator's); absent, none is configured. */
+  readonly ssoFetch?: typeof fetch;
   /** The storage driver of the app; absent, the app has no storage routes. */
   readonly storage?: StorageDriver;
   /** The public keys audit heads are verified against. */
@@ -408,9 +412,9 @@ function buildOn(
   libraryPool: Parts["authPool"],
 ) {
   // The same clock serves the app's caches and the session cap; absent, both read the system clock.
-  const authClock = options.now ? { now: options.now } : {};
+  const clock = options.now ? { now: options.now } : {};
   const auth = createAuth({
-    ...authClock,
+    ...clock,
     publicOrigin: ORIGIN,
     secret: SECRET,
     pepper: options.pepper ?? new SealedSecret(PEPPER),
@@ -420,9 +424,9 @@ function buildOn(
     appPool,
     fetch: hibp.fetch,
     githubFetch: social.githubFetch,
+    ...(options.ssoFetch ? { ssoFetch: options.ssoFetch } : {}),
     logger,
   });
-  const clock = options.now ? { now: options.now } : {};
   const storage = options.storage ? { storage: options.storage } : {};
   const challenge = options.commentChallenge ? { commentChallenge: options.commentChallenge } : {};
   const signer = options.presigner ? { presigner: options.presigner } : {};

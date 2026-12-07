@@ -13,6 +13,7 @@ import { startBlueskySimulator } from "../../packages/providers/bluesky/src/simu
 import { startDiscordSimulator } from "../../packages/providers/discord/src/simulator";
 import { startMastodonSimulator } from "../../packages/providers/mastodon/src/simulator";
 import { startTelegramSimulator } from "../../packages/providers/telegram/src/simulator";
+import { startOidcSimulator } from "./oidc-simulator";
 import { controlHandler, createGate, type Gate } from "./simulators-control";
 import { APP_HOST, APP_TARGET, SIMULATOR_HOSTS } from "./simulators-plan";
 
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
   const bluesky = await startBlueskySimulator({ now });
   const targets = new Map<string, URL>([[APP_HOST, new URL(APP_TARGET)]]);
   const behind = { telegram, discord, mastodon, bluesky };
-  const upstreams = { ...behind, feeds: await startFeedServer() };
+  const upstreams = { ...behind, feeds: await startFeedServer(), oidc: await startOidcSimulator() };
   for (const [name, hosts] of Object.entries(SIMULATOR_HOSTS)) {
     for (const host of hosts) targets.set(host, new URL(upstreams[name as keyof typeof upstreams].url));
   }
