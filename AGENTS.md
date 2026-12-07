@@ -19,6 +19,9 @@ code never lands in this repository, and this repository never branches on a clo
 - `pnpm verify`: the one check command. Run it before every commit.
 - `pnpm test:focus <directory>`: tests of one package by directory name (`core`, `db`, `api`).
 - `node --test "packages/testkit/test/contract/*.test.mjs"`: the contract tests.
+- `node scripts/take-visual-baselines.mjs <run-id> [--screen <screen-name> ...]`: after a CI run started with `update-visual-snapshots`,
+  copies each locale's new screenshots from its own artifact into `e2e/specs/rtl-visual.spec.ts-snapshots/`. Never copy
+  the artifacts by hand: each also holds the other locale's stale pictures.
 
 ## Rules
 
