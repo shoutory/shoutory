@@ -1417,6 +1417,8 @@ function allClientsScreens(): Screen[] {
     audience: "founder",
     scrollRegions,
     open: async (page, context) => {
+      // The calendar shows the week of the browser's today, so it takes the fixed instant of the other calendar screens.
+      if (part === "/calendar") await page.clock.setFixedTime(FIXED_NOW);
       await fulfilAllClients(page, context.organization);
       await visit((c) => `/o/${c.organization}${part}`)(page, context);
     },
@@ -1599,6 +1601,7 @@ export const SCREENS: readonly Screen[] = [
     audience: "founder",
     scrollRegions: ["audit-scroll"],
     open: async (page, context) => {
+      await page.clock.setFixedTime(FIXED_NOW);
       await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
       await fulfilAudit(page, `/api/v1/workspaces/${context.workspace}/audit-logs`);
       await page.route(
