@@ -23,6 +23,9 @@ describe("constraints added unvalidated by earlier files", () => {
     ["posts", "posts_campaign_fkey"],
     ["posts", "posts_evergreen_item_fkey"],
     ["rate_buckets", "rate_buckets_scope_check"],
+    ["operations", "operations_approval_grant_fkey"],
+    ["channels", "channels_connected_via_fkey"],
+    ["oauth_flows", "oauth_flows_share_link_fkey"],
   ])("%s.%s is validated", async (table, name) => {
     const found = await withAdminClient(env, db.name, (client) =>
       client.query(

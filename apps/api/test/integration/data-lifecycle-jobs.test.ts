@@ -1,0 +1,489 @@
+import { randomUUID } from "node:crypto";
+import type { StorageDriver } from "@shoutory/core/storage";
+import { withSystem } from "@shoutory/db/context/system";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ledgerHandler, runErasures, sweepLedger } from "../../src/jobs/erasure.js";
+import { runExport, sweepExports } from "../../src/jobs/export.js";
+import { runPurgeJob, runPurges } from "../../src/jobs/purge.js";
+import { bodyOf, type HeadStore, headStore } from "../support/audit-seed.js";
+import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
+import { type Fixture, startFixture } from "./auth/harness.js";
+
+let fx: Fixture;
+let store: HeadStore;
+let org: string;
+let owner: { id: string; cookie: string };
+const CANARY = "canary-lifecycle-secret-0000001";
+const DAY = 24 * 3600 * 1000;
+const later = (days: number) => new Date(Date.now() + days * DAY);
+const worker = () => fx.db.pool("worker");
+
+beforeAll(async () => {
+  store = await headStore();
+  fx = await startFixture({ storage: store.storage });
+  owner = await signedUser(fx, "lifecycle-owner");
+  org = await seedOrganization(fx, owner.id);
+}, 60_000);
+afterAll(async () => {
+  await fx.close();
+  await store.drop();
+});
+
+const put = (key: string, text = key) => store.storage.put(key, bodyOf(text), 4096);
+const keysUnder = async (prefix: string) => (await store.storage.list(prefix, { limit: 1000 })).keys;
+
+async function space(name?: string): Promise<string> {
+  const ws = await seedWorkspace(fx, org, name);
+  await addWorkspaceMember(fx, ws, owner.id, "owner");
+  return ws;
+}
+
+async function plantChannelWithCanary(ws: string): Promise<void> {
+  await fx.admin(async (a) => {
+    const channel = (
+      await a.query(
+        `INSERT INTO app.channels (workspace_id, provider_id, account_kind, provider_account_id, display_name, connection_state)
+         VALUES ($1, 'lifecycle-floor', 'profile', $2, 'lifecycle channel', 'connected') RETURNING id`,
+        [ws, randomUUID()],
+      )
+    ).rows[0].id as string;
+    const bytes = Buffer.from(CANARY);
+    await a.query(
+      `INSERT INTO app.channel_credentials (workspace_id, channel_id, generation, kind, format_version, key_id, iv, ciphertext,
+         auth_tag, wrap_iv, wrap_tag, wrapped_dek, access_expires_at, refresh_token_digest)
+       VALUES ($1, $2, 1, 'channel_token', 1, 'test-key', $3, $3, $3, $3, $3, $3, now() + interval '1 hour', $4)`,
+      [ws, channel, bytes, CANARY],
+    );
+  });
+}
+
+async function requestedExport(ws: string, who = owner.id): Promise<string> {
+  const made = await fx.admin((a) =>
+    a.query(
+      `INSERT INTO app.data_export_jobs (scope, workspace_id, requested_by, state, lease_expires_at, created_at, expires_at)
+       VALUES ('workspace', $1, $2, 'queued', now() + interval '10 minutes', now(), now() + interval '7 days') RETURNING id`,
+      [ws, who],
+    ),
+  );
+  return made.rows[0].id as string;
+}
+const rowOf = (id: string) =>
+  fx.admin(async (a) => (await a.query("SELECT * FROM app.data_export_jobs WHERE id = $1", [id])).rows[0]);
+const exportDeps = (maxBytes?: number) => ({
+  pool: worker(),
+  storage: store.storage,
+  now: new Date(),
+  ...(maxBytes === undefined ? {} : { maxBytes }),
+});
+const textUnder = async (prefix: string) =>
+  (await Promise.all((await keysUnder(prefix)).map((key) => store.read(key)))).join("\n");
+
+describe("a workspace export is files of the workspace's own rows, kept for seven days", () => {
+  it("writes one file per table and a manifest, holds no secret and no other workspace's row", async () => {
+    const mine = await space("lifecycle-export-mine");
+    const other = await space("lifecycle-export-other");
+    await plantChannelWithCanary(mine);
+    const id = await requestedExport(mine);
+    await runExport(exportDeps(), { exportId: id, workspaceId: mine });
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ state: "ready", object_key: `exports/${mine}/${id}/` });
+    const keys = await keysUnder(row.object_key);
+    expect(keys).toEqual(
+      expect.arrayContaining([`${row.object_key}channels.jsonl`, `${row.object_key}manifest.json`]),
+    );
+    const text = await textUnder(row.object_key);
+    expect(text).toContain("lifecycle-export-mine");
+    expect(text).toContain("lifecycle channel");
+    expect(text).not.toContain("lifecycle-export-other");
+    expect(text).not.toContain(other);
+    expect(text).not.toContain(CANARY);
+    expect(text).not.toContain(Buffer.from(CANARY).toString("hex"));
+    expect(text).not.toContain(Buffer.from(CANARY).toString("base64"));
+  });
+
+  it("lists each stored medium in the manifest with its key, size and the authenticated route that serves it", async () => {
+    const ws = await space("lifecycle-export-media");
+    const asset = randomUUID();
+    const key = `ws/${ws}/${asset}/1/original`;
+    await fx.admin((a) =>
+      a.query(
+        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, created_by, state, sha256, byte_size)
+         VALUES ($1::uuid, $2, $3, 'kept.png', 'image/png', 'upload', $4, 'ready', sha256($1::text::bytea), 3)`,
+        [asset, ws, key, owner.id],
+      ),
+    );
+    const id = await requestedExport(ws);
+    await runExport(exportDeps(), { exportId: id, workspaceId: ws });
+    const folder = (await rowOf(id)).object_key as string;
+    const manifest = JSON.parse(await store.read(`${folder}manifest.json`)) as { media: unknown[] };
+    expect(manifest.media).toEqual([
+      {
+        asset_id: asset,
+        object_key: key,
+        byte_size: 3,
+        path: `/api/v1/workspaces/${ws}/data-exports/${id}/assets/${asset}`,
+      },
+    ]);
+  });
+
+  it("fails with too_large and leaves no file when the files pass the byte cap", async () => {
+    const ws = await space();
+    const id = await requestedExport(ws);
+    await runExport(exportDeps(200), { exportId: id, workspaceId: ws });
+    expect(await rowOf(id)).toMatchObject({ state: "failed", reason: "too_large" });
+    expect(await keysUnder(`exports/${ws}/`)).toEqual([]);
+  });
+});
+
+describe("an export job keeps its claim while it writes and loses it safely", () => {
+  const leaseOf = async (id: string) => (await rowOf(id)).lease_expires_at.getTime() as number;
+  const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  it("pushes its lease forward between the tables", async () => {
+    const ws = await space();
+    const id = await requestedExport(ws);
+    const seen: number[] = [];
+    const watching: StorageDriver = {
+      ...store.storage,
+      put: async (key, body, max, options) => {
+        await sleep(5);
+        seen.push(await leaseOf(id));
+        return store.storage.put(key, body, max, options);
+      },
+    };
+    await runExport({ ...exportDeps(), storage: watching }, { exportId: id, workspaceId: ws });
+    expect(seen.length).toBeGreaterThan(2);
+    expect(seen.slice(1).every((lease, at) => lease > (seen[at] as number))).toBe(true);
+  });
+
+  it("neither ends the export nor deletes its files when another job took the claim over", async () => {
+    const ws = await space();
+    const id = await requestedExport(ws);
+    let puts = 0;
+    const takenOver: StorageDriver = {
+      ...store.storage,
+      put: async (key, body, max, options) => {
+        if (++puts === 2) {
+          await fx.admin((a) =>
+            a.query(
+              "UPDATE app.data_export_jobs SET lease_expires_at = now() - interval '1 minute' WHERE id = $1",
+              [id],
+            ),
+          );
+          await withSystem(worker(), "workspace_export", (tx) =>
+            tx.query("SELECT * FROM app.workspace_export_claim($1, $2, $3, 600)", [id, ws, new Date()]),
+          );
+        }
+        return store.storage.put(key, body, max, options);
+      },
+    };
+    await runExport({ ...exportDeps(), storage: takenOver }, { exportId: id, workspaceId: ws });
+    expect(await rowOf(id)).toMatchObject({ state: "generating", claim_generation: 2 });
+    expect((await keysUnder(`exports/${ws}/${id}/`)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("a failed export leaves nothing behind", () => {
+  it("keeps its folder key when the partial files could not be removed, and the sweep removes them later", async () => {
+    const ws = await space();
+    const id = await requestedExport(ws);
+    let puts = 0;
+    const broken: StorageDriver = {
+      ...store.storage,
+      put: async (key, body, max, options) => {
+        if (++puts === 3) throw new Error("the store failed on a write");
+        return store.storage.put(key, body, max, options);
+      },
+      delete: async () => {
+        throw new Error("the store refuses deletes");
+      },
+    };
+    await expect(
+      runExport({ ...exportDeps(), storage: broken }, { exportId: id, workspaceId: ws }),
+    ).rejects.toThrow("the store failed on a write");
+    const folder = `exports/${ws}/${id}/`;
+    expect(await rowOf(id)).toMatchObject({ state: "failed", reason: "failed", object_key: folder });
+    expect((await keysUnder(folder)).length).toBeGreaterThan(0);
+    await fx.admin((a) =>
+      a.query("UPDATE app.data_export_jobs SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]),
+    );
+    await sweepExports({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(await rowOf(id)).toBeUndefined();
+    expect(await keysUnder(folder)).toEqual([]);
+  });
+});
+
+describe("a workspace export is taken again, refused or swept safely", () => {
+  it("is taken again after its lease ended, and a claim inside the lease is refused", async () => {
+    const ws = await space();
+    const id = await requestedExport(ws);
+    await fx.admin((a) =>
+      a.query(
+        "UPDATE app.data_export_jobs SET state = 'generating', lease_expires_at = now() + interval '5 minutes' WHERE id = $1",
+        [id],
+      ),
+    );
+    await runExport(exportDeps(), { exportId: id, workspaceId: ws });
+    expect((await rowOf(id)).state).toBe("generating");
+    await fx.admin((a) =>
+      a.query(
+        "UPDATE app.data_export_jobs SET lease_expires_at = now() - interval '1 minute' WHERE id = $1",
+        [id],
+      ),
+    );
+    await runExport(exportDeps(), { exportId: id, workspaceId: ws });
+    expect((await rowOf(id)).state).toBe("ready");
+  });
+
+  it("is not built when the person who asked no longer holds data.export", async () => {
+    const ws = await space();
+    const editor = await signedUser(fx, "lifecycle-editor");
+    await addWorkspaceMember(fx, ws, editor.id, "editor");
+    const id = await requestedExport(ws, editor.id);
+    await runExport(exportDeps(), { exportId: id, workspaceId: ws });
+    expect(await rowOf(id)).toMatchObject({ state: "failed", reason: "not_permitted" });
+    expect(await keysUnder(`exports/${ws}/`)).toEqual([]);
+  });
+});
+
+describe("an export that has expired is swept", () => {
+  it("is swept after its seven days: the files first, then the row", async () => {
+    const ws = await space();
+    const id = await requestedExport(ws);
+    await runExport(exportDeps(), { exportId: id, workspaceId: ws });
+    await fx.admin((a) =>
+      a.query("UPDATE app.data_export_jobs SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]),
+    );
+    const failing: StorageDriver = {
+      ...store.storage,
+      delete: async () => {
+        throw new Error("the store is down");
+      },
+    };
+    await expect(sweepExports({ pool: worker(), storage: failing, now: new Date() })).rejects.toThrow(
+      "the store is down",
+    );
+    expect(await rowOf(id)).toBeDefined();
+    expect((await keysUnder(`exports/${ws}/`)).length).toBeGreaterThan(0);
+    await sweepExports({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(await rowOf(id)).toBeUndefined();
+    expect(await keysUnder(`exports/${ws}/`)).toEqual([]);
+  });
+
+  it("is still deleted at day seven after the person who asked for it was erased", async () => {
+    const ws = await space();
+    const asker = await signedUser(fx, "lifecycle-asker");
+    await addWorkspaceMember(fx, ws, asker.id, "admin");
+    const id = await requestedExport(ws, asker.id);
+    await runExport(exportDeps(), { exportId: id, workspaceId: ws });
+    expect(await rowOf(id)).toMatchObject({ state: "ready" });
+    await fx.admin(async (a) => {
+      await a.query("DELETE FROM app.workspace_members WHERE user_id = $1", [asker.id]);
+      await a.query('DELETE FROM auth."user" WHERE id = $1', [asker.id]);
+    });
+    expect(await rowOf(id)).toMatchObject({ requested_by: null });
+    await fx.admin((a) =>
+      a.query("UPDATE app.data_export_jobs SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]),
+    );
+    await sweepExports({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(await rowOf(id)).toBeUndefined();
+    expect(await keysUnder(`exports/${ws}/`)).toEqual([]);
+  });
+});
+
+async function queuedErasure(email: string) {
+  const user = await signedUser(fx, email);
+  await fx.admin((a) =>
+    a.query(
+      `INSERT INTO app.erasure_requests (subject_kind, subject_id, requested_by, subject_hmac, state, created_at)
+       VALUES ('user', $1, $1, $2, 'queued', now())`,
+      [user.id, Buffer.alloc(32, 7)],
+    ),
+  );
+  return user;
+}
+const userExists = async (id: string) =>
+  (await fx.admin((a) => a.query('SELECT 1 FROM auth."user" WHERE id = $1', [id]))).rowCount === 1;
+const ledgerIds = async () =>
+  (await fx.admin((a) => a.query("SELECT id FROM app.erasure_ledger ORDER BY id"))).rows.map(
+    (row) => row.id as string,
+  );
+
+describe("an erasure removes the person's objects before their rows and records the ledger object", () => {
+  it("deletes every object under the person's folders, then the person, and writes the ledger object once", async () => {
+    const user = await queuedErasure("lifecycle-erased-1");
+    await put(`users/${user.id}/avatar.webp`);
+    await put(`exports/users/${user.id}/abc/data.json`);
+    await put("users/someone-else/avatar.webp");
+    const before = await ledgerIds();
+    expect(await runErasures({ pool: worker(), storage: store.storage, now: new Date() })).toBe(1);
+    expect(await userExists(user.id)).toBe(false);
+    expect(await keysUnder(`users/${user.id}/`)).toEqual([]);
+    expect(await keysUnder(`exports/users/${user.id}/`)).toEqual([]);
+    expect(await keysUnder("users/someone-else/")).toEqual(["users/someone-else/avatar.webp"]);
+    const added = (await ledgerIds()).filter((id) => !before.includes(id));
+    expect(added).toHaveLength(1);
+
+    const handle = ledgerHandler({ pool: worker(), storage: store.storage });
+    const event = {
+      id: "e",
+      type: "erasure.ledger_written",
+      workspaceId: null,
+      payload: { ledger_id: added[0] },
+      attempts: 0,
+    };
+    await handle(event, new AbortController().signal);
+    await handle(event, new AbortController().signal);
+    const object = JSON.parse(await store.read(`erasure-ledger/${added[0]}.json`));
+    expect(object).toEqual({
+      kind: "person",
+      subject_key_hmac: Buffer.alloc(32, 7).toString("hex"),
+      at: expect.any(String),
+    });
+    expect(JSON.stringify(object)).not.toContain(user.id);
+  });
+});
+
+describe("the ledger object of an erasure is written until it exists", () => {
+  it("retries a failed write of the ledger object until it is written, and the sweep writes a row that has none", async () => {
+    const user = await queuedErasure("lifecycle-erased-2");
+    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    const [id] = (await ledgerIds()).slice(-1);
+    const down: StorageDriver = {
+      ...store.storage,
+      put: async () => {
+        throw new Error("the store is down");
+      },
+    };
+    const event = {
+      id: "e",
+      type: "erasure.ledger_written",
+      workspaceId: null,
+      payload: { ledger_id: id },
+      attempts: 0,
+    };
+    await expect(
+      ledgerHandler({ pool: worker(), storage: down })(event, new AbortController().signal),
+    ).rejects.toThrow("the store is down");
+    expect(await store.read(`erasure-ledger/${id}.json`)).toBe("");
+    expect(await userExists(user.id)).toBe(false);
+    await fx.admin((a) =>
+      a.query("UPDATE app.erasure_ledger SET created_at = now() - interval '1 hour' WHERE id = $1", [id]),
+    );
+    expect(
+      await sweepLedger({ pool: worker(), storage: store.storage, now: new Date() }),
+    ).toBeGreaterThanOrEqual(1);
+    expect(await keysUnder("erasure-ledger/")).toContain(`erasure-ledger/${id}.json`);
+  });
+});
+
+async function inGrace(): Promise<string> {
+  const ws = await space();
+  await fx.admin(async (a) => {
+    await a.query("INSERT INTO app.workspace_key_salts (workspace_id, salt) VALUES ($1, $2)", [
+      ws,
+      Buffer.alloc(32, 3),
+    ]);
+    await a.query(
+      "UPDATE app.workspaces SET deletion_requested_at = now() - interval '31 days', archived_at = now() - interval '31 days' WHERE id = $1",
+      [ws],
+    );
+  });
+  await put(`ws/${ws}/media/one.bin`);
+  await put(`exports/${ws}/x/table.jsonl`);
+  return ws;
+}
+const exists = async (ws: string) =>
+  (await fx.admin((a) => a.query("SELECT 1 FROM app.workspaces WHERE id = $1", [ws]))).rowCount === 1;
+const saltExists = async (ws: string) =>
+  (await fx.admin((a) => a.query("SELECT 1 FROM app.workspace_key_salts WHERE workspace_id = $1", [ws])))
+    .rowCount === 1;
+
+describe("a purge deletes objects before rows and resumes after a stop", () => {
+  it("removes the workspace's objects, rows and salt and leaves another workspace's objects alone", async () => {
+    const ws = await inGrace();
+    const other = await space();
+    await put(`ws/${other}/media/kept.bin`);
+    const counts = await runPurges({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(counts.purged).toBeGreaterThanOrEqual(1);
+    expect(await exists(ws)).toBe(false);
+    expect(await saltExists(ws)).toBe(false);
+    expect(await keysUnder(`ws/${ws}/`)).toEqual([]);
+    expect(await keysUnder(`exports/${ws}/`)).toEqual([]);
+    expect(await keysUnder(`ws/${other}/`)).toEqual([`ws/${other}/media/kept.bin`]);
+  });
+
+  it("keeps the rows and the salt when the store stops midway, and a second run finishes", async () => {
+    const ws = await inGrace();
+    let calls = 0;
+    const flaky: StorageDriver = {
+      ...store.storage,
+      delete: async (key) => {
+        if (++calls === 2) throw new Error("the store is down");
+        return store.storage.delete(key);
+      },
+    };
+    const stopped = await runPurges({ pool: worker(), storage: flaky, now: new Date() });
+    expect(stopped.failed).toBeGreaterThanOrEqual(1);
+    expect(await exists(ws)).toBe(true);
+    expect(await saltExists(ws)).toBe(true);
+    await runPurges({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(await exists(ws)).toBe(false);
+    expect(await keysUnder(`ws/${ws}/`)).toEqual([]);
+  });
+
+  it("goes on to the next subject when one throws, and counts the failure", async () => {
+    const first = await inGrace();
+    const second = await inGrace();
+    const revoke = async (id: string) => {
+      if (id === first) throw new Error("the provider call blew up");
+      return true;
+    };
+    const counts = await runPurges({ pool: worker(), storage: store.storage, now: new Date(), revoke });
+    expect(counts.failed).toBe(1);
+    expect(await exists(first)).toBe(true);
+    expect(await exists(second)).toBe(false);
+  });
+});
+
+describe("the purge job ends with an error when a subject failed", () => {
+  it("runs every subject, then names the number that failed, and ends quietly when none did", async () => {
+    const first = await inGrace();
+    const second = await inGrace();
+    const revoke = async (id: string) => {
+      if (id === first) throw new Error("the provider call blew up");
+      return true;
+    };
+    const deps = { pool: worker(), storage: store.storage, now: new Date(), revoke };
+    await expect(runPurgeJob(deps)).rejects.toThrow("1 purge failed");
+    expect(await exists(second)).toBe(false);
+    await expect(runPurgeJob({ ...deps, revoke: async () => true })).resolves.toBeUndefined();
+    expect(await exists(first)).toBe(false);
+  });
+});
+
+describe("a purge that is not ready keeps everything", () => {
+  it("keeps the salt while a token revoke is pending and purges once it settles", async () => {
+    const ws = await inGrace();
+    const pending = { pool: worker(), storage: store.storage, now: new Date(), revoke: async () => false };
+    const counts = await runPurges(pending);
+    expect(counts.revoke_pending).toBeGreaterThanOrEqual(1);
+    expect(await saltExists(ws)).toBe(true);
+    expect(await keysUnder(`ws/${ws}/`)).not.toEqual([]);
+    await runPurges({ ...pending, revoke: async () => true });
+    expect(await exists(ws)).toBe(false);
+    expect(await saltExists(ws)).toBe(false);
+  });
+
+  it("is not due before the thirty days end", async () => {
+    const ws = await space();
+    await fx.admin((a) =>
+      a.query("UPDATE app.workspaces SET deletion_requested_at = $2, archived_at = $2 WHERE id = $1", [
+        ws,
+        later(-29),
+      ]),
+    );
+    await runPurges({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(await exists(ws)).toBe(true);
+  });
+});

@@ -32,6 +32,8 @@ const ALLOWED = new Set([
   "role_weight",
   "tenancy_rank",
   "workspace_owner_guard",
+  // Lists the workspaces that have no stored Owner, which is the same owner-only question as the guard's.
+  "replay_ownerless_workspaces",
   "workspace_create",
   "owner_override_publish",
   "member_role_set",

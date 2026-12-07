@@ -112,6 +112,8 @@ export interface AuthService extends RouteAuth {
   notifyAccountSecurity(userId: string, email: string, event: AccountSecurityEvent): Promise<void>;
   /** The keyed digest the audit log stores, never the address itself. */
   ipHmac(clientAddress: string): Buffer;
+  /** The keyed digest of a person's, workspace's or organization's id that the erasure ledger keeps instead of the id. */
+  subjectHmac(subjectId: string): Buffer;
   now(): number;
   bucketKey(scope: string, subject: string): string;
   /** A failed write answers 503: an identity proof is never granted without its record. */
@@ -269,6 +271,33 @@ const ACCOUNT = {
   updateAccountOnSignIn: false,
 } satisfies BetterAuthOptions["account"];
 
+function sessionHooks(options: AuthOptions, effects: Effects) {
+  return {
+    create: {
+      // The one place every way of signing in passes: a suspended person gets no session, whichever way they came.
+      before: async (session: { userId: string; ipAddress?: string | null | undefined }) => {
+        const asked = await options.pool.query<{ suspended: boolean }>(
+          "SELECT app.user_suspended($1) AS suspended",
+          [session.userId],
+        );
+        if (asked.rows[0]?.suspended === true) return false as const;
+        return {
+          data: {
+            ipAddress: session.ipAddress
+              ? pepperDigest(options.pepper, "session_ip", session.ipAddress)
+              : null,
+          },
+        };
+      },
+      // No profile call exists yet for a language switcher, so each sign-in writes the language.
+      after: async (session: { userId: string }, context: HookContext | null) => {
+        await options.pool.query("SELECT app.user_sign_in_note($1)", [session.userId]);
+        await writeLocale(effects, session.userId, context);
+      },
+    },
+  };
+}
+
 function createLibrary(
   options: AuthOptions,
   effects: Effects,
@@ -317,19 +346,7 @@ function createLibrary(
         },
         update: { before: async (account) => withoutProviderTokens(account) },
       },
-      session: {
-        create: {
-          before: async (session) => ({
-            data: {
-              ipAddress: session.ipAddress
-                ? pepperDigest(options.pepper, "session_ip", session.ipAddress)
-                : null,
-            },
-          }),
-          // No profile call exists yet for a language switcher, so each sign-in writes the language.
-          after: async (session, context) => writeLocale(effects, session.userId, context),
-        },
-      },
+      session: sessionHooks(options, effects),
     },
     logger: {
       level: "warn",
@@ -366,6 +383,9 @@ const signupGateOf = (pool: AuthOptions["pool"]) => async (email: string) => {
 // Its own purpose keeps this digest apart from the `session_ip` one.
 const auditIpHmac = (pepper: AuthOptions["pepper"]) => (address: string) =>
   Buffer.from(pepperDigest(pepper, "audit_ip", address), "hex");
+
+const erasureSubjectHmac = (pepper: AuthOptions["pepper"]) => (id: string) =>
+  Buffer.from(pepperDigest(pepper, "erasure_subject", id), "hex");
 
 const effectsOf = (options: AuthOptions, deps: MailDeps): Effects => ({
   queue: async (mail) => {
@@ -476,6 +496,7 @@ export function createAuth(options: AuthOptions): AuthService {
     ...notices(effects, `${options.publicOrigin}/auth/sign-in`),
     notifyAccountSecurity: accountSecurity(effects),
     ipHmac,
+    subjectHmac: erasureSubjectHmac(options.pepper),
     now,
     bucketKey: (scope, subject) => pepperDigest(options.pepper, scope, subject),
     audit: auditWriter(options.pool, ipHmac),

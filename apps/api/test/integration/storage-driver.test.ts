@@ -177,6 +177,17 @@ describe.each(["fs", "s3"] as const)("%s driver: list", (name) => {
     for (const key of KEYS) await shared.delete(key);
   });
 
+  it("lists only the keys after a given key, so a caller that kept the last key it saw reads only what is new", async () => {
+    const shared = pick(name);
+    for (const key of KEYS) await shared.put(key, stream("x"), MAX);
+    expect(await shared.list("listed/", { after: "listed/a/2" })).toEqual({
+      keys: ["listed/b/1"],
+      next: null,
+    });
+    expect(await shared.list("listed/", { after: "listed/b/1" })).toEqual({ keys: [], next: null });
+    for (const key of KEYS) await shared.delete(key);
+  });
+
   it("keeps the order of whole keys one key at a time, a folder among names that sort before and after its slash", async () => {
     const shared = pick(name);
     const keys = ["ordered/a-b", "ordered/a.c", "ordered/a/1", "ordered/a/2", "ordered/b"];

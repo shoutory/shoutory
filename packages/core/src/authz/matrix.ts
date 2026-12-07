@@ -20,6 +20,7 @@ export const PERMISSIONS = [
   "share.manage",
   "branding.manage",
   "sso.manage",
+  "data.export",
   "workspace.danger",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];

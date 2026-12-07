@@ -36,6 +36,12 @@ export function AdminShell() {
         <NavLink to="/admin/signup" className={NAV_LINK}>
           <Trans id="admin.nav.signup">Sign-up</Trans>
         </NavLink>
+        <NavLink to="/admin/users" className={NAV_LINK}>
+          <Trans id="admin.nav.users">Users</Trans>
+        </NavLink>
+        <NavLink to="/admin/workspaces" className={NAV_LINK}>
+          <Trans id="admin.nav.workspaces">Workspaces</Trans>
+        </NavLink>
         <NavLink to="/admin/queue" className={NAV_LINK}>
           <Trans id="admin.nav.queue">Queue health</Trans>
         </NavLink>

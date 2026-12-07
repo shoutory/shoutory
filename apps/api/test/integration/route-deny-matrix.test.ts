@@ -3,6 +3,7 @@ import { WORKSPACE_ROLES } from "@shoutory/core/authz";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AUTH_PATHS } from "../../src/auth/paths.js";
 import { defineRoute, registeredRoutes } from "../../src/routes/define-route.js";
+import { type HeadStore, headStore } from "../support/audit-seed.js";
 import {
   addOrganizationMember,
   addWorkspaceMember,
@@ -16,13 +17,18 @@ import {
 import { type Fixture, PEPPER, SAMPLE, startFixture } from "./auth/harness.js";
 
 let fx: Fixture;
+let store: HeadStore;
 let orgId: string;
 beforeAll(async () => {
-  fx = await startFixture();
+  store = await headStore();
+  fx = await startFixture({ storage: store.storage });
   const founder = await signedUser(fx, "matrix-founder");
   orgId = await seedOrganization(fx, founder.id);
 });
-afterAll(() => fx.close());
+afterAll(async () => {
+  await fx.close();
+  await store.drop();
+});
 
 const call = (cookie: string, id: string, method: "GET" | "PATCH", body?: unknown) =>
   fx.request(workspacePath(id), { method, headers: { cookie }, ...(body === undefined ? {} : { body }) });
@@ -84,6 +90,44 @@ describe("workspace route deny matrix", () => {
       expect(after.name).toBe(kind.patch === 200 ? "renamed by the matrix" : before.name);
       if (kind.patch === 403) expect((await errorOf(patched)).code).toBe("forbidden");
       if (kind.patch === 404) expect((await errorOf(patched)).code).toBe("not_found");
+    },
+  );
+});
+
+// Data export needs data.export (Owner and Admin); deleting the workspace needs workspace.danger (Owner only). A
+// stranger gets the answer of a workspace that does not exist.
+const LIFECYCLE: readonly { label: string; role?: string; exportStatus: number; deleteStatus: number }[] = [
+  { label: "workspace owner", role: "owner", exportStatus: 201, deleteStatus: 201 },
+  { label: "workspace admin", role: "admin", exportStatus: 201, deleteStatus: 403 },
+  { label: "workspace editor", role: "editor", exportStatus: 403, deleteStatus: 403 },
+  { label: "workspace approver", role: "approver", exportStatus: 403, deleteStatus: 403 },
+  { label: "workspace viewer", role: "viewer", exportStatus: 403, deleteStatus: 403 },
+  { label: "stranger", exportStatus: 404, deleteStatus: 404 },
+];
+
+describe("workspace export and deletion deny matrix", () => {
+  it.each(LIFECYCLE)(
+    "$label: export request $exportStatus, deletion $deleteStatus, and a refused deletion leaves the workspace alone",
+    async (kind) => {
+      const user = await signedUser(fx, "lifecycle-user");
+      const workspaceId = await seedWorkspace(fx, orgId);
+      if (kind.role) await addWorkspaceMember(fx, workspaceId, user.id, kind.role);
+      const post = (path: string, body?: unknown) =>
+        fx.request(`${workspacePath(workspaceId)}${path}`, {
+          method: "POST",
+          headers: { cookie: user.cookie, "idempotency-key": crypto.randomUUID() },
+          ...(body === undefined ? {} : { body }),
+        });
+      expect((await post("/data-exports")).status).toBe(kind.exportStatus);
+      const before = await workspaceRow(fx, workspaceId);
+      const deleted = await post("/deletion", { typed_name: before.name });
+      expect(deleted.status).toBe(kind.deleteStatus);
+      const requested = (
+        await fx.admin((a) =>
+          a.query("SELECT deletion_requested_at FROM app.workspaces WHERE id = $1", [workspaceId]),
+        )
+      ).rows[0].deletion_requested_at;
+      expect(requested !== null).toBe(kind.deleteStatus === 201);
     },
   );
 });

@@ -3,5 +3,6 @@
   "copyOut": "docker compose cp postgres:/tmp/shoutory.dump ./shoutory.dump",
   "copyIn": "docker compose cp ./shoutory.dump postgres:/tmp/shoutory.dump",
   "restore": "docker compose exec -T postgres pg_restore -U postgres -d shoutory --exit-on-error /tmp/shoutory.dump",
+  "replay": "docker compose run --rm --no-deps -T shoutory restore",
   "secretsCheck": "docker compose run --rm --no-deps -T shoutory secrets check"
 }

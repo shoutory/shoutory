@@ -39,6 +39,8 @@ export const authUser = auth.table("user", {
   createdAt: stamp("created_at").notNull().defaultNow(),
   updatedAt: stamp("updated_at").notNull().defaultNow(),
   twoFactorEnabled: boolean("two_factor_enabled").default(false),
+  suspendedAt: stamp("suspended_at"),
+  lastSignInAt: stamp("last_sign_in_at"),
 });
 
 const userId = () =>
@@ -243,6 +245,7 @@ export const workspaces = app.table("workspaces", {
   portalDefaultLocale: text("portal_default_locale").notNull().default("en"),
   deletionRequestedAt: stamp("deletion_requested_at"),
   archivedAt: stamp("archived_at"),
+  archivedBeforeDeletion: stamp("archived_before_deletion"),
   auditRetentionMonths: integer("audit_retention_months").notNull().default(24),
 });
 

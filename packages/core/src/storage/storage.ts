@@ -80,9 +80,10 @@ export interface StorageDriver {
   delete(key: string): Promise<void>;
   /**
    * The keys under a folder prefix (`a/b/`) in key order, at most `limit` (default and bound 1,000) at a time. `next` is
-   * the cursor for the following call, or null at the end.
+   * the cursor for the following call, or null at the end. `after` starts the listing after that key, for a caller that
+   * kept the last key it saw; it is not given together with `cursor`.
    */
-  list(prefix: string, options?: { cursor?: string; limit?: number }): Promise<StorageList>;
+  list(prefix: string, options?: { cursor?: string; after?: string; limit?: number }): Promise<StorageList>;
   check(): Promise<StorageCheckInfo>;
   close?(): void;
 }

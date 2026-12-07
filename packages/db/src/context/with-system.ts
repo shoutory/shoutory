@@ -22,6 +22,10 @@ export const SYSTEM_PURPOSES = [
   "portal_link",
   "share_open",
   "share_context",
+  "workspace_export",
+  "erasure",
+  "erasure_replay",
+  "purge",
 ] as const;
 export type SystemPurpose = (typeof SYSTEM_PURPOSES)[number];
 

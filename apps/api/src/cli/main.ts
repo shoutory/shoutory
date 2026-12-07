@@ -4,6 +4,7 @@ import type { Composition } from "../main.js";
 import { auditVerifyCommand } from "./audit-verify.js";
 import { mailCheckCommand } from "./mail-check.js";
 import { migrateCommand } from "./migrate.js";
+import { restoreCommand } from "./restore.js";
 import { checkCommand } from "./secrets/check.js";
 import { resealCommand } from "./secrets/reseal.js";
 import { storageCheckCommand } from "./storage-check.js";
@@ -14,7 +15,7 @@ export interface CliIo {
 }
 
 const USAGE =
-  "usage: shoutory <command>; commands: migrate, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD]";
+  "usage: shoutory <command>; commands: migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD]";
 
 type Command = (
   env: NodeJS.ProcessEnv,
@@ -36,6 +37,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["storage check", storageCheckCommand],
   ["secrets check", checkCommand],
   ["secrets reseal", resealCommand],
+  ["restore", restoreCommand],
 ]);
 
 export async function run(

@@ -1562,6 +1562,162 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, post_id uuid, expected_version uuid, source_version uuid",
     callers: ["shoutory_app"],
   },
+  {
+    name: "permission_enter_any",
+    args: "fname text, ws uuid, caller uuid, need text",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "request_workspace_export",
+    args: "p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "request_user_export",
+    args: "p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "workspace_export_claim",
+    args: "p_export uuid, p_workspace uuid, p_now timestamp with time zone, p_lease_seconds integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "workspace_export_page",
+    args: "p_export uuid, p_workspace uuid, p_table text, p_after text, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "user_export_read", args: "p_export uuid", callers: APP_WORKER },
+  { name: "workspace_export_tables", args: "", callers: ["shoutory_worker"] },
+  {
+    name: "workspace_export_end",
+    args: "p_export uuid, p_generation integer, p_ready boolean, p_reason text, p_bytes bigint, p_key text, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "workspace_export_extend",
+    args: "p_export uuid, p_generation integer, p_now timestamp with time zone, p_lease_seconds integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "workspace_exports_expired",
+    args: "p_now timestamp with time zone, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "workspace_export_remove", args: "p_export uuid", callers: ["shoutory_worker"] },
+  {
+    name: "request_erasure",
+    args: "p_kind text, p_subject uuid, p_workspace uuid, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "apply_erasure",
+    args: "p_request uuid, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "request_workspace_deletion",
+    args: "p_workspace uuid, p_typed_name text, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "restore_workspace_rows",
+    args: "p_workspace uuid, p_actor text, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: [],
+  },
+  {
+    name: "restore_workspace",
+    args: "p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "request_organization_deletion",
+    args: "p_organization uuid, p_typed_name text, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea, p_subject_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "replay_ownerless_workspaces", args: "", callers: ["shoutory_worker"] },
+  {
+    name: "organization_deletion_state",
+    args: "p_organization uuid",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "restore_organization",
+    args: "p_organization uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "purge_workspace_rows",
+    args: "p_workspace uuid, p_now timestamp with time zone, p_ledger boolean, p_probe boolean",
+    callers: [],
+  },
+  {
+    name: "purge_probe",
+    args: "p_kind text, p_subject uuid, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "purge_workspace",
+    args: "p_workspace uuid, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "purge_organization",
+    args: "p_organization uuid, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  { name: "instance_admin_enter", args: "fname text", callers: [] },
+  { name: "purge_revoke_begin", args: "p_workspace uuid", callers: ["shoutory_worker"] },
+  {
+    name: "erase_subject",
+    args: "p_request uuid, p_now timestamp with time zone, p_replayed_ledger uuid",
+    callers: [],
+  },
+  { name: "replay_candidates", args: "p_after text, p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "replay_erase_person",
+    args: "p_kind text, p_subject uuid, p_workspace uuid, p_subject_hmac bytea, p_ledger uuid, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "replay_mark_deletion",
+    args: "p_kind text, p_subject uuid, p_subject_hmac bytea, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "replay_ledger_record",
+    args: "p_ledger uuid, p_kind text, p_subject_hmac bytea",
+    callers: ["shoutory_worker"],
+  },
+  { name: "erasure_ledger_known", args: "p_ids uuid[]", callers: APP_WORKER },
+  {
+    name: "purge_due",
+    args: "p_now timestamp with time zone, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "erasure_ledger_read", args: "p_ledger uuid", callers: ["shoutory_worker"] },
+  { name: "erasure_ledger_mark_written", args: "p_ledger uuid", callers: ["shoutory_worker"] },
+  {
+    name: "erasure_ledger_unwritten",
+    args: "p_before timestamp with time zone, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "erasure_requests_queued", args: "p_limit integer", callers: ["shoutory_worker"] },
+  { name: "user_suspended", args: "p_user uuid", callers: ["shoutory_auth"] },
+  { name: "user_sign_in_note", args: "p_user uuid", callers: ["shoutory_auth"] },
+  { name: "instance_user_list", args: "p_after uuid, p_limit integer", callers: ["shoutory_app"] },
+  {
+    name: "instance_user_suspend",
+    args: "p_user uuid, p_suspended boolean, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "instance_workspace_list", args: "p_after uuid, p_limit integer", callers: ["shoutory_app"] },
+  {
+    name: "instance_workspace_restore",
+    args: "p_workspace uuid, p_now timestamp with time zone, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
 ];
 const TENANCY_TABLES = ["organizations", "organization_members", "workspaces", "workspace_members", "roles"];
 const RUNTIME_AND_OWNER_ROLES = [
@@ -1665,11 +1821,12 @@ describe("row security catalog: definers", () => {
 describe("row security catalog: what the definer role may do to the tenancy tables", () => {
   const owner = useOwnerPool();
 
-  // The definers read and create rows. The only table-level DELETE is a member's removal; an UPDATE is a
-  // column grant (a member's role, and the id column that the organization row lock needs), never table-wide.
+  // The definers read and create rows. The table-level DELETEs are a member's removal and the purge of a workspace or
+  // an organization, which deletes under its own purpose; an UPDATE is a column grant (a member's role, and the id
+  // column that the organization row lock needs), never table-wide.
   it.each([
     ["UPDATE", []],
-    ["DELETE", ["organization_members", "workspace_members"]],
+    ["DELETE", ["organizations", "organization_members", "workspaces", "workspace_members", "roles"]],
     ["TRUNCATE", []],
   ])("the definer role holds %s on a tenancy table only where listed", async (privilege, listed) => {
     const found = await owner().query(

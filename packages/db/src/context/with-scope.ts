@@ -13,7 +13,13 @@ export interface ScopeRequest {
   readonly write: boolean;
 }
 
-export type ScopeDenial = "not_found" | "forbidden" | "invalid" | "limit_reached" | "archived";
+export type ScopeDenial =
+  | "not_found"
+  | "forbidden"
+  | "invalid"
+  | "limit_reached"
+  | "archived"
+  | "deletion_pending";
 export type ScopeResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly denial: ScopeDenial };
@@ -61,10 +67,11 @@ async function setReach(
 async function narrow(tx: TenantTx, scope: AuthorizedScope, write: boolean): Promise<void> {
   await setReach(tx, scope.organizationId, [scope.workspaceId], write ? scope.workspaceId : "");
   if (!write) return;
-  const found = await tx.query("SELECT 1 FROM app.workspaces WHERE id = $1 AND archived_at IS NOT NULL", [
-    scope.workspaceId,
-  ]);
-  if (found.rowCount) throw new Denied("archived");
+  const found = await tx.query<{ deleting: boolean }>(
+    "SELECT deletion_requested_at IS NOT NULL AS deleting FROM app.workspaces WHERE id = $1 AND archived_at IS NOT NULL",
+    [scope.workspaceId],
+  );
+  if (found.rowCount) throw new Denied(found.rows[0]?.deleting ? "deletion_pending" : "archived");
 }
 
 /** The reachable, active workspaces of one organization with the role the caller holds in each. */

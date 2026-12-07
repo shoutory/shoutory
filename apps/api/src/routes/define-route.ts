@@ -307,6 +307,7 @@ const DENIALS: Readonly<Record<ScopeDenial, ErrorCode>> = {
   invalid: "validation_failed",
   limit_reached: "limit_reached",
   archived: "conflict",
+  deletion_pending: "conflict",
 };
 
 const userTx =
@@ -370,6 +371,9 @@ async function runScoped(
     if (!outcome.ok)
       throw new Refusal(DENIALS[outcome.denial], `scope denied: ${outcome.denial}`, {
         ...(outcome.denial === "archived" ? { details: { reason: "workspace_archived" } } : {}),
+        ...(outcome.denial === "deletion_pending"
+          ? { details: { reason: "workspace_deletion_pending" } }
+          : {}),
       });
     return outcome.value;
   };

@@ -82,9 +82,13 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "credential_refresh", key: "" },
         { name: "digest", key: "" },
         { name: "ensure_partitions", key: "" },
+        // The erasures, the purges and the sweep of expired exports of the data lifecycle.
+        { name: "erasure_apply", key: "" },
         { name: "evergreen_fill", key: "" },
+        { name: "export_sweep", key: "" },
         { name: "manifest_fingerprint_recheck", key: "" },
         { name: "media_gc", key: "" },
+        { name: "purge", key: "" },
         ...wanted,
         { name: "recurrence_expand", key: "" },
         { name: "sweep_upload_parts", key: "" },

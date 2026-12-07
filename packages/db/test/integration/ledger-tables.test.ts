@@ -642,11 +642,11 @@ describe("the purge of expired ledger rows", () => {
 });
 
 const GRANTS: Record<string, string[]> = {
-  operations: ["INSERT", "SELECT"],
-  operation_media: ["INSERT", "SELECT"],
+  operations: ["DELETE", "INSERT", "SELECT"],
+  operation_media: ["DELETE", "INSERT", "SELECT"],
   operation_attempts: ["DELETE", "INSERT", "SELECT"],
-  operation_evidence: ["INSERT", "SELECT"],
-  operation_resolutions: ["INSERT"],
+  operation_evidence: ["DELETE", "INSERT", "SELECT"],
+  operation_resolutions: ["DELETE", "INSERT", "SELECT"],
   usage_reservations: ["DELETE", "INSERT", "SELECT"],
   ledger_transitions: ["SELECT"],
 };

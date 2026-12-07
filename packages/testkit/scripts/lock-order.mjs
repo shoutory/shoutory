@@ -61,10 +61,14 @@ export const RANKS = new Map([
   ["notification_preferences", 8.85],
   ["digest_runs", 8.9],
   ...COUNTERS.map((table, at) => [table, 9 + at / 10]),
+  // The erasure ledger row is written, then the outbox row that copies it out of the backups, then the audit head.
+  ["erasure_ledger", 9.95],
   ...["idempotency_keys", "outbox", "webhook_deliveries", "webhook_endpoint_sequences"].map((table) => [
     table,
     10,
   ]),
+  // A data export job is claimed, ended and removed alone, after the outbox and before the audit head.
+  ["data_export_jobs", 10.4],
   // An export request is taken after the outbox and before the audit head: the row of the one export in flight.
   ["audit_exports", 10.5],
   ["audit_heads", 11],

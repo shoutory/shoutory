@@ -12682,3 +12682,276 @@ msgstr "hello@agency.com"
 #. js-lingui-explicit-id
 msgid "org.branding.ph.sender_name"
 msgstr "اسم الوكالة"
+
+#. js-lingui-explicit-id
+msgid "typed_confirm.label"
+msgstr "اكتب الاسم للتأكيد"
+
+#. js-lingui-explicit-id
+msgid "typed_confirm.expected"
+msgstr "الاسم هو <0>{expected}</0>."
+
+#. js-lingui-explicit-id
+msgid "typed_confirm.need_name"
+msgstr "اكتب الاسم كما هو تماماً للمتابعة."
+
+#. js-lingui-explicit-id
+msgid "danger.title"
+msgstr "حذف مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "danger.restore"
+msgstr "استعادة مساحة العمل هذه"
+
+#. js-lingui-explicit-id
+msgid "danger.banner"
+msgstr "ستُحذف <0>{name}</0> نهائياً بعد <1/>. حتى ذلك الحين هي للقراءة فقط ومغلقة أمام العملاء."
+
+#. js-lingui-explicit-id
+msgid "danger.delete"
+msgstr "حذف مساحة العمل هذه"
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_title"
+msgstr "حذف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_confirm"
+msgstr "حذف مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_effect"
+msgstr "تصبح مساحة العمل للقراءة فقط ومغلقة أمام العملاء لمدة 30 يوماً. بعد ذلك تُحذف منشوراتها ووسائطها وارتباطاتها وأعضاؤها نهائياً. لا يُحذف شيء قبل ذلك."
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_kept"
+msgstr "يبقى سجل التدقيق. يمكنك استعادة مساحة العمل حتى تنتهي الأيام الثلاثون."
+
+#. js-lingui-explicit-id
+msgid "danger.pending"
+msgstr "طُلب حذف مساحة العمل هذه. ستُحذف نهائياً بعد <0/>."
+
+#. js-lingui-explicit-id
+msgid "danger.intro"
+msgstr "حذف مساحة العمل يُبقيها 30 يوماً للقراءة فقط ومغلقة أمام العملاء، ثم يزيلها نهائياً."
+
+#. js-lingui-explicit-id
+msgid "danger.export_first"
+msgstr "صدّر البيانات أولاً إذا أردت الاحتفاظ بنسخة."
+
+#. js-lingui-explicit-id
+msgid "danger.export_link"
+msgstr "اذهب إلى تصدير البيانات"
+
+#. js-lingui-explicit-id
+msgid "danger.owner_only"
+msgstr "يستطيع مالك مساحة العمل فقط حذفها أو استعادتها."
+
+#. js-lingui-explicit-id
+msgid "data_export.title"
+msgstr "تصدير البيانات"
+
+#. js-lingui-explicit-id
+msgid "data_export.intro"
+msgstr "التصدير نسخة من بيانات مساحة العمل هذه. يبقى 7 أيام ثم يُزال."
+
+#. js-lingui-explicit-id
+msgid "data_export.request"
+msgstr "اطلب تصديراً"
+
+#. js-lingui-explicit-id
+msgid "data_export.ready"
+msgstr "جاهز، <0/> ميغابايت. يمكن تنزيل الملفات حتى <1/>."
+
+#. js-lingui-explicit-id
+msgid "data_export.expired"
+msgstr "انتهت صلاحية هذا التصدير وأُزيلت ملفاته. اطلب تصديراً جديداً."
+
+#. js-lingui-explicit-id
+msgid "data_export.too_large"
+msgstr "كان هذا التصدير أكبر من أن يُبنى. لم يُحتفظ بشيء."
+
+#. js-lingui-explicit-id
+msgid "data_export.failed"
+msgstr "تعذّر بناء هذا التصدير. اطلبه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "data_export.generating"
+msgstr "قيد التحضير. تتحدث هذه الصفحة وحدها."
+
+#. js-lingui-explicit-id
+msgid "data_export.none"
+msgstr "لا توجد تصديرات بعد"
+
+#. js-lingui-explicit-id
+msgid "data_export.none_hint"
+msgstr "يضم التصدير كل جداول مساحة العمل هذه في ملفات JSON Lines."
+
+#. js-lingui-explicit-id
+msgid "data_export.asked_at"
+msgstr "طُلب <0/>"
+
+#. js-lingui-explicit-id
+msgid "data_export.not_allowed"
+msgstr "يستطيع المالك أو المدير فقط تصدير مساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "org_data.title"
+msgstr "بيانات المنظمة"
+
+#. js-lingui-explicit-id
+msgid "org_data.restore"
+msgstr "استعادة هذه المنظمة"
+
+#. js-lingui-explicit-id
+msgid "org_data.delete"
+msgstr "حذف هذه المنظمة"
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_title"
+msgstr "حذف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_confirm"
+msgstr "حذف المنظمة"
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_effect"
+msgstr "تصبح كل مساحات عمل المنظمة للقراءة فقط ومغلقة أمام العملاء لمدة 30 يوماً. بعد ذلك تُحذف مساحات العمل والمنظمة نهائياً. لا يُحذف شيء قبل ذلك."
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_kept"
+msgstr "يبقى سجل التدقيق. يمكنك استعادة المنظمة حتى تنتهي الأيام الثلاثون."
+
+#. js-lingui-explicit-id
+msgid "org_data.exports_title"
+msgstr "صدّر قبل الحذف"
+
+#. js-lingui-explicit-id
+msgid "org_data.exports_hint"
+msgstr "تُصدَّر كل مساحة عمل من صفحتها."
+
+#. js-lingui-explicit-id
+msgid "org_data.pending"
+msgstr "طُلب حذف هذه المنظمة. ستُحذف نهائياً بعد <0/>. حتى ذلك الحين تبقى مساحات عملها للقراءة فقط ومغلقة أمام العملاء."
+
+#. js-lingui-explicit-id
+msgid "org_data.intro"
+msgstr "حذف المنظمة يُبقيها ومساحات عملها 30 يوماً للقراءة فقط ومغلقة أمام العملاء، ثم يزيلها نهائياً."
+
+#. js-lingui-explicit-id
+msgid "org_data.owner_only"
+msgstr "يستطيع مالك هذه المنظمة فقط حذفها أو استعادتها."
+
+#. js-lingui-explicit-id
+msgid "admin.nav.users"
+msgstr "المستخدمون"
+
+#. js-lingui-explicit-id
+msgid "admin.nav.workspaces"
+msgstr "مساحات العمل"
+
+#. js-lingui-explicit-id
+msgid "admin.users.title"
+msgstr "المستخدمون"
+
+#. js-lingui-explicit-id
+msgid "admin.users.none"
+msgstr "لا يوجد مستخدمون"
+
+#. js-lingui-explicit-id
+msgid "admin.users.lift"
+msgstr "رفع الإيقاف"
+
+#. js-lingui-explicit-id
+msgid "admin.users.suspend"
+msgstr "إيقاف"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: user.name
+msgid "admin.users.suspend_title"
+msgstr "إيقاف <0>{0}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "admin.users.suspend_effect"
+msgstr "يُسجَّل خروجهم من كل مكان ولا يستطيعون الدخول مجدداً حتى ترفع الإيقاف. تبقى بياناتهم."
+
+#. js-lingui-explicit-id
+msgid "admin.users.suspended"
+msgstr "موقوف"
+
+#. js-lingui-explicit-id
+msgid "admin.users.active"
+msgstr "نشط"
+
+#. js-lingui-explicit-id
+msgid "admin.users.never"
+msgstr "أبداً"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_user"
+msgstr "المستخدم"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_status"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_last_sign_in"
+msgstr "آخر دخول"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_action"
+msgstr "الإجراء"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.title"
+msgstr "مساحات العمل"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.none"
+msgstr "لا توجد مساحات عمل"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.restore"
+msgstr "استعادة"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.deleting"
+msgstr "طُلب الحذف، يُحذف نهائياً بعد <0/>"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.held"
+msgstr "محتجزة بسبب عمليات لم تنتهِ؛ يتوقف الحذف النهائي عليها"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.due"
+msgstr "انقضت أيامها الثلاثون؛ سيزيلها التشغيل التالي للحذف النهائي"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.archived"
+msgstr "مؤرشفة"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.active"
+msgstr "نشطة"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_name"
+msgstr "مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_members"
+msgstr "الأعضاء"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_posts"
+msgstr "المنشورات"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_state"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_action"
+msgstr "الإجراء"

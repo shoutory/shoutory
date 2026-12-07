@@ -26,6 +26,11 @@ export const JOB_QUEUES = {
   connect_challenge_poll: { payload: z.strictObject({}), cron: "* * * * *" },
   // The definer cuts each member's period itself, so a missed minute is caught up by the next run.
   digest: { payload: z.strictObject({}), cron: "* * * * *" },
+  // Queued erasures are applied within a minute; the ledger rows that still have no object are written again.
+  erasure_apply: { payload: z.strictObject({}), cron: "* * * * *" },
+  // A workspace or organization whose 30 days ended is purged; one that waits for work in flight is asked for again.
+  purge: { payload: z.strictObject({}), cron: "27 * * * *" },
+  export_sweep: { payload: z.strictObject({}), cron: "47 2 * * *" },
 } as const;
 export type JobQueue = keyof typeof JOB_QUEUES;
 

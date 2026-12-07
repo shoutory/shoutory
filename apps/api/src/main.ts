@@ -23,6 +23,7 @@ import { createAuth } from "./auth/auth.js";
 import { RANGE_HOST } from "./auth/hibp.js";
 import { GITHUB_API_HOST } from "./auth/social-credentials.js";
 import type { HealthProvider } from "./channels/health.js";
+import { providerEgress } from "./channels/provider-egress.js";
 import { type CliIo, run } from "./cli/main.js";
 import { refuseEgress } from "./jobs/ledger/held.js";
 import { checkFfmpegPath, checkFfprobePath } from "./jobs/media/probe-run.js";
@@ -136,16 +137,7 @@ function importFetch(config: Config) {
   return (req: EgressRequest) => egressFetch(req, { request, operator });
 }
 
-function providerFetch(config: Config) {
-  const operator = operatorOf(config);
-  return (manifest: Manifest, instanceHost?: string): typeof fetch => {
-    const request = requestPolicyOf(manifest, instanceHost);
-    if (request === undefined) return refuseEgress();
-    // The worker bounds each call by its own deadline; this is the longest the transport may take for one.
-    const timeoutMs = (manifest.uploadTimeoutSeconds ?? manifest.callTimeoutSeconds) * 1000;
-    return fetchOf((req) => egressFetch(req, { request, operator }), { timeoutMs });
-  };
-}
+const providerFetch = (config: Config) => providerEgress(operatorOf(config));
 
 // A company sign-in reaches its provider only through the operator's policy: a redirect is refused, and a document,
 // a key set or a token answer larger than this is too large to be one.

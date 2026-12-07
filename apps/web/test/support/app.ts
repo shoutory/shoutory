@@ -246,6 +246,8 @@ export interface Api {
   mediaPatch?: MediumAnswer;
   mediaDelete?: MediumAnswer;
   archive?: (action: string, workspace: string) => Response | Promise<Response>;
+  /** The answers of the export, deletion and operator screens; each key replaces the default for its call. */
+  lifecycle?: Partial<Record<LifecycleKey, Answer>>;
 }
 type MediumAnswer = (id: string, body: unknown) => Response | Promise<Response>;
 
@@ -384,6 +386,83 @@ function mediaAnswers(
 
 const archived = (action: string, workspace: string) =>
   json({ data: { id: workspace, archived_at: action === "archive" ? "2026-11-26T10:00:00.000Z" : null } });
+
+export type LifecycleKey =
+  | "exports"
+  | "requestExport"
+  | "manifest"
+  | "grace"
+  | "deleteWorkspace"
+  | "restoreWorkspace"
+  | "orgGrace"
+  | "deleteOrg"
+  | "restoreOrg"
+  | "users"
+  | "suspend"
+  | "adminWorkspaces"
+  | "adminRestore";
+
+const NO_GRACE = { data: { requested_at: null, purge_after: null } };
+const LIFECYCLE: [RegExp, string, LifecycleKey, Answer][] = [
+  [/^\/api\/v1\/workspaces\/[^/]+\/data-exports$/, "GET", "exports", () => page([])],
+  [
+    /^\/api\/v1\/workspaces\/[^/]+\/data-exports$/,
+    "POST",
+    "requestExport",
+    () => json({ data: { id: "x1", state: "queued" } }, 201),
+  ],
+  [
+    /^\/api\/v1\/workspaces\/[^/]+\/data-exports\/[^/]+\/files\/manifest\.json$/,
+    "GET",
+    "manifest",
+    () => json({ format: "jsonl", files: [{ table: "posts" }, { table: "channels" }] }),
+  ],
+  [/^\/api\/v1\/workspaces\/[^/]+\/deletion$/, "GET", "grace", () => json(NO_GRACE)],
+  [
+    /^\/api\/v1\/workspaces\/[^/]+\/deletion$/,
+    "POST",
+    "deleteWorkspace",
+    () => json({ data: { id: "w1", purge_after: "2027-01-10T09:00:00.000Z" } }, 201),
+  ],
+  [
+    /^\/api\/v1\/workspaces\/[^/]+\/deletion\/restore$/,
+    "POST",
+    "restoreWorkspace",
+    () => json({ data: { id: "w1" } }),
+  ],
+  [/^\/api\/v1\/organizations\/[^/]+\/deletion$/, "GET", "orgGrace", () => json(NO_GRACE)],
+  [
+    /^\/api\/v1\/organizations\/[^/]+\/deletion$/,
+    "POST",
+    "deleteOrg",
+    () => json({ data: { id: "o1", purge_after: "2027-01-10T09:00:00.000Z" } }, 201),
+  ],
+  [
+    /^\/api\/v1\/organizations\/[^/]+\/deletion\/restore$/,
+    "POST",
+    "restoreOrg",
+    () => json({ data: { id: "o1" } }),
+  ],
+  [/^\/api\/v1\/admin\/users$/, "GET", "users", () => page([])],
+  [
+    /^\/api\/v1\/admin\/users\/[^/]+\/suspension$/,
+    "POST",
+    "suspend",
+    () => json({ data: { id: "u2", suspended: true } }),
+  ],
+  [/^\/api\/v1\/admin\/workspaces$/, "GET", "adminWorkspaces", () => page([])],
+  [
+    /^\/api\/v1\/admin\/workspaces\/[^/]+\/restore$/,
+    "POST",
+    "adminRestore",
+    () => json({ data: { id: "w1" } }),
+  ],
+];
+
+function lifecycleAnswers(api: Api, pathname: string, method: string): Answer | undefined {
+  const found = LIFECYCLE.find(([pattern, verb]) => verb === method && pattern.test(pathname));
+  return found ? (api.lifecycle?.[found[2]] ?? found[3]) : undefined;
+}
 
 function archiveAnswers(api: Api, pathname: string, method: string): Answer | undefined {
   const [, workspace = "", action = ""] =
@@ -893,6 +972,7 @@ export function stubApi(api: Api = {}) {
       shareAnswers(api, pathname, method) ??
       channelAnswers(api, pathname, method) ??
       archiveAnswers(api, pathname, method) ??
+      lifecycleAnswers(api, pathname, method) ??
       hubAnswers(api, url, method, init?.body) ??
       adminAnswers(api, pathname, method) ??
       (method === "GET" && ALL_CLIENTS_READ.test(pathname) ? () => page([]) : undefined);
@@ -1063,6 +1143,18 @@ export function needsPassword(key: keyof Api, ok: () => Response): Api {
   let verified = false;
   return {
     [key]: () => (verified ? ok() : refusal("step_up_required", 403)),
+    verifyPassword: () => {
+      verified = true;
+      return json({ status: true });
+    },
+  };
+}
+
+/** The same as `needsPassword` for a call that has its answer under `lifecycle`. */
+export function needsPasswordFor(key: LifecycleKey, ok: () => Response): Api {
+  let verified = false;
+  return {
+    lifecycle: { [key]: () => (verified ? ok() : refusal("step_up_required", 403)) },
     verifyPassword: () => {
       verified = true;
       return json({ status: true });

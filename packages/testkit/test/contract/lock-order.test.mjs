@@ -54,6 +54,48 @@ const FIXTURES = [
     true,
   ],
   [
+    "an export row lock after the audit write",
+    `PERFORM app.audit_append(); ${LOCK("data_export_jobs")}`,
+    [AUDIT],
+    true,
+  ],
+  [
+    "an export row lock, then the audit write",
+    `${LOCK("data_export_jobs")} PERFORM app.audit_append();`,
+    [AUDIT],
+    false,
+  ],
+  [
+    "an export row lock after an outbox update",
+    `UPDATE app.outbox AS o SET attempts = 1 WHERE o.id = 1; ${LOCK("data_export_jobs")}`,
+    [],
+    false,
+  ],
+  [
+    "an outbox update after an export row lock",
+    `${LOCK("data_export_jobs")} UPDATE app.outbox AS o SET attempts = 1 WHERE o.id = 1;`,
+    [],
+    true,
+  ],
+  [
+    "a ledger update after the audit write",
+    `PERFORM app.audit_append(); UPDATE app.erasure_ledger AS l SET written_at = now() WHERE l.id = 1;`,
+    [AUDIT],
+    true,
+  ],
+  [
+    "a ledger update, then an outbox update",
+    `UPDATE app.erasure_ledger AS l SET written_at = now() WHERE l.id = 1; UPDATE app.outbox AS o SET attempts = 1 WHERE o.id = 1;`,
+    [],
+    false,
+  ],
+  [
+    "an outbox update, then a ledger update",
+    `UPDATE app.outbox AS o SET attempts = 1 WHERE o.id = 1; UPDATE app.erasure_ledger AS l SET written_at = now() WHERE l.id = 1;`,
+    [],
+    true,
+  ],
+  [
     "a plain insert of a lower rank after the audit write (a new row nobody can wait on)",
     "PERFORM app.audit_append(); INSERT INTO app.operation_evidence (id) VALUES (1);",
     [AUDIT],

@@ -12684,3 +12684,276 @@ msgstr "hello@agency.com"
 #. js-lingui-explicit-id
 msgid "org.branding.ph.sender_name"
 msgstr "Agency name"
+
+#. js-lingui-explicit-id
+msgid "typed_confirm.label"
+msgstr "Type the name to confirm"
+
+#. js-lingui-explicit-id
+msgid "typed_confirm.expected"
+msgstr "The name is <0>{expected}</0>."
+
+#. js-lingui-explicit-id
+msgid "typed_confirm.need_name"
+msgstr "Type the name exactly to continue."
+
+#. js-lingui-explicit-id
+msgid "danger.title"
+msgstr "Delete workspace"
+
+#. js-lingui-explicit-id
+msgid "danger.restore"
+msgstr "Restore this workspace"
+
+#. js-lingui-explicit-id
+msgid "danger.banner"
+msgstr "<0>{name}</0> will be deleted for good after <1/>. Until then it is read-only and closed to clients."
+
+#. js-lingui-explicit-id
+msgid "danger.delete"
+msgstr "Delete this workspace"
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_title"
+msgstr "Delete <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_confirm"
+msgstr "Delete workspace"
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_effect"
+msgstr "The workspace becomes read-only and closed to clients for 30 days. After that its posts, media, connections and members are deleted for good. Nothing is deleted before then."
+
+#. js-lingui-explicit-id
+msgid "danger.dialog_kept"
+msgstr "The audit log is kept. You can restore the workspace until the 30 days end."
+
+#. js-lingui-explicit-id
+msgid "danger.pending"
+msgstr "Deletion was asked for this workspace. It is deleted for good after <0/>."
+
+#. js-lingui-explicit-id
+msgid "danger.intro"
+msgstr "Deleting a workspace keeps it for 30 days, read-only and closed to clients, and then removes it for good."
+
+#. js-lingui-explicit-id
+msgid "danger.export_first"
+msgstr "Export the data first if you want to keep a copy."
+
+#. js-lingui-explicit-id
+msgid "danger.export_link"
+msgstr "Go to the data export"
+
+#. js-lingui-explicit-id
+msgid "danger.owner_only"
+msgstr "Only the Owner of this workspace can delete or restore it."
+
+#. js-lingui-explicit-id
+msgid "data_export.title"
+msgstr "Data export"
+
+#. js-lingui-explicit-id
+msgid "data_export.intro"
+msgstr "An export is a copy of this workspace's data. It stays for 7 days and then it is removed."
+
+#. js-lingui-explicit-id
+msgid "data_export.request"
+msgstr "Request an export"
+
+#. js-lingui-explicit-id
+msgid "data_export.ready"
+msgstr "Ready, <0/> MB. The files can be downloaded until <1/>."
+
+#. js-lingui-explicit-id
+msgid "data_export.expired"
+msgstr "This export expired and its files were removed. Request a new one."
+
+#. js-lingui-explicit-id
+msgid "data_export.too_large"
+msgstr "This export was too large to build. Nothing was kept."
+
+#. js-lingui-explicit-id
+msgid "data_export.failed"
+msgstr "This export could not be built. Request it again."
+
+#. js-lingui-explicit-id
+msgid "data_export.generating"
+msgstr "Being prepared. This page updates by itself."
+
+#. js-lingui-explicit-id
+msgid "data_export.none"
+msgstr "No exports yet"
+
+#. js-lingui-explicit-id
+msgid "data_export.none_hint"
+msgstr "An export holds every table of this workspace as JSON Lines files."
+
+#. js-lingui-explicit-id
+msgid "data_export.asked_at"
+msgstr "Asked <0/>"
+
+#. js-lingui-explicit-id
+msgid "data_export.not_allowed"
+msgstr "Only an Owner or Admin can export this workspace."
+
+#. js-lingui-explicit-id
+msgid "org_data.title"
+msgstr "Organization data"
+
+#. js-lingui-explicit-id
+msgid "org_data.restore"
+msgstr "Restore this organization"
+
+#. js-lingui-explicit-id
+msgid "org_data.delete"
+msgstr "Delete this organization"
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_title"
+msgstr "Delete <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_confirm"
+msgstr "Delete organization"
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_effect"
+msgstr "Every workspace of the organization becomes read-only and closed to clients for 30 days. After that the workspaces and the organization are deleted for good. Nothing is deleted before then."
+
+#. js-lingui-explicit-id
+msgid "org_data.dialog_kept"
+msgstr "The audit log is kept. You can restore the organization until the 30 days end."
+
+#. js-lingui-explicit-id
+msgid "org_data.exports_title"
+msgstr "Export before deleting"
+
+#. js-lingui-explicit-id
+msgid "org_data.exports_hint"
+msgstr "Each workspace is exported on its own page."
+
+#. js-lingui-explicit-id
+msgid "org_data.pending"
+msgstr "Deletion was asked for this organization. It is deleted for good after <0/>. Until then its workspaces are read-only and closed to clients."
+
+#. js-lingui-explicit-id
+msgid "org_data.intro"
+msgstr "Deleting an organization keeps it and its workspaces for 30 days, read-only and closed to clients, and then removes them for good."
+
+#. js-lingui-explicit-id
+msgid "org_data.owner_only"
+msgstr "Only the Owner of this organization can delete or restore it."
+
+#. js-lingui-explicit-id
+msgid "admin.nav.users"
+msgstr "Users"
+
+#. js-lingui-explicit-id
+msgid "admin.nav.workspaces"
+msgstr "Workspaces"
+
+#. js-lingui-explicit-id
+msgid "admin.users.title"
+msgstr "Users"
+
+#. js-lingui-explicit-id
+msgid "admin.users.none"
+msgstr "No users"
+
+#. js-lingui-explicit-id
+msgid "admin.users.lift"
+msgstr "Lift suspension"
+
+#. js-lingui-explicit-id
+msgid "admin.users.suspend"
+msgstr "Suspend"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: user.name
+msgid "admin.users.suspend_title"
+msgstr "Suspend <0>{0}</0>?"
+
+#. js-lingui-explicit-id
+msgid "admin.users.suspend_effect"
+msgstr "They are signed out everywhere and cannot sign in again until you lift the suspension. Their data stays."
+
+#. js-lingui-explicit-id
+msgid "admin.users.suspended"
+msgstr "Suspended"
+
+#. js-lingui-explicit-id
+msgid "admin.users.active"
+msgstr "Active"
+
+#. js-lingui-explicit-id
+msgid "admin.users.never"
+msgstr "Never"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_user"
+msgstr "User"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_status"
+msgstr "Status"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_last_sign_in"
+msgstr "Last sign-in"
+
+#. js-lingui-explicit-id
+msgid "admin.users.col_action"
+msgstr "Action"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.title"
+msgstr "Workspaces"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.none"
+msgstr "No workspaces"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.restore"
+msgstr "Restore"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.deleting"
+msgstr "Deletion asked, purged after <0/>"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.held"
+msgstr "Held by operations that have not ended; the purge waits for them"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.due"
+msgstr "Past its 30 days; the next purge run removes it"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.archived"
+msgstr "Archived"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.active"
+msgstr "Active"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_name"
+msgstr "Workspace"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_members"
+msgstr "Members"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_posts"
+msgstr "Posts"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_state"
+msgstr "State"
+
+#. js-lingui-explicit-id
+msgid "admin.workspaces.col_action"
+msgstr "Action"

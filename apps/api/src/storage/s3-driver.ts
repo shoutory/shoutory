@@ -484,7 +484,7 @@ async function listObjects(
   client: S3Client,
   Bucket: string,
   prefix: string,
-  options: { cursor?: string; limit?: number } | undefined,
+  options: { cursor?: string; after?: string; limit?: number } | undefined,
 ): Promise<StorageList> {
   checkListRequest(prefix, options?.limit);
   const command = new ListObjectsV2Command({
@@ -492,6 +492,7 @@ async function listObjects(
     Prefix: prefix,
     MaxKeys: options?.limit ?? LIST_MAX,
     ContinuationToken: options?.cursor,
+    StartAfter: options?.after,
   });
   const answer = await guarded(() => client.send(command));
   const keys = (answer.Contents ?? []).flatMap((object) => (object.Key === undefined ? [] : [object.Key]));

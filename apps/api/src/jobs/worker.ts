@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderLimits } from "@shoutory/core/evergreen/pick";
+import type { StorageDriver } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { builtInManifests } from "@shoutory/provider-registry";
@@ -10,6 +11,7 @@ import { createRegistry, type Registry } from "@shoutory/provider-sdk/registry";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import type { PgBoss } from "pg-boss";
 import {
+  type ChannelProvider,
   type CredentialService,
   channelProvidersOf,
   createCredentialService,
@@ -25,7 +27,9 @@ import { createBoss } from "./boss.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
 import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
 import { runDigests } from "./digest.js";
+import { ledgerHandler, runErasures, sweepLedger } from "./erasure.js";
 import { fillPools } from "./evergreen-fill.js";
+import { exportHandler, sweepExports } from "./export.js";
 import { refuseEgress } from "./ledger/held.js";
 import { subscribePublish } from "./ledger/subscribe.js";
 import { createLedgerTick } from "./ledger/tick.js";
@@ -38,6 +42,8 @@ import { sweepScratch } from "./media/scratch.js";
 import { mediaUploadedHandler } from "./media/uploaded.js";
 import { notificationHandlers } from "./notifications.js";
 import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from "./outbox-relay.js";
+import { runPurgeJob } from "./purge.js";
+import { revokeWorkspaceTokens } from "./purge-revoke.js";
 import { expandRecurrences } from "./recurrence-expand.js";
 import { JOB_QUEUES, PROVIDER_QUEUE_OPTIONS, parseJobPayload, RETENTION_CLASSES } from "./registry.js";
 import { fetchDueFeeds } from "./rss-fetch.js";
@@ -149,6 +155,41 @@ async function scheduleAuditClose(boss: PgBoss, deps: Omit<CloseDeps, "now">): P
     }),
   );
   await boss.schedule("audit_export_sweep", JOB_QUEUES.audit_export_sweep.cron, {}, { missed: "once" });
+}
+
+interface LifecycleDeps {
+  readonly pool: AppPool;
+  readonly storage: StorageDriver;
+  readonly logger: Logger;
+  readonly credentials: CredentialService;
+  readonly providers: Readonly<Record<string, ChannelProvider>>;
+}
+
+// Erasures, purges and the sweep of expired exports: each queue is a wake-up, and the database rows are the truth.
+async function scheduleLifecycle(boss: PgBoss, deps: LifecycleDeps): Promise<void> {
+  const { pool, storage, logger, credentials, providers } = deps;
+  const revoke = (workspaceId: string) =>
+    revokeWorkspaceTokens({ pool, credentials, providers, logger }, workspaceId);
+  const runs: [keyof typeof JOB_QUEUES, () => Promise<unknown>][] = [
+    [
+      "erasure_apply",
+      async () => {
+        await runErasures({ pool, storage, now: new Date(), logger });
+        await sweepLedger({ pool, storage, now: new Date(), logger });
+      },
+    ],
+    ["purge", () => runPurgeJob({ pool, storage, now: new Date(), logger, revoke })],
+    ["export_sweep", () => sweepExports({ pool, storage, now: new Date(), logger })],
+  ];
+  for (const [queue, run] of runs) {
+    await boss.work(queue, { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+      logged(logger, queue, async () => {
+        for (const job of jobs) parseJobPayload(queue, job.data);
+        await run();
+      }),
+    );
+    await boss.schedule(queue, JOB_QUEUES[queue].cron, {}, { missed: "once" });
+  }
 }
 
 // Another driver removes a stale schedule: one left from a time the instance ran on the filesystem would never be
@@ -444,6 +485,8 @@ function relayHandlers({
     ...sessionsRevokeHandler(authPool),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
     "audit.export_requested": auditExportHandler({ pool, storage: media.storage, logger }),
+    "export.requested": exportHandler({ pool, storage: media.storage, logger }),
+    "erasure.ledger_written": ledgerHandler({ pool, storage: media.storage, logger }),
     "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
   };
 }
@@ -500,6 +543,7 @@ export async function startWorker({
     await register(boss, pool, logger, media, limits);
     await scheduleAuditClose(boss, { pool, logger, storage: media.storage, env: auditEnv });
     await scheduleManifestRecheck(boss, { pool, logger, registry });
+    await scheduleLifecycle(boss, { pool, logger, storage: media.storage, credentials, providers });
     await scheduleOptional(boss, { pool, authPool, logger, registry, mail, feedFetch, sso });
     await scheduleLoops(boss, closing.signal, { ...sends, keys: mail.keys });
     await subscribePublish({ ...sends, owner: `worker-${workerId}`, closing: closing.signal });

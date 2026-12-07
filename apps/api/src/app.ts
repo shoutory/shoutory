@@ -23,7 +23,9 @@ import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
 import type { EventHub } from "./realtime/hub.js";
+import { restoreGuard } from "./restore/guard.js";
 import { registerAdmin } from "./routes/admin/admin.js";
+import { registerAdminLifecycle } from "./routes/admin/lifecycle.js";
 import { type MailSettings, registerMailChecks } from "./routes/admin/mail.js";
 import { registerAdminMe } from "./routes/admin/me.js";
 import { registerMetrics } from "./routes/admin/metrics.js";
@@ -49,6 +51,7 @@ import { registerLabelling } from "./routes/labels/attach.js";
 import { registerShortenerConfig } from "./routes/links/shortener-config.js";
 import { registerUtmPresets } from "./routes/links/utm-presets.js";
 import { registerUserAvatar } from "./routes/me/avatar.js";
+import { registerMeData } from "./routes/me/data.js";
 import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
 import { registerMembers } from "./routes/members/members.js";
@@ -57,6 +60,7 @@ import { registerNotificationPreferences } from "./routes/notices/preferences.js
 import { registerNotificationTargets } from "./routes/notices/targets.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerBranding } from "./routes/organizations/branding.js";
+import { registerOrganizationDeletion } from "./routes/organizations/deletion.js";
 import { registerOrganizationMembers } from "./routes/organizations/members.js";
 import { registerOrganizations } from "./routes/organizations/organization.js";
 import { registerSso } from "./routes/organizations/sso.js";
@@ -80,6 +84,7 @@ import { registerShareOpen } from "./routes/share/open.js";
 import { registerShareMedia, registerSharePreview } from "./routes/share/preview.js";
 import { registerShareView } from "./routes/share/view.js";
 import { registerUnsubscribe } from "./routes/unsubscribe.js";
+import { registerWorkspaceDataLifecycle } from "./routes/workspaces/data-lifecycle.js";
 import { registerEntitlements } from "./routes/workspaces/entitlements.js";
 import { registerWorkspaces } from "./routes/workspaces/workspace.js";
 import { clientAddressResolver } from "./security/client-address.js";
@@ -258,6 +263,7 @@ function registerAdminRoutes(app: App, options: AppOptions): void {
   registerSystem(app, options.pool, options.releaseChannel ?? "stable");
   registerMailChecks(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
   if (options.storage) registerStorageCheck(app, options.auth, options.storage);
+  registerLifecycleRoutes(app, options);
 }
 
 function registerPlanningRoutes(
@@ -311,7 +317,23 @@ function registerStorageRoutes(
   registerPortalMedia(app, options.pool, storage);
   registerShareMedia(app, options.pool, storage);
   registerShareBrandingLogo(app, options.pool, storage);
+  const lifecycle = { auth: options.auth, now: options.now ?? Date.now, storage };
+  registerWorkspaceDataLifecycle(app, lifecycle);
+  registerMeData(app, lifecycle);
   if (options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
+}
+
+// With storage, traffic waits while a restore's erasure ledger replay is due.
+const restoreGuards = (options: AppOptions): MiddlewareHandler<AppEnv>[] =>
+  options.storage
+    ? [restoreGuard({ pool: options.pool, storage: options.storage, logger: options.logger })]
+    : [];
+
+// Deleting an organization and the operator's users and workspaces; the data export and erasure routes need storage.
+function registerLifecycleRoutes(app: App, options: AppOptions): void {
+  const lifecycle = { auth: options.auth, now: options.now ?? Date.now };
+  registerOrganizationDeletion(app, lifecycle);
+  registerAdminLifecycle(app, lifecycle);
 }
 
 export function createApp(options: AppOptions): App {
@@ -332,7 +354,7 @@ export function createApp(options: AppOptions): App {
   app.use("*", requestContext(options.logger));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
   app.use("*", secureHeaders({ contentSecurityPolicy: cspFor(scriptSources) }));
-  app.use("*", clientContext(options.trustedProxies));
+  app.use("*", clientContext(options.trustedProxies), ...restoreGuards(options));
   app.onError(failureHandler(options.logger));
   registerHealth(app, options.pool, options.keys);
   registerAuthRoutes(app, options.auth);

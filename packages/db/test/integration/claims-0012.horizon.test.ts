@@ -95,12 +95,19 @@ describe("purge limits", () => {
     expect(await purge()).toBe("0");
   });
 
-  it("purge_expired is the only definer-owned function whose body deletes from an auth table", async () => {
+  // purge_expired ends retention, erase_subject deletes the person an erasure names, and instance_user_suspend ends that
+  // person's sessions; no other definer-owned function may delete from an auth table.
+  it("only purge_expired, erase_subject and instance_user_suspend are definer-owned functions that delete from an auth table", async () => {
     const found = await rows(
       `SELECT proname FROM pg_proc WHERE pronamespace = 'app'::regnamespace
-         AND pg_get_userbyid(proowner) = 'shoutory_definer' AND prosrc ~* 'delete\\s+from\\s+(auth\\.|%)'`,
+         AND pg_get_userbyid(proowner) = 'shoutory_definer' AND prosrc ~* 'delete\\s+from\\s+(auth\\.|%)'
+       ORDER BY proname`,
     );
-    expect(found).toEqual([{ proname: "purge_expired" }]);
+    expect(found).toEqual([
+      { proname: "erase_subject" },
+      { proname: "instance_user_suspend" },
+      { proname: "purge_expired" },
+    ]);
   });
 
   it("an unverified account past its window that a membership or an invitation still references is kept", async () => {

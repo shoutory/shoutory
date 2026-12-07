@@ -64,7 +64,8 @@ Delete your own backups after 35 days; an older one may hold data erased since.
    ```
 
 7. Restore the media volume if you use the filesystem driver; the app must find its files when it starts.
-8. Check the secrets (below), then start everything: `docker compose up --detach --wait`.
+8. Replay the erasures made after the backup (below) and check the secrets (below), then start everything:
+   `docker compose up --detach --wait`.
 9. Sign in as an administrator with your password and second-factor code and look at your workspaces and members.
    Once that works, delete the aside copy with `docker volume rm <project>_postgres-old`.
 
@@ -82,10 +83,37 @@ not yet sent, so on a quiet instance it finds nothing to compare and passes. It 
 wrong key under the same key id passes. Keep each key value exactly as it was, and never reuse a key id for a new
 value.
 
+## Replay the erasures
+
+A restored backup can bring back a person, a client contact, a workspace or an organization that was erased after the
+backup was taken. Each erasure is also written as a small object in storage, outside the dump, that holds no name or
+email: the kind of erasure and a keyed digest of the id. Run the replay once after every restore:
+
+```
+docker compose run --rm --no-deps -T shoutory restore
+```
+
+It finds each subject the objects name that the restored database still holds, by the digest of its id made with
+your `SHOUTORY_HMAC_PEPPER`, and erases it again; a workspace or organization is purged with its files. It prints how
+many entries it replayed. A person erased again may have been the Owner of a workspace in the backup: the erasure was
+owed and is done, and the report names each workspace left without an Owner (`workspaces_without_owner`). Give each one
+an Owner by making an existing member the Owner, as the database owner role, with the id of the workspace and of the
+member:
+
+```
+UPDATE app.workspace_members SET role_id = (SELECT id FROM app.roles WHERE workspace_id IS NULL AND key = 'owner')
+ WHERE workspace_id = '<workspace id>' AND user_id = '<member id>';
+```
+
+The command exits 1 and names the entries it could not replay (a storage object that could not be deleted, or a purge
+that failed, for example); run it again after fixing that. Until every entry is in the database the app answers 503 to
+every request except `/healthz` and `/readyz`, so no one sees an erased person in the meantime. Restart the app when
+you restore a database: it remembers how far it has read the ledger, and an app that kept running through the restore
+would not look again at the entries before that point. Without the same pepper the digests match nothing, so keep it
+with the environment file.
+
 ## What a restore cannot do yet
 
-- A restored backup can bring back data that was erased after the backup was taken. The record that replays those
-  erasures on a restore is not built yet; until it is, repeat any erasure you were asked to make after restoring.
 - Only the database and the files you keep are restored. Nothing here replays the write-ahead log, so a restore
   returns to the moment of the dump, not to the moment of the failure.
 

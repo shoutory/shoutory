@@ -1563,6 +1563,8 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   founder("general", "/w/:ws/settings/general", (c) => `/w/${c.workspace}/settings/general`),
+  founder("data-export", "/w/:ws/settings/data", (c) => `/w/${c.workspace}/settings/data`),
+  founder("danger", "/w/:ws/settings/danger", (c) => `/w/${c.workspace}/settings/danger`),
   founder("utm-presets", "/w/:ws/utm-presets", (c) => `/w/${c.workspace}/utm-presets`),
   founder(
     "link-shortener",
@@ -1843,6 +1845,9 @@ export const SCREENS: readonly Screen[] = [
   founder("org-sso", "/o/:org/sso", (c) => `/o/${c.organization}/sso`),
   founder("org-branding", "/o/:org/branding", (c) => `/o/${c.organization}/branding`),
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
+  founder("org-data", "/o/:org/data", (c) => `/o/${c.organization}/data`),
+  founder("admin-users", "/admin/users", () => "/admin/users", ["users-scroll"]),
+  founder("admin-workspaces", "/admin/workspaces", () => "/admin/workspaces", ["workspaces-scroll"]),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
   founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),
   founder("system", "/admin/system", () => "/admin/system"),
@@ -2126,6 +2131,26 @@ export const DIALOGS: readonly Dialog[] = [
     open: async (page) => {
       await page.getByTestId("clients-add").click();
       await dialog(page);
+    },
+  },
+  {
+    id: "workspace-delete",
+    screen: "danger",
+    titleId: "danger.dialog_title",
+    role: "alertdialog",
+    open: async (page) => {
+      await page.getByTestId("deletion-open").click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  {
+    id: "organization-delete",
+    screen: "org-data",
+    titleId: "org_data.dialog_title",
+    role: "alertdialog",
+    open: async (page) => {
+      await page.getByTestId("org-deletion-open").click();
+      await page.getByRole("alertdialog").waitFor();
     },
   },
   {

@@ -8,7 +8,7 @@ import { APP_ORIGIN, composeInStack, STATE_DIR } from "./stack";
 // The commands of the backup guide, word for word; a contract test keeps the guide and this file the same.
 const COMMANDS = JSON.parse(
   readFileSync(new URL("./restore-commands.json", import.meta.url), "utf8"),
-) as Record<"dump" | "copyOut" | "copyIn" | "restore" | "secretsCheck", string>;
+) as Record<"dump" | "copyOut" | "copyIn" | "restore" | "replay" | "secretsCheck", string>;
 const DUMP_FILE = `${STATE_DIR}/shoutory.dump`;
 const POLL_MS = 500;
 const WAIT_MS = 60_000;
@@ -108,6 +108,9 @@ export function restoreTheDump(): void {
   composeInStack(["up", "--detach", "--wait", "--wait-timeout", "300", "postgres"]);
   guide(COMMANDS.copyIn);
   guide(COMMANDS.restore);
+  // The ledger objects outside the dump name nothing the restored database holds here, so the replay has nothing to do.
+  const replayed = guide(COMMANDS.replay, true);
+  if (replayed.status !== 0) throw new Error(`the erasure replay failed: ${replayed.stderr.trim()}`);
 }
 
 // A key ring without the saved id starts the same image with another active key and no `k1`, which compose cannot do

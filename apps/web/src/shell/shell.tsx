@@ -7,7 +7,7 @@ import { LiveStreamProvider } from "../live/live-stream";
 import { Onboarding } from "../onboarding/onboarding";
 import { UnfinishedSteps } from "../onboarding/unfinished-steps";
 import { NotFoundPage } from "../pages/system-pages";
-import { ArchivedBanner } from "../settings/archive";
+import { WorkspaceBanners } from "../settings/danger-zone";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
@@ -151,6 +151,23 @@ function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }
   ];
 }
 
+// The last links of a workspace: export for whoever holds the export code, deleting the workspace for its Owner, and
+// Settings for everyone.
+function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
+  const canExport = useCan(ws ?? "", "data.export");
+  const canDelete = useCan(ws ?? "", "workspace.danger");
+  if (!ws) return [];
+  return [
+    ...(canExport
+      ? [own(`/w/${ws}/settings/data`, "data", t({ id: "data_export.title", message: "Data export" }))]
+      : []),
+    ...(canDelete
+      ? [own(`/w/${ws}/settings/danger`, "danger", t({ id: "danger.title", message: "Delete workspace" }))]
+      : []),
+    own(`/w/${ws}/settings/general`, "settings", t({ id: "shell.nav.settings", message: "Settings" })),
+  ];
+}
+
 function useCanAudit(): boolean {
   const { ws } = useParams();
   return useCan(ws ?? "", "audit.read");
@@ -199,6 +216,9 @@ function organizationLinks(
           ),
         ]
       : []),
+    ...(org?.org_role === "owner"
+      ? [own(`/o/${orgId}/data`, "org-data", t({ id: "org_data.title", message: "Organization data" }))]
+      : []),
   ];
 }
 
@@ -212,6 +232,7 @@ function useRailLinks(): RailLink[] {
   const canManage = useCan(ws ?? "", "settings.manage");
   const canView = useCan(ws ?? "", "posts.view");
   const canAudit = useCanAudit();
+  const tail = useWorkspaceTailLinks(ws, t);
   const lists = "error" in data ? undefined : data;
   const current = lists?.workspaces.find((workspace) => workspace.id === ws);
   const orgId = org ?? current?.organization_id;
@@ -236,9 +257,7 @@ function useRailLinks(): RailLink[] {
     ...(ws && current && current.organization_type !== "personal"
       ? approvalLinks(ws, { canView, canManage }, t)
       : []),
-    ...(ws
-      ? [own(`/w/${ws}/settings/general`, "settings", t({ id: "shell.nav.settings", message: "Settings" }))]
-      : []),
+    ...tail,
   ];
 }
 
@@ -293,7 +312,7 @@ export function Shell() {
           className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 outline-none md:pb-8"
         >
           <OfflineBanner />
-          <ArchivedBanner />
+          <WorkspaceBanners />
           <Outlet />
         </main>
       </div>

@@ -204,13 +204,14 @@ const endsBefore = (below: string, after: string | undefined): boolean =>
 async function listFiles(
   root: string,
   prefix: string,
-  options: { cursor?: string; limit?: number } | undefined,
+  options: { cursor?: string; after?: string; limit?: number } | undefined,
 ): Promise<StorageList> {
   checkListRequest(prefix, options?.limit);
   const folder = await folderOf(root, prefix.slice(0, -1).split("/"), false);
   const limit = options?.limit ?? LIST_MAX;
-  // One more than the page says whether another page follows.
-  const found = folder === null ? [] : await filesAfter(folder, prefix, options?.cursor, limit + 1);
+  // One more than the page says whether another page follows. This driver's cursor is the last key of the page.
+  const found =
+    folder === null ? [] : await filesAfter(folder, prefix, options?.cursor ?? options?.after, limit + 1);
   const keys = found.slice(0, limit);
   return { keys, next: found.length > limit ? (keys[keys.length - 1] ?? null) : null };
 }

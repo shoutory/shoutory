@@ -129,7 +129,9 @@ describe("instance_admin_claim: who may call it and what the definer reads", () 
     "email_verified",
     "id",
     "image",
+    "last_sign_in_at",
     "name",
+    "suspended_at",
     "two_factor_enabled",
   ];
 

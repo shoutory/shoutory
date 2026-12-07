@@ -12,6 +12,8 @@ import { QueuePage } from "./admin/queue";
 import { ReleasesPage } from "./admin/releases";
 import { SignupSwitchPage } from "./admin/signup-switch";
 import { SystemPage } from "./admin/system";
+import { UsersPage } from "./admin/users";
+import { WorkspacesPage } from "./admin/workspaces";
 import { ForgotPage } from "./auth/forgot";
 import { InvitePage, inviteLoader } from "./auth/invite";
 import { LinkPage } from "./auth/link";
@@ -63,6 +65,7 @@ import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
 import { OrganizationBrandingPage } from "./org/branding";
 import { ClientsPage } from "./org/clients";
+import { OrganizationDataPage } from "./org/data";
 import { OrganizationMembersPage } from "./org/members";
 import { OrganizationSsoPage } from "./org/sso";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
@@ -76,6 +79,8 @@ import {
 } from "./pages/system-pages";
 import { SESSION_ROUTE_ID, sessionGuard } from "./session/session";
 import { SessionEnd } from "./session/session-end";
+import { DangerPage } from "./settings/danger-zone";
+import { DataExportPage } from "./settings/data-export";
 import { GeneralPage } from "./settings/general";
 import { MembersPage } from "./settings/members";
 import { NotificationsSettingsPage } from "./settings/notifications";
@@ -162,6 +167,11 @@ const TITLES = {
   adminReleases: msg({ id: "admin.releases.title", message: "Releases" }),
   adminProviders: msg({ id: "admin.providers.title", message: "Provider apps" }),
   adminSignup: msg({ id: "admin.signup.title", message: "Sign-up" }),
+  adminUsers: msg({ id: "admin.users.title", message: "Users" }),
+  adminWorkspaces: msg({ id: "admin.workspaces.title", message: "Workspaces" }),
+  dataExport: msg({ id: "data_export.title", message: "Data export" }),
+  danger: msg({ id: "danger.title", message: "Delete workspace" }),
+  orgData: msg({ id: "org_data.title", message: "Organization data" }),
   forbidden: msg({ id: "system.forbidden.title", message: "You do not have access to this page" }),
   maintenance: msg({ id: "system.maintenance.title", message: "Shoutory is not reachable right now" }),
   startupFailure: msg({ id: "system.startup_failure.title", message: "Shoutory did not start correctly" }),
@@ -444,12 +454,24 @@ export const routes: RouteObject[] = [
                   { path: "releases", handle: handle(TITLES.adminReleases), element: <ReleasesPage /> },
                   { path: "providers", handle: handle(TITLES.adminProviders), element: <ProvidersPage /> },
                   { path: "signup", handle: handle(TITLES.adminSignup), element: <SignupSwitchPage /> },
+                  { path: "users", handle: handle(TITLES.adminUsers), element: <UsersPage /> },
+                  { path: "workspaces", handle: handle(TITLES.adminWorkspaces), element: <WorkspacesPage /> },
                 ],
               },
               {
                 path: "w/:ws/settings/general",
                 handle: titled(TITLES.general, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 element: <GeneralPage />,
+              },
+              {
+                path: "w/:ws/settings/data",
+                handle: titled(TITLES.dataExport, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <DataExportPage />,
+              },
+              {
+                path: "w/:ws/settings/danger",
+                handle: titled(TITLES.danger, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                element: <DangerPage />,
               },
               {
                 path: "w/:ws/utm-presets",
@@ -528,6 +550,11 @@ export const routes: RouteObject[] = [
                   isUnknownOrganization(shell, params.org),
                 ),
                 element: <OrganizationBrandingPage />,
+              },
+              {
+                path: "o/:org/data",
+                handle: titled(TITLES.orgData, (shell, params) => isUnknownOrganization(shell, params.org)),
+                element: <OrganizationDataPage />,
               },
               {
                 path: "o/:org/billing",

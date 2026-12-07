@@ -840,6 +840,7 @@ const WRITERS = [
   "operation_record_progress",
   "operation_transition",
   "operations_usage",
+  "purge_workspace_rows",
   "record_evidence",
   "reschedule_target",
   "resolve_operation_core",

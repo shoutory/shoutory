@@ -1,0 +1,124 @@
+import type { StorageDriver } from "@shoutory/core/storage";
+import { withSystem } from "@shoutory/db/context/system";
+import type { AppPool } from "@shoutory/db/pool";
+import type { Logger } from "../logging/logger.js";
+import { deletePrefix } from "../storage/prefix.js";
+
+export interface PurgeDeps {
+  readonly pool: AppPool;
+  readonly storage: StorageDriver;
+  readonly now: Date;
+  readonly logger?: Logger;
+  /** Told of each subject whose purge threw, so a caller that must not go on can name it. */
+  readonly onFailure?: (failed: {
+    readonly kind: "workspace" | "organization";
+    readonly subject: string;
+  }) => void;
+  /** Ends the workspace's provider tokens where the provider supports it; false while a revoke is still pending. */
+  readonly revoke?: (workspaceId: string) => Promise<boolean>;
+}
+
+export type PurgeOutcome =
+  | "purged"
+  | "waiting"
+  | "objects_left"
+  | "revoke_pending"
+  | "not_due"
+  | "gone"
+  | "failed";
+
+const BATCH = 50;
+
+/** The storage folders that belong to one workspace: its media, its exports and its audit exports. */
+const workspaceFolders = (workspaceId: string): string[] => [
+  `ws/${workspaceId}/`,
+  `exports/${workspaceId}/`,
+  `audit-exports/${workspaceId}/`,
+];
+
+interface Due {
+  readonly kind: "workspace" | "organization";
+  readonly subject_id: string;
+}
+
+// The wait for work that may have had an effect is the next scheduled run, never a held transaction: the probe ends the
+// effect-free operations and only reads the rest.
+async function probe(deps: PurgeDeps, due: Due): Promise<{ workspace_id: string; outcome: string }[]> {
+  const found = await withSystem(deps.pool, "purge", (tx) =>
+    tx.query<{ workspace_id: string; outcome: string }>(
+      "SELECT workspace_id, outcome FROM app.purge_probe($1, $2, $3)",
+      [due.kind, due.subject_id, deps.now],
+    ),
+  );
+  return found.rows;
+}
+
+// Tokens are ended and objects are deleted before any row goes, and the salt goes last in the database call, so a run
+// that stops anywhere is resumed by the next one and leaves nothing that cannot be reached again.
+async function readyWorkspaces(deps: PurgeDeps, ids: string[]): Promise<PurgeOutcome | undefined> {
+  for (const id of ids) {
+    if (deps.revoke !== undefined && !(await deps.revoke(id))) return "revoke_pending";
+    for (const folder of workspaceFolders(id)) {
+      if (!(await deletePrefix(deps.storage, folder)).complete) return "objects_left";
+    }
+  }
+  return undefined;
+}
+
+async function purgeOne(deps: PurgeDeps, due: Due): Promise<PurgeOutcome> {
+  const probed = await probe(deps, due);
+  if (probed.length === 0) return due.kind === "organization" ? "not_due" : "gone";
+  if (probed.some((row) => row.outcome === "waiting")) return "waiting";
+  const ready = probed.filter((row) => row.outcome === "ready").map((row) => row.workspace_id);
+  const stopped = await readyWorkspaces(deps, ready);
+  if (stopped !== undefined) return stopped;
+  const done = await withSystem(deps.pool, "purge", (tx) =>
+    tx.query<{ outcome: PurgeOutcome }>(
+      due.kind === "workspace"
+        ? "SELECT app.purge_workspace($1, $2) AS outcome"
+        : "SELECT app.purge_organization($1, $2) AS outcome",
+      [due.subject_id, deps.now],
+    ),
+  );
+  return done.rows[0]?.outcome ?? "gone";
+}
+
+// One subject that fails must not stop the ones after it: the failure is logged and counted, and the next run asks again.
+async function purgeOneSafely(deps: PurgeDeps, due: Due): Promise<PurgeOutcome> {
+  try {
+    return await purgeOne(deps, due);
+  } catch (error) {
+    deps.logger?.error({ err: error, kind: due.kind, subject: due.subject_id }, "purge failed");
+    deps.onFailure?.({ kind: due.kind, subject: due.subject_id });
+    return "failed";
+  }
+}
+
+/** One run as the job system sees it: it ends with an error naming how many subjects failed, after trying them all. */
+export async function runPurgeJob(deps: PurgeDeps): Promise<void> {
+  const counts = await runPurges(deps);
+  if (counts.failed > 0) throw new Error(`${counts.failed} purge${counts.failed === 1 ? "" : "s"} failed`);
+}
+
+/** One run: everything whose grace has ended. A workspace that is not finished is asked for again by the next run. */
+export async function runPurges(deps: PurgeDeps): Promise<Record<PurgeOutcome, number>> {
+  const due = await withSystem(deps.pool, "purge", (tx) =>
+    tx.query<Due>("SELECT kind, subject_id FROM app.purge_due($1, $2)", [deps.now, BATCH]),
+  );
+  const counts: Record<PurgeOutcome, number> = {
+    purged: 0,
+    waiting: 0,
+    objects_left: 0,
+    revoke_pending: 0,
+    not_due: 0,
+    gone: 0,
+    failed: 0,
+  };
+  for (const one of due.rows) {
+    const outcome = await purgeOneSafely(deps, one);
+    counts[outcome] += 1;
+    if (outcome !== "purged")
+      deps.logger?.info({ kind: one.kind, subject: one.subject_id, outcome }, "purge waits");
+  }
+  return counts;
+}
