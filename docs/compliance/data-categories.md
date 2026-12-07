@@ -93,6 +93,8 @@ when a row names a category that is not in the list.
 | `app.permission_codes` | `none` |
 | `app.organization_invitations` | `tenancy` |
 | `app.organization_key_salts` | `none` |
+| `app.organization_branding` | `tenancy` |
+| `app.workspace_branding` | `tenancy` |
 | `app.organization_sso_domains` | `tenancy` |
 | `app.sso_group_mappings` | `tenancy` |
 | `app.sso_identity` | `account` |

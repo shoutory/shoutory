@@ -486,3 +486,11 @@ describe("who sees the link", () => {
     expect(link !== null).toBe(shown);
   });
 });
+
+describe("the step form shows an example count", () => {
+  it("names the approvals needed before anything is typed", async () => {
+    await open();
+    await press("approval-step-add");
+    expect((byId("approval-step-min") as HTMLInputElement).placeholder).toBe("2");
+  });
+});

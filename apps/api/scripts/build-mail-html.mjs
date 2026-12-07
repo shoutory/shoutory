@@ -7,8 +7,8 @@ import { TEMPLATES } from "../src/mail/templates.ts";
 
 // The HTML of every template in both languages, rendered here at build time with the React Email components and
 // committed. A template's layout is learned from its own text: each paragraph is a slot, and the paragraph that is the
-// link is a link. The HTML holds the placeholders `{{subject}}`, `{{link}}` and `{{p0}}`, `{{p1}}` and so on, which the
-// send fills with HTML-escaped values, so React is never part of the API runtime. `node scripts/build-mail-html.mjs
+// link is a link. The HTML holds the placeholders `{{subject}}`, `{{link}}` and `{{p0}}`, `{{p1}}` and so on (and
+// `{{accent}}` and `{{brand}}` in a mail for the agency's client), which the send fills with HTML-escaped values, so React is never part of the API runtime. `node scripts/build-mail-html.mjs
 // --write` rewrites the committed file; the contract test builds again and compares.
 const TARGET = join(dirname(fileURLToPath(import.meta.url)), "../src/mail/html.generated.ts");
 const LANGUAGES = { en: "ltr", ar: "rtl" };
@@ -40,8 +40,12 @@ function layoutOf(template, locale) {
   return text.trim().split(/\n{2,}/);
 }
 
-function page(lang, dir, paragraphs) {
+// A mail for the agency's client has an accent line on top of the card and a header the send fills with the product name
+// and the logo; both are `{{accent}}` and `{{brand}}`, so the layout itself never changes.
+function page(lang, dir, paragraphs, branded) {
   let slot = 0;
+  const card = branded ? { ...container, borderTop: "4px solid {{accent}}" } : container;
+  const header = branded ? [h(Section, { key: "brand" }, "{{brand}}")] : [];
   const parts = paragraphs.map((one) =>
     one === LINK
       ? h(Text, { key: "link", style: paragraph }, h(Link, { href: "{{link}}" }, "{{link}}"))
@@ -53,7 +57,11 @@ function page(lang, dir, paragraphs) {
       Html,
       { lang, dir },
       h(Head, null, h("meta", { charSet: "utf-8" }), h("title", null, "{{subject}}")),
-      h(Body, { style: body }, h(Container, { style: container }, h(Section, { style: section }, ...parts))),
+      h(
+        Body,
+        { style: body },
+        h(Container, { style: card }, ...header, h(Section, { style: section }, ...parts)),
+      ),
     ),
   };
 }
@@ -66,7 +74,7 @@ export async function buildHtml() {
   for (const [name, template] of Object.entries(TEMPLATES)) {
     built[name] = {};
     for (const [lang, dir] of Object.entries(LANGUAGES)) {
-      const { slots, element } = page(lang, dir, layoutOf(template, lang));
+      const { slots, element } = page(lang, dir, layoutOf(template, lang), template.branded);
       built[name][lang] = { slots, html: plain(await render(element)) };
     }
   }

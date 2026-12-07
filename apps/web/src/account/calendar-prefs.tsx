@@ -43,6 +43,7 @@ function MoveKeyField() {
       <TextField
         label={t({ id: "account.calendar.move_key", message: "Key that starts a move on the calendar" })}
         testId="move-key"
+        placeholder={t({ id: "account.ph.move_key", message: "M" })}
         ltr
         value={text}
         onChange={use}

@@ -484,3 +484,14 @@ describe("a UTM preset", () => {
     expect(byId("utm-empty")).toBeNull();
   });
 });
+
+describe("the variable form shows an example name", () => {
+  it("names a variable before anything is typed", async () => {
+    await open();
+    await pick(CH.short);
+    await openDrawer("variable");
+    await click(byId("helper-add") as HTMLElement);
+    await settle();
+    expect((byId("helper-name") as HTMLInputElement).placeholder).toBe("first_name");
+  });
+});

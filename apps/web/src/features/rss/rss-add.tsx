@@ -186,6 +186,7 @@ function IntervalField({
     <TextField
       label={t({ id: "rss.add.interval", message: "Check every (minutes, 15 to 1440)" })}
       testId="rss-interval"
+      placeholder={t({ id: "rss.ph.interval", message: "60" })}
       ltr
       inputMode="numeric"
       value={value}
@@ -286,6 +287,7 @@ export function AddFeed({
         <TextField
           label={t({ id: "rss.add.url", message: "Feed address" })}
           testId="rss-url"
+          placeholder={t({ id: "rss.ph.url", message: "https://example.com/feed.xml" })}
           ltr
           value={url}
           onChange={setUrl}

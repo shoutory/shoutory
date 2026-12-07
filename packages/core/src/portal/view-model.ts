@@ -193,11 +193,22 @@ export const portalListItem = z.strictObject({
   open_comments: z.number().int().min(0),
 });
 
+const brandColours = z.strictObject({ primary: z.string(), on_primary: z.string() });
+
+/** What a client page takes of the agency's branding: the name, the colour tokens and whether a logo is served. */
+export const brandingView = z.strictObject({
+  product_name: z.string().nullable(),
+  colours: z.strictObject({ light: brandColours, dark: brandColours }).nullable(),
+  has_logo: z.boolean(),
+});
+export type BrandingView = z.infer<typeof brandingView>;
+
 export const portalShell = z.strictObject({
   contact_name: z.string(),
   workspace_name: z.string(),
   locale: z.enum(["en", "ar"]),
   expires_at: z.string(),
+  branding: brandingView,
 });
 export type PortalShell = z.infer<typeof portalShell>;
 

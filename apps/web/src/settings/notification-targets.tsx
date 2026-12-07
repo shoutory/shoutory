@@ -85,6 +85,7 @@ function SecretFields({ form, set }: { form: Fields; set: (change: Partial<Field
         <TextField
           label={t({ id: "settings.notifications.target.chat", message: "Chat id or @channel" })}
           testId="target-chat"
+          placeholder={t({ id: "settings.ph.chat", message: "@team_updates" })}
           value={form.chat}
           onChange={(chat) => set({ chat })}
           ltr

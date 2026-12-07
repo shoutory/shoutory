@@ -46,6 +46,48 @@ describe("the HTML part of every template in both languages", () => {
   );
 });
 
+describe("the look of a client mail", () => {
+  const TEXT = `You have been sent posts to review.\n\n${LINK}\n\nIgnore this if it is not for you.`;
+  const render = (
+    brand?: { accent: string | null; name: string | null; logo: boolean },
+    template = "portal_review",
+  ) => mailHtml(template, "en", "Posts are waiting", TEXT, LINK, brand) ?? "";
+
+  it("carries the accent colour, the product name as text and the embedded logo", () => {
+    const html = render({ accent: "#0b5fd1", name: "Acme Social", logo: true });
+    expect(html).toContain("#0b5fd1");
+    expect(html).toContain("Acme Social");
+    expect(html).toContain('src="cid:brand-logo@shoutory"');
+  });
+
+  it("has no logo when there is none and no header when there is neither a name nor a logo", () => {
+    expect(render({ accent: "#0b5fd1", name: "Acme Social", logo: false })).not.toContain("cid:");
+    expect(render({ accent: null, name: null, logo: false })).not.toContain("<bdi");
+  });
+
+  it("shows a product name with markup as text", () => {
+    const html = render({ accent: null, name: "<img src=x onerror=alert(1)> & 'q'", logo: false });
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt; &amp; &#39;q&#39;");
+    expect(html).not.toContain("<img src=x");
+  });
+
+  it.each(["rgb(1,2,3)", "#FFF", "#0b5fd1;}</style><script>", "#0b5fd1\n", "url(javascript:1)"])(
+    "falls back to the neutral accent for %j and never places it",
+    (accent) => {
+      const html = render({ accent, name: null, logo: false });
+      expect(html).not.toContain("<script>");
+      expect(html).not.toContain(accent);
+      expect(html).not.toContain("{{");
+    },
+  );
+
+  it("leaves a template that is not for the client as it is, whatever brand is given", () => {
+    const brand = { accent: "#0b5fd1", name: "Acme Social", logo: true };
+    expect(render(brand, "verify_email")).toBe(render(undefined, "verify_email"));
+    expect(render(brand, "verify_email")).not.toContain("cid:");
+  });
+});
+
 describe("filling a mail", () => {
   it("escapes what comes from the text and the subject, so no value adds markup or fills a placeholder", () => {
     const html = mailHtml(

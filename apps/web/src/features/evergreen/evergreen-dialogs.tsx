@@ -266,6 +266,7 @@ function GapField({ value, onChange }: { value: string; onChange: (value: string
     <TextField
       label={t({ id: "evergreen.gap", message: "Days between two uses of a post (1 to 365)" })}
       testId="evergreen-gap"
+      placeholder={t({ id: "evergreen.ph.gap", message: "30" })}
       ltr
       inputMode="numeric"
       value={value}

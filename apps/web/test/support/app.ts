@@ -176,6 +176,10 @@ export interface Api {
   ssoConfig?: Answer;
   ssoWrite?: Answer;
   ssoCheck?: Answer;
+  orgBranding?: Answer;
+  orgBrandingSave?: Answer;
+  senderCheck?: Answer;
+  shareBranding?: Answer;
   inviteToOrg?: Answer;
   removeOrgMember?: Answer;
   revokeOrgInvitation?: Answer;
@@ -586,11 +590,23 @@ export const SSO_CONFIG = {
   owners: [{ user_id: "u1", name: "Person Sample", break_glass: false }],
 };
 
+export const BRANDING = {
+  product_name: null,
+  colours: null,
+  logo: null,
+  sender: null,
+};
+
 function organizationAnswers(api: Api, pathname: string, method: string): Answer | undefined {
   const base = "/api/v1/organizations/o1";
   const route = pathname.replace(/\/(members|invitations|break-glass)\/[^/]+$/, "/$1/*");
   const writes = api.ssoWrite ?? (() => json({ data: null }));
   const answers: Record<string, Answer> = {
+    [`${base}/branding:GET`]: api.orgBranding ?? (() => json({ data: BRANDING })),
+    [`${base}/branding:PUT`]: api.orgBrandingSave ?? (() => json({ data: { saved: true } })),
+    [`${base}/branding/sender/check:POST`]:
+      api.senderCheck ??
+      (() => json({ data: { status: "not_verified", records: [], challenge: { name: "n", value: "v" } } })),
     [`${base}/sso:GET`]: api.ssoConfig ?? (() => json({ data: SSO_CONFIG })),
     [`${base}/sso/provider:PUT`]: writes,
     [`${base}/sso/domains:POST`]: writes,
@@ -673,6 +689,8 @@ function shareAnswers(api: Api, pathname: string, method: string): Answer | unde
   const answers: Record<string, Answer> = {
     "/api/share/page:GET": api.sharePage ?? (() => json({ data: { nonce: "nonce-1" } })),
     "/api/share/open:POST": api.shareOpen ?? (() => json({ data: { state: "opened" } })),
+    "/api/share/branding:GET":
+      api.shareBranding ?? (() => json({ data: { product_name: null, colours: null, has_logo: false } })),
     "/api/share/calendar:GET":
       api.shareCalendar ??
       (() => json({ data: { items: [], truncated: false, window: { from: "a", to: "b" } } })),
@@ -949,6 +967,14 @@ export function closeApp() {
 
 export const WORKSPACE_KEY = "shoutory.workspace";
 
+/** The example each named field shows while it is empty, in the order asked; undefined where there is no such field. */
+export const placeholdersOf = (host: ParentNode, names: readonly string[]) =>
+  names.map(
+    (name) =>
+      host.querySelector<HTMLInputElement>(`input[name="${name}"], input[data-testid="${name}"]`)
+        ?.placeholder,
+  );
+
 export function byText<T extends Element = HTMLElement>(host: ParentNode, selector: string, text: string) {
   const found = [...host.querySelectorAll<T>(selector)].find((element) =>
     element.textContent?.includes(text),
@@ -1027,9 +1053,9 @@ export async function openMembers(role: string, api: Api = {}) {
   return { stub, ...opened };
 }
 
-export async function openAdmin(path: string, api: Api = {}) {
+export async function openAdmin(path: string, api: Api = {}, locale: "en" | "ar" = "en") {
   const stub = stubApi({ admin: () => json({ data: { admin: true } }), ...api });
-  const opened = await openApp(path);
+  const opened = await openApp(path, locale);
   return { stub, ...opened };
 }
 

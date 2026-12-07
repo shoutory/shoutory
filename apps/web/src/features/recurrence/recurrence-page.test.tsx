@@ -456,3 +456,24 @@ describe("the screen in Arabic", () => {
     expect(document.querySelector("[data-testid='recurring-card'] h2 bdi")).not.toBeNull();
   });
 });
+
+describe("the rule form shows an example in each number field", () => {
+  const placeholderOf = (id: string) => (byId(id) as HTMLInputElement).placeholder;
+
+  it("names an interval, then the days of a monthly rule and a count when it ends after some times", async () => {
+    await open({ rules: () => json({ data: [] }) });
+    await press("recurring-new");
+    expect(placeholderOf("recurring-interval")).toBe("2");
+    await press("recurring-freq");
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((one) =>
+        (one.textContent ?? "").includes("Monthly"),
+      ) as HTMLElement,
+    );
+    await settle();
+    expect(placeholderOf("recurring-monthdays")).toBe("1, 15, -1");
+    await click(byId("recurring-end-after")?.querySelector("input") as HTMLElement);
+    await settle();
+    expect(document.querySelector<HTMLInputElement>('input[type="number"][placeholder="10"]')).not.toBeNull();
+  });
+});

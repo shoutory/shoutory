@@ -1,11 +1,12 @@
 import { type Aad, open, type SealedSecret, type StoredSecret } from "@shoutory/core/crypto";
 import type { KeyProvider } from "@shoutory/core/keys";
+import type { StorageDriver } from "@shoutory/core/storage";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { createTransport, type Transporter } from "nodemailer";
 import type { Logger } from "../logging/logger.js";
 import { emailLinkAad } from "../mail/enqueue.js";
-import { mailHtml } from "../mail/html.js";
+import { LOGO_CID, mailHtml } from "../mail/html.js";
 import { type MailTemplate, mailLocale, TEMPLATES } from "../mail/templates.js";
 import { unsubscribeToken } from "../routes/unsubscribe.js";
 import { intervalLoop } from "./outbox-relay.js";
@@ -20,6 +21,8 @@ export interface MailSenderOptions {
   readonly marketingFrom?: string | undefined;
   // A worker may lack it, and then marketing mail is refused.
   readonly publicOrigin?: string | undefined;
+  // Where a client mail's logo is read from; without it a client mail goes without its logo.
+  readonly storage?: StorageDriver | undefined;
   readonly logger: Logger;
   readonly templates?: Readonly<Record<string, MailTemplate>>;
   readonly batch?: number;
@@ -101,7 +104,7 @@ class MarketingRefused extends Error {
 const addressOf = (sender: string): string => (/<([^>]+)>/.exec(sender)?.[1] ?? sender).trim().toLowerCase();
 
 interface Envelope {
-  readonly from: string;
+  readonly from: string | { readonly name: string; readonly address: string };
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -147,6 +150,56 @@ interface Sending {
   transport(): Transporter;
 }
 
+interface Brand {
+  readonly sender_address: string | null;
+  readonly sender_name: string | null;
+  readonly product_name: string | null;
+  readonly accent: string | null;
+  readonly logo_key: string | null;
+  readonly logo_mime: string | null;
+  readonly logo_size: string | null;
+}
+
+// The branding of the organization behind a client mail, read for this mail alone so a change shows at once; the sender
+// is in it only while it is verified.
+async function brandOf(ctx: Sending, row: Claimed, template: MailTemplate): Promise<Brand | undefined> {
+  if (!template.branded || row.workspace_id === null) return undefined;
+  const found = await withSystem(ctx.options.pool, "mail_sender", (tx) =>
+    tx.query<Brand>("SELECT * FROM app.mail_branding($1)", [row.workspace_id]),
+  );
+  return found.rows[0];
+}
+
+const LOGO_MAX_BYTES = 256 * 1024;
+
+// The stored logo, which the database only names when it is a ready image within the limits. An object that is gone
+// leaves the mail without its logo and says so in the log; any other failure fails the send, which the queue retries.
+async function logoOf(
+  ctx: Sending,
+  row: Claimed,
+  brand: Brand,
+): Promise<{ bytes: Buffer; mime: string } | undefined> {
+  const { storage, logger } = ctx.options;
+  const size = Number(brand.logo_size);
+  if (storage === undefined || brand.logo_key === null || !(size > 0 && size <= LOGO_MAX_BYTES))
+    return undefined;
+  const body = await storage.get(brand.logo_key, { start: 0, end: size - 1 });
+  if (body === null) {
+    logger.warn({ id: row.id }, "the logo of a client mail is missing from storage");
+    return undefined;
+  }
+  return { bytes: Buffer.from(await new Response(body).arrayBuffer()), mime: brand.logo_mime ?? "image/png" };
+}
+
+// The same code also covers a refused recipient, so a refusal of the sender is the one at the MAIL FROM step with a
+// reply that says the sender is not allowed (550, 553, 554); a temporary reply, any other permanent reply and every
+// other failure keep the ordinary retry of the queue.
+const SENDER_REFUSALS: readonly unknown[] = [550, 553, 554];
+function refusedSender(error: unknown): boolean {
+  const { code, command, responseCode } = (error ?? {}) as Record<string, unknown>;
+  return code === "EENVELOPE" && command === "MAIL FROM" && SENDER_REFUSALS.includes(responseCode);
+}
+
 async function send(ctx: Sending, row: Claimed): Promise<void> {
   const found = ctx.templates[row.template];
   if (!found) throw new Error("the mail template is not registered");
@@ -155,13 +208,38 @@ async function send(ctx: Sending, row: Claimed): Promise<void> {
   const link = found.sealedLink ? openLink(row, ctx.options.keys) : "";
   const locale = mailLocale(row.locale);
   const { subject, text } = found.render(locale, link, row.vars);
-  const html = mailHtml(row.template, locale, subject, text, link);
-  await within(
-    ctx
-      .transport()
-      .sendMail({ ...envelope, to: row.recipient, subject, text, ...(html === undefined ? {} : { html }) }),
-    ctx.sendTimeoutMs,
-  );
+  const brand = await brandOf(ctx, row, found);
+  const logo = brand === undefined ? undefined : await logoOf(ctx, row, brand);
+  const look = brand && { accent: brand.accent, name: brand.product_name, logo: logo !== undefined };
+  const html = mailHtml(row.template, locale, subject, text, link, look);
+  const attachments = logo
+    ? [{ filename: "logo", content: logo.bytes, contentType: logo.mime, cid: LOGO_CID }]
+    : undefined;
+  const message = {
+    to: row.recipient,
+    subject,
+    text,
+    ...(html === undefined ? {} : { html }),
+    ...(attachments === undefined ? {} : { attachments }),
+  };
+  const started = Date.now();
+  const transmit = (from: Envelope["from"], budgetMs: number) =>
+    within(ctx.transport().sendMail({ ...envelope, from, ...message }), budgetMs);
+  const { sender_address: address, sender_name: name } = brand ?? { sender_address: null, sender_name: null };
+  if (address === null) return void (await transmit(envelope.from, ctx.sendTimeoutMs));
+  try {
+    await transmit(name === null ? address : { name, address }, ctx.sendTimeoutMs);
+  } catch (error) {
+    // The relay will not carry the branded sender: this mail goes once more with the default one inside the time the
+    // first attempt left. The sender stops being verified only once that send succeeds, so a relay that is down for
+    // everyone never unverifies an organization.
+    const left = ctx.sendTimeoutMs - (Date.now() - started);
+    if (!refusedSender(error) || left <= 0) throw error;
+    await transmit(envelope.from, left);
+    await withSystem(ctx.options.pool, "mail_sender", (tx) =>
+      tx.query("SELECT app.mail_sender_refused($1)", [row.workspace_id]),
+    );
+  }
 }
 
 // The link is opened only inside send, once per attempt, and the mark erases it.

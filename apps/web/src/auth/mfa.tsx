@@ -49,6 +49,11 @@ export function MfaPage() {
           }
           name="code"
           testId="mfa-code"
+          placeholder={
+            recovery
+              ? t({ id: "auth.ph.recovery", message: "abc12-def34" })
+              : t({ id: "auth.ph.code", message: "123456" })
+          }
           autoComplete="one-time-code"
           inputMode={recovery ? "text" : "numeric"}
           isRequired

@@ -66,6 +66,7 @@ function FormFields({ form, onChange }: { form: Fields; onChange: (form: Fields)
       <TextField
         label={t({ id: "links.presets.source", message: "Source" })}
         testId="preset-source"
+        placeholder={t({ id: "links.ph.source", message: "newsletter" })}
         value={form.source}
         onChange={set("source")}
         ltr
@@ -73,6 +74,7 @@ function FormFields({ form, onChange }: { form: Fields; onChange: (form: Fields)
       <TextField
         label={t({ id: "links.presets.medium", message: "Medium" })}
         testId="preset-medium"
+        placeholder={t({ id: "links.ph.medium", message: "email" })}
         value={form.medium}
         onChange={set("medium")}
         ltr
@@ -80,6 +82,7 @@ function FormFields({ form, onChange }: { form: Fields; onChange: (form: Fields)
       <TextField
         label={t({ id: "links.presets.campaign", message: "Campaign" })}
         testId="preset-campaign"
+        placeholder={t({ id: "links.ph.campaign", message: "spring_sale" })}
         value={form.campaign}
         onChange={set("campaign")}
         ltr
@@ -87,6 +90,7 @@ function FormFields({ form, onChange }: { form: Fields; onChange: (form: Fields)
       <TextField
         label={t({ id: "links.presets.content", message: "Content (optional)" })}
         testId="preset-content"
+        placeholder={t({ id: "links.ph.content", message: "header_banner" })}
         value={form.content}
         onChange={set("content")}
         ltr
@@ -94,6 +98,7 @@ function FormFields({ form, onChange }: { form: Fields; onChange: (form: Fields)
       <TextField
         label={t({ id: "links.presets.term", message: "Term (optional)" })}
         testId="preset-term"
+        placeholder={t({ id: "links.ph.term", message: "running shoes" })}
         value={form.term}
         onChange={set("term")}
         ltr

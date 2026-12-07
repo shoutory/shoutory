@@ -248,6 +248,7 @@ function Digest({ workspace, digest }: { workspace: string; digest: Preferences[
       <TextField
         label={t({ id: "settings.notifications.digest.zone", message: "Time zone (empty: the workspace's)" })}
         testId="digest-zone"
+        placeholder={t({ id: "settings.ph.zone", message: "Asia/Riyadh" })}
         value={form.zone}
         onChange={form.edit(form.setZone)}
         ltr

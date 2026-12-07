@@ -46,10 +46,15 @@ const catalogs = import.meta.glob<{ messages: Messages }>("../messages/*.po");
 
 // The catalogue arrives after the call, so a screen that has gone by then cancels with `signal`: its language must not
 // replace the one of whatever is shown now.
-export async function activateLocale(locale: Locale, signal?: AbortSignal) {
+/** The messages of one language, for a screen that shows another language than the page's own. */
+export async function catalogOf(locale: Locale): Promise<Messages> {
   const load = catalogs[`../messages/${locale}.po`];
   if (!load) throw new Error(`no message catalog for ${locale}`);
-  const { messages } = await load();
+  return (await load()).messages;
+}
+
+export async function activateLocale(locale: Locale, signal?: AbortSignal) {
+  const messages = await catalogOf(locale);
   if (signal?.aborted) return;
   i18n.load(locale, messages);
   i18n.activate(locale);

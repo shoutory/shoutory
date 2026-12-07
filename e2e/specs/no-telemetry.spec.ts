@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ALL_HOSTS } from "../fixtures/simulators-plan";
-import { loadFounder } from "../support/journey";
+import { BRANDING_SENDER_DOMAIN, loadFounder } from "../support/journey";
 import { APP_ORIGIN, appSearchDomains, lookedUpNames } from "../support/stack";
 
 // The breach check is the one documented outside call: its range lookup carries five hex characters of a hash.
@@ -31,7 +31,8 @@ test("the app makes no outbound telemetry call: the DNS sidecar saw only the bre
   // host or a simulator host, or a name under one (a Bluesky handle is looked up as `_atproto.<handle>`). The host's
   // search domains are inherited by the container, and a refused name is retried under each of them, so those forms of
   // an allowed name are the same call.
-  const bases = [BREACH_CHECK, ...ALL_HOSTS];
+  // The branding journey's sender-domain check looks up the domain and its record names (`_dmarc.<domain>`, `_shoutory-sender.<domain>`).
+  const bases = [BREACH_CHECK, BRANDING_SENDER_DOMAIN, ...ALL_HOSTS];
   const suffixes = ["", ...appSearchDomains().map((domain) => `.${domain}`)];
   const allowed = (name: string) =>
     bases.some((base) =>

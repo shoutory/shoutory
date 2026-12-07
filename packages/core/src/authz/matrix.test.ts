@@ -28,4 +28,17 @@ describe("the permission matrix", () => {
     const held = ROLE_PERMISSIONS[role] as readonly string[];
     expect([held.includes("portal.manage"), held.includes("share.manage")]).toEqual([holds, holds]);
   });
+
+  it.each([
+    ["owner", true],
+    ["admin", true],
+    ["editor", false],
+    ["approver", false],
+    ["viewer", false],
+  ] as const)("a %s holds branding.manage: %s", async (role, holds) => {
+    const { ADMIN_LACKS, PERMISSIONS, ROLE_PERMISSIONS } = await load();
+    expect(PERMISSIONS).toContain("branding.manage");
+    expect(ADMIN_LACKS).not.toContain("branding.manage");
+    expect((ROLE_PERMISSIONS[role] as readonly string[]).includes("branding.manage")).toBe(holds);
+  });
 });

@@ -7904,11 +7904,11 @@ msgstr "How the key is sent"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.auth.bearer"
-msgstr "Authorization: Bearer"
+msgstr "Send the key in {bearer}"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.auth.api_key"
-msgstr "X-API-Key"
+msgstr "Send the key in {apiKey}"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.url_field"
@@ -8003,8 +8003,8 @@ msgid "composer.language.label"
 msgstr "Language"
 
 #. js-lingui-explicit-id
-msgid "composer.language.default"
-msgstr "Default"
+msgid "composer.ph.language"
+msgstr "en-GB"
 
 #. js-lingui-explicit-id
 msgid "composer.language.invalid"
@@ -12296,3 +12296,391 @@ msgstr "Not required"
 #. js-lingui-explicit-id
 msgid "org.sso.saved"
 msgstr "Saved"
+
+#. js-lingui-explicit-id
+msgid "org.branding.invalid.meaning"
+msgstr "A logo must be a PNG or JPEG of at most 256 KiB and 1024 pixels on each side. Names and the sender address must be on one line, without quotes. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_records"
+msgstr "Add this TXT record to the domain of the address, and keep SPF and DKIM set up with your mail provider:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.approve"
+msgstr "Approve"
+
+#. js-lingui-explicit-id
+msgid "org.branding.title"
+msgstr "Branding"
+
+#. js-lingui-explicit-id
+msgid "org.branding.check"
+msgstr "Check now"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_choose"
+msgstr "Choose a file"
+
+#. js-lingui-explicit-id
+msgid "org.branding.contrast.meaning"
+msgstr "Choose colours with more contrast. Nothing was changed. Too faint:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.reset_impact"
+msgstr "Clients will see the default look and the default sender again. Mail already sent is not changed. Your logo, colours, name and sender are cleared."
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.unchecked"
+msgstr "could not be checked"
+
+#. js-lingui-explicit-id
+msgid "org.branding.result_unknown"
+msgstr "Could not be checked right now. Nothing was changed. Try again later."
+
+#. js-lingui-explicit-id
+msgid "org.branding.colours_incomplete"
+msgstr "Fill all four colours with six-digit hex values, or clear all four. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.present"
+msgstr "found"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo"
+msgstr "Logo"
+
+#. js-lingui-explicit-id
+msgid "brand.logo_alt"
+msgstr "Agency logo"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.picker"
+msgstr "Colour picker"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.area"
+msgstr "Saturation and brightness"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.hue"
+msgstr "Hue"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.open"
+msgstr "Pick a colour: {label}"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_no_workspace"
+msgstr "This organization has no workspace to take a logo from."
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_set"
+msgstr "Logo set"
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.missing"
+msgstr "missing"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_none"
+msgstr "No logo. Clients see the name only."
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.not_checked"
+msgstr "not set up on this instance"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_unverified"
+msgstr "Not verified yet. Until it is, client mail comes from the default sender."
+
+#. js-lingui-explicit-id
+msgid "org.branding.result_not"
+msgstr "Not verified. Something is missing:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.need_admin"
+msgstr "Only an owner or admin of this organization can see this page."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.waiting"
+msgstr "Posts are waiting for your review"
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.title"
+msgstr "Preview"
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.language"
+msgstr "Preview language"
+
+#. js-lingui-explicit-id
+msgid "org.branding.dark_primary"
+msgstr "Primary colour, dark theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.light_primary"
+msgstr "Primary colour, light theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.name"
+msgstr "Product name shown to clients"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_remove"
+msgstr "Remove the logo"
+
+#. js-lingui-explicit-id
+msgid "org.branding.reset_confirm"
+msgstr "Reset"
+
+#. js-lingui-explicit-id
+msgid "org.branding.reset"
+msgstr "Reset to the default look"
+
+#. js-lingui-explicit-id
+msgid "org.branding.save"
+msgstr "Save branding"
+
+#. js-lingui-explicit-id
+msgid "org.branding.saved"
+msgstr "Saved"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_address"
+msgstr "Sender address for client mail"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_name"
+msgstr "Sender name"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_name_missing"
+msgstr "Enter a sender name, or a product name to use for it."
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_status"
+msgstr "Sender status"
+
+#. js-lingui-explicit-id
+msgid "org.branding.invalid.what"
+msgstr "Something in the form cannot be used"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_workspace"
+msgstr "Take the logo from the files of"
+
+#. js-lingui-explicit-id
+msgid "org.branding.dark_on_primary"
+msgstr "Text on primary, dark theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.light_on_primary"
+msgstr "Text on primary, light theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.dark_on_primary"
+msgstr "Text on the primary colour in the dark theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.light_on_primary"
+msgstr "Text on the primary colour in the light theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.dark_focus"
+msgstr "The focus ring in the dark theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.other"
+msgstr "A pair of colours"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ratio"
+msgstr "({shown} / {least})"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.light_focus"
+msgstr "The focus ring in the light theme"
+
+#. js-lingui-explicit-id
+msgid "org.branding.result_verified"
+msgstr "The sender is verified."
+
+#. js-lingui-explicit-id
+msgid "org.branding.contrast.live"
+msgstr "These colours are too faint and will be refused:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.contrast.what"
+msgstr "These colours are too faint to read"
+
+#. js-lingui-explicit-id
+msgid "org.branding.hex_bad"
+msgstr "Use six lower-case hex digits after #, like #0b5fd1."
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_verified"
+msgstr "Verified. Client mail comes from <0>{0}</0>."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.mail"
+msgstr "You have been sent posts to review."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.failed"
+msgstr "The preview could not be loaded."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.loading"
+msgstr "Loading the preview"
+
+#. js-lingui-explicit-id
+msgid "org.branding.intro"
+msgstr "Your clients see this on the review page, the share pages and the review mail. The security texts of those pages do not change."
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.issuer"
+msgstr "https://accounts.google.com"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.registration"
+msgstr "From your identity provider's app registration"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.groups"
+msgstr "groups"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.domain"
+msgstr "example.com"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.group"
+msgstr "Marketing"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.hours"
+msgstr "8"
+
+#. js-lingui-explicit-id
+msgid "auth.ph.code"
+msgstr "123456"
+
+#. js-lingui-explicit-id
+msgid "auth.ph.recovery"
+msgstr "abc12-def34"
+
+#. js-lingui-explicit-id
+msgid "admin.social.ph.client_id"
+msgstr "From the provider's developer console"
+
+#. js-lingui-explicit-id
+msgid "rss.ph.interval"
+msgstr "60"
+
+#. js-lingui-explicit-id
+msgid "rss.ph.url"
+msgstr "https://example.com/feed.xml"
+
+#. js-lingui-explicit-id
+msgid "links.ph.endpoint"
+msgstr "https://short.example.com/api/shorten"
+
+#. js-lingui-explicit-id
+msgid "links.ph.url_field"
+msgstr "url"
+
+#. js-lingui-explicit-id
+msgid "links.ph.response_path"
+msgstr "data.short_url"
+
+#. js-lingui-explicit-id
+msgid "links.ph.source"
+msgstr "newsletter"
+
+#. js-lingui-explicit-id
+msgid "links.ph.medium"
+msgstr "email"
+
+#. js-lingui-explicit-id
+msgid "links.ph.campaign"
+msgstr "spring_sale"
+
+#. js-lingui-explicit-id
+msgid "links.ph.content"
+msgstr "header_banner"
+
+#. js-lingui-explicit-id
+msgid "links.ph.term"
+msgstr "running shoes"
+
+#. js-lingui-explicit-id
+msgid "evergreen.ph.gap"
+msgstr "30"
+
+#. js-lingui-explicit-id
+msgid "recurring.ph.end_count"
+msgstr "10"
+
+#. js-lingui-explicit-id
+msgid "recurring.ph.interval"
+msgstr "2"
+
+#. js-lingui-explicit-id
+msgid "recurring.ph.monthdays"
+msgstr "1, 15, -1"
+
+#. js-lingui-explicit-id
+msgid "approval.ph.min"
+msgstr "2"
+
+#. js-lingui-explicit-id
+msgid "posts.ph.permalink"
+msgstr "https://example.com/p/123"
+
+#. js-lingui-explicit-id
+msgid "composer.ph.variable"
+msgstr "first_name"
+
+#. js-lingui-explicit-id
+msgid "composer.ph.add_language"
+msgstr "ar"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.chat"
+msgstr "@team_updates"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.zone"
+msgstr "Asia/Riyadh"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.lateness"
+msgstr "120"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.slug"
+msgstr "my-agency"
+
+#. js-lingui-explicit-id
+msgid "client_links.ph.host"
+msgstr "social.example"
+
+#. js-lingui-explicit-id
+msgid "client_links.ph.expected"
+msgstr "name@social.example"
+
+#. js-lingui-explicit-id
+msgid "account.ph.move_key"
+msgstr "M"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ph.colour"
+msgstr "#1a73e8"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ph.sender_address"
+msgstr "hello@agency.com"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ph.sender_name"
+msgstr "Agency name"

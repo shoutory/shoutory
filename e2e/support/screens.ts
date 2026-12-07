@@ -162,6 +162,7 @@ const PORTAL_SHELL = {
   contact_name: "Client One",
   workspace_name: "Acme One",
   expires_at: "2099-12-01T10:00:00.000Z",
+  branding: { product_name: null, colours: null, has_logo: false },
 };
 const portalBody = (pathname: string, decided: boolean, locale: string) => {
   if (pathname === "/api/portal/shell") return { data: { ...PORTAL_SHELL, locale } };
@@ -1840,6 +1841,7 @@ export const SCREENS: readonly Screen[] = [
   founder("clients", "/o/:org/clients", (c) => `/o/${c.organization}/clients`, ["clients-scroll"]),
   ...allClientsScreens(),
   founder("org-sso", "/o/:org/sso", (c) => `/o/${c.organization}/sso`),
+  founder("org-branding", "/o/:org/branding", (c) => `/o/${c.organization}/branding`),
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
   founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),

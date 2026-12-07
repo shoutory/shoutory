@@ -45,6 +45,21 @@ describe("the sign-in credentials on the provider apps screen", () => {
     expect(input(host, "google", "secret").type).toBe("password");
   });
 
+  it.each([
+    ["en" as const, "From the provider's developer console"],
+    ["ar" as const, "من لوحة المطوّرين عند المنصة"],
+  ])(
+    "%s: the client ID field says where to find it, and the secret field shows nothing",
+    async (locale, hint) => {
+      const { host } = await openAdmin(PATH, offered("google"), locale);
+      await settle();
+      expect([input(host, "google", "id").placeholder, input(host, "google", "secret").placeholder]).toEqual([
+        hint,
+        "",
+      ]);
+    },
+  );
+
   it("tells the operator which kind of GitHub app to register", async () => {
     const { host } = await openAdmin(PATH, offered());
     await settle();

@@ -61,6 +61,7 @@ import { ShareConnectPage } from "./features/share/share-connect";
 import { SharePreviewPage } from "./features/share/share-preview";
 import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
+import { OrganizationBrandingPage } from "./org/branding";
 import { ClientsPage } from "./org/clients";
 import { OrganizationMembersPage } from "./org/members";
 import { OrganizationSsoPage } from "./org/sso";
@@ -115,6 +116,7 @@ const TITLES = {
   socialDone: msg({ id: "auth.social.done.title", message: "Finishing up" }),
   socialError: msg({ id: "auth.social.error.title", message: "We could not sign you in" }),
   orgSso: msg({ id: "org.sso.title", message: "Company sign-in" }),
+  orgBranding: msg({ id: "org.branding.title", message: "Branding" }),
   sessionExpired: msg({ id: "system.session_expired.title", message: "Your session has ended" }),
   notFound: msg({ id: "system.not_found.title", message: "Page not found" }),
   workspace: msg({ id: "shell.workspace.title", message: "Workspace" }),
@@ -519,6 +521,13 @@ export const routes: RouteObject[] = [
                 path: "o/:org/sso",
                 handle: titled(TITLES.orgSso, (shell, params) => isUnknownOrganization(shell, params.org)),
                 element: <OrganizationSsoPage />,
+              },
+              {
+                path: "o/:org/branding",
+                handle: titled(TITLES.orgBranding, (shell, params) =>
+                  isUnknownOrganization(shell, params.org),
+                ),
+                element: <OrganizationBrandingPage />,
               },
               {
                 path: "o/:org/billing",

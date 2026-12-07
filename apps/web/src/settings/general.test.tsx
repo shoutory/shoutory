@@ -214,6 +214,14 @@ describe("the workspace picture", () => {
   });
 });
 
+describe("the fields show an example", () => {
+  it("names a late window and an address name before anything is typed", async () => {
+    stubApi();
+    const { host } = await openApp(PATH);
+    expect(["lateness", "slug"].map((name) => input(host, name)?.placeholder)).toEqual(["120", "my-agency"]);
+  });
+});
+
 describe("the late publish window", () => {
   const late = (host: ParentNode) => input(host, "lateness");
 

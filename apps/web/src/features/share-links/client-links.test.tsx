@@ -193,6 +193,21 @@ const choose = async (id: string) => {
   await settle();
 };
 
+describe("the connect link form shows an example in each field", () => {
+  it("names a server and an account before anything is typed", async () => {
+    await open();
+    click(byId("make-connect-link") as HTMLElement);
+    await settle();
+    await choose("hosted");
+    const field = (id: string) =>
+      document.querySelector<HTMLInputElement>(`[data-testid="${id}"] input, input[data-testid="${id}"]`);
+    expect(["client-link-host", "client-link-expected"].map((id) => field(id)?.placeholder)).toEqual([
+      "social.example",
+      "name@social.example",
+    ]);
+  });
+});
+
 describe("making a connect link", () => {
   it("is offered only when a provider can be linked, and the dialog offers only those providers", async () => {
     await open();

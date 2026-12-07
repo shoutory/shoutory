@@ -300,3 +300,14 @@ describe("changing the language of a variant", () => {
     expect(allById("tab-channel")[1]?.textContent).toContain("fr-CA");
   });
 });
+
+describe("the language fields show an example", () => {
+  it("names a language tag in both fields before anything is typed", async () => {
+    await open("en", [target(1, "en")], undefined, [variantRow(CH.short, "English words", { locale: "en" })]);
+    await tab(0);
+    expect(["variant-locale", "add-language-input"].map((id) => field(id).placeholder)).toEqual([
+      "en-GB",
+      "ar",
+    ]);
+  });
+});

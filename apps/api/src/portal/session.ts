@@ -92,6 +92,15 @@ export async function requirePortal(
   return session;
 }
 
+/** The live session of a share link of any kind; a review session or no session gets the one refusal. */
+export async function requireShare(portal: () => Promise<PortalSession | undefined>): Promise<PortalSession> {
+  const session = await portal();
+  if (session === undefined || session.linkKind === "review") {
+    throw new Refusal("unauthenticated", "no live session");
+  }
+  return session;
+}
+
 /** Runs as the portal principal of a live review session: its workspace and its grant, and nothing else. */
 export const withPortal = <T>(
   pool: AppPool,

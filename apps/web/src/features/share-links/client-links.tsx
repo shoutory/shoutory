@@ -136,6 +136,7 @@ function ConnectFields({
         <TextField
           label={t({ id: "client_links.host", message: "Server address" })}
           testId="client-link-host"
+          placeholder={t({ id: "client_links.ph.host", message: "social.example" })}
           value={facts.host}
           onChange={facts.setHost}
           ltr
@@ -144,6 +145,7 @@ function ConnectFields({
       <TextField
         label={t({ id: "client_links.expected", message: "Account you expect (optional)" })}
         testId="client-link-expected"
+        placeholder={t({ id: "client_links.ph.expected", message: "name@social.example" })}
         value={facts.expected}
         onChange={facts.setExpected}
         ltr

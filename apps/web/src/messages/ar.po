@@ -4142,7 +4142,7 @@ msgstr "استخدم رمز استرداد"
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.link.error"
-msgstr "استخدم عنوانًا يبدأ بـ https://"
+msgstr "استخدم عنوانًا يبدأ بـ ⁨https://⁩"
 
 #. js-lingui-explicit-id
 msgid "auth.mfa.use_code"
@@ -7904,11 +7904,11 @@ msgstr "طريقة إرسال المفتاح"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.auth.bearer"
-msgstr "ترويسة Authorization بصيغة Bearer"
+msgstr "إرسال المفتاح في {bearer}"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.auth.api_key"
-msgstr "ترويسة X-API-Key"
+msgstr "إرسال المفتاح في {apiKey}"
 
 #. js-lingui-explicit-id
 msgid "links.shortener.url_field"
@@ -8003,8 +8003,8 @@ msgid "composer.language.label"
 msgstr "اللغة"
 
 #. js-lingui-explicit-id
-msgid "composer.language.default"
-msgstr "الافتراضية"
+msgid "composer.ph.language"
+msgstr "en-GB"
 
 #. js-lingui-explicit-id
 msgid "composer.language.invalid"
@@ -12294,3 +12294,391 @@ msgstr "غير مطلوب"
 #. js-lingui-explicit-id
 msgid "org.sso.saved"
 msgstr "تم الحفظ"
+
+#. js-lingui-explicit-id
+msgid "org.branding.invalid.meaning"
+msgstr "يجب أن يكون الشعار ملف PNG أو JPEG بحجم لا يتجاوز 256 كيلوبايت وبأبعاد لا تتجاوز 1024 بكسل في كل اتجاه. يجب أن تكون الأسماء وعنوان المرسل في سطر واحد ودون علامات اقتباس. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_records"
+msgstr "أضف سجل TXT هذا إلى نطاق العنوان، وأبقِ SPF وDKIM مضبوطين لدى مزوّد بريدك:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.approve"
+msgstr "موافقة"
+
+#. js-lingui-explicit-id
+msgid "org.branding.title"
+msgstr "العلامة التجارية"
+
+#. js-lingui-explicit-id
+msgid "org.branding.check"
+msgstr "تحقق الآن"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_choose"
+msgstr "اختر ملفًا"
+
+#. js-lingui-explicit-id
+msgid "org.branding.contrast.meaning"
+msgstr "اختر ألوانًا أعلى تباينًا. لم يتغيّر شيء. الألوان الباهتة:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.reset_impact"
+msgstr "سيرى العملاء المظهر الافتراضي والمرسل الافتراضي من جديد. لا تتغيّر الرسائل المرسلة سابقًا. سيتم مسح الشعار والألوان والاسم والمرسل."
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.unchecked"
+msgstr "تعذّر فحصه"
+
+#. js-lingui-explicit-id
+msgid "org.branding.result_unknown"
+msgstr "تعذّر الفحص الآن. لم يتغيّر شيء. حاول مرة أخرى لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "org.branding.colours_incomplete"
+msgstr "املأ الألوان الأربعة بقيم سداسية، أو امسح الأربعة كلها. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.present"
+msgstr "موجود"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo"
+msgstr "الشعار"
+
+#. js-lingui-explicit-id
+msgid "brand.logo_alt"
+msgstr "شعار الوكالة"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.picker"
+msgstr "منتقي اللون"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.area"
+msgstr "التشبّع والسطوع"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.hue"
+msgstr "درجة اللون"
+
+#. js-lingui-explicit-id
+msgid "ui.colour.open"
+msgstr "اختيار لون: {label}"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_no_workspace"
+msgstr "ليس في هذه المؤسسة مساحة عمل يؤخذ منها الشعار."
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_set"
+msgstr "تم تعيين الشعار"
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.missing"
+msgstr "مفقود"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_none"
+msgstr "لا يوجد شعار. يرى العملاء الاسم فقط."
+
+#. js-lingui-explicit-id
+msgid "org.branding.state.not_checked"
+msgstr "غير مُعدّ في هذا النظام"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_unverified"
+msgstr "لم يُتحقق منه بعد. إلى أن يتم ذلك، يصل بريد العملاء من المرسل الافتراضي."
+
+#. js-lingui-explicit-id
+msgid "org.branding.result_not"
+msgstr "لم يتم التحقق. هناك ما هو مفقود:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.need_admin"
+msgstr "يمكن لمالك هذه المنظمة أو مشرفها فقط رؤية هذه الصفحة."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.waiting"
+msgstr "منشورات بانتظار مراجعتك"
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.title"
+msgstr "معاينة"
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.language"
+msgstr "لغة المعاينة"
+
+#. js-lingui-explicit-id
+msgid "org.branding.dark_primary"
+msgstr "اللون الأساسي، المظهر الداكن"
+
+#. js-lingui-explicit-id
+msgid "org.branding.light_primary"
+msgstr "اللون الأساسي، المظهر الفاتح"
+
+#. js-lingui-explicit-id
+msgid "org.branding.name"
+msgstr "اسم المنتج الظاهر للعملاء"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_remove"
+msgstr "إزالة الشعار"
+
+#. js-lingui-explicit-id
+msgid "org.branding.reset_confirm"
+msgstr "إعادة ضبط"
+
+#. js-lingui-explicit-id
+msgid "org.branding.reset"
+msgstr "إعادة الضبط إلى المظهر الافتراضي"
+
+#. js-lingui-explicit-id
+msgid "org.branding.save"
+msgstr "حفظ العلامة التجارية"
+
+#. js-lingui-explicit-id
+msgid "org.branding.saved"
+msgstr "تم الحفظ"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_address"
+msgstr "عنوان المرسل لبريد العملاء"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_name"
+msgstr "اسم المرسل"
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_name_missing"
+msgstr "أدخل اسم المرسل، أو اسم منتج ليُستخدم بدلًا منه."
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_status"
+msgstr "حالة المرسل"
+
+#. js-lingui-explicit-id
+msgid "org.branding.invalid.what"
+msgstr "هناك ما لا يمكن استخدامه في النموذج"
+
+#. js-lingui-explicit-id
+msgid "org.branding.logo_workspace"
+msgstr "خذ الشعار من ملفات"
+
+#. js-lingui-explicit-id
+msgid "org.branding.dark_on_primary"
+msgstr "النص على اللون الأساسي، المظهر الداكن"
+
+#. js-lingui-explicit-id
+msgid "org.branding.light_on_primary"
+msgstr "النص على اللون الأساسي، المظهر الفاتح"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.dark_on_primary"
+msgstr "النص على اللون الأساسي في المظهر الداكن"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.light_on_primary"
+msgstr "النص على اللون الأساسي في المظهر الفاتح"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.dark_focus"
+msgstr "إطار التركيز في المظهر الداكن"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.other"
+msgstr "زوج من الألوان"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ratio"
+msgstr "({shown} من {least})"
+
+#. js-lingui-explicit-id
+msgid "org.branding.pair.light_focus"
+msgstr "إطار التركيز في المظهر الفاتح"
+
+#. js-lingui-explicit-id
+msgid "org.branding.result_verified"
+msgstr "تم التحقق من المرسل."
+
+#. js-lingui-explicit-id
+msgid "org.branding.contrast.live"
+msgstr "هذه الألوان باهتة جدًا وسيتم رفضها:"
+
+#. js-lingui-explicit-id
+msgid "org.branding.contrast.what"
+msgstr "هذه الألوان باهتة جدًا ولا تُقرأ"
+
+#. js-lingui-explicit-id
+msgid "org.branding.hex_bad"
+msgstr "استخدم ستة أرقام سداسية عشرية صغيرة بعد #، مثل #0b5fd1."
+
+#. js-lingui-explicit-id
+msgid "org.branding.sender_verified"
+msgstr "تم التحقق. يصل بريد العملاء من <0>{0}</0>."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.mail"
+msgstr "أُرسلت إليك منشورات لمراجعتها."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.failed"
+msgstr "تعذّر تحميل المعاينة."
+
+#. js-lingui-explicit-id
+msgid "org.branding.preview.loading"
+msgstr "جارٍ تحميل المعاينة"
+
+#. js-lingui-explicit-id
+msgid "org.branding.intro"
+msgstr "يرى عملاؤك هذا في صفحة المراجعة وصفحات المشاركة وبريد المراجعة. لا تتغيّر النصوص الأمنية في تلك الصفحات."
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.issuer"
+msgstr "https://accounts.google.com"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.registration"
+msgstr "من لوحة Google أو Microsoft عند تسجيل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.groups"
+msgstr "groups"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.domain"
+msgstr "example.com"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.group"
+msgstr "التسويق"
+
+#. js-lingui-explicit-id
+msgid "org.sso.ph.hours"
+msgstr "8"
+
+#. js-lingui-explicit-id
+msgid "auth.ph.code"
+msgstr "123456"
+
+#. js-lingui-explicit-id
+msgid "auth.ph.recovery"
+msgstr "abc12-def34"
+
+#. js-lingui-explicit-id
+msgid "admin.social.ph.client_id"
+msgstr "من لوحة المطوّرين عند المنصة"
+
+#. js-lingui-explicit-id
+msgid "rss.ph.interval"
+msgstr "60"
+
+#. js-lingui-explicit-id
+msgid "rss.ph.url"
+msgstr "https://example.com/feed.xml"
+
+#. js-lingui-explicit-id
+msgid "links.ph.endpoint"
+msgstr "https://short.example.com/api/shorten"
+
+#. js-lingui-explicit-id
+msgid "links.ph.url_field"
+msgstr "url"
+
+#. js-lingui-explicit-id
+msgid "links.ph.response_path"
+msgstr "data.short_url"
+
+#. js-lingui-explicit-id
+msgid "links.ph.source"
+msgstr "newsletter"
+
+#. js-lingui-explicit-id
+msgid "links.ph.medium"
+msgstr "email"
+
+#. js-lingui-explicit-id
+msgid "links.ph.campaign"
+msgstr "spring_sale"
+
+#. js-lingui-explicit-id
+msgid "links.ph.content"
+msgstr "header_banner"
+
+#. js-lingui-explicit-id
+msgid "links.ph.term"
+msgstr "أحذية رياضية"
+
+#. js-lingui-explicit-id
+msgid "evergreen.ph.gap"
+msgstr "30"
+
+#. js-lingui-explicit-id
+msgid "recurring.ph.end_count"
+msgstr "10"
+
+#. js-lingui-explicit-id
+msgid "recurring.ph.interval"
+msgstr "2"
+
+#. js-lingui-explicit-id
+msgid "recurring.ph.monthdays"
+msgstr "1, 15, -1"
+
+#. js-lingui-explicit-id
+msgid "approval.ph.min"
+msgstr "2"
+
+#. js-lingui-explicit-id
+msgid "posts.ph.permalink"
+msgstr "https://example.com/p/123"
+
+#. js-lingui-explicit-id
+msgid "composer.ph.variable"
+msgstr "first_name"
+
+#. js-lingui-explicit-id
+msgid "composer.ph.add_language"
+msgstr "ar"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.chat"
+msgstr "@team_updates"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.zone"
+msgstr "Asia/Riyadh"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.lateness"
+msgstr "120"
+
+#. js-lingui-explicit-id
+msgid "settings.ph.slug"
+msgstr "my-agency"
+
+#. js-lingui-explicit-id
+msgid "client_links.ph.host"
+msgstr "social.example"
+
+#. js-lingui-explicit-id
+msgid "client_links.ph.expected"
+msgstr "name@social.example"
+
+#. js-lingui-explicit-id
+msgid "account.ph.move_key"
+msgstr "M"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ph.colour"
+msgstr "#1a73e8"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ph.sender_address"
+msgstr "hello@agency.com"
+
+#. js-lingui-explicit-id
+msgid "org.branding.ph.sender_name"
+msgstr "اسم الوكالة"

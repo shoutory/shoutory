@@ -12,6 +12,7 @@ import {
   openApp,
   optionTexts,
   pageOf,
+  placeholdersOf,
   refusal,
   SSO_CONFIG,
   selectTrigger,
@@ -96,6 +97,42 @@ describe("the company sign-in panel states", () => {
     const kept = [...host.querySelectorAll('main [dir="ltr"]')].map((node) => node.textContent);
     expect(kept).toContain("company.example.test");
   });
+});
+
+describe("the examples the company sign-in fields show", () => {
+  const NAMES = ["issuer", "client_id", "client_secret", "groups_claim", "domain", "idp_group", "hours"];
+  it.each([
+    [
+      "en" as const,
+      [
+        "https://accounts.google.com",
+        "From your identity provider's app registration",
+        "From your identity provider's app registration",
+        "groups",
+        "example.com",
+        "Marketing",
+        "8",
+      ],
+    ],
+    [
+      "ar" as const,
+      [
+        "https://accounts.google.com",
+        "من لوحة Google أو Microsoft عند تسجيل التطبيق",
+        "من لوحة Google أو Microsoft عند تسجيل التطبيق",
+        "groups",
+        "example.com",
+        "التسويق",
+        "8",
+      ],
+    ],
+  ])(
+    "%s: each field that needs one has an example, and the secret's is never a value",
+    async (locale, expected) => {
+      const { host } = await openPanel("owner", { ssoConfig: configWith({ domains: [VERIFIED] }) }, locale);
+      expect(placeholdersOf(host, NAMES)).toEqual(expected);
+    },
+  );
 });
 
 describe("the company sign-in panel writes", () => {

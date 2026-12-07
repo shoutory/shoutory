@@ -21,6 +21,21 @@ describe("TextField", () => {
     expect(document.getElementById(labelId)?.textContent).toBe("Email");
   });
 
+  it.each([
+    ["email", {}],
+    ["password", {}],
+    ["url", {}],
+    ["text", { ltr: true }],
+  ] as const)("reads a %s field left to right in an Arabic page", (type, extra) => {
+    const host = render(<TextField label="Value" name="value" type={type} {...extra} />);
+    expect(host.querySelector("input")?.getAttribute("dir")).toBe("ltr");
+  });
+
+  it("leaves a plain text field without a fixed direction", () => {
+    const host = render(<TextField label="Name" name="name" />);
+    expect(host.querySelector("input")?.hasAttribute("dir")).toBe(false);
+  });
+
   it("ties an error message to the input and marks it invalid", () => {
     const host = render(<TextField label="Email" name="email" errorMessage="Enter a valid email address" />);
     const input = host.querySelector("input");

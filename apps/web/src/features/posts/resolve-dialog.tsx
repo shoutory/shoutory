@@ -372,6 +372,7 @@ function LinkField({ r }: { r: Resolve }) {
   return (
     <TextField
       testId="resolve-permalink"
+      placeholder={t({ id: "posts.ph.permalink", message: "https://example.com/p/123" })}
       ltr
       label={t({ id: "posts.resolve.link.label", message: "Link to the post (optional)" })}
       value={r.fields.link}

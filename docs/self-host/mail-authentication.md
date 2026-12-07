@@ -52,6 +52,16 @@ dig +short TXT _dmarc.example.test
 Start with the policy `p=none` and an address for reports (`rua=mailto:...`), read the reports until every legitimate
 sender passes, and only then move to `quarantine` or `reject`.
 
+## Organizations that send from their own address
+
+An organization Admin can ask for the review mail clients receive to come from the organization's own address. The address is
+used only after Shoutory has found three records on its domain: a TXT record with the value the Branding page shows for that
+organization, SPF, and DKIM at the selector you set in `SHOUTORY_MAIL_DKIM_SELECTOR`. Without that variable no branded
+sender can verify, and the mail keeps the instance's sender.
+
+Your mail relay must also accept and sign mail for each such domain: Shoutory sends through the one relay you configured, and
+a relay that refuses the address makes Shoutory fall back to the instance sender and mark the address as no longer verified.
+
 ## After a change
 
 DNS answers are cached for as long as the record's time to live, so a new record can take that long to show. Run

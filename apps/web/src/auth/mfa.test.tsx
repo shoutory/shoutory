@@ -60,6 +60,20 @@ describe("a code typed with Arabic digits", () => {
   });
 });
 
+describe("the examples the code field shows", () => {
+  it.each([
+    ["en" as const, false, "123456"],
+    ["en" as const, true, "abc12-def34"],
+    ["ar" as const, false, "123456"],
+    ["ar" as const, true, "abc12-def34"],
+  ])("%s, recovery %s: shows %s", async (locale, recovery, expected) => {
+    stubApi();
+    const { host } = await openApp("/mfa", locale);
+    if (recovery) click(host.querySelector("form + div button") as HTMLElement);
+    expect(code(host).placeholder).toBe(expected);
+  });
+});
+
 describe("the recovery code", () => {
   it("is a toggle: the code goes to the recovery route instead of the TOTP route", async () => {
     const stub = stubApi();

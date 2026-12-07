@@ -218,6 +218,19 @@ describe("the step-up dialog for an account with the second factor on", () => {
   });
 });
 
+describe("the example the step-up code field shows", () => {
+  it("is a six-digit code for an authenticator code and a dashed code for a recovery code", async () => {
+    setupCode();
+    const { host } = await open();
+    click(byText(host, "button", "Run both"));
+    await settle();
+    const before = codeField()?.placeholder;
+    click(byText(document.body, '[role="dialog"] button', "Use a recovery code"));
+    await settle();
+    expect([before, codeField()?.placeholder]).toEqual(["123456", "abc12-def34"]);
+  });
+});
+
 describe("Arabic digits in the step-up dialog", () => {
   it("a code typed in Arabic-Indic digits is accepted", async () => {
     setupCode();

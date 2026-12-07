@@ -25,6 +25,8 @@ export interface MailTemplate {
   readonly class: MailClass;
   // A mail with no sealed link is sent as it is; its copy has no link to show.
   readonly sealedLink: boolean;
+  // A mail for the client of an agency may carry the agency's sender and look; team and security mail never do.
+  readonly branded: boolean;
   // A secret never goes in vars, and every schema is strict.
   readonly vars: z.ZodType;
   render(
@@ -42,12 +44,14 @@ interface Copy<V> {
 function template<S extends z.ZodType>(spec: {
   class: MailClass;
   sealedLink?: boolean;
+  branded?: boolean;
   vars: S;
   copy: Record<MailLocale, Copy<z.infer<S>>>;
 }): MailTemplate {
   return {
     class: spec.class,
     sealedLink: spec.sealedLink ?? true,
+    branded: spec.branded ?? false,
     vars: spec.vars,
     render(locale, link, raw) {
       const vars = spec.vars.parse(raw);
@@ -487,6 +491,7 @@ const LINK_TEMPLATES = {
   }),
   portal_review: template({
     class: "transactional",
+    branded: true,
     vars: NO_VARS,
     copy: {
       en: {

@@ -502,6 +502,15 @@ function Members({ org }: { org: Organization }) {
             <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
               <Trans id="org.sso.title">Company sign-in</Trans>
             </Link>
+            {org.type === "personal" ? null : (
+              <Link
+                to={`/o/${org.id}/branding`}
+                data-testid="org-branding-link"
+                className="min-h-6 pointer-coarse:min-h-11 text-link underline"
+              >
+                <Trans id="org.branding.title">Branding</Trans>
+              </Link>
+            )}
             <InviteButton org={org} onSent={() => setStamp((now) => now + 1)} />
           </div>
         ) : null}

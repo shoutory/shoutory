@@ -88,6 +88,7 @@ function EndRule({ draft, change }: { draft: RuleDraft; change: (part: Partial<R
         <TextField
           label={t({ id: "recurring.editor.end_count", message: "Number of times (1 to 999)" })}
           type="number"
+          placeholder={t({ id: "recurring.ph.end_count", message: "10" })}
           ltr
           value={draft.endCount}
           onChange={(endCount) => change({ endCount })}
@@ -117,6 +118,7 @@ function RepeatFields({ draft, change }: { draft: RuleDraft; change: (part: Part
         <TextField
           label={t({ id: "recurring.editor.interval", message: "Every (1 to 99)" })}
           testId="recurring-interval"
+          placeholder={t({ id: "recurring.ph.interval", message: "2" })}
           type="number"
           ltr
           value={draft.interval}
@@ -133,6 +135,7 @@ function RepeatFields({ draft, change }: { draft: RuleDraft; change: (part: Part
             message: "Days of the month (1 to 31, or -1 for the last day, separated by commas)",
           })}
           testId="recurring-monthdays"
+          placeholder={t({ id: "recurring.ph.monthdays", message: "1, 15, -1" })}
           ltr
           value={draft.monthDays}
           onChange={(monthDays) => change({ monthDays })}

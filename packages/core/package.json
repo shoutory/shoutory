@@ -49,6 +49,10 @@
       "source": "./src/audit/signing.ts",
       "default": "./dist/audit/signing.js"
     },
+    "./branding/contrast": {
+      "source": "./src/branding/contrast.ts",
+      "default": "./dist/branding/contrast.js"
+    },
     "./authz/scope": {
       "source": "./src/authz/scope.ts",
       "default": "./dist/authz/scope.js"

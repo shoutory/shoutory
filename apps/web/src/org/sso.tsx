@@ -128,6 +128,7 @@ function ProviderFields({ draft, set }: { draft: Draft; set: (next: Partial<Draf
         label={t({ id: "org.sso.issuer", message: "Issuer address" })}
         name="issuer"
         testId="sso-issuer"
+        placeholder={t({ id: "org.sso.ph.issuer", message: "https://accounts.google.com" })}
         ltr
         isRequired
         value={draft.issuer}
@@ -137,6 +138,10 @@ function ProviderFields({ draft, set }: { draft: Draft; set: (next: Partial<Draf
         label={t({ id: "org.sso.client_id", message: "Client ID" })}
         name="client_id"
         testId="sso-client-id"
+        placeholder={t({
+          id: "org.sso.ph.registration",
+          message: "From your identity provider's app registration",
+        })}
         ltr
         isRequired
         value={draft.clientId}
@@ -146,6 +151,10 @@ function ProviderFields({ draft, set }: { draft: Draft; set: (next: Partial<Draf
         label={t({ id: "org.sso.client_secret", message: "Client secret" })}
         name="client_secret"
         testId="sso-client-secret"
+        placeholder={t({
+          id: "org.sso.ph.registration",
+          message: "From your identity provider's app registration",
+        })}
         type="password"
         autoComplete="new-password"
         isRequired
@@ -160,6 +169,7 @@ function ProviderFields({ draft, set }: { draft: Draft; set: (next: Partial<Draf
       <TextField
         label={t({ id: "org.sso.groups", message: "Groups claim" })}
         name="groups_claim"
+        placeholder={t({ id: "org.sso.ph.groups", message: "groups" })}
         ltr
         value={draft.groups}
         onChange={(groups) => set({ groups })}
@@ -238,6 +248,7 @@ function AddDomain({ org, onAdded }: { org: Organization; onAdded: () => void })
         label={t({ id: "org.sso.domain", message: "Domain" })}
         name="domain"
         testId="sso-domain"
+        placeholder={t({ id: "org.sso.ph.domain", message: "example.com" })}
         ltr
         isRequired
         value={domain}
@@ -444,8 +455,10 @@ function MappingRow({
   );
 }
 
-function Mappings({ org, data, reload }: { org: Organization; data: Config; reload: () => void }) {
-  const { t, i18n } = useLingui();
+type RoleOption = { value: string; label: string };
+
+function MappingForm({ org, roles, reload }: { org: Organization; roles: RoleOption[]; reload: () => void }) {
+  const { t } = useLingui();
   const [group, setGroup] = useState("");
   const [role, setRole] = useState<string>("member");
   const put = useSsoWrite(
@@ -459,6 +472,38 @@ function Mappings({ org, data, reload }: { org: Organization; data: Config; relo
       reload();
     },
   );
+  return (
+    <Form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void put.run();
+      }}
+      className="flex flex-col gap-3"
+    >
+      <TextField
+        label={t({ id: "org.sso.group", message: "Group" })}
+        name="idp_group"
+        placeholder={t({ id: "org.sso.ph.group", message: "Marketing" })}
+        isRequired
+        value={group}
+        onChange={setGroup}
+      />
+      <Select
+        label={t({ id: "org.sso.group_role", message: "Role" })}
+        value={role}
+        onChange={setRole}
+        options={roles}
+      />
+      <Failure error={put.failure} />
+      <SubmitButton pending={put.pending} online={put.online}>
+        <Trans id="org.sso.mapping_add">Save mapping</Trans>
+      </SubmitButton>
+    </Form>
+  );
+}
+
+function Mappings({ org, data, reload }: { org: Organization; data: Config; reload: () => void }) {
+  const { i18n } = useLingui();
   const words: Record<string, string> = {
     admin: i18n._({ id: "org.sso.role.admin", message: "Admin" }),
     member: i18n._({ id: "org.sso.role.member", message: "Member" }),
@@ -491,31 +536,7 @@ function Mappings({ org, data, reload }: { org: Organization; data: Config; relo
           A role set by hand is never overwritten, and a group never makes an Owner.
         </Trans>
       </p>
-      <Form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void put.run();
-        }}
-        className="flex flex-col gap-3"
-      >
-        <TextField
-          label={t({ id: "org.sso.group", message: "Group" })}
-          name="idp_group"
-          isRequired
-          value={group}
-          onChange={setGroup}
-        />
-        <Select
-          label={t({ id: "org.sso.group_role", message: "Role" })}
-          value={role}
-          onChange={setRole}
-          options={roles}
-        />
-        <Failure error={put.failure} />
-        <SubmitButton pending={put.pending} online={put.online}>
-          <Trans id="org.sso.mapping_add">Save mapping</Trans>
-        </SubmitButton>
-      </Form>
+      <MappingForm org={org} roles={roles} reload={reload} />
     </>
   );
 }
@@ -609,6 +630,7 @@ function Lifetime({ org, data, reload }: { org: Organization; data: Config; relo
       <TextField
         label={t({ id: "org.sso.hours", message: "Hours before a company session ends (1 to 24)" })}
         name="hours"
+        placeholder={t({ id: "org.sso.ph.hours", message: "8" })}
         inputMode="numeric"
         inputRef={field}
         value={hours}

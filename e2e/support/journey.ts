@@ -6,6 +6,8 @@ import { STATE_DIR } from "./stack";
 import { nextTotp } from "./totp";
 
 export const FOUNDER_STATE = `${STATE_DIR}/founder-session.json`;
+export const BRANDING_SENDER_DOMAIN = "agency.example.test";
+
 const FOUNDER_FACTS = `${STATE_DIR}/founder.json`;
 
 export interface Account {

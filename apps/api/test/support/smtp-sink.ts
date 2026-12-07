@@ -9,6 +9,14 @@ export interface SmtpSink {
   /** While set, a finished message is not answered: the sender sees a server that hangs. */
   hold: boolean;
   onMessage: (() => void) | undefined;
+  /** The address of each MAIL FROM the sink was given, in order. */
+  readonly senders: string[];
+  /** A sender whose address contains this text is answered with the reply below at MAIL FROM. */
+  refuseSender: string | undefined;
+  /** The reply to a refused sender. */
+  senderReply: string;
+  /** Answers 550 to every RCPT TO. */
+  refuseRecipient: boolean;
   release(): void;
   close(): Promise<void>;
 }
@@ -24,12 +32,18 @@ const decoded = (raw: string): string => {
 
 const REPLIES: Readonly<Record<string, string>> = { EHLO: "250 sink.test\r\n" };
 
-function command(socket: Socket, line: string, startData: () => void): void {
+function command(socket: Socket, line: string, startData: () => void, sink: SmtpSink): void {
   const verb = line.slice(0, 4).toUpperCase();
   if (verb === "DATA") {
     startData();
     socket.write("354 go ahead\r\n");
   } else if (verb === "QUIT") socket.end("221 bye\r\n");
+  else if (verb === "MAIL") {
+    const address = /<([^>]*)>/.exec(line)?.[1] ?? "";
+    sink.senders.push(address);
+    const refused = sink.refuseSender !== undefined && address.includes(sink.refuseSender);
+    socket.write(refused ? `${sink.senderReply}\r\n` : "250 ok\r\n");
+  } else if (verb === "RCPT" && sink.refuseRecipient) socket.write("550 5.1.1 no such mailbox\r\n");
   else socket.write(REPLIES[verb] ?? "250 ok\r\n");
 }
 
@@ -50,7 +64,7 @@ function serve(socket: Socket, sink: SmtpSink, held: Array<() => void>): void {
   socket.on("data", (chunk) => {
     const text = chunk.toString("utf8");
     if (data === undefined) {
-      for (const line of text.split("\r\n").filter(Boolean)) command(socket, line, () => (data = ""));
+      for (const line of text.split("\r\n").filter(Boolean)) command(socket, line, () => (data = ""), sink);
       return;
     }
     data += text;
@@ -72,6 +86,10 @@ export async function startSmtpSink(): Promise<SmtpSink> {
     reject: false,
     hold: false,
     onMessage: undefined,
+    senders: [],
+    refuseSender: undefined,
+    senderReply: "550 5.7.1 sender not allowed",
+    refuseRecipient: false,
     release: () => {
       sink.hold = false;
       for (const answer of held.splice(0)) answer();

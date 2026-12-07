@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   "audit.read",
   "portal.manage",
   "share.manage",
+  "branding.manage",
   "sso.manage",
   "workspace.danger",
 ] as const;

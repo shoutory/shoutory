@@ -13,7 +13,8 @@ export function LoadingStatus({
   className,
 }: {
   label: ReactNode;
-  retry: () => void;
+  /** Without it the slow state offers no button. */
+  retry?: () => void;
   className?: string;
 }) {
   const [stage, setStage] = useState<"quiet" | "loading" | "slow">("quiet");
@@ -31,9 +32,11 @@ export function LoadingStatus({
       {stage === "slow" ? (
         <>
           <Trans id="shell.still_loading">Still loading</Trans>
-          <Button onPress={retry}>
-            <Trans id="system.error.retry">Retry</Trans>
-          </Button>
+          {retry ? (
+            <Button onPress={retry}>
+              <Trans id="system.error.retry">Retry</Trans>
+            </Button>
+          ) : null}
         </>
       ) : null}
     </div>

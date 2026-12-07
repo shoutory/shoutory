@@ -41,8 +41,11 @@ function catalog(po: string) {
 const missingIn = (ids: Iterable<string>, messages: Map<string, string>) =>
   [...ids].filter((id) => !messages.has(id));
 
+// An example shown in an empty field (an id with a ph segment) is often the same value in every language.
 const untranslated = (source: Map<string, string>, target: Map<string, string>) =>
-  [...target].filter(([id, text]) => text === "" || text === source.get(id)).map(([id]) => id);
+  [...target]
+    .filter(([id, text]) => text === "" || (text === source.get(id) && !id.split(".").includes("ph")))
+    .map(([id]) => id);
 
 // A plural message lists its forms as `zero {..} one {..}`; Arabic needs all six.
 function lackingPluralForms(messages: Map<string, string>) {
@@ -126,8 +129,11 @@ describe("catalog contents", () => {
     ["an empty message", 'msgid "a.b"\nmsgstr ""', ["a.b"]],
     ["a message copied from en", 'msgid "a.b"\nmsgstr "Save"', ["a.b"]],
     ["a translated message", 'msgid "a.b"\nmsgstr "حفظ"', []],
+    ["an example value copied from en", 'msgid "a.ph.b"\nmsgstr "Save"', []],
+    ["an empty example", 'msgid "a.ph.b"\nmsgstr ""', ["a.ph.b"]],
   ])("the translation check on %s", (_name, po, expected) => {
-    expect(untranslated(catalog('msgid "a.b"\nmsgstr "Save"'), catalog(po))).toEqual(expected);
+    const source = catalog('msgid "a.b"\nmsgstr "Save"\n\nmsgid "a.ph.b"\nmsgstr "Save"');
+    expect(untranslated(source, catalog(po))).toEqual(expected);
   });
 
   it("every plural message in the ar catalog carries zero, one, two, few, many and other", () => {
@@ -153,5 +159,12 @@ describe("catalog contents", () => {
     ],
   ])("the plural check on %s", (_name, msgstr, expected) => {
     expect(lackingPluralForms(catalog(`msgid "items"\n${msgstr}`))).toEqual(expected);
+  });
+});
+
+describe("mixed-direction copy", () => {
+  it("no ar message ends in a Latin token that ends in neutral marks, such as https://, without isolating it", () => {
+    const loose = [...ar].filter(([, text]) => /[A-Za-z][:/]+$/.test(text)).map(([id]) => id);
+    expect(loose).toEqual([]);
   });
 });

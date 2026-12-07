@@ -15,6 +15,7 @@ export const SHELL = {
   workspace_name: "Acme One",
   locale: "en",
   expires_at: "2099-12-01T10:00:00.000Z",
+  branding: { product_name: null, colours: null, has_logo: false },
 };
 
 const card = (id: string, over: Record<string, unknown> = {}) => ({

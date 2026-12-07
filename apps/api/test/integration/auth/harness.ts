@@ -286,6 +286,10 @@ export interface FixtureOptions {
   readonly now?: () => number;
   /** The fetch a company sign-in reaches its provider with (the simulator's); absent, none is configured. */
   readonly ssoFetch?: typeof fetch;
+  /** The TXT lookup the company sign-in domain check and the sender check use; absent, they cannot check. */
+  readonly ssoResolveTxt?: (name: string) => Promise<string[]>;
+  /** The instance's sender and DKIM selector the sender check reads; absent, none is configured. */
+  readonly mail?: AppOptions["mail"];
   /** The storage driver of the app; absent, the app has no storage routes. */
   readonly storage?: StorageDriver;
   /** The public keys audit heads are verified against. */
@@ -399,11 +403,21 @@ interface Parts {
   readonly hub: EventHub | undefined;
 }
 
-// The egress clients a test hands the app: the link shortener's, and the team-chat targets' one bound for each kind.
+// The egress clients a test hands the app: the link shortener's, and the team-chat targets' one bound for each kind;
+// and the instance's mail settings.
 function egressOptions(options: FixtureOptions) {
   return {
     ...(options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {}),
     ...(options.targetFetch ? { targetFetch: options.targetFetch } : {}),
+    ...(options.mail ? { mail: options.mail } : {}),
+  };
+}
+
+// What the company sign-in and the sender check reach out with.
+function ssoOptions(options: FixtureOptions) {
+  return {
+    ...(options.ssoFetch ? { ssoFetch: options.ssoFetch } : {}),
+    ...(options.ssoResolveTxt ? { ssoResolveTxt: options.ssoResolveTxt } : {}),
   };
 }
 
@@ -424,7 +438,7 @@ function buildOn(
     appPool,
     fetch: hibp.fetch,
     githubFetch: social.githubFetch,
-    ...(options.ssoFetch ? { ssoFetch: options.ssoFetch } : {}),
+    ...ssoOptions(options),
     logger,
   });
   const storage = options.storage ? { storage: options.storage } : {};

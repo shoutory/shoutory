@@ -1,6 +1,16 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { byText, click, closeApp, json, openApp, refusal, stubApi, type } from "../../test/support/app";
+import {
+  byText,
+  click,
+  closeApp,
+  json,
+  openApp,
+  placeholdersOf,
+  refusal,
+  stubApi,
+  type,
+} from "../../test/support/app";
 
 const PATH = "/account/security/two-factor";
 const PASSWORD = "correct horse battery 7";
@@ -189,6 +199,13 @@ describe("the two-factor setup steps", () => {
     expect(field(host, "code")?.value).toBe("");
     expect(host.textContent).toContain(SECRET);
     expect(found(host, CODES)).toEqual([]);
+  });
+});
+
+describe("the example the first code field shows", () => {
+  it("is a six-digit code", async () => {
+    const { host } = await toQr();
+    expect(placeholdersOf(host, ["code"])).toEqual(["123456"]);
   });
 });
 

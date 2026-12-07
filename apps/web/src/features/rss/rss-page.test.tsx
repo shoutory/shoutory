@@ -330,3 +330,14 @@ describe("closing the add form and having no channel", () => {
     expect(byId("rss-no-channels")?.querySelector("a")?.getAttribute("href")).toBe("/w/w1/channels");
   });
 });
+
+describe("the add form shows an example in each field", () => {
+  it("names a feed address and an interval before anything is typed", async () => {
+    await open();
+    await press("rss-add");
+    expect(["rss-url", "rss-interval"].map((id) => (byId(id) as HTMLInputElement).placeholder)).toEqual([
+      "https://example.com/feed.xml",
+      "60",
+    ]);
+  });
+});

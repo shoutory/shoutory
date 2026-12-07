@@ -227,6 +227,7 @@ export function StepDialog({
         <TextField
           label={t({ id: "approval.step.min", message: "Approvals needed" })}
           testId="approval-step-min"
+          placeholder={t({ id: "approval.ph.min", message: "2" })}
           ltr
           inputMode="numeric"
           value={minText}

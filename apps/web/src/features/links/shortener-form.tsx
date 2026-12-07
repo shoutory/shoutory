@@ -4,6 +4,7 @@ import { useStepUp } from "../../auth/step-up";
 import { ApiError, request } from "../../http/client";
 import { useOnline } from "../../shell/offline-banner";
 import { Button } from "../../ui/button";
+import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
@@ -159,11 +160,14 @@ function Inputs({
   configured: boolean;
 }) {
   const { t } = useLingui();
+  const bearer = isolate("Authorization: Bearer");
+  const apiKey = isolate("X-API-Key");
   return (
     <>
       <TextField
         label={t({ id: "links.shortener.endpoint", message: "Shortener address (https)" })}
         testId="shortener-endpoint"
+        placeholder={t({ id: "links.ph.endpoint", message: "https://short.example.com/api/shorten" })}
         value={form.endpoint}
         onChange={set("endpoint")}
         ltr
@@ -194,14 +198,18 @@ function Inputs({
         options={[
           {
             value: "authorization",
-            label: t({ id: "links.shortener.auth.bearer", message: "Authorization: Bearer" }),
+            label: t({ id: "links.shortener.auth.bearer", message: `Send the key in ${bearer}` }),
           },
-          { value: "x-api-key", label: t({ id: "links.shortener.auth.api_key", message: "X-API-Key" }) },
+          {
+            value: "x-api-key",
+            label: t({ id: "links.shortener.auth.api_key", message: `Send the key in ${apiKey}` }),
+          },
         ]}
       />
       <TextField
         label={t({ id: "links.shortener.url_field", message: "Field that holds the long link" })}
         testId="shortener-url-field"
+        placeholder={t({ id: "links.ph.url_field", message: "url" })}
         value={form.urlField}
         onChange={set("urlField")}
         ltr
@@ -209,6 +217,7 @@ function Inputs({
       <TextField
         label={t({ id: "links.shortener.response_path", message: "Where the short link is in the answer" })}
         testId="shortener-response-path"
+        placeholder={t({ id: "links.ph.response_path", message: "data.short_url" })}
         value={form.responsePath}
         onChange={set("responsePath")}
         ltr

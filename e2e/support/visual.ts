@@ -23,6 +23,8 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   roles: cells("roles-scroll", 1, 3, 4),
   "org-members": [...cells("org-members-scroll", 1), ...cells("org-invitations-scroll", 1, 3)],
   clients: cells("clients-scroll", 1, 2),
+  // The logo picker shows the name of the organization's first workspace, which other specs seeded with a random one.
+  "org-branding": ['[data-testid="branding-logo-workspace"]'],
   flags: ['[data-testid="flag-remove-by"]'],
   queue: [...cells("queue-scroll", 1, 3), "main dl > div:nth-child(-n+2) dd"],
   releases: ['[data-testid="release-migrations"]'],

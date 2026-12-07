@@ -476,7 +476,8 @@ export async function startWorker({
   const closing = new AbortController();
   const beat = () =>
     withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role]));
-  const sender = createMailSender({ ...mail, pool, logger, intervalMs: mailIntervalMs });
+  const mailOptions = { ...mail, storage: media.storage, pool, logger, intervalMs: mailIntervalMs };
+  const sender = createMailSender(mailOptions);
   const deliveries = deliveryOf({ pool, logger, mail, ...chat });
   const egress = { fetchFor, resolveTxt };
   const providers = channelProvidersOf(registry, adapters);

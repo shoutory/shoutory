@@ -57,7 +57,11 @@ function violations(keys: ForeignKey[]): string[] {
         ["workspace_members", "invitations"].includes(key.child) && key.childColumns.join() === "role_id";
       // The workspace's avatar is an asset of the workspace itself: the key is (id, avatar) -> (workspace_id, id).
       const avatar = key.child === "workspaces" && key.childColumns.join() === "id,avatar";
-      return !(composite || toTenantRoot || memberRole || avatar);
+      // The organization's logo is a medium of one workspace of it, chosen at save: (logo_workspace_id, logo_media_id).
+      const orgLogo =
+        key.child === "organization_branding" &&
+        key.childColumns.join() === "logo_workspace_id,logo_media_id";
+      return !(composite || toTenantRoot || memberRole || avatar || orgLogo);
     })
     .map((key) => `${key.child}(${key.childColumns}) -> ${key.parent}(${key.parentColumns})`);
 }

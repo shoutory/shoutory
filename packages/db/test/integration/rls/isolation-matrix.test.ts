@@ -960,6 +960,24 @@ REGISTRY["app.mention_cache"] = {
 const presetRow = (workspace: string, user: string, name: string) =>
   `INSERT INTO app.utm_presets (workspace_id, name, source, medium, campaign, created_by)
    VALUES ('${workspace}', '${name}', 'news', 'email', 'launch', '${user}')`;
+REGISTRY["app.organization_branding"] = {
+  key: "organization_id",
+  a: OA,
+  b: OB,
+  seed: [
+    `INSERT INTO app.organization_branding (organization_id, product_name) VALUES
+       ('${OA}', 'brand-a'), ('${OB}', 'brand-b')`,
+  ],
+  insertForB: () =>
+    `INSERT INTO app.organization_branding (organization_id, product_name) VALUES ('${OB}', 'brand-b2')`,
+};
+REGISTRY["app.workspace_branding"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [`INSERT INTO app.workspace_branding (workspace_id) VALUES ('${WA}'), ('${WB}')`],
+  insertForB: () => `INSERT INTO app.workspace_branding (workspace_id) VALUES ('${WB}')`,
+};
 REGISTRY["app.utm_presets"] = {
   key: "workspace_id",
   a: WA,
@@ -1098,6 +1116,8 @@ const SEED_ORDER = [
   "app.organization_sso_domains",
   "app.sso_group_mappings",
   "app.workspaces",
+  "app.organization_branding",
+  "app.workspace_branding",
   "app.roles",
   "app.workspace_members",
   "app.invitations",
@@ -1347,7 +1367,8 @@ describe("empty, forged and missing context reads nothing", () => {
         table === "app.sso_providers" ||
         table === "app.sso_identity" ||
         table === "app.organization_sso_domains" ||
-        table === "app.sso_group_mappings";
+        table === "app.sso_group_mappings" ||
+        table === "app.organization_branding";
       expect(counted.rows[0].n).toBe(orgOnly && orgTable ? 1 : 0);
     },
   );

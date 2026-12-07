@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { contrastRatio, PAGE_BACKGROUND } from "@shoutory/core/branding/contrast";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "tokens.css"), "utf8");
@@ -30,18 +31,8 @@ function colour(theme: Tokens, name: string): Rgb {
   return [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as Rgb;
 }
 
-function luminance([r, g, b]: Rgb) {
-  const [lr, lg, lb] = [r, g, b].map((channel) => {
-    const c = channel / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * (lr ?? 0) + 0.7152 * (lg ?? 0) + 0.0722 * (lb ?? 0);
-}
-
-function contrast(a: Rgb, b: Rgb) {
-  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
-}
+const hexOf = (rgb: Rgb) => `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("")}`;
+const contrast = (a: Rgb, b: Rgb) => contrastRatio(hexOf(a), hexOf(b));
 
 const STATUS = ["success", "attention", "danger", "info"];
 // The label and campaign colours are a dot beside a name, so they need the 3:1 of a non-text mark on every ground.
@@ -74,6 +65,12 @@ const PAIRS: [string, string, number][] = [
     [s, `${s}-bg`, 3],
   ]),
 ];
+
+describe("the page grounds the branding check uses", () => {
+  it.each(Object.keys(THEMES) as (keyof typeof THEMES)[])("%s: equal --color-bg", (theme) => {
+    expect(hexOf(colour(THEMES[theme], "color-bg"))).toBe(PAGE_BACKGROUND[theme]);
+  });
+});
 
 describe("token pairs meet WCAG AA contrast in light and dark", () => {
   it.each(

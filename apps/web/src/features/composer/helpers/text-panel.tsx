@@ -94,6 +94,7 @@ function Form({
   onDone: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useLingui();
   const words = useWords(kind);
   const [form, setForm] = useState(start);
   const [busy, setBusy] = useState(false);
@@ -124,6 +125,9 @@ function Form({
       <TextField
         label={words.name}
         testId="helper-name"
+        {...(kind === "variable"
+          ? { placeholder: t({ id: "composer.ph.variable", message: "first_name" }) }
+          : {})}
         value={form.name}
         onChange={(name) => setForm({ ...form, name })}
         {...(kind === "variable" ? { ltr: true } : {})}

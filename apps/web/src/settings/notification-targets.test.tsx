@@ -55,6 +55,16 @@ const press = async (id: string) => {
 };
 const rows = () => document.querySelectorAll('[data-testid="target-row"]');
 
+describe("the Telegram form shows an example chat", () => {
+  it("names a channel before anything is typed", async () => {
+    await open({ targets: () => json({ data: [] }) });
+    await press("target-add");
+    await press("target-kind");
+    await press("target-kind-telegram");
+    expect((byId("target-chat") as HTMLInputElement).placeholder).toBe("@team_updates");
+  });
+});
+
 describe("the team chat block by role and state", () => {
   it("tells an Editor who manages the targets and offers nothing", async () => {
     await open({ targets: () => refusal("forbidden", 403) });

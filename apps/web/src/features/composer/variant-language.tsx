@@ -111,7 +111,7 @@ export function VariantLanguage(props: Props & { locked: boolean; refused: boole
           onKeyDown={(event) => {
             if (event.key === "Enter") commit();
           }}
-          placeholder={t({ id: "composer.language.default", message: "Default" })}
+          placeholder={t({ id: "composer.ph.language", message: "en-GB" })}
           className="min-h-10 pointer-coarse:min-h-11 rounded-md border border-border-control bg-surface px-3 text-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
         />
         <FieldError className="text-sm text-danger">{message}</FieldError>
@@ -170,6 +170,7 @@ export function AddLanguage({ variant, doc, onDoc, onTab, readOnly }: Props) {
         </Label>
         <Input
           data-testid="add-language-input"
+          placeholder={t({ id: "composer.ph.add_language", message: "ar" })}
           dir="ltr"
           list={SUGGESTIONS_ID}
           className="min-h-10 pointer-coarse:min-h-11 rounded-md border border-border-control bg-surface px-3 text-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"

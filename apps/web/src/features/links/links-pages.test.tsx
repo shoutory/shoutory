@@ -203,6 +203,13 @@ describe("the states of the link shortener settings", () => {
     expect([byId("shortener-test"), byId("shortener-delete")].map(Boolean)).toEqual([true, true]);
   });
 
+  it("names the header of the key method in its own direction run in Arabic", async () => {
+    await open("/w/w1/settings/link-shortener", {}, "ar");
+    const shown = byId("shortener-auth")?.textContent ?? "";
+    expect(shown).toContain("⁨Authorization: Bearer⁩");
+    expect(shown).not.toContain("ترويسة");
+  });
+
   it("offers an empty form and no test before a shortener is saved", async () => {
     await open("/w/w1/settings/link-shortener", { shortener: () => json({ data: { configured: false } }) });
     expect((byId("shortener-endpoint") as HTMLInputElement).value).toBe("");
@@ -299,5 +306,29 @@ describe("testing and removing the link shortener", () => {
     await press("shortener-delete-confirm");
     expect(byId("shortener-test")).toBeNull();
     expect((byId("shortener-endpoint") as HTMLInputElement).value).toBe("");
+  });
+});
+
+describe("the link tools show an example in each field", () => {
+  const read = (ids: string[]) => ids.map((id) => (byId(id) as HTMLInputElement).placeholder);
+
+  it("gives the shortener an address, a field and an answer path", async () => {
+    await open("/w/w1/settings/link-shortener", { shortener: () => json({ data: { configured: false } }) });
+    expect(read(["shortener-endpoint", "shortener-url-field", "shortener-response-path"])).toEqual([
+      "https://short.example.com/api/shorten",
+      "url",
+      "data.short_url",
+    ]);
+  });
+
+  it.each([
+    ["en" as const, ["newsletter", "email", "spring_sale", "header_banner", "running shoes"]],
+    ["ar" as const, ["newsletter", "email", "spring_sale", "header_banner", "أحذية رياضية"]],
+  ])("gives the UTM preset form its five examples in %s", async (locale, expected) => {
+    await open("/w/w1/utm-presets", { presets: () => json({ data: { items: [] } }) }, locale);
+    await press("preset-new-empty");
+    expect(
+      read(["preset-source", "preset-medium", "preset-campaign", "preset-content", "preset-term"]),
+    ).toEqual(expected);
   });
 });

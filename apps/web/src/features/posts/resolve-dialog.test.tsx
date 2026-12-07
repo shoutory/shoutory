@@ -464,3 +464,11 @@ describe("a refused choice", () => {
     expect(dialog()?.querySelector('a[href^="javascript"]')).toBeNull();
   });
 });
+
+describe("the link field shows an example", () => {
+  it("names a post address before anything is typed", async () => {
+    await open(answers(UNCLEAR));
+    choose("attest_published");
+    expect((byId("resolve-permalink") as HTMLInputElement).placeholder).toBe("https://example.com/p/123");
+  });
+});

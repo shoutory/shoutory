@@ -56,6 +56,7 @@ import { registerNotices } from "./routes/notices/notices.js";
 import { registerNotificationPreferences } from "./routes/notices/preferences.js";
 import { registerNotificationTargets } from "./routes/notices/targets.js";
 import { registerOperations } from "./routes/operations/operations.js";
+import { registerBranding } from "./routes/organizations/branding.js";
 import { registerOrganizationMembers } from "./routes/organizations/members.js";
 import { registerOrganizations } from "./routes/organizations/organization.js";
 import { registerSso } from "./routes/organizations/sso.js";
@@ -73,6 +74,7 @@ import { registerQueues } from "./routes/queues/queues.js";
 import { registerRecurrence } from "./routes/recurrence/recurrence.js";
 import { registerRoles } from "./routes/roles/roles.js";
 import { registerRss } from "./routes/rss/rss.js";
+import { registerShareBranding, registerShareBrandingLogo } from "./routes/share/branding.js";
 import { registerShareLinks } from "./routes/share/links.js";
 import { registerShareOpen } from "./routes/share/open.js";
 import { registerShareMedia, registerSharePreview } from "./routes/share/preview.js";
@@ -280,6 +282,7 @@ function registerPlanningRoutes(
   registerShareOpen(app, options.auth, options.pool);
   registerShareView(app, options.pool);
   registerSharePreview(app, options.auth, options.pool, options.commentChallenge);
+  registerShareBranding(app, options.pool);
   registerShareLinks(app, options.auth, providers);
   registerPortalContacts(app, options.auth);
   registerPortalReview(app, options.auth, options.pool, providers, options.logger);
@@ -307,6 +310,7 @@ function registerStorageRoutes(
   registerMedia(app, { storage, providers }, options, () => new Date(options.now?.() ?? Date.now()));
   registerPortalMedia(app, options.pool, storage);
   registerShareMedia(app, options.pool, storage);
+  registerShareBrandingLogo(app, options.pool, storage);
   if (options.scratchDir) registerUserAvatar(app, storage, options.scratchDir);
 }
 
@@ -353,6 +357,7 @@ export function createApp(options: AppOptions): App {
   registerRoles(app, options.auth);
   registerOrganizationMembers(app, options.auth, options.logger);
   registerSso(app, options.auth);
+  registerBranding(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });
   registerOperations(app, options.auth.ipHmac);
   registerAudit(app, auditDeps(options));
   registerNotices(app);

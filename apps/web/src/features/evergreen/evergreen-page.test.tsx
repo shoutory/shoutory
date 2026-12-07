@@ -283,3 +283,11 @@ describe("adding a post", () => {
     expect(callsOf(stub, "POST", "/evergreen-pools/pool-1/items")).toHaveLength(0);
   });
 });
+
+describe("the pool form shows an example gap", () => {
+  it("names a number of days before anything is typed", async () => {
+    await open({ pools: empty });
+    await press("evergreen-add");
+    expect((byId("evergreen-gap") as HTMLInputElement).placeholder).toBe("30");
+  });
+});

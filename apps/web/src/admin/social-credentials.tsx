@@ -102,6 +102,7 @@ function Credentials({
         label={t({ id: "admin.social.client_id", message: "Client ID" })}
         name={`${provider.id}-client-id`}
         testId={`social-client-id-${provider.id}`}
+        placeholder={t({ id: "admin.social.ph.client_id", message: "From the provider's developer console" })}
         autoComplete="off"
         ltr
         isRequired

@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useState
 import { NavLink, Outlet } from "react-router";
 import type { ApiError } from "../../http/client";
 import { activateLocale, type Locale } from "../../i18n/i18n";
+import { BrandMark, BrandProvider } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -78,13 +79,16 @@ function Header({ shell }: { shell: PortalShell }) {
   const { t } = useLingui();
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-      <div className="flex flex-col">
-        <span className="font-heading text-lg">
-          <DirText>{shell.workspace_name}</DirText>
-        </span>
-        <span className="text-sm text-text-muted">
-          <DirText>{shell.contact_name}</DirText>
-        </span>
+      <div className="flex flex-wrap items-center gap-4">
+        <BrandMark fallback={null} />
+        <div className="flex flex-col">
+          <span className="font-heading text-lg">
+            <DirText>{shell.workspace_name}</DirText>
+          </span>
+          <span className="text-sm text-text-muted">
+            <DirText>{shell.contact_name}</DirText>
+          </span>
+        </div>
       </div>
       <nav
         aria-label={t({ id: "portal.nav.label", message: "Your review" })}
@@ -147,9 +151,11 @@ export function PortalShellPage() {
   }
   return (
     <PortalContext value={value}>
-      <Frame shell={value.shell}>
-        <Outlet />
-      </Frame>
+      <BrandProvider view={value.shell.branding} logo="/api/portal/branding/logo">
+        <Frame shell={value.shell}>
+          <Outlet />
+        </Frame>
+      </BrandProvider>
     </PortalContext>
   );
 }

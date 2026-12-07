@@ -23,6 +23,19 @@ export interface Served extends Record<string, unknown> {
 export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDriver): void {
   defineRoute(app, {
     method: "get",
+    path: "/api/portal/branding/logo",
+    policy: "portal",
+    access: "none",
+    handler: async ({ portal }) => {
+      const session = await requirePortal(portal, "review");
+      const found = await withPortal(pool, session, (tx) =>
+        callDefiner<Served>(tx, "SELECT * FROM app.portal_branding_logo($1)", [session.workspaceId]),
+      );
+      return serveStored(storage, found, "stripped");
+    },
+  });
+  defineRoute(app, {
+    method: "get",
     path: "/api/portal/media/{media_id}/{profile}",
     policy: "portal",
     access: "none",

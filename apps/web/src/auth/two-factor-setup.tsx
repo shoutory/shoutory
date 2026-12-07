@@ -151,6 +151,7 @@ function QrStep({ qr, onConfirmed }: { qr: Qr; onConfirmed: () => void }) {
         label={t({ id: "auth.mfa.code_label", message: "Authentication code" })}
         name="code"
         testId="setup-code"
+        placeholder={t({ id: "auth.ph.code", message: "123456" })}
         autoComplete="one-time-code"
         inputMode="numeric"
         isRequired

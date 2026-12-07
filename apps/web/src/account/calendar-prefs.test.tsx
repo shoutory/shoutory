@@ -27,6 +27,12 @@ describe("the calendar choices on the profile page", () => {
     expect(moveKey(host)).toBeNull();
   });
 
+  it("shows an example key in the empty move key field", async () => {
+    stubApi();
+    const { host } = await openApp("/account/profile");
+    expect(moveKey(host)?.placeholder).toBe("M");
+  });
+
   it("keeps the key typed as the move key", async () => {
     stubApi();
     const { host } = await openApp("/account/profile");

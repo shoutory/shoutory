@@ -224,6 +224,7 @@ function LatenessField({
       <TextField
         label={t({ id: "settings.general.lateness", message: "Late publish window (minutes)" })}
         name="lateness"
+        placeholder={t({ id: "settings.ph.lateness", message: "120" })}
         inputMode="numeric"
         isReadOnly={!canEdit}
         value={g.draft.lateness}
@@ -274,6 +275,8 @@ function TextFields({
       <TextField
         label={t({ id: "settings.general.slug", message: "Address name" })}
         name="slug"
+        ltr
+        placeholder={t({ id: "settings.ph.slug", message: "my-agency" })}
         isReadOnly={!canEdit}
         value={g.draft.slug}
         onChange={(slug) => {

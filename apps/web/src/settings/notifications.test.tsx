@@ -57,6 +57,13 @@ const switchOf = (group: string, column: number) =>
   document.querySelectorAll(`[data-testid="group-${group}"] input`)[column] as HTMLInputElement;
 const busy = () => document.querySelector('[role="status"][aria-busy="true"]');
 
+describe("the digest form shows an example zone", () => {
+  it("names a time zone before anything is typed", async () => {
+    await open();
+    expect((byId("digest-zone") as HTMLInputElement).placeholder).toBe("Asia/Riyadh");
+  });
+});
+
 describe("the states of the notification settings", () => {
   it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
     await open({ read: () => new Promise<Response>(() => undefined) });
