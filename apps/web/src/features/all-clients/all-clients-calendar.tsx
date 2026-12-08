@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
+import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { formatDate } from "../../i18n/i18n";
 import { NotFoundPage } from "../../pages/system-pages";
@@ -12,19 +13,13 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
-import { type CalendarItem, calendarAnswer } from "./all-clients-data";
+import { cityOf } from "../../zones/zone-picker";
+import { type CalendarItem, calendarAnswer, weekRange } from "./all-clients-data";
 import { AllClientsFrame, ClientDot } from "./all-clients-view";
 
 // What is planned in the week for every client the person reaches. Read only: a card opens its client's own calendar,
 // where its actions are decided by the person's role in that client.
-const DAY_MS = 86_400_000;
 const ALL = "";
-
-function weekStart(offset: number): Date {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  return new Date(start.getTime() + offset * 7 * DAY_MS);
-}
 
 function Card({ item }: { item: CalendarItem }) {
   const { t } = useLingui();
@@ -51,13 +46,9 @@ function Card({ item }: { item: CalendarItem }) {
   );
 }
 
-function Week({ org, offset }: { org: string; offset: number }) {
+function Week({ org, range }: { org: string; range: { from: string; to: string } }) {
   const [client, setClient] = useState(ALL);
-  const start = useMemo(() => weekStart(offset), [offset]);
-  const query = new URLSearchParams({
-    from: start.toISOString(),
-    to: new Date(start.getTime() + 7 * DAY_MS).toISOString(),
-  });
+  const query = new URLSearchParams(range);
   if (client !== ALL) query.set("clients", client);
   const load = useLoad(calendarAnswer, `/api/v1/organizations/${org}/all-clients/calendar?${query}`);
   const { t } = useLingui();
@@ -137,7 +128,10 @@ function Items({ load }: { load: ReturnType<typeof useLoad<typeof calendarAnswer
 function Calendar({ org }: { org: string }) {
   const [offset, setOffset] = useState(0);
   const prefs = useFormatPrefs();
-  const start = weekStart(offset);
+  const zone = readZone();
+  const range = useMemo(() => weekRange(offset, zone, new Date()), [offset, zone]);
+  const date = formatDate(new Date(range.from), prefs, zone, { dateStyle: "long" });
+  const city = cityOf(zone, prefs.locale);
   return (
     <AllClientsFrame title={<Trans id="all_clients.calendar.title">Calendar of all clients</Trans>}>
       <div className="flex flex-wrap items-center gap-3">
@@ -150,16 +144,13 @@ function Calendar({ org }: { org: string }) {
         <Button data-testid="all-calendar-next" onPress={() => setOffset((now) => now + 1)}>
           <Trans id="all_clients.calendar.next">Later week</Trans>
         </Button>
-        <span data-testid="all-calendar-week" className="text-sm text-text-muted">
+        <span data-testid="all-calendar-week" aria-live="polite" className="text-sm text-text-muted">
           <Trans id="all_clients.calendar.days_from">
-            7 days from{" "}
-            {formatDate(start, prefs, Intl.DateTimeFormat().resolvedOptions().timeZone, {
-              dateStyle: "long",
-            })}
+            7 days from {date} (<DirText>{city}</DirText>)
           </Trans>
         </span>
       </div>
-      <Week key={org} org={org} offset={offset} />
+      <Week key={org} org={org} range={range} />
     </AllClientsFrame>
   );
 }

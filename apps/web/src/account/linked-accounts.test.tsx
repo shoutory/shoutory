@@ -54,6 +54,18 @@ describe("the linked providers block of the security page", () => {
     expect(host.querySelector('[data-testid="social-google"]')?.textContent).toBe("Link Google");
   });
 
+  it("writes the day a provider was linked in the zone the person saved", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Dubai");
+    try {
+      const { host } = await open({ ...offered(GOOGLE, GITHUB), ...linked([ROW], true) });
+      const written = section(host)?.querySelector("time")?.textContent ?? "";
+      expect(written).toContain("GMT+4");
+      expect(written).not.toContain("UTC");
+    } finally {
+      localStorage.removeItem("shoutory.zone");
+    }
+  });
+
   it("an only way to sign in cannot be removed: the button says why and sends nothing", async () => {
     const { host, stub } = await open({ ...offered(GITHUB), ...linked([ROW], false) });
     const remove = host.querySelector<HTMLButtonElement>('[data-testid="unlink-github"]');

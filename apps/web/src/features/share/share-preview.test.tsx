@@ -67,6 +67,34 @@ describe("the shared preview page", () => {
     expect(host.textContent).toContain("ديسمبر");
     expect(host.textContent).not.toContain("2026-12-10");
   });
+});
+
+describe("the shared preview page: media and links", () => {
+  it.each([
+    ["no alt text", null],
+    ["an empty alt text", ""],
+  ])("says No alt text in view for a medium with %s", async (_title, alt) => {
+    const media = [{ media_id: "0190a000-0000-7000-8000-0000000000e1", alt_text: alt }];
+    stubApi({ sharePreview: () => preview({ variants: [variant({ media })] }) });
+    const { host } = await openApp(LINK);
+    click(byText(host, "button", "Open the post"));
+    await settle();
+    expect(host.querySelector('[data-testid="share-variant"]')?.textContent).toContain("No alt text");
+  });
+
+  it("says a link opens a new tab", async () => {
+    const linked = [
+      { kind: "text", text: "See " },
+      { kind: "link", href: "https://example.test/page", text: "this page" },
+    ];
+    stubApi({ sharePreview: () => preview({ variants: [variant({ text: linked })] }) });
+    const { host } = await openApp(LINK);
+    click(byText(host, "button", "Open the post"));
+    await settle();
+    expect(host.querySelector('[data-testid="share-variant"] a')?.textContent).toContain(
+      "(opens in a new tab)",
+    );
+  });
 
   it("shows stored script tags and javascript links as inert text", async () => {
     const body = '<script>alert(1)</script><a href="javascript:alert(2)">x</a>';

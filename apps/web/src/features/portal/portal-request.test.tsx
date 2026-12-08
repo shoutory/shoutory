@@ -53,6 +53,27 @@ describe("a post in the client's review", () => {
     expect(host.textContent).toContain("UTC");
   });
 
+  it.each([
+    ["no alt text", null],
+    ["an empty alt text", ""],
+  ])("says No alt text in view for a medium with %s", async (_title, alt) => {
+    const base = requestView().variants[0] as Record<string, unknown>;
+    const media = { media_id: "0190a000-0000-7000-8000-0000000000e1", alt_text: alt };
+    stubPortal({ view: () => json({ data: requestView({ variants: [{ ...base, media: [media] }] }) }) });
+    const { host } = await openApp(PATH);
+    expect(host.querySelector('[data-testid="portal-variant"]')?.textContent).toContain("No alt text");
+  });
+
+  it("says a link opens a new tab", async () => {
+    stubPortal();
+    const { host } = await openApp(PATH);
+    expect(host.querySelector('[data-testid="portal-variant"] a')?.textContent).toContain(
+      "(opens in a new tab)",
+    );
+  });
+});
+
+describe("a post in the client's review: deciding", () => {
   it("approves only after the answer, then says so and offers the undo with its end time", async () => {
     let answer: (response: Response) => void = () => undefined;
     let view = requestView();

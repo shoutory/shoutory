@@ -86,7 +86,7 @@ export function BrandMark({ fallback }: { fallback: ReactNode }) {
           alt={name === null ? t({ id: "brand.logo_alt", message: "Agency logo" }) : ""}
           width={160}
           height={40}
-          className="h-10 w-40 object-contain object-start"
+          className="h-10 w-auto max-w-40 object-contain"
         />
       ) : null}
       {name === null ? null : <DirText>{name}</DirText>}

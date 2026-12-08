@@ -53,6 +53,21 @@ describe("the calendar screen", () => {
   });
 });
 
+describe("the Previous and Next buttons", () => {
+  it.each(["calendar-previous", "calendar-next"])(
+    "%s draws a hidden chevron that mirrors in right-to-left and keeps its name",
+    async (id) => {
+      await openCalendar(WEEK);
+      await waitForCards();
+      const button = byId(id) as HTMLElement;
+      const chevron = button.querySelector("svg");
+      expect(chevron?.getAttribute("aria-hidden")).toBe("true");
+      expect(chevron?.getAttribute("class")).toContain("rtl:-scale-x-100");
+      expect(button.getAttribute("aria-label")).toMatch(/^(Previous|Next)$/);
+    },
+  );
+});
+
 describe("the week and the view the screen opens with", () => {
   const profile = (week: Record<string, unknown>) => () =>
     json({

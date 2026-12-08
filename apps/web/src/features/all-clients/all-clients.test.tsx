@@ -13,7 +13,10 @@ import { allById, byId } from "../../../test/support/composer-api";
 
 // The all-clients screens: what each shows in its states, that a figure that cannot be known says so, and that every
 // action takes its client from the row.
-afterEach(closeApp);
+afterEach(() => {
+  localStorage.removeItem("shoutory.zone");
+  closeApp();
+});
 
 const text = () => (document.body.textContent ?? "").replace(/[⁨⁩]/g, "");
 const callsTo = (stub: ReturnType<typeof stubAllClientsApi>, part: string, method = "GET") =>
@@ -159,6 +162,16 @@ describe("the approvals queue", () => {
     );
     expect(box(3)?.checked).toBe(false);
     expect(box(1)?.checked).toBe(true);
+  });
+});
+
+describe("the time of a request in the approvals queue", () => {
+  it("is written in the saved zone and not in the zone of the run", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Dubai");
+    await visit("/o/o1/approvals", { approvals: pagedAnswer([approvalOf(1, 1)]) });
+    const written = document.querySelector("time")?.textContent ?? "";
+    expect(written).toContain("GMT+4");
+    expect(written).not.toContain("UTC");
   });
 });
 
@@ -309,6 +322,19 @@ describe("the calendar of all clients", () => {
     pick(document.body, "Client", "Acme Two");
     await settle();
     expect(callsTo(stub, "clients=w2").length).toBeGreaterThan(0);
+  });
+
+  it("changes the label with the week, names the zone's city and announces it politely", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Dubai");
+    await visit("/o/o1/calendar", { calendar: () => json({ data: { items: [], truncated: false } }) });
+    const label = byId("all-calendar-week") as HTMLElement;
+    const before = label.textContent;
+    expect(before).toContain("Dubai");
+    expect(label.getAttribute("aria-live")).toBe("polite");
+    await click(byId("all-calendar-next") as HTMLElement);
+    await settle();
+    expect(byId("all-calendar-week")?.textContent).not.toBe(before);
+    expect(byId("all-calendar-week")?.textContent).toContain("Dubai");
   });
 
   it("says nothing is planned and that a long week is cut short", async () => {

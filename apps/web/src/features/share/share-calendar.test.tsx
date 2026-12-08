@@ -58,6 +58,22 @@ describe("the shared calendar page", () => {
     expect(host.textContent).toContain("Scheduled");
   });
 
+  it.each(["Previous", "Next"])(
+    "draws a hidden chevron on %s that mirrors in right-to-left and keeps its name",
+    async (name) => {
+      stubApi({ shareCalendar: () => json({ data: { items: [item()], truncated: false, window } }) });
+      const { host } = await openApp(LINK);
+      click(openButton(host));
+      await settle();
+      const button = host.querySelector(`button[aria-label="${name}"]`);
+      const chevron = button?.querySelector("svg");
+      expect(chevron?.getAttribute("aria-hidden")).toBe("true");
+      expect(chevron?.getAttribute("class")).toContain("rtl:-scale-x-100");
+    },
+  );
+});
+
+describe("the shared calendar page: what it draws", () => {
   it("draws no draggable event and no way to edit", async () => {
     stubApi({ shareCalendar: () => json({ data: { items: [item()], truncated: false, window } }) });
     const { host } = await openApp("/share/calendar");

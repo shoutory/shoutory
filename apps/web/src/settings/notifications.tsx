@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
@@ -84,6 +84,7 @@ function ChannelSwitch({
 function Matrix({ workspace, initial }: { workspace: string; initial: Preferences["groups"] }) {
   const { t } = useLingui();
   const names = useGroupNames();
+  const headingId = useId();
   const [rows, setRows] = useState(initial);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const channels: [Channel, string][] = [
@@ -97,11 +98,11 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
   };
   return (
     <section className="flex flex-col gap-3" data-testid="notification-matrix">
-      <h2 className="font-heading text-xl">
+      <h2 id={headingId} className="font-heading text-xl">
         <Trans id="settings.notifications.matrix.title">What reaches you</Trans>
       </h2>
       <div className="relative overflow-x-auto" data-testid="notification-matrix-scroll">
-        <table className="w-full min-w-96 text-start">
+        <table aria-labelledby={headingId} className="w-full min-w-96 text-start">
           <thead>
             <tr>
               <th scope="col" className="py-2 text-start font-medium">

@@ -19,6 +19,7 @@ import {
   useTableOptions,
 } from "react-aria-components";
 import { Link, useNavigate, useParams } from "react-router";
+import { readZone } from "../../../account/prefs";
 import { useLoad } from "../../../account/use-load";
 import { ApiError, request } from "../../../http/client";
 import { formatNumber } from "../../../i18n/i18n";
@@ -39,7 +40,6 @@ import { BulkDialog } from "./bulk-dialog";
 // its place and says why on the row, so the keyboard reaches the reason with the row.
 const PAGE = 25;
 const rootOf = (ws: string) => `/api/v1/workspaces/${ws}/approval-requests`;
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type Why = "not_publish" | "stale" | "other_step";
 
@@ -181,7 +181,7 @@ function InboxRow({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
         {item.due_at === null ? (
           <Trans id="approval.inbox.no_due">No due time</Trans>
         ) : (
-          <LocalizedDateTime value={new Date(item.due_at)} timeZone={browserZone()} />
+          <LocalizedDateTime value={new Date(item.due_at)} timeZone={readZone()} />
         )}
       </Cell>
     </Row>

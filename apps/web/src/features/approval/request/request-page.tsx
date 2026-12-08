@@ -3,6 +3,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type RequestAnswer, requestAnswer } from "@shoutory/core/approval/view-model";
 import { type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router";
+import { readZone } from "../../../account/prefs";
 import { useLoad } from "../../../account/use-load";
 import { formatNumber } from "../../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../../pages/system-pages";
@@ -19,7 +20,6 @@ import { VariantCard } from "./variant-card";
 
 // The request screen: the request as it will publish, who decides at which step, and what the signed-in member may do next. What the
 // buttons offer comes from the server's answer; this screen holds no rule about roles.
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function Staleness({ ws, view }: { ws: string; view: RequestAnswer }) {
   const prefs = useFormatPrefs();
@@ -136,7 +136,7 @@ function Decisions({ view }: { view: RequestAnswer }) {
               {words[row.decision]}
             </>
           )}{" "}
-          <LocalizedDateTime value={new Date(row.decided_at)} timeZone={zone()} />
+          <LocalizedDateTime value={new Date(row.decided_at)} timeZone={readZone()} />
           {row.comment && !row.override ? (
             <blockquote dir="auto" className="ms-3 border-s-2 border-border ps-3">
               {row.comment}

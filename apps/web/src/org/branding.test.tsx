@@ -383,6 +383,20 @@ describe("the logo field", () => {
   });
 });
 
+describe("the logo in the preview", () => {
+  it("sits at the inline start by itself: it has no fixed box and no object-start class", async () => {
+    const { host } = await openPage("owner", {
+      orgBranding: config({ logo: { workspace_id: "w1", media_id: "media-id-1234" } }),
+    });
+    const logo = (await previewOf(host)).querySelector("img");
+    expect(logo).not.toBeNull();
+    const classes = (logo?.getAttribute("class") ?? "").split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["h-10", "w-auto", "max-w-40"]));
+    expect(classes).not.toContain("object-start");
+    expect(classes).not.toContain("w-40");
+  });
+});
+
 describe("the preview while its language loads", () => {
   it("holds its room and says it is loading while the catalogue is slow", async () => {
     catalogs.read = () => new Promise<never>(() => undefined);

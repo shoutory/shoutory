@@ -12,7 +12,11 @@ import { REQ, requestView, stubApprovalApi } from "../../../../test/support/appr
 import { allById, byId, type Call, callsOf, field, typeInto } from "../../../../test/support/composer-api";
 
 // The request screen: the request as it will publish, the decisions the signed-in member may take, and what each one says it does.
-afterEach(closeApp);
+afterEach(() => {
+  localStorage.removeItem("shoutory.zone");
+  localStorage.removeItem("shoutory.digits");
+  closeApp();
+});
 
 const text = () => (document.body.textContent ?? "").replace(/[⁨⁩]/g, "");
 const pressed = (id: string) => byId(id)?.getAttribute("aria-disabled") === "true";
@@ -221,6 +225,38 @@ describe("the time a target goes out", () => {
       expect(schedule?.textContent).not.toContain("Africa/Cairo");
     },
   );
+});
+
+describe("the times of a decision, in the saved zone", () => {
+  const zoned = (element: Element | null) => element?.querySelector("time")?.textContent ?? "";
+
+  it("writes the decision line in the zone the person saved, not the zone of the run", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Dubai");
+    await open(requestView({ decisions: [decision({})] }));
+    expect(zoned(byId("approval-decision"))).toContain("GMT+4");
+    expect(zoned(byId("approval-decision"))).not.toContain("UTC");
+  });
+
+  it("writes the undo-until time of the impact dialog in the saved zone", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Dubai");
+    await open(requestView({ undo_until: "2099-06-01T06:00:00.000Z" }));
+    await click(byId("approval-undo") as HTMLElement);
+    await settle();
+    expect(zoned(byId("approval-impact"))).toContain("GMT+4");
+    expect(zoned(byId("approval-impact"))).not.toContain("UTC");
+  });
+});
+
+describe("the version number in the approved message", () => {
+  it("follows the Arabic-Indic digit setting", async () => {
+    localStorage.setItem("shoutory.digits", "arab");
+    await open(requestView(), (call) =>
+      decide(call) ? json({ data: { outcome: "approved", request_state: "approved" } }) : undefined,
+    );
+    await click(byId("approval-approve") as HTMLElement);
+    await settle();
+    expect(byId("approval-said")?.textContent).toContain("Approved version ٢.");
+  });
 });
 
 describe("loading and failing", () => {

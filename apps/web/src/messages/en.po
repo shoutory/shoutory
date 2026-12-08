@@ -10487,6 +10487,10 @@ msgid "portal.comments.title"
 msgstr "Comments"
 
 #. js-lingui-explicit-id
+msgid "portal.link.new_tab"
+msgstr "(opens in a new tab)"
+
+#. js-lingui-explicit-id
 msgid "portal.comments.none"
 msgstr "No comments yet."
 
@@ -10741,6 +10745,11 @@ msgstr "Submit for approval"
 #. js-lingui-explicit-id
 msgid "board.move.open"
 msgstr "Move to"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: isolate(props.name)
+msgid "board.move.menu"
+msgstr "Move {0} to"
 
 #. js-lingui-explicit-id
 msgid "board.move.impact_review"
@@ -11261,7 +11270,15 @@ msgstr "No entries"
 #. js-lingui-explicit-id
 #. placeholder {0}: answer.first_broken_id
 msgid "audit.verify.broken"
-msgstr "Broken: the first bad row is {0}"
+msgstr "Broken: the first bad row is <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.busy"
+msgstr "Checking the log…"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.count"
+msgstr "{days, plural, one {{daysShown} day checked} other {{daysShown} days checked}}, {broken, plural, one {{brokenShown} broken} other {{brokenShown} broken}}"
 
 #. js-lingui-explicit-id
 msgid "audit.verify.rows_missing"
@@ -11680,7 +11697,7 @@ msgstr "Later week"
 
 #. js-lingui-explicit-id
 msgid "all_clients.calendar.days_from"
-msgstr "7 days from {0}"
+msgstr "7 days from {date} (<0>{city}</0>)"
 
 #. js-lingui-explicit-id
 msgid "all_clients.calendar.loading"

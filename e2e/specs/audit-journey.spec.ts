@@ -6,6 +6,26 @@ import { APP_ORIGIN } from "../support/stack";
 // API, the worker that builds the file and the pages are the real ones.
 const WEB_CLIENT = { origin: APP_ORIGIN, "x-shoutory-client": "web" };
 
+test("the Verify button stays where it is while the first rows of the log arrive", async ({ page }) => {
+  const { workspace } = await loadFounder();
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/audit-logs\?limit=25$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/w/${workspace.id}/settings/audit`);
+  const verify = page.getByTestId("audit-verify-run");
+  await expect(verify).toBeVisible();
+  const before = await verify.boundingBox();
+  await expect(page.getByTestId("audit-row")).toHaveCount(0);
+  release();
+  await expect(page.getByTestId("audit-row").first()).toBeVisible();
+  expect(await verify.boundingBox()).toEqual(before);
+});
+
 test("the audit log filters by action and exports to a file that downloads as an attachment", async ({
   page,
   request,

@@ -4,6 +4,7 @@ import { useAction } from "../../auth/auth-frame";
 import { request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
+import { SrName } from "../../ui/dir-text";
 import { accepted, EffectButton, type Place, Refusal } from "../posts/post-effects";
 import type { Approval } from "./board-data";
 
@@ -11,7 +12,17 @@ import type { Approval } from "./board-data";
  * Withdraws the request that holds a post in review. The post stays in its column; only the request ends. The route
  * carries no key and answers a resend by state, so a second press after a lost answer is told it is already closed.
  */
-export function WithdrawButton({ ws, approval, place }: { ws: string; approval: Approval; place: Place }) {
+export function WithdrawButton({
+  ws,
+  approval,
+  name,
+  place,
+}: {
+  ws: string;
+  approval: Approval;
+  name: string;
+  place: Place;
+}) {
   const [open, setOpen] = useState(false);
   const call = useAction(
     async () => {
@@ -33,6 +44,7 @@ export function WithdrawButton({ ws, approval, place }: { ws: string; approval: 
     <>
       <Button data-testid="board-withdraw" onPress={() => setOpen(true)}>
         <Trans id="board.withdraw.open">Withdraw request</Trans>
+        <SrName>{name}</SrName>
       </Button>
       <Dialog
         role="alertdialog"

@@ -5,21 +5,24 @@ import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { useStepUp } from "../auth/step-up";
 import { type ApiError, request } from "../http/client";
+import { type FormatPrefs, formatNumber } from "../i18n/i18n";
 import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
+import { LocalizedNumber, useFormatPrefs } from "../ui/localized";
 import { ConfirmChange, Listed, useHeadingFocus } from "./member-actions";
 import { blankDraft, cloneOf, type Draft, RoleEditor } from "./role-editor";
 import { holdsStrictlyMore, type RoleRow, roleLabel, rolesSchema } from "./roles";
 
 const nothing = z.null();
 
-function inUseCopy(role: RoleRow) {
+function inUseCopy(role: RoleRow, prefs: FormatPrefs) {
   return (error: ApiError) => {
     if (error.details?.reason !== "in_use") return undefined;
-    const { member_count: members, invitation_count: invitations } = role;
+    const members = formatNumber(role.member_count, prefs);
+    const invitations = formatNumber(role.invitation_count, prefs);
     return {
       what: <Trans id="roles.in_use.what">This role is still in use</Trans>,
       meaning: (
@@ -124,9 +127,15 @@ function RolesTable({
                   </p>
                 )}
               </td>
-              <td className="py-2 pe-5">{role.permissions.length}</td>
-              <td className="py-2 pe-5">{role.member_count}</td>
-              <td className="py-2 pe-5">{role.invitation_count}</td>
+              <td className="py-2 pe-5">
+                <LocalizedNumber value={role.permissions.length} />
+              </td>
+              <td className="py-2 pe-5">
+                <LocalizedNumber value={role.member_count} />
+              </td>
+              <td className="py-2 pe-5">
+                <LocalizedNumber value={role.invitation_count} />
+              </td>
               <td className="py-2">
                 <RoleActions
                   role={role}
@@ -156,8 +165,9 @@ function ArchiveRole({
   onArchived: () => void;
 }) {
   const stepUp = useStepUp();
-  const members = role?.member_count ?? 0;
-  const invitations = role?.invitation_count ?? 0;
+  const prefs = useFormatPrefs();
+  const members = formatNumber(role?.member_count ?? 0, prefs);
+  const invitations = formatNumber(role?.invitation_count ?? 0, prefs);
   const archived = role?.name ?? "";
   const run = async () => {
     await stepUp(() =>
@@ -176,7 +186,7 @@ function ArchiveRole({
       onClose={onClose}
       run={run}
       onDone={onArchived}
-      {...(role ? { copyFor: inUseCopy(role) } : {})}
+      {...(role ? { copyFor: inUseCopy(role, prefs) } : {})}
     >
       <Trans id="roles.archive_impact">
         Members holding it: {members}. Pending invitations naming it: {invitations}. An archived role can no
@@ -211,13 +221,20 @@ function ManageRoles({ workspace, heading }: { workspace: Workspace; heading: { 
               onClone={clone}
               onArchive={setArchiving}
             />
-            {roles.some((role) => role.custom) ? null : (
+            {roles.some((role) => role.custom) ? (
+              <div className="flex">
+                <Button data-testid="role-new" onPress={() => setDraft(blankDraft())}>
+                  <Trans id="roles.new">New role</Trans>
+                </Button>
+              </div>
+            ) : (
               <EmptyState
                 kind="first-use"
                 title={<Trans id="roles.empty_title">No custom roles yet</Trans>}
                 action={{
                   label: t({ id: "roles.new", message: "New role" }),
                   onPress: () => setDraft(blankDraft()),
+                  testId: "role-new",
                 }}
               >
                 <Trans id="roles.empty_body">
@@ -228,11 +245,6 @@ function ManageRoles({ workspace, heading }: { workspace: Workspace; heading: { 
           </>
         )}
       </Listed>
-      <div className="flex">
-        <Button data-testid="role-new" onPress={() => setDraft(blankDraft())}>
-          <Trans id="roles.new">New role</Trans>
-        </Button>
-      </div>
       <RoleEditor
         workspace={workspace}
         draft={draft}

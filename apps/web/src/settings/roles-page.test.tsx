@@ -20,7 +20,10 @@ import {
   WORKSPACES,
 } from "../../test/support/app";
 
-afterEach(closeApp);
+afterEach(() => {
+  localStorage.removeItem("shoutory.digits");
+  closeApp();
+});
 
 const LEAD = {
   id: "role-lead",
@@ -382,6 +385,48 @@ describe("archiving a custom role", () => {
     expect(dialog().textContent).toMatch(/still in use/i);
     expect(dialog().textContent).toMatch(/nothing was changed/i);
     expect(callsTo(stub, "GET", "/roles")).toHaveLength(1);
+  });
+});
+
+describe("the counts of the roles page with Arabic-Indic digits chosen", () => {
+  it("writes the member and invitation counts of the table and of the archive dialog in them", async () => {
+    localStorage.setItem("shoutory.digits", "arab");
+    const { host } = await openRoles("owner", { roles: withLead });
+    const cells = [...rowOf(host, "Social lead").querySelectorAll("td")].map((cell) =>
+      cell.textContent?.trim(),
+    );
+    expect(cells.slice(1, 4)).toEqual(["٤", "٢", "١"]);
+    click(byText(rowOf(host, "Social lead"), "button", "Archive"));
+    await settle();
+    expect(dialog().textContent).toMatch(/members holding it: ٢/i);
+    expect(dialog().textContent).toMatch(/invitations naming it: ١/i);
+  });
+
+  it("writes the counts of the still-in-use answer in them", async () => {
+    localStorage.setItem("shoutory.digits", "arab");
+    const { host } = await openRoles("owner", {
+      roles: withLead,
+      archiveRole: () => refusal("conflict", 409, { reason: "in_use" }),
+    });
+    click(byText(rowOf(host, "Social lead"), "button", "Archive"));
+    await settle();
+    click(byText(document.body, '[role="dialog"] button', "Archive"));
+    await settle();
+    expect(dialog().textContent).toMatch(/members holding it: ٢/i);
+  });
+});
+
+describe("the New role action", () => {
+  it.each([
+    ["no custom role exists", undefined],
+    ["a custom role exists", withLead],
+  ])("is offered once when %s", async (_title, roles) => {
+    const { host } = await openRoles("owner", roles ? { roles } : {});
+    expect(host.querySelectorAll('[data-testid="role-new"]')).toHaveLength(1);
+    const named = [...host.querySelectorAll("button")].filter(
+      (one) => one.textContent?.trim() === "New role",
+    );
+    expect(named).toHaveLength(1);
   });
 });
 

@@ -9,7 +9,9 @@ import {
   PORTAL_CONTACTS,
   PORTAL_GRANTS,
   pageOf,
+  pick,
   roleOf,
+  selectTrigger,
   settle,
   stubApi,
   type,
@@ -33,6 +35,44 @@ describe("the share links manager", () => {
     expect(grantWith(host, "Not opened")).toBeTruthy();
     expect(grantWith(host, "Revoked")).toBeTruthy();
     expect(host.innerHTML.toLowerCase()).not.toContain("token");
+  });
+});
+
+describe("the share links manager: names and languages", () => {
+  it("isolates a contact's name from the row around it", async () => {
+    stubApi({ workspaces: roleOf("admin") });
+    const { host } = await openApp(PATH);
+    const name = [...host.querySelectorAll("bdi")].find((one) => one.textContent === "Client One");
+    expect(name).toBeDefined();
+  });
+
+  it("marks each language of the review pages with its own language, in the list and once chosen", async () => {
+    stubApi({ workspaces: roleOf("admin") });
+    const { host } = await openApp(PATH);
+    click(byText(host, "button", "Add contact"));
+    await settle();
+    click(selectTrigger(dialog(), "Language of the review pages"));
+    const langOf = (word: string) =>
+      [...document.body.querySelectorAll('[role="option"]')]
+        .find((one) => one.textContent === word)
+        ?.closest("[lang]")
+        ?.getAttribute("lang") ??
+      [...document.body.querySelectorAll('[role="option"] [lang]')]
+        .find((one) => one.textContent === word)
+        ?.getAttribute("lang");
+    expect(langOf("English")).toBe("en");
+    expect(langOf("العربية")).toBe("ar");
+  });
+
+  it("shows the chosen language in the select with its own language", async () => {
+    stubApi({ workspaces: roleOf("admin") });
+    const { host } = await openApp(PATH);
+    click(byText(host, "button", "Add contact"));
+    await settle();
+    pick(dialog(), "Language of the review pages", "العربية");
+    await settle();
+    const shown = selectTrigger(dialog(), "Language of the review pages").querySelector("[lang]");
+    expect([shown?.textContent, shown?.getAttribute("lang")]).toEqual(["العربية", "ar"]);
   });
 
   it("offers resend and revoke only for a link that is still live", async () => {

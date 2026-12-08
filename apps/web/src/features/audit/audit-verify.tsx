@@ -1,8 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
 import { ApiError } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
 import { Button } from "../../ui/button";
+import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { type DayAnswer, verifyRange } from "./audit-data";
 
@@ -22,7 +25,11 @@ function StateText({ answer }: { answer: DayAnswer }) {
     case "empty":
       return <Trans id="audit.verify.empty">No entries</Trans>;
     case "broken":
-      return <Trans id="audit.verify.broken">Broken: the first bad row is {answer.first_broken_id}</Trans>;
+      return (
+        <Trans id="audit.verify.broken">
+          Broken: the first bad row is <DirText dir="ltr">{answer.first_broken_id}</DirText>
+        </Trans>
+      );
     default:
       return <FailedState state={answer.state} />;
   }
@@ -90,6 +97,36 @@ function FailedState({ state }: { state: string }) {
   }
 }
 
+function Results({ days }: { days: DayAnswer[] }) {
+  const { i18n } = useLingui();
+  const prefs = useFormatPrefs();
+  const broken = days.filter((answer) => answer.state === "broken").length;
+  return (
+    <>
+      <p data-testid="audit-verify-count">
+        {i18n._({
+          id: "audit.verify.count",
+          message:
+            "{days, plural, one {{daysShown} day checked} other {{daysShown} days checked}}, {broken, plural, one {{brokenShown} broken} other {{brokenShown} broken}}",
+          values: {
+            days: days.length,
+            daysShown: formatNumber(days.length, prefs),
+            broken,
+            brokenShown: formatNumber(broken, prefs),
+          },
+        })}
+      </p>
+      <ul data-testid="audit-verify-days" className="flex flex-col gap-1">
+        {days.map((answer) => (
+          <li key={answer.day} data-testid="audit-verify-day" data-day={answer.day} data-state={answer.state}>
+            <span dir="ltr">{answer.day}</span> <StateText answer={answer} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** Verifies a range of up to 31 UTC days; "verified" is only ever said of a day checked against a signed head. */
 export function VerifyPanel({ ws }: { ws: string }) {
   const { t } = useLingui();
@@ -139,20 +176,10 @@ export function VerifyPanel({ ws }: { ws: string }) {
           error={state.error}
         />
       ) : null}
-      {state.status === "done" ? (
-        <ul data-testid="audit-verify-days" className="flex flex-col gap-1">
-          {state.days.map((answer) => (
-            <li
-              key={answer.day}
-              data-testid="audit-verify-day"
-              data-day={answer.day}
-              data-state={answer.state}
-            >
-              <span dir="ltr">{answer.day}</span> <StateText answer={answer} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <div role="status" data-testid="audit-verify-status" className="flex flex-col gap-2">
+        {state.status === "busy" ? <Trans id="audit.verify.busy">Checking the log…</Trans> : null}
+        {state.status === "done" ? <Results days={state.days} /> : null}
+      </div>
     </section>
   );
 }

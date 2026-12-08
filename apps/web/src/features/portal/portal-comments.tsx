@@ -22,6 +22,10 @@ export function Tokens({ tokens }: { tokens: readonly Token[] }) {
       // biome-ignore lint/suspicious/noArrayIndexKey: tokens have no identity but their place
       <a key={at} href={one.href} rel={LINK_REL} target="_blank" className="text-link underline">
         {one.text}
+        <span className="sr-only">
+          {" "}
+          <Trans id="portal.link.new_tab">(opens in a new tab)</Trans>
+        </span>
       </a>
     ) : (
       // biome-ignore lint/suspicious/noArrayIndexKey: tokens have no identity but their place

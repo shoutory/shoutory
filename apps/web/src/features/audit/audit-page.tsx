@@ -14,10 +14,11 @@ function Workspace({ ws }: { ws: string }) {
       <h1 className="font-heading text-2xl">
         <Trans id="audit.title">Audit log</Trans>
       </h1>
-      <AuditLog base={`/api/v1/workspaces/${ws}/audit-logs`} />
+      {/* The log is last: its rows have no fixed height, so anything below it would move as they load. */}
       <VerifyPanel ws={ws} />
       <ExportPanel ws={ws} />
       <RetentionPanel ws={ws} />
+      <AuditLog base={`/api/v1/workspaces/${ws}/audit-logs`} />
     </div>
   );
 }

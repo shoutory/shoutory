@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
 import { useSignIn } from "../channels/channels-hub";
@@ -72,6 +73,16 @@ const calendarItem = z.object({
 export type CalendarItem = z.infer<typeof calendarItem>;
 
 export const calendarAnswer = z.object({ items: z.array(calendarItem), truncated: z.boolean() });
+
+/** Seven days from the viewer's today, stepped by calendar days so a daylight-saving change moves neither end. */
+export function weekRange(offset: number, zone: string, now: Date): { from: string; to: string } {
+  const first = Temporal.Instant.fromEpochMilliseconds(now.getTime())
+    .toZonedDateTimeISO(zone)
+    .toPlainDate()
+    .add({ days: 7 * offset });
+  const at = (day: Temporal.PlainDate) => day.toZonedDateTime(zone).toInstant().toString();
+  return { from: at(first), to: at(first.add({ days: 7 })) };
+}
 
 export type ListState<T> =
   | { status: "loading" }

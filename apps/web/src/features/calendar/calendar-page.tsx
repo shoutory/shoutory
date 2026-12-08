@@ -7,6 +7,7 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
+import { Chevron } from "../../ui/chevron";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -57,14 +58,14 @@ function Toolbar({
         aria-label={t({ id: "calendar.previous", message: "Previous" })}
         onPress={() => onGo({ date: stepOf(view, date, -1) })}
       >
-        <span aria-hidden="true">‹</span>
+        <Chevron dir="previous" />
       </Button>
       <Button
         data-testid="calendar-next"
         aria-label={t({ id: "calendar.next", message: "Next" })}
         onPress={() => onGo({ date: stepOf(view, date, 1) })}
       >
-        <span aria-hidden="true">›</span>
+        <Chevron dir="next" />
       </Button>
       <h2 className="font-heading text-xl" data-testid="calendar-heading" aria-live="polite">
         {heading}

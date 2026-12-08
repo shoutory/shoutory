@@ -88,8 +88,8 @@ function LocaleSelect({ value, onChange }: { value: string; onChange: (value: st
       value={value}
       onChange={onChange}
       options={[
-        { value: "en", label: "English" },
-        { value: "ar", label: "العربية" },
+        { value: "en", label: "English", lang: "en" },
+        { value: "ar", label: "العربية", lang: "ar" },
       ]}
     />
   );
@@ -229,7 +229,11 @@ function ContactRow({
   return (
     <tr>
       <td className="py-2 pe-5 wrap-anywhere">
-        {contact.display_name ? <div>{contact.display_name}</div> : null}
+        {contact.display_name ? (
+          <div>
+            <DirText>{contact.display_name}</DirText>
+          </div>
+        ) : null}
         <DirText dir="ltr">{contact.email}</DirText>
       </td>
       <td className="py-2">

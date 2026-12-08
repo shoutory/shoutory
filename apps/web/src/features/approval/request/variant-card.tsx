@@ -49,6 +49,15 @@ function Settings({ settings }: { settings: VariantView["settings"] }) {
   );
 }
 
+/** What a reviewer sees under a medium that has no alt text, on the member, client and shared screens alike. */
+export function NoAltText() {
+  return (
+    <span className="text-sm">
+      <Trans id="approval.media.no_alt">No alt text</Trans>
+    </span>
+  );
+}
+
 function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
   const { t } = useLingui();
   if (media.length === 0) return null;
@@ -63,7 +72,7 @@ function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
           />
           <span className="text-sm" data-testid="approval-alt">
             {medium.alt_text === null || medium.alt_text === "" ? (
-              <Trans id="approval.media.no_alt">No alt text</Trans>
+              <NoAltText />
             ) : (
               <DirText>{medium.alt_text}</DirText>
             )}

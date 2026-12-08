@@ -449,6 +449,80 @@ describe("the organization retention floor on O-09", () => {
   });
 });
 
+describe("what a screen reader hears of a verify run", () => {
+  const daysOf = (count: number, broken: number) =>
+    Array.from({ length: count }, (_, n) =>
+      n < broken
+        ? { day: `2026-11-${String(10 + n)}`, state: "broken", first_broken_id: "row-9" }
+        : { day: `2026-11-${String(10 + n)}`, state: "verified" },
+    );
+  const region = (host: ParentNode) =>
+    host.querySelector<HTMLElement>('[data-testid="audit-verify"] [role="status"]');
+
+  it("has its status region before Verify is pressed, and still has it beside the alert after a failure", async () => {
+    const { host } = await visit({ verify: () => refusal("service_unavailable", 503) });
+    expect(region(host)).not.toBeNull();
+    await press(host, "audit-verify-run");
+    await settle();
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(region(host)).not.toBeNull();
+  });
+
+  it.each([
+    [1, 0, "1 day checked, 0 broken"],
+    [2, 1, "2 days checked, 1 broken"],
+    [11, 2, "11 days checked, 2 broken"],
+  ])(
+    "says the count of %i days and %i broken in the status region in English",
+    async (count, broken, said) => {
+      const { host } = await visit({ verify: () => json({ data: daysOf(count, broken) }) });
+      await press(host, "audit-verify-run");
+      await settle();
+      expect(region(host)?.textContent).toContain(said);
+      expect(region(host)?.querySelectorAll('[data-testid="audit-verify-day"]')).toHaveLength(count);
+    },
+  );
+
+  it.each([
+    [0, "zero", "لم يُفحص أي يوم، ولا يوم مكسور"],
+    [1, "one", "فُحص يوم واحد، ولا يوم مكسور"],
+    [2, "two", "فُحص يومان، ولا يوم مكسور"],
+    [3, "few", "فُحصت 3 أيام، ولا يوم مكسور"],
+    [11, "many", "فُحص 11 يومًا، ولا يوم مكسور"],
+    [100, "other", "فُحص 100 يوم، ولا يوم مكسور"],
+  ])(
+    "says %i days in the Arabic %s form and keeps focus on the Verify button",
+    async (count, _form, said) => {
+      const { host } = await visit({ verify: () => json({ data: daysOf(count, 0) }) }, "ar");
+      const button = host.querySelector<HTMLElement>('[data-testid="audit-verify-run"]') as HTMLElement;
+      button.focus();
+      await press(host, "audit-verify-run");
+      await settle();
+      expect(document.activeElement).toBe(button);
+      expect(host.querySelector('[data-testid="audit-verify-count"]')?.textContent).toBe(said);
+    },
+  );
+});
+
+describe("the first broken row of a verify run", () => {
+  const daysOf = (count: number) =>
+    Array.from({ length: count }, (_, n) => ({
+      day: `2026-11-${String(10 + n)}`,
+      state: "broken",
+      first_broken_id: "row-9",
+    }));
+
+  it("isolates the first broken row id from the sentence around it", async () => {
+    const { host } = await visit({ verify: () => json({ data: daysOf(1) }) });
+    await press(host, "audit-verify-run");
+    await settle();
+    const id = [...host.querySelectorAll<HTMLElement>('[data-testid="audit-verify-day"] [dir="ltr"]')].find(
+      (one) => one.textContent === "row-9",
+    );
+    expect(id).toBeDefined();
+  });
+});
+
 describe("the page in Arabic", () => {
   it("has the title, the columns and the actions in Arabic", async () => {
     const { host } = await visit({ log: () => auditPage([auditRow(1)]) }, "ar");

@@ -7,13 +7,15 @@ import {
 } from "@shoutory/core/approval/view-model";
 import { type ReactNode, useState } from "react";
 import { z } from "zod";
+import { readZone } from "../../../account/prefs";
 import { useStepUp } from "../../../auth/step-up";
 import { ApiError, request } from "../../../http/client";
+import { formatNumber } from "../../../i18n/i18n";
 import { useNeedsServer } from "../../../shell/offline-banner";
 import { Button } from "../../../ui/button";
 import { Dialog } from "../../../ui/dialog";
 import { ErrorPanel } from "../../../ui/error-panel";
-import { LocalizedDateTime } from "../../../ui/localized";
+import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { TextArea } from "../../../ui/text-area";
 import { useReasonWord, useRefusalWord } from "../approval-words";
 
@@ -53,7 +55,7 @@ async function send(
 
 function useSaid(view: RequestAnswer): (done: Done) => string {
   const { t } = useLingui();
-  const n = view.version_no;
+  const n = formatNumber(view.version_no, useFormatPrefs());
   return (done) =>
     ({
       approved:
@@ -178,7 +180,7 @@ function useSpecs(view: RequestAnswer): Record<DialogSpec["act"], DialogSpec> {
           {until === null ? null : (
             <>
               <Trans id="approval.undo.until">You can undo until</Trans>{" "}
-              <LocalizedDateTime value={until} timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone} />.{" "}
+              <LocalizedDateTime value={until} timeZone={readZone()} />.{" "}
             </>
           )}
           <Trans id="approval.undo.impact">

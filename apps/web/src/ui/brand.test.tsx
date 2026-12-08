@@ -101,6 +101,18 @@ describe("the brand mark", () => {
     expect(host.textContent).toContain(markup);
   });
 
+  it("sizes the logo by its height with a width cap, and has no object-start class", () => {
+    const host = render(
+      <BrandProvider view={VIEW} logo="/api/portal/branding/logo">
+        <BrandMark fallback="Shoutory" />
+      </BrandProvider>,
+    );
+    const classes = (host.querySelector("img")?.getAttribute("class") ?? "").split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["h-10", "w-auto", "max-w-40"]));
+    expect(classes).not.toContain("object-start");
+    expect(classes).not.toContain("w-40");
+  });
+
   it("shows the fallback, or nothing for a null fallback, when the agency set neither a name nor a logo", () => {
     const bare = { product_name: null, colours: null, has_logo: false };
     const withFallback = render(

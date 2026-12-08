@@ -10487,6 +10487,10 @@ msgid "portal.comments.title"
 msgstr "التعليقات"
 
 #. js-lingui-explicit-id
+msgid "portal.link.new_tab"
+msgstr "(يفتح في علامة تبويب جديدة)"
+
+#. js-lingui-explicit-id
 msgid "portal.comments.none"
 msgstr "لا توجد تعليقات بعد."
 
@@ -10741,6 +10745,11 @@ msgstr "إرسال للموافقة"
 #. js-lingui-explicit-id
 msgid "board.move.open"
 msgstr "نقل إلى"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: isolate(props.name)
+msgid "board.move.menu"
+msgstr "نقل {0} إلى"
 
 #. js-lingui-explicit-id
 msgid "board.move.impact_review"
@@ -11261,7 +11270,15 @@ msgstr "لا توجد إدخالات"
 #. js-lingui-explicit-id
 #. placeholder {0}: answer.first_broken_id
 msgid "audit.verify.broken"
-msgstr "مكسور: أول صف تالف هو {0}"
+msgstr "مكسور: أول صف تالف هو <0>{0}</0>"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.busy"
+msgstr "جارٍ فحص السجل…"
+
+#. js-lingui-explicit-id
+msgid "audit.verify.count"
+msgstr "{days, plural, zero {لم يُفحص أي يوم} one {فُحص يوم واحد} two {فُحص يومان} few {فُحصت {daysShown} أيام} many {فُحص {daysShown} يومًا} other {فُحص {daysShown} يوم}}، {broken, plural, zero {ولا يوم مكسور} one {ويوم واحد مكسور} two {ويومان مكسوران} few {و{brokenShown} أيام مكسورة} many {و{brokenShown} يومًا مكسورًا} other {و{brokenShown} يوم مكسور}}"
 
 #. js-lingui-explicit-id
 msgid "audit.verify.rows_missing"
@@ -11680,7 +11697,7 @@ msgstr "الأسبوع التالي"
 
 #. js-lingui-explicit-id
 msgid "all_clients.calendar.days_from"
-msgstr "7 أيام من {0}"
+msgstr "7 أيام من {date} (<0>{city}</0>)"
 
 #. js-lingui-explicit-id
 msgid "all_clients.calendar.loading"

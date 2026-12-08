@@ -18,6 +18,7 @@ import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
 import { LocalizedDateTime } from "../ui/localized";
+import { readZone } from "./prefs";
 import { useLoad } from "./use-load";
 
 const linked = z.object({
@@ -26,7 +27,6 @@ const linked = z.object({
 });
 type Linked = z.infer<typeof linked>["accounts"][number];
 const removed = z.object({ status: z.boolean() });
-const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const REFUSED_BY_REASON = {
   last_method: {
@@ -174,7 +174,7 @@ export function LinkedAccounts() {
         {rows.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center gap-3">
             <DirText>{names.get(row.provider) ?? row.provider}</DirText>
-            <LocalizedDateTime value={new Date(row.linked_at)} timeZone={zone} />
+            <LocalizedDateTime value={new Date(row.linked_at)} timeZone={readZone()} />
             <Unlink
               account={row}
               name={names.get(row.provider) ?? row.provider}

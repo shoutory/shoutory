@@ -7,6 +7,7 @@ import { ApiError, request } from "../../http/client";
 import { tagOf } from "../../i18n/i18n";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
+import { Chevron } from "../../ui/chevron";
 import { EmptyState } from "../../ui/empty-state";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
@@ -82,10 +83,10 @@ function Toolbar({
         aria-label={t({ id: "calendar.previous", message: "Previous" })}
         onPress={() => onGo({ step: -1 })}
       >
-        <span aria-hidden="true">‹</span>
+        <Chevron dir="previous" />
       </Button>
       <Button aria-label={t({ id: "calendar.next", message: "Next" })} onPress={() => onGo({ step: 1 })}>
-        <span aria-hidden="true">›</span>
+        <Chevron dir="next" />
       </Button>
       <h2 className="font-heading text-xl" aria-live="polite">
         {heading}

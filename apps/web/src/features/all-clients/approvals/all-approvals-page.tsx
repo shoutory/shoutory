@@ -4,6 +4,7 @@ import { BULK_APPROVE_MAX } from "@shoutory/core/approval/view-model";
 import { useState } from "react";
 import { Checkbox } from "react-aria-components";
 import { Link, useParams } from "react-router";
+import { readZone } from "../../../account/prefs";
 import { formatNumber } from "../../../i18n/i18n";
 import { NotFoundPage } from "../../../pages/system-pages";
 import { useNeedsServer } from "../../../shell/offline-banner";
@@ -23,7 +24,6 @@ import { AllClientsFrame, ClientDot, ListBody } from "../all-clients-view";
 const page = pageOf(approvalRow);
 const BOX_LABEL =
   "group flex min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center justify-center outline-none";
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type Why = "not_yours" | "not_publish" | "stale";
 const whyNot = (row: ApprovalRow): Why | null => {
@@ -97,7 +97,7 @@ function Request({
           {" · "}
           {kindWord(row.kind)}
           {" · "}
-          <LocalizedDateTime value={new Date(row.created_at)} timeZone={browserZone()} />
+          <LocalizedDateTime value={new Date(row.created_at)} timeZone={readZone()} />
         </span>
         {why === null ? null : (
           <span data-testid="all-approvals-why" data-why={why} className="text-sm text-text-muted">

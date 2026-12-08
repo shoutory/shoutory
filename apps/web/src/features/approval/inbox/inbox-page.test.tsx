@@ -15,7 +15,10 @@ import { allById, byId, callsOf } from "../../../../test/support/composer-api";
 
 // The inbox: the waiting requests, the rows that cannot be approved in bulk and say why on the row, and the bulk approval
 // with its summary before and one line per request after.
-afterEach(closeApp);
+afterEach(() => {
+  localStorage.removeItem("shoutory.zone");
+  closeApp();
+});
 
 const text = () => (document.body.textContent ?? "").replace(/[⁨⁩]/g, "");
 
@@ -56,6 +59,14 @@ describe("the waiting requests", () => {
     await click((rows()[0] as HTMLElement).querySelector("a") as HTMLElement);
     await settle();
     expect(router.state.location.pathname).toBe(`/w/w1/approvals/${REQ(1)}`);
+  });
+
+  it("writes the due time in the zone the person saved, not the zone of the run", async () => {
+    localStorage.setItem("shoutory.zone", "Asia/Dubai");
+    await open([inboxRow(1)]);
+    const written = (rows()[0] as HTMLElement).querySelector("time")?.textContent ?? "";
+    expect(written).toContain("GMT+4");
+    expect(written).not.toContain("UTC");
   });
 
   it("says nothing is waiting, and says it could not load with a retry", async () => {

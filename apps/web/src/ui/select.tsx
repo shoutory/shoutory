@@ -11,6 +11,8 @@ import {
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
+  /** The language of the label when it differs from the page's, so a screen reader pronounces it right. */
+  readonly lang?: string;
 }
 
 export function Select({
@@ -67,7 +69,7 @@ export function Select({
               {...(testId ? { "data-testid": `${testId}-${option.value}` } : {})}
               className="min-h-6 pointer-coarse:min-h-11 cursor-default rounded-sm px-3 py-2 outline-none data-[focused]:bg-highlight"
             >
-              {option.label}
+              {option.lang ? <span lang={option.lang}>{option.label}</span> : option.label}
             </ListBoxItem>
           ))}
         </ListBox>

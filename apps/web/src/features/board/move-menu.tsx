@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
+import { isolate, SrName } from "../../ui/dir-text";
 import { accepted, EffectButton, type Place, Refusal, useEffectCall } from "../posts/post-effects";
 import type { Card } from "./board-data";
 import { useColumnNames } from "./board-words";
@@ -11,6 +12,7 @@ import { useColumnNames } from "./board-words";
 interface Props {
   readonly ws: string;
   readonly card: Card;
+  readonly name: string;
   readonly place: Place;
 }
 
@@ -80,10 +82,11 @@ export function MoveMenu(props: Props) {
       <MenuTrigger>
         <Button data-testid="board-move">
           <Trans id="board.move.open">Move to</Trans>
+          <SrName>{props.name}</SrName>
         </Button>
         <Popover className="rounded-md border border-border bg-surface shadow-lg">
           <Menu
-            aria-label={t({ id: "board.move.open", message: "Move to" })}
+            aria-label={t({ id: "board.move.menu", message: `Move ${isolate(props.name)} to` })}
             onAction={(key) => setChosen(String(key) as BoardColumn)}
             className="flex flex-col p-2 outline-none"
           >

@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { GridListItem } from "react-aria-components";
 import { Link } from "react-router";
 import { readZone } from "../../account/prefs";
-import { DirText } from "../../ui/dir-text";
+import { DirText, SrName } from "../../ui/dir-text";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { reasonWords } from "../calendar/move-reason";
 import { dateOf } from "../channels/channel-facts";
@@ -51,16 +51,18 @@ function When({ card }: { card: Card }) {
 }
 
 // Schedule and Submit for approval stay in the composer: the board only links there.
-function ComposerLinks({ ws, card }: { ws: string; card: Card }) {
+function ComposerLinks({ ws, card, name }: { ws: string; card: Card; name: string }) {
   const to = `/w/${ws}/posts/${card.id}/edit`;
   return (
     <>
       <Link to={to} data-testid="board-link-schedule" className={LINK}>
         <Trans id="posts.action.schedule">Schedule</Trans>
+        <SrName>{name}</SrName>
       </Link>
       {card.approval_covers ? (
         <Link to={to} data-testid="board-link-submit" className={LINK}>
           <Trans id="board.card.submit">Submit for approval</Trans>
+          <SrName>{name}</SrName>
         </Link>
       ) : null}
     </>
@@ -79,6 +81,7 @@ export function BoardCard({ ws, card, canEdit, place }: Props) {
   const statusWord = useStatusWord()(card.status);
   const refused = reasonWords(card.move_reason, t);
   const noText = t({ id: "posts.row.no_text", message: "No text yet" });
+  const name = card.excerpt ?? noText;
   return (
     <GridListItem
       id={card.id}
@@ -104,10 +107,10 @@ export function BoardCard({ ws, card, canEdit, place }: Props) {
       ) : null}
       {refused ? <p className="text-sm text-text-muted">{refused}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        {canEdit && card.status === "draft" ? <ComposerLinks ws={ws} card={card} /> : null}
-        {card.moves.length > 0 ? <MoveMenu ws={ws} card={card} place={place} /> : null}
+        {canEdit && card.status === "draft" ? <ComposerLinks ws={ws} card={card} name={name} /> : null}
+        {card.moves.length > 0 ? <MoveMenu ws={ws} card={card} name={name} place={place} /> : null}
         {card.approval?.can_withdraw ? (
-          <WithdrawButton ws={ws} approval={card.approval} place={place} />
+          <WithdrawButton ws={ws} approval={card.approval} name={name} place={place} />
         ) : null}
       </div>
     </GridListItem>

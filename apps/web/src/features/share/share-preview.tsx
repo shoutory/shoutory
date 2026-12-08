@@ -11,6 +11,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextArea } from "../../ui/text-area";
+import { NoAltText } from "../approval/request/variant-card";
 import { Tokens } from "../portal/portal-comments";
 import { ShareGate } from "./share-gate";
 import { useShareOpen } from "./use-share-open";
@@ -44,15 +45,17 @@ function VariantBlock({ variant }: { variant: Variant }) {
         </div>
       ))}
       {variant.media.map((medium) => (
-        <img
-          key={medium.media_id}
-          src={thumbPath(medium.media_id)}
-          alt={medium.alt_text ?? ""}
-          width={320}
-          height={240}
-          loading="lazy"
-          className="max-w-full rounded-md object-contain"
-        />
+        <div key={medium.media_id} className="flex flex-col gap-1">
+          <img
+            src={thumbPath(medium.media_id)}
+            alt={medium.alt_text ?? ""}
+            width={320}
+            height={240}
+            loading="lazy"
+            className="max-w-full rounded-md object-contain"
+          />
+          {medium.alt_text ? null : <NoAltText />}
+        </div>
       ))}
     </section>
   );

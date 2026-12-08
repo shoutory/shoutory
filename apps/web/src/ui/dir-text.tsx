@@ -5,6 +5,16 @@ import type { ReactNode } from "react";
 export const isolate = (value: string) =>
   `${String.fromCodePoint(0x2068)}${value.replaceAll(/\p{Bidi_Control}/gu, "")}${String.fromCodePoint(0x2069)}`;
 
+/** What a repeated control acts on, said to assistive technology only, so two such controls never share a name. */
+export function SrName({ children }: { children: ReactNode }) {
+  return (
+    <span className="sr-only">
+      {" "}
+      <DirText>{children}</DirText>
+    </span>
+  );
+}
+
 export function DirText({
   children,
   lang,

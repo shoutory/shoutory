@@ -296,6 +296,45 @@ describe("what a card shows", () => {
   });
 });
 
+describe("the repeated actions of a card name their own card", () => {
+  const drafts = [1, 2].map((n) => card(n, { status: "draft", approval_covers: true }));
+  const names = (host: ParentNode, id: string) => all(host, id).map((one) => one.textContent ?? "");
+
+  it.each([
+    ["board-link-schedule", "Schedule"],
+    ["board-link-submit", "Submit for approval"],
+    ["board-move", "Move to"],
+  ])("gives %s a name that holds its own post, so the two names differ", async (id, word) => {
+    const { host } = await visit({ board: board({ draft: drafts }, true) });
+    const found = names(host, id);
+    expect(found).toHaveLength(2);
+    expect(found[0]).toContain(word);
+    expect(found[0]).toContain("Post number 1");
+    expect(found[1]).toContain("Post number 2");
+    expect(found[0]).not.toContain("Post number 2");
+  });
+
+  it("names a card with no text by the No text yet word", async () => {
+    const { host } = await visit({
+      board: board({ draft: [card(5, { status: "draft", excerpt: null })] }, true),
+    });
+    expect(names(host, "board-link-schedule")).toEqual(["Schedule No text yet"]);
+    expect(names(host, "board-move")).toEqual(["Move to No text yet"]);
+  });
+
+  it("names the card in the Move to menu and in the Withdraw request button", async () => {
+    const { host } = await visit({
+      board: board({ draft: drafts, in_review: [review(3), review(4)] }, true),
+    });
+    press(all(host, "board-move")[1] as HTMLElement, "Enter");
+    await settle();
+    expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toContain("Post number 2");
+    const withdraw = names(host, "board-withdraw");
+    expect(withdraw[0]).toContain("Post number 3");
+    expect(withdraw[1]).toContain("Post number 4");
+  });
+});
+
 describe("what a draft and a stuck card show", () => {
   it("a draft links to the composer for Schedule, and for Submit for approval only when a policy covers it", async () => {
     const { host } = await visit({
@@ -311,8 +350,8 @@ describe("what a draft and a stuck card show", () => {
       all(el as HTMLElement, id).map((a) => [a.textContent, a.getAttribute("href")]);
     const edit = `/w/${POST_WS}/posts/${postId(1)}/edit`;
     expect([links(covered, "board-link-schedule"), links(covered, "board-link-submit")]).toEqual([
-      [["Schedule", edit]],
-      [["Submit for approval", edit]],
+      [["Schedule Post number 1", edit]],
+      [["Submit for approval Post number 1", edit]],
     ]);
     expect([
       all(plain as HTMLElement, "board-link-schedule").length,

@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, press, refusal, settle } from "../../test/support/app";
+import { click, closeApp, json, openApp, refusal, settle } from "../../test/support/app";
 import { byId, type Call, stubComposerApi } from "../../test/support/composer-api";
 
 // The notification settings (T-05): the matrix of event groups by route, each switch saving on its own and showing its
@@ -65,6 +65,13 @@ describe("the digest form shows an example zone", () => {
 });
 
 describe("the states of the notification settings", () => {
+  it("gives the matrix table an accessible name", async () => {
+    await open();
+    const table = byId("notification-matrix")?.querySelector("table");
+    const heading = document.getElementById(table?.getAttribute("aria-labelledby") ?? "");
+    expect([heading?.tagName, heading?.textContent]).toEqual(["H2", "What reaches you"]);
+  });
+
   it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
     await open({ read: () => new Promise<Response>(() => undefined) });
     expect(byId("notifications-settings")).toBeNull();
