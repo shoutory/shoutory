@@ -147,9 +147,10 @@ describe("the facts of one media file", () => {
   it("a slow read shows a placeholder after 300 ms, not before", async () => {
     const { host } = await visit({ medium: deferred().answer });
     expect(pageState(host)).toBe("loading");
-    expect(byId(host, "media-detail-skeleton")).toBeNull();
+    const blocks = '[role="status"][aria-busy="true"] [aria-hidden="true"]';
+    expect(host.querySelector(blocks)).toBeNull();
     await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(byId(host, "media-detail-skeleton")).not.toBeNull();
+    expect(host.querySelector(blocks)).not.toBeNull();
   });
 });
 

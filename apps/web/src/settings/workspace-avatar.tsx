@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { useChange } from "./member-actions";
 
 const image = z.object({ id: z.string(), file_name: z.string() });
@@ -31,7 +32,7 @@ export function WorkspaceAvatar({ workspace }: { workspace: Pick<Workspace, "id"
     <span
       aria-hidden="true"
       data-testid="workspace-avatar"
-      className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-sunken text-sm font-medium"
+      className="inline-flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2 text-sm font-medium"
     >
       {avatar && broken !== avatar ? (
         <img
@@ -109,7 +110,7 @@ function Tiles({ ws, rows, onPick, busy }: GridProps & { rows: Image[] }) {
               if (!busy) onPick(row.id);
             }}
             aria-label={t({ id: "avatar.use", message: `Use ${row.file_name}` })}
-            className="block aspect-square w-full overflow-hidden rounded-md bg-surface-sunken outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus aria-disabled:opacity-60"
+            className="block aspect-square w-full overflow-hidden rounded-md bg-surface-2 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus aria-disabled:opacity-60"
           >
             <img
               src={thumbOf(ws, row.id)}
@@ -129,9 +130,7 @@ function ImageGrid({ ws, onPick, busy }: GridProps) {
   const { first, rows, next, more } = useImages(ws);
   if (first.state.status === "loading")
     return (
-      <p role="status">
-        <Trans id="system.loading">Loading</Trans>
-      </p>
+      <LoadingStatus shape="cards" label={<Trans id="system.loading">Loading</Trans>} retry={first.reload} />
     );
   if (first.state.status === "failed")
     return (

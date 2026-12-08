@@ -263,9 +263,10 @@ export function ApprovalRequestPage() {
   if (state.status === "loading") {
     return (
       <LoadingStatus
+        shape="detail"
         label={<Trans id="approval.request.loading">Loading the request</Trans>}
         retry={load.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

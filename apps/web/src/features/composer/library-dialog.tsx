@@ -6,6 +6,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { type Media, mediaSchema } from "../media/media";
 import { useStateWord } from "./media-state";
 
@@ -18,6 +19,10 @@ type Listed =
   | { status: "loading" }
   | { status: "failed"; error: ApiError }
   | { status: "ready"; rows: Media[]; next: string | null };
+
+function Loading({ retry }: { retry: () => void }) {
+  return <LoadingStatus shape="cards" label={<Trans id="system.loading">Loading</Trans>} retry={retry} />;
+}
 
 /** The workspace's files, to pick from; a file still being checked or processed is listed but cannot be added yet. */
 export function LibraryDialog({
@@ -40,13 +45,14 @@ export function LibraryDialog({
     if (!(error instanceof ApiError)) throw error;
     setListed({ status: "failed", error });
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the first page is read once, when the dialog opens
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the first page is read when the dialog opens and again on Retry
   useEffect(() => {
     read().then(
       (page) => setListed({ status: "ready", rows: page.data, next: page.meta.next_cursor }),
       failed,
     );
-  }, []);
+  }, [attempt]);
   const more = (now: Listed & { status: "ready" }) =>
     read(now.next ?? undefined).then(
       (page) =>
@@ -60,11 +66,7 @@ export function LibraryDialog({
       title={<Trans id="composer.library.title">Choose from your files</Trans>}
     >
       <div data-testid="library-dialog" className="flex flex-col gap-3">
-        {listed.status === "loading" ? (
-          <p role="status">
-            <Trans id="system.loading">Loading</Trans>
-          </p>
-        ) : null}
+        {listed.status === "loading" ? <Loading retry={() => setAttempt((now) => now + 1)} /> : null}
         {listed.status === "failed" ? (
           <ErrorPanel
             error={listed.error}

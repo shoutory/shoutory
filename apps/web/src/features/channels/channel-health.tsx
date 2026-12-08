@@ -213,6 +213,7 @@ export function ChannelHealth({ base }: { base: string }) {
   if (state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="channels.detail.health.loading">Loading the channel's activity</Trans>}
         retry={load.reload}
       />

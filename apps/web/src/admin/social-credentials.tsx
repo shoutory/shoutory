@@ -181,7 +181,12 @@ export function SocialCredentials() {
   const { state, reload, refresh } = useLoad(listed, "/api/v1/admin/social-providers");
   if (state.status === "loading") {
     return (
-      <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} className="min-h-24" />
+      <LoadingStatus
+        label={<Trans id="system.loading">Loading</Trans>}
+        shape="rows"
+        retry={reload}
+        reserve="min-h-24"
+      />
     );
   }
   if (state.status === "failed") {

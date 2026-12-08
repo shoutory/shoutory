@@ -1,44 +1,142 @@
 import { Trans } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 
 const SKELETON_DELAY_MS = 300;
 const STILL_LOADING_MS = 10_000;
 
-// Quiet for the first 300 ms so a fast answer never flashes, then the label, and after 10 s "Still loading" with a
-// retry. The region is there from the first moment, so its reserved room never moves what follows.
+export type LoadingShape = "rows" | "cards" | "table" | "form" | "detail" | "month" | "week";
+
+const BLOCK = "rounded-md bg-surface-2";
+const count = (length: number) => Array.from({ length }, (_, index) => index);
+
+// Static blocks sized like what the screen shows once it has loaded, so nothing moves when the data arrives.
+function Blocks({ shape }: { shape: LoadingShape }) {
+  switch (shape) {
+    case "rows":
+      return (
+        <div className="flex flex-col gap-3">
+          {count(5).map((key) => (
+            <div key={key} className={`h-24 ${BLOCK}`} />
+          ))}
+        </div>
+      );
+    case "cards":
+      return (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]">
+          {count(12).map((key) => (
+            <div key={key} className={`h-20 sm:aspect-square sm:h-auto ${BLOCK}`} />
+          ))}
+        </div>
+      );
+    case "table":
+      return (
+        <div className="flex flex-col gap-2">
+          <div className={`h-8 ${BLOCK}`} />
+          {count(8).map((key) => (
+            <div key={key} className={`h-10 ${BLOCK}`} />
+          ))}
+        </div>
+      );
+    case "form":
+      return (
+        <div className="flex max-w-prose flex-col gap-5">
+          {count(4).map((key) => (
+            <div key={key} className="flex flex-col gap-2">
+              <div className={`h-4 w-32 ${BLOCK}`} />
+              <div className={`h-10 ${BLOCK}`} />
+            </div>
+          ))}
+        </div>
+      );
+    case "detail":
+      return (
+        <div className="flex flex-col gap-3">
+          <div className={`h-16 ${BLOCK}`} />
+          <div className={`h-32 ${BLOCK}`} />
+        </div>
+      );
+    case "month":
+      return (
+        <div className="grid grid-cols-7 gap-1">
+          {count(42).map((key) => (
+            <div key={key} className={`h-20 ${BLOCK}`} />
+          ))}
+        </div>
+      );
+    case "week":
+      return (
+        <div className="grid grid-cols-7 gap-1">
+          {count(7).map((key) => (
+            <div key={`day-${key}`} className={`h-8 ${BLOCK}`} />
+          ))}
+          {count(42).map((key) => (
+            <div key={key} className={`h-16 ${BLOCK}`} />
+          ))}
+        </div>
+      );
+  }
+}
+
+// Quiet for the first 300 ms so a fast answer never flashes or announces anything; then the shape of the page and its
+// label (for screen readers only) arrive together, and after 10 s "Still loading" and a retry join them at the top of the
+// same frame. The region is there from the first moment, so what follows it never moves.
 export function LoadingStatus({
   label,
+  shape,
   retry,
-  className,
+  reserve,
 }: {
   label: ReactNode;
-  /** Without it the slow state offers no button. */
+  shape: LoadingShape;
+  /** Runs the screen's query again; without it Retry reloads the page. */
   retry?: () => void;
-  className?: string;
+  /** A min-height class for the room the loaded view takes: the region keeps it from the first moment and the blocks are cut to it. */
+  reserve?: string;
 }) {
   const [stage, setStage] = useState<"quiet" | "loading" | "slow">("quiet");
+  const [attempt, setAttempt] = useState(0);
+  const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const first = setTimeout(() => setStage("loading"), SKELETON_DELAY_MS);
-    const second = setTimeout(() => setStage("slow"), STILL_LOADING_MS);
-    return () => {
-      clearTimeout(first);
-      clearTimeout(second);
-    };
+    return () => clearTimeout(first);
   }, []);
+  useEffect(() => {
+    void attempt;
+    const second = setTimeout(() => setStage("slow"), STILL_LOADING_MS);
+    return () => clearTimeout(second);
+  }, [attempt]);
+  // The pressed Retry leaves with "Still loading", so focus goes to the region, which stays while the read runs again.
+  const again = () => {
+    setStage("loading");
+    setAttempt((now) => now + 1);
+    region.current?.focus();
+    (retry ?? (() => window.location.reload()))();
+  };
   return (
-    <div role="status" aria-busy="true" className={`flex flex-col items-start gap-3 ${className ?? ""}`}>
-      {stage === "loading" ? label : null}
+    <div
+      ref={region}
+      tabIndex={-1}
+      role="status"
+      aria-busy="true"
+      className={`flex flex-col gap-3 ${reserve ?? ""}`}
+    >
       {stage === "slow" ? (
-        <>
+        <div className="flex flex-col items-start gap-3">
           <Trans id="shell.still_loading">Still loading</Trans>
-          {retry ? (
-            <Button onPress={retry}>
-              <Trans id="system.error.retry">Retry</Trans>
-            </Button>
-          ) : null}
-        </>
+          <Button onPress={again}>
+            <Trans id="system.error.retry">Retry</Trans>
+          </Button>
+        </div>
       ) : null}
+      {stage === "quiet" ? null : (
+        <>
+          <span className="sr-only">{label}</span>
+          <div aria-hidden="true" className={reserve ? "min-h-0 grow basis-0 overflow-hidden" : undefined}>
+            <Blocks shape={shape} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

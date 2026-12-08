@@ -189,7 +189,7 @@ function Screen({ onEnded }: { onEnded: () => void }) {
           </div>
         </div>
       ) : view === null ? (
-        <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
+        <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       ) : (
         <>
           {view.variants.map((variant) => (

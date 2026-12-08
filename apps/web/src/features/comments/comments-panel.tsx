@@ -334,7 +334,11 @@ function List({
   }
   if (load.state.status === "loading") {
     return (
-      <LoadingStatus label={<Trans id="comments.loading">Loading comments</Trans>} retry={load.reload} />
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="comments.loading">Loading comments</Trans>}
+        retry={load.reload}
+      />
     );
   }
   if (load.state.data.length === 0) {

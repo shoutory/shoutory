@@ -8,13 +8,13 @@ import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/s
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
 import { SelectionComment } from "../comments/comment-compose";
 import { CommentsPanel } from "../comments/comments-panel";
 import { PostFiling } from "../labels/post-filing";
-import { Late } from "../media/media-library";
 import { SharePreviewButton } from "../share-links/client-links";
 import { TargetActions } from "./post-actions";
 import { DuplicateButton, type Place } from "./post-effects";
@@ -442,17 +442,6 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
   );
 }
 
-function Skeleton() {
-  return (
-    <Late label={<Trans id="posts.detail.loading">Loading this post</Trans>}>
-      <div data-testid="post-skeleton" className="flex flex-col gap-3">
-        <div className="h-16 rounded-md bg-surface-sunken" />
-        <div className="h-32 rounded-md bg-surface-sunken" />
-      </div>
-    </Late>
-  );
-}
-
 function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-3">
@@ -480,7 +469,13 @@ function PostDetail({ ws, postId }: { ws: string; postId: string }) {
       <h1 className="font-heading text-2xl">
         <Trans id="posts.detail.title">Post</Trans>
       </h1>
-      {state.status === "loading" ? <Skeleton /> : null}
+      {state.status === "loading" ? (
+        <LoadingStatus
+          shape="detail"
+          label={<Trans id="posts.detail.loading">Loading this post</Trans>}
+          retry={retry}
+        />
+      ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
       {state.status === "ready" ? <Loaded ws={ws} ready={state} refresh={refresh} /> : null}
     </div>

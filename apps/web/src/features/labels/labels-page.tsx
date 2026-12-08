@@ -317,6 +317,17 @@ function Labels({
   );
 }
 
+function Loading({ retry }: { retry: () => void }) {
+  return (
+    <LoadingStatus
+      shape="rows"
+      label={<Trans id="labels.loading">Loading labels</Trans>}
+      retry={retry}
+      reserve="min-h-24"
+    />
+  );
+}
+
 export function LabelsPage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
@@ -353,15 +364,7 @@ export function LabelsPage() {
       </ListSearch>
     );
   }
-  if (labels.state.status === "loading") {
-    return (
-      <LoadingStatus
-        label={<Trans id="labels.loading">Loading labels</Trans>}
-        retry={labels.reload}
-        className="min-h-24"
-      />
-    );
-  }
+  if (labels.state.status === "loading") return <Loading retry={labels.reload} />;
   return (
     <Labels
       workspace={ws}

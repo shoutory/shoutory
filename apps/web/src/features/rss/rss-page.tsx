@@ -510,9 +510,10 @@ export function RssPage() {
   if (feeds.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="rss.loading">Loading feeds</Trans>}
         retry={feeds.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

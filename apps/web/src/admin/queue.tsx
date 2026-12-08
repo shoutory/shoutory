@@ -128,7 +128,7 @@ export function QueuePage() {
       <h1 className="font-heading text-2xl">
         <Trans id="admin.queue.title">Queue health</Trans>
       </h1>
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="table">
         {(queue) => (
           <>
             {queue.workers.length === 0 ? (

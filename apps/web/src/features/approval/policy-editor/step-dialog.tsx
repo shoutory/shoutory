@@ -65,6 +65,7 @@ function ContactBoxes({
   if (contacts.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="approval.contacts_loading">Loading contacts</Trans>}
         retry={contacts.reload}
       />
@@ -173,6 +174,7 @@ function MemberBoxes({
   if (members.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="approval.members_loading">Loading members</Trans>}
         retry={members.reload}
       />
@@ -225,7 +227,11 @@ function RolePick({
   const { t, i18n } = useLingui();
   if (roles.state.status === "loading") {
     return (
-      <LoadingStatus label={<Trans id="approval.roles_loading">Loading roles</Trans>} retry={roles.reload} />
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="approval.roles_loading">Loading roles</Trans>}
+        retry={roles.reload}
+      />
     );
   }
   if (roles.state.status === "failed") {

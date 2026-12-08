@@ -8,6 +8,7 @@ import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
+import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
@@ -192,11 +193,7 @@ function QueueChoice({
 }) {
   const { t } = useLingui();
   if (queues.name === "loading") {
-    return (
-      <p role="status">
-        <Trans id="system.loading">Loading</Trans>
-      </p>
-    );
+    return <LoadingStatus shape="form" label={<Trans id="system.loading">Loading</Trans>} />;
   }
   if (queues.name === "failed") {
     return (

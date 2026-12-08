@@ -364,9 +364,10 @@ function EditorPage({ ws, contacts }: { ws: string; contacts: ContactRead }) {
   if (load.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="form"
         label={<Trans id="approval.loading">Loading the approval rules</Trans>}
         retry={load.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

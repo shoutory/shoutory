@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeApp, json, refusal } from "../../../test/support/app";
 import { answerOf, item, openCalendar } from "../../../test/support/calendar-api";
@@ -23,9 +23,15 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-28T10:00:00Z"));
 });
 
+// The toast region is a second root on the page. It is unmounted before the page is emptied: a root left behind removes
+// its toasts from a body that no longer holds them, and fails the test that is running when a toast closes.
+let toastRoot: Root | undefined;
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  act(() => toastRoot?.unmount());
+  toastRoot = undefined;
   closeApp();
 });
 
@@ -39,9 +45,8 @@ const moved = () =>
 
 async function open(answer: (call: Call) => Response | undefined, change: Record<string, unknown> = {}) {
   // The app mounts the toast region once; the page under test is opened without it.
-  act(() =>
-    createRoot(document.body.appendChild(document.createElement("div"))).render(createElement(ToastRegion)),
-  );
+  toastRoot = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => toastRoot?.render(createElement(ToastRegion)));
   const opened = await openCalendar(MONTH, () => answerOf(one(change)), {
     answer: (call) => (call.path === RESCHEDULE ? answer(call) : undefined),
   });

@@ -6,6 +6,7 @@ import { useLoad } from "../../account/use-load";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
+import { LoadingStatus } from "../../ui/loading-status";
 import { type Doc, fromDraft, textOf, variantKey } from "./composer-data";
 
 const versionSchema = z.object({ draft: draftSchema });
@@ -105,9 +106,7 @@ export function ConflictDialog({
             </Button>
           </div>
         ) : (
-          <p role="status">
-            <Trans id="system.loading">Loading</Trans>
-          </p>
+          <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
         )}
         <div className="flex flex-wrap gap-3">
           <Button

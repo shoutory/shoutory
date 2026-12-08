@@ -79,7 +79,11 @@ function Items({
   const { state } = list;
   if (state.status === "loading") {
     return (
-      <LoadingStatus label={<Trans id="notices.loading">Loading your notices</Trans>} retry={list.retry} />
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="notices.loading">Loading your notices</Trans>}
+        retry={list.retry}
+      />
     );
   }
   if (state.status === "failed") {

@@ -11,6 +11,7 @@ import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 import { ZonePicker } from "../zones/zone-picker";
@@ -377,9 +378,12 @@ function General({ workspace }: { workspace: Workspace }) {
       <NotificationSettingsLink workspace={workspace.id} />
       <AvatarPicker workspace={workspace} canEdit={canEdit} />
       {state.status === "loading" ? (
-        <p role="status">
-          <Trans id="system.loading">Loading</Trans>
-        </p>
+        <LoadingStatus
+          shape="form"
+          label={<Trans id="system.loading">Loading</Trans>}
+          retry={reload}
+          reserve="min-h-[60rem]"
+        />
       ) : null}
       {state.status === "failed" ? (
         <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />

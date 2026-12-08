@@ -214,23 +214,59 @@ describe("the route table", () => {
 
 describe("while the guard waits", () => {
   it.each([
-    ["299 ms", 299, ""],
-    ["301 ms", 301, "Loading"],
-  ])("after %s the page shows %j", async (_name, elapsed, expected) => {
-    vi.useFakeTimers();
-    fetchStub = vi.fn(() => new Promise<Response>(() => undefined));
-    vi.stubGlobal("fetch", fetchStub);
-    const router = createMemoryRouter(routes, { initialEntries: ["/"] });
-    const host = document.body.appendChild(document.createElement("div"));
-    root = createRoot(host);
-    await act(async () => {
-      root?.render(
-        <I18nProvider i18n={i18n}>
-          <RouterProvider router={router} />
-        </I18nProvider>,
-      );
-    });
-    await act(() => vi.advanceTimersByTimeAsync(elapsed));
-    expect(host.querySelector('[role="status"]')?.textContent).toBe(expected);
+    ["299 ms", "", 299],
+    ["301 ms", "Loading", 301],
+  ])(
+    "after %s the status region says %j, with its blocks only once it speaks",
+    async (_name, label, elapsed) => {
+      const { host } = await waitForSession("/", elapsed);
+      const region = host.querySelector('[role="status"]');
+      expect(region?.textContent).toBe(label);
+      expect(region?.querySelector('[aria-hidden="true"]') !== null).toBe(label !== "");
+    },
+  );
+});
+
+async function waitForSession(path: string, elapsed: number) {
+  vi.useFakeTimers();
+  fetchStub = vi.fn(() => new Promise<Response>(() => undefined));
+  vi.stubGlobal("fetch", fetchStub);
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>,
+    );
   });
+  await act(() => vi.advanceTimersByTimeAsync(elapsed));
+  return { host };
+}
+
+describe("the frame the pending page paints", () => {
+  it.each(["/w/w1", "/w/w1/settings/general", "/o/o1", "/admin", "/account/profile"])(
+    "%s shows the app frame, a top bar and a rail, at once and outside the status region",
+    async (path) => {
+      const { host } = await waitForSession(path, 0);
+      const bar = host.querySelector("header");
+      const rail = host.querySelector("nav");
+      expect(bar).not.toBeNull();
+      expect(rail).not.toBeNull();
+      expect(bar?.closest('[role="status"]')).toBeNull();
+      expect(rail?.closest('[role="status"]')).toBeNull();
+      expect(host.querySelector('main [role="status"][aria-busy="true"]')).not.toBeNull();
+    },
+  );
+
+  it.each(["/invite/token-1", "/org-invite/token-1"])(
+    "%s shows the sign-in frame, a main landmark with no top bar or rail, and the status region inside it",
+    async (path) => {
+      const { host } = await waitForSession(path, 0);
+      expect(host.querySelector("header")).toBeNull();
+      expect(host.querySelector("nav")).toBeNull();
+      expect(host.querySelector('main [role="status"][aria-busy="true"]')).not.toBeNull();
+    },
+  );
 });

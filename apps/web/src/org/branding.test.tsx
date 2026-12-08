@@ -67,9 +67,9 @@ const saved = (stub: ReturnType<typeof stubApi>) =>
   JSON.parse(String(callsTo(stub, "PUT", "/organizations/o1/branding")[0]?.[1]?.body));
 
 describe("the branding page states", () => {
-  it("says Loading while the settings are read", async () => {
+  it("holds a busy status region while the settings are read", async () => {
     const { host } = await openPage("owner", { orgBranding: () => new Promise<Response>(() => undefined) });
-    expect(byText(host, 'p[role="status"]', "Loading")).toBeDefined();
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
   });
 
   it("shows a failed read as an error with a retry, never as an empty form", async () => {
@@ -402,7 +402,10 @@ describe("the preview while its language loads", () => {
     catalogs.read = () => new Promise<never>(() => undefined);
     const { host } = await openPage("owner");
     const waiting = host.querySelector<HTMLElement>('[data-testid="branding-preview-waiting"]');
-    expect([waiting?.getAttribute("role"), waiting?.className.includes("min-h-")]).toEqual(["status", true]);
+    expect([
+      waiting?.querySelector('[role="status"][aria-busy="true"]') !== null,
+      waiting?.className.includes("min-h-"),
+    ]).toEqual([true, true]);
     expect(host.querySelector('[data-testid="branding-preview"]')).toBeNull();
   });
 

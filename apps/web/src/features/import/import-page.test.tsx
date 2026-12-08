@@ -438,7 +438,7 @@ describe("a slow channel list", () => {
   it("says it is loading in the help and does not hold back the upload", async () => {
     await open({ channels: () => new Promise(() => undefined) as unknown as Response });
     expect(byId("import-choose")).not.toBeNull();
-    expect(byId("import-help")?.textContent).toContain("Loading");
+    expect(byId("import-help")?.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
   });
 });
 

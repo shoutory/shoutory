@@ -243,7 +243,11 @@ export function TemplatePanel({
   }
   if (state.status === "loading") {
     return (
-      <LoadingStatus label={<Trans id="composer.helpers.loading">Loading</Trans>} retry={templates.reload} />
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="composer.helpers.loading">Loading</Trans>}
+        retry={templates.reload}
+      />
     );
   }
   if (state.status === "failed") {

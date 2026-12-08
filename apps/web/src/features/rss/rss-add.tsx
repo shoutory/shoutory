@@ -127,6 +127,7 @@ function ChannelBoxes({
   if (channels.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="form"
         label={<Trans id="rss.add.channels_loading">Loading channels</Trans>}
         retry={channels.reload}
       />

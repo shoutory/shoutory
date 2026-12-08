@@ -158,7 +158,7 @@ export function WorkspacesPage() {
       <h1 className="font-heading text-2xl">
         <Trans id="admin.workspaces.title">Workspaces</Trans>
       </h1>
-      <Listed state={load.state} reload={load.reload}>
+      <Listed state={load.state} reload={load.reload} shape="table">
         {(rows) => <WorkspaceTable rows={rows} refresh={load.refresh} />}
       </Listed>
     </>

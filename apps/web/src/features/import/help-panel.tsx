@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { DirText } from "../../ui/dir-text";
+import { LoadingStatus } from "../../ui/loading-status";
 import type { Channel } from "../channels/channel-facts";
 
 interface Column {
@@ -119,11 +120,7 @@ type Channels = readonly Channel[] | null | undefined;
 
 function ChannelIds({ channels }: { channels: Channels }) {
   if (channels === undefined) {
-    return (
-      <p role="status">
-        <Trans id="system.loading">Loading</Trans>
-      </p>
-    );
+    return <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} />;
   }
   if (channels === null) {
     return (

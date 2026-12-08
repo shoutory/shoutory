@@ -2,7 +2,15 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { ComponentType, ReactElement } from "react";
-import { Outlet, type Params, type RouteObject, replace, useMatches, useRouteError } from "react-router";
+import {
+  Outlet,
+  type Params,
+  type RouteObject,
+  replace,
+  useLocation,
+  useMatches,
+  useRouteError,
+} from "react-router";
 import { inviteLoader } from "./auth/invite-loader";
 import { StepUpProvider } from "./auth/step-up";
 import { ApiError } from "./http/client";
@@ -169,13 +177,46 @@ function Root() {
   );
 }
 
+const APP_PATH = /^\/(w|o|admin|account)(\/|$)/;
+
+// The frame the page will have paints at once, before the session or the page's code has arrived and outside the status
+// region, so the page does not jump when the real screen replaces it. The path chooses the frame; a signed-out visitor
+// to an app address is sent to sign-in, which is a navigation and not a shift.
 function Pending() {
-  return (
+  const { pathname } = useLocation();
+  const app = APP_PATH.test(pathname);
+  const loading = (
     <LoadingStatus
+      shape={app ? "detail" : "form"}
       label={<Trans id="system.loading">Loading</Trans>}
       retry={() => window.location.reload()}
-      className="px-5 py-10"
     />
+  );
+  if (!app) {
+    return (
+      <main id="main" className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-10">
+        <span translate="no" className="font-heading text-lg">
+          Shoutory
+        </span>
+        {loading}
+      </main>
+    );
+  }
+  return (
+    <div className="flex min-h-dvh flex-col md:grid md:grid-cols-[auto_1fr] md:grid-rows-[auto_1fr]">
+      <header className="border-b border-border bg-surface px-5 py-3 md:col-span-2">
+        <span translate="no" className="font-heading text-lg">
+          Shoutory
+        </span>
+      </header>
+      <nav
+        aria-hidden="true"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-5 py-3 md:static md:border-t-0 md:border-e"
+      />
+      <main id="main" className="flex min-w-0 flex-col gap-5 px-5 py-8 pb-20 md:pb-8">
+        {loading}
+      </main>
+    </div>
   );
 }
 

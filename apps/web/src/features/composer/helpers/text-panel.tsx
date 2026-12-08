@@ -187,6 +187,12 @@ function ItemRow({
 }
 
 type Mode = { kind: "list" } | { kind: "form"; start: Fields } | { kind: "delete"; item: Item };
+function Loading({ retry }: { retry: () => void }) {
+  return (
+    <LoadingStatus shape="rows" label={<Trans id="composer.helpers.loading">Loading</Trans>} retry={retry} />
+  );
+}
+
 const BLANK: Fields = { id: null, version: null, name: "", text: "" };
 
 /** One kind of saved text: the list with what to insert, and a person who may edit adds, changes and deletes. */
@@ -245,9 +251,7 @@ export function TextPanel({
     const item = mode.item;
     return <DeleteAsk name={item.name} onConfirm={() => remove(item)} onCancel={back} />;
   }
-  if (state.status === "loading") {
-    return <LoadingStatus label={<Trans id="composer.helpers.loading">Loading</Trans>} retry={reload} />;
-  }
+  if (state.status === "loading") return <Loading retry={reload} />;
   if (state.status === "failed") return <LoadFailure error={state.error} onRetry={reload} />;
   return (
     <Listing

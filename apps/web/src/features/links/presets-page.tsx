@@ -435,9 +435,10 @@ export function PresetsPage() {
   if (loaded.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="links.presets.loading">Loading UTM presets</Trans>}
         retry={loaded.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

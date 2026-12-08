@@ -77,9 +77,10 @@ function Items({ load }: { load: ReturnType<typeof useLoad<typeof calendarAnswer
     <div aria-busy={load.pending} data-testid="all-calendar" data-state={state.status}>
       {state.status === "loading" ? (
         <LoadingStatus
+          shape="month"
           label={<Trans id="all_clients.calendar.loading">Loading the planned posts</Trans>}
           retry={load.reload}
-          className="min-h-24"
+          reserve="min-h-24"
         />
       ) : null}
       {state.status === "failed" ? (

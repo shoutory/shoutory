@@ -108,7 +108,7 @@ export function ProvidersPage() {
         </Trans>
       </p>
       <SocialCredentials />
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="table">
         {(providers) =>
           providers.length === 0 ? (
             <EmptyState

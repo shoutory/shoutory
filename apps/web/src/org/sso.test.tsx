@@ -52,9 +52,9 @@ const WAITING = {
 const configWith = (over: object) => () => json({ data: { ...SSO_CONFIG, ...over } });
 
 describe("the company sign-in panel states", () => {
-  it("says Loading while the configuration is read", async () => {
+  it("holds a busy status region while the configuration is read", async () => {
     const { host } = await openPanel("owner", { ssoConfig: () => new Promise<Response>(() => undefined) });
-    expect(byText(host, 'p[role="status"]', "Loading")).toBeDefined();
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
   });
 
   it("shows a failed read as an error with a retry, never as an empty panel", async () => {

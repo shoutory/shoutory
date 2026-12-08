@@ -11,6 +11,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, LocalizedNumber } from "../../ui/localized";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
@@ -18,7 +19,6 @@ import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
 import { LabelChip } from "../labels/label-chip";
 import { NarrowFilters } from "../labels/narrow-filters";
-import { Late } from "../media/media-library";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
 import { type Names, useNames } from "./post-names";
 import { HeadlineWord, LocaleTag, Summary, TargetLabel } from "./post-words";
@@ -254,15 +254,9 @@ function Row({ row, ws, names }: { row: ListRow; ws: string; names: (id: string)
   );
 }
 
-function Skeleton() {
+function Loading({ retry }: { retry: () => void }) {
   return (
-    <Late label={<Trans id="posts.loading">Loading your posts</Trans>}>
-      <div data-testid="posts-skeleton" className="flex flex-col gap-3">
-        {["a", "b", "c"].map((key) => (
-          <div key={key} className="h-24 rounded-md bg-surface-sunken" />
-        ))}
-      </div>
-    </Late>
+    <LoadingStatus shape="rows" label={<Trans id="posts.loading">Loading your posts</Trans>} retry={retry} />
   );
 }
 
@@ -474,7 +468,7 @@ function Posts({ ws }: { ws: string }) {
           </Link>
         ) : null}
       </div>
-      {state.status === "loading" ? <Skeleton /> : null}
+      {state.status === "loading" ? <Loading retry={retry} /> : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
       {state.status === "ready" && state.rows.length === 0 ? (
         <Empty

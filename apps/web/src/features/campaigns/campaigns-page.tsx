@@ -351,9 +351,10 @@ export function CampaignsPage() {
   if (campaigns.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="campaigns.loading">Loading campaigns</Trans>}
         retry={campaigns.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

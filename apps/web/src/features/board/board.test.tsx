@@ -193,9 +193,10 @@ describe("the columns and their states", () => {
     stubPostApi({ workspaces: workspace("editor"), board: () => new Promise<Response>(() => undefined) });
     const { host } = await openApp(PATH);
     await settle();
-    expect(all(host, "board-skeleton")).toHaveLength(0);
+    const blocks = '[role="status"][aria-busy="true"] [aria-hidden="true"]';
+    expect(host.querySelectorAll(blocks)).toHaveLength(0);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
-    expect(all(host, "board-skeleton").length).toBeGreaterThan(0);
+    expect(host.querySelectorAll(blocks).length).toBeGreaterThan(0);
   });
 
   it("a column that failed shows its own retry beside columns that did not", async () => {

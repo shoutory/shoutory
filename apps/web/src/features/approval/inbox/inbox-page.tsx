@@ -347,9 +347,10 @@ function Body({
   if (state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="approval.inbox.loading">Loading the waiting requests</Trans>}
         retry={load.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

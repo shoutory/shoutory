@@ -5,7 +5,7 @@ import { GridList } from "react-aria-components";
 import type { ApiError } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
-import { Late } from "../media/media-library";
+import { LoadingStatus } from "../../ui/loading-status";
 import { BoardCard } from "./board-card";
 import { useColumnNames } from "./board-words";
 import type { ColumnState } from "./use-board";
@@ -21,15 +21,9 @@ interface Props {
   readonly loadMore: () => void;
 }
 
-function Skeleton() {
+function Loading({ retry }: { retry: () => void }) {
   return (
-    <Late label={<Trans id="board.loading">Loading the board</Trans>}>
-      <div data-testid="board-skeleton" className="flex flex-col gap-3">
-        {["a", "b"].map((key) => (
-          <div key={key} className="h-20 rounded-md bg-surface-sunken" />
-        ))}
-      </div>
-    </Late>
+    <LoadingStatus shape="rows" label={<Trans id="board.loading">Loading the board</Trans>} retry={retry} />
   );
 }
 
@@ -71,7 +65,7 @@ export function BoardColumnView(props: Props) {
       >
         {title}
       </h2>
-      {state.status === "loading" ? <Skeleton /> : null}
+      {state.status === "loading" ? <Loading retry={props.retry} /> : null}
       {state.status === "failed" ? <Failed name={name} error={state.error} retry={props.retry} /> : null}
       {state.status === "ready" ? (
         <p role="status" data-testid={`board-refresh-failed-${name}`} className="text-sm">

@@ -34,9 +34,9 @@ async function openMembers(role: string, api = {}) {
 const buttons = (row: HTMLElement) => [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
 
 describe("the organization members page states", () => {
-  it("says Loading while the people are read", async () => {
+  it("holds a busy status region while the people are read", async () => {
     const { host } = await openMembers("owner", { orgMembers: () => new Promise<Response>(() => undefined) });
-    expect(byText(host, 'p[role="status"]', "Loading")).toBeDefined();
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
   });
 
   it("shows a failed read as an error with a retry, never as an empty list", async () => {

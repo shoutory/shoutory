@@ -9,6 +9,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { TextField } from "../../ui/text-field";
 import { useSignIn } from "./channels-hub";
 import { SecretStep } from "./connect-secret";
@@ -352,8 +353,12 @@ function Body({ ws, onDone }: { ws: string; onDone: () => void }) {
   const { state, retry } = usePlatforms(ws);
   if (state.status === "loading") {
     return (
-      <div data-testid="wizard-state" data-state="loading" role="status" aria-busy="true">
-        <Trans id="connect.wizard.loading">Loading the platforms</Trans>
+      <div data-testid="wizard-state" data-state="loading">
+        <LoadingStatus
+          shape="form"
+          label={<Trans id="connect.wizard.loading">Loading the platforms</Trans>}
+          retry={retry}
+        />
       </div>
     );
   }

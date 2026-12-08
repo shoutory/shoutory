@@ -362,7 +362,7 @@ function ManageMembers({
           {...authCopy("link", read.state.error)}
         />
       ) : null}
-      <Listed state={state} reload={reload} reserve="min-h-56">
+      <Listed state={state} reload={reload} shape="table" reserve="min-h-56">
         {(members) => <MemberTable members={members} actor={actor} />}
       </Listed>
       <Invitations workspace={workspace} stamp={stamp} />

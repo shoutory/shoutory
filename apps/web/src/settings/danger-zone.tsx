@@ -158,7 +158,7 @@ function DangerBody({ workspace, name }: { workspace: string; name: string }) {
   const mayDelete = useCan(workspace, "workspace.danger");
   const grace = useGrace(workspace);
   return (
-    <Listed state={grace.state} reload={grace.reload}>
+    <Listed state={grace.state} reload={grace.reload} shape="form">
       {(state) => (
         <section className="flex max-w-prose flex-col gap-5">
           {state.purge_after !== null ? (

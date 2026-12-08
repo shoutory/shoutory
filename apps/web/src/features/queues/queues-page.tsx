@@ -138,9 +138,10 @@ export function QueuesPage() {
   if (queues.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="queues.loading">Loading queues</Trans>}
         retry={queues.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

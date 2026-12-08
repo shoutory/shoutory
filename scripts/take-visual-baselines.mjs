@@ -49,12 +49,16 @@ function download(runId, locale, prefixes, tmp) {
       cause: error,
     });
   }
-  const files = readdirSync(dir).filter((file) => wanted(file, locale, prefixes));
-  if (files.length === 0)
-    throw new Error(
-      `the ${locale} artifact has no ${locale} picture${prefixes.length ? ` for the screens ${prefixes.join(", ")}` : ""}`,
-    );
-  return files.map((file) => join(dir, file));
+  return readdirSync(dir)
+    .filter((file) => wanted(file, locale, prefixes))
+    .map((file) => join(dir, file));
+}
+
+// The screens asked for that no language has a picture of; a screen made in one language only is not one of them.
+export function unfound(files, prefixes) {
+  if (prefixes.length === 0) return files.length === 0 ? ["every screen"] : [];
+  const screens = new Set(files.map((file) => NAME.exec(file)?.groups?.screen));
+  return prefixes.filter((screen) => !screens.has(screen));
 }
 
 function copyAll(paths, report) {
@@ -76,8 +80,13 @@ function main() {
   const tmp = mkdtempSync(join(tmpdir(), "visual-baselines-"));
   const report = { added: [], changed: [], unchanged: 0 };
   try {
-    const downloaded = ["en", "ar"].map((locale) => download(runId, locale, prefixes, tmp));
-    copyAll(downloaded.flat(), report);
+    const downloaded = ["en", "ar"].flatMap((locale) => download(runId, locale, prefixes, tmp));
+    const missing = unfound(
+      downloaded.map((path) => basename(path)),
+      prefixes,
+    );
+    if (missing.length > 0) throw new Error(`no picture in any language for: ${missing.join(", ")}`);
+    copyAll(downloaded, report);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

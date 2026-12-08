@@ -73,7 +73,8 @@ export function ListBody<T>({
   showMore: () => void;
   children: (rows: T[]) => ReactNode;
 }) {
-  if (state.status === "loading") return <LoadingStatus label={loading} retry={retry} className="min-h-24" />;
+  if (state.status === "loading")
+    return <LoadingStatus shape="rows" label={loading} retry={retry} reserve="min-h-24" />;
   if (state.status === "failed") {
     if (state.error.state === "not_found") return <Missing />;
     if (state.error.state === "forbidden") return <ForbiddenPage />;

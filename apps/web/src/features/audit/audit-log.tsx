@@ -221,7 +221,11 @@ export function AuditLog({ base, workspaceColumn = false }: { base: string; work
     >
       <FilterBar filters={filters} onChange={setFilters} />
       {state.status === "loading" ? (
-        <LoadingStatus label={<Trans id="audit.loading">Loading the audit log</Trans>} retry={retry} />
+        <LoadingStatus
+          shape="table"
+          label={<Trans id="audit.loading">Loading the audit log</Trans>}
+          retry={retry}
+        />
       ) : null}
       {state.status === "failed" ? (
         <ErrorPanel

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { wanted } from "./take-visual-baselines.mjs";
+import { unfound, wanted } from "./take-visual-baselines.mjs";
 
 const cases = [
   ["en picture in the en artifact", "org-members-1440-en-dark-visual-linux.png", "en", [], true],
@@ -41,5 +41,27 @@ const cases = [
 for (const [name, file, locale, prefixes, expected] of cases) {
   test(name, () => {
     assert.equal(wanted(file, locale, prefixes), expected);
+  });
+}
+
+const AR_ONLY = [
+  "loading-posts-1440-ar-light-visual-linux.png",
+  "loading-posts-1440-ar-dark-visual-linux.png",
+];
+const unfoundCases = [
+  ["a screen that exists in one language only is found", AR_ONLY, ["loading-posts"], []],
+  [
+    "a screen found in no language is reported",
+    AR_ONLY,
+    ["loading-posts", "loading-media"],
+    ["loading-media"],
+  ],
+  ["no pictures at all is reported when no screen was named", [], [], ["every screen"]],
+  ["pictures found when no screen was named", AR_ONLY, [], []],
+];
+
+for (const [name, files, prefixes, expected] of unfoundCases) {
+  test(name, () => {
+    assert.deepEqual(unfound(files, prefixes), expected);
   });
 }

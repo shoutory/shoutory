@@ -209,7 +209,7 @@ function ManageRoles({ workspace, heading }: { workspace: Workspace; heading: { 
   };
   return (
     <>
-      <Listed state={state} reload={reload} reserve="min-h-56">
+      <Listed state={state} reload={reload} shape="table" reserve="min-h-56">
         {(roles) => (
           <>
             <RolesTable

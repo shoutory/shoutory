@@ -319,7 +319,7 @@ function Contacts({ workspace, stamp, onSent }: { workspace: Workspace; stamp: n
     requestPages,
   );
   return (
-    <Listed state={state} reload={reload}>
+    <Listed state={state} reload={reload} shape="table">
       {(contacts) =>
         contacts.length === 0 ? (
           <EmptyState kind="first-use" title={<Trans id="share_links.contacts_empty">No contacts yet</Trans>}>
@@ -431,7 +431,7 @@ function Grants({
   const [later, setLater] = useState<{ after: unknown; rows: Grant[]; cursor: string | null } | null>(null);
   const extra = later?.after === state ? later : null;
   return (
-    <Listed state={state} reload={reload}>
+    <Listed state={state} reload={reload} shape="table">
       {(first) => {
         const grants = [...first.data, ...(extra?.rows ?? [])];
         const cursor = extra ? extra.cursor : first.meta.next_cursor;

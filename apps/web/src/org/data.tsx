@@ -128,7 +128,7 @@ function Body({ organization, name }: { organization: string; name: string }) {
   const grace = useLoad(graceSchema, `/api/v1/organizations/${organization}/deletion`);
   const { refresh } = grace;
   return (
-    <Listed state={grace.state} reload={grace.reload}>
+    <Listed state={grace.state} reload={grace.reload} shape="form">
       {(state) => (
         <section className="flex max-w-prose flex-col gap-5">
           {state.purge_after !== null ? (

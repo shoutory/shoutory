@@ -108,7 +108,11 @@ function Body({ share, kind }: { share: ShareOpen; kind: ShareKind }) {
   switch (share.phase) {
     case "loading":
       return (
-        <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={() => void share.load()} />
+        <LoadingStatus
+          shape="detail"
+          label={<Trans id="system.loading">Loading</Trans>}
+          retry={() => void share.load()}
+        />
       );
     case "ready":
       return <ReadyView share={share} kind={kind} />;
@@ -171,7 +175,8 @@ function Branded({ children }: { children: ReactNode }) {
       clearTimeout(patience);
     };
   }, []);
-  if (view === null) return <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} />;
+  if (view === null)
+    return <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} />;
   if (view === "none") return <>{children}</>;
   return (
     <BrandProvider view={view} logo="/api/share/branding/logo">

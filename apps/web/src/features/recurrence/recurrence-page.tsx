@@ -221,9 +221,10 @@ export function RecurrencePage() {
   if (rules.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="recurring.loading">Loading recurring posts</Trans>}
         retry={rules.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

@@ -433,7 +433,7 @@ function Rows(props: { path: string; stamp: number; names: Providers; onRevoke: 
   const [later, setLater] = useState<{ after: unknown; rows: Row[]; cursor: string | null } | null>(null);
   const extra = later?.after === state ? later : null;
   return (
-    <Listed state={state} reload={reload}>
+    <Listed state={state} reload={reload} shape="table">
       {(first) => {
         const rows = [...first.data, ...(extra?.rows ?? [])];
         const cursor = extra ? extra.cursor : first.meta.next_cursor;

@@ -425,7 +425,7 @@ function Card({ row, context, focus }: { row: Channel; context: CardContext; foc
       <span
         aria-hidden="true"
         data-testid="card-initials"
-        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-sunken font-medium"
+        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 font-medium"
       >
         {initialsOf(row.display_name)}
       </span>
@@ -629,7 +629,7 @@ function ChannelsHub({ ws }: { ws: string }) {
         </p>
       ) : null}
       {state.status === "loading" ? (
-        <LoadingStatus label={LOADING} retry={tryAgain} className="min-h-64" />
+        <LoadingStatus shape="rows" label={LOADING} retry={tryAgain} reserve="min-h-64" />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={tryAgain} /> : null}
       {state.status === "ready" && state.rows.length > 0 ? (

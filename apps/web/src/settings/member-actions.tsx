@@ -8,6 +8,7 @@ import type { ApiError } from "../http/client";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
+import { type LoadingShape, LoadingStatus } from "../ui/loading-status";
 
 type Words = { what: ReactNode; meaning: ReactNode };
 
@@ -35,20 +36,25 @@ export function useHeadingFocus() {
 export function Listed<T>({
   state,
   reload,
+  shape,
   reserve,
   children,
 }: {
   state: Loaded<T>;
   reload: () => void;
+  shape: LoadingShape;
   /** A min-height class that keeps the room the loaded list will take, so what is below does not move. */
   reserve?: string;
   children: (data: T) => ReactNode;
 }) {
   if (state.status === "loading")
     return (
-      <p role="status" className={reserve}>
-        <Trans id="system.loading">Loading</Trans>
-      </p>
+      <LoadingStatus
+        label={<Trans id="system.loading">Loading</Trans>}
+        shape={shape}
+        retry={reload}
+        {...(reserve ? { reserve } : {})}
+      />
     );
   if (state.status === "failed")
     return (

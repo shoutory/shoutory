@@ -10,6 +10,7 @@ import { NotFoundPage } from "../pages/system-pages";
 import { useShellData, type Workspace } from "../shell/shell-data";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 
 const entitlement = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("unlimited") }),
@@ -51,11 +52,7 @@ function Row({ name, children }: { name: ReactNode; children: ReactNode }) {
 function Usage({ workspace }: { workspace: Workspace }) {
   const { state, reload } = useLoad(limits, `/api/v1/workspaces/${workspace.id}/entitlements`);
   if (state.status === "loading")
-    return (
-      <p role="status">
-        <Trans id="system.loading">Loading</Trans>
-      </p>
-    );
+    return <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
   if (state.status === "failed")
     return (
       <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />

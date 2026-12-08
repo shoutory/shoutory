@@ -125,7 +125,11 @@ function Body({ review }: { review: Review }) {
   switch (review.phase) {
     case "loading":
       return (
-        <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={() => void review.load()} />
+        <LoadingStatus
+          shape="detail"
+          label={<Trans id="system.loading">Loading</Trans>}
+          retry={() => void review.load()}
+        />
       );
     case "ready":
       return <ReadyView review={review} />;

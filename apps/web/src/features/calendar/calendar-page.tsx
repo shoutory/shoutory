@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ApiError } from "../../http/client";
 import { formatDate, tagOf } from "../../i18n/i18n";
@@ -10,7 +10,7 @@ import { Button } from "../../ui/button";
 import { Chevron } from "../../ui/chevron";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
-import { LoadingStatus } from "../../ui/loading-status";
+import { type LoadingShape, LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { useNames } from "../posts/post-names";
 import { refusalWords } from "../posts/post-words";
@@ -146,17 +146,55 @@ function Empty({ filtered, canEdit, onClear }: { filtered: boolean; canEdit: boo
   );
 }
 
+// The library lays its columns out a second time a moment after it first draws, so the grid waits two frames before it is
+// shown; the person sees its blocks until then, and nothing visible moves.
+function useSettled(ready: boolean): boolean {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!ready) {
+      setSettled(false);
+      return;
+    }
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setSettled(true));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [ready]);
+  return settled;
+}
+
+const LOADING_SHAPE: Record<View, LoadingShape> = { month: "month", week: "week", day: "rows", list: "rows" };
+
+// The region is as tall as a first view of the grid and nothing sits below it, so nothing moves when the grid replaces it.
+function GridArea(props: Parameters<typeof Grid>[0]) {
+  const { state, reload, view } = props.c;
+  const settled = useSettled(state.status === "done");
+  return (
+    <div className="relative min-w-0">
+      {settled || state.status === "failed" ? null : (
+        <LoadingStatus
+          shape={LOADING_SHAPE[view]}
+          label={<Trans id="calendar.loading">Loading the calendar</Trans>}
+          retry={reload}
+          reserve="min-h-[40rem]"
+        />
+      )}
+      {state.status === "done" ? (
+        <div className={settled ? undefined : "invisible absolute inset-x-0 top-0"}>
+          <Grid {...props} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Notes({ c, canEdit }: { c: ReturnType<typeof useCalendar>; canEdit: boolean }) {
   const { state } = c;
-  if (state.status === "loading") {
-    return (
-      <LoadingStatus
-        label={<Trans id="calendar.loading">Loading the calendar</Trans>}
-        retry={c.reload}
-        className="min-h-24"
-      />
-    );
-  }
+  if (state.status === "loading") return null;
   if (state.status === "failed") {
     const forbidden = state.error.state === "forbidden";
     return (
@@ -332,15 +370,13 @@ function Screen({ workspace }: { workspace: string }) {
       </p>
       {move.failure === null ? null : <MoveRefusal error={move.failure} />}
       {drag.failure === null ? null : <MoveRefusal error={drag.failure} />}
-      {c.state.status === "failed" ? null : (
-        <Grid
-          c={c}
-          names={names}
-          onOpen={setOpen}
-          movingId={move.movingId}
-          drag={gridDrag(c, drag, canEdit ? setEmpty : null)}
-        />
-      )}
+      <GridArea
+        c={c}
+        names={names}
+        onOpen={setOpen}
+        movingId={move.movingId}
+        drag={gridDrag(c, drag, canEdit ? setEmpty : null)}
+      />
       <Overlays
         workspace={workspace}
         c={c}

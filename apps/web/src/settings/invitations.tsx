@@ -131,7 +131,7 @@ export function Invitations({ workspace, stamp }: { workspace: Workspace; stamp:
       <h2 ref={heading.ref} tabIndex={-1} className="font-heading text-xl outline-none">
         <Trans id="invitations.title">Pending invitations</Trans>
       </h2>
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="table" reserve="min-h-24">
         {(invitations) =>
           invitations.length === 0 ? (
             <EmptyState

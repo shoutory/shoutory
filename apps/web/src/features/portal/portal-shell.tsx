@@ -145,7 +145,7 @@ export function PortalShellPage() {
   if (value === null) {
     return (
       <main id="main" className="mx-auto w-full max-w-3xl px-5 py-10">
-        <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
+        <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       </main>
     );
   }

@@ -208,7 +208,7 @@ function Screen({ onEnded }: { onEnded: () => void }) {
           </div>
         </div>
       ) : page === null ? (
-        <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
+        <LoadingStatus shape="form" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       ) : (
         <Body page={page} />
       )}

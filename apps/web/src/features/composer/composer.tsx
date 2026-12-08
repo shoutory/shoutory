@@ -7,6 +7,7 @@ import { type ApiError, request, requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { channelSchema, RECONNECTABLE } from "../channels/channel-facts";
 import { Composer, type Initial, type Refs } from "./composer-body";
 import {
@@ -46,11 +47,7 @@ function Failure({ error }: { error: ApiError }) {
 }
 
 function Loading() {
-  return (
-    <p role="status">
-      <Trans id="system.loading">Loading</Trans>
-    </p>
-  );
+  return <LoadingStatus shape="form" label={<Trans id="system.loading">Loading</Trans>} />;
 }
 
 // A new post may start with one channel named in the address, only a connected channel of this workspace.

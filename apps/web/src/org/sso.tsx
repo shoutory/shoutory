@@ -736,7 +736,7 @@ function Loaded({ org }: { org: Organization }) {
       <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
         <Trans id="org.sso.title">Company sign-in</Trans>
       </h1>
-      <Listed state={state} reload={reload} reserve="min-h-56">
+      <Listed state={state} reload={reload} shape="form" reserve="min-h-56">
         {(data) => <Panel org={org} data={data} reload={refresh} />}
       </Listed>
     </>

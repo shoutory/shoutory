@@ -8,6 +8,7 @@ import { safeReturnTo } from "../session/return-to";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, useActions } from "./auth-frame";
 
@@ -112,7 +113,10 @@ export function SocialButtons({ returnTo }: { returnTo: string | null }) {
   const { state: list } = useSocialProviders();
   const start = useProviderRedirect("/api/auth/social/start", safeReturnTo(returnTo));
   if (list.status === "failed" || (list.status === "done" && list.data.length === 0)) return null;
-  if (list.status === "loading") return <div className="min-h-24" aria-hidden="true" />;
+  if (list.status === "loading")
+    return (
+      <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} reserve="min-h-24" />
+    );
   return (
     <section
       aria-labelledby="social-heading"

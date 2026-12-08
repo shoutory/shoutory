@@ -13,6 +13,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { wordOf } from "../posts/post-facts";
 import { TargetLabel } from "../posts/post-words";
@@ -422,9 +423,11 @@ function Content(
   const { t } = useLingui();
   if (step.name === "loading") {
     return (
-      <p role="status" aria-busy="true">
-        <Trans id="channels.disconnect.loading">Checking what this channel is used for</Trans>
-      </p>
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="channels.disconnect.loading">Checking what this channel is used for</Trans>}
+        retry={props.onRetry}
+      />
     );
   }
   if (step.name === "unreadable") {

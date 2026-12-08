@@ -232,7 +232,7 @@ function Picture({ name, at }: { name: string; at: string | null }) {
     <span
       aria-hidden="true"
       data-testid="profile-picture"
-      className="inline-flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-sunken text-xl font-medium"
+      className="inline-flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2 text-xl font-medium"
     >
       {at && broken !== at ? (
         <img

@@ -20,6 +20,7 @@ import { Button } from "../ui/button";
 import { ColourField } from "../ui/colour-field";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { useFormatPrefs } from "../ui/localized";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
@@ -240,13 +241,12 @@ function Preview({ draft, org, colours }: { draft: Draft; org: Organization; col
         </div>
       ) : null}
       {bundle === null && !failed ? (
-        <p
-          role="status"
-          data-testid="branding-preview-waiting"
-          className="min-h-64 rounded-md border border-border p-4 text-text-muted"
-        >
-          <Trans id="org.branding.preview.loading">Loading the preview</Trans>
-        </p>
+        <div data-testid="branding-preview-waiting" className="min-h-64 rounded-md border border-border p-4">
+          <LoadingStatus
+            shape="detail"
+            label={<Trans id="org.branding.preview.loading">Loading the preview</Trans>}
+          />
+        </div>
       ) : null}
       {bundle === null ? null : (
         <I18nProvider i18n={bundle}>
@@ -779,7 +779,7 @@ function Loaded({ org }: { org: Organization }) {
           those pages do not change.
         </Trans>
       </p>
-      <Listed state={state} reload={reload} reserve="min-h-56">
+      <Listed state={state} reload={reload} shape="form" reserve="min-h-56">
         {(data) => <BrandingForm key={org.id} org={org} data={data} reload={refresh} />}
       </Listed>
     </>

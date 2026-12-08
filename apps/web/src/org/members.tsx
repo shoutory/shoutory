@@ -407,7 +407,7 @@ function Invitations({
       <h2 className="font-heading text-xl">
         <Trans id="invitations.title">Pending invitations</Trans>
       </h2>
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="table" reserve="min-h-24">
         {(invitations) =>
           invitations.length === 0 ? (
             <EmptyState
@@ -461,7 +461,7 @@ function ManageMembers({
   );
   return (
     <>
-      <Listed state={state} reload={reload} reserve="min-h-56">
+      <Listed state={state} reload={reload} shape="table" reserve="min-h-32">
         {(members) => (
           <MemberTable
             org={org}
@@ -498,7 +498,7 @@ function Members({ org }: { org: Organization }) {
           <Trans id="org.members.title">Organization members</Trans>
         </h1>
         {canManage ? (
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
             <Link to={`/o/${org.id}/sso`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
               <Trans id="org.sso.title">Company sign-in</Trans>
             </Link>

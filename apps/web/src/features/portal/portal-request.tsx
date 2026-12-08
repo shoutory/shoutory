@@ -352,7 +352,7 @@ export function RequestPage() {
     return <PortalFailure error={state.error} onRetry={reload} />;
   }
   if (state.status === "loading") {
-    return <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
+    return <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
   }
   return <Loaded view={state.data} reload={refresh} />;
 }

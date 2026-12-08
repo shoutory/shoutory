@@ -172,7 +172,7 @@ export function UsersPage() {
       <h1 className="font-heading text-2xl">
         <Trans id="admin.users.title">Users</Trans>
       </h1>
-      <Listed state={load.state} reload={load.reload}>
+      <Listed state={load.state} reload={load.reload} shape="table">
         {(users) => <UserTable users={users} refresh={load.refresh} />}
       </Listed>
     </>

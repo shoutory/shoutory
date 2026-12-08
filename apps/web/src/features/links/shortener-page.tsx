@@ -78,9 +78,10 @@ export function ShortenerPage() {
   if (loaded.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="form"
         label={<Trans id="links.shortener.loading">Loading shortener settings</Trans>}
         retry={loaded.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

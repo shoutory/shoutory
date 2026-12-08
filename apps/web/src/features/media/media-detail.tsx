@@ -11,6 +11,7 @@ import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { useSignIn } from "../channels/channels-hub";
 import {
@@ -32,7 +33,7 @@ import {
   UNKNOWN_STATE,
 } from "./media";
 import { type EditHandlers, MediaActions } from "./media-edit";
-import { KindIcon, Late } from "./media-library";
+import { KindIcon } from "./media-library";
 
 type DetailState =
   | { status: "loading" }
@@ -180,7 +181,7 @@ function useFit(base: string, onNotReady: () => boolean) {
 function Preview({ medium, ws }: { medium: Detail; ws: string }) {
   const [broken, setBroken] = useState(false);
   return (
-    <div className="flex aspect-video w-full max-w-md items-center justify-center overflow-hidden rounded-md bg-surface-sunken">
+    <div className="flex aspect-video w-full max-w-md items-center justify-center overflow-hidden rounded-md bg-surface-2">
       {hasThumb(medium) && !broken ? (
         <img
           data-testid="detail-thumb"
@@ -386,9 +387,11 @@ function FitSection({ fit, names }: FitSectionProps) {
         </Button>
       </div>
       {state.status === "loading" ? (
-        <p role="status">
-          <Trans id="media.fit.loading">Checking your channels</Trans>
-        </p>
+        <LoadingStatus
+          shape="rows"
+          label={<Trans id="media.fit.loading">Checking your channels</Trans>}
+          retry={fit.checkAgain}
+        />
       ) : null}
       {state.status === "failed" ? (
         <div data-testid="fit-error" role="alert">
@@ -511,12 +514,11 @@ function MediaDetail({ ws, id }: { ws: string; id: string }) {
     <div data-testid="media-detail-state" data-state={state.status} className="flex flex-col gap-5">
       <BackLink ws={ws} />
       {state.status === "loading" ? (
-        <Late label={<Trans id="media.detail.loading">Loading this file</Trans>}>
-          <div
-            data-testid="media-detail-skeleton"
-            className="aspect-video w-full max-w-md rounded-md bg-surface-sunken"
-          />
-        </Late>
+        <LoadingStatus
+          shape="detail"
+          label={<Trans id="media.detail.loading">Loading this file</Trans>}
+          retry={readAgain}
+        />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} busy={state.busy} retry={readAgain} /> : null}
       {state.status === "ready" ? (

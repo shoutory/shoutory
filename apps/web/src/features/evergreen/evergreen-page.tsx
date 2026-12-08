@@ -474,9 +474,10 @@ export function EvergreenPage() {
   if (pools.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="evergreen.loading">Loading pools</Trans>}
         retry={pools.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

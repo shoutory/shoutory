@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { inPage, openScreen } from "../support/quality";
+import { inPage, openScreen, qualityRun } from "../support/quality";
 import { ERROR_PAGES, LOCALES, openErrorPage, SCREENS, THEMES } from "../support/screens";
 import { freezeVolatileValues, masksFor } from "../support/visual";
 
@@ -44,5 +44,64 @@ for (const locale of LOCALES) {
         });
       }
     }
+  }
+}
+
+// One screen per loading shape, held on its own list request while the shell around it loads, so the picture shows the
+// placeholder in the frame it will fill. Arabic at desktop width, in both themes.
+const POST = "0190a000-0000-7000-8000-0000000000f9";
+const HELD = [
+  [
+    "posts",
+    (w: string) => `/w/${w}/posts`,
+    (path: string, w: string) => path.endsWith(`/workspaces/${w}/posts`),
+  ],
+  [
+    "media",
+    (w: string) => `/w/${w}/media`,
+    (path: string, w: string) => path.endsWith(`/workspaces/${w}/media`),
+  ],
+  [
+    "org-members",
+    (_: string, o: string) => `/o/${o}/members`,
+    (path: string, _: string, o: string) => path.endsWith(`/organizations/${o}/members`),
+  ],
+  [
+    "general",
+    (w: string) => `/w/${w}/settings/general`,
+    (path: string, w: string) => path.endsWith(`/api/v1/workspaces/${w}`),
+  ],
+  [
+    "post-detail",
+    (w: string) => `/w/${w}/posts/${POST}`,
+    (path: string, w: string) => path.endsWith(`/workspaces/${w}/posts/${POST}`),
+  ],
+  [
+    "calendar",
+    (w: string) => `/w/${w}/calendar`,
+    (path: string, w: string) => path.endsWith(`/workspaces/${w}/calendar`),
+  ],
+] as const;
+
+for (const theme of THEMES) {
+  for (const [id, path, held] of HELD) {
+    test(`visual: the loading-${id} screen matches its baseline (1440 px, ar, ${theme})`, async ({
+      browser,
+    }) => {
+      const { context } = await qualityRun(browser);
+      const viewport = { width: 1440, height: 900 };
+      await inPage(browser, { audience: "founder", locale: "ar", theme, viewport }, async (page) => {
+        await page.route(
+          (url) => held(url.pathname, context.workspace, context.organization),
+          () => new Promise<void>(() => undefined),
+        );
+        await page.goto(path(context.workspace, context.organization));
+        // The page's own heading is what the route's pending frame never has, so waiting for it skips that frame.
+        await page.locator("main h1").first().waitFor();
+        await page.locator('main [role="status"][aria-busy="true"] [aria-hidden="true"]').first().waitFor();
+        await settle(page);
+        await shot(page, `loading-${id}-1440-ar-${theme}`, masksFor(page, id, true));
+      });
+    });
   }
 }

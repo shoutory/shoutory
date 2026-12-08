@@ -256,7 +256,11 @@ export function ConvertDialog({
             onRetry={onRetry}
           />
         ) : channels === null ? (
-          <LoadingStatus label={<Trans id="ideas.convert.loading">Loading channels</Trans>} retry={onRetry} />
+          <LoadingStatus
+            shape="form"
+            label={<Trans id="ideas.convert.loading">Loading channels</Trans>}
+            retry={onRetry}
+          />
         ) : (
           <ChannelChoice channels={usable} picked={picked} onChange={setPicked} />
         )}

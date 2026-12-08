@@ -10,6 +10,7 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
 import { useSignIn } from "../channels/channels-hub";
@@ -213,7 +214,7 @@ function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
   return (
     <div className="flex gap-3 sm:flex-col">
       {selectable ? <SelectBox /> : null}
-      <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-sunken sm:aspect-square sm:size-auto">
+      <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-2 sm:aspect-square sm:size-auto">
         {hasThumb(media) ? (
           <img
             data-testid="tile-thumb"
@@ -442,36 +443,6 @@ function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }
   );
 }
 
-const SKELETON_DELAY_MS = 300;
-const SKELETON_TILES = ["a", "b", "c", "d", "e", "f"];
-
-// The placeholder shows only when a read is slow, so a fast read never flashes it.
-export function Late({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), SKELETON_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <div role="status" aria-busy="true" className="flex flex-col gap-3">
-      <span className="sr-only">{label}</span>
-      {late ? children : null}
-    </div>
-  );
-}
-
-function Loading() {
-  return (
-    <Late label={<Trans id="media.loading">Loading your media</Trans>}>
-      <div data-testid="media-skeleton" className={GRID}>
-        {SKELETON_TILES.map((key) => (
-          <div key={key} className="h-20 rounded-md bg-surface-sunken sm:aspect-square sm:h-auto" />
-        ))}
-      </div>
-    </Late>
-  );
-}
-
 function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
   return (
     <div className="flex flex-col items-start gap-3">
@@ -525,7 +496,13 @@ function MediaLibrary({ ws }: { ws: string }) {
           heading={heading}
         />
       ) : null}
-      {state.status === "loading" ? <Loading /> : null}
+      {state.status === "loading" ? (
+        <LoadingStatus
+          shape="cards"
+          label={<Trans id="media.loading">Loading your media</Trans>}
+          retry={() => setAttempt((now) => now + 1)}
+        />
+      ) : null}
       {state.status === "failed" ? (
         <Failed error={state.error} retry={() => setAttempt((now) => now + 1)} />
       ) : null}

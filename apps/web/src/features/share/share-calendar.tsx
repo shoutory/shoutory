@@ -178,7 +178,7 @@ function Screen({ onEnded }: { onEnded: () => void }) {
           </div>
         </div>
       ) : items === null ? (
-        <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
+        <LoadingStatus shape="month" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       ) : items.length === 0 ? (
         <EmptyState
           kind="cleared"

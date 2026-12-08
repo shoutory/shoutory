@@ -94,7 +94,7 @@ export function ReleasesPage() {
       <h1 className="font-heading text-2xl">
         <Trans id="admin.releases.title">Releases</Trans>
       </h1>
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="detail">
         {(system) => <Details system={system} />}
       </Listed>
       <section data-kind="update-notice" className="max-w-prose text-text-muted">

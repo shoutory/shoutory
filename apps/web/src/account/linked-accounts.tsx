@@ -141,9 +141,10 @@ export function LinkedAccounts() {
   if (accounts.state.status === "loading" || offered.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="system.loading">Loading</Trans>}
         retry={accounts.reload}
-        className="min-h-24"
+        reserve="min-h-24"
       />
     );
   }

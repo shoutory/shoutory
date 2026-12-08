@@ -130,6 +130,7 @@ export function TurnOffDialog({
         ) : null}
         {count === null && !failed ? (
           <LoadingStatus
+            shape="rows"
             label={<Trans id="approval.off.loading">Counting the posts that are waiting</Trans>}
             retry={retry}
           />

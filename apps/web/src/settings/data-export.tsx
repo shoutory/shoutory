@@ -49,7 +49,7 @@ function Files({ workspace, id }: { workspace: string; id: string }) {
   const base = `/api/v1/workspaces/${workspace}/data-exports/${id}/files`;
   const load = useLoad(manifest, `${base}/manifest.json`, 0, readFile);
   return (
-    <Listed state={load.state} reload={load.reload}>
+    <Listed state={load.state} reload={load.reload} shape="rows">
       {(files) => (
         <ul className="flex flex-col gap-1">
           {[{ table: "manifest" }, ...files.files].map(({ table }) => {
@@ -186,7 +186,7 @@ export function DataExportPage() {
             </Trans>
           </p>
           <RequestButton workspace={ws} onRequested={load.reload} />
-          <Listed state={load.state} reload={load.reload}>
+          <Listed state={load.state} reload={load.reload} shape="table">
             {(rows) => <ExportList workspace={ws} rows={rows} refresh={load.refresh} />}
           </Listed>
         </section>

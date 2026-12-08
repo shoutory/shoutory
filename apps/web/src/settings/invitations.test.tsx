@@ -38,7 +38,7 @@ describe("the Invite control while the members list loads", () => {
   it("is rendered and enabled above the list, so it does not move when the list arrives", async () => {
     const { host } = await openMembers("admin", { members: () => new Promise<Response>(() => undefined) });
     const button = byText(host, "button", "Invite");
-    const loading = byText(host, 'p[role="status"]', "Loading");
+    const loading = host.querySelector('[role="status"][aria-busy="true"]') as HTMLElement;
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

@@ -328,10 +328,11 @@ describe("what never reaches the screen", () => {
 describe("reading the post", () => {
   it("a slow first read shows a placeholder after 300 ms, not before", async () => {
     const { host } = await visit({ postDetail: () => new Promise<Response>(() => undefined) });
-    expect(byId(host, "post-skeleton")).toBeNull();
+    const blocks = '[role="status"][aria-busy="true"] [aria-hidden="true"]';
+    expect(host.querySelector(blocks)).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 350));
     await settle();
-    expect(byId(host, "post-skeleton")).not.toBeNull();
+    expect(host.querySelector(blocks)).not.toBeNull();
   });
 
   it("a failed read shows the panel with its request id and reads again on Try again", async () => {

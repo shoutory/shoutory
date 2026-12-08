@@ -400,14 +400,6 @@ describe("a read that fails", () => {
     await settle();
     expect(all(host, "post-row")).toHaveLength(1);
   });
-
-  it("a slow first read shows placeholder rows after 300 ms, not before", async () => {
-    const { host } = await visit({ postList: () => new Promise<Response>(() => undefined) });
-    expect(byId(host, "posts-skeleton")).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    await settle();
-    expect(byId(host, "posts-skeleton")).not.toBeNull();
-  });
 });
 
 describe("what the list does not know or may not show", () => {

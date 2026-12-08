@@ -63,7 +63,7 @@ export function SignupSwitchPage() {
       <h1 className="font-heading text-2xl">
         <Trans id="admin.signup.title">Sign-up</Trans>
       </h1>
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="form">
         {(rows) => (
           <SignupSwitch initial={rows.find((row) => row.key === "signup_enabled")?.value === true} />
         )}

@@ -167,7 +167,7 @@ export function FlagsPage() {
       <h1 className="font-heading text-2xl">
         <Trans id="admin.flags.title">Feature flags</Trans>
       </h1>
-      <Listed state={state} reload={reload}>
+      <Listed state={state} reload={reload} shape="table">
         {(flags) => <FlagTable flags={flags} refresh={refresh} />}
       </Listed>
     </>

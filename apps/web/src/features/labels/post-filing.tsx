@@ -110,7 +110,14 @@ function LabelPicker({
     );
   }
   if (labels.state.status === "loading") {
-    return <LoadingStatus label={<Trans id="labels.loading">Loading labels</Trans>} retry={labels.reload} />;
+    return (
+      <LoadingStatus
+        shape="form"
+        label={<Trans id="labels.loading">Loading labels</Trans>}
+        retry={labels.reload}
+        reserve="min-h-8"
+      />
+    );
   }
   if (labels.state.data.length === 0) {
     return (
@@ -183,8 +190,10 @@ function CampaignChoice({
   if (campaigns.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="form"
         label={<Trans id="campaigns.loading">Loading campaigns</Trans>}
         retry={campaigns.reload}
+        reserve="min-h-16"
       />
     );
   }
@@ -237,8 +246,10 @@ export function SavedPostFiling({
   if (filing.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="form"
         label={<Trans id="labels.filing.loading">Loading labels and campaign</Trans>}
         retry={filing.reload}
+        reserve="min-h-24"
       />
     );
   }

@@ -285,7 +285,13 @@ export function IdeasPage() {
     );
   }
   if (ideas.state.status === "loading") {
-    return <LoadingStatus label={<Trans id="ideas.loading">Loading ideas</Trans>} retry={ideas.reload} />;
+    return (
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="ideas.loading">Loading ideas</Trans>}
+        retry={ideas.reload}
+      />
+    );
   }
   return (
     <Loaded

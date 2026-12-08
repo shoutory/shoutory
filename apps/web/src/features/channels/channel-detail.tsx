@@ -12,6 +12,7 @@ import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { DisconnectButton } from "./channel-disconnect";
@@ -266,9 +267,11 @@ function ChannelDetail({ ws, id }: { ws: string; id: string }) {
         <Trans id="channels.detail.back">All channels</Trans>
       </Link>
       {state.status === "loading" ? (
-        <div role="status" aria-busy="true">
-          <Trans id="channels.detail.loading">Loading this channel</Trans>
-        </div>
+        <LoadingStatus
+          shape="detail"
+          label={<Trans id="channels.detail.loading">Loading this channel</Trans>}
+          retry={retry}
+        />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
       {state.status === "ready" ? (

@@ -1,5 +1,4 @@
 import { REJECT_REASONS } from "@shoutory/core/media";
-import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Api,
@@ -127,13 +126,6 @@ describe("the media library page", () => {
     expect(tiles(host)).toHaveLength(state === "list" ? 2 : 0);
     expect(host.querySelector('[data-kind="first-use"] button')).toBeNull();
     expect(host.textContent).not.toContain("words the user must never see");
-  });
-
-  it("a slow first read shows placeholder tiles after 300 ms, not before", async () => {
-    const { host } = await visit({ mediaList: deferred().answer });
-    expect(byId(host, "media-skeleton")).toBeNull();
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(byId(host, "media-skeleton")).not.toBeNull();
   });
 
   it("a failed read names its request id and is read again by Try again", async () => {

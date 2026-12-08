@@ -10,6 +10,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { useTemporal } from "../../zones/zone-pair";
 import { cityOf } from "../../zones/zone-picker";
@@ -201,9 +202,10 @@ function ImpactDialog({
       title={<ImpactTitle action={action} name={queue.name} />}
     >
       {step.name === "loading" ? (
-        <p role="status">
-          <Trans id="queues.impact.loading">Checking what this changes</Trans>
-        </p>
+        <LoadingStatus
+          shape="rows"
+          label={<Trans id="queues.impact.loading">Checking what this changes</Trans>}
+        />
       ) : null}
       {step.name === "failed" ? (
         <ErrorPanel

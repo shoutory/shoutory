@@ -60,9 +60,9 @@ async function cloneEditor(api = {}) {
 }
 
 describe("the roles page states", () => {
-  it("says Loading while the roles are read", async () => {
+  it("holds a busy status region while the roles are read", async () => {
     const { host } = await openRoles("owner", { roles: () => new Promise<Response>(() => undefined) });
-    expect(byText(host, 'p[role="status"]', "Loading")).toBeDefined();
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
   });
 
   it("shows a failed read as an error with a retry, never as an empty list", async () => {

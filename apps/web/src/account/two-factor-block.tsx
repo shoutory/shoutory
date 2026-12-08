@@ -11,6 +11,7 @@ import { formatNumber, type Locale } from "../i18n/i18n";
 import { Banner } from "../ui/banner";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { TextField } from "../ui/text-field";
 import { useDigits } from "./prefs";
 import { CodesStep, StepHeading } from "./recovery-codes";
@@ -117,9 +118,12 @@ export function TwoFactorBlock() {
       </StepHeading>
       {loaded.status === "loading" ? (
         // The room of the settled block (the status, the codes left and the button), so the devices below stay put.
-        <p role="status" className="min-h-28">
-          <Trans id="system.loading">Loading</Trans>
-        </p>
+        <LoadingStatus
+          shape="form"
+          label={<Trans id="system.loading">Loading</Trans>}
+          retry={reload}
+          reserve="min-h-28"
+        />
       ) : null}
       {loaded.status === "failed" ? (
         <ErrorPanel focusOnMount error={loaded.error} onRetry={reload} {...authCopy("link", loaded.error)} />

@@ -27,6 +27,7 @@ describe("the states of the calendar", () => {
   it("is busy while the first read is out", async () => {
     await openCalendar(WEEK, () => new Promise<Response>(() => undefined));
     expect(document.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
+    expect(byId("calendar-grid")).toBeNull();
   });
 
   it("invites the first post when nothing is scheduled, and says nothing of a filter", async () => {
@@ -79,6 +80,36 @@ describe("the states of the calendar", () => {
     await openCalendar(WEEK, () => answerOf(SEEDED, true));
     await waitForCards();
     expect(text()).toContain("Only the first 1000 posts of these days are shown");
+  });
+});
+
+describe("what the calendar shows while the first read is out", () => {
+  it.each([
+    ["month", 42],
+    ["week", 49],
+    ["day", 5],
+    ["list", 5],
+  ])("draws the shape of the %s view: %i blocks", async (view, expected) => {
+    await openCalendar(
+      `/w/w1/calendar?view=${view}&date=2026-12-02`,
+      () => new Promise<Response>(() => undefined),
+    );
+    const wrapper = await vi.waitFor(() => {
+      const found = document.querySelector('[role="status"][aria-busy="true"] > [aria-hidden="true"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    });
+    const blocks = [...wrapper.querySelectorAll("*")].filter((block) => block.children.length === 0);
+    expect(blocks).toHaveLength(expected);
+  });
+});
+
+describe("the grid after the first read", () => {
+  it("is drawn when the posts have arrived, and the busy region leaves only then", async () => {
+    await openCalendar(WEEK);
+    await waitForCards();
+    await vi.waitFor(() => expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull());
+    expect(byId("calendar-grid")).not.toBeNull();
   });
 });
 

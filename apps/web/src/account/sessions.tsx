@@ -7,6 +7,7 @@ import { request } from "../http/client";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { LocalizedDateTime } from "../ui/localized";
 import { StepHeading } from "./recovery-codes";
 import { useLoad } from "./use-load";
@@ -82,9 +83,7 @@ export function Sessions() {
         <Trans id="account.security.devices">Signed-in devices</Trans>
       </StepHeading>
       {state.status === "loading" ? (
-        <p role="status">
-          <Trans id="system.loading">Loading</Trans>
-        </p>
+        <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
       ) : null}
       {state.status === "failed" ? (
         <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />

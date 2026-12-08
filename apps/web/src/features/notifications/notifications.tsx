@@ -7,6 +7,7 @@ import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus } from "../../ui/loading-status";
 import { NoticeItem, type Shown, useMarkAllState, useMarkedSummary, useSentence } from "./notice-items";
 import {
   type NoticeList,
@@ -146,9 +147,11 @@ function Notices({ ws }: { ws: string }) {
         <MarkAll unread={count.unread} shown={shownOf(state)} marking={marking} />
       ) : null}
       {state.status === "loading" ? (
-        <div role="status" aria-busy="true">
-          <Trans id="notices.loading">Loading your notices</Trans>
-        </div>
+        <LoadingStatus
+          shape="rows"
+          label={<Trans id="notices.loading">Loading your notices</Trans>}
+          retry={retry}
+        />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
       {state.status === "ready" ? (

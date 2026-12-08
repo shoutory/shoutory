@@ -226,6 +226,7 @@ function QueueChoice({
   if (queues.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="evergreen.queues_loading">Loading queues</Trans>}
         retry={queues.reload}
       />
@@ -370,6 +371,7 @@ function PostChoices({
   if (posts.state.status === "loading") {
     return (
       <LoadingStatus
+        shape="rows"
         label={<Trans id="evergreen.posts_loading">Loading published posts</Trans>}
         retry={posts.reload}
       />

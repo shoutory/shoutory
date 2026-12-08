@@ -556,9 +556,10 @@ export function TargetsBlock({ workspace, kinds, zone }: { workspace: string; ki
       ) : null}
       {loaded.state.status === "loading" ? (
         <LoadingStatus
+          shape="form"
           label={<Trans id="settings.notifications.targets.loading">Loading the team chat targets</Trans>}
           retry={loaded.reload}
-          className="min-h-12"
+          reserve="min-h-12"
         />
       ) : null}
       {loaded.state.status === "done" ? (

@@ -238,7 +238,7 @@ function ListPage({ decided }: { decided: boolean }) {
   const { state, reload, refresh } = usePortalLoad(() => readList(decided), `list-${decided}`);
   if (state.status === "failed") return <PortalFailure error={state.error} onRetry={reload} />;
   if (state.status === "loading") {
-    return <LoadingStatus label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
+    return <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
   }
   return (
     <>

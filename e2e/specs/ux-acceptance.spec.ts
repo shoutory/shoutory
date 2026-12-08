@@ -39,12 +39,15 @@ test("the loading status stays quiet for 300 ms, then says loading, and offers a
   await page.clock.pauseAt(start + 1_000);
   await page.goto(`/w/${workspace.id}`, { waitUntil: "commit" });
   const status = page.locator('[role="status"][aria-busy="true"]');
+  const blocks = status.locator('[aria-hidden="true"]');
   await expect(status).toBeAttached();
-  await expect(status).toHaveText("");
+  await expect(blocks).toHaveCount(0);
   await page.clock.fastForward(299);
   await expect(status).toHaveText("");
+  await expect(blocks).toHaveCount(0);
   await page.clock.fastForward(1);
   await expect(status).not.toHaveText("");
+  await expect(blocks.first()).toBeAttached();
   await page.clock.fastForward(9_700);
   await expect(status.locator("button")).toBeVisible();
   release();
@@ -217,13 +220,23 @@ for (const screen of SCREENS) {
 // placeholder waits, so a slow machine's case is the case on every machine.
 const SHIFT_LIMIT = 0.1;
 const HOLD_MS = 600;
-for (const id of ["workspace", "members", "flags", "security"]) {
-  test(`the ${id} screen shifts less than ${SHIFT_LIMIT} while it loads, with its data held for ${HOLD_MS} ms`, async ({
+// Chrome scores a shift by what it moves inside the viewport, so the first view is what is judged. One screen per loading
+// shape (posts rows, media cards, organization members table, general settings form, post detail, calendar month) is
+// held in Arabic at a phone and a desktop width.
+const SHAPE_SCREENS = ["posts", "media", "org-members", "general", "post-detail", "calendar"];
+const SHIFT_CASES = [
+  ...["workspace", "members", "flags", "security"].map((id) => ({ id, locale: "en" as const, width: 0 })),
+  ...SHAPE_SCREENS.flatMap((id) => [390, 1440].map((width) => ({ id, locale: "ar" as const, width }))),
+];
+for (const { id, locale, width } of SHIFT_CASES) {
+  const where = width === 0 ? "" : ` in ${locale} at ${width} px`;
+  test(`the ${id} screen${where} shifts less than ${SHIFT_LIMIT} while it loads, with its data held for ${HOLD_MS} ms`, async ({
     browser,
   }) => {
     const screen = SCREENS.find((entry) => entry.id === id);
     if (!screen) throw new Error(`no screen ${id}`);
-    await inPage(browser, { audience: "founder", locale: "en", theme: "light" }, async (page) => {
+    const view = width === 0 ? {} : { viewport: { width, height: 900 } };
+    await inPage(browser, { audience: "founder", locale, theme: "light", ...view }, async (page) => {
       // The faces too: a face that arrives late replaces the fallback and can move every line of text.
       await page.route(/\/api\/|\.woff2?$/, async (route) => {
         await new Promise((done) => setTimeout(done, HOLD_MS));
