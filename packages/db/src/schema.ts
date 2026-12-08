@@ -181,7 +181,6 @@ export const instanceAdmins = app.table("instance_admins", {
     .primaryKey()
     .references(() => authUser.id, { onDelete: "cascade" }),
   grantedBy: uuid("granted_by"),
-  grantedAt: stamp("granted_at").notNull().defaultNow(),
 });
 
 // The runtime role reads these tables; organization and membership writes come from definer functions.
@@ -191,7 +190,6 @@ export const organizations = app.table("organizations", {
   slug: text("slug").notNull().unique(),
   type: text("type").notNull(),
   region: text("region").notNull().default("default"),
-  planRef: text("plan_ref"),
   deletionRequestedAt: stamp("deletion_requested_at"),
   auditRetentionFloorMonths: integer("audit_retention_floor_months").notNull().default(12),
   ssoSessionMaxHours: integer("sso_session_max_hours").notNull().default(12),
@@ -1013,7 +1011,6 @@ export const approvalGrants = app.table("approval_grants", {
   kind: text("kind").notNull(),
   fingerprint: text("fingerprint").notNull(),
   manifestDigest: text("manifest_digest").notNull(),
-  grantedAt: stamp("granted_at").notNull().default(sql`clock_timestamp()`),
   consumedAt: stamp("consumed_at"),
   consumedByOperationId: uuid("consumed_by_operation_id"),
   revokedAt: stamp("revoked_at"),

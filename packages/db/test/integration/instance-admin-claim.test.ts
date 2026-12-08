@@ -46,8 +46,7 @@ function useClaimDatabase(): Claim {
       withAdminClient(
         env,
         db.name,
-        async (admin) =>
-          (await admin.query("SELECT user_id, granted_by FROM app.instance_admins ORDER BY granted_at")).rows,
+        async (admin) => (await admin.query("SELECT user_id, granted_by FROM app.instance_admins")).rows,
       ),
   };
 }

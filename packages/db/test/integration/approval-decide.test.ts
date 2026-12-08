@@ -167,7 +167,7 @@ describe("undoing a decision", () => {
     const second = await decide(U.approver, h);
     expect(second.rows[0]).toMatchObject({ outcome: "approved" });
     const grants = await t.rows(
-      "SELECT revoke_reason FROM app.approval_grants WHERE request_id = $1 ORDER BY granted_at, id",
+      "SELECT revoke_reason FROM app.approval_grants WHERE request_id = $1 ORDER BY revoked_at NULLS LAST",
       [h.request],
     );
     expect(grants).toEqual([{ revoke_reason: "decision_undone" }, { revoke_reason: null }]);
