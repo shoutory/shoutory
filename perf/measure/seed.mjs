@@ -273,7 +273,7 @@ export const seedMedia = (workspace, count, author) => `
 INSERT INTO app.media_assets (workspace_id, object_key, file_name, mime, byte_size, sha256, state, source, created_by)
 SELECT '${workspace}', 'ws/${workspace}/measure-' || g, 'measure-' || g || '.png', 'image/png', 1000,
        sha256(convert_to('${workspace} ' || g, 'UTF8')), 'ready', 'upload', '${author}'
-  FROM generate_series(1, ${count}) AS g`;
+  FROM generate_series(1, ${count}) AS g;`;
 
 async function workspaceCount(client) {
   return Number((await client.query("SELECT count(*) AS n FROM app.workspaces")).rows[0].n);

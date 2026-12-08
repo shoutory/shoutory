@@ -2,7 +2,10 @@
 // image in CI, never installed, bundled or shipped). The script writes one file per scenario with each stage's p95,
 // failure rate and request count; the breakpoint is read from those.
 import { spawn, spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { LIMITS } from "./summary.mjs";
+
+const OUTPUT_BYTES = 64 * 1024;
 
 /** The scenarios, in the order they run. A scenario with no `reason` is run; one with a reason says why it is not. */
 export const SCENARIOS = [
@@ -22,12 +25,14 @@ const THRESHOLDS_CROSSED = 99;
 const POLL_MS = 5000;
 
 /** The `docker run` arguments of one scenario; the work folder is read-only and the output folder is the only one written. */
-export function k6Args({ image, scenario, stages, baseUrl, origin, workDir, outDir, scriptDir, name }) {
+export function k6Args({ image, scenario, stages, baseUrl, origin, workDir, outDir, scriptDir, name, user }) {
   return [
     "run",
     "--rm",
     "--name",
     name,
+    // The image's own user cannot write into a folder the caller made; a summary it cannot write is only logged.
+    ...(user ? ["--user", user] : []),
     "--network",
     "host",
     "-e",
@@ -77,6 +82,21 @@ export function breakpointOf(result) {
   };
 }
 
+/**
+ * The summary row of one scenario: the highest rate that held. It is a pass when some stage held and the load generator
+ * was not the limit, and it says whether the ramp reached a breakpoint or held to its top.
+ */
+export function breakpointRow(scenario, { heldRate, failedRate, reachedBreakpoint, invalid }) {
+  return {
+    name: `k6 ${scenario} breakpoint`,
+    value: heldRate,
+    unit: "sessions per second",
+    pass: heldRate !== null && !invalid,
+    reachedBreakpoint,
+    failedRate,
+  };
+}
+
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // docker stats prints "12.34%": the share of one core, so it can pass 100 on a container with several.
@@ -98,9 +118,15 @@ export async function runScenario({
   read,
   shouldStop = async () => false,
   log = () => undefined,
+  outputFile,
 }) {
-  const child = spawn("docker", args, { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
   let errors = "";
+  let output = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.on("data", (piece) => {
+      output = (output + piece).slice(-OUTPUT_BYTES);
+    });
   child.stderr.on("data", (piece) => {
     errors = (errors + piece).slice(-2000);
   });
@@ -118,6 +144,8 @@ export async function runScenario({
     }
   }
   const code = await exited;
+  // k6 only logs a summary it could not write, so what it said is kept for the one reading a missing file.
+  if (outputFile) writeFileSync(outputFile, `exit ${code}\n${output}`);
   if (code !== 0 && code !== THRESHOLDS_CROSSED && !stoppedBySampler)
     throw new Error(`k6 ended with ${code}: ${errors.trim().slice(-400)}`);
   const result = read();

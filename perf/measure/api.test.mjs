@@ -31,6 +31,19 @@ async function serve(delays) {
   return { call, seen, stop: () => server.close() };
 }
 
+test("the link is opened with the nonce the page answers inside its data envelope", async () => {
+  const sent = [];
+  const call = async (method, path, body, cookie) => {
+    sent.push({ method, path, body, cookie });
+    return path === "/api/portal/page"
+      ? { jar: ["nonce=abc"], json: { data: { nonce: "n-from-page" } } }
+      : { jar: ["device=1"], json: { data: {} } };
+  };
+  assert.equal(await openPortal({ call, link: "http://app.test/review#token=tok" }), "device=1");
+  assert.deepEqual(sent[1].body, { token: "tok", nonce: "n-from-page", remember: false });
+  assert.equal(sent[1].cookie, "nonce=abc");
+});
+
 const ctxOf = (call) => ({
   call,
   ids: IDS,

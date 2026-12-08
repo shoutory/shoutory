@@ -281,7 +281,9 @@ const XMIN = `
 
 export async function startStackFor(stackModule, simulatorModule) {
   const files = await simulatorModule.prepareSimulators();
-  const stack = stackModule.startStack(stackModule.flagRemovalDate(), files.env);
+  const removeBy = stackModule.flagRemovalDate();
+  const stack = stackModule.startStack(removeBy, files.env);
+  process.env[stackModule.REMOVE_BY_VARIABLE] = removeBy;
   simulatorModule.publishSimulators(files, {
     port: stack.simulatorPort,
     controlPort: stack.controlPort,

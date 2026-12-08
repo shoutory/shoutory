@@ -3,11 +3,12 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createRun, guarded, phase } from "./phases.mjs";
+import { createRun, exitCode, guarded, phase, phaseAfter } from "./phases.mjs";
 
-function newRun() {
+function newRun(extra = {}) {
   const out = mkdtempSync(join(tmpdir(), "measure-phases-"));
   const run = createRun({
+    ...extra,
     scale: {},
     out,
     disk: ".",
@@ -32,6 +33,86 @@ test("a phase whose work never ends is cut at its deadline, marked incomplete an
     );
     assert.match(run.phases[0].note, /deadline/);
     assert.equal(summary().phases.length, 2);
+  } finally {
+    done();
+  }
+});
+
+test("work that is not async is a phase too: its result is kept and its throw is a failed phase", async () => {
+  const { run, done } = newRun();
+  try {
+    assert.deepEqual(await phase(run, "sync-ok", 1, () => ({ value: 1 })), { value: 1 });
+    await phase(run, "sync-throws", 1, () => {
+      throw new Error("plain throw");
+    });
+    assert.deepEqual(
+      run.phases.map((one) => [one.name, one.status, one.note]),
+      [
+        ["sync-ok", "complete", null],
+        ["sync-throws", "failed", "plain throw"],
+      ],
+    );
+  } finally {
+    done();
+  }
+});
+
+test("a phase that needs the setup is skipped, with the reason, when the setup did not complete", async () => {
+  const { run, done } = newRun();
+  try {
+    await phase(run, "setup", 1, async () => {
+      throw new Error("the database did not come up");
+    });
+    let started = false;
+    await phaseAfter(run, "setup", "approval", 1, async () => {
+      started = true;
+    });
+    assert.equal(started, false);
+    assert.deepEqual(
+      run.phases.map((one) => [one.name, one.status, one.note]),
+      [
+        ["setup", "failed", "the database did not come up"],
+        ["approval", "skipped", "setup did not complete"],
+      ],
+    );
+  } finally {
+    done();
+  }
+});
+
+test("the run's own deadline is the minutes it was given, not a fixed one", () => {
+  const { run, done } = newRun({ minutes: 5 });
+  try {
+    assert.ok(run.deadline - Date.now() <= 5 * 60_000);
+  } finally {
+    done();
+  }
+});
+
+test("the exit code is 1 when a phase failed or the run threw, and 0 otherwise", async () => {
+  const { run, done } = newRun();
+  try {
+    await phase(run, "ok", 1, async () => undefined);
+    await phase(run, "cut", 0.001, () => new Promise(() => undefined));
+    assert.equal(exitCode(run), 0);
+    await phase(run, "bad", 1, async () => {
+      throw new Error("x");
+    });
+    assert.equal(exitCode(run), 1);
+    run.phases.pop();
+    run.failed = "threw";
+    assert.equal(exitCode(run), 1);
+  } finally {
+    done();
+  }
+});
+
+test("a phase that needs the setup runs when the setup completed", async () => {
+  const { run, done } = newRun();
+  try {
+    await phase(run, "setup", 1, async () => undefined);
+    await phaseAfter(run, "setup", "approval", 1, async () => undefined);
+    assert.equal(run.phases[1].status, "complete");
   } finally {
     done();
   }

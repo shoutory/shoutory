@@ -49,6 +49,18 @@ test("the global setup probe fails and names the lookup patch when the app's nam
   assert.match(probeRun(`async () => ({ address: "127.0.0.1", family: 4 })`).stdout, /^resolved/);
 });
 
+test("routing the app's name to loopback makes Node's lookup find it and leaves other names alone", () => {
+  const script = `import dns from "node:dns"; import { routeAppNameToLoopback } from ${JSON.stringify(PROBE)};
+    routeAppNameToLoopback("app.shoutory.test");
+    Promise.all([dns.promises.lookup("app.shoutory.test"), dns.promises.lookup("127.0.0.2")])
+      .then((found) => console.log(found.map((one) => one.address).join(" ")), (error) => console.log(error.message));`;
+  const ran = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  assert.match(ran.stdout, /^127\.0\.0\.1 127\.0\.0\.2/);
+});
+
 test("a failing global setup prints its own error, even on a warm module cache", () => {
   integrationRun();
   const output = integrationRun();

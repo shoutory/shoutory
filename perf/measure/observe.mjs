@@ -6,7 +6,7 @@
 // never logged (a statement's values are customer content). auto_explain is sampled so the lean breakpoint pass is not
 // slowed by per-node timing.
 export const OVERLAY = {
-  shared_preload_libraries: "pg_stat_statements,auto_explain",
+  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
   "pg_stat_statements.track": "all",
   compute_query_id: "on",
   track_io_timing: "on",
@@ -20,8 +20,16 @@ export const OVERLAY = {
   log_parameter_max_length_on_error: "0",
 };
 
+// A list setting takes one quoted name per item: a single quoted "a,b" is read as one library called "a,b".
+// https://www.postgresql.org/docs/18/sql-altersystem.html (read 2026-12-08)
 export const overlaySql = () =>
-  Object.entries(OVERLAY).map(([name, value]) => `ALTER SYSTEM SET ${name} = '${value}'`);
+  Object.entries(OVERLAY).map(
+    ([name, value]) =>
+      `ALTER SYSTEM SET ${name} = ${[value]
+        .flat()
+        .map((one) => `'${one}'`)
+        .join(", ")}`,
+  );
 
 const TABLE_COUNTERS = ["n_tup_ins", "n_tup_upd", "n_tup_del", "n_tup_hot_upd"];
 const WAL_COUNTERS = ["wal_records", "wal_fpi", "wal_bytes", "wal_buffers_full"];

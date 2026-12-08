@@ -22,6 +22,7 @@ import {
   summary,
   wholeArgument,
 } from "./baseline/api-latency.mjs";
+import { openPortal } from "./measure/api.mjs";
 import { startStackFor } from "./queue-load.mjs";
 
 const READ_BUDGET_MS = 300;
@@ -86,22 +87,9 @@ async function prepareClient(workspace) {
   return person;
 }
 
-// The client opens the link the way the page does: a nonce first, then the open that sets the device cookie.
 async function openAsClient(email) {
   const { waitForLink } = await import("../e2e/support/mail.ts");
-  const link = await waitForLink({ to: email, path: "/review" });
-  const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
-  const page = await call("GET", "/api/portal/page", undefined, "");
-  const nonceCookie = page.jar.join("; ");
-  const opened = await call(
-    "POST",
-    "/api/portal/open",
-    { token, nonce: page.json.nonce, remember: false },
-    nonceCookie,
-  );
-  const cookie = opened.jar.filter((line) => !line.endsWith("=")).join("; ");
-  if (cookie === "") throw new Error("the link set no device cookie");
-  return cookie;
+  return openPortal({ call, link: await waitForLink({ to: email, path: "/review" }) });
 }
 
 async function schedulePost(workspace, channel, text, due) {

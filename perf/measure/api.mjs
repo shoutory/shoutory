@@ -82,7 +82,7 @@ export async function openPortal({ call, link }) {
   const opened = await call(
     "POST",
     "/api/portal/open",
-    { token, nonce: page.json.nonce, remember: false },
+    { token, nonce: page.json.data.nonce, remember: false },
     page.jar.join("; "),
   );
   const cookie = opened.jar.filter((line) => !line.endsWith("=")).join("; ");

@@ -1,18 +1,13 @@
-import dns from "node:dns";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 import { APP_HOST, BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
 import { FOUNDER_STATE } from "./support/journey";
+import { routeAppNameToLoopback } from "./support/lookup-probe";
 import { APP_ORIGIN } from "./support/stack";
 import { VISUAL_SNAPSHOT_PATH } from "./support/visual";
 
-// The browser maps the app's `.test` name through its own resolver rules, but the requests a spec makes from Node
-// (`page.request`, `request`, `route.fetch`) are made by Playwright's client, which resolves names with
-// `dns.promises.lookup` (playwright-core 1.65.1, coreBundle.js `dualStackLookup`) and finds no such name. Every worker
-// loads this file, so each sends the app's name to the loopback address, where the stack's https port is published.
-const resolve = dns.promises.lookup;
-dns.promises.lookup = ((host: string, options?: unknown) =>
-  resolve(host === APP_HOST ? "127.0.0.1" : host, options as never)) as typeof resolve;
+// Every worker loads this file, so each routes the app's name to loopback for the requests a spec makes from Node.
+routeAppNameToLoopback(APP_HOST);
 
 const A11Y = "a11y.spec.ts";
 const QUALITY = [

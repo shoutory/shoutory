@@ -51,6 +51,11 @@ test("measure.yml runs on ubuntu-24.04 for at most six hours with the k6 usage r
   assert.equal(String(env.K6_NO_USAGE_REPORT), "true");
 });
 
+test("the measure step is cut after 120 minutes on the smoke scale, and after 345 on the full one", () => {
+  const step = onlyJob().steps.find((one) => one.name === "Measure");
+  assert.match(String(step["timeout-minutes"]), /inputs\.scale == 'full' && 345 \|\| 120/);
+});
+
 test("every checkout of measure.yml keeps no credentials", () => {
   const checkouts = stepsUsing("actions/checkout@");
   assert.ok(checkouts.length > 0);

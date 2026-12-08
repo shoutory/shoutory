@@ -9,13 +9,13 @@ const DISK_FLOOR_GIB = 3;
  * `build(run)` answers the summary object from the run's state; `freeGiB(path)` reads the free disk. Both are the caller's,
  * so this file needs neither a stack nor a disk to be tested.
  */
-export function createRun({ scale, out, disk, freeGiB, build }) {
+export function createRun({ scale, out, disk, freeGiB, build, minutes = GLOBAL_MINUTES }) {
   const run = {
     scale,
     out,
     disk,
     freeGiB,
-    deadline: Date.now() + GLOBAL_MINUTES * 60_000,
+    deadline: Date.now() + minutes * 60_000,
     phases: [],
     rows: [],
     breakpoints: {},
@@ -68,7 +68,8 @@ export async function phase(run, name, minutes, work) {
     return null;
   }
   try {
-    const result = await withinDeadline(work({ deadline }), deadline);
+    // An async wrapper, so work that is not async still gives a promise and a throw in it is a failed phase.
+    const result = await withinDeadline((async () => work({ deadline }))(), deadline);
     if (result === LATE) {
       record("incomplete", "the phase deadline passed before its work ended");
       return null;
@@ -83,6 +84,23 @@ export async function phase(run, name, minutes, work) {
     run.flush();
   }
 }
+
+export const markSkipped = (run, name, minutes, note) => {
+  run.phases.push({ name, status: "skipped", note, seconds: 0, minutesAllowed: minutes });
+  run.flush();
+};
+
+/** Like `phase`, but only when the phase `needs` completed; otherwise the phase is recorded as skipped. */
+export async function phaseAfter(run, needs, name, minutes, work) {
+  if (run.phases.find((one) => one.name === needs)?.status !== "complete") {
+    markSkipped(run, name, minutes, `${needs} did not complete`);
+    return null;
+  }
+  return phase(run, name, minutes, work);
+}
+
+/** The process's exit code: 1 when the run threw or a phase failed, so a run that measured nothing is never green. */
+export const exitCode = (run) => (run.failed || run.phases.some((one) => one.status === "failed") ? 1 : 0);
 
 /** Runs `body`; the summary is written whether it returns or throws, with the failure named on it. */
 export async function guarded(run, body) {
