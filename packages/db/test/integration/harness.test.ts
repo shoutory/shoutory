@@ -5,6 +5,7 @@ import {
   dropDatabase,
   readTestEnv,
   type TestDatabase,
+  withAdminClient,
 } from "../../src/testing/template.js";
 
 const env = readTestEnv();
@@ -58,4 +59,32 @@ describe("test database harness", () => {
       expect(() => readTestEnv(missing)).toThrow(name);
     },
   );
+});
+
+// node-postgres reports a connection the server ends as an 'error' event on its pool, and an event with no listener is an
+// uncaught exception (https://node-postgres.com/apis/pool, "Events" > "error").
+describe("dropping a clone", () => {
+  const exists = (name: string) =>
+    withAdminClient(
+      env,
+      "postgres",
+      async (client) =>
+        (await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [name])).rowCount === 1,
+    );
+
+  it("rejects the drop with a pool error that is not the drop's own termination", async () => {
+    const doomed = await cloneTemplate(env, inject("shoutoryTemplate"));
+    const failure = new Error("pool broke for another reason");
+    doomed.pool("app").emit("error", failure);
+    await expect(doomed.drop()).rejects.toBe(failure);
+    expect(await exists(doomed.name)).toBe(false);
+  });
+
+  it("expects a 57P01 that arrives once the drop began and does not fail it", async () => {
+    const doomed = await cloneTemplate(env, inject("shoutoryTemplate"));
+    const pool = doomed.pool("app");
+    const dropping = doomed.drop();
+    pool.emit("error", Object.assign(new Error("terminating connection"), { code: "57P01" }));
+    await expect(dropping).resolves.toBeUndefined();
+  });
 });

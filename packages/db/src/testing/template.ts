@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Client, Pool } from "pg";
+import { Client, type ClientConfig, Pool } from "pg";
 import { migrateDatabase } from "../migrate/runner.js";
 
 const ROLES = ["owner", "app", "worker", "auth", "readonly"] as const;
@@ -19,6 +19,8 @@ export interface TestDatabase {
 }
 
 const CONNECT_TIMEOUT_MS = 5_000;
+const CLOSE_TIMEOUT_MS = 10_000;
+const TERMINATED_BY_ADMIN = "57P01";
 
 // A missing setting fails the run: database tests are never skipped.
 export function readTestEnv(env: NodeJS.ProcessEnv = process.env): TestEnv {
@@ -41,14 +43,27 @@ export function withDatabase(url: string, name: string): string {
   return parsed.toString();
 }
 
-async function asAdmin<T>(env: TestEnv, run: (client: Client) => Promise<T>): Promise<T> {
-  const client = new Client({ connectionString: env.adminUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+// A connection the server ends is reported as an 'error' event, and an event with no listener is an uncaught exception
+// (https://node-postgres.com/apis/client, https://node-postgres.com/apis/pool). The first such error fails the work that
+// owns the client, after the work ended.
+async function withClient<T>(config: ClientConfig, run: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client({ ...config, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  let failure: Error | undefined;
+  client.on("error", (error) => {
+    failure ??= error;
+  });
   await client.connect();
   try {
-    return await run(client);
+    const result = await run(client);
+    if (failure) throw failure;
+    return result;
   } finally {
     await client.end();
   }
+}
+
+function asAdmin<T>(env: TestEnv, run: (client: Client) => Promise<T>): Promise<T> {
+  return withClient({ connectionString: env.adminUrl }, run);
 }
 
 // Names are generated here and never contain a quote, so quoting them is enough.
@@ -94,16 +109,7 @@ export async function withAdminClient<T>(
   database: string,
   run: (client: Client) => Promise<T>,
 ): Promise<T> {
-  const client = new Client({
-    connectionString: withDatabase(env.adminUrl, database),
-    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-  });
-  await client.connect();
-  try {
-    return await run(client);
-  } finally {
-    await client.end();
-  }
+  return withClient({ connectionString: withDatabase(env.adminUrl, database) }, run);
 }
 
 // The outbox has one leaf per UTC day and the template holds only today and the next three: a test that plants or
@@ -140,27 +146,41 @@ export function emptyDatabase(env: TestEnv): Promise<TestDatabase> {
   return open(env);
 }
 
+async function allClosed(closed: Promise<void>[], name: string): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const stuck = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`a connection to ${name} did not close`)), CLOSE_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([Promise.all(closed), stuck]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function open(env: TestEnv, template?: string): Promise<TestDatabase> {
   const name = await createDatabase(env, template);
   // One pool per role for the life of the clone: a pool per call would each hold connections until the drop and
   // exhaust the server's connection slots when many test files run at once.
   const pools = new Map<DbRole, Pool>();
   let dropped = false;
-  // pool.end() resolves before each socket has closed; dropping the database with FORCE in that gap kills a
-  // connection that is still shutting down and the client reports it as an uncaught error.
+  // pool.end() resolves before each socket has closed, and a client that is still connecting has not announced itself
+  // yet; dropping the database with FORCE in that gap kills a live connection. So every client is tracked from its
+  // creation until its own 'end' event.
   const closed: Promise<void>[] = [];
-  const trackClose = (pool: Pool): void => {
-    pool.on("connect", (client) => {
-      closed.push(
-        new Promise<void>((resolve) => {
-          const onRemove = (removed: unknown): void => {
-            if (removed !== client) return;
-            pool.off("remove", onRemove);
-            resolve();
-          };
-          pool.on("remove", onRemove);
-        }),
-      );
+  class TrackedClient extends Client {
+    constructor(config?: ClientConfig) {
+      super(config);
+      closed.push(new Promise<void>((resolve) => this.once("end", resolve)));
+    }
+  }
+  // The server ending a connection is reported on the pool. That is expected once the drop began; anything else fails
+  // the drop, which runs after the test that owns the clone.
+  const failures: Error[] = [];
+  const watch = (pool: Pool): void => {
+    pool.on("error", (error: Error & { code?: string }) => {
+      if (dropped && error.code === TERMINATED_BY_ADMIN) return;
+      failures.push(error);
     });
   };
   const url = (role: DbRole): string => withDatabase(env.roleUrls[role], name);
@@ -175,8 +195,9 @@ async function open(env: TestEnv, template?: string): Promise<TestDatabase> {
         connectionString: url(role),
         connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
         max: 4,
+        Client: TrackedClient,
       });
-      trackClose(pool);
+      watch(pool);
       pools.set(role, pool);
       return pool;
     },
@@ -185,8 +206,9 @@ async function open(env: TestEnv, template?: string): Promise<TestDatabase> {
       // would report the killed connection as an uncaught error.
       dropped = true;
       await Promise.all([...pools.values()].map((pool) => pool.end()));
-      await Promise.all(closed);
+      await allClosed(closed, name);
       await dropDatabase(env, name);
+      if (failures[0]) throw failures[0];
     },
   };
 }
