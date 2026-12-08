@@ -8,18 +8,31 @@ import type { RoleRow } from "../../../settings/roles";
 import { Button } from "../../../ui/button";
 import { useFormatPrefs } from "../../../ui/localized";
 import { type Draft, type DraftStep, moveStep, planOf } from "./policy-data";
-import { type MemberRead, type RoleRead, StepDialog, useMemberName, useRoleName } from "./step-dialog";
+import {
+  type ContactRead,
+  type MemberRead,
+  type RoleRead,
+  StepDialog,
+  useContactName,
+  useMemberName,
+  useRoleName,
+} from "./step-dialog";
 
 const isolate = (text: string) => `⁨${text}⁩`;
 
 /** One step in a sentence, the same words in a row of the list and in the preview. */
-function useSentence(members: readonly Member[], roles: readonly RoleRow[]) {
+function useSentence(members: readonly Member[], roles: readonly RoleRow[], contacts: ContactRead) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
   const nameOf = useMemberName(members);
   const roleName = useRoleName(roles);
+  const contactName = useContactName(contacts);
   return (step: PlannedStep): string => {
     const count = formatNumber(step.minApprovals, prefs);
+    if (step.contactIds !== null) {
+      const who = step.contactIds.map((id) => isolate(contactName(id))).join(", ");
+      return t({ id: "approval.sentence.members", message: `At least ${count} of ${who}` });
+    }
     if (step.roleKey !== null) {
       const role = roleName(step.roleKey);
       return t({
@@ -37,13 +50,15 @@ export function Preview({
   draft,
   members,
   roles,
+  contacts,
 }: {
   draft: Draft;
   members: readonly Member[];
   roles: readonly RoleRow[];
+  contacts: ContactRead;
 }) {
   const { t } = useLingui();
-  const sentence = useSentence(members, roles);
+  const sentence = useSentence(members, roles, contacts);
   const prefs = useFormatPrefs();
   return (
     <section
@@ -89,6 +104,7 @@ function StepRow({ step, at, count, sentence, onMove, onEdit, onRemove }: RowPro
       id={step.key}
       textValue={`${n}. ${sentence}`}
       data-testid="approval-step"
+      data-kind={step.kind}
       className="rounded-md border border-border p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -167,11 +183,13 @@ export function StepList({
   steps,
   members,
   roles,
+  contacts,
   onChange,
 }: {
   steps: DraftStep[];
   members: MemberRead;
   roles: RoleRead;
+  contacts: ContactRead;
   onChange: (steps: DraftStep[]) => void;
 }) {
   const { t } = useLingui();
@@ -179,6 +197,7 @@ export function StepList({
   const sentence = useSentence(
     members.state.status === "done" ? members.state.data : [],
     roles.state.status === "done" ? roles.state.data : [],
+    contacts,
   );
   const [announced, setAnnounced] = useState("");
   const [editing, setEditing] = useState<DraftStep | "new" | null>(null);
@@ -223,6 +242,7 @@ export function StepList({
           step={editing === "new" ? null : editing}
           members={members}
           roles={roles}
+          contacts={contacts}
           onClose={() => setEditing(null)}
           onSave={(saved) => {
             onChange(

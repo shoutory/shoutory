@@ -206,7 +206,7 @@ function Decided({ items }: { items: ListItem[] }) {
       </thead>
       <tbody>
         {items.map((item) => (
-          <tr key={item.request_id} className="border-t border-border">
+          <tr key={item.request_id} data-testid="portal-history-row" className="border-t border-border">
             <td className="py-3">
               <Link
                 to={`/portal/r/${item.request_id}`}
@@ -220,10 +220,12 @@ function Decided({ items }: { items: ListItem[] }) {
                 )}
               </Link>
             </td>
-            <td className="py-3">
+            <td className="py-3" data-testid="portal-history-decision" data-decision={item.decision}>
               <DecisionWord decision={item.decision} />
             </td>
-            <td className="py-3">{item.decided_at === null ? null : both(item.decided_at)}</td>
+            <td className="py-3" data-testid="portal-history-date">
+              {item.decided_at === null ? null : both(item.decided_at)}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -239,7 +241,10 @@ function ListPage({ decided }: { decided: boolean }) {
   }
   return (
     <>
-      <h1 className="font-heading text-2xl">
+      <h1
+        className="font-heading text-2xl"
+        data-testid={decided ? "portal-decided-title" : "portal-waiting-title"}
+      >
         {decided ? (
           <Trans id="portal.history.title">Decided</Trans>
         ) : (

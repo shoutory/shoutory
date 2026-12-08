@@ -4,6 +4,7 @@ import {
   canSave,
   type Draft,
   type DraftStep,
+  inactiveContacts,
   moveStep,
   startDraft,
   stepProblem,
@@ -14,6 +15,7 @@ const step = (change: Partial<DraftStep> = {}): DraftStep => ({
   kind: "members",
   role_key: "approver",
   approver_ids: ["u2", "u3"],
+  contact_ids: [],
   min_approvals: 1,
   ...change,
 });
@@ -33,6 +35,14 @@ describe("what the editor sends", () => {
       { kind: "role", min_approvals: 1, role_key: "admin" },
     ]);
   });
+
+  it("sends a client step with its contacts and no members", () => {
+    const sent = bodyOf(
+      draft({ steps: [step({ kind: "portal", approver_ids: ["u2"], contact_ids: ["c1"] })] }),
+      7,
+    );
+    expect(sent.steps).toEqual([{ kind: "portal", min_approvals: 1, contact_ids: ["c1"] }]);
+  });
 });
 
 describe("what keeps a draft from being sent", () => {
@@ -44,8 +54,25 @@ describe("what keeps a draft from being sent", () => {
     ["26 members", step({ approver_ids: Array.from({ length: 26 }, (_, at) => `u${at}`) }), "too_many"],
     ["a role step", step({ kind: "role", approver_ids: [] }), null],
     ["a members step with enough members", step({ min_approvals: 2 }), null],
+    ["kind portal with no contacts", step({ kind: "portal", contact_ids: [] }), "no_contacts"],
+    [
+      "kind portal needing more approvals than contacts",
+      step({ kind: "portal", contact_ids: ["c1"], min_approvals: 2 }),
+      "min_above",
+    ],
+    ["kind portal with a contact", step({ kind: "portal", contact_ids: ["c1"] }), null],
   ])("%s", (_name, one, problem) => {
     expect(stepProblem(one)).toBe(problem);
+  });
+
+  it("a client step that names a contact who is not active is a problem, and an unread list is not", () => {
+    const one = step({ kind: "portal", contact_ids: ["c1", "c3"] });
+    const contacts = [
+      { id: "c1", email: "one@client.example", display_name: null, status: "active" },
+      { id: "c3", email: "three@client.example", display_name: null, status: "disabled" },
+    ];
+    expect(stepProblem(one, inactiveContacts(one, contacts))).toBe("contact_inactive");
+    expect(stepProblem(one, inactiveContacts(one, null))).toBeNull();
   });
 
   it.each([

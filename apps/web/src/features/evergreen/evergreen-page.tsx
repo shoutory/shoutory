@@ -249,7 +249,7 @@ function ItemTable({
   if (rows.length === 0) return null;
   return (
     <section
-      className="overflow-x-auto"
+      className="relative overflow-x-auto"
       aria-label={t({ id: "evergreen.table.caption", message: "Posts in the pools of this workspace" })}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
       tabIndex={0}

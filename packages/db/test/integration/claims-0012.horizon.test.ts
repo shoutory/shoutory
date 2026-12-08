@@ -167,10 +167,14 @@ describe("audit chain head", () => {
   });
 });
 
+// The leaf is named by the database's own day, the one ensure_partitions reads, and the function runs first: the
+// template was built earlier, so after midnight it does not hold the day three ahead of today yet.
+const leafThreeDaysAhead = async () =>
+  (await rows("SELECT to_char((clock_timestamp() AT TIME ZONE 'UTC')::date + 3, 'YYYYMMDD') AS name"))[0]
+    ?.name;
+
 describe("partition safety", () => {
   const day = (ago: number) => new Date((Math.floor(Date.now() / 864e5) - ago) * 864e5).toISOString();
-  // The name ensure_partitions gives the leaf that starts `ahead` days from today (UTC): outbox_YYYYMMDD.
-  const dayName = (ahead: number) => day(-ahead).slice(0, 10).replaceAll("-", "");
   const oldLeaf = async (name: string, ago: number, undispatched: boolean) =>
     admin(async (a) => {
       await a.query("SET ROLE shoutory_definer");
@@ -215,7 +219,8 @@ describe("partition safety", () => {
   }
 
   it("ensure_partitions gives up with lock_timeout when the outbox is locked and the next run succeeds", async () => {
-    await rows(`DROP TABLE app.outbox_${dayName(3)}`);
+    await worker().query("SELECT app.ensure_partitions()");
+    await rows(`DROP TABLE app.outbox_${await leafThreeDaysAhead()}`);
     await whileOutboxLocked("SELECT app.ensure_partitions()");
     expect((await worker().query("SELECT app.ensure_partitions() AS made")).rows[0]).toEqual({ made: 1 });
   });

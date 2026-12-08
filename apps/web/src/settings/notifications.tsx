@@ -100,7 +100,7 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
       <h2 className="font-heading text-xl">
         <Trans id="settings.notifications.matrix.title">What reaches you</Trans>
       </h2>
-      <div className="overflow-x-auto" data-testid="notification-matrix-scroll">
+      <div className="relative overflow-x-auto" data-testid="notification-matrix-scroll">
         <table className="w-full min-w-96 text-start">
           <thead>
             <tr>

@@ -34,6 +34,7 @@ const PUBLISHING = [
   "board.spec.ts",
   "all-clients-journey.spec.ts",
   "sso-journey.spec.ts",
+  "client-approval-journey.spec.ts",
 ];
 // The restore drill ends with the database restored under the stack, so only a run that asks for it has the project,
 // and that run has no other.

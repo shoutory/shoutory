@@ -142,7 +142,12 @@ export function VerifyPanel({ ws }: { ws: string }) {
       {state.status === "done" ? (
         <ul data-testid="audit-verify-days" className="flex flex-col gap-1">
           {state.days.map((answer) => (
-            <li key={answer.day} data-testid="audit-verify-day" data-state={answer.state}>
+            <li
+              key={answer.day}
+              data-testid="audit-verify-day"
+              data-day={answer.day}
+              data-state={answer.state}
+            >
               <span dir="ltr">{answer.day}</span> <StateText answer={answer} />
             </li>
           ))}

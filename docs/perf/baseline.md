@@ -53,7 +53,12 @@ node perf/baseline/page-load.mjs [20]  # cold loads of the composer and of a pos
 node perf/dispatch.mjs                 # the delay of a due post at the 30 s tick (needs the built packages)
 node perf/queue-load.mjs               # the job queue under load: idle, steady posts with images, a burst (about 20 minutes)
 node perf/all-clients.mjs [200]        # the all-clients reads over 500 reachable workspaces (5 organizations of 100), each holding 200 posts, 5 channels with credentials and 5 open approval requests: the clients table, the approvals queue and the channel list, one page of 50, before and after ANALYZE, and the approval inbox timed against its earlier version; the clients table must stay under 300 ms at p95
+node perf/measure-approval.mjs [200]   # a client's approval on the image: the portal reads (list, shell, one request) with 210 requests waiting must stay under 300 ms at p95, the decision POST is recorded for information, and 10 posts approved by the client before their due time must each be sent within 60 s of it; n = 200 after 10 warm-ups
 ```
+
+The numbers of the approval run come from the measurement run of the milestone close gate, which runs it alone on a
+quiet machine; they are entered here from that run with its date, the tree it was built from and the result line the
+script prints.
 
 `pgboss-idle.mjs` now also prints the commits per poll. A run is valid only on a host with nothing else running and no
 other container: both image scripts refuse to start otherwise, and the dispatch run measures after a build.

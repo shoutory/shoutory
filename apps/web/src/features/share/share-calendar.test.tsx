@@ -67,6 +67,19 @@ describe("the shared calendar page", () => {
     expect(host.querySelector('[data-testid="share-truncated"]')).toBeNull();
   });
 
+  it.each([
+    ["at ten in the morning", "T10:00"],
+    ["twenty minutes before midnight, which an hour would carry into the next day", "T23:20"],
+  ])("draws a post due %s once", async (_name, time) => {
+    stubApi({
+      shareCalendar: () =>
+        json({ data: { items: [item({ local_due: `${TODAY}${time}` })], truncated: false, window } }),
+    });
+    const { host } = await openApp("/share/calendar");
+    await settle();
+    expect(host.querySelectorAll('[data-testid="share-card"]')).toHaveLength(1);
+  });
+
   it("says when only the first posts of the period are shown", async () => {
     stubApi({ shareCalendar: () => json({ data: { items: [item()], truncated: true, window } }) });
     const { host } = await openApp("/share/calendar");

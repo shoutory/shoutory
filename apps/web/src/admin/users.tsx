@@ -134,7 +134,7 @@ function UserTable({ users, refresh }: { users: User[]; refresh: () => void }) {
       role="region"
       aria-label={label}
       data-testid="users-scroll"
-      className="overflow-x-auto"
+      className="relative overflow-x-auto"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
       tabIndex={0}
     >

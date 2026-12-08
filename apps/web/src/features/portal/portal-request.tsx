@@ -95,11 +95,13 @@ function Why({ view }: { view: RequestView }) {
   const changed = view.stale || view.replaced;
   if (changed && view.decisions.length > 0) {
     return (
-      <Banner tone="attention">
-        <Trans id="portal.why.reset">
-          Reset because the text changed. Open the new review from your list to decide again.
-        </Trans>
-      </Banner>
+      <div data-testid="portal-reset-note">
+        <Banner tone="attention">
+          <Trans id="portal.why.reset">
+            Reset because the text changed. Open the new review from your list to decide again.
+          </Trans>
+        </Banner>
+      </div>
     );
   }
   if (changed) {

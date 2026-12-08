@@ -10,7 +10,7 @@ import { NotFoundPage } from "../../../pages/system-pages";
 import { type Member, membersSchema } from "../../../settings/members";
 import { rolesSchema } from "../../../settings/roles";
 import { useOnline } from "../../../shell/offline-banner";
-import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
+import { isUnknownWorkspace, useCan, useSharesWithClients, useShellData } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
 import { Dialog } from "../../../ui/dialog";
 import { EmptyState } from "../../../ui/empty-state";
@@ -19,7 +19,9 @@ import { LoadingStatus } from "../../../ui/loading-status";
 import { Switch } from "../../../ui/switch";
 import {
   bodyOf,
+  type Contact,
   canSave,
+  contactsSchema,
   type Draft,
   draftOf,
   fingerprint,
@@ -28,7 +30,7 @@ import {
 } from "./policy-data";
 import { Preview, StepList } from "./policy-steps";
 import { TurnOffDialog } from "./policy-turn-off";
-import type { MemberRead, RoleRead } from "./step-dialog";
+import type { ContactRead, MemberRead, RoleRead } from "./step-dialog";
 
 function useOriginWords(): Record<(typeof APPROVAL_ORIGINS)[number], string> {
   const { t } = useLingui();
@@ -169,12 +171,18 @@ function Refusal({ error, onReload }: { error: ApiError; onReload: () => void })
   );
 }
 
-function useSave(ws: string, saved: PolicyAnswer, draft: Draft, onSaved: (answer: PolicyAnswer) => void) {
+function useSave(
+  ws: string,
+  saved: PolicyAnswer,
+  draft: Draft,
+  contactList: readonly Contact[] | null,
+  onSaved: (answer: PolicyAnswer) => void,
+) {
   const stepUp = useStepUp();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<ApiError | null>(null);
   const run = async () => {
-    if (busy || !canSave(draft)) return;
+    if (busy || !canSave(draft, contactList)) return;
     setBusy(true);
     setRefused(null);
     try {
@@ -196,6 +204,7 @@ function PolicyForm({
   answer,
   members,
   roles,
+  contacts,
   onReload,
   onTurnedOff,
 }: {
@@ -203,6 +212,7 @@ function PolicyForm({
   answer: PolicyAnswer;
   members: MemberRead;
   roles: RoleRead;
+  contacts: ContactRead;
   onReload: () => void;
   onTurnedOff: () => void;
 }) {
@@ -213,7 +223,8 @@ function PolicyForm({
   const [started, setStarted] = useState(answer.policy !== null);
   const [done, setDone] = useState(false);
   const [asking, setAsking] = useState(false);
-  const save = useSave(ws, saved, draft, (next) => {
+  const contactList = contacts?.state.status === "done" ? contacts.state.data : null;
+  const save = useSave(ws, saved, draft, contactList, (next) => {
     setSaved(next);
     setBase(fingerprint(draft));
     setDone(true);
@@ -235,16 +246,22 @@ function PolicyForm({
         steps={draft.steps}
         members={members}
         roles={roles}
+        contacts={contacts}
         onChange={(steps) => edit({ ...draft, steps })}
       />
-      <Preview draft={draft} members={list} roles={roles.state.status === "done" ? roles.state.data : []} />
+      <Preview
+        draft={draft}
+        members={list}
+        roles={roles.state.status === "done" ? roles.state.data : []}
+        contacts={contacts}
+      />
       {save.refused ? <Refusal error={save.refused} onReload={onReload} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
           data-testid="approval-save"
           busy={save.busy}
           onPress={() => void save.run()}
-          {...(!online || save.busy || !canSave(draft) || !sendable
+          {...(!online || save.busy || !canSave(draft, contactList) || !sendable
             ? { "aria-disabled": true as const }
             : {})}
         >
@@ -304,7 +321,25 @@ function Denied() {
   );
 }
 
+// The contacts are read only where the install has clients and the person may manage them; otherwise nothing asks and
+// no client step is offered.
 function Editor({ ws }: { ws: string }) {
+  const withClients = useSharesWithClients(ws);
+  const mayBind = useCan(ws, "portal.manage");
+  return withClients && mayBind ? <EditorWithContacts ws={ws} /> : <EditorPage ws={ws} contacts={null} />;
+}
+
+function EditorWithContacts({ ws }: { ws: string }) {
+  const contacts = useLoad<Contact[]>(
+    contactsSchema,
+    `/api/v1/workspaces/${ws}/portal/contacts?limit=100`,
+    0,
+    requestPages,
+  );
+  return <EditorPage ws={ws} contacts={{ state: contacts.state, reload: contacts.reload }} />;
+}
+
+function EditorPage({ ws, contacts }: { ws: string; contacts: ContactRead }) {
   const load = useLoad(approvalPolicyAnswer, `/api/v1/workspaces/${ws}/approval-policy`);
   const members = useLoad<Member[]>(
     membersSchema,
@@ -353,6 +388,7 @@ function Editor({ ws }: { ws: string }) {
         answer={load.state.data}
         members={members}
         roles={roles}
+        contacts={contacts}
         onReload={load.reload}
         onTurnedOff={() => {
           setOff(true);

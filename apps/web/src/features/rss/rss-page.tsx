@@ -346,7 +346,7 @@ function FeedTable({
     <>
       {/* A scroll box is a tab stop, so a keyboard user can scroll a wide table. */}
       <section
-        className="overflow-x-auto"
+        className="relative overflow-x-auto"
         aria-label={t({ id: "rss.table.caption", message: "Feeds of this workspace" })}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
         tabIndex={0}

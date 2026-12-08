@@ -1,4 +1,4 @@
-import { approvalPolicyAnswer } from "@shoutory/core/approval/policy";
+import { approvalPolicyAnswer, approvalPolicyInput } from "@shoutory/core/approval/policy";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   addOrganizationMember,
@@ -405,4 +405,122 @@ describe("a step that names a custom role", () => {
     expect(refused.status).toBe(400);
     expect(await policyRows(ws)).toEqual([]);
   });
+});
+
+const addContact = (workspace: string, label: string) =>
+  fx.admin(
+    async (client) =>
+      (
+        await client.query(
+          `INSERT INTO app.portal_contacts (workspace_id, email, display_name, locale)
+             VALUES ($1, $2, 'client-reviewer', 'en') RETURNING id`,
+          [workspace, `${label}@client.example`],
+        )
+      ).rows[0].id as string,
+  );
+const portalBody = (contacts: string[]) => ({
+  ...policyBody(),
+  steps: [
+    { kind: "members", min_approvals: 1, approver_ids: [user("approver").id] },
+    { kind: "portal", min_approvals: 1, contact_ids: contacts },
+  ],
+});
+const stepRows = (workspace: string) =>
+  fx.admin(
+    async (client) =>
+      (
+        await client.query(
+          `SELECT s.step_no, s.kind, c.portal_contact_id FROM app.approval_policy_steps AS s
+             LEFT JOIN app.approval_step_portal_contacts AS c ON c.workspace_id = s.workspace_id AND c.step_id = s.id
+             WHERE s.workspace_id = $1 ORDER BY s.step_no`,
+          [workspace],
+        )
+      ).rows,
+  );
+
+describe("a step that names client contacts", () => {
+  it("a portal step is saved and read back with its contacts, and a second save keeps the contacts it names", async () => {
+    await freshWorkspace();
+    const first = await addContact(ws, "portal-roundtrip-1");
+    const second = await addContact(ws, "portal-roundtrip-2");
+    const saved = await send(user("owner"), "PUT", policyPath(ws), portalBody([first, second]));
+    expect(saved.status).toBe(200);
+    const answer = approvalPolicyAnswer.parse(((await saved.json()) as { data: unknown }).data);
+    expect(answer.policy?.steps.map((step) => [step.step_no, step.kind])).toEqual([
+      [1, "members"],
+      [2, "portal"],
+    ]);
+    expect([...(answer.policy?.steps[1]?.contact_ids ?? [])].sort()).toEqual([first, second].sort());
+    expect(answer.policy?.steps[0]?.contact_ids).toEqual([]);
+    const again = await send(user("owner"), "PUT", policyPath(ws), {
+      ...portalBody([second]),
+      expected_version: 1,
+    });
+    expect(again.status).toBe(200);
+    expect((await stepRows(ws)).filter((row) => row.step_no === 2)).toEqual([
+      { step_no: 2, kind: "portal", portal_contact_id: second },
+    ]);
+  });
+});
+
+describe("a client step that is refused", () => {
+  // The body is valid for the schema, so the refusal below is the database's: the definer answers 22023 for a contact
+  // that is not an active contact of this workspace, and the route maps it to 400 validation_failed.
+  it.each([
+    ["a contact id of another workspace", "foreign"],
+    ["a contact of this workspace that is no longer active", "disabled"],
+  ])("%s is refused by the database and nothing is saved", async (_title, which) => {
+    await freshWorkspace();
+    const own = await addContact(ws, `portal-own-${which}`);
+    const other = which === "foreign" ? await seedWorkspace(fx, orgId) : ws;
+    const named = await addContact(other, `portal-${which}-1`);
+    if (which === "disabled") {
+      await fx.admin((client) =>
+        client.query("UPDATE app.portal_contacts SET status = 'disabled' WHERE id = $1", [named]),
+      );
+    }
+    const body = portalBody([own, named]);
+    expect(approvalPolicyInput.safeParse(body).success).toBe(true);
+    const refused = await send(user("owner"), "PUT", policyPath(ws), body);
+    expect([refused.status, await errorOf(refused)]).toEqual([400, "validation_failed"]);
+    expect(await policyRows(ws)).toEqual([]);
+    expect(await stepRows(ws)).toEqual([]);
+  });
+});
+
+describe("a client step needs the right to manage clients", () => {
+  it("a custom role that manages settings but not clients cannot bind a client, and a members-only policy is still saved", async () => {
+    await freshWorkspace();
+    const made = await send(user("owner"), "POST", `/api/v1/workspaces/${ws}/roles`, {
+      name: `Settings only ${crypto.randomUUID().slice(0, 8)}`,
+      permissions: ["posts.view", "settings.manage"],
+    });
+    expect(made.status).toBe(201);
+    const { id } = ((await made.json()) as { data: { id: string } }).data;
+    await fx.admin((client) =>
+      client.query("INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)", [
+        ws,
+        user("member").id,
+        id,
+      ]),
+    );
+    const contact = await addContact(ws, "portal-settings-only");
+    const refused = await send(user("member"), "PUT", policyPath(ws), portalBody([contact]));
+    expect([refused.status, await errorOf(refused)]).toEqual([403, "forbidden"]);
+    expect(await policyRows(ws)).toEqual([]);
+    const members = await send(user("member"), "PUT", policyPath(ws), policyBody());
+    expect(members.status).toBe(200);
+  });
+
+  it.each(["editor", "approver", "viewer"])(
+    "%s cannot save a portal step: 403 and no step or contact row is written",
+    async (seat) => {
+      await freshWorkspace();
+      const contact = await addContact(ws, `portal-denied-${seat}`);
+      const refused = await send(user(seat), "PUT", policyPath(ws), portalBody([contact]));
+      expect([refused.status, await errorOf(refused)]).toEqual([403, "forbidden"]);
+      expect(await policyRows(ws)).toEqual([]);
+      expect(await stepRows(ws)).toEqual([]);
+    },
+  );
 });

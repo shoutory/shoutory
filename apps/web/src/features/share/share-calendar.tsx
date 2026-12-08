@@ -12,6 +12,7 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { headingOf, stepOf, todayIn } from "../calendar/calendar-dates";
 import { CalendarGrid } from "../calendar/calendar-grid";
+import { endOf } from "../calendar/drag/drop-target";
 import { queryRange, type View } from "../calendar/query-range";
 import { localeWeek } from "../calendar/week-info";
 import { ShareGate } from "./share-gate";
@@ -31,9 +32,11 @@ const pathFor = (view: View, date: string, firstDay: number, zone: string) => {
   return `/api/share/calendar?${query.toString()}`;
 };
 
+// The grid shows the post's own wall time as if it were UTC, so its card ends at the hour or at midnight of that day.
 const eventOf = (item: ShareCalendarItem): EventInput => ({
   id: String(item.ref),
   start: item.local_due,
+  end: endOf(`${item.local_due}Z`, "UTC"),
   allDay: false,
   title: item.excerpt ?? item.channel_name,
 });

@@ -417,35 +417,82 @@ describe("the view and the decision agree on who may decide, and on the reason w
   });
 });
 
-describe("undo_until is set only while the decider may still undo, and the undo agrees", () => {
-  // A single-step request approved by the approver `ago` minutes back, its grant live or consumed.
-  async function approvedAgo(ago: number, consumed: boolean): Promise<Home> {
-    const h = await home({ state: "approved" });
+// A single-step request approved by the approver `ago` minutes back, its grant live or consumed.
+async function approvedAgo(ago: number, consumed: boolean): Promise<Home> {
+  const h = await home({ state: "approved" });
+  await t.rows(
+    `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle, created_at)
+     VALUES ($1, $2, 1, 'member', $3, 'approve', 0, now() - make_interval(mins => $4)) RETURNING id`,
+    [h.ws, h.request, U.approver, ago],
+  );
+  await t.admin(async (client) => {
+    const grant = await plantGrant(client, h.ws, { request: h.request, variant: h.variant });
+    if (consumed)
+      await client.query("UPDATE app.approval_grants SET consumed_at = now() WHERE id = $1", [grant]);
+  });
+  return h;
+}
+const undoUntil = async (h: Home) =>
+  ((await viewOf(U.approver, h)) as View & { undo_until: string | null }).undo_until;
+// Another request in the workspace: "same" is a later request of the same post and kind, as an edit after the
+// approval makes; "kind" the same post with another kind; "post" another post; "behind" an older approved request
+// of the same post and kind, so the home request is the newest.
+type Later = "same" | "kind" | "post" | "behind";
+const follow = async (h: Home, how: Later): Promise<string> => {
+  const other = how === "post" ? await t.admin((client) => plantPost(client, h.ws)) : undefined;
+  return (
     await t.rows(
-      `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle, created_at)
-       VALUES ($1, $2, 1, 'member', $3, 'approve', 0, now() - make_interval(mins => $4)) RETURNING id`,
-      [h.ws, h.request, U.approver, ago],
-    );
-    await t.admin(async (client) => {
-      const grant = await plantGrant(client, h.ws, { request: h.request, variant: h.variant });
-      if (consumed)
-        await client.query("UPDATE app.approval_grants SET consumed_at = now() WHERE id = $1", [grant]);
-    });
-    return h;
-  }
-  const undoUntil = async (h: Home) =>
-    ((await viewOf(U.approver, h)) as View & { undo_until: string | null }).undo_until;
+      `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
+         state, cycle, variant_fingerprints, requested_by, created_at)
+       SELECT workspace_id, coalesce($2::uuid, post_id), coalesce($4::uuid, version_id), CASE WHEN $3 = 'kind' THEN 'edit' ELSE kind END,
+         policy_id, policy_version, step_plan, CASE WHEN $3 = 'behind' THEN 'approved' ELSE 'open' END, 0,
+         variant_fingerprints, requested_by,
+         CASE WHEN $3 = 'behind' THEN created_at - interval '1 hour' ELSE clock_timestamp() END
+       FROM app.approval_requests WHERE id = $1 RETURNING id`,
+      [h.request, other?.post ?? null, how, other?.version ?? null],
+    )
+  )[0]?.id as string;
+};
+const statesOf = async (ids: string[]) =>
+  (
+    await t.rows(
+      "SELECT id, state, cycle FROM app.approval_requests WHERE id = ANY($1) ORDER BY created_at",
+      [ids],
+    )
+  ).map((row) => `${row.state}:${row.cycle}`);
 
+describe("undo_until is set only while the decider may still undo, and the undo agrees", () => {
   it.each([
     { name: "inside the window", ago: 2, consumed: false, set: true, refusal: undefined },
     { name: "after the window", ago: 11, consumed: false, set: false, refusal: "undo_window_closed" },
     { name: "after a grant was consumed", ago: 2, consumed: true, set: false, refusal: "grant_consumed" },
-  ])("$name: undo_until set is $set", async ({ ago, consumed, set, refusal }) => {
+    {
+      name: "after a newer request followed it",
+      ago: 2,
+      consumed: false,
+      later: "same",
+      set: false,
+      refusal: "request_replaced",
+    },
+    { name: "beside a newer request of another kind", ago: 2, consumed: false, later: "kind", set: true },
+    { name: "beside a newer request on another post", ago: 2, consumed: false, later: "post", set: true },
+    { name: "as the newest of the post", ago: 2, consumed: false, later: "behind", set: true },
+  ] as {
+    name: string;
+    ago: number;
+    consumed: boolean;
+    later?: Later;
+    set: boolean;
+    refusal?: string;
+  }[])("$name: undo_until set is $set", async ({ ago, consumed, later, set, refusal }) => {
     const h = await approvedAgo(ago, consumed);
+    const other = later === undefined ? undefined : await follow(h, later);
     expect((await undoUntil(h)) !== null).toBe(set);
     const done = await undoAs(U.approver, h);
     expect(done.error?.message ?? "").toContain(refusal ?? "");
     expect(done.error === undefined).toBe(refusal === undefined);
+    if (later === "same")
+      expect(await statesOf([h.request, other as string])).toEqual(["approved:0", "open:0"]);
   });
 
   it("the window ends ten minutes after the decision, not after the request", async () => {

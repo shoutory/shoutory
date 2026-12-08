@@ -274,13 +274,78 @@ const UNDO_CASES = [
     code: "SH409",
     reason: "grant_consumed",
   },
-];
+  {
+    title: "the decider on a request that a newer request followed",
+    who: 0,
+    ago: 2,
+    consumed: false,
+    later: "same",
+    code: "SH409",
+    reason: "request_replaced",
+  },
+  {
+    title: "the decider beside a newer request of another kind",
+    who: 0,
+    ago: 2,
+    consumed: false,
+    later: "kind",
+    code: undefined,
+    reason: "",
+  },
+  {
+    title: "the decider beside a newer request on another post",
+    who: 0,
+    ago: 2,
+    consumed: false,
+    later: "post",
+    code: undefined,
+    reason: "",
+  },
+  {
+    title: "the decider on the newest request of the post",
+    who: 0,
+    ago: 2,
+    consumed: false,
+    later: "behind",
+    code: undefined,
+    reason: "",
+  },
+] as {
+  title: string;
+  who: number;
+  ago: number;
+  consumed: boolean;
+  later?: Later;
+  code: string | undefined;
+  reason: string;
+}[];
+
+// Another request in the workspace: "same" is a later request of the same post and kind, as an edit after the
+// approval makes; "kind" the same post with another kind; "post" another post; "behind" an older approved request
+// of the same post and kind, so the home request is the newest.
+type Later = "same" | "kind" | "post" | "behind";
+const follow = async (w: World, how: Later): Promise<string> => {
+  const other = how === "post" ? await t.admin((client) => plantPost(client, w.ws)) : undefined;
+  return (
+    await t.rows(
+      `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
+         state, cycle, variant_fingerprints, requested_by, created_at)
+       SELECT workspace_id, coalesce($2::uuid, post_id), coalesce($4::uuid, version_id), CASE WHEN $3 = 'kind' THEN 'edit' ELSE kind END,
+         policy_id, policy_version, step_plan, CASE WHEN $3 = 'behind' THEN 'approved' ELSE 'open' END, 0,
+         variant_fingerprints, requested_by,
+         CASE WHEN $3 = 'behind' THEN created_at - interval '1 hour' ELSE clock_timestamp() END
+       FROM app.approval_requests WHERE id = $1 RETURNING id`,
+      [w.request, other?.post ?? null, how, other?.version ?? null],
+    )
+  )[0]?.id as string;
+};
 
 describe("portal_undo()", () => {
   it.each(UNDO_CASES)(
     "appends the undone decision and revokes the approval grant inside the window, and is refused otherwise: $title",
-    async ({ who, ago, consumed, code, reason }) => {
+    async ({ who, ago, consumed, code, reason, later: how }) => {
       const w = await approvedBy(0, ago, consumed);
+      const later = how === undefined ? undefined : await follow(w, how);
       const answer = await undoAs(w, who);
       expect([answer.error?.code, answer.error?.message ?? ""]).toEqual([
         code,
@@ -293,6 +358,17 @@ describe("portal_undo()", () => {
       if (code !== undefined) {
         expect(await decisionsOf(w)).toHaveLength(1);
         expect(grant?.revoke_reason).toBeNull();
+        if (later !== undefined) {
+          expect(
+            await t.rows(
+              "SELECT state, cycle FROM app.approval_requests WHERE id = ANY($1) ORDER BY created_at",
+              [[w.request, later]],
+            ),
+          ).toEqual([
+            { state: "approved", cycle: 0 },
+            { state: "open", cycle: 0 },
+          ]);
+        }
         return;
       }
       expect(await decisionsOf(w)).toEqual([
@@ -310,6 +386,28 @@ describe("portal_undo()", () => {
           w.request,
         ]),
       ).toEqual([{ state: "open", cycle: 1, current_step: 1 }]);
+    },
+  );
+});
+
+describe("portal_review_view() of an approved request that a newer request followed", () => {
+  it.each([
+    { later: "same", replaced: true, undo: null },
+    { later: "kind", replaced: false, undo: expect.any(String) },
+    { later: "post", replaced: false, undo: expect.any(String) },
+    { later: "behind", replaced: false, undo: expect.any(String) },
+  ] as { later: Later; replaced: boolean; undo: unknown }[])(
+    "with a $later request beside it: replaced is $replaced, where before it the undo was offered",
+    async ({ later, replaced, undo }) => {
+      const w = await approvedBy(0, 2, false);
+      const seen = async () =>
+        (await asPortal(w, VIEW, [w.ws, w.request])).rows[0]?.view as {
+          undo_until: string | null;
+          replaced: boolean;
+        };
+      expect(await seen()).toMatchObject({ replaced: false, undo_until: expect.any(String) });
+      await follow(w, later);
+      expect(await seen()).toMatchObject({ replaced, undo_until: undo });
     },
   );
 });

@@ -140,7 +140,7 @@ function RowsGrid({ items }: { items: readonly ImportRow[] }) {
   return (
     // A scroll box is a tab stop, so a keyboard user can scroll a wide table.
     <section
-      className="min-h-24 overflow-x-auto"
+      className="relative min-h-24 overflow-x-auto"
       aria-label={label}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
       tabIndex={0}

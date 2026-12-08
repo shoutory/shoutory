@@ -642,6 +642,14 @@ describe("undoing an approval", () => {
       "UPDATE app.approval_grants SET consumed_at = now() WHERE request_id = $1",
       "grant_consumed",
     ],
+    [
+      "after a newer request of the post followed",
+      `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
+         state, cycle, variant_fingerprints, requested_by)
+       SELECT workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan, 'open', 0,
+         variant_fingerprints, requested_by FROM app.approval_requests WHERE id = $1`,
+      "request_replaced",
+    ],
   ])("%s answers 409", async (_name, sql, reason) => {
     const p = await approved();
     await forced(sql, p.request);

@@ -324,7 +324,7 @@ function Contacts({ workspace, stamp, onSent }: { workspace: Workspace; stamp: n
             </Trans>
           </EmptyState>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table
               aria-label={t({ id: "share_links.contacts", message: "Contacts" })}
               className="w-full text-start"
@@ -355,7 +355,7 @@ function GrantTable({
 }) {
   const { t } = useLingui();
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table
         aria-label={t({ id: "share_links.links", message: "Review links" })}
         className="w-full text-start"

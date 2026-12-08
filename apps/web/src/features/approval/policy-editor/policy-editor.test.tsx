@@ -8,11 +8,13 @@ import {
   json,
   openApp,
   optionTexts,
+  pageOf,
   pick,
   refusal,
   roleOf,
   selectTrigger,
   settle,
+  WORKSPACES,
 } from "../../../../test/support/app";
 import {
   allById,
@@ -41,8 +43,15 @@ const policy = (change: Record<string, unknown> = {}) => ({
   covered_origins: null,
   updated_at: "2026-12-01T09:00:00.000Z",
   steps: [
-    { step_no: 1, kind: "members", role_key: null, min_approvals: 1, approver_ids: ["u2", "u3"] },
-    { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approver_ids: [] },
+    {
+      step_no: 1,
+      kind: "members",
+      role_key: null,
+      min_approvals: 1,
+      approver_ids: ["u2", "u3"],
+      contact_ids: [],
+    },
+    { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approver_ids: [], contact_ids: [] },
   ],
   ...change,
 });
@@ -52,13 +61,25 @@ const answerOf = (held: ReturnType<typeof policy> | null) =>
 interface Setup {
   held?: ReturnType<typeof policy> | null;
   role?: string;
+  personal?: boolean;
+  permissions?: string[];
   read?: () => Response | Promise<Response>;
   answer?: (call: Call) => Response | Promise<Response> | undefined;
 }
 async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   const held = setup.held === undefined ? policy() : setup.held;
   const stub = stubComposerApi({
-    workspaces: roleOf(setup.role ?? "admin"),
+    workspaces: setup.personal
+      ? pageOf(WORKSPACES.map((one) => (one.id === "w1" ? { ...one, organization_type: "personal" } : one)))
+      : setup.permissions
+        ? pageOf(
+            WORKSPACES.map((one) =>
+              one.id === "w1"
+                ? { ...one, role: "custom", role_name: "Custom", permissions: setup.permissions }
+                : one,
+            ),
+          )
+        : roleOf(setup.role ?? "admin"),
     answer: (call) => {
       const own = setup.answer?.(call);
       if (own !== undefined) return own;
@@ -191,7 +212,14 @@ describe("an approver whose role changed", () => {
     await open({
       held: policy({
         steps: [
-          { step_no: 1, kind: "members", role_key: null, min_approvals: 1, approver_ids: ["u2", "u4"] },
+          {
+            step_no: 1,
+            kind: "members",
+            role_key: null,
+            min_approvals: 1,
+            approver_ids: ["u2", "u4"],
+            contact_ids: [],
+          },
         ],
       }),
     });
@@ -204,7 +232,7 @@ describe("an approver whose role changed", () => {
 describe("the limits of a step", () => {
   it.each([
     ["nobody is chosen", "1", "Choose at least one member."],
-    ["more approvals than members are asked", "5", "cannot be more than the members"],
+    ["more approvals than members are asked", "5", "cannot be more than the people"],
   ])("refuses a step when %s", async (_name, min, words) => {
     await open();
     await press("approval-step-add");
@@ -222,6 +250,7 @@ describe("the limits of a step", () => {
       role_key: "admin",
       min_approvals: 1,
       approver_ids: [],
+      contact_ids: [],
     }));
     await open({ held: policy({ steps: five }) });
     const add = byId("approval-step-add") as HTMLElement;
@@ -440,7 +469,7 @@ describe("a step that names a custom role before the roles are known", () => {
   // The key a saved policy holds has the shape the server gives a custom role.
   const KEY = "custom_0f1e2d3c4b5a69788796a5b4c";
   const held = policy({
-    steps: [{ step_no: 1, kind: "role", role_key: KEY, min_approvals: 1, approver_ids: [] }],
+    steps: [{ step_no: 1, kind: "role", role_key: KEY, min_approvals: 1, approver_ids: [], contact_ids: [] }],
   });
 
   it("shows a neutral word while the roles load, never the key, and the name once they are in", async () => {
@@ -484,6 +513,104 @@ describe("who sees the link", () => {
     await open({ role });
     const link = document.querySelector('a[href="/w/w1/settings/approval-policy"]');
     expect(link !== null).toBe(shown);
+  });
+});
+
+const CONTACTS = [
+  { id: "c1", email: "client-one@client.example", display_name: "Client One", status: "active" },
+  { id: "c2", email: "client-two@client.example", display_name: null, status: "active" },
+  { id: "c3", email: "client-gone@client.example", display_name: "Client Gone", status: "disabled" },
+];
+const contactsAnswer = (rows: unknown[]) => (c: Call) =>
+  c.method === "GET" && c.path === "portal/contacts" ? pageOf(rows)() : undefined;
+
+describe("a client step", () => {
+  it("choosing a client step lists the active contacts, and the saved step sends their ids", async () => {
+    const { stub } = await open({
+      answer: (c) => contactsAnswer(CONTACTS)(c) ?? (c.method === "PUT" ? saved() : undefined),
+    });
+    await press("approval-step-add");
+    await press("approval-kind-portal");
+    expect(allById("approval-contact").map((one) => one.dataset.contact)).toEqual(["c1", "c2"]);
+    await tick(allById("approval-contact").find((one) => one.dataset.contact === "c2") as HTMLElement);
+    await press("approval-step-save");
+    await press("approval-save");
+    expect((sent(stub).steps as unknown[])[2]).toEqual({
+      kind: "portal",
+      min_approvals: 1,
+      contact_ids: ["c2"],
+    });
+  });
+
+  it("a client step with no contacts says so, and keeping it is refused", async () => {
+    await open({ answer: contactsAnswer([]) });
+    await press("approval-step-add");
+    await press("approval-kind-portal");
+    expect(allById("approval-contact")).toHaveLength(0);
+    expect(byId("approval-contacts-empty")).not.toBeNull();
+    expect(byId("approval-step-save")?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("shows a saved client step in words in the list and the preview", async () => {
+    await open({
+      held: policy({
+        steps: [
+          {
+            step_no: 1,
+            kind: "portal",
+            role_key: null,
+            min_approvals: 1,
+            approver_ids: [],
+            contact_ids: ["c1"],
+          },
+        ],
+      }),
+      answer: contactsAnswer(CONTACTS),
+    });
+    expect(byId("approval-preview")?.textContent?.replace(/[⁨⁩]/g, "")).toContain(
+      "Step 1: At least 1 of Client One",
+    );
+  });
+
+  it.each([
+    ["a creator install", { personal: true }],
+    ["a person who manages settings but not clients", { permissions: ["settings.manage", "posts.view"] }],
+  ])("%s shows no client step and never reads the contacts", async (_who, setup) => {
+    const { stub } = await open({ ...setup, answer: contactsAnswer(CONTACTS) });
+    await press("approval-step-add");
+    expect(byId("approval-kind-members")).not.toBeNull();
+    expect(byId("approval-kind-portal")).toBeNull();
+    expect(stub.mock.calls.some(([url]) => String(url).includes("portal/contacts"))).toBe(false);
+  });
+});
+
+describe("a saved client step", () => {
+  const clientPolicy = (contacts: string[]) =>
+    policy({
+      steps: [
+        {
+          step_no: 1,
+          kind: "portal",
+          role_key: null,
+          min_approvals: 1,
+          approver_ids: [],
+          contact_ids: contacts,
+        },
+      ],
+    });
+
+  it("a saved client step opened by someone who cannot choose clients shows a note, not member boxes", async () => {
+    await open({ held: clientPolicy(["c1"]), personal: true });
+    await press("approval-step-edit");
+    expect(byId("approval-contacts-unavailable")).not.toBeNull();
+    expect(allById("approval-approver")).toHaveLength(0);
+  });
+
+  it("a chosen client who can no longer approve keeps the policy from being saved and says why", async () => {
+    await open({ held: clientPolicy(["c3"]), answer: contactsAnswer(CONTACTS) });
+    await tick(byId("approval-step-edit") as HTMLElement);
+    expect(byId("approval-step-problem")?.textContent).toContain("can no longer approve");
+    expect(byId("approval-step-save")?.getAttribute("aria-disabled")).toBe("true");
   });
 });
 

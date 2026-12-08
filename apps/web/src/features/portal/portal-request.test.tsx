@@ -136,6 +136,25 @@ describe("a post in the client's review after a decision", () => {
     expect(byId("portal-decide")).toBeNull();
   });
 
+  it("explains the reset on an approved request that a newer request replaced, with no undo and no decision", async () => {
+    stubPortal({
+      view: () =>
+        json({
+          data: requestView({
+            state: "approved",
+            replaced: true,
+            can_decide: false,
+            decide_reason: "already_decided",
+            undo_until: null,
+            decisions: [APPROVED],
+          }),
+        }),
+    });
+    const { host } = await openApp(PATH);
+    expect(host.textContent).toContain("Reset because the text changed");
+    expect([byId("portal-undo"), byId("portal-decide")]).toEqual([null, null]);
+  });
+
   it("takes an approval back with the withdrawn copy, and names the reason when the window closed", async () => {
     let refused = true;
     const stub = stubPortal({

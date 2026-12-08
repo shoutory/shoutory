@@ -1,14 +1,15 @@
-import { approvalPolicyInput } from "@shoutory/core/approval/policy";
+import { type ApprovalStep, approvalPolicyInput } from "@shoutory/core/approval/policy";
 import type { AuditAction } from "@shoutory/core/audit/actions";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { Refusal } from "../../errors/refusal.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 
 // The approval policy of a workspace. Every route needs settings.manage, so only Owner and Admin read or edit it. The
-// definers check the caller again. Turning the override on or off needs a fresh step-up; the definer reports the change
+// definers check the caller again. A step that names clients also needs portal.manage. Turning the override on or off needs a fresh step-up; the definer reports the change
 // and a refusal here rolls the whole write back, so a refused toggle leaves no policy and no audit row.
 const params = z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) });
 const deactivateBody = z.strictObject({ expected_version: z.int().min(1), confirm: z.boolean() });
@@ -18,10 +19,23 @@ const MANAGE = { workspace: "workspace_id", permission: "settings.manage" } as c
 const POLICY = `SELECT p.id, p.version, p.allow_owner_override, p.deletes_need_approval, p.covered_origins, p.updated_at,
     coalesce((SELECT jsonb_agg(jsonb_build_object('step_no', s.step_no, 'kind', s.kind, 'role_key', s.role_key,
         'min_approvals', s.min_approvals, 'approver_ids', coalesce((SELECT jsonb_agg(a.user_id ORDER BY a.user_id)
-          FROM app.approval_step_approvers AS a WHERE a.workspace_id = s.workspace_id AND a.step_id = s.id), '[]'::jsonb))
+          FROM app.approval_step_approvers AS a WHERE a.workspace_id = s.workspace_id AND a.step_id = s.id), '[]'::jsonb),
+        'contact_ids', coalesce((SELECT jsonb_agg(c.portal_contact_id ORDER BY c.portal_contact_id)
+          FROM app.approval_step_portal_contacts AS c WHERE c.workspace_id = s.workspace_id AND c.step_id = s.id), '[]'::jsonb))
         ORDER BY s.step_no)
       FROM app.approval_policy_steps AS s WHERE s.workspace_id = p.workspace_id AND s.policy_id = p.id), '[]'::jsonb) AS steps
   FROM app.approval_policies AS p WHERE p.workspace_id = $1 AND p.active`;
+
+// The definer names the people of a members step `approvers` and the contacts of a client step `contacts`.
+function definerStep(step: ApprovalStep) {
+  if (step.kind === "members") {
+    return { kind: step.kind, min_approvals: step.min_approvals, approvers: step.approver_ids };
+  }
+  if (step.kind === "portal") {
+    return { kind: step.kind, min_approvals: step.min_approvals, contacts: step.contact_ids };
+  }
+  return step;
+}
 
 async function readPolicy(tx: TenantTx, workspaceId: string) {
   const policy = (await tx.query(POLICY, [workspaceId])).rows[0] ?? null;
@@ -69,11 +83,10 @@ function registerSave(app: App, auth: AuthService): void {
     params,
     body: approvalPolicyInput,
     handler: async ({ c, tx, scope, body }) => {
-      const steps = body.steps.map((step) =>
-        step.kind === "members"
-          ? { kind: step.kind, min_approvals: step.min_approvals, approvers: step.approver_ids }
-          : step,
-      );
+      if (body.steps.some((step) => step.kind === "portal") && !scope.permissions.has("portal.manage")) {
+        throw new Refusal("forbidden", "binding clients to an approval step needs portal.manage");
+      }
+      const steps = body.steps.map(definerStep);
       const saved = await callDefiner<{ policy_id: string; version: number; override_changed: boolean }>(
         tx,
         "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5, $6::jsonb)",

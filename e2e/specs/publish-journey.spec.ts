@@ -86,7 +86,7 @@ test("publish now to four providers, Bluesky connected through the wizard like t
 });
 
 test("an unclear outcome is resolved by the user, and nothing is sent twice", async ({ page }) => {
-  const { workspace, account } = await loadFounder();
+  const { workspace, secret } = await loadFounder();
   watchErrors(page, errors);
   const text = "An answer that never arrived";
   await armUnclearCommit("telegram");
@@ -97,14 +97,22 @@ test("an unclear outcome is resolved by the user, and nothing is sent twice", as
   await field(page, "resolve-choice-attest_published").click();
   // Saying it was posted asks for no sentence: only the choices that could create a duplicate do.
   await expect(field(page, "resolve-ack-sentence")).toHaveCount(0);
+  // The founder has two-factor on, so a step-up asks for a code; it is asked once ten minutes have passed since the
+  // last proof, which the specs that run before this one can make happen. The answer to the resolve says whether it was
+  // asked (`isVisible` takes no timeout, so it would read the page before the answer drew the prompt).
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.url().includes("/resolutions/"),
+  );
   await field(page, "resolve-submit").click();
-  if (
-    await field(page, "stepup-password")
-      .isVisible({ timeout: 5000 })
-      .catch(() => false)
-  ) {
-    await field(page, "stepup-password").fill(account.password);
+  if ((await answered).status() === 403) {
+    // The page checks the code and then sends the resolve again by itself; a reload before that ends the check.
+    const sentAgain = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && response.url().includes("/resolutions/") && response.ok(),
+    );
+    await field(page, "stepup-code").fill(await nextTotp(secret));
     await field(page, "stepup-submit").click();
+    await sentAgain;
   }
   await untilTargets(page, (words) => words.includes("published"), RESOLVE_WAIT_MS);
   await expect(field(page, "target-evidence")).toHaveText("Confirmed by you");

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeApp, json, openApp, settle } from "../../../test/support/app";
 import { SHELL, stubPortal } from "../../../test/support/portal";
 
@@ -67,7 +67,8 @@ describe("what the portal never takes from the agency", () => {
   it("reads right to left in Arabic with the name of the agency isolated", async () => {
     branded({ product_name: "شركة النور", has_logo: false }, "ar");
     const { host } = await openApp("/portal");
-    expect(document.documentElement.dir).toBe("rtl");
+    // The language is set once the Arabic catalog, a lazy import, has loaded, which can come after the page is drawn.
+    await vi.waitFor(() => expect(document.documentElement.dir).toBe("rtl"));
     expect(host.querySelector("header bdi")?.textContent).toContain("شركة النور");
   });
 });

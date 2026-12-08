@@ -8527,6 +8527,50 @@ msgid "approval.cannot_approve"
 msgstr "{name} (can no longer approve)"
 
 #. js-lingui-explicit-id
+msgid "approval.contact_gone"
+msgstr "a former contact"
+
+#. js-lingui-explicit-id
+msgid "approval.contact_inactive"
+msgstr "{name} (can no longer approve)"
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_loading"
+msgstr "Loading contacts"
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_failed"
+msgstr "We could not load the contacts"
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_empty"
+msgstr "There are no client contacts yet. Add one on the share links page, then choose them here."
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_unavailable"
+msgstr "This step asks clients. Only someone who manages clients can change who they are, so it stays as it is."
+
+#. js-lingui-explicit-id
+msgid "approval.step.contacts"
+msgstr "Clients who decide"
+
+#. js-lingui-explicit-id
+msgid "approval.problem.no_contacts"
+msgstr "Choose at least one client."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.contact_inactive"
+msgstr "A client you chose can no longer approve. Remove them or choose another client."
+
+#. js-lingui-explicit-id
+msgid "approval.kind.portal"
+msgstr "A client"
+
+#. js-lingui-explicit-id
 msgid "approval.sentence.members"
 msgstr "At least {count} of {who}"
 
@@ -8656,7 +8700,7 @@ msgstr "A step can name up to {maxApprovers} members."
 
 #. js-lingui-explicit-id
 msgid "approval.problem.min_above"
-msgstr "The approvals needed cannot be more than the members you chose."
+msgstr "The approvals needed cannot be more than the people you chose."
 
 #. js-lingui-explicit-id
 msgid "approval.problem.min_low"

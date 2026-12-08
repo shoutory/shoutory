@@ -92,7 +92,7 @@ export function useCalendar(workspace: string) {
   const read = workspaceWeek === undefined ? null : calendarPath(workspace, range, filtersOf(chosen));
   const { state, behind, reload, refetch } = useCalendarItems(read);
   again.current = refetch;
-  const shown = useShownItems(state);
+  const shown = useShownItems(state, zone);
   const answered = state.status === "done" ? state.at : null;
   const changed = useChangeCount(shown.items, answered, read);
   const asOf = live.stale || behind ? answered : null;
@@ -104,11 +104,11 @@ export function useCalendar(workspace: string) {
   };
 }
 
-function useShownItems(state: ItemsState) {
+function useShownItems(state: ItemsState, zone: string) {
   const items = useMemo(() => (state.status === "done" ? state.items : []), [state]);
   const byId = useMemo(() => new Map(items.map((found) => [found.variant_id, found])), [items]);
   // FullCalendar gets the id, the instant and the excerpt as plain text: never markup, a colour or a class. The card is
   // drawn from the item the id names.
-  const events = useMemo(() => items.map(eventOf), [items]);
+  const events = useMemo(() => items.map((item) => eventOf(item, zone)), [items, zone]);
   return { items, byId, events };
 }

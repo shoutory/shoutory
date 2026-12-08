@@ -135,7 +135,11 @@ function Body({ review }: { review: Review }) {
           <p role="status">
             <Trans id="portal.review.opened_body">Your review is open on this device.</Trans>
           </p>
-          <Link to="/portal" className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline">
+          <Link
+            to="/portal"
+            data-testid="review-go"
+            className="min-h-6 pointer-coarse:min-h-11 self-start text-link underline"
+          >
             <Trans id="portal.review.go">See what is waiting for you</Trans>
           </Link>
         </div>
@@ -186,7 +190,7 @@ function Body({ review }: { review: Review }) {
     case "consumed":
       return (
         <div className="flex flex-col gap-5">
-          <p>
+          <p data-testid="review-consumed">
             <Trans id="portal.review.consumed">This link was already opened on another device.</Trans>
           </p>
           <NewLinkButton review={review} />

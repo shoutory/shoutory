@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { simulators } from "../fixtures/simulators";
+import { containerOf, stackRun } from "./stack";
 
 interface Fault {
   readonly kind: "respond" | "hang" | "truncate";
@@ -45,6 +47,68 @@ export const holdBlueskyReads = () =>
     rule: { host: "pds.example", method: "GET", path: "/xrpc/com.atproto.repo.getRecord" },
   });
 export const release = () => call({ do: "hold", rule: null });
+
+// The worker signs a day only after a full UTC day has passed, so a spec that wants today signed runs the worker's own close
+// with a clock three days ahead. It runs inside the app's container, with that container's environment (the signing key
+// and the database and storage settings), through the image's own Node, which has no shell.
+const CLOSE_SCRIPT = `
+const { closeAuditHeads } = await import("./dist/jobs/audit-head-close.js");
+const { createStorageDriver } = await import("./dist/storage/driver.js");
+const { parseStorageEnv } = await import("@shoutory/core/config");
+const { createAppPool } = await import("@shoutory/db/pool");
+const pool = createAppPool(process.env.SHOUTORY_DATABASE_URL_WORKER, () => process.stderr.write("pool error\\n"));
+const storage = createStorageDriver(parseStorageEnv(process.env));
+try {
+  await closeAuditHeads({ pool, storage, env: process.env, now: new Date(Date.now() + 3 * 86400000) });
+} finally {
+  await pool.end();
+  storage.close?.();
+}
+`;
+
+/** Signs every audit day that has a head, today's included, the way the worker does once the day is over. */
+export function closeAuditDays(): void {
+  const ran = spawnSync(
+    "docker",
+    [
+      "exec",
+      "--workdir",
+      "/app/apps/api",
+      containerOf("shoutory"),
+      "/nodejs/bin/node",
+      "--input-type=module",
+      "-e",
+      CLOSE_SCRIPT,
+    ],
+    { encoding: "utf8", timeout: 60_000 },
+  );
+  if (ran.status !== 0) throw new Error(`closing the audit days failed: ${ran.stderr.trim().slice(-400)}`);
+}
+
+/** Rows of a read-only query against the stack's database as its superuser, columns joined by `|`; the ledger's own tables. */
+export function ledgerRows(sql: string): string[][] {
+  const out = stackRun([
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shoutory",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-At",
+    "-F",
+    "|",
+    "-c",
+    sql,
+  ]);
+  return out
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => line.split("|"));
+}
 
 export const say = (chat: { id: number; type: "channel" | "supergroup"; title: string }, text: string) =>
   call({ do: "say", chat, text });

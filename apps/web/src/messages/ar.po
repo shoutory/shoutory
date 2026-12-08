@@ -8527,6 +8527,50 @@ msgid "approval.cannot_approve"
 msgstr "{name} (لم يعد بإمكانه الموافقة)"
 
 #. js-lingui-explicit-id
+msgid "approval.contact_gone"
+msgstr "جهة اتصال سابقة"
+
+#. js-lingui-explicit-id
+msgid "approval.contact_inactive"
+msgstr "{name} (لم يعد بإمكانه الموافقة)"
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_loading"
+msgstr "جارٍ تحميل جهات الاتصال"
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_failed"
+msgstr "تعذّر تحميل جهات الاتصال"
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_empty"
+msgstr "لا توجد جهات اتصال للعملاء بعد. أضف واحدة في صفحة روابط المشاركة ثم اخترها هنا."
+
+#. js-lingui-explicit-id
+msgid "approval.contacts_unavailable"
+msgstr "هذه الخطوة تطلب موافقة العملاء. يستطيع تغيير من هم فقط من يدير العملاء، لذلك تبقى كما هي."
+
+#. js-lingui-explicit-id
+msgid "approval.step.contacts"
+msgstr "العملاء الذين يقررون"
+
+#. js-lingui-explicit-id
+msgid "approval.problem.no_contacts"
+msgstr "اختر عميلًا واحدًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "approval.problem.contact_inactive"
+msgstr "عميل اخترته لم يعد بإمكانه الموافقة. أزله أو اختر عميلًا آخر."
+
+#. js-lingui-explicit-id
+msgid "approval.kind.portal"
+msgstr "عميل"
+
+#. js-lingui-explicit-id
 msgid "approval.sentence.members"
 msgstr "{count} على الأقل من {who}"
 
@@ -8656,7 +8700,7 @@ msgstr "يمكن أن تضم الخطوة حتى {maxApprovers} عضوًا."
 
 #. js-lingui-explicit-id
 msgid "approval.problem.min_above"
-msgstr "لا يمكن أن يزيد عدد الموافقات المطلوبة على عدد الأعضاء الذين اخترتهم."
+msgstr "لا يمكن أن يزيد عدد الموافقات المطلوبة على عدد الأشخاص الذين اخترتهم."
 
 #. js-lingui-explicit-id
 msgid "approval.problem.min_low"

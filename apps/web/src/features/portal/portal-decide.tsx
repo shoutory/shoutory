@@ -81,6 +81,7 @@ function EmailField({
   return (
     <TextField
       label={t({ id: "portal.identity.email", message: "Your email" })}
+      testId="identity-email"
       name="email"
       type="email"
       maxLength={MAX_EMAIL}
@@ -132,6 +133,7 @@ function IdentityForm({
       </p>
       <TextField
         label={t({ id: "portal.identity.name", message: "Your name" })}
+        testId="identity-name"
         name="name"
         maxLength={MAX_NAME}
         value={name}

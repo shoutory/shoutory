@@ -27,7 +27,21 @@ const roleStep = z
   .object({ kind: z.literal("role"), min_approvals: minApprovals, role_key: roleKey })
   .strict();
 
-const approvalStepSchema = z.union([membersStep, roleStep]);
+// A client step lists portal contacts the way a members step lists members: the same bound, and a contact named twice
+// counts once. Whether each contact is active in this workspace is the database's check.
+const portalStep = z
+  .object({
+    kind: z.literal("portal"),
+    min_approvals: minApprovals,
+    contact_ids: z.array(z.uuid()).min(1).max(APPROVAL_LIMITS.approversPerStep),
+  })
+  .strict()
+  .refine((step) => step.min_approvals <= new Set(step.contact_ids).size, {
+    path: ["min_approvals"],
+    message: "min_approvals exceeds the listed contacts",
+  });
+
+const approvalStepSchema = z.union([membersStep, roleStep, portalStep]);
 export type ApprovalStep = z.infer<typeof approvalStepSchema>;
 
 /** `covered_origins` is null when every origin is covered, otherwise a non-empty set of distinct origins. */
@@ -59,10 +73,11 @@ export const approvalPolicyAnswer = z.object({
       steps: z.array(
         z.object({
           step_no: z.number().int(),
-          kind: z.enum(["members", "role"]),
+          kind: z.enum(["members", "role", "portal"]),
           role_key: roleKey.nullable(),
           min_approvals: z.number().int(),
           approver_ids: z.array(z.string()),
+          contact_ids: z.array(z.string()),
         }),
       ),
     })
@@ -82,6 +97,8 @@ export interface PlannedStep {
   /** The members who may decide, each once; null for a role step, which names a role instead. */
   readonly approverIds: readonly string[] | null;
   readonly roleKey: string | null;
+  /** The client contacts who may decide, each once; null unless the step is a client step. */
+  readonly contactIds: readonly string[] | null;
 }
 
 /** The steps a post would pass, in order. A member listed in two steps decides in both; one listed twice counts once. */
@@ -91,5 +108,6 @@ export function stepPlan(steps: readonly ApprovalStep[]): PlannedStep[] {
     minApprovals: step.min_approvals,
     approverIds: step.kind === "members" ? [...new Set(step.approver_ids)] : null,
     roleKey: step.kind === "role" ? step.role_key : null,
+    contactIds: step.kind === "portal" ? [...new Set(step.contact_ids)] : null,
   }));
 }

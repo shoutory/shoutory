@@ -105,6 +105,90 @@ const fulfilAudit = (page: Page, path: string) =>
     (route) => route.fulfill({ json: { data: AUDIT_ROWS, meta: { next_cursor: null } } }),
   );
 
+// The exports of the audit screen, dated from the pinned clock: the live list holds whatever other specs asked for,
+// from the dates of the run.
+const fulfilExports = (page: Page, path: string) => {
+  const day = (ago: number) => new Date(FIXED_NOW.getTime() - ago * 86_400_000).toISOString().slice(0, 10);
+  const ready = {
+    id: "0190a000-0000-7000-8000-00000000f001",
+    state: "ready",
+    from: day(30),
+    to: day(0),
+    row_count: 2,
+    expires_at: new Date(FIXED_NOW.getTime() + 7 * 86_400_000).toISOString(),
+  };
+  return page.route(
+    (url) => url.pathname === path,
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { data: [ready], meta: { next_cursor: null } } })
+        : route.fallback(),
+  );
+};
+
+// An administrator's list shown from fixed rows: the live one holds every user and workspace the other specs made, with
+// the clock of the run, so its columns would change with the specs that ran before it.
+const fixedAdminList = (
+  id: string,
+  region: string,
+  rows: (hoursAgo: (hours: number) => string) => object[],
+): Screen => ({
+  id,
+  pattern: `/admin/${id.replace("admin-", "")}`,
+  audience: "founder",
+  scrollRegions: [region],
+  open: async (page, context) => {
+    await page.clock.setFixedTime(FIXED_NOW);
+    const hoursAgo = (hours: number) => new Date(FIXED_NOW.getTime() - hours * 3_600_000).toISOString();
+    await page.route(
+      (url) => url.pathname === `/api/v1/admin/${id.replace("admin-", "")}`,
+      (route) => route.fulfill({ json: { data: rows(hoursAgo), meta: { next_cursor: null } } }),
+    );
+    await visit(() => `/admin/${id.replace("admin-", "")}`)(page, context);
+  },
+});
+
+const ADMIN_USERS = (hoursAgo: (hours: number) => string) => [
+  {
+    id: "0190a000-0000-7000-8000-0000000000a1",
+    name: "Person Sample",
+    email: "person.sample@example.test",
+    created_at: hoursAgo(900),
+    last_sign_in_at: hoursAgo(2),
+    suspended_at: null,
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000000a2",
+    name: "Second Sample",
+    email: "second.sample@example.test",
+    created_at: hoursAgo(600),
+    last_sign_in_at: null,
+    suspended_at: null,
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000000a3",
+    name: "Third Sample",
+    email: "third.sample@example.test",
+    created_at: hoursAgo(300),
+    last_sign_in_at: hoursAgo(50),
+    suspended_at: hoursAgo(10),
+  },
+];
+
+const ADMIN_WORKSPACES = () => [
+  ...["Client One", "Client Two"].map((name, index) => ({
+    workspace_id: `0190a000-0000-7000-8000-0000000000e${index + 1}`,
+    organization_id: "0190a000-0000-7000-8000-0000000000f1",
+    name,
+    member_count: index + 2,
+    post_count: 10 * (index + 1),
+    deletion_requested_at: null,
+    purge_due_at: null,
+    archived_at: null,
+    held_by_operations: false,
+  })),
+];
+
 const founder = (
   id: string,
   pattern: string,
@@ -777,8 +861,9 @@ const POLICY_ANSWER = {
         role_key: null,
         min_approvals: 1,
         approver_ids: APPROVERS.map((member) => member.user_id),
+        contact_ids: [],
       },
-      { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approver_ids: [] },
+      { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approver_ids: [], contact_ids: [] },
     ],
   },
   approval_required: true,
@@ -1609,6 +1694,7 @@ export const SCREENS: readonly Screen[] = [
       await page.clock.setFixedTime(FIXED_NOW);
       await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
       await fulfilAudit(page, `/api/v1/workspaces/${context.workspace}/audit-logs`);
+      await fulfilExports(page, `/api/v1/workspaces/${context.workspace}/audit-exports`);
       await page.route(
         (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/audit-retention`,
         (route) => route.fulfill({ json: { data: { months: 24, floor_months: 12, effective_months: 24 } } }),
@@ -1846,8 +1932,8 @@ export const SCREENS: readonly Screen[] = [
   founder("org-branding", "/o/:org/branding", (c) => `/o/${c.organization}/branding`),
   founder("billing", "/o/:org/billing", (c) => `/o/${c.organization}/billing`),
   founder("org-data", "/o/:org/data", (c) => `/o/${c.organization}/data`),
-  founder("admin-users", "/admin/users", () => "/admin/users", ["users-scroll"]),
-  founder("admin-workspaces", "/admin/workspaces", () => "/admin/workspaces", ["workspaces-scroll"]),
+  fixedAdminList("admin-users", "users-scroll", ADMIN_USERS),
+  fixedAdminList("admin-workspaces", "workspaces-scroll", ADMIN_WORKSPACES),
   founder("flags", "/admin/flags", () => "/admin/flags", ["flags-scroll"]),
   founder("queue", "/admin/queue", () => "/admin/queue", ["queue-scroll"]),
   founder("system", "/admin/system", () => "/admin/system"),

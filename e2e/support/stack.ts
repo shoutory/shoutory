@@ -55,6 +55,12 @@ function runEnvironment(image: string, folders: NodeJS.ProcessEnv): NodeJS.Proce
     SHOUTORY_SESSION_SECRET: secret(),
     SHOUTORY_ACTIVE_KEY_ID: "k1",
     SHOUTORY_KEK_K1: randomBytes(32).toString("base64"),
+    // The key that signs an audit day: an Ed25519 PKCS#8 document, which is this fixed prefix and a 32-byte seed.
+    SHOUTORY_AUDIT_SIGNING_KEY_ID: "e2e-audit",
+    SHOUTORY_AUDIT_SIGNING_KEY: Buffer.concat([
+      Buffer.from("302e020100300506032b657004220420", "hex"),
+      randomBytes(32),
+    ]).toString("base64"),
   };
 }
 
@@ -203,7 +209,7 @@ export function lookedUpNames(): string[] {
   return [...new Set([...queries].map(([, name]) => (name ?? "").replace(/\.$/, "").toLowerCase()))].sort();
 }
 
-function containerOf(service: string): string {
+export function containerOf(service: string): string {
   const project = process.env.SHOUTORY_E2E_PROJECT;
   if (!project) throw new Error("the stack has not published its project name");
   const filters = [

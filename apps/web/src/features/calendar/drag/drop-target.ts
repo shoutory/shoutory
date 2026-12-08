@@ -22,12 +22,27 @@ export function droppedLocal(drop: { view: View; start: Date; viewerZone: string
 
 export const dropAllowed = (start: Date, now: Date): boolean => start.getTime() > now.getTime();
 
-/** What the grid gets of an item: its id, the instant and the excerpt as plain text, and whether it may be dragged. */
+// The grid gives an event without an end one hour, and an hour that crosses midnight draws the card in two day columns.
+// A post has no length, so its card ends at the hour or at midnight of the viewer's day, whichever comes first.
+export function endOf(dueAt: string, zone: string): string {
+  const start = Temporal.Instant.from(dueAt).toZonedDateTimeISO(zone);
+  const midnight = start.toPlainDate().add({ days: 1 }).toZonedDateTime(zone);
+  return new Date(
+    Math.min(start.add({ hours: 1 }).epochMilliseconds, midnight.epochMilliseconds),
+  ).toISOString();
+}
+
+/**
+ * What the grid gets of an item: its id, the instant and the excerpt as plain text, where its card ends, and whether it
+ * may be dragged.
+ */
 export const eventOf = (
   item: CalendarItem,
-): { id: string; title: string; start: string; editable: boolean } => ({
+  zone: string,
+): { id: string; title: string; start: string; end: string; editable: boolean } => ({
   id: item.variant_id,
   title: item.excerpt ?? "",
   start: item.due_at,
+  end: endOf(item.due_at, zone),
   editable: canMove(item),
 });

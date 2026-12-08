@@ -371,7 +371,7 @@ function Columns() {
 function Table({ rows, names, onRevoke }: { rows: Row[]; names: Providers; onRevoke: (row: Row) => void }) {
   const { t } = useLingui();
   return (
-    <div className="overflow-x-auto" data-testid="client-links-scroll">
+    <div className="relative overflow-x-auto" data-testid="client-links-scroll">
       <table
         aria-label={t({ id: "client_links.list", message: "Client links" })}
         className="w-full text-start"

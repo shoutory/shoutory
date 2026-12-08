@@ -284,7 +284,7 @@ jobs:
   e2e:
     name: e2e (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions: { contents: read } # check out the repository
     # One job per shard of e2e/shards.json; each builds its own image and stack. The shards finish on their own.
     strategy:

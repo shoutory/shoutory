@@ -69,9 +69,14 @@ function ColumnTable() {
   const { t } = useLingui();
   const label = t({ id: "import.help.caption", message: "Columns of the file" });
   return (
-    // A scroll box is a tab stop, so a keyboard user can scroll a wide table.
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-    <section className="overflow-x-auto" aria-label={label} tabIndex={0} data-testid="import-columns-scroll">
+    <section
+      className="relative overflow-x-auto"
+      aria-label={label}
+      // A scroll box is a tab stop, so a keyboard user can scroll a wide table.
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
+      tabIndex={0}
+      data-testid="import-columns-scroll"
+    >
       <table className="w-full text-start" data-testid="import-columns">
         <caption className="sr-only">{label}</caption>
         <thead>

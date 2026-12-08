@@ -51,7 +51,7 @@ function ProviderTable({ providers }: { providers: Provider[] }) {
     <div
       role="region"
       aria-label={t({ id: "admin.providers.table", message: "Providers" })}
-      className="overflow-x-auto"
+      className="relative overflow-x-auto"
       data-testid="providers-scroll"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container must be focusable to scroll by keyboard
       tabIndex={0}

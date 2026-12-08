@@ -56,6 +56,36 @@ describe("which events can be dragged", () => {
     ["the server lists move", {}, true],
     ["the server does not list move", { actions: [] }, false],
   ])("%s: draggable is %s", (_name, change, draggable) => {
-    expect(eventOf(item("a", "2026-12-02T09:00:00.000Z", "Launch", change)).editable).toBe(draggable);
+    expect(eventOf(item("a", "2026-12-02T09:00:00.000Z", "Launch", change), "UTC").editable).toBe(draggable);
+  });
+});
+
+// A post has no length of its own; the grid gives a card an hour, and an hour that crosses midnight draws the card in
+// two day columns, so the card ends at midnight of the viewer's day instead.
+describe("the card of a post near midnight stays in its own day", () => {
+  it.each([
+    ["well before midnight", "UTC", "2026-12-07T10:00:00.000Z", "2026-12-07T11:00:00.000Z"],
+    ["twenty minutes before midnight", "UTC", "2026-12-07T23:20:00.000Z", "2026-12-08T00:00:00.000Z"],
+    ["an hour before midnight", "UTC", "2026-12-07T23:00:00.000Z", "2026-12-08T00:00:00.000Z"],
+    [
+      "half past eleven in a zone ahead of UTC",
+      "Pacific/Chatham",
+      "2026-12-07T09:45:00.000Z",
+      "2026-12-07T10:15:00.000Z",
+    ],
+    [
+      "half past eleven in a zone behind UTC",
+      "America/New_York",
+      "2026-12-08T04:30:00.000Z",
+      "2026-12-08T05:00:00.000Z",
+    ],
+    [
+      "half past ten in a zone behind UTC",
+      "America/New_York",
+      "2026-12-08T03:30:00.000Z",
+      "2026-12-08T04:30:00.000Z",
+    ],
+  ])("%s: in %s it starts at %s and ends at %s", (_name, zone, start, end) => {
+    expect(eventOf(item("a", start, "Launch", {}), zone)).toMatchObject({ start, end });
   });
 });

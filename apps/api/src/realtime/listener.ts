@@ -84,7 +84,10 @@ export function startListener(url: string, onWake: () => void, logger: Logger): 
   async function connect(): Promise<void> {
     if (closed) return;
     try {
-      held = await open(url, { onLost: lost, onWake }, logger);
+      const made = await open(url, { onLost: lost, onWake }, logger);
+      // A close that came while the connection was being made found nothing to end, so this one is ended here.
+      if (closed) return await discard(made, logger);
+      held = made;
       retryMs = FIRST_RETRY_MS;
       // The first read after (re)connecting covers every notification missed while it was down.
       onWake();
