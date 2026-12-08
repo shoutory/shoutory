@@ -24,6 +24,7 @@ describe("a rate limited answer", () => {
   it.each([
     ["seconds in the header", answer(429, { "retry-after": "30" }), 30],
     ["an HTTP date in the header", answer(429, { "retry-after": "Sun, 06 Dec 2026 10:01:30 GMT" }), 90],
+    ["fractional seconds in the header", answer(429, { "retry-after": "1.5" }), 2],
     ["a date that has passed", answer(429, { "retry-after": "Sun, 06 Dec 2026 09:00:00 GMT" }), 1],
     [
       "the retry time of a Telegram body",

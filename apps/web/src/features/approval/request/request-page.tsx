@@ -8,7 +8,7 @@ import { formatNumber } from "../../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../../pages/system-pages";
 import { isUnknownWorkspace, useCan, useShellData } from "../../../shell/shell-data";
 import { Banner } from "../../../ui/banner";
-import { DirText } from "../../../ui/dir-text";
+import { DirText, isolate } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
@@ -93,6 +93,21 @@ function Steps({ view }: { view: RequestAnswer }) {
   );
 }
 
+// An Owner's override is not an approval, so the line says what happened and why, in the Owner's own words.
+function OverrideLine({ row }: { row: RequestAnswer["decisions"][number] }) {
+  const reason = isolate(row.comment ?? "");
+  const owner = isolate(row.name ?? "");
+  return row.former_member ? (
+    <Trans id="approval.decision.override_former">
+      Published without approval by a former member: {reason}
+    </Trans>
+  ) : (
+    <Trans id="approval.decision.override">
+      Published without approval by {owner}: {reason}
+    </Trans>
+  );
+}
+
 function Decisions({ view }: { view: RequestAnswer }) {
   const { t } = useLingui();
   if (view.decisions.length === 0) return null;
@@ -109,13 +124,20 @@ function Decisions({ view }: { view: RequestAnswer }) {
           key={`${row.decided_at}-${row.step_no}-${row.decision}-${row.name ?? ""}`}
           data-testid="approval-decision"
         >
-          {row.former_member ? (
-            <Trans id="approval.former_member">former member</Trans>
+          {row.override ? (
+            <OverrideLine row={row} />
           ) : (
-            <DirText>{row.name ?? ""}</DirText>
+            <>
+              {row.former_member ? (
+                <Trans id="approval.former_member">former member</Trans>
+              ) : (
+                <DirText>{row.name ?? ""}</DirText>
+              )}{" "}
+              {words[row.decision]}
+            </>
           )}{" "}
-          {words[row.decision]} <LocalizedDateTime value={new Date(row.decided_at)} timeZone={zone()} />
-          {row.comment ? (
+          <LocalizedDateTime value={new Date(row.decided_at)} timeZone={zone()} />
+          {row.comment && !row.override ? (
             <blockquote dir="auto" className="ms-3 border-s-2 border-border ps-3">
               {row.comment}
             </blockquote>

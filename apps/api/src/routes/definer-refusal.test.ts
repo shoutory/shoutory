@@ -100,6 +100,8 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["SH409", "portal: contact_exists", undefined, "conflict", { reason: "contact_exists" }],
   ["SH409", "portal: token_reused", undefined, "conflict", { reason: "token_reused" }],
   ["53400", "portal: contact_cap", undefined, "limit_reached", { reason: "contact_cap" }],
+  ["53400", "portal: comment_cap", undefined, "limit_reached", { reason: "comment_cap" }],
+  ["53400", "comment: comment_cap", undefined, "limit_reached", { reason: "comment_cap" }],
   ["53400", "role_create: role_cap", undefined, "limit_reached", { reason: "role_cap" }],
   [
     "53400",

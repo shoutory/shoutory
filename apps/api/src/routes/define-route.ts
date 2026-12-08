@@ -36,6 +36,8 @@ export interface RouteAuth {
   readonly resolveSession: SessionResolver;
   /** Refuses with `step_up_required` unless the session proved its identity again in the last ten minutes. */
   readonly requireStepUp: (session: AuthSession) => Promise<void>;
+  /** Takes one token of the address's portal read allowance, and refuses with 429 when it is spent. */
+  readonly spendPortalRead: (address: string) => Promise<void>;
 }
 
 // A workspace access without a permission lets any member in. The handler never sees a workspace id that did not come
@@ -152,6 +154,21 @@ const refuseAuthorization: MiddlewareHandler = async (c, next) => {
   }
   await next();
 };
+
+// The portal session of a request, looked up once. A cookie that resolves to no session costs the caller one token of
+// the address's read allowance, so random cookies cannot make unbounded lookups; a live session spends nothing.
+function portalOf(state: RouteState, c: Context<AppEnv>): () => Promise<PortalSession | undefined> {
+  let found: Promise<PortalSession | undefined> | undefined;
+  const look = async () => {
+    const session = await resolvePortal(state.pool, c.req.raw.headers);
+    if (session === undefined) await state.auth.spendPortalRead(c.get("clientAddress"));
+    return session;
+  };
+  return () => {
+    found ??= look();
+    return found;
+  };
+}
 
 // It runs after the input is validated, so a malformed request is a 400 whoever sends it.
 async function authenticate(auth: RouteAuth, c: Context<AppEnv>, policy: Policy): Promise<readonly string[]> {
@@ -451,7 +468,7 @@ export function defineRoute<
     (async (c: Context<AppEnv>) => {
       const cookies = isMemberless(spec.policy) ? [] : await authenticate(state.auth, c, spec.policy);
       const base = {
-        portal: () => resolvePortal(state.pool, c.req.raw.headers),
+        portal: portalOf(state, c),
         body: spec.body ? (validated(c, "json") ?? (spec.optionalBody ? {} : undefined)) : undefined,
         query: validated(c, "query"),
         params: spec.params ? validated(c, "param") : undefined,

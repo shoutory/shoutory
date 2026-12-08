@@ -120,6 +120,18 @@ describe("the token", () => {
   });
 });
 
+describe("an invitation body with a field it does not know", () => {
+  it("answers 400 and writes nothing", async () => {
+    const email = newEmail();
+    const answer = await send(admin, "POST", `${base(ws)}/invitations`, {
+      email,
+      role_key: "editor",
+      role: "owner",
+    });
+    expect([answer.status, await rowOf(email)]).toEqual([400, undefined]);
+  });
+});
+
 describe("an invitation to a custom role", () => {
   it("carries the role's name in the mail and the list, never the key", async () => {
     const name = `Social reviewer ${unique("name")}`;

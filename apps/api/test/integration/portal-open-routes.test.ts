@@ -1,5 +1,8 @@
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ipSubject } from "../../src/auth/throttle.js";
 import {
+  bucketTokens,
   cookieNamed,
   cookiesOf,
   DEVICE_COOKIE,
@@ -263,5 +266,36 @@ describe("a dead link and a consumed link", () => {
     const used = await plant({ state: "consumed" });
     const own = await postOpen(fx, used.token);
     expect(own.body).toEqual({ data: { state: "consumed" } });
+  });
+});
+
+describe("the read allowance is spent once per request", () => {
+  const readTokens = (peer: string) => bucketTokens(fx, "portal_read", ipSubject(peer));
+  const unknownDevice = () => `${DEVICE_COOKIE}=${randomBytes(32).toString("base64url")}`;
+
+  it.each([
+    ["the link page", PAGE],
+    ["the session probe", "/api/portal/session"],
+  ])("%s takes one token", async (_name, path) => {
+    const peer = freshPeer();
+    expect((await fx.request(path, { peer })).status).toBe(200);
+    expect(Math.round((await readTokens(peer)) ?? 0)).toBe(119);
+  });
+
+  it("the open POST takes one token besides the page that loaded it", async () => {
+    const world = await plant();
+    const peer = freshPeer();
+    await postOpen(fx, world.token, { peer });
+    expect(Math.round((await readTokens(peer)) ?? 0)).toBe(118);
+  });
+
+  it("an unknown device cookie on a read route takes one token, and the drained bucket answers 429", async () => {
+    const peer = freshPeer();
+    const read = () => fx.request("/api/portal/shell", { peer, headers: { cookie: unknownDevice() } });
+    const first = await read();
+    const spent = Math.round((await readTokens(peer)) ?? 0);
+    const statuses: number[] = [first.status];
+    for (let at = 1; at < 121; at += 1) statuses.push((await read()).status);
+    expect([spent, statuses.slice(0, 120).includes(429), statuses[120]]).toEqual([119, false, 429]);
   });
 });

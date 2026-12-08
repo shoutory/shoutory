@@ -42,6 +42,43 @@ async function open(
 const decide = (call: { method: string; path: string }) =>
   call.method === "POST" && call.path.endsWith("/decide");
 
+const DECIDED_AT = "2099-06-01T09:00:00.000Z";
+const decision = (over: Record<string, unknown>) => ({
+  step_no: 1,
+  decision: "approve",
+  comment: null,
+  decided_at: DECIDED_AT,
+  name: "Mona",
+  former_member: false,
+  override: false,
+  ...over,
+});
+
+describe("a decision the Owner made past the approvers", () => {
+  it.each([
+    [
+      "the Owner's name and the reason",
+      { name: "Olga", comment: "the client asked for it before the embargo ends" },
+      "Published without approval by Olga: the client asked for it before the embargo ends",
+    ],
+    [
+      "a former member when the Owner has left",
+      { name: null, former_member: true, comment: "urgent notice" },
+      "Published without approval by a former member: urgent notice",
+    ],
+  ])("says so in words, with %s, and not that it was approved", async (_title, over, said) => {
+    await open(requestView({ decisions: [decision({ override: true, ...over })] }));
+    const line = byId("approval-decision")?.textContent?.replace(/[⁨⁩]/g, "") ?? "";
+    expect(line).toContain(said);
+    expect(line).not.toContain("approved");
+  });
+
+  it("an ordinary approval still reads as approved, with the approver's name", async () => {
+    await open(requestView({ decisions: [decision({})] }));
+    expect(byId("approval-decision")?.textContent).toContain("approved");
+  });
+});
+
 describe("what the request shows", () => {
   it("shows each target as it will publish, with the defaults marked and the alt text", async () => {
     await open(requestView());

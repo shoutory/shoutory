@@ -491,6 +491,9 @@ export function createAuth(options: AuthOptions): AuthService {
         return found.rows[0]?.cap ?? null;
       }),
     requireStepUp: (session) => stepUp.require(session),
+    spendPortalRead: async (address) => {
+      await throttle.spendIp("portal_read", address);
+    },
     claimOwner: effects.claimOwner,
     signupGate,
     ...notices(effects, `${options.publicOrigin}/auth/sign-in`),

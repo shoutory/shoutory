@@ -125,7 +125,7 @@ function requestAnswer(api: PortalApi, route: string, method: string): Answer | 
   const reading = method === "GET";
   const answers: Record<string, Answer | undefined> = {
     "GET ": api.view ?? (() => json({ data: requestView() })),
-    "GET comments": api.comments ?? (() => json({ data: COMMENTS })),
+    "GET comments": api.comments ?? (() => page(COMMENTS)),
     "POST comments": api.comment ?? (() => json({ data: COMMENTS[0] })),
     "POST decide": api.decide ?? (() => json({ data: { outcome: "approved", request_state: "approved" } })),
     "POST undo": api.undo ?? (() => json({ data: { request_id: REQUEST_ID, state: "open" } })),

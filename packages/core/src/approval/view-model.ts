@@ -168,6 +168,7 @@ const decisionRow = z.object({
   decided_at: z.string(),
   name: z.string().nullable(),
   former_member: z.boolean(),
+  override: z.boolean(),
 });
 
 /** The detail route's answer, read by the request screen. */

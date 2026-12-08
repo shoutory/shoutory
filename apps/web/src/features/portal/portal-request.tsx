@@ -12,10 +12,10 @@ import { DirText, isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { TextArea } from "../../ui/text-area";
-import { CommentComposer, CommentList, Tokens } from "./portal-comments";
+import { CommentComposer, CommentThread, Tokens } from "./portal-comments";
 import {
-  commentsSchema,
   type RequestView,
+  readComments,
   readOne,
   requestPath,
   thumbPath,
@@ -286,10 +286,7 @@ function Said({ notice }: { notice: Notice }) {
 
 function Loaded({ view, reload }: { view: RequestView; reload: () => void }) {
   const [notice, setNotice] = useState<Notice | null>(null);
-  const comments = usePortalLoad(
-    () => readOne(commentsSchema, `${requestPath(view.request_id)}/comments`),
-    view.request_id,
-  );
+  const comments = usePortalLoad(() => readComments(view.request_id, null), view.request_id);
   const settled = (next: Notice) => {
     setNotice(next);
     reload();
@@ -321,7 +318,7 @@ function Loaded({ view, reload }: { view: RequestView; reload: () => void }) {
           <Trans id="portal.comments.title">Comments</Trans>
         </h2>
         {comments.state.status === "done" ? (
-          <CommentList comments={comments.state.data} variants={view.variants} />
+          <CommentThread requestId={view.request_id} first={comments.state.data} variants={view.variants} />
         ) : null}
         {comments.state.status === "failed" ? (
           <PortalFailure error={comments.state.error} onRetry={comments.reload} />

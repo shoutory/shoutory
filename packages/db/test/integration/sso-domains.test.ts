@@ -107,7 +107,7 @@ const droppedMails = async (s: Awaited<ReturnType<typeof scene>>) =>
   ).map((r) => r.recipient as string);
 
 describe("the count of people on a domain", () => {
-  it("counts them up to a cap, however many accounts the domain has", async () => {
+  it("counts them up to a cap, however many members the domain has", async () => {
     const s = await scene();
     await t.admin(async (c) => {
       await plantDomain(c, s.org, s.domain, { verified: true });
@@ -115,10 +115,61 @@ describe("the count of people on a domain", () => {
         `INSERT INTO auth."user" (name, email) SELECT 'bulk', 'bulk-' || g || '@' || $1::text FROM generate_series(1, 1100) AS g`,
         [s.domain],
       );
+      await c.query(
+        `INSERT INTO app.organization_members (organization_id, user_id, org_role)
+         SELECT $1, u.id, 'member' FROM auth."user" AS u WHERE u.email LIKE 'bulk-%@' || $2::text`,
+        [s.org, s.domain],
+      );
     });
     const read = await t.exec(ownerCtx(s.owner), "SELECT app.sso_config($1) AS shown", [s.org]);
     const shown = read.rows[0]?.shown as { domains: { people: number }[] };
     expect(shown.domains[0]?.people).toBe(1000);
+  });
+});
+
+describe("the count of people on a domain stays inside the organization", () => {
+  const peopleOf = async (who: string, org: string) => {
+    const read = await t.exec(ownerCtx(who), "SELECT app.sso_config($1) AS shown", [org]);
+    return read.rows[0]?.shown as { domains: { domain: string; people: number | null }[] } | undefined;
+  };
+  const addMembers = (org: string, domain: string, count: number, label: string) =>
+    t.admin(async (c) => {
+      await c.query(
+        `INSERT INTO auth."user" (name, email) SELECT 'p', $3 || '-' || g || '@' || $1::text FROM generate_series(1, $2::int) AS g`,
+        [domain, count, label],
+      );
+      await c.query(
+        `INSERT INTO app.organization_members (organization_id, user_id, org_role)
+         SELECT $1, u.id, 'member' FROM auth."user" AS u WHERE u.email LIKE $2 || '-%@' || $3::text`,
+        [org, label, domain],
+      );
+    });
+
+  it("an unverified domain shows no count, whoever has an account on it", async () => {
+    const s = await scene();
+    await t.admin((c) => plantDomain(c, s.org, s.domain, { verified: false }));
+    await addMembers(s.org, s.domain, 2, "unverified");
+    const shown = await peopleOf(s.owner, s.org);
+    expect(shown?.domains).toEqual([expect.objectContaining({ domain: s.domain, people: null })]);
+  });
+
+  it("a verified domain counts only the members of the calling organization, not another organization's users", async () => {
+    const s = await scene();
+    await t.admin((c) => plantDomain(c, s.org, s.domain, { verified: true }));
+    await addMembers(s.org, s.domain, 2, "mine");
+    await addMembers(s.otherOrg, s.domain, 3, "theirs");
+    await t.admin((c) =>
+      c.query(`INSERT INTO auth."user" (name, email) VALUES ('p', 'nobody@' || $1::text)`, [s.domain]),
+    );
+    const shown = await peopleOf(s.owner, s.org);
+    expect(shown?.domains).toEqual([expect.objectContaining({ domain: s.domain, people: 2 })]);
+  });
+
+  it("an Owner of another organization is refused the panel and sees no count", async () => {
+    const s = await scene();
+    await t.admin((c) => plantDomain(c, s.org, s.domain, { verified: true }));
+    const read = await t.exec(ownerCtx(s.otherOwner), "SELECT app.sso_config($1) AS shown", [s.org]);
+    expect([read.error?.code, read.rows]).toEqual(["42501", []]);
   });
 });
 

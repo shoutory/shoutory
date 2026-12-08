@@ -74,6 +74,11 @@ describe("the id token of a company sign-in", () => {
     await expect(verifyIdToken(token, check())).resolves.toMatchObject({ sub: "subject-1" });
   });
 
+  it("is accepted with a list of audiences that names the client and no azp", async () => {
+    const token = await sign({ ...good(), aud: [CLIENT, "another"] });
+    await expect(verifyIdToken(token, check())).resolves.toMatchObject({ sub: "subject-1" });
+  });
+
   const CASES: [string, () => Promise<string>, SsoReason][] = [
     ["another issuer", () => sign({ ...good(), iss: "https://evil.fixture.example" }), "wrong_issuer"],
     ["no issuer", () => sign({ ...good(), iss: undefined }), "wrong_issuer"],

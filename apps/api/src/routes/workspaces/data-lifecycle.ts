@@ -85,13 +85,15 @@ async function readyExport(
   return row;
 }
 
-const fileResponse = (file: ReadableStream<Uint8Array>, name: string): Response =>
+const tableType = (name: string) =>
+  name.endsWith(".jsonl") ? "application/x-ndjson; charset=utf-8" : "application/json; charset=utf-8";
+
+// A medium keeps the type it was stored with; a table file is JSON or JSON lines.
+const fileResponse = (file: ReadableStream<Uint8Array>, name: string, type = tableType(name)): Response =>
   new Response(file, {
     status: 200,
     headers: {
-      "content-type": name.endsWith(".jsonl")
-        ? "application/x-ndjson; charset=utf-8"
-        : "application/json; charset=utf-8",
+      "content-type": type,
       "cache-control": "no-store",
       "content-disposition": `attachment; filename="${name}"`,
     },
@@ -187,24 +189,24 @@ function registerExportDownload(app: App, deps: LifecycleRouteDeps): void {
     access: { workspace: "workspace_id", permission: "data.export", split: true },
     params: mediaParams,
     handler: async ({ c, scoped, params }) => {
-      const key = await scoped(false, async (tx, scope) => {
+      const stored = await scoped(false, async (tx, scope) => {
         try {
           await readyExport(tx, scope.workspaceId, params.export_id, new Date(deps.now()));
         } catch (error) {
           if (error instanceof Refusal && error.details?.reason === "expired") return undefined;
           throw error;
         }
-        const found = await tx.query<{ object_key: string }>(
-          "SELECT object_key FROM app.media_assets WHERE workspace_id = $1 AND id = $2",
+        const found = await tx.query<{ object_key: string; mime: string | null }>(
+          "SELECT object_key, mime FROM app.media_assets WHERE workspace_id = $1 AND id = $2",
           [scope.workspaceId, params.asset_id],
         );
         if (!found.rows[0]) throw new Refusal("not_found", "no such medium");
-        return found.rows[0].object_key;
+        return found.rows[0];
       });
-      if (key === undefined) return gone(c);
-      const file = await deps.storage.get(key);
+      if (stored === undefined) return gone(c);
+      const file = await deps.storage.get(stored.object_key);
       if (file === null) throw new Refusal("not_found", "no such file");
-      return fileResponse(file, `${params.asset_id}`);
+      return fileResponse(file, `${params.asset_id}`, stored.mime ?? "application/octet-stream");
     },
   });
 }

@@ -244,6 +244,18 @@ describe("a comment that cannot be sent", () => {
     expect(document.body.textContent).toContain("We could not send this comment");
     expect(field("comment-body").value).toBe("Keep this text");
   });
+
+  it("says the version has the most comments it can hold when the server refuses at the cap", async () => {
+    await visit((call) =>
+      call.method === "POST" ? refusal("limit_reached", 409, { reason: "comment_cap" }) : list([]),
+    );
+    await openBox();
+    typeInto(field("comment-body"), "Keep this text");
+    await click(byTestId("comment-send") as HTMLElement);
+    await settle();
+    expect(document.body.textContent).toContain("This version has the most comments it can hold");
+    expect(field("comment-body").value).toBe("Keep this text");
+  });
 });
 
 describe("a comment on selected words", () => {

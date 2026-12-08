@@ -44,7 +44,6 @@ describe("what a verified id token says about the person", () => {
 
   it.each([
     ["the string false", "false"],
-    ["the string true", "true"],
     ["the number 1", 1],
     ["false", false],
     ["null", null],
@@ -53,10 +52,63 @@ describe("what a verified id token says about the person", () => {
     expect(reasonOf({ email_verified: value })).toBe("email_unverified");
   });
 
+  it.each([
+    ["the boolean true", true],
+    ["the string true", "true"],
+  ])("counts email_verified as %s", (_title, value) => {
+    expect(reasonOf({ email_verified: value })).toBeUndefined();
+  });
+
   it("refuses an id token with no email", () => {
     expect(reasonOf({ email: undefined })).toBe("email_unverified");
   });
+});
 
+describe("a Microsoft Entra ID token", () => {
+  const ENTRA = "https://login.microsoftonline.com/0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/v2.0";
+  const NO_CLAIM = { email_verified: undefined };
+  it.each([
+    ["the boolean true", true],
+    ["the string true", "true"],
+  ])("counts an Entra token whose xms_edov is %s", (_title, value) => {
+    expect(reasonOf({ ...NO_CLAIM, iss: ENTRA, xms_edov: value })).toBeUndefined();
+  });
+
+  it.each([
+    ["xms_edov false", { iss: ENTRA, xms_edov: false }],
+    ["xms_edov the string false", { iss: ENTRA, xms_edov: "false" }],
+    ["no xms_edov", { iss: ENTRA }],
+    ["xms_edov from an issuer that is not Microsoft", { iss: "https://idp.fixture.example", xms_edov: true }],
+    ["the common tenant", { iss: "https://login.microsoftonline.com/common/v2.0", xms_edov: true }],
+    [
+      "the organizations tenant",
+      { iss: "https://login.microsoftonline.com/organizations/v2.0", xms_edov: true },
+    ],
+    [
+      "an upper-case tenant id",
+      {
+        iss: "https://login.microsoftonline.com/0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D/v2.0",
+        xms_edov: true,
+      },
+    ],
+    [
+      "a look-alike host",
+      {
+        iss: ENTRA.replace("login.microsoftonline.com", "login.microsoftonline.com.evil.test"),
+        xms_edov: true,
+      },
+    ],
+    ["a v1 issuer", { iss: ENTRA.replace("/v2.0", "/"), xms_edov: true }],
+  ])("refuses an Entra-style token with %s", (_title, over) => {
+    expect(reasonOf({ ...NO_CLAIM, ...over })).toBe("email_unverified");
+  });
+
+  it("refuses an Entra token with a verified domain owner but no email", () => {
+    expect(reasonOf({ ...NO_CLAIM, iss: ENTRA, xms_edov: true, email: undefined })).toBe("email_unverified");
+  });
+});
+
+describe("the groups of an id token", () => {
   const GROUPS: [string, Record<string, unknown>, SsoReason][] = [
     [
       "more than 100 groups",

@@ -423,6 +423,56 @@ describe("portal bulk approve", () => {
     ]);
     expect(await decisions(r.request)).toEqual([]);
   });
+});
+
+describe("the portal comment list", () => {
+  it("answers pages of 50 with the id of the last comment as the cursor, and the last page has none", async () => {
+    const r = await reviewer();
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
+         SELECT $1, $2, $3, 'client', 'member', $4, 'thread ' || g FROM generate_series(1, 55) AS g`,
+        [r.world.ws, r.post, r.version, owner],
+      ),
+    );
+    const path = `/api/portal/review/${r.request}/comments`;
+    type Page = { data: { id: string }[]; meta: { next_cursor: string | null } };
+    const first = (await (await call(r, "GET", path)).json()) as Page;
+    const second = (await (await call(r, "GET", `${path}?cursor=${first.meta.next_cursor}`)).json()) as Page;
+    expect([first.data.length, first.meta.next_cursor, second.data.length, second.meta.next_cursor]).toEqual([
+      50,
+      first.data.at(-1)?.id,
+      5,
+      null,
+    ]);
+  });
+});
+
+describe("portal bulk approve bounds", () => {
+  it("an open client comment beyond the first 50 of the thread still blocks the approval", async () => {
+    const r = await reviewer();
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body, resolved_at)
+         SELECT $1, $2, $3, 'client', 'member', $4, 'done ' || g, clock_timestamp() FROM generate_series(1, 60) AS g`,
+        [r.world.ws, r.post, r.version, owner],
+      );
+      await client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
+         VALUES ($1, $2, $3, 'client', 'member', $4, 'the one still open')`,
+        [r.world.ws, r.post, r.version, owner],
+      );
+    });
+    const done = await call(r, "POST", "/api/portal/review/bulk-approve", {
+      request_ids: [r.request],
+      ...NAME,
+    });
+    const results = (await body(done)).data?.results as { outcome: string; reason?: string }[];
+    expect([results.map((item) => [item.outcome, item.reason]), await decisions(r.request)]).toEqual([
+      [["refused", "has_open_comment"]],
+      [],
+    ]);
+  });
 
   it("refuses more than 25 requests in one call", async () => {
     const r = await reviewer();

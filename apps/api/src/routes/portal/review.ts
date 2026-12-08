@@ -188,12 +188,12 @@ function registerDecide(app: App, deps: Deps): void {
 // their own page. The comments are the ones the client sees.
 async function refusalOf(tx: TenantTx, session: PortalSession, view: PortalViewRow): Promise<string | null> {
   if (view.kind !== "publish") return NOT_PUBLISH;
-  const comments = await callDefinerRows<{ resolved: boolean }>(
+  const { open } = await callDefiner<{ open: boolean }>(
     tx,
-    "SELECT resolved FROM app.portal_comments($1, $2, $3)",
+    "SELECT app.portal_has_open_comment($1, $2, $3) AS open",
     [session.workspaceId, view.post_id, view.version_id],
   );
-  return comments.some((comment) => !comment.resolved) ? HAS_OPEN_COMMENT : null;
+  return open ? HAS_OPEN_COMMENT : null;
 }
 
 // A request outside the grant ends the whole call as not found, so an id is never told apart from an unknown one by

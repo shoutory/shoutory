@@ -60,7 +60,13 @@ describe("discovery of a provider", () => {
     [
       "a token endpoint on plain http",
       { token_endpoint: "http://idp.fixture.example/token" },
-      "endpoint_refused",
+      "endpoint_not_https",
+    ],
+    ["a key set on plain http", { jwks_uri: "http://idp.fixture.example/keys" }, "endpoint_not_https"],
+    [
+      "a user-info endpoint on plain http",
+      { userinfo_endpoint: "http://idp.fixture.example/userinfo" },
+      "endpoint_not_https",
     ],
     [
       "a token endpoint on a private address",

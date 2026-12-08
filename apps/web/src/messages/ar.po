@@ -9079,6 +9079,14 @@ msgid "approval.decision.comment"
 msgstr "علّق"
 
 #. js-lingui-explicit-id
+msgid "approval.decision.override_former"
+msgstr "نُشر دون موافقة من عضو سابق: {reason}"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.override"
+msgstr "نُشر دون موافقة من {owner}: {reason}"
+
+#. js-lingui-explicit-id
 msgid "approval.variants.label"
 msgstr "ما سيُنشر"
 
@@ -9428,6 +9436,14 @@ msgstr "إرسال"
 #. js-lingui-explicit-id
 msgid "comments.send.busy"
 msgstr "جارٍ الإرسال"
+
+#. js-lingui-explicit-id
+msgid "comments.send.cap.what"
+msgstr "بلغت هذه النسخة أقصى عدد من التعليقات"
+
+#. js-lingui-explicit-id
+msgid "comments.send.cap.meaning"
+msgstr "أنهِ نقاشًا أو علّق على نسخة أحدث. لم يُرسل شيء."
 
 #. js-lingui-explicit-id
 msgid "comments.send.empty"
@@ -10347,6 +10363,14 @@ msgid "portal.refused.undo_closed.meaning"
 msgstr "انقضت الدقائق العشر، أو أن المنشور قيد النشر بالفعل. لم يتغيّر شيء."
 
 #. js-lingui-explicit-id
+msgid "portal.refused.comment_cap.what"
+msgstr "بلغ هذا المنشور أقصى عدد من التعليقات"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.comment_cap.meaning"
+msgstr "تواصل مع وكالتك لمتابعة المحادثة. لم يُرسل تعليقك."
+
+#. js-lingui-explicit-id
 msgid "portal.refused.decided.what"
 msgstr "تم اتخاذ قرار بشأن هذا المنشور من قبل"
 
@@ -10465,6 +10489,10 @@ msgstr "التعليقات"
 #. js-lingui-explicit-id
 msgid "portal.comments.none"
 msgstr "لا توجد تعليقات بعد."
+
+#. js-lingui-explicit-id
+msgid "portal.comments.more"
+msgstr "عرض المزيد"
 
 #. js-lingui-explicit-id
 msgid "portal.comments.resolved"
@@ -12208,6 +12236,10 @@ msgid "org.sso.not_verified"
 msgstr "لم يتم التحقق"
 
 #. js-lingui-explicit-id
+msgid "org.sso.people_pending"
+msgstr "لا يُحتسب الأشخاص إلا بعد التحقق من النطاق."
+
+#. js-lingui-explicit-id
 #. placeholder {0}: row.record_name
 #. placeholder {1}: row.record_value ?? ""
 msgid "org.sso.record"
@@ -12582,6 +12614,10 @@ msgstr "يرى عملاؤك هذا في صفحة المراجعة وصفحات �
 #. js-lingui-explicit-id
 msgid "org.sso.ph.issuer"
 msgstr "https://accounts.google.com"
+
+#. js-lingui-explicit-id
+msgid "org.sso.entra_help"
+msgstr "عند استخدام Microsoft Entra ID أضف المطالبتين الاختياريتين email وxms_edov إلى تسجيل التطبيق. بدونهما لا يرسل Entra ما يثبت التحقق من العنوان، ويُرفض تسجيل الدخول."
 
 #. js-lingui-explicit-id
 msgid "org.sso.ph.registration"

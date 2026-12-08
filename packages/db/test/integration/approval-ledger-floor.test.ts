@@ -581,6 +581,34 @@ describe("the Owner override", () => {
   });
 });
 
+describe("the request view of an override", () => {
+  const OVERRIDE = "SELECT app.owner_override_publish($1, $2, $3, $4::jsonb, $5, $6)";
+  const override = (ws: string, approval: string, reason: string) =>
+    exec(seat(U.owner, ws), OVERRIDE, [ws, approval, reason, DECISION_FACTS, `req-${randomUUID()}`, IP]);
+
+  it("marks the override decision and not an ordinary approval", async () => {
+    const VIEW = "SELECT app.approval_request_view($1, $2) AS view";
+    const decisionsSeen = async (ws: string, request: string) => {
+      const seen = await exec(seat(U.admin, ws), VIEW, [ws, request]);
+      expect(seen.error).toBeUndefined();
+      const view = seen.rows[0]?.view as { decisions: { decision: string; override: boolean }[] } | undefined;
+      return (view?.decisions ?? []).map((d) => [d.decision, d.override]);
+    };
+    const forced = await world({ override: true });
+    expect((await override(forced.ws, forced.request, "the embargo ended")).error).toBeUndefined();
+    const ordinary = await world();
+    await rows(
+      `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+       VALUES ($1, $2, 1, 'member', $3, 'approve', 0)`,
+      [ordinary.ws, ordinary.request, U.approver],
+    );
+    expect([
+      await decisionsSeen(forced.ws, forced.request),
+      await decisionsSeen(ordinary.ws, ordinary.request),
+    ]).toEqual([[["approve", true]], [["approve", false]]]);
+  });
+});
+
 // A single-step request approved by the approver `ago` minutes back, with its grant live or already consumed.
 async function approved(ago: number, consumed: boolean) {
   const w = await world();

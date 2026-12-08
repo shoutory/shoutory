@@ -11,7 +11,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { TextArea } from "../../ui/text-area";
 import { selectedUnits } from "../comments/comment-compose";
 import { pickAnchor } from "../comments/comment-data";
-import { type Comment, useDates, type Variant } from "./portal-data";
+import { type Comment, type CommentPage, readComments, useDates, type Variant } from "./portal-data";
 import { refusalCopy } from "./portal-decide";
 import { usePortal } from "./portal-shell";
 
@@ -73,13 +73,48 @@ function CommentRow({ comment, variants }: { comment: Comment; variants: readonl
   );
 }
 
-export function CommentList({
-  comments,
+// The first page the parent read and the pages the person asked for after it; a newer first page replaces them.
+export function CommentThread({
+  requestId,
+  first,
   variants,
 }: {
-  comments: readonly Comment[];
+  requestId: string;
+  first: CommentPage;
   variants: readonly Variant[];
 }) {
+  const actions = useActions();
+  const [more, setMore] = useState<{ from: CommentPage; rows: Comment[]; next: string | null } | null>(null);
+  const extra = more !== null && more.from === first ? more : null;
+  const next = extra === null ? first.meta.next_cursor : extra.next;
+  const showMore = () =>
+    actions.run("more", async () => {
+      if (next === null) return;
+      const page = await readComments(requestId, next);
+      setMore({ from: first, rows: [...(extra?.rows ?? []), ...page.data], next: page.meta.next_cursor });
+    });
+  return (
+    <>
+      <CommentList comments={[...first.data, ...(extra?.rows ?? [])]} variants={variants} />
+      {next === null ? null : (
+        <Button
+          data-testid="portal-comments-more"
+          busy={actions.busy !== null}
+          aria-disabled={actions.busy !== null || !actions.online}
+          onPress={() => void showMore()}
+          className="self-start bg-surface text-text"
+        >
+          <Trans id="portal.comments.more">Show more</Trans>
+        </Button>
+      )}
+      {actions.failure ? (
+        <ErrorPanel focusOnMount error={actions.failure} {...refusalCopy(actions.failure)} />
+      ) : null}
+    </>
+  );
+}
+
+function CommentList({ comments, variants }: { comments: readonly Comment[]; variants: readonly Variant[] }) {
   const open = comments.filter((one) => !one.resolved);
   const closed = comments.filter((one) => one.resolved);
   const count = closed.length;

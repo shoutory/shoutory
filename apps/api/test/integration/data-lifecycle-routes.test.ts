@@ -58,7 +58,9 @@ describe("who may export a workspace", () => {
     expect((await ask(stranger, exports(ws), { method: "POST" })).status).toBe(404);
     expect((await ask(stranger, `${exports(ws)}/${id}`)).status).toBe(404);
   });
+});
 
+describe("who may read an export", () => {
   it("serves a table file and a medium to the Owner while the export lives, and 410 once it expired", async () => {
     const ws = await space();
     const asset = randomUUID();
@@ -80,7 +82,13 @@ describe("who may export a workspace", () => {
     expect(table.headers.get("content-type")).toContain("ndjson");
     expect(await table.text()).toContain("kept.png");
     const medium = await ask(owner, `${exports(ws)}/${id}/assets/${asset}`);
-    expect([medium.status, await medium.text()]).toEqual([200, "png"]);
+    expect([
+      medium.status,
+      await medium.text(),
+      table.headers.get("x-content-type-options"),
+      medium.headers.get("x-content-type-options"),
+      medium.headers.get("content-type"),
+    ]).toEqual([200, "png", "nosniff", "nosniff", "image/png"]);
     expect((await ask(editor, `${exports(ws)}/${id}/files/media_assets.jsonl`)).status).toBe(403);
     await fx.admin((a) =>
       a.query("UPDATE app.data_export_jobs SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]),

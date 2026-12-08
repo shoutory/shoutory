@@ -46,7 +46,7 @@ const UNREADABLE_WAIT_SECONDS = 60;
 function waitOf(response: EgressResponse, now: number): number {
   const raw = response.headers["retry-after"];
   const header = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
-  if (/^\d+$/.test(header)) return Math.max(1, Number(header));
+  if (/^\d+(\.\d+)?$/.test(header)) return Math.max(1, Math.ceil(Number(header)));
   const date = header === "" ? Number.NaN : Date.parse(header);
   if (!Number.isNaN(date)) return Math.max(1, Math.ceil((date - now) / 1000));
   try {

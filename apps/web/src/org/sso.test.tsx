@@ -184,7 +184,22 @@ describe("the break-glass Owners", () => {
   });
 });
 
+describe("the company sign-in panel provider help", () => {
+  it("tells an Owner using Microsoft Entra ID to add the email and xms_edov optional claims", async () => {
+    const { host } = await openPanel("owner");
+    const help = host.querySelector('[data-testid="sso-issuer-help"]');
+    expect(help?.textContent).toMatch(/Entra ID.*email.*xms_edov/i);
+  });
+});
+
 describe("the company sign-in panel domains", () => {
+  it("says people are not counted until an unverified domain is verified, and counts nobody", async () => {
+    const waiting = { ...WAITING, people: null };
+    const { host } = await openPanel("owner", { ssoConfig: configWith({ domains: [waiting] }) });
+    expect(host.textContent).toMatch(/not counted until the domain is verified/i);
+    expect(host.textContent).not.toMatch(/\b0 people|\bnull\b/i);
+  });
+
   it("shows what to publish for a domain that is not verified, and a miss never reads as success", async () => {
     const { host } = await openPanel("owner", { ssoConfig: configWith({ domains: [WAITING] }) });
     expect(host.textContent).toContain("_shoutory-challenge.company.example.test");
@@ -244,6 +259,15 @@ describe("the company sign-in panel impact text", () => {
     click(byText(host, "button", "Require company sign-in"));
     await settle();
     expect(withoutIsolates(dialog().textContent)).toMatch(said);
+  });
+
+  it("states no count in the confirmation when the server gives none", async () => {
+    const { host } = await openPanel("owner", {
+      ssoConfig: configWith({ domains: [{ ...VERIFIED, people: null }] }),
+    });
+    click(byText(host, "button", "Require company sign-in"));
+    await settle();
+    expect(dialog().textContent).not.toMatch(/\b0 people|\bnull\b|can no longer use a password/i);
   });
 
   it("states the impact of turning it off", async () => {

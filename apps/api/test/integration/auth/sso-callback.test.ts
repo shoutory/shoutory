@@ -149,7 +149,7 @@ const ROWS: [string, (email: string) => Attempt, string][] = [
   ],
   [
     "an email the provider does not vouch for",
-    (e) => ({ grant: g(e, { email_verified: "true" }) }),
+    (e) => ({ grant: g(e, { email_verified: "false" }) }),
     "unverified",
   ],
   ["a groups overage claim", (e) => ({ grant: g(e, { _claim_names: { groups: "src1" } }) }), "no_access"],

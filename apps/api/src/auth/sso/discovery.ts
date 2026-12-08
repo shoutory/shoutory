@@ -88,7 +88,7 @@ const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value
 
 /**
  * Reads the provider's discovery document: the issuer in it must be the one asked for, the authorization endpoint
- * must be https, and every address we call (token, keys, user info) must be one the egress guard lets through.
+ * and every address we call (token, keys, user info) must be https and one the egress guard lets through.
  */
 export async function discover({ issuer, fetch: fetchWith, operator }: DiscoverInput): Promise<Discovery> {
   const base = issuer.replace(/\/+$/, "");
@@ -96,12 +96,12 @@ export async function discover({ issuer, fetch: fetchWith, operator }: DiscoverI
   if (!allowed(url, operator)) throw new SsoRefusal("endpoint_refused");
   const doc = parse(await readDocument(url, fetchWith));
   if (doc.issuer !== issuer) throw new SsoRefusal("issuer_mismatch");
-  if (!isHttps(doc.authorization_endpoint)) throw new SsoRefusal("endpoint_not_https");
   const called = [
     doc.token_endpoint,
     doc.jwks_uri,
     ...(doc.userinfo_endpoint ? [doc.userinfo_endpoint] : []),
   ];
+  if (![doc.authorization_endpoint, ...called].every(isHttps)) throw new SsoRefusal("endpoint_not_https");
   if (!called.every((endpoint) => allowed(endpoint, operator))) throw new SsoRefusal("endpoint_refused");
   return {
     issuer: doc.issuer,

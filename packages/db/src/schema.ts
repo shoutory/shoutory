@@ -1002,6 +1002,7 @@ export const approvalDecisions = app.table("approval_decisions", {
   fingerprint: text("fingerprint"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   portalGrantId: uuid("portal_grant_id"),
+  override: boolean("override").notNull().default(false),
 });
 
 export const approvalGrants = app.table("approval_grants", {

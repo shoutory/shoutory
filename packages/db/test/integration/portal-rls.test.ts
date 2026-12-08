@@ -21,7 +21,7 @@ const PORTAL_TABLES = ["app.client_review_items", "app.content_comments"];
 
 const LIST = "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)";
 const VIEW = "SELECT app.portal_review_view($1, $2) AS view";
-const COMMENTS = "SELECT * FROM app.portal_comments($1, $2, $3)";
+const COMMENTS = "SELECT * FROM app.portal_comments($1, $2, $3, NULL, 50)";
 const COMMENT = "SELECT app.portal_comment($1, $2, $3, $4::jsonb, $5, $6, $7)";
 
 interface World {

@@ -79,6 +79,7 @@ function registerOpen(app: App, deps: Deps): void {
     handler: async ({ c, body, clientAddress }) => {
       const { throttle } = deps.auth;
       await throttle.spendIp("portal_ip", clientAddress);
+      await throttle.spendIp("portal_read", clientAddress);
       checkNonce(c, body.nonce);
       const taken = await throttle.spend("portal_link", body.token);
       const device = newSecret();
@@ -148,14 +149,13 @@ function registerNewLink(app: App, deps: Deps): void {
   });
 }
 
-function registerSession(app: App, deps: Deps): void {
+function registerSession(app: App): void {
   defineRoute(app, {
     method: "get",
     path: "/api/portal/session",
     policy: "portal",
     access: "none",
-    handler: async ({ portal, clientAddress }) => {
-      await deps.auth.throttle.spendIp("portal_read", clientAddress);
+    handler: async ({ portal }) => {
       const session = await portal();
       return session?.linkKind === "review"
         ? { state: "ready", expires_at: session.expiresAt.toISOString() }
@@ -169,5 +169,5 @@ export function registerPortalOpen(app: App, auth: AuthService, pool: AppPool): 
   registerLinkPage(app, auth, "/api/portal/page");
   registerOpen(app, deps);
   registerNewLink(app, deps);
-  registerSession(app, deps);
+  registerSession(app);
 }

@@ -223,6 +223,31 @@ describe("the table's own bounds", () => {
   });
 });
 
+describe("comment_create is capped per version", () => {
+  it("passes at 199, refuses the 201st, and counts team notes and resolved comments", async () => {
+    const h = await home();
+    await t.admin((client) =>
+      client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body, resolved_at)
+         SELECT $1, $2, $3, CASE WHEN g % 3 = 0 THEN 'team' ELSE 'client' END, 'member', $4, 'note ' || g,
+           CASE WHEN g % 5 = 0 THEN now() END FROM generate_series(1, 199) AS g`,
+        [h.ws, h.post, h.version, U.editor],
+      ),
+    );
+    const at199 = await create(seat(U.editor, h.ws), h, {});
+    const refused = await create(seat(U.editor, h.ws), h, {});
+    const stored = await t.rows("SELECT count(*)::int AS n FROM app.content_comments WHERE version_id = $1", [
+      h.version,
+    ]);
+    expect([at199.error, refused.error?.code, refused.error?.message, stored]).toEqual([
+      undefined,
+      "53400",
+      "comment: comment_cap",
+      [{ n: 200 }],
+    ]);
+  });
+});
+
 describe("comment_create", () => {
   it.each([
     ["an owner", U.owner],

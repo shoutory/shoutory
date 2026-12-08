@@ -11,7 +11,7 @@ import {
   settle,
   type,
 } from "../../../test/support/app";
-import { REQUEST_ID, requestView, stubPortal } from "../../../test/support/portal";
+import { COMMENTS, REQUEST_ID, requestView, stubPortal } from "../../../test/support/portal";
 
 afterEach(closeApp);
 
@@ -185,7 +185,36 @@ describe("the client's comments", () => {
     expect(byId("portal-resolved")?.textContent).toContain("Acme One");
     expect(host.textContent).toContain("Visible to client");
   });
+});
 
+describe("a long thread of comments", () => {
+  it("reads a long thread in pages: Show more asks for the next page by cursor and the button goes when none is left", async () => {
+    let read = 0;
+    const [first, second] = [COMMENTS[0], COMMENTS[1]];
+    const stub = stubPortal({
+      comments: () => {
+        read += 1;
+        return read === 1
+          ? json({ data: [first], meta: { next_cursor: "cursor-after-first" } })
+          : json({ data: [second], meta: { next_cursor: null } });
+      },
+    });
+    const { host } = await openApp(PATH);
+    expect(host.querySelectorAll('[data-testid="portal-comment"]')).toHaveLength(1);
+    click(byText(host, "button", "Show more") as HTMLElement);
+    await settle();
+    const stillOffered = [...host.querySelectorAll("button")].some((one) =>
+      one.textContent?.includes("Show more"),
+    );
+    expect([
+      host.querySelectorAll('[data-testid="portal-comment"]').length,
+      stillOffered,
+      callsTo(stub, "GET", "cursor=cursor-after-first").length,
+    ]).toEqual([2, false, 1]);
+  });
+});
+
+describe("the client's comments in the page", () => {
   it("lets mixed-direction text pick its own direction in the post, the comments and the quote", async () => {
     stubPortal();
     const { host } = await openApp(PATH);
@@ -218,6 +247,16 @@ describe("the client's comments", () => {
     });
     expect(callsTo(stub, "GET", `${BASE}/comments`).length).toBeGreaterThan(1);
     expect(byText(host, "button", "Send comment")).toBeTruthy();
+  });
+
+  it("says the thread is full when the server refuses a comment at the cap, and keeps the text", async () => {
+    stubPortal({ comment: () => refusal("limit_reached", 409, { reason: "comment_cap" }) });
+    const { host } = await openApp(PATH);
+    typeInto(byId("portal-comment-body") as HTMLElement, "One more thing");
+    click(byId("portal-comment-send") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("This post has the most comments it can hold");
+    expect((byId("portal-comment-body") as HTMLTextAreaElement).value).toBe("One more thing");
   });
 
   it("says to select words first when nothing is selected, and sends nothing", async () => {

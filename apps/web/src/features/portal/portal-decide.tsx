@@ -23,6 +23,15 @@ export function refusalCopy(error: ApiError): { what: ReactNode; meaning: ReactN
         <Trans id="portal.refused.limit.meaning">Wait a while, then try again. Nothing was changed.</Trans>
       ),
     };
+  if (reason === "comment_cap")
+    return {
+      what: <Trans id="portal.refused.comment_cap.what">This post has the most comments it can hold</Trans>,
+      meaning: (
+        <Trans id="portal.refused.comment_cap.meaning">
+          Contact your agency to continue the conversation. Your comment was not sent.
+        </Trans>
+      ),
+    };
   if (reason === "undo_window_closed" || reason === "grant_consumed")
     return {
       what: <Trans id="portal.refused.undo_closed.what">Your approval can no longer be taken back</Trans>,

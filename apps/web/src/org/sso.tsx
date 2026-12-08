@@ -25,7 +25,7 @@ const domainRow = z.object({
   domain: z.string(),
   verified_at: z.string().nullable(),
   enforced: z.boolean(),
-  people: z.number(),
+  people: z.number().nullable(),
   record_name: z.string().optional(),
   record_value: z.string().optional(),
 });
@@ -134,6 +134,12 @@ function ProviderFields({ draft, set }: { draft: Draft; set: (next: Partial<Draf
         value={draft.issuer}
         onChange={(issuer) => set({ issuer })}
       />
+      <p className="text-sm text-text-muted" data-testid="sso-issuer-help">
+        <Trans id="org.sso.entra_help">
+          With Microsoft Entra ID, add the optional claims email and xms_edov to the app registration. Without
+          them Entra sends no proof that the address was checked, and sign-in is refused.
+        </Trans>
+      </p>
       <TextField
         label={t({ id: "org.sso.client_id", message: "Client ID" })}
         name="client_id"
@@ -332,7 +338,9 @@ function Enforcement({ org, row, onChanged }: { org: Organization; row: DomainRo
 
 function Impact({ row }: { row: DomainRow }) {
   const { t } = useLingui();
-  const shown = formatNumber(row.people, useFormatPrefs());
+  const prefs = useFormatPrefs();
+  if (row.people === null) return null;
+  const shown = formatNumber(row.people, prefs);
   const where = isolate(row.domain);
   return row.enforced
     ? t({
@@ -365,6 +373,12 @@ function DomainState({ row }: { row: DomainRow }) {
       ) : (
         <Trans id="org.sso.not_required">Not required</Trans>
       )}
+      {row.people === null ? (
+        <>
+          {" "}
+          <Trans id="org.sso.people_pending">People are not counted until the domain is verified.</Trans>
+        </>
+      ) : null}
     </>
   );
 }

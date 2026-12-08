@@ -1099,7 +1099,16 @@ const DEFINERS: Definer[] = [
   },
   { name: "portal_review_view", args: "p_ws uuid, p_request uuid", callers: ["shoutory_app"] },
   { name: "portal_shell", args: "p_ws uuid", callers: ["shoutory_app"] },
-  { name: "portal_comments", args: "p_ws uuid, p_post uuid, p_version uuid", callers: ["shoutory_app"] },
+  {
+    name: "portal_comments",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_after uuid, p_limit integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "portal_has_open_comment",
+    args: "p_ws uuid, p_post uuid, p_version uuid",
+    callers: ["shoutory_app"],
+  },
   { name: "portal_media", args: "p_ws uuid, p_media uuid, p_profile text", callers: ["shoutory_app"] },
   {
     name: "portal_undo",

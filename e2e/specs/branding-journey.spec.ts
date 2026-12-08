@@ -104,7 +104,7 @@ test("O-08 save, sender check and the brand on a client's share page", async ({ 
   await client.getByTestId("share-open").click();
   const logo = client.locator("main img");
   await expect(logo).toBeVisible();
-  expect(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   const primary = await client
     .locator("div.contents")
     .first()

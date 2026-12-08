@@ -9,6 +9,7 @@ import { Refusal } from "../../errors/refusal.js";
 import { type PortalSession, requirePortal, withPortal } from "../../portal/session.js";
 import { type App, defineRoute } from "../define-route.js";
 import { callDefiner, callDefinerRows } from "../definer-refusal.js";
+import { pageAnswer, pageQuery } from "../input.js";
 import { readView } from "./review.js";
 
 // The comments of a client on a request. The page names a variant by its number, the server turns it into the
@@ -33,18 +34,49 @@ interface CommentRow extends Record<string, unknown> {
   from_team: boolean;
 }
 
+const PAGE = 50;
+const listQuery = z.strictObject({
+  cursor: pageQuery.shape.cursor,
+  limit: z
+    .string()
+    .regex(/^\d{1,2}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(PAGE))
+    .default(PAGE),
+});
+
 async function commentsOf(
   tx: TenantTx,
   session: PortalSession,
   view: { post_id: string; version_id: string },
   views: readonly VariantView[],
+  page: { after: string | null; limit: number },
 ) {
-  const rows = await callDefinerRows<CommentRow>(tx, "SELECT * FROM app.portal_comments($1, $2, $3)", [
-    session.workspaceId,
-    view.post_id,
-    view.version_id,
-  ]);
+  const rows = await callDefinerRows<CommentRow>(
+    tx,
+    "SELECT * FROM app.portal_comments($1, $2, $3, $4::uuid, $5::int)",
+    [session.workspaceId, view.post_id, view.version_id, page.after, page.limit],
+  );
   return rows.map((row) => portalCommentOf(row, views));
+}
+
+// A version holds at most 200 comments, so the comment just written is found within four pages.
+async function commentMade(
+  tx: TenantTx,
+  session: PortalSession,
+  view: { post_id: string; version_id: string },
+  views: readonly VariantView[],
+  made: string,
+) {
+  let after: string | null = null;
+  for (let page = 0; page < 4; page += 1) {
+    const rows = await commentsOf(tx, session, view, views, { after, limit: PAGE });
+    const own = rows.find((comment) => comment.id === made);
+    if (own !== undefined) return own;
+    after = rows.at(-1)?.id ?? null;
+    if (after === null) break;
+  }
+  throw new Error("the comment just written is not in the list");
 }
 
 export function registerPortalComments(
@@ -59,12 +91,17 @@ export function registerPortalComments(
     policy: "portal",
     access: "none",
     params,
-    handler: async ({ portal, params: ids }) => {
+    query: listQuery,
+    handler: async ({ c, portal, params: ids, query }) => {
       const session = await requirePortal(portal, "review");
-      return withPortal(pool, session, async (tx) => {
+      const rows = await withPortal(pool, session, async (tx) => {
         const view = await readView(tx, session, ids.request_id);
-        return commentsOf(tx, session, view, variantsOf(view));
+        return commentsOf(tx, session, view, variantsOf(view), {
+          after: query.cursor ?? null,
+          limit: query.limit,
+        });
       });
+      return pageAnswer(c, rows, query.limit);
     },
   });
   defineRoute(app, {
@@ -98,9 +135,7 @@ export function registerPortalComments(
             auth.ipHmac(who.clientAddress),
           ],
         );
-        const own = (await commentsOf(tx, session, view, views)).find((comment) => comment.id === made);
-        if (own === undefined) throw new Error("the comment just written is not in the list");
-        return own;
+        return commentMade(tx, session, view, views, made);
       });
     },
   });

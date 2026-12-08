@@ -24,6 +24,20 @@ interface Where {
 }
 
 function Failure({ error }: { error: ApiError }) {
+  if (error.details?.reason === "comment_cap") {
+    return (
+      <ErrorPanel
+        focusOnMount
+        error={error}
+        what={<Trans id="comments.send.cap.what">This version has the most comments it can hold</Trans>}
+        meaning={
+          <Trans id="comments.send.cap.meaning">
+            Resolve a thread or comment on a newer version. Nothing was sent.
+          </Trans>
+        }
+      />
+    );
+  }
   const stale = error.state === "not_found";
   return (
     <ErrorPanel

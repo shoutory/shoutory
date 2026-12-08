@@ -8,7 +8,11 @@ import { useFormatPrefs } from "../../ui/localized";
 
 // What the client pages read and send. The server answers each of these from an allow-list, so the schemas here are
 // the whole of what a page can show.
-export const commentsSchema = z.array(portalComment);
+const commentPage = z.object({
+  data: z.array(portalComment),
+  meta: z.object({ next_cursor: z.string().nullable() }),
+});
+export type CommentPage = z.infer<typeof commentPage>;
 
 export type RequestView = z.infer<typeof portalRequest>;
 export type Variant = RequestView["variants"][number];
@@ -43,6 +47,14 @@ export const requestPath = (id: string) => `/api/portal/review/${id}`;
 
 export const readList = (decided: boolean): Promise<ListItem[]> =>
   requestPages(z.array(portalListItem), `/api/portal/review${decided ? "?decided=true" : ""}`);
+
+/** One page of a request's comments: the first when there is no cursor. */
+export const readComments = (requestId: string, cursor: string | null): Promise<CommentPage> =>
+  request(
+    commentPage,
+    `${requestPath(requestId)}/comments${cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`}`,
+    { envelope: false },
+  );
 
 export const readOne = <T>(schema: z.ZodType<T>, path: string): Promise<T> => request(schema, path);
 

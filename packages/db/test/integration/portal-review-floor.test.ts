@@ -30,7 +30,8 @@ const t = approvalDb();
 const LIST = "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)";
 const VIEW = "SELECT app.portal_review_view($1, $2) AS view";
 const SHELL = "SELECT app.portal_shell($1) AS shell";
-const COMMENTS = "SELECT * FROM app.portal_comments($1, $2, $3)";
+const COMMENTS = "SELECT * FROM app.portal_comments($1, $2, $3, $4::uuid, $5::int)";
+const HAS_OPEN = "SELECT app.portal_has_open_comment($1, $2, $3) AS open";
 const MEDIA = "SELECT * FROM app.portal_media($1, $2, $3)";
 const UNDO = "SELECT app.portal_undo($1, $2, $3, $4) AS state";
 const COMMENT = "SELECT app.portal_comment($1, $2, $3, $4::jsonb, $5, $6, $7) AS id";
@@ -146,7 +147,7 @@ describe("portal_comments", () => {
       visibility: "client",
       body: "team to client",
     });
-    const seen = await asPortal(w, COMMENTS, [w.ws, w.post, w.version]);
+    const seen = await asPortal(w, COMMENTS, [w.ws, w.post, w.version, null, 50]);
     expect(seen.error).toBeUndefined();
     expect(
       seen.rows
@@ -161,6 +162,18 @@ describe("portal_comments", () => {
         ["anchor", "body", "created_at", "from_team", "id", "mine", "resolved"].sort(),
       );
     }
+  });
+});
+
+describe("portal_review_view decisions", () => {
+  it("shows a decision with its four fields and never an override flag", async () => {
+    const w = await world(1);
+    expect((await decideAs(w, 0)).error).toBeUndefined();
+    const seen = await asPortal(w, VIEW, [w.ws, w.request]);
+    const view = seen.rows[0]?.view as { decisions: Record<string, unknown>[] } | undefined;
+    expect((view?.decisions ?? []).map((row) => Object.keys(row).sort())).toEqual([
+      ["claimed_name", "comment", "decided_at", "decision"],
+    ]);
   });
 });
 
@@ -720,6 +733,146 @@ describe("portal_comment", () => {
   });
 });
 
+// `count` comments of the version in one statement: every third is a team note and every fifth is resolved.
+const fill = (w: World, count: number, visibility: "client" | "mixed" = "mixed") =>
+  t.rows(
+    `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body, resolved_at)
+     SELECT $1, $2, $3, CASE WHEN $5 = 'mixed' AND g % 3 = 0 THEN 'team' ELSE 'client' END, 'member', $4, 'note ' || g,
+       CASE WHEN $5 = 'mixed' AND g % 5 = 0 THEN clock_timestamp() END
+     FROM generate_series(1, $6::int) AS g RETURNING id`,
+    [w.ws, w.post, w.version, U.editor, visibility, count],
+  );
+const countOf = async (w: World) =>
+  (await t.rows("SELECT count(*)::int AS n FROM app.content_comments WHERE version_id = $1", [w.version]))[0]
+    ?.n;
+const portalComment = (w: World, who = 0) =>
+  asPortal(w, COMMENT, [w.ws, w.post, w.version, null, "one more", requestId(), IP], who);
+
+describe("portal_comments is bounded", () => {
+  it("pages of 50 by cursor with no overlap and no gap, whatever the size of the thread", async () => {
+    const w = await world(1);
+    await fill(w, 120, "client");
+    const seen: string[] = [];
+    const sizes: number[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 5; page += 1) {
+      const answer = await asPortal(w, COMMENTS, [w.ws, w.post, w.version, after, 50]);
+      expect(answer.error).toBeUndefined();
+      sizes.push(answer.rows.length);
+      seen.push(...answer.rows.map((row) => row.id as string));
+      after = (answer.rows.at(-1)?.id as string | undefined) ?? null;
+      if (answer.rows.length < 50) break;
+    }
+    const stored = await t.rows(
+      "SELECT id FROM app.content_comments WHERE version_id = $1 ORDER BY created_at, id",
+      [w.version],
+    );
+    expect([sizes, seen]).toEqual([[50, 50, 20], stored.map((row) => row.id)]);
+  });
+
+  it.each([
+    ["500", 500],
+    ["51", 51],
+  ])("a limit of %s returns 50 rows", async (_title, limit) => {
+    const w = await world(1);
+    await fill(w, 60, "client");
+    const answer = await asPortal(w, COMMENTS, [w.ws, w.post, w.version, null, limit]);
+    expect(answer.rows).toHaveLength(50);
+  });
+
+  it("a null cursor is page one", async () => {
+    const w = await world(1);
+    await fill(w, 3, "client");
+    const first = await asPortal(w, COMMENTS, [w.ws, w.post, w.version, null, 2]);
+    const stored = await t.rows(
+      "SELECT id FROM app.content_comments WHERE version_id = $1 ORDER BY created_at, id LIMIT 2",
+      [w.version],
+    );
+    expect(first.rows.map((row) => row.id)).toEqual(stored.map((row) => row.id));
+  });
+});
+
+describe("portal_has_open_comment", () => {
+  const open = async (w: World, who = 0) =>
+    (await asPortal(w, HAS_OPEN, [w.ws, w.post, w.version], who)).rows[0]?.open;
+
+  it("is true for an open client-visible comment and false once it is resolved", async () => {
+    const w = await world(1);
+    const [made] = await comment(w, {
+      kind: "member",
+      author: U.editor,
+      visibility: "client",
+      body: "please fix",
+    });
+    const before = await open(w);
+    await t.admin((client) =>
+      client.query("UPDATE app.content_comments SET resolved_at = now() WHERE id = $1", [made?.id]),
+    );
+    expect([before, await open(w)]).toEqual([true, false]);
+  });
+
+  it("does not count a team note or another contact's comment, and sees an open comment beyond the first 50", async () => {
+    const w = await world(2);
+    await comment(w, { kind: "member", author: U.editor, visibility: "team", body: "team only" });
+    await comment(w, {
+      kind: "portal",
+      author: w.contacts[1] as string,
+      visibility: "client",
+      body: "someone else",
+    });
+    const hidden = await open(w);
+    await fill(w, 60, "client");
+    await t.admin((client) =>
+      client.query(
+        "UPDATE app.content_comments SET resolved_at = now() WHERE version_id = $1 AND visibility = 'client' AND author_kind = 'member'",
+        [w.version],
+      ),
+    );
+    await comment(w, { kind: "member", author: U.editor, visibility: "client", body: "the last one" });
+    expect([hidden, await open(w)]).toEqual([false, true]);
+  });
+
+  it("refuses a grant that does not cover the version", async () => {
+    const w = await world(1);
+    const other = await world(1);
+    const answer = await portalExec(t.pool("app"), ctxOf(other), "review", HAS_OPEN, [
+      w.ws,
+      w.post,
+      w.version,
+    ]);
+    expect(answer.error?.code).toBe("42501");
+  });
+});
+
+describe("portal_comment is capped per version", () => {
+  it("passes at 199, refuses the 201st, and counts team notes and resolved comments", async () => {
+    const w = await world(1);
+    await fill(w, 199);
+    const at199 = await portalComment(w);
+    const refused = await portalComment(w);
+    expect([at199.error, refused.error?.code, refused.error?.message, await countOf(w)]).toEqual([
+      undefined,
+      "53400",
+      "portal: comment_cap",
+      200,
+    ]);
+  });
+
+  it("two creates at 199 leave exactly one success", async () => {
+    const w = await world(2);
+    await fill(w, 199);
+    const first = await openPortalTx(t.pool("app"), ctxOf(w, 0), "review");
+    const second = await openPortalTx(t.pool("app"), ctxOf(w, 1), "review");
+    const write = (client: PoolClient, n: 1 | 2) =>
+      client.query(COMMENT, [w.ws, w.post, w.version, null, `racing ${n}`, requestId(), IP]);
+    const raced = await holdThenRace(t.rows, first, second, write);
+    expect([(raced.secondError as { code?: string } | undefined)?.code, await countOf(w)]).toEqual([
+      "53400",
+      200,
+    ]);
+  });
+});
+
 type Caller = "member" | "foreignMember" | "portal" | "foreignPortal" | "calendarPortal" | "job";
 const CALLERS: Caller[] = ["member", "foreignMember", "portal", "foreignPortal", "calendarPortal", "job"];
 
@@ -755,8 +908,14 @@ const NEW_DEFINERS: {
   {
     name: "portal_comments",
     sql: COMMENTS,
-    params: (w) => [w.ws, w.post, w.version],
+    params: (w) => [w.ws, w.post, w.version, null, 50],
     seen: (rows) => expect(rows).toHaveLength(1),
+  },
+  {
+    name: "portal_has_open_comment",
+    sql: HAS_OPEN,
+    params: (w) => [w.ws, w.post, w.version],
+    seen: (rows) => expect(rows).toEqual([{ open: true }]),
   },
   {
     name: "portal_undo",
@@ -797,7 +956,7 @@ describe("each new portal definer answers a live review session and refuses ever
   for (const spec of NEW_DEFINERS) {
     it(`${spec.name} sees a row it must see`, async () => {
       const w = spec.name === "portal_undo" ? await approvedBy(0, 2, false) : await world(1);
-      if (spec.name === "portal_comments") {
+      if (spec.name === "portal_comments" || spec.name === "portal_has_open_comment") {
         await comment(w, {
           kind: "portal",
           author: w.contacts[0] as string,
@@ -821,7 +980,9 @@ describe("each new portal definer answers a live review session and refuses ever
       },
     );
   }
+});
 
+describe("each new portal definer refuses a malformed argument", () => {
   it.each([
     ["portal_review_list with a null mode", LIST, (w: World) => [w.ws, null, null]],
     [
@@ -830,7 +991,11 @@ describe("each new portal definer answers a live review session and refuses ever
       (w: World) => [w.ws, false, JSON.stringify({ request_id: "not-a-uuid" })],
     ],
     ["portal_review_view with a null request", VIEW, (w: World) => [w.ws, null]],
-    ["portal_comments with a null version", COMMENTS, (w: World) => [w.ws, w.post, null]],
+    ["portal_comments with a null version", COMMENTS, (w: World) => [w.ws, w.post, null, null, 50]],
+    ["portal_comments with a null limit", COMMENTS, (w: World) => [w.ws, w.post, w.version, null, null]],
+    ["portal_comments with a zero limit", COMMENTS, (w: World) => [w.ws, w.post, w.version, null, 0]],
+    ["portal_comments with a negative limit", COMMENTS, (w: World) => [w.ws, w.post, w.version, null, -1]],
+    ["portal_has_open_comment with a null version", HAS_OPEN, (w: World) => [w.ws, w.post, null]],
     ["portal_media with a null profile", MEDIA, (w: World) => [w.ws, randomUUID(), null]],
     ["portal_undo with a null request", UNDO, (w: World) => [w.ws, null, requestId(), IP]],
     [

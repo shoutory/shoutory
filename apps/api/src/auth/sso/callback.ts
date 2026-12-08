@@ -33,13 +33,26 @@ function groupsOf(claims: IdTokenClaims, claim: string): readonly string[] {
   return value;
 }
 
+const isTrue = (value: unknown) => value === true || value === "true";
+// Microsoft Entra ID sends no email_verified. Its optional claim xms_edov says the domain of the address is verified
+// in the home tenant (https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference, read
+// 2026-12-08), and it counts only from a Microsoft v2.0 issuer of one tenant.
+const ENTRA_ISSUER =
+  /^https:\/\/login\.microsoftonline\.com\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/v2\.0$/;
+
+function emailVouched(claims: IdTokenClaims): boolean {
+  if (isTrue(claims.email_verified)) return true;
+  return ENTRA_ISSUER.test(claims.iss) && isTrue(claims.xms_edov);
+}
+
 /**
- * What a verified id token says about the person. The address counts only when the provider vouches for it with the
- * boolean true (a string, a number or a missing claim is not a yes); a groups claim that is too large, not a list of
- * names, or left for a later call fails closed.
+ * What a verified id token says about the person. The address counts only when the provider vouches for it: the
+ * email_verified claim as the boolean true or the string "true" (some providers send a string), or, from a Microsoft
+ * Entra issuer, xms_edov the same way. A number or a missing claim is not a yes; a groups claim that is too large,
+ * not a list of names, or left for a later call fails closed.
  */
 export function readIdentity(claims: IdTokenClaims, groupsClaim: string): SsoIdentity {
-  if (claims.email_verified !== true || typeof claims.email !== "string" || claims.email === "") {
+  if (!emailVouched(claims) || typeof claims.email !== "string" || claims.email === "") {
     throw new SsoRefusal("email_unverified");
   }
   const name = typeof claims.name === "string" ? claims.name.slice(0, MAX_NAME) : "";

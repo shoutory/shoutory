@@ -246,6 +246,7 @@ const CAP_REASONS: ReadonlySet<string> = new Set([
   "idea_cap",
   "preset_cap",
   "contact_cap",
+  "comment_cap",
   "role_cap",
   "workspace_cap",
 ]);

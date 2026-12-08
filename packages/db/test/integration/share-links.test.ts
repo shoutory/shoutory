@@ -569,7 +569,7 @@ describe("share comments and the review portal", () => {
       t.pool("app"),
       portalCtx(seen.ws, seen.grant),
       "review",
-      "SELECT * FROM app.portal_comments($1, $2, $3)",
+      "SELECT * FROM app.portal_comments($1, $2, $3, NULL, 50)",
       [seen.ws, seen.planted.post, seen.planted.version],
     );
     expect(comments.rows).toEqual([]);

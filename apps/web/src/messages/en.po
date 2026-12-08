@@ -9079,6 +9079,14 @@ msgid "approval.decision.comment"
 msgstr "commented"
 
 #. js-lingui-explicit-id
+msgid "approval.decision.override_former"
+msgstr "Published without approval by a former member: {reason}"
+
+#. js-lingui-explicit-id
+msgid "approval.decision.override"
+msgstr "Published without approval by {owner}: {reason}"
+
+#. js-lingui-explicit-id
 msgid "approval.variants.label"
 msgstr "What will publish"
 
@@ -9428,6 +9436,14 @@ msgstr "Send"
 #. js-lingui-explicit-id
 msgid "comments.send.busy"
 msgstr "Sending"
+
+#. js-lingui-explicit-id
+msgid "comments.send.cap.what"
+msgstr "This version has the most comments it can hold"
+
+#. js-lingui-explicit-id
+msgid "comments.send.cap.meaning"
+msgstr "Resolve a thread or comment on a newer version. Nothing was sent."
 
 #. js-lingui-explicit-id
 msgid "comments.send.empty"
@@ -10347,6 +10363,14 @@ msgid "portal.refused.undo_closed.meaning"
 msgstr "The 10 minutes passed, or the post is already being published. Nothing was changed."
 
 #. js-lingui-explicit-id
+msgid "portal.refused.comment_cap.what"
+msgstr "This post has the most comments it can hold"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.comment_cap.meaning"
+msgstr "Contact your agency to continue the conversation. Your comment was not sent."
+
+#. js-lingui-explicit-id
 msgid "portal.refused.decided.what"
 msgstr "This post was already decided"
 
@@ -10465,6 +10489,10 @@ msgstr "Comments"
 #. js-lingui-explicit-id
 msgid "portal.comments.none"
 msgstr "No comments yet."
+
+#. js-lingui-explicit-id
+msgid "portal.comments.more"
+msgstr "Show more"
 
 #. js-lingui-explicit-id
 msgid "portal.comments.resolved"
@@ -12210,6 +12238,10 @@ msgid "org.sso.not_verified"
 msgstr "Not verified"
 
 #. js-lingui-explicit-id
+msgid "org.sso.people_pending"
+msgstr "People are not counted until the domain is verified."
+
+#. js-lingui-explicit-id
 #. placeholder {0}: row.record_name
 #. placeholder {1}: row.record_value ?? ""
 msgid "org.sso.record"
@@ -12584,6 +12616,10 @@ msgstr "Your clients see this on the review page, the share pages and the review
 #. js-lingui-explicit-id
 msgid "org.sso.ph.issuer"
 msgstr "https://accounts.google.com"
+
+#. js-lingui-explicit-id
+msgid "org.sso.entra_help"
+msgstr "With Microsoft Entra ID, add the optional claims email and xms_edov to the app registration. Without them Entra sends no proof that the address was checked, and sign-in is refused."
 
 #. js-lingui-explicit-id
 msgid "org.sso.ph.registration"
