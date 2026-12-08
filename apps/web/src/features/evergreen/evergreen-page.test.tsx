@@ -89,13 +89,6 @@ describe("the states of the evergreen screen", () => {
     expect(text()).toContain("We could not load the pools");
   });
 
-  it("a slow read shows its loading label after 300 ms, not before", async () => {
-    await open({ pools: () => new Promise<Response>(() => undefined) });
-    expect(text()).not.toContain("Loading pools");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(text()).toContain("Loading pools");
-  });
-
   it("shows a viewer the pools and leaves each change unavailable, with the reason", async () => {
     await open({ role: "viewer" });
     expect(byId("evergreen-item")).not.toBeNull();

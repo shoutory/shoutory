@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { VECTORS } from "../../test/support/resolve-local.vectors.js";
 import {
   nextValidLocal,
   type Resolution,
@@ -6,7 +7,6 @@ import {
   resolveLocal,
   zoneIsKnown,
 } from "./resolve-local.js";
-import { VECTORS } from "./resolve-local.vectors.js";
 
 // Each row was worked out by hand from the zone's offsets that day.
 describe("resolveLocal automatic", () => {

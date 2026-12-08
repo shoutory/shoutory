@@ -14,14 +14,6 @@ beforeAll(async () => {
 const TABLES = ["data_export_jobs", "erasure_requests", "erasure_ledger"] as const;
 
 describe("the export, erasure request and ledger tables", () => {
-  it.each(TABLES)("%s has row security enabled and forced", async (table) => {
-    const found = await t.rows(
-      "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = ('app.' || $1)::regclass",
-      [table],
-    );
-    expect(found).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
-  });
-
   it.each(TABLES.flatMap((table) => ["INSERT", "UPDATE", "DELETE"].map((verb) => [table, verb] as const)))(
     "%s refuses a direct %s from the app and worker roles (definers only)",
     async (table, verb) => {

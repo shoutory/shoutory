@@ -11,7 +11,6 @@ const MAX_RECIPIENT_LENGTH = 320;
 const lowerUuid = z.uuid().transform((value) => value.toLowerCase());
 
 const mailSchema = z.strictObject({
-  id: lowerUuid.optional(),
   workspaceId: lowerUuid.nullable(),
   recipient: z.email().max(MAX_RECIPIENT_LENGTH),
   template: z.enum(QUEUED_TEMPLATE_NAMES),
@@ -52,7 +51,7 @@ export async function enqueueMail(db: MailDb, input: MailInput, deps: MailDeps):
   if (TEMPLATES[mail.template].sealedLink !== (mail.link !== undefined)) {
     throw new Error(`the ${mail.template} mail ${mail.link === undefined ? "needs" : "takes no"} link`);
   }
-  const id = mail.id ?? String((await db.query("SELECT uuidv7() AS id")).rows[0]?.id);
+  const id = String((await db.query("SELECT uuidv7() AS id")).rows[0]?.id);
   const sealed =
     mail.link === undefined ? undefined : seal(mail.link, emailLinkAad(id, mail.workspaceId, 0), deps.keys);
   await db.query(

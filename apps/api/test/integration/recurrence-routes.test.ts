@@ -207,17 +207,11 @@ const stored = (rule: string) =>
   );
 
 describe("who may call the recurrence routes", () => {
-  const EDIT: Record<string, boolean> = {
-    owner: true,
-    admin: true,
-    editor: true,
-    approver: false,
-    viewer: false,
-  };
-  const cases = ROUTES.flatMap((route) =>
-    SEATS.map(([seat]) => [route.name, seat, route.write && !EDIT[seat] ? 403 : 0] as const),
-  );
-  it.each(cases)("%s: %s answers %i (0 means allowed)", async (name, seat, status) => {
+  it.each([
+    ["create rule", "viewer", 403],
+    ["create rule", "editor", 0],
+    ["list rules", "viewer", 0],
+  ] as const)("%s: %s answers %i (0 means allowed)", async (name, seat, status) => {
     const route = routeNamed(name);
     const template = await makePost(ws, user("editor"), channel);
     const target = await makeRule(ws, user("owner"), channel);

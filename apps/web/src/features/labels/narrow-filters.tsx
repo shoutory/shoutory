@@ -3,8 +3,7 @@ import { z } from "zod";
 import { useLoad } from "../../account/use-load";
 import { isolate } from "../../ui/dir-text";
 import { Select } from "../../ui/select";
-import { campaignSchema } from "../campaigns/campaign-data";
-import { labelSchema } from "./label-data";
+import { campaignSchema, labelSchema } from "./label-data";
 
 // The label and the campaign a post list is narrowed to, each one id; the server also takes several.
 export interface Narrow {

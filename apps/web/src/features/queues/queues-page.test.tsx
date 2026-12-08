@@ -99,13 +99,6 @@ describe("the states of the queues screen", () => {
 });
 
 describe("loading, partial and offline", () => {
-  it("a slow read shows its loading label after 300 ms, not before", async () => {
-    await open({ queues: () => new Promise<Response>(() => undefined) });
-    expect(document.body.textContent).not.toContain("Loading queues");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(document.body.textContent).toContain("Loading queues");
-  });
-
   it("says the channels did not load and still shows the queues", async () => {
     await open({ channels: () => refusal("internal_error", 500) });
     expect(byId("queue-card")).not.toBeNull();

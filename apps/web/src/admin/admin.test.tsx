@@ -77,6 +77,21 @@ describe("the Admin entry and frame", () => {
   });
 });
 
+describe("a failed read of an admin screen", () => {
+  it.each([
+    ["/admin/flags", "adminFlags"],
+    ["/admin/queue", "adminQueue"],
+    ["/admin/releases", "adminSystem"],
+    ["/admin/signup", "adminSettings"],
+  ])("%s shows the error panel with Retry and keeps the admin frame", async (path, key) => {
+    const { host } = await openAdmin(path, { [key]: () => refusal("service_unavailable", 503) });
+    expect(host.querySelector('main [role="alert"]')).not.toBeNull();
+    expect(host.querySelector('nav[aria-label="Admin sections"]')).not.toBeNull();
+    click(byText(host.querySelector("main") as HTMLElement, "button", "Retry"));
+    await settle();
+  });
+});
+
 describe("the provider apps screen", () => {
   it("lists each provider with the redirect URI to register, or says an instance provider registers itself, and changes nothing", async () => {
     const { host, stub } = await openAdmin("/admin/providers");

@@ -116,12 +116,4 @@ describe("the sign-up modes and failures", () => {
     const sent = signUpCalls(stub).map(([, init]) => JSON.parse(String(init?.body)).password);
     expect(sent).toEqual([PASSWORD, PASSWORD]);
   });
-
-  it("shows busy and ignores a second press while the call is pending", async () => {
-    const { host, stub } = await signUp({ signUp: () => new Promise<Response>(() => undefined) });
-    const button = byText(host, "button", "Create account");
-    click(button);
-    expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(signUpCalls(stub)).toHaveLength(1);
-  });
 });

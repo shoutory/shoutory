@@ -11,6 +11,10 @@ export const chipSchema = z.object({ id: z.string(), name: z.string(), colour: c
 export const labelSchema = chipSchema.extend({ version: z.number(), post_count: z.number() });
 export type Label = z.infer<typeof labelSchema>;
 
+// A campaign has the shape of a label, and is archived instead of deleted.
+export const campaignSchema = labelSchema.extend({ archived_at: z.string().nullable() });
+export type Campaign = z.infer<typeof campaignSchema>;
+
 export const deletedSchema = z.object({ posts: z.number() });
 
 /** What a post carries beside its draft: its labels and its campaign (with whether the campaign is archived). */

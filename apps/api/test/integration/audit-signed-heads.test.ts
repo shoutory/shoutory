@@ -1,10 +1,10 @@
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { headMessage } from "@shoutory/core/audit/signing";
+import { headMessage, parseAuditKeys } from "@shoutory/core/audit/signing";
 import { StorageError } from "@shoutory/core/storage";
-import type { TenantCtx } from "@shoutory/db/context";
+import { type TenantCtx, withTenant } from "@shoutory/db/context";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
-import { verifyAuditDays } from "../../src/audit/verify.js";
+import { judgeDays, readDayFacts } from "../../src/audit/verify.js";
 import { closeAuditHeads } from "../../src/jobs/audit-head-close.js";
 import { createLogger, type Logger } from "../../src/logging/logger.js";
 import {
@@ -97,12 +97,13 @@ const closeWith = (
     ...(logger ? { logger } : {}),
     ...(batch === undefined ? {} : { batch }),
   });
-const verifyWith = (w: World, store: HeadStore, keys: NodeJS.ProcessEnv, from = DAY, to = DAY) =>
-  verifyAuditDays(
-    { pool: db.pool("app"), ctx: w.ctx, storage: store.storage, env: keys, now: NOW },
-    from,
-    to,
+async function verifyWith(w: World, store: HeadStore, keys: NodeJS.ProcessEnv, from = DAY, to = DAY) {
+  const facts = await withTenant(db.pool("app"), w.ctx, (tx) => readDayFacts(tx, w.ws, from, to, NOW));
+  return judgeDays(
+    { workspaceId: w.ws, storage: store.storage, keys: parseAuditKeys(keys), now: NOW },
+    facts,
   );
+}
 const headRow = (ws: string) =>
   admin(
     async (a) =>

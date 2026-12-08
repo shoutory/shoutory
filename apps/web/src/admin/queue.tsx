@@ -7,7 +7,6 @@ import { Listed } from "../settings/member-actions";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { LocalizedDateTime } from "../ui/localized";
-import { NotAvailable } from "./not-available";
 
 const queueSchema = z.object({
   workers: z.array(
@@ -107,7 +106,7 @@ function Measures({ queue }: { queue: Queue }) {
           <Trans id="admin.queue.stuck">Stuck operations</Trans>
         </dt>
         <dd>
-          <NotAvailable />
+          <Trans id="admin.not_available">Not available</Trans>
         </dd>
       </div>
       <div>
@@ -115,7 +114,7 @@ function Measures({ queue }: { queue: Queue }) {
           <Trans id="admin.queue.reconciler">Reconciler backlog</Trans>
         </dt>
         <dd>
-          <NotAvailable />
+          <Trans id="admin.not_available">Not available</Trans>
         </dd>
       </div>
     </dl>

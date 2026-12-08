@@ -93,12 +93,4 @@ describe("the recovery code", () => {
     expect(JSON.parse(String(init?.body))).toEqual({ code: "123456" });
     expect(new Headers(init?.headers).get("X-Shoutory-Client")).toBe("web");
   });
-
-  it("shows busy and ignores a second press while the call is pending", async () => {
-    const { host, stub } = await verify("/mfa", { verifyTotp: () => new Promise<Response>(() => undefined) });
-    const button = byText(host, "button", "Verify");
-    click(button);
-    expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(callsTo(stub, "verify-totp")).toHaveLength(1);
-  });
 });

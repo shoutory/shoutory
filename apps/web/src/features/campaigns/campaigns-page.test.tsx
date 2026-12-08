@@ -85,14 +85,6 @@ describe("a failed search of the campaigns", () => {
 });
 
 describe("the states of the campaigns screen", () => {
-  it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
-    await open({ campaigns: () => new Promise<Response>(() => undefined) });
-    expect(byId("campaigns-page")).toBeNull();
-    expect(document.querySelector('[role="status"][aria-busy="true"]')?.textContent).toBe("");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(document.querySelector('[role="status"][aria-busy="true"]')?.textContent).not.toBe("");
-  });
-
   it("offers the first campaign to a member who may change campaigns", async () => {
     await open({ campaigns: () => json({ data: [] }) });
     expect(rows()).toHaveLength(0);

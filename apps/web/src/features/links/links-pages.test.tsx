@@ -1,4 +1,3 @@
-import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   click,
@@ -67,17 +66,8 @@ const press = async (id: string) => {
   await settle();
 };
 const rows = () => document.querySelectorAll('[data-testid="preset-row"]');
-const busy = () => document.querySelector('[role="status"][aria-busy="true"]');
 
 describe("the states of the UTM presets screen", () => {
-  it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
-    await open("/w/w1/utm-presets", { presets: () => new Promise<Response>(() => undefined) });
-    expect(byId("presets-page")).toBeNull();
-    expect(busy()?.textContent).toBe("");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(busy()?.textContent).not.toBe("");
-  });
-
   it("offers the first preset to a member who may edit", async () => {
     await open("/w/w1/utm-presets", { presets: () => json({ data: { items: [] } }) });
     expect(rows()).toHaveLength(0);

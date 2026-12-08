@@ -22,15 +22,15 @@ const valid = {
 } as const;
 
 // A refusal must happen before the database is touched, so any use fails.
-function countingPool(): { pool: AppPool; calls: () => number; params: () => unknown[] } {
-  const seen: unknown[][] = [];
+function countingPool(): { pool: AppPool; calls: () => number } {
+  let seen = 0;
   const pool = {
-    query: (_sql: string, params: unknown[] = []) => {
-      seen.push(params);
+    query: () => {
+      seen += 1;
       throw new Error("pool used");
     },
   } as unknown as AppPool;
-  return { pool, calls: () => seen.length, params: () => seen[0] ?? [] };
+  return { pool, calls: () => seen };
 }
 
 describe("enqueueMail refuses before it touches the database", () => {
@@ -54,15 +54,20 @@ describe("enqueueMail refuses before it touches the database", () => {
 });
 
 describe("enqueueMail ids", () => {
-  it("an upper-case id and workspace are stored lower-case and the link opens under that AAD", async () => {
-    const id = "0194A1B2-C3D4-7E5F-8A6B-7C8D9E0F1A2B";
+  it("an upper-case workspace is stored lower-case and the link opens under that AAD", async () => {
+    const id = "0194a1b2-c3d4-7e5f-8a6b-7c8d9e0f1a2b";
     const workspace = "11111111-AAAA-7111-8111-111111111111";
-    const { pool, params } = countingPool();
-    await expect(enqueueMail(pool, { ...valid, id, workspaceId: workspace }, deps)).rejects.toThrow(
-      "pool used",
-    );
-    const sent = params() as (string | Buffer)[];
-    expect(sent.slice(0, 2)).toEqual([id.toLowerCase(), workspace.toLowerCase()]);
+    const writes: unknown[][] = [];
+    const db = {
+      query: async (sql: string, params: unknown[] = []) => {
+        if (sql.includes("uuidv7")) return { rows: [{ id }] };
+        writes.push(params);
+        return { rows: [] };
+      },
+    };
+    await enqueueMail(db, { ...valid, workspaceId: workspace }, deps);
+    const sent = (writes[0] ?? []) as (string | Buffer)[];
+    expect(sent.slice(0, 2)).toEqual([id, workspace.toLowerCase()]);
     const stored: StoredSecret = {
       ciphertext: sent[6] as Buffer,
       iv: sent[7] as Buffer,
@@ -73,7 +78,7 @@ describe("enqueueMail ids", () => {
       keyId: sent[12] as string,
       formatVersion: sent[13] as unknown as number,
     };
-    const aad = emailLinkAad(id.toLowerCase(), workspace.toLowerCase(), 0);
+    const aad = emailLinkAad(id, workspace.toLowerCase(), 0);
     expect(open(stored, aad, deps.keys).expose()).toBe(valid.link);
   });
 });

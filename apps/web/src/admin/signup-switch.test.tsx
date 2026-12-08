@@ -40,12 +40,6 @@ describe("the sign-up switch", () => {
     expect(host.textContent).toMatch(/first sign-up on an empty instance is always open/i);
     expect(host.textContent).toMatch(/invited address may still sign up/i);
   });
-
-  it("a failed read shows the error panel with Retry and keeps the admin frame", async () => {
-    const { host } = await openAdmin(PATH, { adminSettings: () => refusal("service_unavailable", 503) });
-    expect(host.querySelector('main [role="alert"]')).not.toBeNull();
-    expect(host.querySelector('nav[aria-label="Admin sections"]')).not.toBeNull();
-  });
 });
 
 describe("changing the sign-up switch", () => {

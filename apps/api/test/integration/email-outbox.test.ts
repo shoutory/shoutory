@@ -81,12 +81,6 @@ describe("enqueueMail", () => {
     expect((await stored(id)).link_digest).toBe(expected);
   });
 
-  it("refuses a duplicate id with a unique violation", async () => {
-    const first = await enqueueMail(authPool, mail(), deps);
-    const again = enqueueMail(authPool, mail({ id: first }), deps);
-    await expect(again).rejects.toMatchObject({ code: "23505" });
-  });
-
   it("seals a workspace row so that it opens with that workspace scope only", async () => {
     const id = await enqueueMail(appPool, mail({ workspaceId: WORKSPACE }), deps);
     const row = await stored(id);

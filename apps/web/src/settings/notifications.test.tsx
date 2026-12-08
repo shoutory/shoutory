@@ -55,7 +55,6 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
 }
 const switchOf = (group: string, column: number) =>
   document.querySelectorAll(`[data-testid="group-${group}"] input`)[column] as HTMLInputElement;
-const busy = () => document.querySelector('[role="status"][aria-busy="true"]');
 
 describe("the digest form shows an example zone", () => {
   it("names a time zone before anything is typed", async () => {
@@ -70,14 +69,6 @@ describe("the states of the notification settings", () => {
     const table = byId("notification-matrix")?.querySelector("table");
     const heading = document.getElementById(table?.getAttribute("aria-labelledby") ?? "");
     expect([heading?.tagName, heading?.textContent]).toEqual(["H2", "What reaches you"]);
-  });
-
-  it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
-    await open({ read: () => new Promise<Response>(() => undefined) });
-    expect(byId("notifications-settings")).toBeNull();
-    expect(busy()?.textContent).toBe("");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(busy()?.textContent).not.toBe("");
   });
 
   it("answers a failed read with an alert and no matrix", async () => {

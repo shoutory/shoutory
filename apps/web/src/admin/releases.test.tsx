@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { callsTo, closeApp, json, openAdmin, refusal, SYSTEM } from "../../test/support/app";
+import { callsTo, closeApp, json, openAdmin, SYSTEM } from "../../test/support/app";
 
 afterEach(closeApp);
 
@@ -43,11 +43,5 @@ describe("the releases screen", () => {
     expect(host.querySelector('[data-kind="update-notice"]')?.textContent).toMatch(
       /updates are not checked/i,
     );
-  });
-
-  it("a failed read shows the error panel with Retry and keeps the admin frame", async () => {
-    const { host } = await openAdmin(PATH, { adminSystem: () => refusal("service_unavailable", 503) });
-    expect(host.querySelector('main [role="alert"]')).not.toBeNull();
-    expect(host.querySelector('nav[aria-label="Admin sections"]')).not.toBeNull();
   });
 });

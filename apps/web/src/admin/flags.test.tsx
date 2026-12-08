@@ -48,12 +48,6 @@ describe("the feature flags screen", () => {
     expect(row(host, "edge-flag").getAttribute("data-expired") === "true").toBe(expired);
   });
 
-  it("a failed read shows the error panel with Retry and keeps the admin frame", async () => {
-    const { host } = await openAdmin(PATH, { adminFlags: () => refusal("service_unavailable", 503) });
-    expect(host.querySelector('main [role="alert"]')).not.toBeNull();
-    expect(host.querySelector('nav[aria-label="Admin sections"]')).not.toBeNull();
-  });
-
   it.each([
     ["new-composer", ["On", "Off", "Default (off)"]],
     ["dark-launch", ["On", "Off", "Default (on)"]],

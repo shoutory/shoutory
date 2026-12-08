@@ -74,7 +74,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 type Shape = z.ZodType<Record<string, unknown>>;
 const noInput = z.strictObject({});
 
-// `run` calls only definers and makes no outbound call (no external call inside a transaction).
+// `run` calls only definers and makes no outbound call.
 export type InUserTx = <T>(run: (tx: TenantTx) => Promise<T>) => Promise<T>;
 
 interface Input<B, Q, P, A extends Access> {
@@ -491,10 +491,7 @@ export function defineRoute<
   });
 }
 
-/**
- * What a plug-in build gets to add routes: `defineRoute` bound to the app it extends, and no way to reach the app.
- * @public
- */
+/** What a plug-in build gets to add routes: `defineRoute` bound to the app it extends, and no way to reach the app. */
 export interface RouteRegister {
   readonly defineRoute: <
     B extends Shape | undefined = undefined,

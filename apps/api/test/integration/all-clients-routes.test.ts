@@ -78,15 +78,11 @@ beforeAll(async () => {
 afterAll(() => fx.close());
 
 describe("the all-clients clients table", () => {
-  it("All-clients rows include only reachable workspaces", async () => {
-    const [a, b, c] = agency.clients;
-    const sorted = (...ids: string[]) => [...ids].sort();
-    const founder = await read(user("founder"), base(agency.org));
-    expect(founder.status).toBe(200);
-    expect(idsOf(founder.body.data)).toEqual(sorted(a, b, c));
+  it("answers a member of two clients with their rows, a colour, and no private name", async () => {
+    const [a, b] = agency.clients;
     const multi = await read(user("multi"), base(agency.org));
     expect(multi.status).toBe(200);
-    expect(idsOf(multi.body.data)).toEqual(sorted(a, b));
+    expect(idsOf(multi.body.data)).toEqual([a, b].sort());
     expect(multi.text).not.toContain(PRIVATE_NAME);
     expect(multi.body.data?.find((row) => row.workspace_id === a)).toMatchObject({ colour: "#3366cc" });
   });

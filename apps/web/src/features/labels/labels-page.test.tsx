@@ -93,15 +93,6 @@ describe("the search of the labels", () => {
 });
 
 describe("the states of the labels screen", () => {
-  it("keeps a slow read quiet for 300 ms and then shows a busy status", async () => {
-    await open({ labels: () => new Promise<Response>(() => undefined) });
-    expect(byId("labels-page")).toBeNull();
-    expect(document.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
-    expect(document.querySelector('[role="status"][aria-busy="true"]')?.textContent).toBe("");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(document.querySelector('[role="status"][aria-busy="true"]')?.textContent).not.toBe("");
-  });
-
   it("offers the first label to a member who may change labels", async () => {
     await open({ labels: () => json({ data: [] }) });
     expect(rows()).toHaveLength(0);

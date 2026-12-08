@@ -6,7 +6,6 @@ import { useLoad } from "../account/use-load";
 import { formatNumber, type Locale } from "../i18n/i18n";
 import { Listed } from "../settings/member-actions";
 import { DirText } from "../ui/dir-text";
-import { NotAvailable } from "./not-available";
 
 const systemSchema = z.object({
   version: z.string().nullable(),
@@ -61,7 +60,11 @@ function Details({ system }: { system: System }) {
           <Trans id="admin.releases.version">Version</Trans>
         </dt>
         <dd data-testid="release-version">
-          {system.version ? <DirText dir="ltr">{system.version}</DirText> : <NotAvailable />}
+          {system.version ? (
+            <DirText dir="ltr">{system.version}</DirText>
+          ) : (
+            <Trans id="admin.not_available">Not available</Trans>
+          )}
         </dd>
       </div>
       <div>

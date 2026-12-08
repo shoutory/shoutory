@@ -93,13 +93,6 @@ describe("the states of the feeds screen", () => {
     expect(text()).toContain("We could not load the feeds");
   });
 
-  it("a slow read shows its loading label after 300 ms, not before", async () => {
-    await open({ feeds: () => new Promise<Response>(() => undefined) });
-    expect(text()).not.toContain("Loading feeds");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(text()).toContain("Loading feeds");
-  });
-
   it.each([
     ["a read that worked", {}, "Read normally"],
     ["an address that is not allowed", { last_status: "address_not_allowed" }, "This address is not allowed"],

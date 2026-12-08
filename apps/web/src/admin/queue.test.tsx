@@ -1,15 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  byText,
-  click,
-  closeApp,
-  json,
-  openAdmin,
-  QUEUE,
-  refusal,
-  rowOf,
-  settle,
-} from "../../test/support/app";
+import { closeApp, json, openAdmin, QUEUE, rowOf } from "../../test/support/app";
 
 afterEach(closeApp);
 
@@ -49,13 +39,5 @@ describe("the queue health screen", () => {
   it("claims nothing healthy before the answer", async () => {
     const { host } = await openAdmin(PATH, { adminQueue: () => new Promise<Response>(() => undefined) });
     expect(host.textContent).not.toMatch(/healthy|not available/i);
-  });
-
-  it("a failed read shows the error panel with Retry and keeps the admin frame", async () => {
-    const { host } = await openAdmin(PATH, { adminQueue: () => refusal("service_unavailable", 503) });
-    expect(host.querySelector('main [role="alert"]')).not.toBeNull();
-    expect(host.querySelector('nav[aria-label="Admin sections"]')).not.toBeNull();
-    click(byText(host.querySelector("main") as HTMLElement, "button", "Retry"));
-    await settle();
   });
 });

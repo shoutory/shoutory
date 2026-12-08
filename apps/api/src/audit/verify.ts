@@ -5,11 +5,9 @@ import {
   headObjectKey,
   isUtcDay,
   lastClosableDay,
-  parseAuditKeys,
 } from "@shoutory/core/audit/signing";
 import type { StorageDriver } from "@shoutory/core/storage";
-import { type TenantCtx, type TenantTx, withTenant } from "@shoutory/db/context";
-import type { AppPool } from "@shoutory/db/pool";
+import type { TenantTx } from "@shoutory/db/context";
 
 type DayState =
   | "verified"
@@ -148,25 +146,4 @@ export async function judgeDays(deps: Judge, facts: readonly DayFacts[]): Promis
   const answers: DayAnswer[] = [];
   for (const f of facts) answers.push(await judgeDay(deps, f));
   return answers;
-}
-
-interface VerifyDeps {
-  readonly pool: AppPool;
-  readonly ctx: TenantCtx;
-  readonly storage: StorageDriver;
-  readonly env: NodeJS.ProcessEnv;
-  readonly now: Date;
-}
-
-/** Verifies a range of one workspace's days for a caller whose context is given. */
-export async function verifyAuditDays(deps: VerifyDeps, from: string, to: string): Promise<DayAnswer[]> {
-  const workspaceId = deps.ctx.writeWorkspaceId ?? deps.ctx.workspaceIds?.[0];
-  if (!workspaceId) throw new Error("verifyAuditDays needs a workspace in the context");
-  const facts = await withTenant(deps.pool, deps.ctx, (tx) =>
-    readDayFacts(tx, workspaceId, from, to, deps.now),
-  );
-  return judgeDays(
-    { workspaceId, storage: deps.storage, keys: parseAuditKeys(deps.env), now: deps.now },
-    facts,
-  );
 }

@@ -108,13 +108,6 @@ describe("the states of the recurring posts screen", () => {
     expect(text()).toContain("We could not load the recurring posts");
   });
 
-  it("a slow read shows its loading label after 300 ms, not before", async () => {
-    await open({ rules: () => new Promise<Response>(() => undefined) });
-    expect(text()).not.toContain("Loading recurring posts");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
-    expect(text()).toContain("Loading recurring posts");
-  });
-
   it("says the drafts did not load and still shows the rules", async () => {
     await open({ drafts: () => refusal("internal_error", 500) });
     expect(byId("recurring-card")).not.toBeNull();

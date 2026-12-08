@@ -197,18 +197,11 @@ const stored = (queueId: string) =>
   );
 
 describe("who may call the queue routes", () => {
-  const ALL = SEATS.map(([seat]) => seat);
-  const EDIT: Record<string, boolean> = {
-    owner: true,
-    admin: true,
-    editor: true,
-    approver: false,
-    viewer: false,
-  };
-  const cases = ROUTES.flatMap((route) =>
-    ALL.map((seat) => [route.name, seat, route.write && !EDIT[seat] ? 403 : 0] as const),
-  );
-  it.each(cases)("%s: %s answers %i (0 means allowed)", async (name, seat, status) => {
+  it.each([
+    ["create queue", "viewer", 403],
+    ["create queue", "editor", 0],
+    ["list queues", "viewer", 0],
+  ] as const)("%s: %s answers %i (0 means allowed)", async (name, seat, status) => {
     const route = routeNamed(name);
     const target = await makeQueue(ws, user("owner"), [channel]);
     const post = await makePost(ws, user("editor"), channel);

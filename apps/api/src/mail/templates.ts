@@ -1,7 +1,6 @@
 import { parseAccept } from "hono/utils/accept";
 import { z } from "zod";
 
-// `marketing` mail has its own sender.
 type MailClass = "transactional" | "marketing";
 
 export const MAIL_LOCALES = ["en", "ar"] as const;

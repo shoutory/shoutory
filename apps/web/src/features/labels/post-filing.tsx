@@ -12,9 +12,8 @@ import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { Select } from "../../ui/select";
-import { campaignSchema } from "../campaigns/campaign-data";
 import { ColourDot, LabelChip } from "./label-chip";
-import { type Filing, filingSchema, labelSchema } from "./label-data";
+import { campaignSchema, type Filing, filingSchema, labelSchema } from "./label-data";
 
 // The labels and the campaign of a saved post, beside its schedule and outside its draft: each change is saved at once,
 // never makes a new version, and never changes who must approve. A viewer sees the names and changes nothing.

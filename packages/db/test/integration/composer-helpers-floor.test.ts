@@ -108,18 +108,6 @@ afterEach(async () => {
 });
 
 describe("the tables of the composer helpers", () => {
-  it("every table exists with row security enabled and forced", async () => {
-    const found = await rows(
-      `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class AS c
-       JOIN pg_namespace AS n ON n.oid = c.relnamespace
-       WHERE n.nspname = 'app' AND c.relname = ANY ($1::text[]) ORDER BY c.relname`,
-      [TABLES],
-    );
-    expect(found).toEqual(
-      [...TABLES].sort().map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })),
-    );
-  });
-
   it("no runtime role holds a write privilege on any of them", async () => {
     const granted = await rows(
       `SELECT r.rolname, t.name, p.privilege

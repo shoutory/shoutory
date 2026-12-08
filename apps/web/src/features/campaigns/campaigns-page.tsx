@@ -19,8 +19,8 @@ import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
 import { ImpactDialog } from "../labels/impact-dialog";
 import { LabelChip } from "../labels/label-chip";
+import { type Campaign, campaignSchema } from "../labels/label-data";
 import { NamedColourEditor } from "../labels/named-colour-editor";
-import { type Campaign, campaignSchema } from "./campaign-data";
 
 // The campaigns of a workspace. A campaign is archived, never deleted: its posts keep it, scheduled posts still publish,
 // and the list hides it unless asked. Archiving says how many posts it holds first.

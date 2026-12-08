@@ -250,6 +250,41 @@ describe("posts route table", () => {
   });
 });
 
+describe("labels, campaigns, queues and recurrence route table", () => {
+  const WORKSPACE_BASE = "/api/v1/workspaces/:workspace_id";
+  const PREFIXES = ["labels", "campaigns", "queues", "recurrence-rules"].map(
+    (name) => `${WORKSPACE_BASE}/${name}`,
+  );
+  const POST_ROUTES = [
+    "PUT /posts/:post_id/labels",
+    "PUT /posts/:post_id/campaign",
+    "POST /posts/:post_id/queue",
+  ];
+
+  it("every route of the four features declares posts.view for a read and posts.edit for a write", () => {
+    const routes = registeredRoutes(fx.app).filter(
+      (route) =>
+        PREFIXES.some((prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`)) ||
+        POST_ROUTES.includes(`${route.method} ${route.path.slice(WORKSPACE_BASE.length)}`),
+    );
+    expect(routes.length).toBeGreaterThanOrEqual(25);
+    for (const route of routes) {
+      const permission = route.method === "GET" ? "posts.view" : "posts.edit";
+      expect(route, `${route.method} ${route.path}`).toMatchObject({
+        policy: "session",
+        access: { workspace: "workspace_id", permission },
+      });
+    }
+  });
+
+  it("the queue route picks read or write per call", () => {
+    const queued = registeredRoutes(fx.app).find(
+      (route) => route.method === "POST" && route.path === `${WORKSPACE_BASE}/posts/:post_id/queue`,
+    );
+    expect(queued?.access).toMatchObject({ split: true });
+  });
+});
+
 describe("route table", () => {
   it("the workspace routes declare their access", () => {
     const routes = registeredRoutes(fx.app);

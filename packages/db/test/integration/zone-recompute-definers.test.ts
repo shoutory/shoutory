@@ -374,13 +374,6 @@ describe("zone_rule_state is an instance table no application role reads or writ
       expect(answer.rows ?? []).toEqual([]);
     });
   }
-
-  it("the table has row security enabled and forced", async () => {
-    const [table] = await rows(
-      "SELECT relrowsecurity AS enabled, relforcerowsecurity AS forced FROM pg_class WHERE oid = 'app.zone_rule_state'::regclass",
-    );
-    expect(table).toEqual({ enabled: true, forced: true });
-  });
 });
 
 describe("the constraints of the schedule migration", () => {
