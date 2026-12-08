@@ -54,6 +54,7 @@ function Card({
           width={64}
           height={64}
           loading="lazy"
+          decoding="async"
           className="size-16 shrink-0 rounded-md object-cover"
         />
       )}

@@ -1,14 +1,13 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useState } from "react";
 import { z } from "zod";
-import { httpsAddress } from "../features/channels/connect-start";
-import { ApiError, request } from "../http/client";
+import { ApiError, httpsAddress, request } from "../http/client";
 import { safeReturnTo } from "../session/return-to";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { authCopy } from "./auth-copy";
 import type { useActions } from "./auth-frame";
-import { rememberReturn } from "./social";
+import { rememberReturn, SocialErrorPage } from "./social";
 
 const offered = z.object({ sso: z.boolean() });
 const started = z.object({ url: z.string() });
@@ -107,8 +106,7 @@ const refused = {
 };
 
 /** The reason words the company sign-in sends to the shared error page, and the words for any other. */
-export const SSO_REFUSED = refused;
-export const SSO_REASONS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
+const SSO_REASONS: Record<string, { what: ReactNode; meaning: ReactNode }> = {
   unverified: {
     what: <Trans id="auth.sso.unverified.what">Your company account has not verified this email</Trans>,
     meaning: (
@@ -135,3 +133,5 @@ export const SSO_REASONS: Record<string, { what: ReactNode; meaning: ReactNode }
   },
   provider_refused: refused,
 };
+
+export const SsoErrorPage = () => <SocialErrorPage reasons={SSO_REASONS} fallback={refused} />;

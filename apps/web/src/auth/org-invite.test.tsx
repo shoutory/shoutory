@@ -1,12 +1,20 @@
-import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, json, NEW_ORG, openApp, refusal, stubApi } from "../../test/support/app";
+import {
+  byText,
+  click,
+  closeApp,
+  json,
+  NEW_ORG,
+  openApp,
+  refusal,
+  settle,
+  stubApi,
+} from "../../test/support/app";
 
 afterEach(closeApp);
 
 const TOKEN = `orgtoken${"b".repeat(35)}`;
 const PATH = `/org-invite/${TOKEN}`;
-const settle = () => act(async () => undefined);
 const refused = (code: string, status: number, details?: Record<string, string>) =>
   json({ error: { code, message: "words the user must never see", details, requestId: "req-42" } }, status);
 const callsTo = (stub: ReturnType<typeof stubApi>) =>

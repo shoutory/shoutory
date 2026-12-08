@@ -340,6 +340,7 @@ async function firstDecision(
   await expect(cards.filter({ hasText: outside })).toHaveCount(0);
   await noViolations(page, "the list in English, unbranded");
   await cards.first().getByRole("link").click();
+  await page.waitForURL(/\/portal\/r\//);
   const path = new URL(page.url()).pathname;
   const note = `Client note ${world.tag}`;
   await page.getByTestId("portal-comment-body").fill(note);

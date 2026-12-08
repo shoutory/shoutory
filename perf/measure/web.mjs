@@ -14,9 +14,12 @@ const WEB_VITALS = readFileSync(join(dirname(require.resolve("web-vitals")), "we
 export const LIMITS = { lcp: 2500, inp: 200, cls: 0.1 };
 /** The throttling a measured run states: Lighthouse's simulated slow 4G with a 4x slower CPU. */
 export const MOBILE_PROFILE = { cpuSlowdown: 4, latencyMs: 150, downKbps: 1600, upKbps: 750 };
+/** Lighthouse's desktop throttling (https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md, read 2026-12-08). */
+export const DESKTOP_PROFILE = { cpuSlowdown: 1, latencyMs: 40, downKbps: 10240, upKbps: 10240 };
+// A phone is measured on the slow mobile profile and a desktop window on the desktop one.
 export const VIEWPORTS = [
-  { name: "390", width: 390, height: 844 },
-  { name: "1440", width: 1440, height: 900 },
+  { name: "390", width: 390, height: 844, profile: MOBILE_PROFILE },
+  { name: "1440", width: 1440, height: 900, profile: DESKTOP_PROFILE },
 ];
 export const LOCALES = ["en", "ar"];
 const RUNS = 3;
@@ -153,6 +156,7 @@ export async function measureScreens({
 }) {
   const browser = await chromium.launch(launchOptions);
   const rows = [];
+  const profiles = Object.fromEntries(VIEWPORTS.map((one) => [one.name, one.profile]));
   let incomplete = null;
   try {
     for (const locale of LOCALES) {
@@ -160,14 +164,14 @@ export async function measureScreens({
         for (const screen of screens) {
           if (Date.now() > deadline) {
             incomplete = `the deadline passed before ${screen.id} in ${viewport.name} ${locale}`;
-            return { rows, incomplete, profile: MOBILE_PROFILE };
+            return { rows, incomplete, profiles };
           }
           const vitals = await measurePage((page) => open(screen, page, locale), {
             browser,
             runs,
             viewport,
             locale,
-            profile: MOBILE_PROFILE,
+            profile: viewport.profile,
             contextOptions: contextFor(screen),
           });
           rows.push({ screen: screen.id, viewport: viewport.name, locale, ...vitals });
@@ -180,5 +184,5 @@ export async function measureScreens({
   } finally {
     await browser.close();
   }
-  return { rows, incomplete, profile: MOBILE_PROFILE };
+  return { rows, incomplete, profiles };
 }

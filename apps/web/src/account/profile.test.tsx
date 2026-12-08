@@ -9,10 +9,12 @@ import {
   openApp,
   refusal,
   SESSION,
+  settle,
   stubApi,
   type,
 } from "../../test/support/app";
 import { detectLocale, storedLocale } from "../i18n/i18n";
+import { readZone } from "./prefs";
 
 afterEach(() => {
   closeApp();
@@ -21,7 +23,6 @@ afterEach(() => {
   document.documentElement.removeAttribute("dir");
 });
 
-const settle = () => act(async () => undefined);
 const callsTo = (stub: ReturnType<typeof stubApi>, name: string) =>
   stub.mock.calls.filter(([path]) => path.includes(name));
 const nameField = (host: ParentNode) => host.querySelector<HTMLInputElement>('input[name="name"]');
@@ -271,7 +272,7 @@ describe("the profile page when the session ends", () => {
     stubApi({ profile: () => json({ error: { code: "unauthenticated", message: "m" } }, 401) });
     const { host, router } = await openApp("/account/profile");
     await save(host, "Any Name");
-    expect(router.state.location.pathname).toBe("/sign-in");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   });
 });
 
@@ -320,12 +321,35 @@ describe("the profile time zone", () => {
 
 describe("the profile time zone choice", () => {
   const zoneInput = (host: ParentNode, label: string) => combobox(host, label);
-  afterEach(() => vi.restoreAllMocks());
+  const RealDateTimeFormat = Intl.DateTimeFormat;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(Intl, "DateTimeFormat", {
+      value: RealDateTimeFormat,
+      configurable: true,
+      writable: true,
+    });
+  });
+  // Only a formatter built without a zone names the browser's own; one asked for a zone still resolves it as it is.
+  function browserZoneIs(name: string) {
+    const named = (format: Intl.DateTimeFormat, options?: Intl.DateTimeFormatOptions) => {
+      if (options?.timeZone) return format;
+      const own = format.resolvedOptions();
+      format.resolvedOptions = () => ({ ...own, timeZone: name });
+      return format;
+    };
+    // Both `Intl.DateTimeFormat()` and `new Intl.DateTimeFormat()` are used by the page, so a proxy covers both.
+    const patched = new Proxy(RealDateTimeFormat, {
+      construct: (target, args: ConstructorParameters<typeof Intl.DateTimeFormat>) =>
+        named(new target(...args), args[1]),
+      apply: (target, _self, args: ConstructorParameters<typeof Intl.DateTimeFormat>) =>
+        named(target(...args), args[1]),
+    });
+    Object.defineProperty(Intl, "DateTimeFormat", { value: patched, configurable: true, writable: true });
+  }
 
   it("starts with the browser's zone, and a pick is stored and shown again after a reload", async () => {
-    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
-      timeZone: "Asia/Tokyo",
-    } as Intl.ResolvedDateTimeFormatOptions);
+    browserZoneIs("Asia/Tokyo");
     stubApi();
     const first = await openApp("/account/profile");
     expect(zoneInput(first.host, "Time zone").value).toBe("Tokyo");
@@ -338,5 +362,17 @@ describe("the profile time zone choice", () => {
     stubApi();
     const again = await openApp("/account/profile");
     expect(zoneInput(again.host, "Time zone").value).toBe("Cairo");
+  });
+
+  it.each([
+    ["a zone the browser knows that the picker does not list", "Etc/GMT+5", "Etc/GMT+5"],
+    ["a zone the browser may name by an older name", "Asia/Kolkata", "Asia/Kolkata"],
+    ["a name that is no zone", "Mars/Base", "UTC"],
+    ["a zone written in lower case", "europe/cairo", "UTC"],
+    ["an offset that is no zone name", "+03:00", "UTC"],
+  ])("the stored zone is %s", (_name, stored, expected) => {
+    browserZoneIs("Mars/Base");
+    localStorage.setItem("shoutory.zone", stored);
+    expect(readZone()).toBe(expected);
   });
 });

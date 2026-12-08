@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import type { Digits } from "../i18n/i18n";
-import { isKnownZone } from "../zones/zone-picker";
 
 // The theme key is also read before first paint by theme/bootstrap.js.
 const THEME_KEY = "shoutory.theme";
@@ -37,6 +36,22 @@ export function setTheme(theme: Theme) {
 }
 
 const ZONE_KEY = "shoutory.zone";
+
+// The browser itself says whether it knows a zone, and the name must have the shape of an IANA name, so a name in
+// lower case and a bare offset such as +03:00 are not kept. The browser's answer is not compared with the name: it may
+// keep an older name for the same zone (Asia/Calcutta for Asia/Kolkata). The city list of the zone picker is not read
+// here: it is large, and every page would then download it.
+const ZONE_NAME = /^(?:UTC|[A-Z][A-Za-z0-9_+-]*(?:\/[A-Z][A-Za-z0-9_+-]*)+)$/;
+function isKnownZone(zone: string | null): zone is string {
+  if (zone === null || !ZONE_NAME.test(zone)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+}
 
 export function readZone(): string {
   const stored = read(ZONE_KEY);

@@ -1,75 +1,12 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
-import type { ReactElement } from "react";
+import type { ComponentType, ReactElement } from "react";
 import { Outlet, type Params, type RouteObject, replace, useMatches, useRouteError } from "react-router";
-import { ProfilePage } from "./account/profile";
-import { SecurityPage } from "./account/security";
-import { AdminShell } from "./admin/admin-shell";
-import { FlagsPage } from "./admin/flags";
-import { ProvidersPage } from "./admin/providers";
-import { QueuePage } from "./admin/queue";
-import { ReleasesPage } from "./admin/releases";
-import { SignupSwitchPage } from "./admin/signup-switch";
-import { SystemPage } from "./admin/system";
-import { UsersPage } from "./admin/users";
-import { WorkspacesPage } from "./admin/workspaces";
-import { ForgotPage } from "./auth/forgot";
-import { InvitePage, inviteLoader } from "./auth/invite";
-import { LinkPage } from "./auth/link";
-import { MfaPage } from "./auth/mfa";
-import { ResetPage } from "./auth/reset";
-import { SignInPage } from "./auth/sign-in";
-import { SignUpPage } from "./auth/sign-up";
-import { SocialDonePage, SocialErrorPage } from "./auth/social";
-import { SSO_REASONS, SSO_REFUSED } from "./auth/sso";
+import { inviteLoader } from "./auth/invite-loader";
 import { StepUpProvider } from "./auth/step-up";
-import { TwoFactorSetupPage } from "./auth/two-factor-setup";
-import { VerifyPage } from "./auth/verify";
-import { BillingPage } from "./billing/billing";
-import { AllCalendarPage } from "./features/all-clients/all-clients-calendar";
-import { AllChannelsPage } from "./features/all-clients/all-clients-channels";
-import { AllClientsPage } from "./features/all-clients/all-clients-page";
-import { AllApprovalsPage } from "./features/all-clients/approvals/all-approvals-page";
-import { ApprovalInboxPage } from "./features/approval/inbox/inbox-page";
-import { ApprovalPolicyPage } from "./features/approval/policy-editor/policy-editor";
-import { ApprovalRequestPage } from "./features/approval/request/request-page";
-import { AuditPage, OrganizationAuditPage } from "./features/audit/audit-page";
-import { BoardPage } from "./features/board/board-page";
-import { CampaignsPage } from "./features/campaigns/campaigns-page";
-import { ChannelDetailPage } from "./features/channels/channel-detail";
-import { ChannelsHubPage } from "./features/channels/channels-hub";
-import { ConnectResultPage } from "./features/channels/connect-result";
-import { ComposerPage } from "./features/composer/composer";
-import { EvergreenPage } from "./features/evergreen/evergreen-page";
-import { IdeasPage } from "./features/ideas/ideas-page";
-import { ImportPage } from "./features/import/import-page";
-import { LabelsPage } from "./features/labels/labels-page";
-import { PresetsPage } from "./features/links/presets-page";
-import { ShortenerPage } from "./features/links/shortener-page";
-import { MediaDetailPage } from "./features/media/media-detail";
-import { MediaLibraryPage } from "./features/media/media-library";
-import { NotificationsPage } from "./features/notifications/notifications";
-import { DecidedPage, WaitingPage } from "./features/portal/portal-list";
-import { RequestPage } from "./features/portal/portal-request";
-import { PortalShellPage } from "./features/portal/portal-shell";
-import { ReviewPage } from "./features/portal/review-page";
-import { PostDetailPage } from "./features/posts/post-detail";
-import { PostsPage } from "./features/posts/posts-list";
-import { QueuesPage } from "./features/queues/queues-page";
-import { RecurrencePage } from "./features/recurrence/recurrence-page";
-import { RssPage } from "./features/rss/rss-page";
-import { ShareConnectPage } from "./features/share/share-connect";
-import { SharePreviewPage } from "./features/share/share-preview";
-import { ShareLinksPage } from "./features/share-links/share-links-page";
 import { ApiError } from "./http/client";
-import { OrganizationBrandingPage } from "./org/branding";
-import { ClientsPage } from "./org/clients";
-import { OrganizationDataPage } from "./org/data";
-import { OrganizationMembersPage } from "./org/members";
-import { OrganizationSsoPage } from "./org/sso";
 import { type PageHandle, usePageTitleAndFocus } from "./page-title";
-import { AboutPage } from "./pages/about";
 import {
   ForbiddenPage,
   MaintenancePage,
@@ -78,14 +15,6 @@ import {
   StartupFailurePage,
 } from "./pages/system-pages";
 import { SESSION_ROUTE_ID, sessionGuard } from "./session/session";
-import { SessionEnd } from "./session/session-end";
-import { DangerPage } from "./settings/danger-zone";
-import { DataExportPage } from "./settings/data-export";
-import { GeneralPage } from "./settings/general";
-import { MembersPage } from "./settings/members";
-import { NotificationsSettingsPage } from "./settings/notifications";
-import { RolesPage } from "./settings/roles-page";
-import { Shell, StartPage, WorkspaceHome } from "./shell/shell";
 import {
   isUnknownOrganization,
   isUnknownWorkspace,
@@ -93,6 +22,7 @@ import {
   type ShellData,
   shellLoader,
 } from "./shell/shell-data";
+import { isChunkFailure } from "./stale-chunk";
 import { LoadingStatus } from "./ui/loading-status";
 
 const TITLES = {
@@ -189,10 +119,16 @@ const titled = (
   },
 });
 
-// The system page for a failed call, chosen from its typed state (only a 503 or a network failure is
-// maintenance). Anything else that fails while the page loads is the start-up failure page.
+// A page loads its own code when its route is opened. Each module is named in a literal `import()` so the build can
+// split it out.
+const lazyPage =
+  <Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) =>
+  async () => ({ Component: (await load())[name] });
+
+// The system page for a failed call, chosen from its typed state (only a 503, a network failure or a page chunk that
+// cannot be fetched is maintenance). Anything else that fails while the page loads is the start-up failure page.
 function errorPage(error: unknown): { title: MessageDescriptor; page: ReactElement } {
-  const state = error instanceof ApiError ? error.state : "error";
+  const state = error instanceof ApiError ? error.state : isChunkFailure(error) ? "maintenance" : "error";
   switch (state) {
     case "maintenance":
       return { title: TITLES.maintenance, page: <MaintenancePage /> };
@@ -248,48 +184,107 @@ export const routes: RouteObject[] = [
     path: "/",
     element: <Root />,
     errorElement: <RouteError />,
+    hydrateFallbackElement: <Pending />,
     children: [
       // The auth pages are outside the session guard: a visitor with no session must be able to open them.
-      { path: "sign-in", handle: handle(TITLES.signIn), element: <SignInPage /> },
-      { path: "mfa", handle: handle(TITLES.mfa), element: <MfaPage /> },
-      { path: "sign-up", handle: handle(TITLES.signUp), element: <SignUpPage /> },
-      { path: "forgot", handle: handle(TITLES.forgot), element: <ForgotPage /> },
+      {
+        path: "sign-in",
+        handle: handle(TITLES.signIn),
+        lazy: lazyPage(() => import("./auth/sign-in"), "SignInPage"),
+      },
+      { path: "mfa", handle: handle(TITLES.mfa), lazy: lazyPage(() => import("./auth/mfa"), "MfaPage") },
+      {
+        path: "sign-up",
+        handle: handle(TITLES.signUp),
+        lazy: lazyPage(() => import("./auth/sign-up"), "SignUpPage"),
+      },
+      {
+        path: "forgot",
+        handle: handle(TITLES.forgot),
+        lazy: lazyPage(() => import("./auth/forgot"), "ForgotPage"),
+      },
       // The mailed links open these two; the token is in the fragment, never the path.
-      { path: "auth/verify", handle: handle(TITLES.verify), element: <VerifyPage /> },
-      { path: "auth/reset", handle: handle(TITLES.reset), element: <ResetPage /> },
-      { path: "auth/link", handle: handle(TITLES.link), element: <LinkPage /> },
+      {
+        path: "auth/verify",
+        handle: handle(TITLES.verify),
+        lazy: lazyPage(() => import("./auth/verify"), "VerifyPage"),
+      },
+      {
+        path: "auth/reset",
+        handle: handle(TITLES.reset),
+        lazy: lazyPage(() => import("./auth/reset"), "ResetPage"),
+      },
+      {
+        path: "auth/link",
+        handle: handle(TITLES.link),
+        lazy: lazyPage(() => import("./auth/link"), "LinkPage"),
+      },
       // A client opens a mailed review link here with no seat; the token is in the fragment, never the path.
-      { path: "review", handle: handle(TITLES.review), element: <ReviewPage /> },
+      {
+        path: "review",
+        handle: handle(TITLES.review),
+        lazy: lazyPage(() => import("./features/portal/review-page"), "ReviewPage"),
+      },
       // The same for a calendar link, which a client reads with no seat; the calendar library loads with it.
       {
         path: "share/calendar",
         handle: handle(TITLES.shareCalendar),
-        lazy: async () => ({
-          Component: (await import("./features/share/share-calendar")).ShareCalendarPage,
-        }),
+        lazy: lazyPage(() => import("./features/share/share-calendar"), "ShareCalendarPage"),
       },
       // And for a preview link, which shows one post once.
-      { path: "share/preview", handle: handle(TITLES.sharePreview), element: <SharePreviewPage /> },
+      {
+        path: "share/preview",
+        handle: handle(TITLES.sharePreview),
+        lazy: lazyPage(() => import("./features/share/share-preview"), "SharePreviewPage"),
+      },
       // And for a connect link, where a client connects their own account.
-      { path: "share/connect", handle: handle(TITLES.shareConnect), element: <ShareConnectPage /> },
+      {
+        path: "share/connect",
+        handle: handle(TITLES.shareConnect),
+        lazy: lazyPage(() => import("./features/share/share-connect"), "ShareConnectPage"),
+      },
       {
         path: "portal",
-        element: <PortalShellPage />,
+        lazy: lazyPage(() => import("./features/portal/portal-shell"), "PortalShellPage"),
         children: [
-          { index: true, handle: handle(TITLES.portalWaiting), element: <WaitingPage /> },
-          { path: "decided", handle: handle(TITLES.portalDecided), element: <DecidedPage /> },
-          { path: "r/:request", handle: handle(TITLES.portalRequest), element: <RequestPage /> },
+          {
+            index: true,
+            handle: handle(TITLES.portalWaiting),
+            lazy: lazyPage(() => import("./features/portal/portal-list"), "WaitingPage"),
+          },
+          {
+            path: "decided",
+            handle: handle(TITLES.portalDecided),
+            lazy: lazyPage(() => import("./features/portal/portal-list"), "DecidedPage"),
+          },
+          {
+            path: "r/:request",
+            handle: handle(TITLES.portalRequest),
+            lazy: lazyPage(() => import("./features/portal/portal-request"), "RequestPage"),
+          },
         ],
       },
       // The server sends the browser back here after a provider sign-in, with a reason word when it failed.
-      { path: "auth/social/done", handle: handle(TITLES.socialDone), element: <SocialDonePage /> },
-      { path: "auth/social/error", handle: handle(TITLES.socialError), element: <SocialErrorPage /> },
+      {
+        path: "auth/social/done",
+        handle: handle(TITLES.socialDone),
+        lazy: lazyPage(() => import("./auth/social"), "SocialDonePage"),
+      },
+      {
+        path: "auth/social/error",
+        handle: handle(TITLES.socialError),
+        lazy: lazyPage(() => import("./auth/social"), "SocialErrorPage"),
+      },
       // The same for the company sign-in: the page is a fixed address, and a reason word says why it failed.
-      { path: "sso/done", handle: handle(TITLES.socialDone), element: <SocialDonePage /> },
+      {
+        path: "sso/done",
+        handle: handle(TITLES.socialDone),
+        lazy: lazyPage(() => import("./auth/social"), "SocialDonePage"),
+      },
       {
         path: "sso/error",
         handle: handle(TITLES.socialError),
-        element: <SocialErrorPage reasons={SSO_REASONS} fallback={SSO_REFUSED} />,
+        lazy: lazyPage(() => import("./auth/sso"), "SsoErrorPage"),
       },
       // The mailed link points at /auth/sign-in.
       { path: "auth/sign-in", loader: () => replace("/sign-in") },
@@ -299,300 +294,352 @@ export const routes: RouteObject[] = [
         handle: handle(TITLES.invite),
         loader: inviteLoader,
         hydrateFallbackElement: <Pending />,
-        element: <InvitePage />,
+        lazy: lazyPage(() => import("./auth/invite"), "InvitePage"),
       },
       {
         path: "org-invite/:token",
         handle: handle(TITLES.invite),
         loader: inviteLoader,
         hydrateFallbackElement: <Pending />,
-        element: <InvitePage kind="organization" />,
+        lazy: lazyPage(() => import("./auth/invite"), "OrganizationInvitePage"),
       },
       { path: "session-expired", handle: handle(TITLES.sessionExpired), element: <SessionExpiredPage /> },
-      { path: "about", handle: handle(TITLES.about), element: <AboutPage /> },
+      {
+        path: "about",
+        handle: handle(TITLES.about),
+        lazy: lazyPage(() => import("./pages/about"), "AboutPage"),
+      },
       {
         id: SESSION_ROUTE_ID,
         loader: sessionGuard,
-        element: (
-          <>
-            <Outlet />
-            <SessionEnd />
-          </>
-        ),
+        lazy: lazyPage(() => import("./session/session-end"), "SessionLayout"),
         hydrateFallbackElement: <Pending />,
         children: [
           {
             id: SHELL_ROUTE_ID,
             loader: shellLoader,
-            element: <Shell />,
+            lazy: lazyPage(() => import("./shell/shell"), "Shell"),
             children: [
-              { index: true, element: <StartPage /> },
-              { path: "account/profile", handle: handle(TITLES.profile), element: <ProfilePage /> },
-              { path: "account/security", handle: handle(TITLES.security), element: <SecurityPage /> },
+              { index: true, lazy: lazyPage(() => import("./shell/shell"), "StartPage") },
+              {
+                path: "account/profile",
+                handle: handle(TITLES.profile),
+                lazy: lazyPage(() => import("./account/profile"), "ProfilePage"),
+              },
+              {
+                path: "account/security",
+                handle: handle(TITLES.security),
+                lazy: lazyPage(() => import("./account/security"), "SecurityPage"),
+              },
               {
                 path: "account/security/two-factor",
                 handle: handle(TITLES.twoFactorSetup),
-                element: <TwoFactorSetupPage />,
+                lazy: lazyPage(() => import("./auth/two-factor-setup"), "TwoFactorSetupPage"),
               },
               {
                 path: "w/:ws/channels",
                 handle: titled(TITLES.channels, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ChannelsHubPage />,
+                lazy: lazyPage(() => import("./features/channels/channels-hub"), "ChannelsHubPage"),
               },
               {
                 path: "w/:ws/channels/:channelId",
                 handle: titled(TITLES.channel, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ChannelDetailPage />,
+                lazy: lazyPage(() => import("./features/channels/channel-detail"), "ChannelDetailPage"),
               },
               {
                 path: "w/:ws/posts",
                 handle: titled(TITLES.posts, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <PostsPage />,
+                lazy: lazyPage(() => import("./features/posts/posts-list"), "PostsPage"),
               },
               {
                 path: "w/:ws/posts/:postId",
                 handle: titled(TITLES.post, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <PostDetailPage />,
+                lazy: lazyPage(() => import("./features/posts/post-detail"), "PostDetailPage"),
               },
               {
                 path: "w/:ws/posts/new",
                 handle: titled(TITLES.composerNew, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ComposerPage />,
+                lazy: lazyPage(() => import("./features/composer/composer"), "ComposerPage"),
               },
               {
                 path: "w/:ws/posts/:postId/edit",
                 handle: titled(TITLES.composerEdit, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ComposerPage />,
+                lazy: lazyPage(() => import("./features/composer/composer"), "ComposerPage"),
               },
               {
                 path: "w/:ws/notifications",
                 handle: titled(TITLES.notices, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <NotificationsPage />,
+                lazy: lazyPage(() => import("./features/notifications/notifications"), "NotificationsPage"),
               },
               {
                 path: "w/:ws/queues",
                 handle: titled(TITLES.queues, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <QueuesPage />,
+                lazy: lazyPage(() => import("./features/queues/queues-page"), "QueuesPage"),
               },
               {
                 path: "w/:ws/import",
                 handle: titled(TITLES.import, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ImportPage />,
+                lazy: lazyPage(() => import("./features/import/import-page"), "ImportPage"),
               },
               {
                 path: "w/:ws/rss",
                 handle: titled(TITLES.rss, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <RssPage />,
+                lazy: lazyPage(() => import("./features/rss/rss-page"), "RssPage"),
               },
               {
                 path: "w/:ws/evergreen",
                 handle: titled(TITLES.evergreen, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <EvergreenPage />,
+                lazy: lazyPage(() => import("./features/evergreen/evergreen-page"), "EvergreenPage"),
               },
               {
                 path: "w/:ws/ideas",
                 handle: titled(TITLES.ideas, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <IdeasPage />,
+                lazy: lazyPage(() => import("./features/ideas/ideas-page"), "IdeasPage"),
               },
               {
                 path: "w/:ws/labels",
                 handle: titled(TITLES.labels, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <LabelsPage />,
+                lazy: lazyPage(() => import("./features/labels/labels-page"), "LabelsPage"),
               },
               {
                 path: "w/:ws/campaigns",
                 handle: titled(TITLES.campaigns, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <CampaignsPage />,
+                lazy: lazyPage(() => import("./features/campaigns/campaigns-page"), "CampaignsPage"),
               },
               {
                 path: "w/:ws/recurring",
                 handle: titled(TITLES.recurring, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <RecurrencePage />,
+                lazy: lazyPage(() => import("./features/recurrence/recurrence-page"), "RecurrencePage"),
               },
               {
                 path: "w/:ws/calendar",
                 handle: titled(TITLES.calendar, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 // The calendar library is large, so it loads when the screen is first opened.
-                lazy: async () => ({
-                  Component: (await import("./features/calendar/calendar-page")).CalendarPage,
-                }),
+                lazy: lazyPage(() => import("./features/calendar/calendar-page"), "CalendarPage"),
               },
               {
                 path: "w/:ws/board",
                 handle: titled(TITLES.board, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <BoardPage />,
+                lazy: lazyPage(() => import("./features/board/board-page"), "BoardPage"),
               },
               {
                 path: "w/:ws/media",
                 handle: titled(TITLES.media, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <MediaLibraryPage />,
+                lazy: lazyPage(() => import("./features/media/media-library"), "MediaLibraryPage"),
               },
               {
                 path: "w/:ws/media/:id",
                 handle: titled(TITLES.media, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <MediaDetailPage />,
+                lazy: lazyPage(() => import("./features/media/media-detail"), "MediaDetailPage"),
               },
               {
                 path: "connect/result",
                 handle: handle(TITLES.connectResult),
-                element: <ConnectResultPage />,
+                lazy: lazyPage(() => import("./features/channels/connect-result"), "ConnectResultPage"),
               },
               {
                 path: "w/:ws",
                 handle: titled(TITLES.workspace, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <WorkspaceHome />,
+                lazy: lazyPage(() => import("./shell/shell"), "WorkspaceHome"),
               },
               {
                 path: "admin",
                 handle: titled(TITLES.admin, (shell) => !("error" in shell) && shell.admin === false),
-                element: <AdminShell />,
+                lazy: lazyPage(() => import("./admin/admin-shell"), "AdminShell"),
                 children: [
                   { index: true, loader: () => replace("/admin/flags") },
-                  { path: "flags", handle: handle(TITLES.adminFlags), element: <FlagsPage /> },
-                  { path: "queue", handle: handle(TITLES.adminQueue), element: <QueuePage /> },
-                  { path: "system", handle: handle(TITLES.adminSystem), element: <SystemPage /> },
-                  { path: "releases", handle: handle(TITLES.adminReleases), element: <ReleasesPage /> },
-                  { path: "providers", handle: handle(TITLES.adminProviders), element: <ProvidersPage /> },
-                  { path: "signup", handle: handle(TITLES.adminSignup), element: <SignupSwitchPage /> },
-                  { path: "users", handle: handle(TITLES.adminUsers), element: <UsersPage /> },
-                  { path: "workspaces", handle: handle(TITLES.adminWorkspaces), element: <WorkspacesPage /> },
+                  {
+                    path: "flags",
+                    handle: handle(TITLES.adminFlags),
+                    lazy: lazyPage(() => import("./admin/flags"), "FlagsPage"),
+                  },
+                  {
+                    path: "queue",
+                    handle: handle(TITLES.adminQueue),
+                    lazy: lazyPage(() => import("./admin/queue"), "QueuePage"),
+                  },
+                  {
+                    path: "system",
+                    handle: handle(TITLES.adminSystem),
+                    lazy: lazyPage(() => import("./admin/system"), "SystemPage"),
+                  },
+                  {
+                    path: "releases",
+                    handle: handle(TITLES.adminReleases),
+                    lazy: lazyPage(() => import("./admin/releases"), "ReleasesPage"),
+                  },
+                  {
+                    path: "providers",
+                    handle: handle(TITLES.adminProviders),
+                    lazy: lazyPage(() => import("./admin/providers"), "ProvidersPage"),
+                  },
+                  {
+                    path: "signup",
+                    handle: handle(TITLES.adminSignup),
+                    lazy: lazyPage(() => import("./admin/signup-switch"), "SignupSwitchPage"),
+                  },
+                  {
+                    path: "users",
+                    handle: handle(TITLES.adminUsers),
+                    lazy: lazyPage(() => import("./admin/users"), "UsersPage"),
+                  },
+                  {
+                    path: "workspaces",
+                    handle: handle(TITLES.adminWorkspaces),
+                    lazy: lazyPage(() => import("./admin/workspaces"), "WorkspacesPage"),
+                  },
                 ],
               },
               {
                 path: "w/:ws/settings/general",
                 handle: titled(TITLES.general, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <GeneralPage />,
+                lazy: lazyPage(() => import("./settings/general"), "GeneralPage"),
               },
               {
                 path: "w/:ws/settings/data",
                 handle: titled(TITLES.dataExport, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <DataExportPage />,
+                lazy: lazyPage(() => import("./settings/data-export"), "DataExportPage"),
               },
               {
                 path: "w/:ws/settings/danger",
                 handle: titled(TITLES.danger, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <DangerPage />,
+                lazy: lazyPage(() => import("./settings/danger-zone"), "DangerPage"),
               },
               {
                 path: "w/:ws/utm-presets",
                 handle: titled(TITLES.utmPresets, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <PresetsPage />,
+                lazy: lazyPage(() => import("./features/links/presets-page"), "PresetsPage"),
               },
               {
                 path: "w/:ws/settings/notifications",
                 handle: titled(TITLES.notifications, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <NotificationsSettingsPage />,
+                lazy: lazyPage(() => import("./settings/notifications"), "NotificationsSettingsPage"),
               },
               {
                 path: "w/:ws/settings/link-shortener",
                 handle: titled(TITLES.shortener, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ShortenerPage />,
+                lazy: lazyPage(() => import("./features/links/shortener-page"), "ShortenerPage"),
               },
               {
                 path: "w/:ws/settings/approval-policy",
                 handle: titled(TITLES.approvalPolicy, (shell, params) =>
                   isUnknownWorkspace(shell, params.ws),
                 ),
-                element: <ApprovalPolicyPage />,
+                lazy: lazyPage(
+                  () => import("./features/approval/policy-editor/policy-editor"),
+                  "ApprovalPolicyPage",
+                ),
               },
               {
                 path: "w/:ws/approvals",
                 handle: titled(TITLES.approvals, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ApprovalInboxPage />,
+                lazy: lazyPage(() => import("./features/approval/inbox/inbox-page"), "ApprovalInboxPage"),
               },
               {
                 path: "w/:ws/approvals/:request",
                 handle: titled(TITLES.approvalRequest, (shell, params) =>
                   isUnknownWorkspace(shell, params.ws),
                 ),
-                element: <ApprovalRequestPage />,
+                lazy: lazyPage(
+                  () => import("./features/approval/request/request-page"),
+                  "ApprovalRequestPage",
+                ),
               },
               {
                 path: "w/:ws/settings/members",
                 handle: titled(TITLES.members, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <MembersPage />,
+                lazy: lazyPage(() => import("./settings/members"), "MembersPage"),
               },
               {
                 path: "w/:ws/settings/roles",
                 handle: titled(TITLES.roles, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <RolesPage />,
+                lazy: lazyPage(() => import("./settings/roles-page"), "RolesPage"),
               },
               {
                 path: "w/:ws/settings/share-links",
                 handle: titled(TITLES.shareLinks, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <ShareLinksPage />,
+                lazy: lazyPage(() => import("./features/share-links/share-links-page"), "ShareLinksPage"),
               },
               {
                 path: "w/:ws/settings/audit",
                 handle: titled(TITLES.audit, (shell, params) => isUnknownWorkspace(shell, params.ws)),
-                element: <AuditPage />,
+                lazy: lazyPage(() => import("./features/audit/audit-page"), "AuditPage"),
               },
               {
                 path: "o/:org/audit",
                 handle: titled(TITLES.orgAudit, (shell, params) => isUnknownOrganization(shell, params.org)),
-                element: <OrganizationAuditPage />,
+                lazy: lazyPage(() => import("./features/audit/audit-page"), "OrganizationAuditPage"),
               },
               {
                 path: "o/:org/members",
                 handle: titled(TITLES.orgMembers, (shell, params) =>
                   isUnknownOrganization(shell, params.org),
                 ),
-                element: <OrganizationMembersPage />,
+                lazy: lazyPage(() => import("./org/members"), "OrganizationMembersPage"),
               },
               {
                 path: "o/:org/sso",
                 handle: titled(TITLES.orgSso, (shell, params) => isUnknownOrganization(shell, params.org)),
-                element: <OrganizationSsoPage />,
+                lazy: lazyPage(() => import("./org/sso"), "OrganizationSsoPage"),
               },
               {
                 path: "o/:org/branding",
                 handle: titled(TITLES.orgBranding, (shell, params) =>
                   isUnknownOrganization(shell, params.org),
                 ),
-                element: <OrganizationBrandingPage />,
+                lazy: lazyPage(() => import("./org/branding"), "OrganizationBrandingPage"),
               },
               {
                 path: "o/:org/data",
                 handle: titled(TITLES.orgData, (shell, params) => isUnknownOrganization(shell, params.org)),
-                element: <OrganizationDataPage />,
+                lazy: lazyPage(() => import("./org/data"), "OrganizationDataPage"),
               },
               {
                 path: "o/:org/billing",
                 handle: titled(TITLES.billing, (shell, params) => isUnknownOrganization(shell, params.org)),
-                element: <BillingPage />,
+                lazy: lazyPage(() => import("./billing/billing"), "BillingPage"),
               },
               {
                 path: "o/:org/clients",
                 handle: titled(TITLES.clients, (shell, params) => isUnknownOrganization(shell, params.org)),
-                element: <ClientsPage />,
+                lazy: lazyPage(() => import("./org/clients"), "ClientsPage"),
               },
               {
                 path: "o/:org",
                 handle: titled(TITLES.allClients, (shell, params) =>
                   isUnknownOrganization(shell, params.org),
                 ),
-                element: <AllClientsPage />,
+                lazy: lazyPage(() => import("./features/all-clients/all-clients-page"), "AllClientsPage"),
               },
               {
                 path: "o/:org/calendar",
                 handle: titled(TITLES.allCalendar, (shell, params) =>
                   isUnknownOrganization(shell, params.org),
                 ),
-                element: <AllCalendarPage />,
+                lazy: lazyPage(
+                  () => import("./features/all-clients/all-clients-calendar"),
+                  "AllCalendarPage",
+                ),
               },
               {
                 path: "o/:org/approvals",
                 handle: titled(TITLES.allApprovals, (shell, params) =>
                   isUnknownOrganization(shell, params.org),
                 ),
-                element: <AllApprovalsPage />,
+                lazy: lazyPage(
+                  () => import("./features/all-clients/approvals/all-approvals-page"),
+                  "AllApprovalsPage",
+                ),
               },
               {
                 path: "o/:org/channels",
                 handle: titled(TITLES.allChannels, (shell, params) =>
                   isUnknownOrganization(shell, params.org),
                 ),
-                element: <AllChannelsPage />,
+                lazy: lazyPage(
+                  () => import("./features/all-clients/all-clients-channels"),
+                  "AllChannelsPage",
+                ),
               },
             ],
           },

@@ -32,6 +32,8 @@ const field = (page: Page, id: string) => page.getByTestId(id);
 const evidence = (page: Page) => field(page, "target-evidence").allTextContents();
 
 async function untilTargets(page: Page, done: (words: string[]) => boolean, timeout = TICK_WAIT_MS) {
+  // The post page loads its code on first open, so the address changes a moment after the click.
+  await page.waitForURL(/\/posts\/[0-9a-f-]{36}$/);
   await expect
     .poll(
       async () => {

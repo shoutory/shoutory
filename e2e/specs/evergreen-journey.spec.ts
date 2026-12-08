@@ -44,6 +44,7 @@ async function publishFirstPost(page: Page): Promise<void> {
   await page.getByTestId("composer-base").fill(TEXT);
   await page.getByTestId("publish-now").click();
   await page.getByTestId("publish-open").click();
+  await page.waitForURL(/\/posts\/[0-9a-f-]{36}$/);
   await expect
     .poll(
       async () => {

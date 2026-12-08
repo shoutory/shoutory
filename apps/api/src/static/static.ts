@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, extname, join, resolve, sep } from "node:path";
+import { brotliCompressSync, gzipSync, constants as zlibConstants } from "node:zlib";
 import { ConfigError } from "@shoutory/core/config";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -53,9 +54,80 @@ async function isFile(path: string): Promise<boolean> {
   }
 }
 
-async function serve(file: string, cache: string): Promise<Response> {
+// The build writes a `.br` and a `.gz` beside each of these; the server order is the order of preference.
+const COMPRESSIBLE = new Set([".js", ".css", ".html", ".svg", ".json"]);
+const ENCODINGS = [
+  { name: "br", suffix: ".br" },
+  { name: "gzip", suffix: ".gz" },
+] as const;
+const WEIGHT = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
+const GZIP_LEVEL = 9;
+const BROTLI_QUALITY = 11;
+
+// The weight of one Accept-Encoding entry: 1 when none is given, undefined when it is malformed (the entry is ignored).
+function weightOf(params: string[]): number | undefined {
+  const given = params.find((param) => /^q=/i.test(param));
+  if (given === undefined) return 1;
+  const value = given.slice(2);
+  return WEIGHT.test(value) ? Number(value) : undefined;
+}
+
+// The encodings the browser accepts, in the server's order. A plain file is always acceptable, so it is never listed.
+function acceptedEncodings(header: string | undefined): (typeof ENCODINGS)[number][] {
+  const weights = new Map<string, number>();
+  for (const entry of (header ?? "").split(",")) {
+    const [token = "", ...params] = entry.split(";").map((part) => part.trim());
+    const weight = weightOf(params);
+    const name = token.toLowerCase();
+    if (name !== "" && weight !== undefined && !weights.has(name)) weights.set(name, weight);
+  }
+  return ENCODINGS.filter((encoding) => (weights.get(encoding.name) ?? weights.get("*") ?? 0) > 0);
+}
+
+async function readCopy(path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(path);
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function serve(file: string, cache: string, acceptEncoding: string | undefined): Promise<Response> {
   const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-  return new Response(await readFile(file), { headers: { "Content-Type": type, "Cache-Control": cache } });
+  const headers: Record<string, string> = { "Content-Type": type, "Cache-Control": cache };
+  if (!COMPRESSIBLE.has(extname(file).toLowerCase())) return new Response(await readFile(file), { headers });
+  headers.Vary = "Accept-Encoding";
+  for (const encoding of acceptedEncodings(acceptEncoding)) {
+    const copy = await readCopy(file + encoding.suffix);
+    if (copy) return new Response(copy, { headers: { ...headers, "Content-Encoding": encoding.name } });
+  }
+  return new Response(await readFile(file), { headers });
+}
+
+// The shell is compressed once at start; a request only picks a copy.
+function shellResponder(html: string) {
+  const plain = Buffer.from(html, "utf8");
+  const copies = {
+    br: brotliCompressSync(plain, {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY,
+        [zlibConstants.BROTLI_PARAM_SIZE_HINT]: plain.length,
+      },
+    }),
+    gzip: gzipSync(plain, { level: GZIP_LEVEL }),
+  };
+  return (acceptEncoding: string | undefined): Response => {
+    const headers: Record<string, string> = {
+      "Content-Type": TYPES[".html"] ?? "",
+      "Cache-Control": SHELL_CACHE,
+      Vary: "Accept-Encoding",
+    };
+    const chosen = acceptedEncodings(acceptEncoding)[0];
+    if (!chosen) return new Response(plain, { headers });
+    return new Response(copies[chosen.name], { headers: { ...headers, "Content-Encoding": chosen.name } });
+  };
 }
 
 function locate(base: string, url: string): { segments: string[]; file: string } {
@@ -73,20 +145,24 @@ function locate(base: string, url: string): { segments: string[]; file: string }
 function handler(root: string, shell: string | undefined) {
   const base = resolve(root);
   const indexFile = join(base, "index.html");
-  const shellResponse = async () =>
-    shell === undefined
-      ? serve(indexFile, SHELL_CACHE)
-      : new Response(shell, {
-          headers: { "Content-Type": TYPES[".html"] ?? "", "Cache-Control": SHELL_CACHE },
-        });
+  // The app passes the shell it read at start; a bare registration reads and compresses it on the first request.
+  let responder: ((acceptEncoding: string | undefined) => Response) | undefined;
+  const shellResponse = (acceptEncoding: string | undefined) => {
+    responder ??= shellResponder(shell ?? readShell(root));
+    return responder(acceptEncoding);
+  };
   return async ({ c }: { c: Context<AppEnv> }): Promise<Response> => {
+    const accept = c.req.header("accept-encoding");
     const { segments, file } = locate(base, c.req.url);
-    if (file === indexFile) return shellResponse();
-    if (segments.length > 0 && (await isFile(file))) {
-      return serve(file, segments[0] === ASSET_DIR ? IMMUTABLE : cacheOf(file));
+    if (file === indexFile) return shellResponse(accept);
+    // The compressed copies are only ever sent as the encoding of their own file.
+    const lowered = file.toLowerCase();
+    const isCopy = ENCODINGS.some((encoding) => lowered.endsWith(encoding.suffix));
+    if (!isCopy && segments.length > 0 && (await isFile(file))) {
+      return serve(file, segments[0] === ASSET_DIR ? IMMUTABLE : cacheOf(file), accept);
     }
     if (segments[0] === ASSET_DIR || extname(file) !== "") throw new Refusal("not_found", "no such file");
-    return shellResponse();
+    return shellResponse(accept);
   };
 }
 

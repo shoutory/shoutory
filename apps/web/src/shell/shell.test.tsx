@@ -1,4 +1,5 @@
 import { act } from "react";
+import type { RouteObject } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
@@ -15,6 +16,7 @@ import {
   WORKSPACE_KEY,
   WORKSPACES,
 } from "../../test/support/app";
+import { routes } from "../routes";
 
 afterEach(closeApp);
 
@@ -263,5 +265,42 @@ describe("while the lists load", () => {
     if (expected === "") expect(shown).toBe("");
     else expect(shown).toContain(expected);
     if (elapsed > 10_000) expect(byText(host, "button", "Retry")).toBeDefined();
+  });
+});
+
+describe("a rail link", () => {
+  const calendarRoute = () => {
+    const find = (list: RouteObject[]): RouteObject | undefined => {
+      for (const route of list) {
+        if (route.path === "w/:ws/calendar") return route;
+        const inner = find(route.children ?? []);
+        if (inner) return inner;
+      }
+      return undefined;
+    };
+    return find(routes) as RouteObject;
+  };
+
+  it.each([
+    [
+      "the pointer enters it",
+      (link: HTMLElement) => link.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })),
+    ],
+    ["it takes keyboard focus", (link: HTMLElement) => link.focus()],
+  ])("starts loading its page's code when %s", async (_name, act_) => {
+    const route = calendarRoute();
+    const original = route.lazy as NonNullable<RouteObject["lazy"]>;
+    const lazy = vi.fn(original as () => Promise<object>);
+    Object.assign(route, { lazy });
+    try {
+      stubApi();
+      const { host } = await openApp("/w/w1");
+      expect(lazy).not.toHaveBeenCalled();
+      const link = host.querySelector<HTMLElement>('[data-testid="nav-calendar"]');
+      await act(async () => act_(link as HTMLElement));
+      expect(lazy).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.assign(route, { lazy: original });
+    }
   });
 });

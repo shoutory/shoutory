@@ -4,7 +4,7 @@ import { Form } from "react-aria-components";
 import { Link, useLoaderData, useNavigate, useParams } from "react-router";
 import { z } from "zod";
 import { ApiError, request } from "../http/client";
-import { readSession, type Session } from "../session/session";
+import type { Session } from "../session/session";
 import { forgetWorkspace } from "../shell/last-workspace";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
@@ -30,16 +30,6 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 const status = z.object({ status: z.boolean() });
 const signedOutAnswer = z.object({ success: z.boolean() });
-
-// A visitor with no session sees the page, not a redirect.
-export async function inviteLoader(): Promise<Session | null> {
-  try {
-    return await readSession();
-  } catch (error) {
-    if (error instanceof ApiError && error.state === "session_expired") return null;
-    throw error;
-  }
-}
 
 type Outcome = "expired" | "used" | "revoked" | "unknown" | "member" | "unverified" | "mismatch";
 
@@ -252,6 +242,8 @@ export function InvitePage({ kind = "workspace" }: { kind?: Kind }) {
   const { token = "" } = useParams();
   return <InviteBody key={token} token={token} kind={kind} />;
 }
+
+export const OrganizationInvitePage = () => <InvitePage kind="organization" />;
 
 function InviteBody({ token, kind }: { token: string; kind: Kind }) {
   const session = useLoaderData<Session | null>();

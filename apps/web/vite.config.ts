@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { lingui } from "@lingui/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -10,6 +11,57 @@ function inlineThemeBootstrap(): Plugin {
   return {
     name: "shoutory:theme-bootstrap",
     transformIndexHtml: () => [{ tag: "script", children: source(), injectTo: "head-prepend" }],
+  };
+}
+
+// A copy is written beside each text file over this size; the server picks it by Accept-Encoding. The page shell is
+// left out because the server compresses it once at start.
+const COPY_MIN_BYTES = 1024;
+const COPY_TYPES = new Set([".js", ".css", ".html", ".svg", ".json"]);
+
+export function writeCompressedCopies(dir: string): void {
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const file = join(entry.parentPath, entry.name);
+    if (!entry.isFile() || !COPY_TYPES.has(extname(file)) || entry.name === "index.html") continue;
+    const bytes = readFileSync(file);
+    if (bytes.length <= COPY_MIN_BYTES) continue;
+    writeFileSync(
+      `${file}.br`,
+      brotliCompressSync(bytes, {
+        params: {
+          [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+          [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+          [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+        },
+      }),
+    );
+    writeFileSync(`${file}.gz`, gzipSync(bytes, { level: constants.Z_BEST_COMPRESSION }));
+  }
+}
+
+// The scripts the page shell loads first (its script and preload links) joined into one file beside the client folder,
+// so the size budget can measure a first load whose chunk names carry hashes. The file is not served.
+export function writeEntryGraph(dir: string, target: string): void {
+  const html = readFileSync(join(dir, "index.html"), "utf8");
+  const names = new Set(
+    [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+\.js)"/g)].map((found) => found[1] ?? ""),
+  );
+  mkdirSync(join(target, ".."), { recursive: true });
+  writeFileSync(target, [...names].map((name) => readFileSync(join(dir, name), "utf8")).join("\n"));
+}
+
+function precompressAssets(): Plugin {
+  let outDir = "";
+  return {
+    name: "shoutory:precompress",
+    apply: "build",
+    configResolved: (config) => {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle: () => {
+      writeEntryGraph(outDir, join(outDir, "../budget/entry-graph.js"));
+      writeCompressedCopies(outDir);
+    },
   };
 }
 
@@ -33,6 +85,7 @@ export default defineConfig({
     lingui({ macroTransform: true, cwd: import.meta.dirname }),
     tailwindcss(),
     inlineThemeBootstrap(),
+    precompressAssets(),
   ],
   // Workspace packages are read from `src` through the `source` export condition, as in the tests.
   // `zod` resolves to a module that turns off its code generation first (see src/zod-config.ts).
@@ -45,5 +98,7 @@ export default defineConfig({
     outDir: "dist/client",
     // The polyfill would add a second inline script to the page; only the theme bootstrap may be inline.
     modulePreload: { polyfill: false },
+    // The entry has its own name, so a size budget can find it however the page chunks are named.
+    rolldownOptions: { output: { entryFileNames: "assets/entry-[hash].js" } },
   },
 });

@@ -110,6 +110,8 @@ function Thumb({ ws, item }: { ws: string; item: InboxItem }) {
     <img
       src={`/api/v1/workspaces/${ws}/media/${item.thumb_media_id}/derivatives/thumb`}
       alt=""
+      loading="lazy"
+      decoding="async"
       className="size-10 shrink-0 rounded-sm object-cover"
     />
   );

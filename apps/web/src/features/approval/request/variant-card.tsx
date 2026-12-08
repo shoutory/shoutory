@@ -68,6 +68,8 @@ function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
           <img
             src={`/api/v1/workspaces/${ws}/media/${medium.media_id}/derivatives/thumb`}
             alt={medium.alt_text ?? ""}
+            loading="lazy"
+            decoding="async"
             className="aspect-square w-full rounded-sm object-cover"
           />
           <span className="text-sm" data-testid="approval-alt">

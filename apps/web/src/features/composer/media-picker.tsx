@@ -40,6 +40,8 @@ function Item({
           <img
             src={`/api/v1/workspaces/${workspace}/media/${row.id}/derivatives/thumb`}
             alt=""
+            loading="lazy"
+            decoding="async"
             className="size-12 rounded-sm object-cover"
           />
         ) : null}

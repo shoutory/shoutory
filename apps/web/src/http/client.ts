@@ -3,6 +3,17 @@ import { type ZodType, z } from "zod";
 
 export type FailureState = "session_expired" | "maintenance" | "forbidden" | "not_found" | "error";
 
+// The browser is sent only to an https address from the server's answer, never one from a query, prop or storage.
+export function httpsAddress(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.href : null;
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof DOMException) return null;
+    throw error;
+  }
+}
+
 export class ApiError extends Error {
   readonly state: FailureState;
   readonly code: ErrorCode | "network" | "invalid_response";

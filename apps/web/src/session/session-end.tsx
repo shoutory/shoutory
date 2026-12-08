@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useRouteLoaderData } from "react-router";
+import { Link, Outlet, useLocation, useNavigate, useRouteLoaderData } from "react-router";
 import { readZone } from "../account/prefs";
 import { ApiError } from "../http/client";
 import { Button } from "../ui/button";
@@ -88,7 +88,17 @@ function useEndingSession() {
   return { end, phase, busy, failure, stay, close: () => setPhase("closed") };
 }
 
-export function SessionEnd() {
+// The layout of every signed-in page: the page, and the warning that the session is about to end.
+export function SessionLayout() {
+  return (
+    <>
+      <Outlet />
+      <SessionEnd />
+    </>
+  );
+}
+
+function SessionEnd() {
   const { end, phase, busy, failure, stay, close } = useEndingSession();
   return (
     <Dialog

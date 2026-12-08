@@ -220,6 +220,7 @@ function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
             src={`/api/v1/workspaces/${ws}/media/${media.id}/derivatives/thumb`}
             alt=""
             loading="lazy"
+            decoding="async"
             className="size-full object-cover"
           />
         ) : (

@@ -1,11 +1,20 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, json, openApp, refusal, stubApi, type } from "../../test/support/app";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  byText,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  settle,
+  stubApi,
+  type,
+} from "../../test/support/app";
 
 afterEach(closeApp);
 
 const PASSWORD = "correct horse battery 7";
-const settle = () => act(async () => undefined);
 const field = (host: ParentNode, name: string) =>
   host.querySelector<HTMLInputElement>(`input[name="${name}"]`);
 function fill(host: ParentNode, name: string, value: string) {
@@ -89,7 +98,8 @@ describe("after a successful sign-in", () => {
     ["an absolute URL", "https://evil.example.test/x", "/o/o1"],
   ])("return-to as %s lands on %s", async (_name, value, lands) => {
     const { router } = await submit(`/sign-in?return-to=${encodeURIComponent(value)}`);
-    expect(router.state.location.pathname).toBe(lands);
+    // The start page picks the organization after its own request, so the landing page is waited for.
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(lands));
   });
 
   it("a challenge goes to /mfa and keeps return-to", async () => {

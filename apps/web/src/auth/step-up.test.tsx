@@ -70,6 +70,7 @@ async function ask(_stub: ReturnType<typeof setup>) {
   const opened = await open();
   click(byText(opened.host, "button", "Run both"));
   await settle();
+  await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
   return opened;
 }
 async function confirm(value = PASSWORD) {

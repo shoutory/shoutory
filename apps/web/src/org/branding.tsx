@@ -287,7 +287,15 @@ function PreviewCards({
       >
         <header className="flex items-center gap-3 border-b border-border pb-3">
           {logo ? (
-            <img src={logo} alt="" width={160} height={40} className="h-10 w-auto max-w-40 object-contain" />
+            <img
+              src={logo}
+              alt=""
+              width={160}
+              height={40}
+              loading="lazy"
+              decoding="async"
+              className="h-10 w-auto max-w-40 object-contain"
+            />
           ) : null}
           <span className="font-heading text-lg">
             <DirText>{name}</DirText>

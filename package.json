@@ -25,15 +25,21 @@
   },
   "size-limit": [
     {
-      "name": "the entry script, gzip (330 kB at the time of writing; a round limit about a fifth above)",
-      "path": "apps/web/dist/client/assets/index-*.js",
-      "limit": "400 kB",
+      "name": "the entry script, gzip (73 kB at the time of writing; a round limit about a fifth above)",
+      "path": "apps/web/dist/client/assets/entry-*.js",
+      "limit": "100 kB",
       "gzip": true
     },
     {
-      "name": "all scripts, gzip (740 kB at the time of writing; a round limit about a fifth above)",
+      "name": "the first-load scripts the page names (the entry and its preloaded chunks), gzip (166 kB at the time of writing; a limit about a fifth above, rounded up to 10 kB)",
+      "path": "apps/web/dist/budget/entry-graph.js",
+      "limit": "200 kB",
+      "gzip": true
+    },
+    {
+      "name": "all scripts, gzip (850 kB at the time of writing, as many small page files; a round limit about a fifth above)",
       "path": "apps/web/dist/client/assets/*.js",
-      "limit": "900 kB",
+      "limit": "1020 kB",
       "gzip": true
     },
     {

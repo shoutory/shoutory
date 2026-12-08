@@ -1,10 +1,8 @@
-import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, openApp, refusal, stubApi, type } from "../../test/support/app";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { byText, click, closeApp, openApp, refusal, settle, stubApi, type } from "../../test/support/app";
 
 afterEach(closeApp);
 
-const settle = () => act(async () => undefined);
 function code(host: ParentNode): HTMLInputElement {
   const input = host.querySelector<HTMLInputElement>('input[name="code"]');
   if (!input) throw new Error('the page has no input named "code"');
@@ -30,7 +28,8 @@ describe("after the challenge succeeds (security floor)", () => {
     ["an absolute URL", "https://evil.example.test/x", "/o/o1"],
   ])("return-to as %s lands on %s", async (_name, value, lands) => {
     const { router } = await verify(`/mfa?return-to=${encodeURIComponent(value)}`);
-    expect(router.state.location.pathname).toBe(lands);
+    // The start page picks the organization after its own request, so the landing page is waited for.
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(lands));
   });
 });
 

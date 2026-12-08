@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   callsTo,
@@ -124,6 +124,17 @@ describe("archive on the workspace General page", () => {
     click(host.querySelector('[data-testid="workspace-restore"]') as HTMLElement);
     await settle();
     expect(callsTo(stub, "POST", "/api/v1/workspaces/w1/unarchive")).toHaveLength(1);
+  });
+
+  it("after Archive is confirmed the dialog is closed and focus lands on the page, not on the body", async () => {
+    stubApi({});
+    const { host } = await openApp(PATH);
+    click(host.querySelector('[data-testid="workspace-archive"]') as HTMLElement);
+    await settle();
+    click(byText(document.body, '[role="dialog"] button', "Archive"));
+    await settle();
+    await vi.waitFor(() => expect(document.activeElement).toBe(host.querySelector("main")));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("a refused Restore names the reason and keeps the workspace archived with Restore offered", async () => {

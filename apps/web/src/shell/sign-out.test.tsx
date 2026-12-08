@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   click,
@@ -7,6 +7,7 @@ import {
   json,
   openApp,
   refusal,
+  settle,
   stubApi,
   WORKSPACE_KEY,
 } from "../../test/support/app";
@@ -28,22 +29,21 @@ describe("sign out", () => {
     localStorage.setItem(WORKSPACE_KEY, "w2");
     const { router, signOut } = await openAccount("/w/w1");
     click(signOut());
-    await act(async () => undefined);
+    await settle();
     const [path, init] = signOutCalls(stub)[0] ?? [];
     expect(path).toBe("/api/auth/sign-out");
     expect(init?.method).toBe("POST");
     expect(new Headers(init?.headers).get("X-Shoutory-Client")).toBe("web");
     expect(init?.body).toBe("{}");
     expect(localStorage.getItem(WORKSPACE_KEY)).toBeNull();
-    expect(router.state.location.pathname).toBe("/sign-in");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   });
 
   it("an expired session (401) also lands on /sign-in", async () => {
     stubApi({ signOut: () => refusal("unauthenticated", 401) });
     const { router, signOut } = await openAccount();
     click(signOut());
-    await act(async () => undefined);
-    expect(router.state.location.pathname).toBe("/sign-in");
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   });
 
   it("an ended session found by the guard forgets the stored workspace too", async () => {

@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRevalidator } from "react-router";
 import { z } from "zod";
 import { request } from "../http/client";
@@ -12,15 +12,20 @@ import { ConfirmChange, changeCopy, useChange } from "./member-actions";
 const answer = z.object({ id: z.string(), archived_at: z.string().nullable() });
 
 // The archived state shown is the one the lists read back after the answer, never a local guess. The pressed control is
-// replaced or hidden by that answer, so focus moves to the page once the dialog has closed.
+// replaced or hidden by that answer, so focus moves to the page first and the lists are read again after it. With a
+// confirm dialog this happens once the dialog has closed: an open dialog keeps the focus, and the page is focused a frame
+// after the dialog hands focus back.
 function useArchiveCall(workspace: Workspace, action: "archive" | "unarchive") {
   const revalidator = useRevalidator();
-  return async () => {
-    await request(answer, `/api/v1/workspaces/${workspace.id}/${action}`, { method: "POST" });
-    await revalidator.revalidate();
-    requestAnimationFrame(() => document.getElementById("main")?.focus());
+  return {
+    send: async () => {
+      await request(answer, `/api/v1/workspaces/${workspace.id}/${action}`, { method: "POST" });
+    },
+    refresh: () => revalidator.revalidate(),
   };
 }
+
+const focusMain = () => requestAnimationFrame(() => document.getElementById("main")?.focus());
 
 const mayArchive = (workspace: Workspace) => workspace.permissions.includes("settings.manage");
 
@@ -48,7 +53,12 @@ function useCanArchive(workspace: Workspace, noteId: string | undefined) {
 
 function RestoreButton({ workspace, noteId }: { workspace: Workspace } & Note) {
   const blocked = useCanArchive(workspace, noteId);
-  const restore = useChange(useArchiveCall(workspace, "unarchive"));
+  const { send, refresh } = useArchiveCall(workspace, "unarchive");
+  const restore = useChange(async () => {
+    await send();
+    await refresh();
+    focusMain();
+  });
   return (
     <div className="flex flex-col items-start gap-2">
       <Button
@@ -74,7 +84,14 @@ function RestoreButton({ workspace, noteId }: { workspace: Workspace } & Note) {
 function ArchiveButton({ workspace, noteId }: { workspace: Workspace } & Note) {
   const blocked = useCanArchive(workspace, noteId);
   const [open, setOpen] = useState(false);
-  const run = useArchiveCall(workspace, "archive");
+  const { send, refresh } = useArchiveCall(workspace, "archive");
+  const archived = useRef(false);
+  useEffect(() => {
+    if (open || !archived.current) return;
+    archived.current = false;
+    focusMain();
+    void refresh();
+  }, [open, refresh]);
   const { name } = workspace;
   return (
     <>
@@ -94,7 +111,10 @@ function ArchiveButton({ workspace, noteId }: { workspace: Workspace } & Note) {
         label={<Trans id="archive.archive">Archive</Trans>}
         isOpen={open}
         onClose={() => setOpen(false)}
-        run={run}
+        run={send}
+        onDone={() => {
+          archived.current = true;
+        }}
       >
         <Trans id="archive.impact">
           The workspace becomes read-only and nothing in it is published while it is archived. Posts already

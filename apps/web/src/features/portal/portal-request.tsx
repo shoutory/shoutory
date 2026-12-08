@@ -68,6 +68,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
             width={320}
             height={240}
             loading="lazy"
+            decoding="async"
             className="max-w-full rounded-md object-contain"
           />
           {medium.alt_text ? null : <NoAltText />}

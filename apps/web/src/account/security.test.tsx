@@ -1,4 +1,3 @@
-import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   byText,
@@ -8,6 +7,7 @@ import {
   json,
   openApp,
   refusal,
+  settle,
   stubApi,
   type,
 } from "../../test/support/app";
@@ -19,7 +19,6 @@ const CURRENT = "current horse battery 7";
 const NEXT = "another horse battery 9";
 const CODES = ["aaaaa-11111", "bbbbb-22222", "ccccc-33333"];
 const on = (left: number | null) => () => json({ data: { enabled: true, recovery_codes_left: left } });
-const settle = () => act(async () => undefined);
 const callsTo = (stub: ReturnType<typeof stubApi>, name: string) =>
   stub.mock.calls.filter(([path]) => path.includes(name));
 const bodyOf = (call: readonly [string, (RequestInit | undefined)?] | undefined) =>

@@ -1,20 +1,30 @@
-import { Trans, useLingui } from "@lingui/react/macro";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
-import { Form } from "react-aria-components";
+import { createContext, lazy, type ReactNode, Suspense, useContext, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { z } from "zod";
 import { ApiError, request } from "../http/client";
 import { cleanCode } from "../i18n/i18n";
-import { Button } from "../ui/button";
-import { Dialog } from "../ui/dialog";
-import { ErrorPanel } from "../ui/error-panel";
-import { TextField } from "../ui/text-field";
-import { authCopy } from "./auth-copy";
-import { SubmitButton, useAction } from "./auth-frame";
+import { isChunkFailure } from "../stale-chunk";
+import { useAction } from "./auth-frame";
+import type { Method } from "./step-up-dialog";
 
 type StepUp = <T>(call: () => Promise<T>) => Promise<T>;
-type Method = "password" | "totp";
 const StepUpContext = createContext<StepUp | null>(null);
+
+// The dialog is fetched when the first step-up is asked for: most visits never ask.
+const loadDialog = () => import("./step-up-dialog");
+const StepUpDialog = lazy(async () => ({ default: (await loadDialog()).StepUpDialog }));
+
+// The code is fetched before the dialog is asked to show, so a failed download ends the call as a refused step-up in the
+// caller's own failed state; left to the render it would reach the error page in the middle of the action.
+async function dialogLoads(): Promise<boolean> {
+  try {
+    await loadDialog();
+    return true;
+  } catch (error) {
+    if (isChunkFailure(error)) return false;
+    throw error;
+  }
+}
 
 export function useStepUp(): StepUp {
   const stepUp = useContext(StepUpContext);
@@ -43,138 +53,10 @@ async function replayOnce<T>(
     return await call();
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== "step_up_required") throw error;
-    if (!(await confirm(error.details?.method === "totp" ? "totp" : "password"))) throw error;
+    const method = error.details?.method === "totp" ? "totp" : "password";
+    if (!(await dialogLoads()) || !(await confirm(method))) throw error;
     return call();
   }
-}
-
-const StepUpTitle = ({ method }: { method: Method }) =>
-  method === "totp" ? (
-    <Trans id="auth.step_up.title_code">Enter your authentication code</Trans>
-  ) : (
-    <Trans id="auth.step_up.title">Confirm your password</Trans>
-  );
-
-type Proof = "password" | "code" | "recovery";
-const proofOf = (method: Method, recovery: boolean): Proof =>
-  method === "password" ? "password" : recovery ? "recovery" : "code";
-
-function StepUpIntro({ proof }: { proof: Proof }) {
-  if (proof === "password") {
-    return <Trans id="auth.step_up.intro">This action needs your password again.</Trans>;
-  }
-  if (proof === "recovery") {
-    return (
-      <Trans id="auth.step_up.intro_recovery">
-        This action needs one of your recovery codes. Each code works once.
-      </Trans>
-    );
-  }
-  return <Trans id="auth.step_up.intro_code">This action needs a code from your authenticator app.</Trans>;
-}
-
-function StepUpField({
-  proof,
-  value,
-  onValue,
-}: {
-  proof: Proof;
-  value: string;
-  onValue: (value: string) => void;
-}) {
-  const { t } = useLingui();
-  const fields = {
-    password: {
-      label: t({ id: "auth.step_up.password", message: "Password" }),
-      name: "password",
-      testId: "stepup-password",
-      type: "password" as const,
-      autoComplete: "current-password",
-    },
-    code: {
-      label: t({ id: "auth.mfa.code_label", message: "Authentication code" }),
-      name: "code",
-      testId: "stepup-code",
-      placeholder: t({ id: "auth.ph.code", message: "123456" }),
-      autoComplete: "one-time-code",
-      inputMode: "numeric" as const,
-      maxLength: 6,
-    },
-    recovery: {
-      label: t({ id: "auth.mfa.recovery_label", message: "Recovery code" }),
-      name: "code",
-      testId: "stepup-code",
-      placeholder: t({ id: "auth.ph.recovery", message: "abc12-def34" }),
-      autoComplete: "one-time-code",
-      inputMode: "text" as const,
-    },
-  };
-  return <TextField {...fields[proof]} isRequired value={value} onChange={onValue} />;
-}
-
-interface FormProps {
-  method: Method;
-  recovery: boolean;
-  value: string;
-  onValue: (value: string) => void;
-  onToggleRecovery: () => void;
-  check: ReturnType<typeof useAction>;
-  onCancel: () => void;
-}
-
-function StepUpForm({ method, recovery, value, onValue, onToggleRecovery, check, onCancel }: FormProps) {
-  const failure = check.failure;
-  const code = method === "totp";
-  const proof = proofOf(method, recovery);
-  return (
-    <Form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void check.run();
-      }}
-      className="flex flex-col gap-5"
-    >
-      <p>
-        <StepUpIntro proof={proof} />
-      </p>
-      <StepUpField proof={proof} value={value} onValue={onValue} />
-      {code ? (
-        <div>
-          <Button aria-disabled={check.pending} onPress={onToggleRecovery}>
-            {recovery ? (
-              <Trans id="auth.mfa.use_code">Use an authenticator code</Trans>
-            ) : (
-              <Trans id="auth.mfa.use_recovery">Use a recovery code</Trans>
-            )}
-          </Button>
-        </div>
-      ) : null}
-      {failure ? (
-        <ErrorPanel focusOnMount error={failure} {...authCopy(code ? "step-up-code" : "step-up", failure)} />
-      ) : null}
-      <div className="flex flex-wrap gap-3">
-        <SubmitButton testId="stepup-submit" pending={check.pending} online={check.online}>
-          <Trans id="auth.step_up.confirm">Confirm</Trans>
-        </SubmitButton>
-        {/* While the check runs, cancel and dismiss are unavailable: the answer would arrive at a closed dialog. */}
-        <Button aria-disabled={check.pending} onPress={onCancel}>
-          <Trans id="auth.step_up.cancel">Cancel</Trans>
-        </Button>
-      </div>
-    </Form>
-  );
-}
-
-function StepUpDialog({ open, form }: { open: boolean; form: FormProps }) {
-  return (
-    <Dialog
-      title={<StepUpTitle method={form.method} />}
-      isOpen={open}
-      onOpenChange={(next) => !next && !form.check.pending && form.onCancel()}
-    >
-      <StepUpForm {...form} />
-    </Dialog>
-  );
 }
 
 // A 401 `unauthenticated` while checking means the session is over: sign-in, which brings the person back afterwards.
@@ -182,7 +64,8 @@ function StepUpDialog({ open, form }: { open: boolean; form: FormProps }) {
 export function StepUpProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [open, setOpen] = useState(false);
+  // "never" keeps the dialog's code unfetched until the first step-up is asked for.
+  const [shown, setShown] = useState<"never" | "open" | "closed">("never");
   const [method, setMethod] = useState<Method>("password");
   const [recovery, setRecovery] = useState(false);
   const [value, setValue] = useState("");
@@ -195,15 +78,15 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   }
   function finish(confirmed: boolean) {
     clear(false);
-    setOpen(false);
+    setShown("closed");
     asking.current = null;
     answer.current(confirmed);
   }
-  const confirm = (asked: Method) => {
+  const confirm = (wanted: Method) => {
     asking.current ??= new Promise<boolean>((resolve) => {
       answer.current = resolve;
-      setMethod(asked);
-      setOpen(true);
+      setMethod(wanted);
+      setShown("open");
     });
     return asking.current;
   };
@@ -223,18 +106,22 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   return (
     <StepUpContext.Provider value={stepUp}>
       {children}
-      <StepUpDialog
-        open={open}
-        form={{
-          method,
-          recovery,
-          value,
-          onValue: setValue,
-          onToggleRecovery: () => clear(!recovery),
-          check,
-          onCancel: () => finish(false),
-        }}
-      />
+      {shown !== "never" ? (
+        <Suspense fallback={null}>
+          <StepUpDialog
+            open={shown === "open"}
+            form={{
+              method,
+              recovery,
+              value,
+              onValue: setValue,
+              onToggleRecovery: () => clear(!recovery),
+              check,
+              onCancel: () => finish(false),
+            }}
+          />
+        </Suspense>
+      ) : null}
     </StepUpContext.Provider>
   );
 }

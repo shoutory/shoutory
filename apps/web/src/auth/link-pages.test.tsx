@@ -1,11 +1,20 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, json, openApp, refusal, stubApi, type } from "../../test/support/app";
+import {
+  byText,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  settle,
+  stubApi,
+  type,
+} from "../../test/support/app";
 
 afterEach(closeApp);
 
 const TOKEN = "link-token-4f9a1c";
-const settle = () => act(async () => undefined);
 const field = (host: ParentNode, name: string) =>
   host.querySelector<HTMLInputElement>(`input[name="${name}"]`);
 function fill(host: ParentNode, name: string, value: string) {

@@ -8,7 +8,7 @@ const zones: Record<string, { en: string; ar: string }> = cities.zones;
 const MINUTES_PER_HOUR = 60;
 const ZONE_IDS = Object.keys(zones);
 
-export const isKnownZone = (zone: string | null | undefined): zone is string =>
+const isKnownZone = (zone: string | null | undefined): zone is string =>
   typeof zone === "string" && Object.hasOwn(zones, zone);
 
 const formatters = new Map<string, Intl.DateTimeFormat>();

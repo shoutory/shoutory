@@ -1,6 +1,5 @@
-import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { byText, click, closeApp, json, openApp, refusal, stubApi } from "../../test/support/app";
+import { byText, click, closeApp, json, openApp, refusal, settle, stubApi } from "../../test/support/app";
 
 afterEach(closeApp);
 
@@ -8,7 +7,6 @@ const TOKEN = `invitetoken${"a".repeat(32)}`;
 const PATH = `/invite/${TOKEN}`;
 const JOINED = "0190a000-0000-7000-8000-000000000002";
 const ASK = "Ask the person who invited you for a new invitation.";
-const settle = () => act(async () => undefined);
 const refused = (code: string, status: number, details?: Record<string, string>) =>
   json({ error: { code, message: "words the user must never see", details, requestId: "req-42" } }, status);
 const signedOut = { session: () => refusal("unauthenticated", 401) };

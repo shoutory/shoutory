@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { ApiError, request } from "../../http/client";
+import { ApiError, httpsAddress, request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { useSignIn } from "./channels-hub";
 
@@ -88,17 +88,6 @@ export function StartError({ failure, testId }: { failure: StartFailure; testId:
       {START_WORDS[failure]}
     </p>
   );
-}
-
-// The browser is sent only to an https address from the server's answer, never one from a query, prop or storage.
-export function httpsAddress(value: string): string | null {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.href : null;
-  } catch (error) {
-    if (error instanceof TypeError || error instanceof DOMException) return null;
-    throw error;
-  }
 }
 
 const isHostReason = (reason: unknown): reason is HostReason => HOST_REASONS.some((one) => one === reason);

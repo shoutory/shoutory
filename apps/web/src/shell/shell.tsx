@@ -1,13 +1,24 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { Link as AriaLink } from "react-aria-components";
-import { Link, Navigate, NavLink, Outlet, useParams, useRevalidator, useSearchParams } from "react-router";
+import {
+  Link,
+  matchRoutes,
+  Navigate,
+  NavLink,
+  Outlet,
+  UNSAFE_DataRouterContext,
+  useParams,
+  useRevalidator,
+  useSearchParams,
+} from "react-router";
 import { NotificationBell } from "../features/notifications/bell";
 import { LiveStreamProvider } from "../live/live-stream";
 import { Onboarding } from "../onboarding/onboarding";
 import { UnfinishedSteps } from "../onboarding/unfinished-steps";
 import { NotFoundPage } from "../pages/system-pages";
 import { WorkspaceBanners } from "../settings/danger-zone";
+import { isChunkFailure } from "../stale-chunk";
 import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
@@ -261,11 +272,26 @@ function useRailLinks(): RailLink[] {
   ];
 }
 
+// A link to a page that loads its code when opened starts that download as soon as the pointer or the keyboard reaches
+// it, so the click finds it loaded. React Router's own prefetch belongs to its framework mode and is absent here.
+function usePrefetch() {
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  return (to: string) => {
+    const lazy = matchRoutes(router?.routes ?? [], to)?.at(-1)?.route.lazy;
+    if (typeof lazy !== "function") return;
+    lazy().catch((error: unknown) => {
+      // The click that follows asks again and reaches the error page, so a failed prefetch is not reported twice.
+      if (!isChunkFailure(error)) throw error;
+    });
+  };
+}
+
 // Below 768 px the bar is one row: Home, Posts, New post and More, with the other links in the menu. At 768 px and above
 // every link is in the side rail, as before.
 function Rail() {
   const { t } = useLingui();
   const links = useRailLinks();
+  const prefetch = usePrefetch();
   return (
     <nav
       aria-label={t({ id: "shell.nav_label", message: "Main navigation" })}
@@ -277,6 +303,8 @@ function Rail() {
           to={link.to}
           data-testid={`nav-${link.key}`}
           {...(link.end ? { end: true } : {})}
+          onPointerEnter={() => prefetch(link.to)}
+          onFocus={() => prefetch(link.to)}
           className={link.bar ? NAV_LINK : `${NAV_LINK} max-md:hidden`}
         >
           {link.label}

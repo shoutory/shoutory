@@ -111,7 +111,13 @@ function Tiles({ ws, rows, onPick, busy }: GridProps & { rows: Image[] }) {
             aria-label={t({ id: "avatar.use", message: `Use ${row.file_name}` })}
             className="block aspect-square w-full overflow-hidden rounded-md bg-surface-sunken outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus aria-disabled:opacity-60"
           >
-            <img src={thumbOf(ws, row.id)} alt="" loading="lazy" className="size-full object-cover" />
+            <img
+              src={thumbOf(ws, row.id)}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="size-full object-cover"
+            />
           </AriaButton>
         </li>
       ))}

@@ -2,14 +2,13 @@ import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
-import { ApiError, request } from "../../http/client";
+import { ApiError, httpsAddress, request } from "../../http/client";
 import { useNeedsServer } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
-import { httpsAddress } from "../channels/connect-start";
 import { ShareGate } from "./share-gate";
 import { useShareOpen } from "./use-share-open";
 

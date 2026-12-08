@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import { registerStatic } from "./static.js";
 
 const SHELL = "<!doctype html><title>shell-marker-1</title>";
 const SECRET = "outside-the-static-root-marker";
+const BIG = `export const marker = "${"compressible-text-".repeat(200)}";`;
 let root: string;
 let app: ReturnType<typeof createApp>;
 
@@ -45,6 +47,13 @@ beforeAll(() => {
   writeFileSync(join(root, "index.html"), SHELL);
   writeFileSync(join(root, "assets", "app-abc123.js"), "export const marker = 1;");
   writeFileSync(join(base, "secret.txt"), SECRET);
+  writeFileSync(join(root, "assets", "big-abc123.js"), BIG);
+  writeFileSync(join(root, "assets", "big-abc123.js.br"), brotliCompressSync(BIG));
+  writeFileSync(join(root, "assets", "big-abc123.js.gz"), gzipSync(BIG));
+  writeFileSync(join(root, "assets", "gzonly-abc123.js"), BIG);
+  writeFileSync(join(root, "assets", "gzonly-abc123.js.gz"), gzipSync(BIG));
+  writeFileSync(join(root, "assets", "plain-abc123.js"), BIG);
+  writeFileSync(join(root, "assets", "pic-abc123.png"), "png-bytes");
   app = newApp();
   registerStatic(app, root);
 });
@@ -137,6 +146,103 @@ describe("static handler paths", () => {
     const response = await get("/api/v1/nothing");
     expect(response.status).toBe(404);
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe("not_found");
+  });
+});
+
+const ask = (path: string, acceptEncoding?: string, method = "GET") =>
+  Promise.resolve(
+    app.request(
+      path,
+      { method, headers: acceptEncoding === undefined ? {} : { "Accept-Encoding": acceptEncoding } },
+      { incoming: { socket: { remoteAddress: "192.0.2.1" } } },
+    ),
+  );
+const decoded = async (response: Response) => {
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const encoding = response.headers.get("content-encoding");
+  if (encoding === "br") return brotliDecompressSync(bytes).toString("utf8");
+  if (encoding === "gzip") return gunzipSync(bytes).toString("utf8");
+  return bytes.toString("utf8");
+};
+
+describe("static handler compression", () => {
+  it.each([
+    ["br", "br"],
+    ["gzip", "gzip"],
+    ["br;q=0.5, gzip;q=1", "br"],
+    ["br;q=0, gzip;q=0", null],
+    ["*;q=0", null],
+    ["BR", "br"],
+    ["br;q=abc", null],
+    ["br;q=abc, gzip", "gzip"],
+    ["br;q=0.0, gzip", "gzip"],
+    ["br;q=0.0", null],
+    ["*", "br"],
+    ["br;q=0, *", "gzip"],
+    [undefined, null],
+  ])("Accept-Encoding %s answers %s", async (accept, encoding) => {
+    const response = await ask("/assets/big-abc123.js", accept);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-encoding")).toBe(encoding);
+    expect(response.headers.get("content-type")).toContain("javascript");
+    expect(await decoded(response)).toBe(BIG);
+  });
+
+  it("falls back to the next choice when a sibling is missing", async () => {
+    const gzip = await ask("/assets/gzonly-abc123.js", "br, gzip");
+    expect(gzip.headers.get("content-encoding")).toBe("gzip");
+    expect(await decoded(gzip)).toBe(BIG);
+    const plain = await ask("/assets/plain-abc123.js", "br, gzip");
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    expect(await decoded(plain)).toBe(BIG);
+  });
+
+  it("serves the shell compressed once and it decodes to the shell", async () => {
+    const response = await ask("/", "br");
+    expect(response.headers.get("content-encoding")).toBe("br");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("script-src");
+    expect(await decoded(response)).toBe(SHELL);
+  });
+});
+
+describe("static handler compression headers", () => {
+  it.each([
+    ["/assets/big-abc123.js", "br", true],
+    ["/assets/big-abc123.js", undefined, true],
+    ["/assets/plain-abc123.js", "br", true],
+    ["/", "br", true],
+    ["/", undefined, true],
+    ["/assets/pic-abc123.png", "br", false],
+  ])("Vary for %s asking %s is %s", async (path, accept, varies) => {
+    const response = await ask(path, accept);
+    expect(response.headers.get("vary")?.toLowerCase().includes("accept-encoding") ?? false).toBe(varies);
+  });
+
+  it("keeps the immutable cache rule on a compressed asset", async () => {
+    const response = await ask("/assets/big-abc123.js", "br");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
+  it("HEAD answers the same headers as GET and no body", async () => {
+    const get = await ask("/assets/big-abc123.js", "br");
+    const head = await ask("/assets/big-abc123.js", "br", "HEAD");
+    expect(head.status).toBe(200);
+    for (const name of ["content-encoding", "vary", "content-type", "cache-control"]) {
+      expect(head.headers.get(name)).toBe(get.headers.get(name));
+    }
+    expect(head.headers.get("content-encoding")).toBe("br");
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it.each([
+    "/assets/big-abc123.js.br",
+    "/assets/big-abc123.js.gz",
+    "/assets/big-abc123.js.BR",
+    "/assets/big-abc123.js.Gz",
+  ])("%s is never served as a file of its own", async (path) => {
+    const response = await ask(path, "br, gzip");
+    expect(response.status).toBe(404);
   });
 });
 

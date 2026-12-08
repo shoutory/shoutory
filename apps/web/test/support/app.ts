@@ -3,7 +3,7 @@ import { I18nProvider } from "@lingui/react";
 import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createMemoryRouter, type RouteObject, RouterProvider } from "react-router";
+import { createMemoryRouter, matchRoutes, type RouteObject, RouterProvider } from "react-router";
 import { vi } from "vitest";
 import { routes } from "../../src/routes";
 
@@ -91,7 +91,52 @@ export const pagesOf = (...pages: unknown[][]) => {
     return json({ data: rows, meta: { next_cursor: read < pages.length ? `cursor-${read}` : null } });
   };
 };
-export const settle = () => act(async () => undefined);
+type DataRouter = ReturnType<typeof createMemoryRouter>;
+type ShownRouter = { router: DataRouter; tree: RouteObject[] };
+let shown: ShownRouter | undefined;
+
+const NAVIGATION_POLLS = 100;
+const POLL_MS = 5;
+const NAVIGATION_HOPS = 3;
+
+// A navigation to a page whose code has not loaded yet ends a moment later. The code is waited for, then the navigation
+// for a bounded time (a test may hold a loader on purpose), with no timer under fake timers so their clock is kept.
+async function navigationReady({ router, tree }: ShownRouter) {
+  const tick = () =>
+    vi.isFakeTimers() ? Promise.resolve() : new Promise((done) => setTimeout(done, POLL_MS));
+  // A press that signs in or accepts an invitation starts its navigation a macrotask after a request answered, and a
+  // page that redirects starts the next one after it shows, so a pause is made before each look.
+  for (let hop = 0; hop < NAVIGATION_HOPS; hop += 1) {
+    await tick();
+    if (!router.state.navigation.location) return;
+    await oneNavigation({ router, tree }, tick);
+  }
+}
+
+async function oneNavigation({ router, tree }: ShownRouter, tick: () => Promise<unknown>) {
+  const target = router.state.navigation.location;
+  if (!target) return;
+  await Promise.allSettled(
+    (matchRoutes(tree, target) ?? []).map((match) =>
+      typeof match.route.lazy === "function" ? (match.route.lazy as () => Promise<unknown>)() : undefined,
+    ),
+  );
+  const navigating = () => router.state.navigation.state !== "idle";
+  for (let poll = 0; poll < NAVIGATION_POLLS && navigating(); poll += 1) {
+    await tick();
+  }
+}
+
+export const settle = () =>
+  act(async () => {
+    if (shown) await navigationReady(shown);
+  });
+
+/** Makes `settle` follow this router, for a test that builds its own. */
+export async function follow(router: ShownRouter["router"], tree: RouteObject[]) {
+  shown = { router, tree };
+  await settle();
+}
 
 // The server answers each workspace with the name and the codes of the caller's role. A fixture names only the role,
 // so the codes of that built-in role are filled in here, as the server derives them.
@@ -1008,8 +1053,29 @@ export async function openApp(path: string, locale: "en" | "ar" = "en", state?: 
   root = createRoot(host);
   await act(async () => {
     root?.render(createElement(I18nProvider, { i18n }, createElement(RouterProvider, { router })));
+    await routerReady(router);
   });
+  shown = { router, tree: routes };
+  await settle();
   return { router, host };
+}
+
+const stillLazy = (router: DataRouter) =>
+  router.state.matches.some((match) => match.route.lazy !== undefined);
+
+/**
+ * A page route loads its code first, so its match is ready a moment after the first render. This waits for the code of
+ * the matched routes only, never for their loaders (a test may hold a loader on purpose), and uses no timer, so a test
+ * with fake timers keeps its clock.
+ */
+export async function routerReady(router: DataRouter) {
+  // The router reports a failed load itself; this only waits for it.
+  await Promise.allSettled(
+    router.state.matches.map((match) =>
+      typeof match.route.lazy === "function" ? (match.route.lazy as () => Promise<unknown>)() : undefined,
+    ),
+  );
+  for (let turn = 0; turn < 50 && stillLazy(router); turn += 1) await Promise.resolve();
 }
 
 export async function mountRouted(routeObjects: RouteObject[], path: string, locale: "en" | "ar" = "en") {
@@ -1020,7 +1086,10 @@ export async function mountRouted(routeObjects: RouteObject[], path: string, loc
   root = createRoot(host);
   await act(async () => {
     root?.render(createElement(I18nProvider, { i18n }, createElement(RouterProvider, { router })));
+    await routerReady(router);
   });
+  shown = { router, tree: routeObjects };
+  await settle();
   return { router, host };
 }
 
@@ -1036,6 +1105,7 @@ export function mount(element: React.ReactElement, locale: "en" | "ar" = "en") {
 export function closeApp() {
   act(() => root?.unmount());
   root = undefined;
+  shown = undefined;
   document.body.replaceChildren();
   // A screen in Arabic sets these on the document, and the next test must not start from them.
   document.documentElement.removeAttribute("lang");
@@ -1163,8 +1233,12 @@ export function needsPasswordFor(key: LifecycleKey, ok: () => Response): Api {
 }
 
 export async function confirmPassword() {
-  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input[name="password"]');
-  if (!field) throw new Error("no password dialog is open");
+  // The dialog's code loads when the first step-up is asked for, so it shows a moment after the press.
+  const field = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLInputElement>('[role="dialog"] input[name="password"]');
+    if (!found) throw new Error("no password dialog is open");
+    return found;
+  });
   type(field, "correct horse battery 7");
   click(byText(document.body, '[role="dialog"] button', "Confirm"));
   await settle();

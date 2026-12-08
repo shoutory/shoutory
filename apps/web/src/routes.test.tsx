@@ -2,9 +2,18 @@ import { i18n, type Messages } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, type RouteObject, RouterProvider } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { closeApp, openApp, pageOf, stubApi, WORKSPACES } from "../test/support/app";
+import {
+  closeApp,
+  follow,
+  mountRouted,
+  openApp,
+  pageOf,
+  routerReady,
+  stubApi,
+  WORKSPACES,
+} from "../test/support/app";
 import { routes } from "./routes";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,7 +64,9 @@ async function visit(path: string, answer?: () => Promise<Response>) {
         <RouterProvider router={router} />
       </I18nProvider>,
     );
+    await routerReady(router);
   });
+  await follow(router, routes);
   return { router, host };
 }
 
@@ -141,6 +152,63 @@ describe("system pages", () => {
     const { host } = await visit("/session-expired");
     expect(host.querySelector("h1")?.textContent).toBe("Your session has ended");
     expect(fetchStub).not.toHaveBeenCalled();
+  });
+});
+
+const LAZY_TIMEOUT_MS = 60_000;
+// The root layout and the two small system pages the error page already needs; every other route, the session layout
+// and the app shell included, loads its code when it is opened, so a signed-out visitor never downloads the shell.
+const EAGER = new Set(["/", "*", "session-expired"]);
+
+function walk(list: RouteObject[] | undefined): RouteObject[] {
+  return (list ?? []).flatMap((route) => [route, ...walk(route.children)]);
+}
+const keyOf = (route: RouteObject) => route.id ?? route.path ?? (route.index ? "index" : "?");
+
+describe("the route table", () => {
+  it("loads every page when its route is opened", () => {
+    const eager = walk(routes)
+      .filter((route) => route.element !== undefined && !EAGER.has(keyOf(route)))
+      .map(keyOf);
+    expect(eager).toEqual([]);
+  });
+
+  it(
+    "every lazy route resolves to a Component and nothing that belongs to the route itself",
+    async () => {
+      const lazy = walk(routes).filter((route) => route.lazy !== undefined);
+      expect(lazy.length).toBeGreaterThan(50);
+      for (const route of lazy) {
+        const loaded = await (route.lazy as () => Promise<Record<string, unknown>>)();
+        expect(typeof loaded.Component, keyOf(route)).toBe("function");
+        for (const key of ["path", "id", "index", "children"])
+          expect(loaded, keyOf(route)).not.toHaveProperty(key);
+      }
+    },
+    LAZY_TIMEOUT_MS,
+  );
+
+  it("paints the pending element while the first page loads", () => {
+    expect(routes[0]?.hydrateFallbackElement).toBeDefined();
+  });
+
+  it("a page whose code cannot be loaded shows the not-reachable page with a way to reload, never the start-up failure", async () => {
+    const failing = routes.map((root) =>
+      Object.assign({}, root, {
+        children: root.children?.map((child) =>
+          child.path === "sign-in"
+            ? {
+                path: "sign-in",
+                lazy: () => Promise.reject(new TypeError("Failed to fetch dynamically imported module")),
+              }
+            : child,
+        ),
+      }),
+    ) as RouteObject[];
+    const { host } = await mountRouted(failing, "/sign-in");
+    expect(host.querySelector("h1")?.textContent).toBe("Shoutory is not reachable right now");
+    expect(host.querySelector("button")).not.toBeNull();
+    expect(host.textContent).not.toContain("did not start");
   });
 });
 
