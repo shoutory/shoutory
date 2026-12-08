@@ -507,6 +507,8 @@ async function expectAuditOrder(request: APIRequestContext, workspace: string): 
 async function expectVerifiedLog(page: Page, workspace: string, days: readonly string[]): Promise<void> {
   closeAuditDays();
   await page.goto(`/w/${workspace}/settings/audit`);
+  // The log above the verify panel grows when its rows arrive; a click before that lands where the button was.
+  await expect(page.getByTestId("audit-row").first()).toBeVisible();
   await page.getByTestId("audit-verify-run").click();
   for (const day of new Set(days)) {
     await expect(page.locator(`[data-testid="audit-verify-day"][data-day="${day}"]`)).toHaveAttribute(
