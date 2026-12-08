@@ -1,7 +1,82 @@
 import { strict as assert } from "node:assert";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { seedOne } from "../all-clients-seed.mjs";
-import { seedMedia } from "./seed.mjs";
+import { checkSignIn, passwordHash, seedMedia, signInBucketSize, signInSeed } from "./seed.mjs";
+
+// The library that checks the password at sign-in, found the way the app finds it.
+const { verifyPassword } = createRequire(
+  createRequire(new URL("../../apps/api/package.json", import.meta.url)).resolve("better-auth"),
+)("@better-auth/utils/password");
+
+test("the shared password hash is one the library's own check accepts, and only for that password", async () => {
+  const hash = await passwordHash("load-password-1");
+  assert.equal(await verifyPassword(hash, "load-password-1"), true);
+  assert.equal(await verifyPassword(hash, "load-password-2"), false);
+});
+
+test("the sign-in users go in as one statement: verified, lowercase and each with a credential account", () => {
+  const emails = ["load-signin-1@e2e.test", "load-signin-2@e2e.test"];
+  const { text, values } = signInSeed(emails, "salt:key");
+  assert.equal(text.split(";").filter((part) => part.trim() !== "").length, 1);
+  assert.deepEqual(values, [emails, "salt:key"]);
+  assert.match(text, /email_verified/);
+  assert.match(text, /'credential'/);
+  assert.ok(values[0].every((email) => email === email.toLowerCase()));
+});
+
+const USERS = { emails: ["load-signin-1@e2e.test", "load-signin-2@e2e.test"], password: "load-password-1" };
+
+const BUCKET = 5;
+
+const CHECKS = [
+  {
+    why: "a seeded user and distinct forwarded addresses that all answer 200 pass",
+    status: () => 200,
+    want: null,
+  },
+  {
+    why: "a seeded user the app rejects names the hash, the verified flag and the password",
+    status: () => 401,
+    want: /seeded user.*401.*hash.*verified/s,
+  },
+  {
+    why: "a user that signs in but not from a forwarded address names the forwarded address",
+    status: ({ forwardedFor }) => (forwardedFor ? 429 : 200),
+    want: /forwarded address.*429/s,
+  },
+  {
+    why: "an app that ignores the forwarded address runs out of its one bucket for the peer and fails",
+    status: (_one, count) => (count > BUCKET ? 429 : 200),
+    want: /forwarded address.*429/s,
+  },
+];
+
+for (const row of CHECKS) {
+  test(`before the load: ${row.why}`, async () => {
+    const sent = [];
+    const post = async (one) => {
+      sent.push(one);
+      return row.status(one, sent.length);
+    };
+    const run = () => checkSignIn(post, USERS, BUCKET);
+    if (row.want === null) await run();
+    else await assert.rejects(run, row.want);
+    assert.equal(sent[0].forwardedFor, null, "the first sign-in is a real one, with no forwarded address");
+    if (row.want === null) {
+      assert.equal(sent.length, 1 + BUCKET + 1, "one more forwarded sign-in than the bucket holds");
+      assert.equal(new Set(sent.slice(1).map((one) => one.forwardedFor)).size, sent.length - 1);
+    }
+  });
+}
+
+test("the per-address sign-in bucket size is read from the database's limit, and a missing limit is an error", async () => {
+  const asking = (rows) => ({
+    query: async (sql) => (sql.includes("bucket_limits('login_ip')") ? { rows } : { rows: [] }),
+  });
+  assert.equal(await signInBucketSize(asking([{ capacity: 60 }])), 60);
+  await assert.rejects(signInBucketSize(asking([])), /per-address sign-in limit/);
+});
 
 // The seeds of several workspaces are joined by newlines and sent as one query, so each must end its own statement.
 test("a media seed and a post seed each end with a semicolon, so joined seeds are separate statements", () => {

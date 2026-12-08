@@ -178,6 +178,15 @@ export function startSampler(client, intervalMs = 1000) {
   };
 }
 
+/**
+ * Writes down each time the server ends a client that sits idle (a restart of the database does). The driver emits that as an
+ * 'error' event, and an emitter with no listener throws it and ends the process; the list keeps the loss for the report, and
+ * the holder of the client reconnects before it queries again.
+ */
+export function recordLoss(client, lost, now = Date.now) {
+  client.on("error", (error) => lost.push({ at: now(), message: error.message }));
+}
+
 /** Zeroes pg_stat_statements so the next phase's numbers are its own. */
 export const resetStatements = (client) => client.query("SELECT pg_stat_statements_reset()");
 

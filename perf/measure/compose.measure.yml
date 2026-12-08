@@ -1,0 +1,44 @@
+# Measurement only: the API and the worker as two services, so a measurement can stop the worker alone. Used as one more
+# `-f` file after `docker/compose.yml` and `e2e/support/compose.e2e.yml` (the run names it through
+# SHOUTORY_E2E_COMPOSE_EXTRA); neither of those changes, and the capacity suite keeps the single `all` service.
+services:
+  shoutory:
+    environment:
+      SHOUTORY_ROLE: api
+
+  # The app's own service with the worker role. It inherits the self-host settings and then repeats what the e2e file adds
+  # to the app, because the worker makes the outbound provider calls: the test CA, the operator allowlist for the
+  # simulators' network, the sidecar resolver and the run's keys. It publishes no port and has no health check, which would
+  # look for the API, and it never restarts by itself, so a stopped worker stays stopped until the run starts it.
+  worker:
+    extends:
+      # Paths are read from the project folder, the folder of the first `-f` file.
+      file: compose.yml
+      service: shoutory
+    build: !reset null
+    ports: !reset []
+    env_file: !reset []
+    healthcheck: !reset null
+    restart: "no"
+    environment:
+      SHOUTORY_ROLE: worker
+      SHOUTORY_ACTIVE_KEY_ID: ${SHOUTORY_ACTIVE_KEY_ID:?set SHOUTORY_ACTIVE_KEY_ID}
+      SHOUTORY_KEK_K1: ${SHOUTORY_KEK_K1:?set SHOUTORY_KEK_K1}
+      SHOUTORY_AUDIT_SIGNING_KEY_ID: ${SHOUTORY_AUDIT_SIGNING_KEY_ID:?set SHOUTORY_AUDIT_SIGNING_KEY_ID}
+      SHOUTORY_AUDIT_SIGNING_KEY: ${SHOUTORY_AUDIT_SIGNING_KEY:?set SHOUTORY_AUDIT_SIGNING_KEY}
+      SHOUTORY_EGRESS_ALLOW_CIDRS: 172.30.77.0/24
+      NODE_EXTRA_CA_CERTS: /e2e-ca/ca.pem
+    volumes:
+      - type: bind
+        source: ${SHOUTORY_E2E_CA_DIR:-/nonexistent}
+        target: /e2e-ca
+        read_only: true
+    dns:
+      - ${SHOUTORY_E2E_DNS_IP:-127.0.0.1}
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
+      mail:
+        condition: service_healthy
+      dns:
+        condition: service_started

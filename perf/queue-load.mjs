@@ -149,7 +149,7 @@ async function steadyLoad(state, seconds) {
   };
 }
 
-async function prepareBurst(state, count, localDue) {
+export async function prepareBurst(state, count, localDue) {
   const errors = [];
   let next = 0;
   let scheduled = 0;
@@ -447,7 +447,7 @@ const TERMINAL = ["published", "failed", "cancelled", "missed", "needs_human", "
 
 // The burst: the posts were scheduled for one minute still ahead. This waits until the operations of that minute are as
 // many as were scheduled and every one has ended, and throws when ten minutes after the due time they are not.
-async function burstWork({ rows }, due, prepared) {
+export async function burstWork({ rows }, due, prepared) {
   const stamp = due.toISOString();
   const deadline = due.getTime() + 600_000;
   let counts = [];
@@ -463,11 +463,17 @@ async function burstWork({ rows }, due, prepared) {
     }
     await sleep(2000);
   }
-  const delays = rows(
-    `SELECT round(extract(epoch FROM a.effect_started_at - o.due_at)::numeric, 1)
+  // How late the effect began, from each operation's first commit attempt: a retry is not a second post.
+  const first = new Map();
+  for (const [operation, attempt, seconds] of rows(
+    `SELECT o.id, a.attempt_no, round(extract(epoch FROM a.effect_started_at - o.due_at)::numeric, 1)
        FROM app.operations o JOIN app.operation_attempts a ON a.operation_id = o.id AND a.step = 'commit'
       WHERE o.due_at = '${stamp}'`,
-  ).map(([seconds]) => Number(seconds));
+  )) {
+    if (seconds !== "" && Number(attempt) < (first.get(operation)?.attempt ?? Number.POSITIVE_INFINITY))
+      first.set(operation, { attempt: Number(attempt), seconds: Number(seconds) });
+  }
+  const delays = [...first.values()].map((one) => one.seconds);
   return {
     prepared,
     due: stamp,

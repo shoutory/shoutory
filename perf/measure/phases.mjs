@@ -3,6 +3,42 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const GLOBAL_MINUTES = 330;
+export const TEARDOWN_MINUTES = 5;
+
+// The recovery rate calibration at its worst: from the default 40 a second it tries 40, 20, 10, 5, 2 and 1, six candidates,
+// each a 30 s hold plus up to 30 s for the k6 container to start and write its result.
+const CALIBRATION_WORST_MINUTES = 6;
+
+// Minutes each phase may take; `k6` is for each scenario run alone and `mixed` for the run of all together. A smoke run
+// only proves the workflow, so its limits are short. The approval measurement starts its own stack, schedules posts ten
+// minutes ahead and waits for them to be sent, so even a smoke run needs the stack start plus about fifteen minutes.
+export const SUITE_MINUTES = {
+  capacity: {
+    full: { setup: 25, api: 25, web: 35, volume: 60, k6: 15, mixed: 25, profile: 20, approval: 30 },
+    smoke: { setup: 15, api: 5, web: 10, volume: 10, k6: 3, mixed: 3, profile: 0, approval: 30 },
+  },
+  // The due-time burst, recovery under load and a failing provider, one stack with the API and the worker split. The
+  // recovery limit is the run itself (smoke 8, full 25) plus the calibration's worst case.
+  guarantees: {
+    full: { setup: 25, burst: 30, recovery: 25 + CALIBRATION_WORST_MINUTES, fault: 15 },
+    smoke: { setup: 15, burst: 8, recovery: 8 + CALIBRATION_WORST_MINUTES, fault: 6 },
+  },
+};
+
+/** The guarantees suite with every phase at its limit and the teardown. */
+export const wholeGuaranteesMinutes = (minutes) =>
+  minutes.setup + minutes.burst + minutes.recovery + minutes.fault + TEARDOWN_MINUTES;
+
+/** Every phase at its limit, the approval child and the teardown: nothing legitimate runs longer. `alone` counts the scenarios that run. */
+export const wholeRunMinutes = (minutes, alone) =>
+  minutes.setup +
+  minutes.api +
+  minutes.web +
+  minutes.volume +
+  minutes.k6 * alone +
+  minutes.mixed +
+  minutes.approval +
+  TEARDOWN_MINUTES;
 const DISK_FLOOR_GIB = 3;
 
 /**

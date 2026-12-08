@@ -1,82 +1,109 @@
-// A k6 breakpoint scenario, started by `perf/measure/k6.mjs` in the `grafana/k6` container (never installed). The load rises
-// by stages at a stated rate of new sessions a second regardless of how fast the app answers; each stage has its own
-// latency and error metric and its own abort rule, so the breakpoint is the last stage that held.
+// A k6 breakpoint run, started by `perf/measure/k6.mjs` in the `grafana/k6` container (never installed). The load rises
+// by stages at a stated rate of new sessions a second regardless of how fast the app answers; each scenario and stage has
+// its own latency and error metric and its own abort rule (a slow or failing stage, or any dropped iteration), so the
+// breakpoint is the last stage that held. One scenario runs alone; several in one run are a mix.
 //
-// Inputs (environment): SCENARIO, BASE_URL, ORIGIN, STAGES (a JSON list of {duration, target}), P95_MS, ERROR_RATE,
-// and the file /work/targets.json with the sessions' cookies and the workspaces and channels the load spreads over.
+// Inputs (environment): SCENARIO (a scenario name, or `mixed`), BASE_URL, ORIGIN, PLAN (a JSON object: for each scenario
+// its `stages` of {duration, target}, its `maxVus` and, in a mix, the `totals` of each stage), P95_MS, ERROR_RATE, and the
+// file /work/targets.json with the sessions' cookies and the workspaces and channels the load spreads over.
 
 import { sleep } from "k6";
 import { sha256 } from "k6/crypto";
 import { SharedArray } from "k6/data";
 import exec from "k6/execution";
 import http from "k6/http";
-import { Rate, Trend } from "k6/metrics";
+import { Counter, Rate, Trend } from "k6/metrics";
+import { dataFrom } from "./answer.js";
+import { signInRequest } from "./sign-in.js";
+import { endsOf, stageAt, withDrops } from "./stages.js";
 
 const NAME = __ENV.SCENARIO;
 const BASE = __ENV.BASE_URL;
-const STAGES = JSON.parse(__ENV.STAGES);
+const PLAN = JSON.parse(__ENV.PLAN);
+const NAMES = Object.keys(PLAN);
 const P95_MS = Number(__ENV.P95_MS ?? 300);
 const ERROR_RATE = Number(__ENV.ERROR_RATE ?? 0.01);
 const IMAGE_SIDE = 64;
 
 const WORLD = new SharedArray("world", () => [JSON.parse(open("/work/targets.json"))])[0];
 
-const seconds = (text) => {
-  const [, number, unit] = /^(\d+)(s|m)$/.exec(text);
-  return Number(number) * (unit === "m" ? 60 : 1);
-};
-let elapsedSeconds = 0;
-const ENDS = STAGES.map((stage) => {
-  elapsedSeconds += seconds(stage.duration);
-  return elapsedSeconds;
-});
-const latency = STAGES.map((_, at) => new Trend(`latency_stage_${at}`, true));
-const failure = STAGES.map((_, at) => new Rate(`failure_stage_${at}`));
+// Every scenario of a run has the same stage durations.
+const ENDS = endsOf(PLAN[NAMES[0]].stages);
+const METRICS = Object.fromEntries(
+  NAMES.map((name) => [
+    name,
+    {
+      latency: ENDS.map((_, at) => new Trend(`${name}_latency_stage_${at}`, true)),
+      failure: ENDS.map((_, at) => new Rate(`${name}_failure_stage_${at}`)),
+      // The answers that were the limiter's 429, so a stage they broke is not taken for the app's.
+      limited: ENDS.map((_, at) => new Counter(`${name}_limited_stage_${at}`)),
+    },
+  ]),
+);
 
 export const options = {
-  scenarios: {
-    [NAME]: {
-      executor: "ramping-arrival-rate",
-      startRate: 1,
-      timeUnit: "1s",
-      preAllocatedVUs: Number(__ENV.VUS ?? 50),
-      maxVUs: Number(__ENV.MAX_VUS ?? 400),
-      stages: STAGES,
-      exec: NAME,
-    },
-  },
+  scenarios: Object.fromEntries(
+    NAMES.map((name) => [
+      name,
+      {
+        executor: "ramping-arrival-rate",
+        startRate: 1,
+        timeUnit: "1s",
+        preAllocatedVUs: Math.min(50, PLAN[name].maxVus),
+        maxVUs: PLAN[name].maxVus,
+        stages: PLAN[name].stages,
+        exec: name,
+      },
+    ]),
+  ),
+  // A run at a fixed rate (the recovery and the fault) has no abort rules: it measures what happens, not where it breaks.
   thresholds: Object.fromEntries(
-    STAGES.flatMap((_, at) => [
-      [`latency_stage_${at}`, [{ threshold: `p(95)<${P95_MS}`, abortOnFail: true, delayAbortEval: "5s" }]],
-      [`failure_stage_${at}`, [{ threshold: `rate<${ERROR_RATE}`, abortOnFail: true, delayAbortEval: "5s" }]],
+    (__ENV.ABORT === "false" ? [] : NAMES).flatMap((name) => [
+      ...ENDS.flatMap((_, at) => [
+        [
+          `${name}_latency_stage_${at}`,
+          [{ threshold: `p(95)<${P95_MS}`, abortOnFail: true, delayAbortEval: "5s" }],
+        ],
+        [
+          `${name}_failure_stage_${at}`,
+          [{ threshold: `rate<${ERROR_RATE}`, abortOnFail: true, delayAbortEval: "5s" }],
+        ],
+      ]),
+      [`dropped_iterations{scenario:${name}}`, [{ threshold: "count==0", abortOnFail: true }]],
     ]),
   ),
 };
 
 const stageNow = () => {
-  const elapsed = (Date.now() - exec.scenario.startTime) / 1000;
-  const at = ENDS.findIndex((end) => elapsed < end);
-  return at === -1 ? ENDS.length - 1 : at;
+  return stageAt(ENDS, (Date.now() - exec.scenario.startTime) / 1000);
 };
 const pick = (list) => list[exec.scenario.iterationInTest % list.length];
 
-function send(method, path, body, extra = {}) {
-  const user = pick(WORLD.cookies);
+// `signedIn` false sends no cookie: the request is a person's first, before any session.
+function send(method, path, body, extra = {}, signedIn = true) {
   const payload = body === undefined || typeof body === "string" ? body : JSON.stringify(body);
   const answer = http.request(method, `${BASE}${path}`, payload, {
     headers: {
       "content-type": "application/json",
       origin: __ENV.ORIGIN,
       "x-shoutory-client": "web",
-      cookie: user,
+      ...(signedIn ? { cookie: pick(WORLD.cookies) } : {}),
       ...extra,
     },
     tags: { name: `${method} ${path.replace(/[0-9a-f-]{36}/g, "{id}").split("?")[0]}` },
   });
   const at = stageNow();
-  latency[at].add(answer.timings.duration);
-  failure[at].add(answer.status === 0 || answer.status >= 400);
+  const mine = METRICS[exec.scenario.name];
+  mine.latency[at].add(answer.timings.duration);
+  mine.failure[at].add(answer.status === 0 || answer.status >= 400);
+  if (answer.status === 429) mine.limited[at].add(1);
   return answer;
+}
+
+// A person signing in: one password check, the costliest request a user makes, with no session and no pause.
+export function signingIn() {
+  const { body, forwardedFor } = signInRequest(exec.scenario.iterationInTest, WORLD.signIn);
+  send("POST", "/api/auth/sign-in/email", body, { "x-forwarded-for": forwardedFor }, false);
 }
 
 const key = () => ({ "idempotency-key": crypto.randomUUID() });
@@ -95,8 +122,17 @@ const draftOf = (channel, text, media) => ({
     ],
   },
 });
+// The data of an answer, or null. An error answer was counted as failed by `send`; a good status with no usable data is
+// counted here, so an iteration that cannot go on ends as one failed request and never reads a field of nothing.
+function dataOf(answer) {
+  const data = dataFrom(answer.status, answer.body);
+  if (data === null && answer.status > 0 && answer.status < 400)
+    METRICS[exec.scenario.name].failure[stageNow()].add(true);
+  return data;
+}
+
 const created = (target, text) =>
-  send("POST", `/api/v1/workspaces/${target.workspace}/posts`, draftOf(target.channel, text));
+  dataOf(send("POST", `/api/v1/workspaces/${target.workspace}/posts`, draftOf(target.channel, text)));
 
 // A session: a client opens the lists and the calendar, with the pauses of a person between them.
 export function browsing() {
@@ -114,7 +150,8 @@ export function browsing() {
 // A post held for a day a month away: the stock the admission pass has to scan past, never due during the run.
 export function scheduling() {
   const target = pick(WORLD.targets);
-  const post = created(target, `held ${exec.scenario.iterationInTest}`).json("data");
+  const post = created(target, `held ${exec.scenario.iterationInTest}`);
+  if (post === null) return;
   const localDue = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 16);
   send(
     "POST",
@@ -127,7 +164,8 @@ export function scheduling() {
 // A post published at once: it goes to the provider simulator through the ledger and the queue.
 export function publishing() {
   const target = pick(WORLD.targets);
-  const post = created(target, `now ${exec.scenario.iterationInTest}`).json("data");
+  const post = created(target, `now ${exec.scenario.iterationInTest}`);
+  if (post === null) return;
   send("POST", `/api/v1/workspaces/${target.workspace}/posts/${post.id}/publish`, {}, key());
 }
 
@@ -201,24 +239,44 @@ export function uploads() {
     byte_size: bytes.byteLength,
     sha256: sha256(bytes, "hex"),
   };
-  const made = send("POST", base, registered).json("data");
+  const made = dataOf(send("POST", base, registered));
+  if (made === null) return;
   send("PUT", made.url, bytes, { "content-type": "application/octet-stream" });
   send("POST", `${base}/${made.id}/complete`);
 }
 
-// The summary the runner reads: every stage's p95, failure rate and request count, in stage order, beside the stages.
-export function handleSummary(data) {
-  const stages = STAGES.map((stage, at) => {
-    const failures = data.metrics[`failure_stage_${at}`].values;
+// A stage's p95, failure rate and request count, in stage order. The test aborts on the first dropped iteration, so the
+// drops are those of the stage the run had reached when it ended.
+function stagesOf(data, name) {
+  const plan = PLAN[name];
+  const stages = plan.stages.map((stage, at) => {
+    const failures = data.metrics[`${name}_failure_stage_${at}`].values;
     const requests = failures.passes + failures.fails;
     return {
       target: stage.target,
+      total: plan.totals ? plan.totals[at] : stage.target,
       duration: stage.duration,
       requests,
-      p95: requests === 0 ? null : data.metrics[`latency_stage_${at}`].values["p(95)"],
+      p95: requests === 0 ? null : data.metrics[`${name}_latency_stage_${at}`].values["p(95)"],
       failureRate: requests === 0 ? null : failures.rate,
+      limited: data.metrics[`${name}_limited_stage_${at}`]?.values.count ?? 0,
+      dropped: 0,
     };
   });
-  const dropped = data.metrics.dropped_iterations?.values.count ?? 0;
-  return { [`/out/${NAME}.json`]: JSON.stringify({ scenario: NAME, stages, dropped, raw: data }) };
+  const dropped = data.metrics[`dropped_iterations{scenario:${name}}`]?.values.count ?? 0;
+  return { stages: withDrops(stages, ENDS, dropped, data.state.testRunDurationMs / 1000), dropped };
+}
+
+// The summary the runner reads: for each scenario every stage's numbers beside its stage, and what the generator held.
+export function handleSummary(data) {
+  const scenarios = Object.fromEntries(NAMES.map((name) => [name, stagesOf(data, name)]));
+  const result = {
+    scenario: NAME,
+    ...(NAMES.length === 1 ? scenarios[NAMES[0]] : { scenarios }),
+    dropped: data.metrics.dropped_iterations?.values.count ?? 0,
+    vusMax: data.metrics.vus_max?.values.max ?? 0,
+    vusCap: NAMES.reduce((sum, name) => sum + PLAN[name].maxVus, 0),
+    raw: data,
+  };
+  return { [`/out/${NAME}.json`]: JSON.stringify(result) };
 }

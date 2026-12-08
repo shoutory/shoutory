@@ -1,0 +1,423 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import { burstPhase, faultPhase, recoveryPhase, secondNetwork } from "./trouble.mjs";
+
+// The glue of the three phases over a stubbed world: the database answers by what the query asks, the simulators' control
+// and Docker write down what they were told, and the waits are shortened so no phase takes more than a second.
+const FAULTED = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+const stage = (p95, failureRate = 0) => ({ requests: 50, p95, failureRate });
+
+const COMMITS = [
+  ["op-1", "1", "commit", "confirmed"],
+  ["op-2", "1", "commit", "confirmed"],
+];
+
+function worldOf(over = {}) {
+  const log = [];
+  const asked = [];
+  const k6Calls = [];
+  const answers = {
+    "AND started_at > to_timestamp": [["4"]],
+    "a.http_status IN (429, 503)": [
+      ["429", "3"],
+      ["503", "2"],
+    ],
+    "FROM app.operation_attempts WHERE step = 'commit'": COMMITS,
+    "state = 'published'": [["2"]],
+    "state IN": [["0"]],
+    "min(started_at)": [["3.5"]],
+    percentile_cont: [["2", "1.5"]],
+    ...over.answers,
+  };
+  let seenRequests = 0;
+  return {
+    log,
+    asked,
+    helper: "cookie",
+    targets: [{ workspace: FAULTED, channel: "c1" }],
+    otherTargets: [{ workspace: OTHER, channel: "c2" }],
+    worker: "worker-1",
+    database: "database-1",
+    recoveryRate: 5,
+    sleep: (ms) => new Promise((done) => setTimeout(done, Math.min(ms, 10))),
+    call: async () => ({ json: { data: { id: "post-1" } } }),
+    docker: (...args) => log.push(["docker", ...args]),
+    stopK6: (scenario) => log.push(["stopK6", scenario]),
+    reconnect: async () => log.push(["reconnect"]),
+    observed: (_name, work) => work(),
+    seen: async () => ({ discord: { effects: 2 } }),
+    rows: (sql) => {
+      asked.push(sql);
+      return Object.entries(answers).find(([part]) => sql.includes(part))?.[1] ?? [];
+    },
+    control: async (body) => {
+      log.push(["control", body]);
+      seenRequests += 1;
+      return body.do === "state" ? { discord: { requests: seenRequests } } : {};
+    },
+    k6Calls,
+    k6Invoke: async (options) => {
+      k6Calls.push(options);
+      log.push(["k6", options.scenario, options.abort]);
+      return over.k6
+        ? over.k6(options)
+        : { stages: [stage(40)], scenarios: { browsing: { stages: [stage(40)] } } };
+    },
+    burst: burstOf(over),
+    ...over.world,
+  };
+}
+
+const burstOf = (over) => ({
+  prepare: async (_state, count) => ({ scheduled: over.scheduled ?? count, errors: ["refused"] }),
+  work: async () => ({
+    operationStates: over.states ?? { published: 3 },
+    claimDelaySeconds: { n: 3, p50: 1, p95: 2, max: 3 },
+  }),
+});
+
+function runOf(guarantees) {
+  const written = [];
+  return {
+    scale: { guarantees },
+    rows: [],
+    recoveryFound: null,
+    write: (name, body) => written.push([name, body]),
+    written,
+  };
+}
+
+const names = (run) => run.rows.map((one) => one.name);
+
+test("burst: every scheduled post published, started in time and sent once passes and writes its rows", async () => {
+  const run = runOf({ burst: 3 });
+  const world = worldOf({
+    answers: {
+      "state = 'published'": [["3"]],
+      "FROM app.operation_attempts WHERE step = 'commit'": [...COMMITS, ["op-3", "1", "commit", "confirmed"]],
+    },
+    world: { seen: async () => ({ a: { effects: 3 } }) },
+  });
+  await burstPhase(run, world);
+  assert.deepEqual(names(run).slice(0, 7), [
+    "burst lateness p50",
+    "burst lateness p95",
+    "burst lateness max",
+    "burst started",
+    "burst published",
+    "burst missed",
+    "burst failed",
+  ]);
+  assert.ok(names(run).includes("burst never twice") && names(run).includes("never resent"));
+  assert.equal(
+    run.rows.every((one) => one.pass),
+    true,
+  );
+  assert.equal(run.written[0][0], "burst.json");
+});
+
+const BURST_BREAKS = [
+  {
+    why: "posts that could not be scheduled stop the phase before the wait",
+    over: { scheduled: 2 },
+    error: /2 of 3 posts were scheduled: refused/,
+  },
+  {
+    why: "a post that did not end published fails the burst",
+    over: {
+      states: { published: 2, cancelled: 1 },
+      answers: { "state = 'published'": [["3"]] },
+      world: { seen: async () => ({ a: { effects: 3 } }) },
+    },
+    error: /burst broke a guarantee: burst published/,
+  },
+];
+
+for (const row of BURST_BREAKS) {
+  test(`burst: ${row.why}`, async () => {
+    await assert.rejects(burstPhase(runOf({ burst: 3 }), worldOf(row.over)), row.error);
+  });
+}
+
+const RECOVERY = { recoveryMinutes: 1, killAtMinute: 0.5, workerDownSeconds: 0, restartAtMinute: 0.0001 };
+const MIXED = { scenarios: { browsing: { stages: [stage(40), stage(50)] } } };
+
+test("recovery: the worker is killed and started, then the database restarted and reconnected, under an unjudged k6 run", async () => {
+  const run = runOf(RECOVERY);
+  const world = worldOf({ k6: () => MIXED });
+  await recoveryPhase(run, world);
+  assert.deepEqual(
+    world.log.filter(([kind]) => kind !== "k6").map((one) => one.join(" ")),
+    [
+      "docker kill worker-1",
+      "docker start worker-1",
+      "docker restart database-1",
+      "reconnect",
+      "stopK6 recovery",
+    ],
+  );
+  assert.deepEqual(
+    world.log.filter(([kind]) => kind === "k6"),
+    [
+      ["k6", "calibration", false],
+      ["k6", "recovery", false],
+    ],
+  );
+  assert.deepEqual(names(run).slice(0, 4), [
+    "recovery baseline held before the kill",
+    "recovery worker back to normal",
+    "recovery worker first claim after start",
+    "recovery database back to normal",
+  ]);
+  assert.equal(run.rows.find((one) => one.name === "recovery worker first claim after start").value, 3.5);
+});
+
+test("recovery: the connections the restart ended and the tries to get back are in the phase detail", async () => {
+  const run = runOf(RECOVERY);
+  const lost = [{ at: 1, message: "terminating connection due to administrator command" }];
+  const world = worldOf({ k6: () => MIXED, world: { lost, reconnect: async () => 3 } });
+  await recoveryPhase(run, world);
+  const detail = run.written.find(([file]) => file === "recovery.json")[1];
+  assert.deepEqual(detail.connections, { lost, reconnectTries: 3 });
+});
+
+test("recovery: no claim after the worker started is a miss, not a claim at zero seconds", async () => {
+  const world = worldOf({ k6: () => MIXED, answers: { "min(started_at)": [[""]] } });
+  await assert.rejects(
+    recoveryPhase(runOf(RECOVERY), world),
+    /broke a guarantee: recovery worker first claim/,
+  );
+});
+
+// A k6 result whose every ten-second window has the p95 that `table` gives for the rate the run was asked for.
+const k6By = (table) => (options) => {
+  const { stages, totals } = options.plan.browsing;
+  return {
+    scenarios: { browsing: { stages: stages.map(() => stage(table[totals[0]] ?? 5000)) } },
+  };
+};
+const rateOf = (world, scenario) =>
+  world.k6Calls.filter((one) => one.scenario === scenario).map((one) => one.plan.browsing.totals[0]);
+
+test("recovery: the rate is found by halving from the start rate until a 30 s hold stays within the limits", async () => {
+  const run = runOf(RECOVERY);
+  const world = worldOf({ world: { recoveryRate: 40 }, k6: k6By({ 10: 100 }) });
+  await recoveryPhase(run, world);
+  assert.deepEqual(rateOf(world, "calibration"), [40, 20, 10]);
+  assert.deepEqual(rateOf(world, "recovery"), [10]);
+  const detail = run.written.find(([file]) => file === "recovery.json")[1];
+  assert.equal(detail.rate, 10);
+  assert.deepEqual(
+    detail.calibration.map(({ rate, held }) => [rate, held]),
+    [
+      [40, false],
+      [20, false],
+      [10, true],
+    ],
+  );
+  assert.equal(detail.calibration[2].windows.length, 3);
+  assert.deepEqual(run.recoveryFound.rate, 10);
+});
+
+const BACK_ROWS = ["recovery worker back to normal", "recovery database back to normal"];
+const BASELINE = "recovery baseline held before the kill";
+
+// The calibration holds at 40, but the run itself is over the limits before the kill; or no rate holds at all.
+const NO_BASELINE = [
+  {
+    why: "a baseline that breaks before the kill",
+    broken: (options) =>
+      options.scenario === "recovery" ? k6By({ 40: 900 })(options) : k6By({ 40: 100 })(options),
+    reason: /windows before the kill were outside the limits at 40 a second/,
+  },
+  {
+    why: "no rate down to the floor that holds",
+    broken: k6By({}),
+    reason: /no rate down to 1 a second held the limits/,
+  },
+];
+
+for (const row of NO_BASELINE) {
+  test(`recovery: ${row.why} fails the baseline row and leaves the back-to-normal rows not run, with the reason`, async () => {
+    const run = runOf(RECOVERY);
+    const world = worldOf({ world: { recoveryRate: 40 }, k6: row.broken });
+    await assert.rejects(recoveryPhase(run, world), new RegExp(`broke a guarantee: ${BASELINE}`));
+    const by = (name) => run.rows.find((one) => one.name === name);
+    assert.equal(by(BASELINE).pass, false);
+    for (const name of BACK_ROWS) {
+      assert.equal(by(name).value, null);
+      assert.match(by(name).notRun, row.reason);
+      assert.equal(by(name).pass, undefined);
+    }
+  });
+}
+
+// k6 fails in the run of `scenario`; any other run (the calibration) answers a clean mixed result.
+const k6FailsIn = (scenario) => ({
+  k6: (options) => {
+    if (options.scenario === scenario) throw new Error("k6 ended with 1");
+    return MIXED;
+  },
+});
+const K6_FAILS = k6FailsIn("recovery");
+const stopped = (world) => world.log.filter(([kind]) => kind === "stopK6").map(([, scenario]) => scenario);
+
+const STOPS = [
+  { phase: recoveryPhase, scenario: "recovery", scale: RECOVERY, k6: () => MIXED },
+  { phase: faultPhase, scenario: "fault", scale: { leadSeconds: 0, faultSeconds: 1, tailSeconds: 9 } },
+];
+
+for (const { phase, scenario, scale, k6 } of STOPS) {
+  test(`${scenario}: the k6 container is stopped when the run ends, whether k6 failed or not`, async () => {
+    const failing = worldOf(k6FailsIn(scenario));
+    await assert.rejects(phase(runOf(scale), failing), /k6 ended with 1/);
+    assert.deepEqual(stopped(failing), [scenario]);
+    const passing = worldOf({ k6 });
+    await phase(runOf(scale), passing);
+    assert.deepEqual(stopped(passing), [scenario]);
+  });
+}
+
+test("recovery: the worker and the database are still brought back when k6 fails, before the phase ends", async () => {
+  const world = worldOf(K6_FAILS);
+  await assert.rejects(recoveryPhase(runOf(RECOVERY), world), /k6 ended with 1/);
+  assert.deepEqual(
+    world.log.filter(([kind]) => kind === "docker").map((one) => one.slice(1).join(" ")),
+    ["kill worker-1", "start worker-1", "restart database-1"],
+  );
+});
+
+const FAULT = { leadSeconds: 0, faultSeconds: 1, tailSeconds: 9 };
+
+const NOTHING_AFTER = [
+  { phase: recoveryPhase, scale: RECOVERY, k6: () => MIXED, name: "recovery" },
+  { phase: faultPhase, scale: FAULT, name: "fault" },
+];
+
+for (const { phase, scale, k6, name } of NOTHING_AFTER) {
+  test(`${name}: no commit attempt after the disturbance is a failure, not a clean ledger`, async () => {
+    const world = worldOf({ k6, answers: { "AND started_at > to_timestamp": [["0"]] } });
+    await assert.rejects(
+      phase(runOf(scale), world),
+      new RegExp(`${name} broke a guarantee: .*${name} commits after the disturbance`),
+    );
+  });
+}
+
+test("fault: the 429 and 503 answers the ledger recorded are counted in the phase detail", async () => {
+  const run = runOf(FAULT);
+  await faultPhase(run, worldOf());
+  const detail = run.written.find(([file]) => file === "fault.json")[1];
+  assert.deepEqual(detail.faultsLanded, { 429: 3, 503: 2 });
+  assert.equal(run.rows.find((one) => one.name === "fault answers served by the fault").value, 5);
+});
+
+test("fault: a fault that never answered 429 or 503 did not land, and fails the phase", async () => {
+  const world = worldOf({ answers: { "a.http_status IN (429, 503)": [] } });
+  await assert.rejects(
+    faultPhase(runOf(FAULT), world),
+    /fault broke a guarantee: fault answers served by the fault/,
+  );
+});
+
+// The product lets one workspace hold a bot at a time, so a second network seeded with one bot token cannot be spread over
+// several workspaces: the second would answer 409. One workspace holds all of its chats.
+test("second network: one workspace holds every chat of the one bot, each connected through the real contract", async () => {
+  const sent = [];
+  const said = [];
+  const world = worldOf({
+    world: {
+      refill: () => undefined,
+      client: { query: async () => ({ rows: [] }) },
+      simulatorModule: { simulators: () => ({ telegramToken: "bot-token-1" }) },
+      say: async (chat, text) => said.push([chat.id, text]),
+      call: async (method, path, body) => {
+        sent.push([method, path, body]);
+        const answers = {
+          "POST /api/v1/organizations": { id: "org-1" },
+          "POST /api/v1/workspaces": { id: "ws-1" },
+          secret: { word: "word-1", challenge_id: "challenge-1" },
+          "GET challenge": { state: "matched" },
+          complete: { channel_id: `channel-${sent.length}` },
+        };
+        const key = path.endsWith("/secret")
+          ? "secret"
+          : path.endsWith("/complete")
+            ? "complete"
+            : method === "GET"
+              ? "GET challenge"
+              : `${method} ${path}`;
+        return { json: { data: answers[key] } };
+      },
+    },
+  });
+  const targets = await secondNetwork(world, 3);
+  const created = sent.filter(([method, path]) => method === "POST" && path === "/api/v1/workspaces");
+  assert.equal(created.length, 1, "one workspace for the one bot");
+  const secrets = sent.filter(([, path]) => path.endsWith("/connect/telegram/secret"));
+  assert.equal(secrets.length, 3);
+  assert.ok(secrets.every(([, path]) => path.includes("/workspaces/ws-1/")));
+  assert.equal(new Set(targets.map((one) => one.channel)).size, 3);
+  assert.ok(targets.every((one) => one.workspace === "ws-1"));
+  assert.equal(new Set(said.map(([id]) => id)).size, 3, "each chat is a different chat");
+});
+
+const controlled = (world) => world.log.filter(([kind]) => kind === "control").map(([, body]) => body);
+
+test("fault: the API's windows, the second network and the drain pass, and the hold is released last", async () => {
+  const run = runOf(FAULT);
+  const world = worldOf();
+  await faultPhase(run, world);
+  assert.deepEqual(names(run).slice(0, 5), [
+    "fault other network publish p95",
+    "fault API p95",
+    "fault API errors",
+    "fault answers served by the fault",
+    "fault queue drained after release",
+  ]);
+  assert.equal(
+    run.rows.every((one) => one.pass),
+    true,
+  );
+  const sent = controlled(world);
+  assert.ok(sent.some((body) => body.do === "arm" && body.provider === "discord"));
+  assert.deepEqual(sent.at(-1), { do: "hold", rule: null });
+  assert.deepEqual(
+    world.log.find(([kind]) => kind === "k6"),
+    ["k6", "fault", false],
+  );
+});
+
+test("fault: no workspace on the second network asks the database about none and is a miss", async () => {
+  const world = worldOf({ world: { otherTargets: [] } });
+  await assert.rejects(
+    faultPhase(runOf(FAULT), world),
+    /fault broke a guarantee: fault other network publish p95/,
+  );
+  assert.equal(
+    world.asked.some((sql) => sql.includes("IN ()")),
+    false,
+  );
+});
+
+test("fault: a failed k6 run still releases the hold, after the loops have ended", async () => {
+  const world = worldOf(k6FailsIn("fault"));
+  await assert.rejects(faultPhase(runOf(FAULT), world), /k6 ended with 1/);
+  assert.deepEqual(controlled(world).at(-1), { do: "hold", rule: null });
+});
+
+test("the ledger's attempts are grouped by operation: two that may have taken effect on one fail nothing-twice", async () => {
+  const world = worldOf({
+    answers: {
+      "FROM app.operation_attempts WHERE step = 'commit'": [
+        ["op-1", "1", "commit", "possible"],
+        ["op-1", "2", "commit", "confirmed"],
+      ],
+    },
+  });
+  await assert.rejects(
+    faultPhase(runOf(FAULT), world),
+    /fault broke a guarantee: fault never twice, never resent/,
+  );
+});

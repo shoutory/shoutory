@@ -1,0 +1,416 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { burstWork } from "../queue-load.mjs";
+import {
+  burstRows,
+  drainRow,
+  faultLandedRow,
+  faultRows,
+  faultStep,
+  neverResentRow,
+  neverTwiceRow,
+  recoveredAfter,
+  recoveryRows,
+  resentAfterPossible,
+  windowsOf,
+  workerBackAfter,
+} from "./guarantees.mjs";
+import { SUITE_MINUTES, wholeGuaranteesMinutes } from "./phases.mjs";
+
+const byName = (rows, name) => rows.find((one) => one.name === name);
+
+const BURST = [
+  {
+    why: "lateness is reported as p50, p95 and max in seconds against the two-hour window",
+    given: {
+      lateness: { n: 100, p50: 1.2, p95: 9.5, max: 20 },
+      scheduled: 100,
+      published: 100,
+      missed: 0,
+      failed: 0,
+    },
+    want: {
+      "burst lateness p95": [9.5, true],
+      "burst lateness max": [20, true],
+      "burst started": [100, true],
+      "burst published": [100, true],
+    },
+  },
+  {
+    why: "a post that ended in any other state than published is a miss even when none is missed or failed",
+    given: {
+      lateness: { n: 100, p50: 1, p95: 9, max: 20 },
+      scheduled: 100,
+      published: 98,
+      missed: 0,
+      failed: 0,
+    },
+    want: { "burst published": [98, false], "burst missed": [0, true] },
+  },
+  {
+    why: "a max past the window is a miss",
+    given: { lateness: { n: 100, p50: 1, p95: 9, max: 7300 }, scheduled: 100, missed: 0, failed: 0 },
+    want: { "burst lateness max": [7300, false], "burst lateness p95": [9, true] },
+  },
+  {
+    why: "any missed post fails the burst",
+    given: { lateness: { n: 99, p50: 1, p95: 9, max: 20 }, scheduled: 100, missed: 1, failed: 0 },
+    want: { "burst missed": [1, false], "burst failed": [0, true], "burst started": [99, false] },
+  },
+  {
+    why: "any failed post fails the burst",
+    given: { lateness: { n: 99, p50: 1, p95: 9, max: 20 }, scheduled: 100, missed: 0, failed: 1 },
+    want: { "burst failed": [1, false], "burst missed": [0, true] },
+  },
+  {
+    why: "no observed lateness is a miss, never a pass",
+    given: { lateness: null, scheduled: 100, missed: 0, failed: 0 },
+    want: { "burst lateness p95": [null, false], "burst started": [null, false] },
+  },
+];
+
+for (const row of BURST) {
+  test(`burst: ${row.why}`, () => {
+    const rows = burstRows(row.given);
+    for (const [name, [value, pass]] of Object.entries(row.want)) {
+      assert.deepEqual([byName(rows, name)?.value, byName(rows, name)?.pass], [value, pass], name);
+    }
+  });
+}
+
+test("burst lateness is read from each operation's first commit attempt, so a retry is not a second sample", async () => {
+  const due = new Date("2026-12-08T10:00:00Z");
+  const asked = [];
+  const rows = (sql) => {
+    asked.push(sql);
+    return sql.includes("GROUP BY state")
+      ? [["published", "3"]]
+      : [
+          ["op-a", "2", "90.0"],
+          ["op-a", "1", "5.0"],
+          ["op-b", "1", "3.0"],
+          ["op-c", "1", ""],
+          ["op-c", "2", "7.0"],
+        ];
+  };
+  const work = await burstWork({ rows }, due, { scheduled: 3 });
+  assert.deepEqual(work.claimDelaySeconds, { n: 3, p50: 5, p95: 7, max: 7 });
+  assert.deepEqual(work.operationStates, { published: 3 });
+});
+
+const TWICE = [
+  {
+    why: "effects equal to published variants, one attempt each, pass",
+    given: { effects: 10, effectOps: 10, published: 10, doubleOps: [], exact: true },
+    pass: true,
+  },
+  {
+    why: "a simulator that saw more effects than there were published variants fails",
+    given: { effects: 11, effectOps: 10, published: 10, doubleOps: [], exact: true },
+    pass: false,
+  },
+  {
+    why: "two commit attempts that may have taken effect on one operation fail",
+    given: { effects: 10, effectOps: 10, published: 10, doubleOps: ["op-1"], exact: true },
+    pass: false,
+  },
+  {
+    why: "under trouble, fewer published than effects is fine while each effect has its own operation",
+    given: { effects: 9, effectOps: 10, published: 8, doubleOps: [], exact: false },
+    pass: true,
+  },
+  {
+    why: "under trouble, more effects than operations that may have taken effect fails",
+    given: { effects: 11, effectOps: 10, published: 8, doubleOps: [], exact: false },
+    pass: false,
+  },
+];
+
+for (const row of TWICE) {
+  test(`never twice: ${row.why}`, () => {
+    assert.equal(neverTwiceRow("x", row.given).pass, row.pass);
+  });
+}
+
+const attempt = (operation, number, effect, step = "commit") => ({ operation, number, step, effect });
+const RESENT = [
+  {
+    why: "a commit after one with effect possible is a resend",
+    attempts: [attempt("a", 1, "possible"), attempt("a", 2, "none")],
+    want: ["a"],
+  },
+  {
+    why: "a commit after one with no effect is a retry, not a resend",
+    attempts: [attempt("a", 1, "none"), attempt("a", 2, "confirmed")],
+    want: [],
+  },
+  {
+    why: "an operation that stops at an unclear outcome, with no later commit, passes",
+    attempts: [attempt("a", 1, "possible"), attempt("a", 2, "none", "read_back")],
+    want: [],
+  },
+  {
+    why: "operations are judged one by one",
+    attempts: [attempt("a", 1, "possible"), attempt("b", 1, "none"), attempt("b", 2, "possible")],
+    want: [],
+  },
+];
+
+for (const row of RESENT) {
+  test(`never resent: ${row.why}`, () => {
+    assert.deepEqual(resentAfterPossible(row.attempts), row.want);
+    assert.equal(neverResentRow(row.want).pass, row.want.length === 0);
+  });
+}
+
+const window = (start, p95, errorRate) => ({ start, p95, errorRate });
+const RECOVERY = [
+  {
+    why: "the first good window after the bad ones is when it is back",
+    windows: [window(0, 40, 0), window(10, 40, 0), window(20, 900, 0), window(30, 800, 0), window(40, 50, 0)],
+    since: 15,
+    want: { seconds: 25, impact: true },
+  },
+  {
+    why: "errors above the limit are a bad window too",
+    windows: [window(0, 40, 0), window(10, 40, 0.2), window(20, 40, 0)],
+    since: 10,
+    want: { seconds: 10, impact: true },
+  },
+  {
+    why: "a window with no answers at all is a bad window",
+    windows: [window(0, 40, 0), window(10, null, null), window(20, 40, 0)],
+    since: 5,
+    want: { seconds: 15, impact: true },
+  },
+  {
+    why: "no bad window after the disturbance means no visible impact",
+    windows: [window(0, 40, 0), window(10, 40, 0), window(20, 40, 0)],
+    since: 5,
+    want: { seconds: 0, impact: false },
+  },
+  {
+    why: "windows that never come back give no time",
+    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 900, 0)],
+    since: 5,
+    want: null,
+  },
+];
+
+for (const row of RECOVERY) {
+  test(`recovery: ${row.why}`, () => {
+    assert.deepEqual(recoveredAfter(row.windows, row.since), row.want);
+  });
+}
+
+// The worker's recovery is judged on the windows that ended before the database restart: the window the restart falls in is
+// the database's, not the worker's. The restart is stamped a moment after its planned second, so a window that starts at that
+// second still starts before it.
+const WORKER_BACK = [
+  {
+    why: "the API never left the limits after the kill, and the only bad window is the restart's: 0 s",
+    windows: [window(0, 40, 0), window(10, 40, 0), window(20, 40, 0), window(30, 900, 0.03)],
+    want: { seconds: 0, impact: false },
+  },
+  {
+    why: "a bad window the worker's kill caused, then back before the restart: the seconds it took",
+    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 40, 0), window(30, 900, 0.03)],
+    want: { seconds: 15, impact: true },
+  },
+  {
+    why: "bad from the kill to the restart and never back: null",
+    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 900, 0), window(30, 900, 0.03)],
+    want: null,
+  },
+];
+
+for (const row of WORKER_BACK) {
+  test(`worker back: ${row.why}`, () => {
+    assert.deepEqual(workerBackAfter(row.windows, 5, 30.04), row.want);
+  });
+}
+
+test("windows take the worst p95 and error rate over the scenarios that answered, and none when no one did", () => {
+  const stage = (requests, p95, failureRate) => ({ requests, p95, failureRate });
+  const result = {
+    scenarios: {
+      browsing: { stages: [stage(50, 40, 0), stage(50, 70, 0.02), stage(0, null, null)] },
+      uploads: { stages: [stage(50, 90, 0), stage(50, 20, 0), stage(0, null, null)] },
+    },
+  };
+  assert.deepEqual(windowsOf(result), [
+    { start: 0, p95: 90, errorRate: 0 },
+    { start: 10, p95: 70, errorRate: 0.02 },
+    { start: 20, p95: null, errorRate: null },
+  ]);
+});
+
+test("recovery rows: a time that never came back, or a missing claim, is a miss", () => {
+  const rows = recoveryRows({
+    workerBack: { seconds: 20, impact: true },
+    firstClaimSeconds: null,
+    databaseBack: null,
+  });
+  assert.equal(byName(rows, "recovery worker back to normal").pass, true);
+  assert.equal(byName(rows, "recovery worker first claim after start").pass, false);
+  assert.equal(byName(rows, "recovery database back to normal").pass, false);
+});
+
+test("a back-to-normal time of 0 s says the API never left the limits", () => {
+  const rows = recoveryRows({
+    workerBack: { seconds: 0, impact: false },
+    firstClaimSeconds: 3,
+    databaseBack: { seconds: 8, impact: true },
+  });
+  assert.equal(byName(rows, "recovery worker back to normal").detail, "never left the limits");
+  assert.equal(byName(rows, "recovery database back to normal").detail, undefined);
+});
+
+const LOOP = { seconds: 60, holdAt: 20, holdSeconds: 10 };
+const step = (given) => faultStep({ ...LOOP, requests: 0, armedAtRequests: null, arms: 0, ...given });
+const faultOf = (found) => found.calls.find((body) => body.do === "arm")?.fault;
+
+test("the fault loop arms 429 with a retry-after and a 5xx in turn, on the faulted network's commits", () => {
+  const first = step({ at: 0 });
+  assert.deepEqual(
+    first.calls.filter((body) => body.do === "arm").map((body) => [body.provider, body.operation]),
+    [["discord", "commit"]],
+  );
+  assert.equal(first.armed, true);
+  assert.equal(faultOf(first).status, 429);
+  assert.match(faultOf(first).retryAfter, /^\d+$/);
+  assert.equal(faultOf(step({ at: 1, requests: 3, armedAtRequests: 0, arms: 1 })).status, 503);
+});
+
+const ARMING = [
+  {
+    why: "nothing is seen since the last arm",
+    given: { at: 5, requests: 4, armedAtRequests: 4, arms: 3 },
+    armed: false,
+  },
+  {
+    why: "the network saw a request since the last arm",
+    given: { at: 5, requests: 5, armedAtRequests: 4, arms: 3 },
+    armed: true,
+  },
+  {
+    why: "the first second always arms",
+    given: { at: 0, requests: 0, armedAtRequests: null, arms: 0 },
+    armed: true,
+  },
+  { why: "the fault is over", given: { at: 60, requests: 99, armedAtRequests: 4, arms: 3 }, armed: false },
+];
+
+for (const row of ARMING) {
+  test(`a fault is armed only while the network is seen: ${row.why}`, () => {
+    const found = step(row.given);
+    assert.equal(found.armed, row.armed);
+    assert.equal(
+      found.calls.some((body) => body.do === "arm"),
+      row.armed,
+    );
+  });
+}
+
+test("one stretch of the provider's posts is held and released, and the fault ends released", () => {
+  const rule = { host: "discord.com", method: "POST", path: "/api/webhooks/" };
+  const holds = (at) =>
+    step({ at, armedAtRequests: 0, requests: 0 }).calls.filter((body) => body.do === "hold");
+  assert.deepEqual(holds(20), [{ do: "hold", rule }]);
+  assert.deepEqual(holds(30), [{ do: "hold", rule: null }]);
+  assert.deepEqual(holds(60), [{ do: "hold", rule: null }]);
+  assert.deepEqual(holds(21), []);
+});
+
+const FAULT = [
+  {
+    why: "the API's worst window and the second network's p95 within their limits pass",
+    given: {
+      other: { p95Seconds: 4.2 },
+      windows: [
+        { p95: 80, errorRate: 0 },
+        { p95: 120, errorRate: 0.004 },
+      ],
+    },
+    want: {
+      "fault other network publish p95": [4.2, true],
+      "fault API p95": [120, true],
+      "fault API errors": [0.004, true],
+    },
+  },
+  {
+    why: "one slow window is the API's p95",
+    given: {
+      other: { p95Seconds: 4.2 },
+      windows: [
+        { p95: 80, errorRate: 0 },
+        { p95: 450, errorRate: 0 },
+      ],
+    },
+    want: { "fault API p95": [450, false] },
+  },
+  {
+    why: "a window with no answers, or no windows, is not observed and is a miss",
+    given: { other: null, windows: [{ p95: null, errorRate: null }] },
+    want: { "fault API p95": [null, false], "fault other network publish p95": [null, false] },
+  },
+  {
+    why: "no windows at all is a miss",
+    given: { other: { p95Seconds: 1 }, windows: [] },
+    want: { "fault API errors": [null, false] },
+  },
+];
+
+for (const row of FAULT) {
+  test(`fault: ${row.why}`, () => {
+    const rows = faultRows(row.given);
+    for (const [name, [value, pass]] of Object.entries(row.want)) {
+      assert.deepEqual([byName(rows, name)?.value, byName(rows, name)?.pass], [value, pass], name);
+    }
+  });
+}
+
+const LANDED = [
+  { why: "both kinds of answer count together", given: { 429: 3, 503: 2 }, value: 5, pass: true },
+  { why: "one kind is enough", given: { 503: 1 }, value: 1, pass: true },
+  { why: "none is a fault that did not land", given: {}, value: 0, pass: false },
+];
+
+for (const row of LANDED) {
+  test(`fault landed: ${row.why}`, () => {
+    const found = faultLandedRow(row.given);
+    assert.deepEqual([found.value, found.pass], [row.value, row.pass]);
+  });
+}
+
+test("the queue drains when nothing is left open within five minutes of the release", () => {
+  assert.equal(drainRow({ openSamples: [40, 12, 0], seconds: 120 }).pass, true);
+  assert.equal(drainRow({ openSamples: [40, 12, 3], seconds: 300 }).pass, false);
+  assert.equal(drainRow({ openSamples: [0], seconds: 301 }).pass, false);
+});
+
+test("the suite input has exactly the suites the run accepts, and the guarantees suite fits its step timeout", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/measure.yml", import.meta.url), "utf8");
+  const options = /suite:[\s\S]*?options: \[([^\]]+)\]/
+    .exec(workflow)?.[1]
+    .split(",")
+    .map((one) => one.trim());
+  assert.deepEqual(options, Object.keys(SUITE_MINUTES));
+  assert.match(workflow, /SUITE: \$\{\{ inputs\.suite \}\}/);
+  assert.match(workflow, /name: measure-\$\{\{ inputs\.suite \}\}-\$\{\{ inputs\.scale \}\}/);
+  const { full, smoke } = SUITE_MINUTES.guarantees;
+  assert.equal(wholeGuaranteesMinutes(full), 106);
+  assert.equal(wholeGuaranteesMinutes(smoke), 48);
+  const timeouts = /inputs\.suite == 'guarantees' && \(inputs\.scale == 'full' && (\d+) \|\| (\d+)\)/.exec(
+    workflow,
+  );
+  assert.ok(
+    wholeGuaranteesMinutes(full) < Number(timeouts?.[1]),
+    "the full guarantees run outlasts its step timeout",
+  );
+  assert.ok(
+    wholeGuaranteesMinutes(smoke) < Number(timeouts?.[2]),
+    "the smoke guarantees run outlasts its step timeout",
+  );
+});

@@ -12,6 +12,15 @@ on:
         type: choice
         options: [smoke, full]
         default: smoke
+      suite:
+        description: capacity finds where each kind of work breaks, alone and together; guarantees checks the due-time burst, recovery under load and a failing provider
+        type: choice
+        options: [capacity, guarantees]
+        default: capacity
+      recovery_rate:
+        description: guarantees only, the total sessions a second the recovery phase starts from; it halves it until a 30 s hold is within the limits (not taken from a capacity run)
+        type: number
+        default: 40
 
 permissions: {}
 
@@ -25,7 +34,7 @@ env:
 
 jobs:
   measure:
-    name: measure (${{ inputs.scale }})
+    name: measure (${{ inputs.suite }}, ${{ inputs.scale }})
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions: { contents: read } # check out the repository
@@ -46,12 +55,14 @@ jobs:
           sudo systemctl start docker
           df -h / /mnt
       - run: docker pull grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
-      # The input reaches the script only through the environment.
+      # The inputs reach the script only through the environment.
       - name: Measure
-        timeout-minutes: ${{ inputs.scale == 'full' && 345 || 120 }}
+        timeout-minutes: ${{ inputs.suite == 'guarantees' && (inputs.scale == 'full' && 130 || 60) || (inputs.scale == 'full' && 345 || 120) }}
         run: node perf/measure/run.mjs "$SCALE" .artifacts/measure
         env:
           SCALE: ${{ inputs.scale }}
+          SUITE: ${{ inputs.suite }}
+          RECOVERY_RATE: ${{ inputs.recovery_rate }}
       # The k6 work folder holds a session cookie and is never uploaded; a raw file over 40 MB is dropped and named in the
       # log, to stay under the 500 MB artifact quota.
       - name: Keep the artifact free of the session file and under its size cap
@@ -63,7 +74,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
-          name: measure-${{ inputs.scale }}
+          name: measure-${{ inputs.suite }}-${{ inputs.scale }}
           path: .artifacts/measure
           if-no-files-found: warn
           retention-days: 30

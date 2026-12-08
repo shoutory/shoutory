@@ -16,8 +16,57 @@ export const SCENARIOS = [
     about: "posts published at once through the ledger, the queue and the provider simulators",
   },
   { name: "uploads", about: "images registered, put and completed" },
+  { name: "signingIn", about: "password sign-ins, one seeded user each from its own address" },
   { name: "sync", about: "channel sync", reason: "no channel-sync job or route exists yet to drive" },
 ];
+export const RUNNABLE = SCENARIOS.filter((one) => !one.reason);
+
+/**
+ * The share of the sessions of a mixed run each scenario gets, in percent. About 76 percent of the requests are reads, in
+ * the 70/30 to 90/10 range public sources give for web applications. It is an assumption until real traffic is measured.
+ */
+const MIX = { browsing: 68, scheduling: 8, publishing: 8, uploads: 8, signingIn: 8 };
+
+/**
+ * The plan of a mixed run from the stages of the total rate: each scenario gets its share in whole sessions a second, at
+ * least one, and the VU cap of its own top rate.
+ */
+export function mixedPlan({ stages }) {
+  return Object.fromEntries(
+    Object.entries(MIX).map(([name, share]) => {
+      const own = stages.map(({ duration, target }) => ({
+        duration,
+        target: Math.max(1, Math.round((target * share) / 100)),
+      }));
+      return [
+        name,
+        { stages: own, totals: stages.map((one) => one.target), maxVus: maxVusFor(name, own.at(-1).target) },
+      ];
+    }),
+  );
+}
+
+// The longest a session holds a VU, in seconds: browsing pauses twice for up to three seconds, the others only wait for answers.
+const SESSION_SECONDS = { browsing: 8 };
+const DEFAULT_SESSION_SECONDS = 3;
+
+/** The most VUs a scenario may take at `rate` new sessions a second: the rate times the longest session, plus half. */
+export const maxVusFor = (scenario, rate) =>
+  Math.max(1, Math.ceil(rate * (SESSION_SECONDS[scenario] ?? DEFAULT_SESSION_SECONDS) * 1.5));
+
+/**
+ * The stages of one scenario: the rate starts at `start` and doubles each stage up to `ceiling`. Stages that do not fit the
+ * `minutes` of the phase are cut, and then the deadline, not the ceiling, is what a run that holds to its end was limited by.
+ */
+export function stagesFor({ start, ceiling, seconds, minutes }) {
+  const rates = [];
+  for (let rate = start; rate <= ceiling; rate *= 2) rates.push(rate);
+  const room = Math.floor((minutes * 60) / seconds);
+  return {
+    stages: rates.slice(0, room).map((target) => ({ duration: `${seconds}s`, target })),
+    limitedBy: rates.length > room ? "deadline" : "ceiling",
+  };
+}
 
 // The generator CPU above which a run is invalid: the load generator itself is then the limit.
 export const GENERATOR_CPU_LIMIT = 80;
@@ -25,7 +74,19 @@ const THRESHOLDS_CROSSED = 99;
 const POLL_MS = 5000;
 
 /** The `docker run` arguments of one scenario; the work folder is read-only and the output folder is the only one written. */
-export function k6Args({ image, scenario, stages, baseUrl, origin, workDir, outDir, scriptDir, name, user }) {
+export function k6Args({
+  image,
+  scenario,
+  plan,
+  baseUrl,
+  origin,
+  workDir,
+  outDir,
+  scriptDir,
+  name,
+  user,
+  abort = true,
+}) {
   return [
     "run",
     "--rm",
@@ -42,7 +103,8 @@ export function k6Args({ image, scenario, stages, baseUrl, origin, workDir, outD
     "-e",
     `ORIGIN=${origin}`,
     "-e",
-    `STAGES=${JSON.stringify(stages)}`,
+    `PLAN=${JSON.stringify(plan)}`,
+    ...(abort ? [] : ["-e", "ABORT=false"]),
     "-e",
     `P95_MS=${LIMITS.p95Ms}`,
     "-e",
@@ -62,31 +124,128 @@ export function k6Args({ image, scenario, stages, baseUrl, origin, workDir, outD
   ];
 }
 
+const held = (stage) =>
+  stage.requests > 0 && stage.p95 < LIMITS.p95Ms && stage.failureRate < LIMITS.errorRate;
+const answeredBadly = (stage) => stage.requests > 0 && !held(stage);
+const hadDrops = (stage) => (stage.dropped ?? 0) > 0;
+// Every failure of the stage was the per-address limiter answering 429.
+const limiterCaused = (stage) =>
+  (stage.limited ?? 0) > 0 && stage.limited >= Math.round(stage.failureRate * stage.requests);
+
 /**
- * The last stage that held (p95 and failure rate under the limits) and the first that did not. When every stage held there
- * is no breakpoint inside the ramp, and the answer says so instead of naming the top of the ramp as a limit.
+ * The last stage that held (p95 and failure rate under the limits, no dropped iteration) and the first that did not. A
+ * stage that only dropped iterations after every VU was in use is the load generator's limit, not the app's, so it is no
+ * breakpoint. When every stage held there is no breakpoint inside the ramp, and the answer names why the ramp stopped
+ * (`limitedBy`: the ceiling or the deadline) instead of naming the top of the ramp as a limit.
  */
-export function breakpointOf(result) {
-  const held = (stage) =>
-    stage.requests > 0 && stage.p95 < LIMITS.p95Ms && stage.failureRate < LIMITS.errorRate;
-  const first = result.stages.findIndex((stage) => stage.requests > 0 && !held(stage));
+export function breakpointOf(result, limitedBy = "ceiling") {
+  const first = result.stages.findIndex((stage) => answeredBadly(stage) || hadDrops(stage));
   const lastHeld = result.stages.reduce(
     (at, stage, index) => (held(stage) && (first === -1 || index < first) ? index : at),
     -1,
   );
+  const failing = result.stages[first];
+  const limiter = first !== -1 && answeredBadly(failing) && (failing.limiterOnly ?? limiterCaused(failing));
+  const generatorLimited =
+    first !== -1 && !limiter && !answeredBadly(failing) && result.vusMax >= result.vusCap;
+  const stopped =
+    first === -1 ? limitedBy : limiter ? "limiter" : generatorLimited ? "generator" : "breakpoint";
   return {
     heldRate: lastHeld === -1 ? null : result.stages[lastHeld].target,
-    failedRate: first === -1 ? null : result.stages[first].target,
-    reachedBreakpoint: first !== -1,
+    failedRate: stopped === "breakpoint" ? failing.target : null,
+    reachedBreakpoint: stopped === "breakpoint",
+    generatorLimited,
+    stopped,
     dropped: result.dropped,
   };
 }
 
+const maximum = (list) => (list.length === 0 ? null : Math.max(...list));
+
+/**
+ * The breakpoint of a mixed run, read stage by stage over every scenario: a stage held when all of its scenarios held, and
+ * the first stage where any failed (or dropped) is the breakpoint, with the scenarios that failed named. `perScenario` is
+ * each scenario's p95, failure rate and requests at the last stage that held.
+ */
+export function mixedBreakpointOf(result, limitedBy) {
+  const names = Object.keys(result.scenarios);
+  const each = (at) => names.map((name) => ({ name, ...result.scenarios[name].stages[at] }));
+  const broke = (one) => answeredBadly(one) || hadDrops(one);
+  const stages = result.scenarios[names[0]].stages.map((first, at) => {
+    const now = each(at);
+    const ran = now.filter((one) => one.requests > 0);
+    const bad = now.filter(broke);
+    return {
+      target: first.total,
+      requests: ran.reduce((sum, one) => sum + one.requests, 0),
+      p95: maximum(ran.map((one) => one.p95)),
+      failureRate: maximum(ran.map((one) => one.failureRate)),
+      dropped: now.reduce((sum, one) => sum + (one.dropped ?? 0), 0),
+      limiterOnly: bad.length > 0 && bad.every(limiterCaused),
+    };
+  });
+  const found = breakpointOf({ ...result, stages }, limitedBy);
+  const failedAt = stages.findIndex((one) => answeredBadly(one) || hadDrops(one));
+  const heldAt = stages.findIndex((one) => one.target === found.heldRate);
+  return {
+    ...found,
+    failedScenarios:
+      failedAt === -1
+        ? []
+        : each(failedAt)
+            .filter(broke)
+            .map((one) => one.name),
+    perScenario: names.map((name) => {
+      const at = heldAt === -1 ? undefined : result.scenarios[name].stages[heldAt];
+      return {
+        name,
+        p95: at?.p95 ?? null,
+        failureRate: at?.failureRate ?? null,
+        requests: at?.requests ?? null,
+      };
+    }),
+  };
+}
+
+/** The summary rows of a mixed run: its breakpoint, and for each scenario its p95 at the last stage that held. */
+export function mixedRows(found) {
+  return [
+    {
+      ...breakpointRow("mixed", found),
+      failedScenarios: found.failedScenarios,
+      floorIfConstrained: true,
+    },
+    ...found.perScenario.map((one) => ({
+      name: `k6 mixed ${one.name} p95`,
+      value: one.p95,
+      limit: LIMITS.p95Ms,
+      unit: "ms",
+      pass: typeof one.p95 === "number" && one.p95 < LIMITS.p95Ms,
+      failureRate: one.failureRate,
+      requests: one.requests,
+    })),
+  ];
+}
+
+const NOTES = {
+  ceiling: (rate) => `no breakpoint up to ${rate}/s (stopped at the ceiling)`,
+  deadline: (rate) => `no breakpoint up to ${rate}/s (stopped at the deadline)`,
+  "queue lag": (rate) => `no breakpoint up to ${rate}/s (stopped on queue lag)`,
+  generator: (rate) =>
+    `generator-limited after ${rate}/s: the load generator ran out of VUs, not a breakpoint`,
+  limiter: () => "limited by the per-address limiter, not by the app",
+};
+
 /**
  * The summary row of one scenario: the highest rate that held. It is a pass when some stage held and the load generator
- * was not the limit, and it says whether the ramp reached a breakpoint or held to its top.
+ * was not the limit, and it says whether the ramp reached a breakpoint or held to its top and why it stopped.
  */
-export function breakpointRow(scenario, { heldRate, failedRate, reachedBreakpoint, invalid }) {
+export function breakpointRow(
+  scenario,
+  { heldRate, failedRate, reachedBreakpoint, invalid, stopped, dropped },
+) {
+  if (stopped === "limiter")
+    return { name: `k6 ${scenario} breakpoint`, value: null, notRun: NOTES.limiter() };
   return {
     name: `k6 ${scenario} breakpoint`,
     value: heldRate,
@@ -94,6 +253,9 @@ export function breakpointRow(scenario, { heldRate, failedRate, reachedBreakpoin
     pass: heldRate !== null && !invalid,
     reachedBreakpoint,
     failedRate,
+    stopped,
+    dropped,
+    ...(NOTES[stopped] ? { note: NOTES[stopped](heldRate) } : {}),
   };
 }
 
@@ -119,8 +281,12 @@ export async function runScenario({
   shouldStop = async () => false,
   log = () => undefined,
   outputFile,
+  limitedBy,
+  judge = breakpointOf,
+  command = "docker",
+  abort = true,
 }) {
-  const child = spawn("docker", args, { stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
   let errors = "";
   let output = "";
   for (const stream of [child.stdout, child.stderr])
@@ -149,10 +315,13 @@ export async function runScenario({
   if (code !== 0 && code !== THRESHOLDS_CROSSED && !stoppedBySampler)
     throw new Error(`k6 ended with ${code}: ${errors.trim().slice(-400)}`);
   const result = read();
-  log(`${result.scenario}: ${JSON.stringify(breakpointOf(result))}`);
+  // A run the side sampler stopped did not reach its ceiling, so the ceiling is not the reason it stopped.
+  // A run with no abort rules measures what happens at a fixed rate and has no breakpoint to judge.
+  const breakpoint = abort ? judge(result, stoppedBySampler ? "queue lag" : limitedBy) : null;
+  log(`${result.scenario}: ${JSON.stringify(breakpoint)}`);
   return {
     ...result,
-    breakpoint: breakpointOf(result),
+    breakpoint,
     generatorCpuMax: cpuMax,
     invalid: cpuMax > GENERATOR_CPU_LIMIT,
     stoppedBySampler,

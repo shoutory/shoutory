@@ -13,6 +13,12 @@ const HTTPS_PORT = Number(process.env.SHOUTORY_E2E_HTTPS_PORT ?? "443");
 export const APP_ORIGIN = `https://${APP_HOST}${HTTPS_PORT === 443 ? "" : `:${HTTPS_PORT}`}`;
 const ROLES = ["owner", "app", "worker", "auth", "readonly"] as const;
 const FILES = ["-f", "docker/compose.yml", "-f", "e2e/support/compose.e2e.yml"];
+export const COMPOSE_EXTRA_VARIABLE = "SHOUTORY_E2E_COMPOSE_EXTRA";
+
+// A run may name one more compose file, relative to the repository root: the measurement uses it to run the worker as
+// its own service. Every compose call of the run, down included, reads the same list.
+export const composeFiles = (extra = process.env[COMPOSE_EXTRA_VARIABLE]): string[] =>
+  extra ? [...FILES, "-f", extra] : FILES;
 const STACK_TIMEOUT_MS = 600_000;
 
 export interface Stack {
@@ -65,7 +71,7 @@ function runEnvironment(image: string, folders: NodeJS.ProcessEnv): NodeJS.Proce
 }
 
 function compose(project: string, env: NodeJS.ProcessEnv, args: string[], allowFailure = false) {
-  const result = spawnSync("docker", ["compose", "-p", project, ...FILES, ...args], {
+  const result = spawnSync("docker", ["compose", "-p", project, ...composeFiles(), ...args], {
     cwd: ROOT,
     env,
     encoding: "utf8",

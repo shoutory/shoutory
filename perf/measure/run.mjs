@@ -1,7 +1,10 @@
 // The measurement run, started by `.github/workflows/measure.yml` and never by the check command:
 //
-//   node perf/measure/run.mjs <smoke|full> <output folder>
+//   SUITE=<capacity|guarantees> node perf/measure/run.mjs <smoke|full> <output folder>
 //
+// SUITE picks the phases (capacity by default); the guarantees suite runs the API and the worker as two services and reads
+// RECOVERY_RATE, the whole number of sessions a second the recovery phase starts from: it halves that until a 30 s hold stays
+// within the limits, then holds the rate it found while the worker is killed and the database restarted.
 // It builds the production image stack of the e2e job, then runs the phases in order, each with its own deadline: a phase
 // over its deadline ends, is marked incomplete and is not retried. Every raw file goes to the output folder, and
 // `summary.json` is written last. A phase that fails is recorded as failed and the run goes on to the next one.
@@ -23,49 +26,108 @@ import {
   registerFounder,
   session,
 } from "../baseline/api-latency.mjs";
-import { startStackFor } from "../queue-load.mjs";
+import { burstWork, prepareBurst, startStackFor } from "../queue-load.mjs";
 import { measureRoutes, openPortal, ROUTES } from "./api.mjs";
-import { breakpointRow, k6Args, runScenario, SCENARIOS } from "./k6.mjs";
-import { diff, overlaySql, resetStatements, snapshot, startSampler, topStatements } from "./observe.mjs";
-import { createRun, exitCode, guarded, markSkipped, phase, phaseAfter } from "./phases.mjs";
-import { growTo, MEDIA_PER_WORKSPACE, POSTS_PER_WORKSPACE, STEPS, seedMedia } from "./seed.mjs";
+import {
+  breakpointRow,
+  k6Args,
+  maxVusFor,
+  mixedBreakpointOf,
+  mixedPlan,
+  mixedRows,
+  RUNNABLE,
+  runScenario,
+  SCENARIOS,
+  stagesFor,
+} from "./k6.mjs";
+import {
+  diff,
+  overlaySql,
+  recordLoss,
+  resetStatements,
+  snapshot,
+  startSampler,
+  topStatements,
+} from "./observe.mjs";
+import {
+  createRun,
+  exitCode,
+  guarded,
+  markSkipped,
+  phase,
+  phaseAfter,
+  SUITE_MINUTES,
+  TEARDOWN_MINUTES,
+  wholeGuaranteesMinutes,
+  wholeRunMinutes,
+} from "./phases.mjs";
+import {
+  checkSignIn,
+  growTo,
+  MEDIA_PER_WORKSPACE,
+  POSTS_PER_WORKSPACE,
+  passwordHash,
+  SIGN_IN_USERS,
+  STEPS,
+  seedMedia,
+  signInBucketSize,
+  signInSeed,
+} from "./seed.mjs";
 import { buildSummary, firstSaturated, readPrevious } from "./summary.mjs";
+import { burstPhase, control, faultPhase, recoveryPhase, secondNetwork } from "./trouble.mjs";
 import { judgeWeb, measureScreens } from "./web.mjs";
 
-// Minutes each phase may take; k6 is per scenario. A smoke run only proves the workflow, so its limits are short.
-// The approval measurement starts its own stack, schedules posts ten minutes ahead and waits for them to be sent, so
-// even a smoke run needs the stack start plus about fifteen minutes.
-const FULL_MINUTES = { setup: 25, api: 25, web: 35, volume: 60, k6: 15, profile: 20, approval: 30 };
-const SMOKE_MINUTES = { setup: 15, api: 5, web: 10, volume: 10, k6: 3, profile: 0, approval: 30 };
-const TEARDOWN_MINUTES = 5;
+// The capacity suite's sizes: `ramp` is the stage length and the first and last rate of each scenario alone and of the total
+// of the mix. The guarantees suite's `guarantees` is the size of the burst and the times of the disturbances, in the
+// minutes or seconds from the start of their phase; the recovery rate is a workflow input.
 const SCALES = {
   smoke: {
     reads: 20,
     posts: 20,
     steps: [],
-    stage: "10s",
-    rates: [1, 2, 4],
+    ramp: { seconds: 10, alone: [1, 4], mixed: [10, 40] },
     screens: 4,
     runs: 1,
-    minutes: SMOKE_MINUTES,
+    guarantees: {
+      burst: 30,
+      recoveryMinutes: 4,
+      killAtMinute: 0.5,
+      workerDownSeconds: 10,
+      restartAtMinute: 1.5,
+      leadSeconds: 10,
+      faultSeconds: 40,
+      tailSeconds: 20,
+    },
   },
   full: {
-    minutes: FULL_MINUTES,
     reads: 200,
     posts: POSTS,
     steps: STEPS,
-    stage: "60s",
-    rates: [5, 10, 20, 40, 80, 160],
+    ramp: { seconds: 60, alone: [5, 1280], mixed: [5, 1280] },
     screens: Infinity,
     runs: 3,
+    guarantees: {
+      burst: 3000,
+      recoveryMinutes: 20,
+      killAtMinute: 3,
+      workerDownSeconds: 30,
+      restartAtMinute: 7,
+      leadSeconds: 30,
+      faultSeconds: 360,
+      tailSeconds: 60,
+    },
   },
 };
+const DEFAULT_RECOVERY_RATE = 40;
+const SECOND_NETWORK_CHANNELS = 5;
 // What this run does not do, each with its reason: the first is the profile phase.
 const NOT_RUN = [
   ["profile pass", "deferred: the stack cannot start the app with the profiler options yet"],
   ["k6 browsing, two instances", "deferred: the stack runs one app instance"],
   ["k6 publishing, two instances", "deferred: the stack runs one app instance"],
 ];
+const COMPOSE_SPLIT = "perf/measure/compose.measure.yml";
+const SIGN_IN_PASSWORD = "load-signin-password-1";
 const CLAIM_LAG_STOP_S = 60;
 const SLIM_SOURCES = 20;
 const SHARES = { database: 200, app: 200 };
@@ -108,13 +170,17 @@ async function observed(run, world, name, work) {
 
 const connect = async (world, password) => {
   const client = new Client({ host: world.databaseHost, user: "postgres", password, database: "shoutory" });
+  recordLoss(client, world.lost);
   await client.connect();
   return client;
 };
 
+// Waits until `check` answers true for at most `seconds`, and answers how many tries failed first.
 async function waitFor(check, what, seconds = 120) {
+  let failed = 0;
   for (let left = seconds; left > 0; left -= 2) {
-    if (await check().catch(() => false)) return;
+    if (await check().catch(() => false)) return failed;
+    failed += 1;
     await sleep(2000);
   }
   throw new Error(`${what} did not come up in ${seconds} s`);
@@ -130,6 +196,7 @@ async function applyOverlay(world, password) {
   await again.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
   await again.end();
   docker("restart", world.app);
+  if (world.worker) docker("restart", world.worker);
   await waitFor(async () => (await fetch(`${APP_URL}/api/v1/workspaces`)).status > 0, "the app");
 }
 
@@ -137,7 +204,7 @@ function pinCores(world) {
   const cores = Number(docker("info", "--format", "{{.NCPU}}"));
   if (cores < 4) return `only ${cores} cores: no pinning`;
   docker("update", "--cpuset-cpus", "0-1", world.database);
-  docker("update", "--cpuset-cpus", "2-3", world.app);
+  for (const app of [world.app, world.worker]) if (app) docker("update", "--cpuset-cpus", "2-3", app);
   return "database on cores 0-1, app on cores 2-3";
 }
 
@@ -165,19 +232,24 @@ async function helperPerson() {
   }
 }
 
-async function setup(run, world) {
-  const selftest = spawnSync(process.execPath, ["--test", "perf/measure/web.selftest.mjs"], {
-    encoding: "utf8",
-  });
-  world.selftest = selftest.status === 0;
-  run.write("selftest.json", {
-    passed: world.selftest,
-    output: `${selftest.stdout}${selftest.stderr}`.slice(-2000),
-  });
+async function setup(run, world, suite) {
+  if (suite === "capacity") {
+    const selftest = spawnSync(process.execPath, ["--test", "perf/measure/web.selftest.mjs"], {
+      encoding: "utf8",
+    });
+    world.selftest = selftest.status === 0;
+    run.write("selftest.json", {
+      passed: world.selftest,
+      output: `${selftest.stdout}${selftest.stderr}`.slice(-2000),
+    });
+  }
   assertAlone();
+  // The guarantees suite runs the API and the worker as two services; the capacity suite keeps the one `all` service.
+  if (suite === "guarantees") process.env[world.stackModule.COMPOSE_EXTRA_VARIABLE] = COMPOSE_SPLIT;
   const { files, stack } = await startStackFor(world.stackModule, world.simulatorModule);
   Object.assign(world, { files, stack });
   world.app = containerOf(stack.project, "shoutory");
+  if (suite === "guarantees") world.worker = containerOf(stack.project, "worker");
   world.database = containerOf(stack.project, "postgres");
   world.databaseHost = docker(
     "inspect",
@@ -199,6 +271,7 @@ async function setup(run, world) {
     "INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb) ON CONFLICT DO NOTHING",
   );
   world.refill = refillBuckets(world.database);
+  if (suite === "guarantees") return setupGuarantees(run, world);
   const org = (await call("POST", "/api/v1/organizations", { name: "perf org 1", type: "agency" })).json.data;
   const first = (
     await call("POST", "/api/v1/workspaces", {
@@ -212,6 +285,16 @@ async function setup(run, world) {
   world.sources = await seedBase(run, world);
   world.helper = await helperPerson();
   log(`setup done: ${world.sources.length} workspaces seeded; ${run.pinning}`);
+}
+
+// The guarantees suite needs no seeded volume: the helper person, the workspaces of the first network and those of a second.
+async function setupGuarantees(run, world) {
+  world.helper = await helperPerson();
+  world.targets = await connectedTargets(world);
+  world.otherTargets = await secondNetwork(world, SECOND_NETWORK_CHANNELS);
+  log(
+    `setup done: ${world.targets.length} and ${world.otherTargets.length} connected channels; ${run.pinning}`,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -441,77 +524,166 @@ async function connectedTargets(world) {
   return targets;
 }
 
-async function k6Phase(run, world, { deadline }) {
+// Users made by one insert, not through sign-up, which is limited per address by design. Each sign-in they make leaves a
+// session row and an audit row, and the audit log is insert-only, so these rows stay in the database.
+async function seedSignInUsers(world) {
+  const emails = Array.from({ length: SIGN_IN_USERS }, (_, number) => `load-signin-${number}@e2e.test`);
+  await world.client.query(signInSeed(emails, await passwordHash(SIGN_IN_PASSWORD)));
+  return { emails, password: SIGN_IN_PASSWORD };
+}
+
+// One sign-in as k6 sends it; the answer's status. A forwarded address is sent only when the request has one.
+const signInStatus = (origin) => async (one) =>
+  (
+    await fetch(`${APP_URL}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "x-shoutory-client": "web",
+        ...(one.forwardedFor ? { "x-forwarded-for": one.forwardedFor } : {}),
+      },
+      body: one.body,
+      signal: AbortSignal.timeout(30_000),
+    })
+  ).status;
+
+// A work folder for k6 with the sessions' cookie, the workspaces the load spreads over and the sign-in users, and the folder
+// the results go to. The targets file holds the session cookie and the sign-in password, so it never reaches the uploaded
+// files: it is removed when `body` ends.
+async function withK6Work(run, world, body) {
   const { APP_ORIGIN } = await import("../../e2e/support/stack.ts");
   const work = join(run.out, "k6-work");
   const results = join(run.out, "k6");
   mkdirSync(work, { recursive: true });
   mkdirSync(results, { recursive: true });
+  world.targets ??= await connectedTargets(world);
+  if (!world.loginUsers) {
+    world.loginUsers = await seedSignInUsers(world);
+    await checkSignIn(signInStatus(APP_ORIGIN), world.loginUsers, await signInBucketSize(world.client));
+  }
   writeFileSync(
     join(work, "targets.json"),
-    JSON.stringify({ cookies: [world.helper], targets: await connectedTargets(world) }),
+    JSON.stringify({ cookies: [world.helper], targets: world.targets, signIn: world.loginUsers }),
   );
-  // The targets file holds the session cookie, so it never reaches the uploaded files.
   try {
-    return await k6Scenarios(run, world, { deadline, origin: APP_ORIGIN, work, results });
+    return await body({ origin: APP_ORIGIN, work, results });
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
-async function k6Scenarios(run, world, { deadline, origin, work, results }) {
-  const stages = run.scale.rates.map((target) => ({ duration: run.scale.stage, target }));
+const k6Phase = (run, world, { deadline }) =>
+  withK6Work(run, world, (where) => k6Scenarios(run, world, { deadline, ...where }));
+
+// One k6 run to its end, to its own abort or until `shouldStop` says stop. The judge reads the result file.
+const k6Name = (scenario) => `measure-k6-${scenario}`;
+
+function k6Invoke(run, { origin, work, results, scenario, plan, abort, limitedBy, judge, shouldStop }) {
+  const name = k6Name(scenario);
+  return runScenario({
+    name,
+    log,
+    args: k6Args({
+      image: IMAGES.k6,
+      scenario,
+      plan,
+      abort,
+      baseUrl: APP_URL.replace("localhost", "127.0.0.1"),
+      origin,
+      workDir: resolve(work),
+      outDir: resolve(results),
+      scriptDir: resolve("perf/measure/k6"),
+      name,
+      user: process.getuid ? `${process.getuid()}:${process.getgid()}` : undefined,
+    }),
+    limitedBy,
+    judge,
+    abort,
+    outputFile: join(run.out, `k6-${scenario}.log`),
+    read: () => JSON.parse(readFileSync(join(results, `${scenario}.json`), "utf8")),
+    shouldStop,
+  });
+}
+
+// A k6 run of the capacity suite (a scenario alone, or `mixed`) with the container sampler and the database observer
+// around it; `plan` and `limitedBy` come from the stages the run was given.
+async function k6Run(run, world, { queueBound, ...options }) {
+  const { scenario } = options;
+  const samples = [];
+  const stopSampling = sampleContainers(world, samples, Date.now());
+  try {
+    const result = await observed(run, world, `k6-${scenario}`, () =>
+      k6Invoke(run, {
+        ...options,
+        shouldStop: async () => queueBound && (await claimLagSeconds(world.watch)) > CLAIM_LAG_STOP_S,
+      }),
+    );
+    const saturated = firstSaturated(samples, SHARES);
+    run.bottleneck ??= saturated?.name ?? null;
+    run.breakpoints[scenario] = {
+      ...result.breakpoint,
+      generatorCpuMax: result.generatorCpuMax,
+      invalid: result.invalid,
+      saturated,
+    };
+    run.write(`k6-${scenario}.json`, { ...result, containerCpu: samples });
+    return run.breakpoints[scenario];
+  } finally {
+    stopSampling();
+  }
+}
+
+// The scenarios alone, signing in last, then all of them together at fixed shares of one total rate.
+async function k6Scenarios(run, world, { deadline, ...where }) {
+  const { seconds, alone, mixed } = run.scale.ramp;
+  const minutes = run.scale.minutes;
   run.constrained = "the load generator is not pinned and shares the cores of the app";
-  const skipped = [];
+  run.breakpoints.order = `alone, signing in last: ${RUNNABLE.map((one) => one.name).join(", ")}; then mixed`;
+  const { stages, limitedBy } = stagesFor({
+    start: alone[0],
+    ceiling: alone[1],
+    seconds,
+    minutes: minutes.k6,
+  });
   for (const scenario of SCENARIOS) {
     if (scenario.reason) {
-      skipped.push({ scenario: scenario.name, reason: scenario.reason });
       run.rows.push({ name: `k6 ${scenario.name} breakpoint`, value: null, notRun: scenario.reason });
       continue;
     }
     if (Date.now() > deadline) return { incomplete: `the deadline passed before ${scenario.name}` };
-    const name = `measure-k6-${scenario.name}`;
-    const samples = [];
-    const began = Date.now();
-    const stopSampling = sampleContainers(world, samples, began);
-    try {
-      const result = await observed(run, world, `k6-${scenario.name}`, () =>
-        runScenario({
-          name,
-          log,
-          args: k6Args({
-            image: IMAGES.k6,
-            scenario: scenario.name,
-            stages,
-            baseUrl: APP_URL.replace("localhost", "127.0.0.1"),
-            origin,
-            workDir: resolve(work),
-            outDir: resolve(results),
-            scriptDir: resolve("perf/measure/k6"),
-            name,
-            user: process.getuid ? `${process.getuid()}:${process.getgid()}` : undefined,
-          }),
-          outputFile: join(run.out, `k6-${scenario.name}.log`),
-          read: () => JSON.parse(readFileSync(join(results, `${scenario.name}.json`), "utf8")),
-          shouldStop: async () =>
-            scenario.name !== "browsing" && (await claimLagSeconds(world.watch)) > CLAIM_LAG_STOP_S,
-        }),
-      );
-      const saturated = firstSaturated(samples, SHARES);
-      run.bottleneck ??= saturated?.name ?? null;
-      run.breakpoints[scenario.name] = {
-        ...result.breakpoint,
-        generatorCpuMax: result.generatorCpuMax,
-        invalid: result.invalid,
-        saturated,
-      };
-      run.rows.push(breakpointRow(scenario.name, run.breakpoints[scenario.name]));
-      run.write(`k6-${scenario.name}.json`, { ...result, containerCpu: samples });
-    } finally {
-      stopSampling();
-    }
+    const plan = { [scenario.name]: { stages, maxVus: maxVusFor(scenario.name, stages.at(-1).target) } };
+    const found = await k6Run(run, world, {
+      ...where,
+      scenario: scenario.name,
+      plan,
+      limitedBy,
+      queueBound: !["browsing", "signingIn"].includes(scenario.name),
+    });
+    run.rows.push(breakpointRow(scenario.name, found));
   }
-  run.breakpoints.skipped = skipped;
+  run.breakpoints.skipped = SCENARIOS.filter((one) => one.reason).map((one) => ({
+    scenario: one.name,
+    reason: one.reason,
+  }));
+  if (Date.now() > deadline) {
+    run.rows.push({
+      name: "k6 mixed breakpoint",
+      value: null,
+      notRun: "the phase deadline passed before it",
+    });
+    return { incomplete: "the deadline passed before mixed" };
+  }
+  const total = stagesFor({ start: mixed[0], ceiling: mixed[1], seconds, minutes: minutes.mixed });
+  const found = await k6Run(run, world, {
+    ...where,
+    scenario: "mixed",
+    plan: mixedPlan({ stages: total.stages }),
+    limitedBy: total.limitedBy,
+    judge: mixedBreakpointOf,
+    queueBound: true,
+  });
+  run.rows.push(...mixedRows(found));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -538,27 +710,72 @@ const unhealthy = (run) => run.phases.some((one) => one.status === "failed" || o
 const closing = (client) => Promise.race([client?.end().catch(() => undefined), sleep(10_000)]);
 
 // The phases that need the stack, in order; the stack and its connections are closed whatever happens.
-async function withStack(run) {
+// What the phases of the guarantees suite use of the run: the observer, a new database connection after a restart, and k6.
+function troubleWorld(run, world, recoveryRate) {
+  world.recoveryRate = recoveryRate;
+  world.sleep = sleep;
+  world.call = call;
+  world.docker = docker;
+  world.burst = { prepare: prepareBurst, work: burstWork };
+  world.control = (body) => control(world.simulatorModule.simulators(), body);
+  world.stopK6 = (scenario) => spawnSync("docker", ["stop", "--time", "5", k6Name(scenario)]);
+  world.observed = (name, work) => observed(run, world, name, work);
+  world.lost = [];
+  // The old clients are dead with the restart and are replaced, not ended. Answers how many tries failed before the database
+  // took a connection; the wait is bounded.
+  world.reconnect = async () => {
+    const { SHOUTORY_POSTGRES_PASSWORD: password } = process.env;
+    const tries = await waitFor(
+      async () => (await connect(world, password)).end().then(() => true),
+      "the database",
+    );
+    [world.client, world.watch] = [await connect(world, password), await connect(world, password)];
+    return tries;
+  };
+}
+
+const capacityPhases = (run, world, minutes) => [
+  ["api", minutes.api, () => apiPhase(run, world)],
+  ["web", minutes.web, (limits) => webPhase(run, world, limits)],
+  ["volume", minutes.volume, (limits) => volumePhase(run, world, limits)],
+  ["k6", minutes.k6 * RUNNABLE.length + minutes.mixed, (limits) => k6Phase(run, world, limits)],
+];
+
+// The recovery and the fault phases drive k6 through `world.k6Invoke`, set up with the work folder for the phase's length.
+const guaranteesPhases = (run, world, minutes) => {
+  const withK6 = (phaseWork) => (limits) =>
+    withK6Work(run, world, (where) => {
+      world.k6Invoke = (options) => k6Invoke(run, { ...where, ...options });
+      return phaseWork(run, world, limits);
+    });
+  return [
+    ["burst", minutes.burst, (limits) => burstPhase(run, world, limits)],
+    ["recovery", minutes.recovery, withK6(recoveryPhase)],
+    ["fault", minutes.fault, withK6(faultPhase)],
+  ];
+};
+
+// The phases that need the stack, in order; the stack and its connections are closed whatever happens.
+async function withStack(run, suite) {
   const world = {};
   const environment = { ...process.env };
   try {
     world.stackModule = await import("../../e2e/support/stack.ts");
     world.simulatorModule = await import("../../e2e/fixtures/simulators.ts");
+    const ledger = await import("../../e2e/support/control.ts");
+    [world.rows, world.seen, world.say] = [ledger.ledgerRows, ledger.seen, ledger.say];
     const minutes = run.scale.minutes;
-    await phase(run, "setup", minutes.setup, () => setup(run, world));
-    const measuring = [
-      ["api", minutes.api, () => apiPhase(run, world)],
-      ["web", minutes.web, (limits) => webPhase(run, world, limits)],
-      ["volume", minutes.volume, (limits) => volumePhase(run, world, limits)],
-      ["k6", minutes.k6 * SCENARIOS.length, (limits) => k6Phase(run, world, limits)],
-    ];
+    troubleWorld(run, world, run.recoveryRate);
+    await phase(run, "setup", minutes.setup, () => setup(run, world, suite));
+    const measuring =
+      suite === "capacity" ? capacityPhases(run, world, minutes) : guaranteesPhases(run, world, minutes);
     for (const [name, minutes, work] of measuring) {
       await phaseAfter(run, "setup", name, minutes, work);
     }
-    for (const [name, reason] of NOT_RUN) {
-      run.rows.push({ name, value: null, notRun: reason });
+    if (suite === "capacity") {
+      for (const [name, reason] of NOT_RUN) run.rows.push({ name, value: null, notRun: reason });
+      markSkipped(run, "profile", minutes.profile, NOT_RUN[0][1]);
     }
-    markSkipped(run, "profile", minutes.profile, NOT_RUN[0][1]);
   } finally {
     if (world.stack && unhealthy(run)) saveStackLogs(run, world);
     await Promise.all([world.client, world.watch].map((client) => closing(client)));
@@ -584,20 +801,27 @@ function approvalPhase(run, { deadline }) {
   run.write("approval.json", JSON.parse(ran.stdout));
 }
 
-// Every phase at its limit, the approval child and the teardown: nothing legitimate runs longer.
-const wholeRunMinutes = (minutes) =>
-  minutes.setup +
-  minutes.api +
-  minutes.web +
-  minutes.volume +
-  minutes.k6 * SCENARIOS.length +
-  minutes.approval +
-  TEARDOWN_MINUTES;
+const wholeMinutes = (scale, suite) =>
+  suite === "capacity"
+    ? wholeRunMinutes(scale.minutes, RUNNABLE.length)
+    : wholeGuaranteesMinutes(scale.minutes);
+
+// The suite and the recovery rate come from the environment, which is where the workflow puts its inputs.
+function chosen(scaleName) {
+  const suite = process.env.SUITE ?? "capacity";
+  if (!SUITE_MINUTES[suite])
+    throw new Error(`unknown suite ${suite}: ${Object.keys(SUITE_MINUTES).join(", ")}`);
+  const rate = Number(process.env.RECOVERY_RATE ?? DEFAULT_RECOVERY_RATE);
+  if (!Number.isInteger(rate) || rate < 1)
+    throw new Error("RECOVERY_RATE is a whole number of sessions a second");
+  return { suite, rate, scale: { ...SCALES[scaleName], minutes: SUITE_MINUTES[suite][scaleName] } };
+}
 
 async function main() {
   const [scaleName, out] = process.argv.slice(2);
-  const scale = SCALES[scaleName];
-  if (!scale || !out) throw new Error("usage: node perf/measure/run.mjs <smoke|full> <output folder>");
+  if (!SCALES[scaleName] || !out)
+    throw new Error("usage: node perf/measure/run.mjs <smoke|full> <output folder>");
+  const { suite, rate, scale } = chosen(scaleName);
   mkdirSync(out, { recursive: true });
   const previous = readPrevious(PREVIOUS_SUMMARY);
   const run = createRun({
@@ -605,7 +829,7 @@ async function main() {
     out,
     disk: existsSync("/mnt") ? "/mnt" : ".",
     freeGiB,
-    minutes: wholeRunMinutes(scale.minutes) - TEARDOWN_MINUTES,
+    minutes: wholeMinutes(scale, suite) - TEARDOWN_MINUTES,
     build: (one) =>
       buildSummary({
         rows: one.rows,
@@ -615,20 +839,34 @@ async function main() {
         constrained: one.constrained,
         statements: one.statements.slice(0, 20),
         previous,
-        machine: { ...machine(), pinning: one.pinning ?? null, scale: scaleName },
+        machine: {
+          ...machine(),
+          pinning: one.pinning ?? null,
+          scale: scaleName,
+          suite,
+          ...(suite === "guarantees"
+            ? {
+                recoveryRatePerSecond: rate,
+                recoveryRateUsed: one.recoveryFound?.rate ?? null,
+                recoveryRatesTried: one.recoveryFound?.tried ?? [],
+              }
+            : {}),
+        },
       }),
   });
+  run.recoveryRate = rate;
   // Whatever keeps this process alive (a browser, a connection, a child), the run ends by its own limit.
   const watchdog = setTimeout(() => {
     run.failed = "the run did not end within its limit";
     run.flush();
     process.exit(1);
-  }, wholeRunMinutes(scale.minutes) * 60_000).unref();
+  }, wholeMinutes(scale, suite) * 60_000).unref();
   await guarded(run, async () => {
-    await withStack(run);
-    await phaseAfter(run, "setup", "approval", scale.minutes.approval, (limits) =>
-      approvalPhase(run, limits),
-    );
+    await withStack(run, suite);
+    if (suite === "capacity")
+      await phaseAfter(run, "setup", "approval", scale.minutes.approval, (limits) =>
+        approvalPhase(run, limits),
+      );
   }).catch((error) => log(`the run failed: ${error.message}`));
   clearTimeout(watchdog);
   process.exit(exitCode(run));

@@ -81,6 +81,9 @@ export function buildSummary(run) {
     constrained: { value: Boolean(run.constrained), reason: run.constrained ?? null },
     rows: run.rows.map((one) => ({
       ...one,
+      ...(run.constrained && one.floorIfConstrained
+        ? { floor: `a floor, not the product's ceiling: ${run.constrained}` }
+        : {}),
       verdict: verdictOf(one),
       delta: byName.get(one.name) ?? null,
     })),

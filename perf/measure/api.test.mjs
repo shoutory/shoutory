@@ -5,28 +5,25 @@ import { judgeRoute, measureRoutes, openPortal, ROUTES } from "./api.mjs";
 
 const IDS = { organization: "org-1", workspace: "ws-1" };
 
-// A small server whose answer to each path takes the time its table gives.
-async function serve(delays) {
+// A small server that answers every path at once. The time a call reports is the one its table gives, as the helper of the
+// run reports the time it measured, so no judgement here depends on how busy this machine is.
+async function serve(durations) {
   const seen = [];
   const server = createServer((request, response) => {
-    const path = request.url.split("?")[0];
     seen.push(request.url);
-    setTimeout(() => {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ nonce: "n1", data: [] }));
-    }, delays[path] ?? 0);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ nonce: "n1", data: [] }));
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, path, body, cookie) => {
-    const started = performance.now();
     const answer = await fetch(base + path, {
       method,
       headers: { cookie: cookie ?? "", "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const json = await answer.json();
-    return { ms: performance.now() - started, jar: ["k=1"], json };
+    return { ms: durations[path.split("?")[0]] ?? 0, jar: ["k=1"], json };
   };
   return { call, seen, stop: () => server.close() };
 }

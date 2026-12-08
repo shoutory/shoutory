@@ -129,12 +129,14 @@ describe("the cap on items", () => {
 });
 
 describe("the range of the read", () => {
-  const at = (ms: number) => encodeURIComponent(new Date(Date.now() + ms).toISOString());
+  const instant = (ms: number, now: number) => encodeURIComponent(new Date(now + ms).toISOString());
   const DAY = 86_400_000;
-  const edge = (fromMs: number, toMs: number) =>
-    fx.request(`${base(ws)}?from=${at(fromMs)}&to=${at(toMs)}`, {
+  const edge = (fromMs: number, toMs: number) => {
+    const now = Date.now();
+    return fx.request(`${base(ws)}?from=${instant(fromMs, now)}&to=${instant(toMs, now)}`, {
       headers: { cookie: user("viewer").cookie },
     });
+  };
 
   it.each([
     ["62 days passes", 0, 62 * DAY, 200],

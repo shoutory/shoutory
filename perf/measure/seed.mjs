@@ -4,6 +4,9 @@
 // the same function for every table, so the foreign keys between copied tables stay whole. Tables whose rows must never
 // be copied are skipped with a stated reason: tokens and secrets, the ledger and the event logs, mail and notifications.
 
+import { randomBytes, scrypt } from "node:crypto";
+import { signInRequest } from "./k6/sign-in.js";
+
 const SKIP_REASONS = new Map([
   ["app.channel_credentials", "sealed secrets are never copied"],
   ["app.oauth_flows", "a flow holds a one-time state"],
@@ -309,3 +312,65 @@ export async function growTo(client, { sources, target }) {
     databaseBytes: Number(size),
   };
 }
+
+export const SIGN_IN_USERS = 200;
+
+/**
+ * The hash the app stores for a password, in its own format (a salt, a colon and the scrypt key with the library's
+ * parameters, N 16384, r 16, p 1, 64 bytes, the password normalised to NFKC). It is computed once and shared by every
+ * seeded user, so the sign-in load pays the real password check without a sign-up for each user.
+ */
+export function passwordHash(password) {
+  const salt = randomBytes(16).toString("hex");
+  return new Promise((done, fail) => {
+    scrypt(
+      password.normalize("NFKC"),
+      salt,
+      64,
+      { N: 16384, r: 16, p: 1, maxmem: 128 * 16384 * 16 * 2 },
+      (error, key) => (error ? fail(error) : done(`${salt}:${key.toString("hex")}`)),
+    );
+  });
+}
+
+/** How many sign-ins one address may make before the app limits it, from the app's own limit function in the database. */
+export async function signInBucketSize(client) {
+  const { rows } = await client.query("SELECT capacity FROM app.bucket_limits('login_ip')");
+  if (rows.length !== 1) throw new Error("the database does not define a per-address sign-in limit");
+  return Number(rows[0].capacity);
+}
+
+/**
+ * The check before the sign-in load: one real sign-in with no forwarded address, then one more forwarded sign-in than the
+ * per-address bucket holds, each from a distinct made-up address, must all answer 200. An app that ignores the forwarded
+ * address counts them all against one peer and limits the last, and the load would then measure the limiter, not the
+ * password check. `post` sends one request and answers its status.
+ */
+export async function checkSignIn(post, users, bucketSize) {
+  const { email, body } = signInRequest(0, users);
+  const real = await post({ email, body, forwardedFor: null });
+  if (real !== 200)
+    throw new Error(
+      `the seeded user could not sign in (status ${real}): the shared hash, the verified flag or the password do not match what the app checks`,
+    );
+  for (let iteration = 0; iteration <= bucketSize; iteration += 1) {
+    const one = signInRequest(iteration, users);
+    const status = await post(one);
+    if (status !== 200)
+      throw new Error(
+        `a sign-in from the forwarded address ${one.forwardedFor} answered ${status}: the app does not take the forwarded address as the client's, so the per-address limiter would limit the load`,
+      );
+  }
+}
+
+/** One statement that adds a verified user and its credential account for each (lower-case) email, all with one hash. */
+export const signInSeed = (emails, hash) => ({
+  text: `WITH made AS (
+    INSERT INTO auth."user" (name, email, email_verified)
+    SELECT 'Load user', email, true FROM unnest($1::text[]) AS email
+    RETURNING id
+  )
+  INSERT INTO auth.account (account_id, provider_id, user_id, password)
+  SELECT id, 'credential', id, $2 FROM made`,
+  values: [emails, hash],
+});

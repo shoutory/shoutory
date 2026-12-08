@@ -29,6 +29,27 @@ test("a run that shared cores between the load generator and the app says it is 
   assert.deepEqual(buildSummary({ rows: [], phases: [] }).constrained, { value: false, reason: null });
 });
 
+test("a mixed breakpoint measured while k6 shared the app's cores reads as a floor, not a ceiling", () => {
+  const rows = [
+    { name: "k6 mixed breakpoint", value: 40, pass: true, floorIfConstrained: true },
+    { name: "k6 browsing breakpoint", value: 80, pass: true },
+  ];
+  const constrained = buildSummary({ rows, phases: [], constrained: "k6 shares the app's cores" }).rows;
+  assert.match(constrained[0].floor, /floor, not the product's ceiling/);
+  assert.equal(constrained[1].floor, undefined);
+  assert.equal(buildSummary({ rows, phases: [] }).rows[0].floor, undefined);
+});
+
+test("a mixed run that did not run reads 'not run' with its reason", () => {
+  const built = buildSummary({
+    rows: [{ name: "k6 mixed breakpoint", value: null, notRun: "the phase deadline passed first" }],
+    phases: [],
+  });
+  assert.deepEqual(built.notRun, [
+    { name: "k6 mixed breakpoint", reason: "the phase deadline passed first" },
+  ]);
+});
+
 const SHARES = { database: 200, app: 200 };
 test("the bottleneck is the first container to reach 90 percent of its share, and none when no one did", () => {
   const samples = [

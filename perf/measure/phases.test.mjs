@@ -3,7 +3,45 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createRun, exitCode, guarded, phase, phaseAfter } from "./phases.mjs";
+import { RUNNABLE } from "./k6.mjs";
+import {
+  createRun,
+  exitCode,
+  guarded,
+  phase,
+  phaseAfter,
+  SUITE_MINUTES,
+  wholeRunMinutes,
+} from "./phases.mjs";
+
+const workflow = readFileSync(new URL("../../.github/workflows/measure.yml", import.meta.url), "utf8");
+// The step timeout of the full scale, as the workflow states it.
+const FULL_STEP_MINUTES = Number(/\|\| \(inputs\.scale == 'full' && (\d+) \|\|/.exec(workflow)?.[1]);
+
+// The stack file reads TypeScript imports without an extension, which the baseline helpers' loader hook resolves.
+await import("../baseline/api-latency.mjs");
+const { composeFiles } = await import("../../e2e/support/stack.ts");
+
+test("the stack takes one more compose file only when the run names it, after the two it always uses", () => {
+  const always = ["-f", "docker/compose.yml", "-f", "e2e/support/compose.e2e.yml"];
+  assert.deepEqual(composeFiles(""), always);
+  assert.deepEqual(composeFiles("perf/measure/compose.measure.yml"), [
+    ...always,
+    "-f",
+    "perf/measure/compose.measure.yml",
+  ]);
+});
+
+test("the capacity suite's phase minutes sum under the workflow's step timeout, counting only the scenarios that run", () => {
+  const alone = RUNNABLE.length;
+  assert.equal(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone), 280);
+  assert.ok(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone) < FULL_STEP_MINUTES);
+  assert.equal(
+    wholeRunMinutes(SUITE_MINUTES.capacity.full, alone + 1) -
+      wholeRunMinutes(SUITE_MINUTES.capacity.full, alone),
+    SUITE_MINUTES.capacity.full.k6,
+  );
+});
 
 function newRun(extra = {}) {
   const out = mkdtempSync(join(tmpdir(), "measure-phases-"));

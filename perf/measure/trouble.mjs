@@ -1,0 +1,409 @@
+// The phases of the guarantees suite, run against the stack with the API and the worker as two services: a burst of posts
+// all due in one minute, load while the worker is killed and the database restarted, and load while one provider network
+// fails. What they conclude is in `guarantees.mjs`; the phases only observe. They return rows through `run.rows` and throw
+// when a guarantee is broken, so the phase is recorded as failed. Everything a phase reaches outside itself (the database,
+// the simulators, Docker, the API, k6, the clock's waits) comes from the `world` the run built.
+import {
+  baselineRow,
+  burstRows,
+  commitsAfterRow,
+  drainRow,
+  faultLandedRow,
+  faultRows,
+  faultStep,
+  neverResentRow,
+  neverTwiceRow,
+  recoveredAfter,
+  recoveryRows,
+  resentAfterPossible,
+  windowsBefore,
+  windowsHeld,
+  windowsOf,
+  workerBackAfter,
+} from "./guarantees.mjs";
+import { maxVusFor, mixedPlan } from "./k6.mjs";
+
+const until = (world, at) => world.sleep(at - Date.now());
+const FAULT_API_RATE = 10;
+const DRAIN_POLL_MS = 5000;
+const DRAIN_LIMIT_MS = 300_000;
+const OPEN_STATES = "('pending', 'claimed', 'processing', 'dispatching', 'retry_wait')";
+const CONNECT_BUCKETS =
+  "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')";
+const UUID = /^[0-9a-f-]{36}$/;
+
+const failedRows = (rows) => rows.filter((one) => !one.pass).map((one) => one.name);
+
+function finish(run, name, rows, detail) {
+  run.rows.push(...rows);
+  run.write(`${name}.json`, { rows, ...detail });
+  const failed = failedRows(rows);
+  if (failed.length > 0) throw new Error(`${name} broke a guarantee: ${failed.join(", ")}`);
+}
+
+// Nothing twice and nothing resent, read from the ledger and the simulators after a phase. `exact` is for a phase with no
+// disturbance, where the simulators' effects must be exactly the published variants. `since` (a time in ms) is when a
+// disturbance ended: some commit must have been attempted after it, so a worker that publishes nothing cannot pass.
+async function ledgerVerdicts(world, label, exact, since = null) {
+  const attempts = world
+    .rows("SELECT operation_id, attempt_no, step, effect FROM app.operation_attempts WHERE step = 'commit'")
+    .map(([operation, number, step, effect]) => ({ operation, number: Number(number), step, effect }));
+  const taken = Map.groupBy(
+    attempts.filter((one) => one.effect !== "none"),
+    (one) => one.operation,
+  );
+  const effects = Object.values(await world.seen()).reduce((sum, one) => sum + one.effects, 0);
+  const published = Number(world.rows("SELECT count(*) FROM app.operations WHERE state = 'published'")[0][0]);
+  return [
+    neverTwiceRow(label, {
+      effects,
+      effectOps: taken.size,
+      published,
+      doubleOps: [...taken].filter(([, list]) => list.length > 1).map(([operation]) => operation),
+      exact,
+    }),
+    neverResentRow(resentAfterPossible(attempts)),
+    ...(since === null
+      ? []
+      : [
+          commitsAfterRow(
+            label,
+            Number(
+              world.rows(
+                `SELECT count(*) FROM app.operation_attempts WHERE step = 'commit' AND started_at > to_timestamp(${since / 1000})`,
+              )[0][0],
+            ),
+          ),
+        ]),
+  ];
+}
+
+/** Thousands of posts all due in the same minute: how late each publish starts, and that none is missed, failed or sent twice. */
+export async function burstPhase(run, world) {
+  const count = run.scale.guarantees.burst;
+  const due = new Date(Math.ceil((Date.now() + 150_000 + count * 150) / 60_000) * 60_000);
+  const prepared = await world.burst.prepare(
+    { cookie: world.helper, targets: world.targets },
+    count,
+    due.toISOString().slice(0, 16),
+  );
+  if (prepared.scheduled !== count)
+    throw new Error(`${prepared.scheduled} of ${count} posts were scheduled: ${prepared.errors.join("; ")}`);
+  await until(world, due.getTime() - 20_000);
+  const work = await world.observed("burst", () => world.burst.work({ rows: world.rows }, due, prepared));
+  const states = work.operationStates;
+  finish(
+    run,
+    "burst",
+    [
+      ...burstRows({
+        lateness: work.claimDelaySeconds,
+        scheduled: count,
+        published: states.published ?? 0,
+        missed: states.missed ?? 0,
+        failed: states.failed ?? 0,
+      }),
+      ...(await ledgerVerdicts(world, "burst", true)),
+    ],
+    { work },
+  );
+}
+
+// Seconds from `startedAt` to the first attempt after it; null when no attempt came.
+const firstClaimSeconds = (world, startedAt) => {
+  const at = startedAt / 1000;
+  const [found] = world.rows(
+    `SELECT round(extract(epoch FROM min(started_at) - to_timestamp(${at}))::numeric, 1) FROM app.operation_attempts WHERE started_at > to_timestamp(${at})`,
+  );
+  return found?.[0] ? Number(found[0]) : null;
+};
+
+const CALIBRATION_SECONDS = 30;
+const fixedRate = (rate, seconds) =>
+  Array.from({ length: seconds / 10 }, () => ({ duration: "10s", target: rate }));
+
+// Holds each candidate rate for 30 s, starting at the run's rate and halving down to 1 a second, until the windows are
+// within the limits. The last candidate is the rate to use: the one that held, or the floor when none did.
+async function calibrate(world) {
+  const tried = [];
+  for (let rate = world.recoveryRate; ; rate = Math.max(1, Math.floor(rate / 2))) {
+    const stages = fixedRate(rate, CALIBRATION_SECONDS);
+    let result;
+    try {
+      result = await world.k6Invoke({ scenario: "calibration", plan: mixedPlan({ stages }), abort: false });
+    } catch (error) {
+      world.stopK6("calibration");
+      throw error;
+    }
+    const windows = windowsOf(result);
+    tried.push({ rate, held: windowsHeld(windows), windows });
+    if (tried.at(-1).held || rate === 1) return tried;
+  }
+}
+
+const notRunReason = (calibration, rate) =>
+  calibration.at(-1).held
+    ? `the windows before the kill were outside the limits at ${rate} a second`
+    : `no rate down to 1 a second held the limits for ${CALIBRATION_SECONDS} s`;
+
+/**
+ * Load at a fixed total rate while the worker is killed and, after it is back, the database is restarted. It records how long
+ * the API took to be back after each, the time from the worker's start to its first claim, and that nothing went out twice.
+ * The time is counted from the phase's start; k6 starts a few seconds later, which the windows' ten seconds absorb.
+ */
+export async function recoveryPhase(run, world) {
+  const g = run.scale.guarantees;
+  const calibration = await calibrate(world);
+  const rate = calibration.at(-1).rate;
+  run.recoveryFound = { rate, tried: calibration.map(({ rate: tried, held }) => ({ rate: tried, held })) };
+  const stages = fixedRate(rate, g.recoveryMinutes * 60);
+  const began = Date.now();
+  const events = {};
+  const disturb = async () => {
+    await until(world, began + g.killAtMinute * 60_000);
+    events.killed = Date.now();
+    world.docker("kill", world.worker);
+    await world.sleep(g.workerDownSeconds * 1000);
+    events.started = Date.now();
+    world.docker("start", world.worker);
+    await until(world, began + g.restartAtMinute * 60_000);
+    events.restarted = Date.now();
+    world.docker("restart", world.database);
+    events.reconnectTries = await world.reconnect();
+  };
+  const [result] = await alongside(world, "recovery", [
+    world.k6Invoke({ scenario: "recovery", plan: mixedPlan({ stages }), abort: false }),
+    disturb(),
+  ]);
+  const windows = windowsOf(result);
+  const at = (time) => (time - began) / 1000;
+  const baseline = baselineRow(windowsBefore(windows, g.killAtMinute * 60));
+  const notRun = baseline.pass ? null : notRunReason(calibration, rate);
+  const rows = [
+    baseline,
+    ...recoveryRows({
+      notRun,
+      workerBack: workerBackAfter(windows, at(events.killed), at(events.restarted)),
+      firstClaimSeconds: firstClaimSeconds(world, events.started),
+      databaseBack: recoveredAfter(windows, at(events.restarted)),
+    }),
+    ...(await ledgerVerdicts(world, "recovery", false, events.restarted)),
+  ];
+  const { reconnectTries, ...times } = events;
+  const connections = { lost: world.lost, reconnectTries };
+  finish(run, "recovery", rows, { rate, calibration, events: times, windows, connections });
+}
+
+// A k6 run beside the work of its phase. Every task is waited for, so a failed k6 run never leaves the worker killed, the
+// database restarting or a hold in place behind the phase, then the k6 container is stopped, and the first failure is thrown.
+async function alongside(world, scenario, tasks) {
+  const done = await Promise.allSettled(tasks);
+  world.stopK6(scenario);
+  const failed = done.find((one) => one.status === "rejected");
+  if (failed) throw failed.reason;
+  return done.map((one) => one.value);
+}
+
+const faultDetail = (rows) =>
+  rows.map(([count, p95]) => ({ posts: Number(count), p95Seconds: Number(p95) }))[0] ?? null;
+
+/** One call to the simulators' control listener; its answer is the JSON it sent. */
+export async function control(facts, body) {
+  const answer = await fetch(`http://127.0.0.1:${facts.controlPort}/control`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-control-token": facts.controlToken },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!answer.ok) throw new Error(`the simulators' control answered ${answer.status} to ${String(body.do)}`);
+  return answer.json();
+}
+
+// Each second the step says what to arm, hold or release, from how many requests the faulted network has seen; the hold is
+// always released, whatever happened.
+async function runFaults(world, startedAt, plan) {
+  let armedAtRequests = null;
+  let arms = 0;
+  try {
+    for (let at = 0; at <= plan.seconds; at += 1) {
+      await until(world, startedAt + at * 1000);
+      const { discord } = await world.control({ do: "state" });
+      const step = faultStep({ ...plan, at, requests: discord.requests, armedAtRequests, arms });
+      for (const body of step.calls) await world.control(body);
+      if (step.armed) {
+        armedAtRequests = discord.requests;
+        arms += 1;
+      }
+    }
+  } finally {
+    await world.control({ do: "hold", rule: null });
+  }
+}
+
+const textPost = async (world, target, number) => {
+  const base = `/api/v1/workspaces/${target.workspace}`;
+  const draft = {
+    draft: {
+      variants: [
+        {
+          channel_id: target.channel,
+          locale: null,
+          post_type: "text",
+          text: `fault ${number}`,
+          parts: [],
+          settings: {},
+          media: [],
+        },
+      ],
+    },
+  };
+  const post = (await world.call("POST", `${base}/posts`, draft, world.helper)).json.data;
+  await world.call("POST", `${base}/posts/${post.id}/publish`, {}, world.helper, {
+    "idempotency-key": crypto.randomUUID(),
+  });
+};
+
+// One post a second on each network until `stop`; a failed call is counted, not hidden.
+async function publishLoop(world, stop) {
+  const failed = [];
+  for (let number = 0; Date.now() < stop; number += 1) {
+    const tick = Date.now();
+    await Promise.all(
+      [world.targets, world.otherTargets].map((list) =>
+        textPost(world, list[number % list.length], number).catch((error) =>
+          failed.push(String(error.message).slice(0, 200)),
+        ),
+      ),
+    );
+    await world.sleep(Math.max(0, 1000 - (Date.now() - tick)));
+  }
+  return failed;
+}
+
+async function drained(world, releasedAt) {
+  const samples = [];
+  while (Date.now() - releasedAt <= DRAIN_LIMIT_MS) {
+    samples.push(
+      Number(world.rows(`SELECT count(*) FROM app.operations WHERE state IN ${OPEN_STATES}`)[0][0]),
+    );
+    if (samples.at(-1) === 0) break;
+    await world.sleep(DRAIN_POLL_MS);
+  }
+  return drainRow({ openSamples: samples, seconds: Math.round((Date.now() - releasedAt) / 1000) });
+}
+
+// The 429 and 503 answers the faulted network's commits got since `since` (a time in ms), counted by status from the ledger,
+// since the simulators report how many requests they saw and not what they answered.
+const faultAnswers = (world, since) => {
+  const ids = world.targets.map((one) => one.workspace).filter((id) => UUID.test(id));
+  if (ids.length === 0) return {};
+  return Object.fromEntries(
+    world
+      .rows(
+        `SELECT a.http_status, count(*) FROM app.operation_attempts a
+          WHERE a.step = 'commit' AND a.http_status IN (429, 503) AND a.started_at > to_timestamp(${since / 1000})
+            AND a.workspace_id IN (${ids.map((id) => `'${id}'`).join(", ")}) GROUP BY a.http_status`,
+      )
+      .map(([status, count]) => [status, Number(count)]),
+  );
+};
+
+// How late the commits of these workspaces ended; null when there are no workspaces to ask about.
+const latenessOf = (world, targets) => {
+  const ids = targets.map((one) => one.workspace).filter((id) => UUID.test(id));
+  if (ids.length === 0) return null;
+  return faultDetail(
+    world.rows(
+      `SELECT count(*), round(percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM a.finished_at - o.due_at))::numeric, 1)
+         FROM app.operations o JOIN app.operation_attempts a ON a.operation_id = o.id AND a.step = 'commit' AND a.finished_at IS NOT NULL
+        WHERE o.workspace_id IN (${ids.map((id) => `'${id}'`).join(", ")})`,
+    ),
+  );
+};
+
+/**
+ * One network fails (429 with a retry-after, 5xx, and a stretch where its posts are held) while posts go to it and to a second
+ * network and the API's reads run at a steady rate. It records the second network's publish p95 and the API's p95 and errors
+ * during the fault, and that the queue drained within five minutes after the release.
+ */
+export async function faultPhase(run, world) {
+  const g = run.scale.guarantees;
+  const stages = Array.from({ length: (g.leadSeconds + g.faultSeconds + g.tailSeconds) / 10 }, () => ({
+    duration: "10s",
+    target: FAULT_API_RATE,
+  }));
+  const startedAt = Date.now() + g.leadSeconds * 1000;
+  const releasedAt = startedAt + g.faultSeconds * 1000;
+  const plan = { seconds: g.faultSeconds, holdAt: Math.round(g.faultSeconds / 3), holdSeconds: 15 };
+  const k6 = world.k6Invoke({
+    scenario: "fault",
+    plan: { browsing: { stages, maxVus: maxVusFor("browsing", FAULT_API_RATE) } },
+    abort: false,
+  });
+  const [result, failedPosts] = await alongside(world, "fault", [
+    k6,
+    publishLoop(world, releasedAt),
+    runFaults(world, startedAt, plan),
+  ]);
+  const drain = await drained(world, releasedAt);
+  const inFault = windowsOf({ scenarios: { browsing: result } }).filter(
+    (one) => one.start >= g.leadSeconds && one.start < g.leadSeconds + g.faultSeconds,
+  );
+  const other = latenessOf(world, world.otherTargets);
+  const faultsLanded = faultAnswers(world, startedAt);
+  const rows = [
+    ...faultRows({ other, windows: inFault }),
+    faultLandedRow(faultsLanded),
+    drain,
+    ...(await ledgerVerdicts(world, "fault", false, releasedAt)),
+  ];
+  finish(run, "fault", rows, {
+    faultsLanded,
+    failedPosts: failedPosts.length,
+    faulted: latenessOf(world, world.targets),
+    other,
+    drain,
+  });
+}
+
+/**
+ * `count` channels of a second network, so a fault on the first network can be told from the rest. They are all in one
+ * workspace: the product lets only one workspace hold a bot, and the simulators have one bot, so a second workspace would
+ * be refused with a conflict.
+ */
+export async function secondNetwork(world, count) {
+  const as = world.helper;
+  const { telegramToken } = world.simulatorModule.simulators();
+  const org = (await world.call("POST", "/api/v1/organizations", { name: "perf fault", type: "agency" }, as))
+    .json.data;
+  const made = { organization_id: org.id, name: "fault network", default_tz: "UTC" };
+  const workspace = (await world.call("POST", "/api/v1/workspaces", made, as)).json.data.id;
+  const base = `/api/v1/workspaces/${workspace}/connect/telegram`;
+  const targets = [];
+  for (let number = 0; number < count; number += 1) {
+    world.refill();
+    await world.client.query(CONNECT_BUCKETS);
+    const started = (await world.call("POST", `${base}/secret`, { secret: telegramToken }, as)).json.data;
+    await world.say(
+      { id: -1_001_234_000 - number, type: "channel", title: `Fault channel ${number}` },
+      `/connect ${started.word}`,
+    );
+    await matched(world, `${base}/challenge/${started.challenge_id}`);
+    const done = await world.call(
+      "POST",
+      `${base}/challenge/${started.challenge_id}/complete`,
+      { word: started.word },
+      as,
+    );
+    targets.push({ workspace, channel: done.json.data.channel_id });
+  }
+  return targets;
+}
+
+async function matched(world, path) {
+  for (let tries = 0; tries < 30; tries += 1) {
+    if ((await world.call("GET", path, undefined, world.helper)).json.data.state === "matched") return;
+    await world.sleep(1000);
+  }
+  throw new Error("the chat did not answer the connect word in 30 s");
+}

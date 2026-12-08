@@ -1,0 +1,248 @@
+// What the guarantees suite concludes from what it observed: pure functions over rows, so the verdicts are testable without
+// a stack. The phases that observe are in `trouble.mjs`. A value that was not observed is null and is a miss, never a pass.
+import { LIMITS } from "./summary.mjs";
+
+// The late-publish window of a workspace defaults to two hours.
+export const LATE_WINDOW_SECONDS = 7200;
+const WINDOW_SECONDS = 10;
+const DRAIN_LIMIT_SECONDS = 300;
+const HOLD_RULE = { host: "discord.com", method: "POST", path: "/api/webhooks/" };
+
+const row = (name, value, limit, unit) => ({
+  name,
+  value,
+  limit,
+  unit,
+  pass: typeof value === "number" && value < limit,
+});
+
+/** The due-time burst: how late each publish started against the window, that every post was published, and the posts that were missed or failed. */
+export function burstRows({
+  lateness,
+  scheduled,
+  published,
+  missed,
+  failed,
+  windowSeconds = LATE_WINDOW_SECONDS,
+}) {
+  const started = lateness?.n ?? null;
+  return [
+    ...["p50", "p95", "max"].map((one) =>
+      row(`burst lateness ${one}`, lateness?.[one] ?? null, windowSeconds, "s"),
+    ),
+    {
+      name: "burst started",
+      value: started,
+      expected: scheduled,
+      unit: "posts",
+      pass: started === scheduled,
+    },
+    {
+      name: "burst published",
+      value: published,
+      expected: scheduled,
+      unit: "posts",
+      pass: published === scheduled,
+    },
+    row("burst missed", missed, 1, "posts"),
+    row("burst failed", failed, 1, "posts"),
+  ];
+}
+
+/**
+ * Nothing is published twice, from both sides: no operation has two commit attempts that may have taken effect
+ * (`doubleOps`), no simulator saw more effects than there are operations that may have taken effect, and, where nothing
+ * was disturbed (`exact`), the effects the simulators saw are the published variants.
+ */
+export function neverTwiceRow(label, { effects, effectOps, published, doubleOps, exact }) {
+  const failures = [
+    ...(doubleOps.length > 0
+      ? [`${doubleOps.length} operations with two attempts that may have taken effect`]
+      : []),
+    ...(effects > effectOps
+      ? [`${effects} simulator effects for ${effectOps} operations that may have taken effect`]
+      : []),
+    ...(exact && effects !== published
+      ? [`${effects} simulator effects but ${published} published variants`]
+      : []),
+  ];
+  return {
+    name: `${label} never twice`,
+    value: failures.length,
+    limit: 1,
+    unit: "violations",
+    pass: failures.length === 0,
+    failures,
+  };
+}
+
+/** The operations where a commit attempt follows a commit attempt whose effect was `possible`, from the attempts of every operation. */
+export function resentAfterPossible(attempts) {
+  const resent = new Set();
+  const seen = new Set();
+  for (const one of attempts
+    .filter((each) => each.step === "commit")
+    .toSorted((a, b) => a.number - b.number)) {
+    if (seen.has(one.operation)) resent.add(one.operation);
+    if (one.effect === "possible") seen.add(one.operation);
+  }
+  return [...resent];
+}
+
+export const neverResentRow = (resent) => ({
+  name: "never resent",
+  value: resent.length,
+  limit: 1,
+  unit: "operations",
+  pass: resent.length === 0,
+  resent,
+});
+
+/** A phase that disturbs the stack proves nothing about the ledger unless something was committed after the disturbance ended. */
+export const commitsAfterRow = (label, count) => ({
+  name: `${label} commits after the disturbance`,
+  value: count,
+  limit: 1,
+  unit: "attempts",
+  pass: typeof count === "number" && count >= 1,
+});
+
+const worst = (list) => (list.length === 0 ? null : Math.max(...list));
+
+/** The ten-second windows of a mixed k6 result: for each stage the worst p95 and error rate of the scenarios that answered. */
+export function windowsOf(result) {
+  const lists = Object.values(result.scenarios).map((one) => one.stages);
+  return lists[0].map((_, at) => {
+    const answered = lists.map((stages) => stages[at]).filter((one) => one.requests > 0);
+    return {
+      start: at * WINDOW_SECONDS,
+      p95: worst(answered.map((one) => one.p95)),
+      errorRate: worst(answered.map((one) => one.failureRate)),
+    };
+  });
+}
+
+const bad = (one, limits) =>
+  one.p95 === null || one.errorRate === null || one.p95 >= limits.p95Ms || one.errorRate >= limits.errorRate;
+
+/**
+ * Seconds from `since` until p95 and errors are back under the limits, from windows of {start, p95, errorRate} in seconds
+ * from the start of the run: the first good window after the first bad one that the disturbance caused. No bad window is
+ * no visible impact; a run that never came back answers null.
+ */
+export function recoveredAfter(windows, since, limits = LIMITS) {
+  const after = windows.filter((one) => one.start + WINDOW_SECONDS > since);
+  const worst = after.findIndex((one) => bad(one, limits));
+  if (worst === -1) return { seconds: 0, impact: false };
+  const back = after.slice(worst).find((one) => !bad(one, limits));
+  return back ? { seconds: back.start - since, impact: true } : null;
+}
+
+/** Windows that all answered, each within the limits: the load at that rate is one the stack carries. */
+export const windowsHeld = (windows, limits = LIMITS) =>
+  windows.length > 0 && windows.every((one) => !bad(one, limits));
+
+/** The windows that ended before the kill, planned at `killSeconds` from the start of the run. */
+export const windowsBefore = (windows, killSeconds) =>
+  windows.filter((one) => one.start + WINDOW_SECONDS <= killSeconds);
+
+/**
+ * How long the API took to be back after the worker was killed at `killed` seconds, judged on the windows up to the
+ * database restart at `restarted`.
+ */
+export const workerBackAfter = (windows, killed, restarted) =>
+  recoveredAfter(windowsBefore(windows, restarted), killed);
+
+/** The windows before the disturbance must be within the limits at the rate the run uses, or there is no normal to return to. */
+export const baselineRow = (windows) => ({
+  name: "recovery baseline held before the kill",
+  value: windows.filter((one) => !windowsHeld([one])).length,
+  unit: "windows outside the limits",
+  pass: windowsHeld(windows),
+});
+
+/**
+ * The recovery rows: how long the API took to be back after the worker was killed and after the database restarted, and the
+ * first claim after the worker started. With a `notRun` reason the two back-to-normal rows are not run, not missed.
+ */
+export function recoveryRows({ workerBack, firstClaimSeconds, databaseBack, notRun = null }) {
+  const recorded = (name, value, impact) =>
+    notRun
+      ? { name, value: null, notRun }
+      : {
+          name,
+          value,
+          unit: "s",
+          pass: typeof value === "number",
+          ...(impact === undefined ? {} : { impact }),
+          ...(impact === false ? { detail: "never left the limits" } : {}),
+        };
+  return [
+    recorded("recovery worker back to normal", workerBack?.seconds ?? null, workerBack?.impact),
+    {
+      name: "recovery worker first claim after start",
+      value: firstClaimSeconds,
+      unit: "s",
+      pass: typeof firstClaimSeconds === "number",
+    },
+    recorded("recovery database back to normal", databaseBack?.seconds ?? null, databaseBack?.impact),
+  ];
+}
+
+const ARMS = [
+  { kind: "respond", status: 429, retryAfter: "2" },
+  { kind: "respond", status: 503 },
+];
+
+/**
+ * What the control listener is told at second `at` of the fault. The next commit to the faulted network is armed to answer
+ * 429 with a retry-after or 503 in turn, but only when the network has seen a request since the last arm (`requests` against
+ * `armedAtRequests`), so at most one arm is ever waiting and none is left to fail the queue's drain after the release. One
+ * stretch of its posts is held, and the fault ends released.
+ */
+export function faultStep({ at, seconds, holdAt, holdSeconds, requests, armedAtRequests, arms }) {
+  const arm = at < seconds && (armedAtRequests === null || requests > armedAtRequests);
+  const calls = [
+    ...(arm
+      ? [{ do: "arm", provider: "discord", operation: "commit", fault: ARMS[arms % ARMS.length] }]
+      : []),
+    ...(at === holdAt ? [{ do: "hold", rule: HOLD_RULE }] : []),
+    ...(at === holdAt + holdSeconds || at === seconds ? [{ do: "hold", rule: null }] : []),
+  ];
+  return { calls, armed: arm };
+}
+
+/** The fault landed when the faulted network's commits were really answered 429 or 503; `byStatus` counts each from the ledger. */
+export function faultLandedRow(byStatus) {
+  const total = Object.values(byStatus).reduce((sum, count) => sum + count, 0);
+  return {
+    name: "fault answers served by the fault",
+    value: total,
+    limit: 1,
+    unit: "answers",
+    pass: total > 0,
+  };
+}
+
+const worstOf = (windows, key) =>
+  windows.length === 0 || windows.some((one) => one[key] === null)
+    ? null
+    : Math.max(...windows.map((one) => one[key]));
+
+/** The fault rows: the second network's publish p95 and the API's worst p95 and error rate over the windows of the fault. */
+export function faultRows({ other, windows }) {
+  return [
+    row("fault other network publish p95", other?.p95Seconds ?? null, LATE_WINDOW_SECONDS, "s"),
+    row("fault API p95", worstOf(windows, "p95"), LIMITS.p95Ms, "ms"),
+    row("fault API errors", worstOf(windows, "errorRate"), LIMITS.errorRate, "ratio"),
+  ];
+}
+
+/** The queue drained when no operation is left open, within five minutes of the release. */
+export const drainRow = ({ openSamples, seconds }) => ({
+  name: "fault queue drained after release",
+  value: seconds,
+  limit: DRAIN_LIMIT_SECONDS,
+  unit: "s",
+  pass: openSamples.at(-1) === 0 && seconds <= DRAIN_LIMIT_SECONDS,
+});
