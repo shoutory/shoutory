@@ -17,7 +17,7 @@ const BYTES = "decode(repeat('01', 16), 'hex')";
 // Channels 1 and 2 wait for a reconnect; 3 is connected with a token ending in two days and no refresh token, 4 in three
 // days with one, 5 in sixty. Every eighth post is in review, and the first five of those hold an open request whose only
 // approver is the workspace's owner, so that owner may decide it.
-export const seedOne = (ws) => `
+export const seedOne = (ws, posts = POSTS) => `
 WITH owner AS (
   SELECT m.user_id FROM app.workspace_members AS m
   JOIN app.roles AS r ON r.id = m.role_id AND r.workspace_id IS NULL AND r.key = 'owner'
@@ -42,7 +42,7 @@ made AS MATERIALIZED (
   SELECT g, uuidv7() AS id, uuidv7() AS version_id, uuidv7() AS variant_id, (${STATUSES})[g % 8 + 1] AS status,
     (SELECT id FROM numbered WHERE n = g % 5 + 1) AS channel_id,
     now() + (CASE WHEN (${STATUSES})[g % 8 + 1] IN ('scheduled', 'in_review') THEN g ELSE -g END) * interval '1 hour' AS due
-  FROM generate_series(1, ${POSTS}) AS g),
+  FROM generate_series(1, ${posts}) AS g),
 p AS (
   INSERT INTO app.posts (id, workspace_id, author_kind, author_id, status, published_at, targets_total)
   SELECT id, '${ws}', 'user', '${AUTHOR}', status, CASE WHEN status = 'published' THEN due END, 1 FROM made

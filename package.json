@@ -23,6 +23,26 @@
     "knip": "knip",
     "verify": "node scripts/verify.mjs"
   },
+  "size-limit": [
+    {
+      "name": "the entry script, gzip (330 kB at the time of writing; a round limit about a fifth above)",
+      "path": "apps/web/dist/client/assets/index-*.js",
+      "limit": "400 kB",
+      "gzip": true
+    },
+    {
+      "name": "all scripts, gzip (740 kB at the time of writing; a round limit about a fifth above)",
+      "path": "apps/web/dist/client/assets/*.js",
+      "limit": "900 kB",
+      "gzip": true
+    },
+    {
+      "name": "all stylesheets, gzip (12 kB at the time of writing; a round limit)",
+      "path": "apps/web/dist/client/assets/*.css",
+      "limit": "20 kB",
+      "gzip": true
+    }
+  ],
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@better-auth/utils": "0.5.1",
@@ -30,13 +50,16 @@
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
     "@playwright/test": "1.65.1",
+    "@size-limit/file": "14.3.0",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "26.6.6",
     "knip": "6.44.1",
+    "size-limit": "14.3.0",
     "turbo": "2.11.10",
     "typescript": "7.0.2",
     "vite": "8.3.5",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "web-vitals": "6.2.3"
   }
 }

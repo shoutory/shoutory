@@ -23,7 +23,7 @@ async function open(
   hooks: { onLost: (error?: Error) => void; onWake: () => void },
   logger: Logger,
 ): Promise<Held> {
-  const pool = createAppPool(url, (error) => hooks.onLost(error), 1);
+  const pool = createAppPool(url, (error) => hooks.onLost(error), 1, "shoutory-api");
   try {
     const connection = await pool.connect();
     connection.on("notification", hooks.onWake);

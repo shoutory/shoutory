@@ -76,6 +76,9 @@ const PINS = {
   "@types/node": "26.6.6",
   "@commitlint/cli": "21.2.4",
   "@commitlint/config-conventional": "21.2.4",
+  "size-limit": "14.3.0",
+  "@size-limit/file": "14.3.0",
+  "web-vitals": "6.2.3",
 };
 
 test("root devDependencies are exact pins from the register", () => {

@@ -1,0 +1,184 @@
+// Core Web Vitals of the app's screens in a real browser: LCP, INP and CLS from the `web-vitals` package (installed from
+// node_modules and injected as a script, never fetched from a CDN) and the idle JavaScript heap. A lab run is one browser
+// on one machine, so each screen is loaded three times and the median is kept. Thresholds are web.dev's "good" bounds
+// (https://web.dev/articles/vitals, read 2026-12-07).
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { chromium } from "@playwright/test";
+
+const require = createRequire(import.meta.url);
+// The package exports only its module and UMD builds; the browser build that defines a global sits beside them.
+const WEB_VITALS = readFileSync(join(dirname(require.resolve("web-vitals")), "web-vitals.iife.js"), "utf8");
+
+export const LIMITS = { lcp: 2500, inp: 200, cls: 0.1 };
+/** The throttling a measured run states: Lighthouse's simulated slow 4G with a 4x slower CPU. */
+export const MOBILE_PROFILE = { cpuSlowdown: 4, latencyMs: 150, downKbps: 1600, upKbps: 750 };
+export const VIEWPORTS = [
+  { name: "390", width: 390, height: 844 },
+  { name: "1440", width: 1440, height: 900 },
+];
+export const LOCALES = ["en", "ar"];
+const RUNS = 3;
+const SETTLE_MS = 500;
+const LCP_WAIT_MS = 8000;
+
+const median = (values) => {
+  const numbers = values.filter((one) => typeof one === "number").sort((a, b) => a - b);
+  if (numbers.length === 0) return null;
+  const middle = Math.floor(numbers.length / 2);
+  return numbers.length % 2 === 1 ? numbers[middle] : (numbers[middle - 1] + numbers[middle]) / 2;
+};
+
+// Each metric is stored as the browser reports it; INP and CLS are final only when the page is hidden.
+const COLLECT = `${WEB_VITALS}
+window.__vitals = {};
+for (const [name, listen] of [["lcp", webVitals.onLCP], ["inp", webVitals.onINP], ["cls", webVitals.onCLS]])
+  listen((metric) => { window.__vitals[name] = metric.value; }, { reportAllChanges: true });`;
+
+async function throttle(page, profile) {
+  if (!profile) return;
+  const client = await page.context().newCDPSession(page);
+  await client.send("Emulation.setCPUThrottlingRate", { rate: profile.cpuSlowdown });
+  await client.send("Network.enable");
+  await client.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: profile.latencyMs,
+    downloadThroughput: (profile.downKbps * 1000) / 8,
+    uploadThroughput: (profile.upKbps * 1000) / 8,
+  });
+}
+
+// A scripted interaction: one press and one key, so the page has an input to time; then the page is hidden so the
+// metrics are final.
+async function interact(page) {
+  await page.mouse.click(2, 2);
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(SETTLE_MS);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+// The first page of a fresh browser can report its largest paint late; wait for it, bounded. A page that paints
+// nothing reports no value and is judged a miss.
+async function awaitLcp(page) {
+  await page
+    .waitForFunction(() => window.__vitals.lcp !== undefined, undefined, { timeout: LCP_WAIT_MS })
+    .catch((error) => {
+      if (error.name !== "TimeoutError") throw error;
+    });
+}
+
+async function heapMiB(page) {
+  const client = await page.context().newCDPSession(page);
+  await client.send("Performance.enable");
+  const { metrics } = await client.send("Performance.getMetrics");
+  const used = metrics.find((one) => one.name === "JSHeapUsedSize")?.value;
+  return used === undefined ? null : Math.round((used / 2 ** 20) * 10) / 10;
+}
+
+/**
+ * Loads `target` (a URL, or an async function that opens the screen on a page) `runs` times in fresh contexts and answers
+ * the median LCP, INP and CLS in the page's own clock, and the median idle heap.
+ */
+export async function measurePage(target, options = {}) {
+  const {
+    runs = RUNS,
+    viewport,
+    locale = "en",
+    profile = null,
+    contextOptions = {},
+    browser: shared,
+  } = options;
+  const browser = shared ?? (await chromium.launch());
+  const seen = { lcp: [], inp: [], cls: [], heap: [] };
+  try {
+    for (let run = 0; run < runs; run += 1) {
+      const context = await browser.newContext({ viewport, locale, ...contextOptions });
+      try {
+        const page = await context.newPage();
+        await page.addInitScript(COLLECT);
+        await throttle(page, profile);
+        if (typeof target === "string") await page.goto(target, { waitUntil: "load" });
+        else await target(page);
+        await awaitLcp(page);
+        await page.waitForTimeout(SETTLE_MS);
+        seen.heap.push(await heapMiB(page));
+        await interact(page);
+        const vitals = await page.evaluate(() => window.__vitals);
+        for (const name of ["lcp", "inp", "cls"]) seen[name].push(vitals[name] ?? null);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    if (!shared) await browser.close();
+  }
+  return {
+    runs,
+    lcp: median(seen.lcp),
+    inp: median(seen.inp),
+    cls: median(seen.cls),
+    heapMiB: median(seen.heap),
+  };
+}
+
+/** A pass or a miss for each vital; a vital the browser never reported is a miss with no value. */
+export function judgeWeb(vitals) {
+  return Object.entries(LIMITS).map(([name, limit]) => ({
+    name,
+    value: vitals[name] ?? null,
+    limit,
+    unit: name === "cls" ? "ratio" : "ms",
+    pass: typeof vitals[name] === "number" && vitals[name] <= limit,
+  }));
+}
+
+/**
+ * Every screen of the e2e list in each viewport and language, with the throttling stated. `open(screen, page, locale)` is
+ * the caller's: it sets the language and runs the screen's own function from e2e/support/screens.ts, so the measurement
+ * loads what the browser tests load; `contextFor(screen)` gives the browser context options (the session). A combination
+ * that starts after `deadline` (a Date.now() value) is not run, and the answer says so.
+ */
+export async function measureScreens({
+  screens,
+  open,
+  contextFor,
+  launchOptions,
+  runs,
+  deadline,
+  log = () => undefined,
+}) {
+  const browser = await chromium.launch(launchOptions);
+  const rows = [];
+  let incomplete = null;
+  try {
+    for (const locale of LOCALES) {
+      for (const viewport of VIEWPORTS) {
+        for (const screen of screens) {
+          if (Date.now() > deadline) {
+            incomplete = `the deadline passed before ${screen.id} in ${viewport.name} ${locale}`;
+            return { rows, incomplete, profile: MOBILE_PROFILE };
+          }
+          const vitals = await measurePage((page) => open(screen, page, locale), {
+            browser,
+            runs,
+            viewport,
+            locale,
+            profile: MOBILE_PROFILE,
+            contextOptions: contextFor(screen),
+          });
+          rows.push({ screen: screen.id, viewport: viewport.name, locale, ...vitals });
+          log(
+            `${screen.id} ${viewport.name} ${locale}: lcp ${vitals.lcp} inp ${vitals.inp} cls ${vitals.cls}`,
+          );
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  return { rows, incomplete, profile: MOBILE_PROFILE };
+}

@@ -231,16 +231,29 @@ function createServerAuth(
   });
 }
 
+function apiPools(config: Config, logger: Logger) {
+  const url = databaseUrlOf(config, "app").expose();
+  const pool = createAppPool(
+    url,
+    (error) => logger.error({ err: error }, "database pool error"),
+    undefined,
+    "shoutory-api",
+  );
+  const authPool = createAppPool(
+    databaseUrlOf(config, "auth").expose(),
+    (error) => logger.error({ err: error }, "auth database pool error"),
+    undefined,
+    "shoutory-api",
+  );
+  return { url, pool, authPool };
+}
+
 async function startServer(
   config: Config,
   logger: Logger,
   composition: Composition | undefined,
 ): Promise<RunningServer> {
-  const appUrl = databaseUrlOf(config, "app").expose();
-  const pool = createAppPool(appUrl, (error) => logger.error({ err: error }, "database pool error"));
-  const authPool = createAppPool(databaseUrlOf(config, "auth").expose(), (error) =>
-    logger.error({ err: error }, "auth database pool error"),
-  );
+  const { url: appUrl, pool, authPool } = apiPools(config, logger);
   let opened: StorageDriver | undefined;
   let events: EventHub | undefined;
   try {
@@ -306,9 +319,13 @@ function workerPools(config: Config, logger: Logger) {
     url,
     (error) => logger.error({ err: error }, "worker database pool error"),
     WORKER_POOL_MAX,
+    "shoutory-worker",
   );
-  const authPool = createAppPool(databaseUrlOf(config, "auth").expose(), (error) =>
-    logger.error({ err: error }, "worker auth database pool error"),
+  const authPool = createAppPool(
+    databaseUrlOf(config, "auth").expose(),
+    (error) => logger.error({ err: error }, "worker auth database pool error"),
+    undefined,
+    "shoutory-worker",
   );
   return { url, pool, authPool };
 }

@@ -637,3 +637,36 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   no longer supported"); the pin follows the register and the replacement is the lead's decision.
 - Rejected: hand-written HTML strings per template (a second place for escaping and direction rules), and MJML (a second
   template language and its own runtime).
+
+## size-limit 14.3.0 and @size-limit/file 14.3.0
+
+- Used for: the `size-budget` check, which reads the web build and fails when the entry script, all scripts or all
+  stylesheets pass a fixed gzip limit (root development dependencies; nothing of them is shipped).
+- Licence: MIT for both. Published 2026-10-22, more than 14 days before adoption. `size-limit` depends on `lilconfig`
+  3.1.4 (MIT) and `nanospinner` 1.2.2 (MIT, published 2024-12-09, one dependency: `picocolors`); `@size-limit/file` has none.
+  The package manager's release-age and licence checks passed on install.
+- Advisories: none read at adoption (to be re-read at each upgrade).
+- Rejected: a hand-written gzip script (a second place for the glob and limit rules, and infrastructure is not reinvented).
+  Only the file plugin is used, because the check reads the files the build already wrote.
+
+## web-vitals 6.2.3
+
+- Used for: the measurement run of web vitals (LCP, INP and CLS) in a real browser. The package's browser build is read from
+  `node_modules` and injected into the page by Playwright; it is never fetched from a CDN, never part of the app and never
+  shipped (a root development dependency).
+- Licence: Apache-2.0, on the allowlist. Published 2026-10-05, more than 14 days before adoption. It has no dependencies.
+- Advisories: none read at adoption (to be re-read at each upgrade).
+- Rejected: reading the browser's performance entries by hand (the package applies the rules the web.dev thresholds are
+  defined with, such as the hidden-page and back-forward-cache cases); Lighthouse (a second tool for a lab score with its own
+  throttling model).
+
+## k6 2.4.0 (a container image, not an npm package)
+
+- Used for: the breakpoint scenarios of the measurement run. It runs as the image `grafana/k6` pinned by digest in the
+  image table of `scripts/verify.mjs` and pulled by `measure.yml`; it is never installed, bundled or shipped, as with the
+  scanner images, so the npm licence allowlist does not apply to it.
+- Licence: AGPL-3.0. Because the image is only run as a separate process in CI against the app, the app and its code are not
+  combined with it.
+- Published: v2.4.0 on 2026-11-12, more than 14 days before adoption.
+- Rejected: a hand-written load generator (the arrival-rate scheduling is the part a load test has to get right, and
+  infrastructure is not reinvented). Other load tools were not evaluated.

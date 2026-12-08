@@ -49,16 +49,23 @@ test("every job runs exactly one check-command step and every check-command step
   assert.deepEqual(ran.sort(), STEPS.map((step) => step.name).sort());
 });
 
-test("scanner image references are identical in the workflow and the check command and carry a digest", () => {
-  const text = read("ci.yml");
+test("every image of the check command's table carries a digest and is used by a job of ci.yml or measure.yml", () => {
+  const text = `${read("ci.yml")}\n${read("measure.yml")}`;
   for (const [name, reference] of Object.entries(IMAGES)) {
     assert.match(reference, /@sha256:[0-9a-f]{64}$/, name);
-    assert.ok(text.includes(reference), `${name}: reference missing from the workflow`);
+    assert.ok(text.includes(reference), `${name}: reference missing from both workflows`);
+  }
+});
+
+test("each scanner image is pulled by the job of its own name and run by the step of its own name", () => {
+  for (const [name, reference] of Object.entries(IMAGES)) {
+    const step = STEPS.find((one) => one.name === name);
+    if (!step) continue;
     assert.ok(
-      jobs[name].steps.some((step) => step.run === `docker pull ${reference}`),
+      jobs[name].steps.some((one) => one.run === `docker pull ${reference}`),
       name,
     );
-    assert.ok(STEPS.find((step) => step.name === name).command.includes(reference), name);
+    assert.ok(step.command.includes(reference), name);
   }
 });
 

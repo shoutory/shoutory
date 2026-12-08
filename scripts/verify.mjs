@@ -58,6 +58,8 @@ export const IMAGES = {
     "ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d",
   "osv-scanner":
     "ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0",
+  // The load generator of the measurement run (AGPL-3.0): used only as an image, never installed, bundled or shipped.
+  k6: "grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276",
 };
 
 // Git needs the read-only mount trusted to read the history.
@@ -148,7 +150,7 @@ export const STEPS = [
   },
   {
     name: "testkit-contract",
-    globs: ["packages/testkit/test/contract/*.test.mjs", "scripts/*.test.mjs"],
+    globs: ["packages/testkit/test/contract/*.test.mjs", "scripts/*.test.mjs", "perf/measure/*.test.mjs"],
     ...nodeTests,
     appendFiles: true,
   },
@@ -176,6 +178,12 @@ export const STEPS = [
   },
   // The entry files that make a placeholder step live; other files that arrive earlier must not break it.
   { name: "build", globs: ["apps/api/src/main.ts"], command: pnpm("run", "build") },
+  // Reads the web build the `build` step leaves in apps/web/dist; the budgets are the "size-limit" entries of package.json.
+  {
+    name: "size-budget",
+    globs: ["apps/web/src/**/*.{ts,tsx,css}", "apps/web/index.html"],
+    command: node(binOf("size-limit", "size-limit")),
+  },
   {
     name: "e2e",
     docker: true,

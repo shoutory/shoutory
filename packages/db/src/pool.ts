@@ -17,10 +17,17 @@ const STATEMENT_TIMEOUT_MS = 30_000;
 
 // Every wait is bounded: without a connect timeout node-postgres waits forever, and an idle client that fails with
 // no `error` listener crashes the process.
-export function createAppPool(url: string, onError: (error: Error) => void, max = MAX_CONNECTIONS): AppPool {
+export function createAppPool(
+  url: string,
+  onError: (error: Error) => void,
+  max = MAX_CONNECTIONS,
+  name?: string,
+): AppPool {
   const pool = new Pool({
     connectionString: url,
     max,
+    // The name shows in pg_stat_activity, so an operator can tell which process holds a connection.
+    ...(name === undefined ? {} : { application_name: name }),
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
     options: `-c statement_timeout=${STATEMENT_TIMEOUT_MS}`,

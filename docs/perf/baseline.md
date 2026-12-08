@@ -296,6 +296,37 @@ test of the inbox against 67.9 ms for the version that asked the shared may-deci
 - **The seed.** The credentials use the stack's active key id; with another id the app's readiness check fails and the
   container restarts. The script waits 10 s after the seed so the client's idle connection is closed before the first read.
 
+## The measurement run (hosted runner)
+
+A separate run, started by hand with the `measure` workflow on a runner with 4 vCPUs and 16 GB, measures the app in
+phases. Its numbers come from a hosted runner and are never compared with the numbers above.
+
+- **Phases and time.** Self-test of the measurement, setup, API reads, web vitals, volume steps, k6 scenarios, the approval
+  measurement. Each has a deadline; one that passes it ends, is marked incomplete and is not retried. The whole run stops
+  at 330 minutes. A free-disk floor ends a phase as incomplete.
+- **Scales.** `smoke` runs a few minutes of each phase and proves the workflow; `full` is the measurement of a milestone
+  close. Only a run on main is recorded.
+- **Web vitals.** Each screen of the browser tests is loaded three times at widths 390 and 1440 in English and Arabic, with the
+  CPU 4 times slower, a 150 ms round trip and 1.6 Mbps down. LCP, INP and CLS are the median of the page's own clock;
+  the bounds are 2.5 s, 200 ms and 0.1. A deliberately slow page must report a miss before the numbers count.
+- **API reads.** Sign-in (250 ms), the workspace and post lists (50 ms), the calendar range, the all-clients list, the
+  approval inbox, the client review list and the audit search (300 ms): the p95 over 200 reads after a warm-up, at 500
+  workspaces and again after each volume step.
+- **Volume.** The database grows by copying a small set of workspaces (found from the catalog, written by the
+  superuser with triggers and row security out of the way for the copy) to 10,000 and then 100,000 workspaces, with `ANALYZE` after each step.
+  The result reads "no degradation up to X", never a limit.
+- **k6.** Browsing sessions, scheduled posts, posts published at once and uploads rise by stages of a stated arrival rate;
+  each stage has its own p95 and failure metric and its own abort rule (p95 under 300 ms, fewer than 1 percent failed).
+  The breakpoint is the last stage that held; a ramp that never failed reports no breakpoint. A run whose load generator
+  passes 80 percent CPU is invalid. Channel sync is not run: no sync job or route exists yet.
+- **Database.** `pg_stat_statements`, sampled `auto_explain` and snapshots of the table, WAL, I/O and database counters
+  before and after each phase, with `pg_stat_activity` sampled every second and a lock-wait graph. These settings are added
+  with `ALTER SYSTEM` for the run only; the shipped compose file keeps its defaults, and parameters are never logged.
+- **Output.** Every raw file and `summary.json` (a pass or a miss for each row, the breakpoints, the first container to
+  reach 90 percent of its cores, the heaviest statements and the change from the previous summary) are uploaded.
+- **Per slice.** Two light checks run in the check command and the CI workflow: `size-budget` (fixed gzip limits on the web
+  build) and the index-use rows of the integration tests (the hot read queries use their index on 200,000 rows).
+
 ## Limits of these numbers
 
 - **Sign-in samples.** One address holds 60 sign-in tokens and gets one back every 15 s, so one machine takes at most
