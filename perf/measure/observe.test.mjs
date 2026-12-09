@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import {
   boundedServiceLog,
+  EXPLAIN_OVERLAY,
   logOrRefusal,
   OVERLAY,
   overlaySql,
@@ -59,13 +60,24 @@ test("a connection the server ends is recorded with its message and the process 
 
 // The ledger tick spends its time waiting on statements that run inside database functions, so a plan is wanted for
 // every statement over 200 ms, nested ones included, not for a sample of the ones over 500 ms.
-test("the database logs each statement over 200 ms with its plan, those inside functions too", () => {
+test("a diagnosis run logs each statement over 200 ms with its plan, those inside functions too", () => {
   assert.equal(OVERLAY.log_min_duration_statement, "200ms");
-  assert.equal(OVERLAY["auto_explain.log_min_duration"], "200ms");
-  assert.equal(OVERLAY["auto_explain.sample_rate"], "1");
-  assert.equal(OVERLAY["auto_explain.log_nested_statements"], "on");
-  assert.equal(OVERLAY["auto_explain.log_analyze"], "on");
-  assert.equal(OVERLAY["auto_explain.log_timing"], "off");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_min_duration"], "200ms");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.sample_rate"], "1");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_nested_statements"], "on");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_analyze"], "on");
+  assert.equal(EXPLAIN_OVERLAY["auto_explain.log_timing"], "off");
+});
+
+// auto_explain with log_analyze instruments every statement, nested ones too, so it adds time to each: a run that is read
+// for its timings leaves it out, and a diagnosis run asks for it.
+test("auto_explain is loaded and configured only when the run asks for it", () => {
+  const plain = overlaySql();
+  assert.ok(plain.every((sql) => !sql.includes("auto_explain")));
+  assert.ok(plain.includes("ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'"));
+  const asked = overlaySql(true);
+  assert.ok(asked.includes("ALTER SYSTEM SET auto_explain.log_min_duration = '200ms'"));
+  assert.ok(asked.includes("ALTER SYSTEM SET pg_stat_statements.track = 'all'"));
 });
 
 // Utility statements (BEGIN, SET, COMMIT) are the most frequent calls and would crowd the heaviest planned statements out
@@ -83,12 +95,14 @@ test("a lock wait of 100 ms is logged, when it starts and when it ends", () => {
 });
 
 test("the preloaded libraries are given to ALTER SYSTEM as two separate names", () => {
-  const statement = overlaySql().find((sql) => sql.includes("shared_preload_libraries"));
+  const statement = overlaySql(true).find((sql) => sql.includes("shared_preload_libraries"));
   assert.equal(statement, "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements', 'auto_explain'");
 });
 
 test("every other overlay setting is a single quoted value", () => {
-  const others = overlaySql().filter((sql) => !sql.includes("shared_preload_libraries"));
-  assert.ok(others.length > 0);
-  for (const sql of others) assert.match(sql, /^ALTER SYSTEM SET [\w.]+ = '[^',]+'$/);
+  for (const asked of [false, true]) {
+    const others = overlaySql(asked).filter((sql) => !sql.includes("shared_preload_libraries"));
+    assert.ok(others.length > 0);
+    for (const sql of others) assert.match(sql, /^ALTER SYSTEM SET [\w.]+ = '[^',]+'$/);
+  }
 });

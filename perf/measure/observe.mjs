@@ -4,23 +4,14 @@
 import { leaksIn } from "../../e2e/support/canary.ts";
 
 // The settings the measurement run adds with ALTER SYSTEM; the shipped compose file keeps its defaults. Parameters are
-// never logged (a statement's values are customer content). Every statement over 200 ms is logged with its plan, those
-// inside database functions too, since the ledger's work runs there. The plan carries row counts but no per-node timing,
-// so the lean breakpoint pass is not slowed by clock reads; the statement's own duration is on its line.
-// https://www.postgresql.org/docs/18/auto-explain.html (read 2026-12-09)
+// never logged (a statement's values are customer content).
 export const OVERLAY = {
-  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
+  shared_preload_libraries: ["pg_stat_statements"],
   "pg_stat_statements.track": "all",
   "pg_stat_statements.track_utility": "off",
   compute_query_id: "on",
   track_io_timing: "on",
   log_min_duration_statement: "200ms",
-  "auto_explain.log_min_duration": "200ms",
-  "auto_explain.sample_rate": "1",
-  "auto_explain.log_nested_statements": "on",
-  "auto_explain.log_analyze": "on",
-  "auto_explain.log_timing": "off",
-  "auto_explain.log_parameter_max_length": "0",
   log_lock_waits: "on",
   deadlock_timeout: "100ms",
   logging_collector: "on",
@@ -29,10 +20,24 @@ export const OVERLAY = {
   log_parameter_max_length_on_error: "0",
 };
 
+// What a diagnosis run adds (the workflow's explain input): every statement over 200 ms is logged with its plan, those
+// inside database functions too, since the ledger's work runs there. The plan carries row counts but no per-node timing.
+// Even so, log_analyze instruments every statement, nested ones included, which adds time to each of them, so a run that
+// is read for its timings leaves it out. https://www.postgresql.org/docs/18/auto-explain.html (read 2026-12-09)
+export const EXPLAIN_OVERLAY = {
+  shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
+  "auto_explain.log_min_duration": "200ms",
+  "auto_explain.sample_rate": "1",
+  "auto_explain.log_nested_statements": "on",
+  "auto_explain.log_analyze": "on",
+  "auto_explain.log_timing": "off",
+  "auto_explain.log_parameter_max_length": "0",
+};
+
 // A list setting takes one quoted name per item: a single quoted "a,b" is read as one library called "a,b".
 // https://www.postgresql.org/docs/18/sql-altersystem.html (read 2026-12-08)
-export const overlaySql = () =>
-  Object.entries(OVERLAY).map(
+export const overlaySql = (explain = false) =>
+  Object.entries(explain ? { ...OVERLAY, ...EXPLAIN_OVERLAY } : OVERLAY).map(
     ([name, value]) =>
       `ALTER SYSTEM SET ${name} = ${[value]
         .flat()

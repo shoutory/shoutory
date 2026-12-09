@@ -48,6 +48,10 @@ test("the app containers are stopped gracefully before the logs are saved and th
   assert.doesNotMatch(stopper, /"kill"/);
 });
 
+test("the database overlay turns auto_explain on only when the explain input is on", () => {
+  assert.match(bodyOf("applyOverlay"), /overlaySql\(process\.env\.EXPLAIN === "on"\)/);
+});
+
 test("the database's slow statements and plans are kept in their own bounded, secret-checked file", () => {
   const body = bodyOf("saveSlowStatements");
   assert.match(body, /duration: /, "the lines that carry a duration are taken");

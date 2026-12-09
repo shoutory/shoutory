@@ -204,7 +204,8 @@ async function waitFor(check, what, seconds = 120) {
 
 async function applyOverlay(world, password) {
   const admin = await connect(world, password);
-  for (const sql of overlaySql()) await admin.query(sql);
+  // auto_explain slows every statement, so only a diagnosis run (the workflow's explain input) loads it.
+  for (const sql of overlaySql(process.env.EXPLAIN === "on")) await admin.query(sql);
   await admin.end();
   docker("restart", world.database);
   await waitFor(async () => (await connect(world, password)).end().then(() => true), "the database");

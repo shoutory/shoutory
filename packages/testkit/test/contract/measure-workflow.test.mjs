@@ -32,7 +32,7 @@ test("measure.yml starts only by workflow_dispatch with a scale input of smoke o
 // input wins. The first scheduled run is the proof that the fallback reads as intended.
 test("measure.yml reads every input with a fallback, so a scheduled run is the soak at the full scale", () => {
   const text = read(MEASURE);
-  const uses = [...text.matchAll(/inputs\.(scale|suite|recovery_rate)(?! \|\| | == )/g)];
+  const uses = [...text.matchAll(/inputs\.(scale|suite|recovery_rate|explain)(?! \|\| | == )/g)];
   assert.deepEqual(
     uses.map((one) => one[0]),
     [],
@@ -41,6 +41,17 @@ test("measure.yml reads every input with a fallback, so a scheduled run is the s
   assert.match(text, /inputs\.suite \|\| 'soak'/);
   assert.match(text, /inputs\.scale \|\| 'full'/);
   assert.match(text, /inputs\.recovery_rate \|\| 30/);
+});
+
+// auto_explain adds time to every statement, so it is off unless the dispatch asks for it, and a scheduled run, which has
+// no inputs, never has it.
+test("the explain input is off by default, reaches the run through the environment, and has a fallback", () => {
+  const input = workflow().on.workflow_dispatch.inputs.explain;
+  assert.equal(input.type, "choice");
+  assert.deepEqual(input.options, ["off", "on"]);
+  assert.equal(input.default, "off");
+  const measure = onlyJob().steps.find((one) => one.name === "Measure");
+  assert.equal(measure.env.EXPLAIN, "${{ inputs.explain || 'off' }}");
 });
 
 test("the recovery rate default is one number in the run script, the input default and the fallback", () => {
