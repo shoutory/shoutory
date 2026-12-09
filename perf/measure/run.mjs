@@ -881,7 +881,7 @@ function saveSlowStatements(run, world, secrets) {
   writeFileSync(join(run.out, "logs", "database-slow.log"), logOrRefusal(kept, secrets));
 }
 
-// The thirty statements that took the most time over the run, from the database itself. pg_stat_statements has already
+// The hundred statements that took the most time over the run, from the database itself. pg_stat_statements has already
 // replaced every literal in the text, and the text is cut at 1000 characters. Asked of the database through its own
 // client, since the run's connections may have gone with a restart.
 function saveStatementTotals(run, world, secrets) {
@@ -889,7 +889,7 @@ function saveStatementTotals(run, world, secrets) {
     SELECT left(query, 1000) AS query, calls, round(total_exec_time::numeric, 1) AS total_exec_time,
            round(mean_exec_time::numeric, 3) AS mean_exec_time, rows, shared_blks_hit, shared_blks_read
       FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-      ORDER BY pg_stat_statements.total_exec_time DESC LIMIT 30) t`;
+      ORDER BY pg_stat_statements.total_exec_time DESC LIMIT 100) t`;
   const asked = spawnSync(
     "docker",
     ["exec", world.database, "psql", "-U", "postgres", "-d", "shoutory", "-At", "-c", sql],
