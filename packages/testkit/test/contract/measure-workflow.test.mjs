@@ -144,6 +144,21 @@ test("the measurement override profiles the API and the worker into a folder the
   assert.ok(prepare < measure, "and runs before the measurement");
 });
 
+// The profile files are made by the container's own user, readable by it alone; an upload that cannot read one fails whole
+// and loses every file of the run, so the files are opened to the runner after the stack has stopped and before the upload.
+test("the profile files are made readable to the runner on every run, before the artifact upload", () => {
+  const steps = onlyJob().steps;
+  const open = steps.findIndex((one) =>
+    /sudo chmod -R a\+rX \.artifacts\/measure\/profiles/.test(one.run ?? ""),
+  );
+  assert.ok(open >= 0, "a step opens the profile files with sudo");
+  assert.match(String(steps[open].if), /always\(\)/);
+  const upload = steps.findIndex((one) => String(one.uses ?? "").startsWith("actions/upload-artifact@"));
+  assert.ok(open < upload, "and runs before the upload");
+  const sizeCap = steps.findIndex((one) => /-size \+40M/.test(one.run ?? ""));
+  assert.ok(open <= sizeCap, "and no later than the size cap, which reads the files");
+});
+
 test("the check command and the workflow both have the size-budget step", () => {
   assert.ok(STEPS.some((step) => step.name === "size-budget"));
   assert.ok(Object.hasOwn(parse(read(".github/workflows/ci.yml")).jobs, "size-budget"));

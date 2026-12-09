@@ -79,10 +79,12 @@ jobs:
           RECOVERY_RATE: ${{ inputs.recovery_rate || 30 }}
           SOAK_RATE: ${{ inputs.soak_rate }}
       # The k6 work folder holds a session cookie and is never uploaded; a raw file over 40 MB is dropped and named in the
-      # log, to stay under the 500 MB artifact quota.
+      # log, to stay under the 500 MB artifact quota. The profile files belong to the app's user and only it can read them,
+      # so they are opened to the runner first; an upload that cannot read one fails and loses the whole artifact.
       - name: Keep the artifact free of the session file and under its size cap
         if: ${{ always() }}
         run: |
+          sudo chmod -R a+rX .artifacts/measure/profiles
           rm -rf .artifacts/measure/k6-work
           find .artifacts/measure -type f -size +40M -print -delete
           du -sh .artifacts/measure
