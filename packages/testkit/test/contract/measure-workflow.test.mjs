@@ -3,7 +3,7 @@ import { globSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
+import { parse, parseDocument } from "yaml";
 import { STEPS } from "../../../../scripts/verify.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -26,6 +26,22 @@ test("measure.yml starts only by workflow_dispatch with a scale input of smoke o
   const scale = on.workflow_dispatch.inputs.scale;
   assert.equal(scale.type, "choice");
   assert.deepEqual(scale.options, ["smoke", "full"]);
+});
+
+// GitHub reads the workflow as YAML 1.1, where an unquoted on, off, yes, no, true, false, y or n is a boolean, while this
+// repository's parser reads them as strings. A choice whose options or default are such a word is refused at dispatch
+// with HTTP 422 ("Provided value off for input explain not in the list of allowed values"), so each is written quoted.
+test("no choice input has an option or a default that YAML 1.1 reads as a boolean", () => {
+  const YAML_11_BOOLEAN = /^(y|n|yes|no|true|false|on|off)$/i;
+  const inputs = parseDocument(read(MEASURE)).getIn(["on", "workflow_dispatch", "inputs"]);
+  const unquoted = [];
+  for (const { key, value: input } of inputs.items) {
+    const scalars = [input.get("default", true), ...(input.get("options", true)?.items ?? [])];
+    for (const scalar of scalars)
+      if (scalar && scalar.type === "PLAIN" && YAML_11_BOOLEAN.test(String(scalar.value)))
+        unquoted.push(`${key.value}: ${scalar.value}`);
+  }
+  assert.deepEqual(unquoted, [], "quote each of these");
 });
 
 // A scheduled run has no inputs, so each one the run needs falls back to the soak at the full scale; a dispatched run's own

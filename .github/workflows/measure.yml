@@ -34,7 +34,7 @@ on:
       explain:
         description: a diagnosis run only, on logs the plan of every database statement over 200 ms with auto_explain, which adds time to every statement, so the timings of such a run are not the ones to compare
         type: choice
-        options: [off, on]
+        options: ["off", "on"]
         default: "off"
 
 permissions: {}
