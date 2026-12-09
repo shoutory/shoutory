@@ -80,6 +80,7 @@ const MIGRATED_TABLES = [
   "app.ideas",
   "app.idempotency_keys",
   "app.import_jobs",
+  "app.import_media",
   "app.import_rows",
   "app.instance_admins",
   "app.instance_settings",

@@ -1,7 +1,8 @@
 import { type Draft, typeFor } from "@shoutory/core/content";
-import type { Cells } from "@shoutory/core/import/csv";
+import { type Cells, COLUMNS } from "@shoutory/core/import/csv";
 import { type RowContext, type RowIssue, type RowValue, validateRow } from "@shoutory/core/import/row";
 import type { TenantTx } from "@shoutory/db/context";
+import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
 import { workspaceDue } from "../operations/operations.js";
 import { checkVariants, type Providers, readyMediaOf, resolveDraft } from "../posts/resolve.js";
@@ -54,12 +55,43 @@ export const ROW_REASONS: ReadonlySet<string> = new Set([
   "provider_unavailable",
   "capability_missing",
   "not_importable",
+  "text_or_media_required",
+  "too_many_media_urls",
+  "set_a_schedule_or_write_the_date",
+  "no_eligible_approver",
+  "settings_undeclared",
+  "settings_type",
+  "library_edit_required",
+  "posts_edit_required",
+  "address_not_allowed",
+  "too_large",
+  "unsupported_type",
+  "fetch_failed",
+  "storage_full",
+  "pending_uploads_full",
+  "budget_exceeded",
+  "fetch_timeout",
+  "media_fetch_failed",
+  "no_free_slot",
+  "queue_choice_required",
+  "fetching_off",
 ]);
 
 export interface Checked {
   issues: Issue[];
   item: Omit<CommitItem, "row_no"> | null;
 }
+
+/** The cells a row was stored with: every column of the closed list as text, and the `setting.<key>` columns. */
+export const rawCells = z
+  .object(Object.fromEntries(COLUMNS.map((name) => [name, z.string()])))
+  .catchall(z.string());
+
+/** The reason a row that failed at commit keeps: the first issue's, or the general one when the list does not hold it. */
+export const failureOf = (issues: readonly Issue[]): string => {
+  const reason = issues[0]?.reason ?? "";
+  return ROW_REASONS.has(reason) ? reason : "not_importable";
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idsOf = (cell: string): string[] =>
@@ -70,7 +102,7 @@ const idsOf = (cell: string): string[] =>
 const unique = (ids: string[]) => [...new Set(ids)];
 
 /** The channels, media, labels and campaigns of the workspace that the rows name, read once for all of them. */
-export async function loadContext(
+async function loadContext(
   tx: TenantTx,
   workspaceId: string,
   rows: readonly Cells[],
@@ -113,6 +145,7 @@ const COLUMN_OF: Readonly<Record<string, string>> = {
   channel_not_connected: "channels",
   unknown_channel: "channels",
   provider_unavailable: "channels",
+  set_a_schedule_or_write_the_date: "local_date",
 };
 
 interface ListedIssue {
@@ -120,17 +153,19 @@ interface ListedIssue {
   reason: string;
 }
 
+const NAMED_SETTINGS: ReadonlySet<string> = new Set(["title", "first_comment"]);
+const settingColumn = (key: string): string => (NAMED_SETTINGS.has(key) ? key : `setting.${key}`);
+
 // The server's own refusals carry fixed reason codes; one row names the first.
 function issueOf(refusal: Refusal): Issue {
   const details = refusal.details ?? {};
   const reason = typeof details.reason === "string" ? details.reason : "not_importable";
-  if (reason === "variant_invalid" && Array.isArray(details.issues)) {
-    const first = (details.issues as ListedIssue[])[0];
-    if (first) {
-      const key = first.key.startsWith("parts") ? "parts" : first.key;
-      return { reason: `${key}_${first.reason}`, column: key === "media" ? "media_ids" : "text" };
-    }
+  const first = Array.isArray(details.issues) ? (details.issues as ListedIssue[])[0] : undefined;
+  if (first && reason === "variant_invalid") {
+    const key = first.key.startsWith("parts") ? "parts" : first.key;
+    return { reason: `${key}_${first.reason}`, column: key === "media" ? "media_ids" : "text" };
   }
+  if (first && reason.startsWith("settings_")) return { reason, column: settingColumn(first.key) };
   const rule = typeof details.rule === "string" ? { rule: details.rule } : {};
   return { reason, column: COLUMN_OF[reason] ?? "text", ...rule };
 }
@@ -139,19 +174,31 @@ export interface CheckDeps {
   providers: Providers;
   now: () => Date;
   workspaceZone: string;
+  /** `skip` leaves the time unchecked and gives no variant times: a draft, or a row that has no slot yet. */
+  time: "check" | "skip";
 }
 
+const present = (key: string, text: string): Record<string, string> => (text === "" ? {} : { [key]: text });
+
+// The link stays as written at the end of the text; a title and a first comment are settings a network must declare.
 function draftOf(value: RowValue, kinds: RowContext["media"]): Draft {
-  const media = value.mediaIds.map((id) => ({ media_id: id, alt_text: null, crop: null }));
+  const alt = value.altText === "" ? null : value.altText;
+  const media = value.mediaIds.map((id) => ({ media_id: id, alt_text: alt, crop: null }));
   const post_type = typeFor(media, (id) => kinds.get(id) ?? "image");
+  const text = [value.text, value.link].filter((part) => part !== "").join("\n");
+  const settings = {
+    ...value.settings,
+    ...present("title", value.title),
+    ...present("first_comment", value.firstComment),
+  };
   return {
     variants: value.channelIds.map((channel_id) => ({
       channel_id,
       locale: null,
       post_type,
-      text: value.text,
+      text,
       parts: [],
-      settings: {},
+      settings,
       media,
     })),
   };
@@ -167,6 +214,12 @@ async function serverChecks(
   const draft = draftOf(value, context.media);
   const { snapshot, hash } = await resolveDraft(tx, workspaceId, draft, deps.providers, deps.now());
   await checkVariants(tx, workspaceId, draft, deps.providers);
+  if (deps.time === "skip") return { snapshot, snapshot_hash: hash.toString("hex"), variants: [] };
+  if (value.localDue === null) {
+    throw new Refusal("unprocessable_content", "the row has no time", {
+      details: { reason: "set_a_schedule_or_write_the_date" },
+    });
+  }
   const due = await workspaceDue(
     tx,
     workspaceId,
@@ -200,7 +253,7 @@ const shapeIssue = ({ reason, column, form }: RowIssue): Issue => ({
 });
 
 /** One row against the workspace, then against the channels' rules and the clock; any refusal other than a row's own propagates. */
-export async function checkRow(
+async function checkRow(
   tx: TenantTx,
   workspaceId: string,
   cells: Cells,
@@ -224,4 +277,20 @@ export async function checkRow(
     if (error instanceof Refusal) return { issues: [issueOf(error)], item: null };
     throw error;
   }
+}
+
+/** Rows read against what the workspace holds once for all of them; `times` says per row whether its time is judged. */
+export async function checkCells(
+  tx: TenantTx,
+  workspaceId: string,
+  cells: readonly Cells[],
+  times: readonly CheckDeps["time"][],
+  deps: Omit<CheckDeps, "time">,
+): Promise<Checked[]> {
+  const context = await loadContext(tx, workspaceId, cells, deps.workspaceZone);
+  const checked: Checked[] = [];
+  for (const [at, one] of cells.entries()) {
+    checked.push(await checkRow(tx, workspaceId, one, context, { ...deps, time: times[at] ?? "check" }));
+  }
+  return checked;
 }

@@ -134,6 +134,18 @@ const COLUMN_GRANTS = [
     "connection_state",
     "capability_epoch",
   ].map((column) => `shoutory_worker channels.${column} SELECT`),
+  // The bulk import worker reads what it needs to check rows and to propose queue slots: names, slots and sizes, no key.
+  ...Object.entries({
+    workspaces: ["id", "default_tz"],
+    labels: ["id", "workspace_id", "name"],
+    campaigns: ["id", "workspace_id", "name", "archived_at"],
+    queues: ["id", "workspace_id", "name", "tz", "paused_at", "version", "created_at"],
+    queue_slots: ["workspace_id", "queue_id", "weekday", "local_time"],
+    queue_channels: ["workspace_id", "queue_id", "channel_id"],
+    queue_slot_claims: ["workspace_id", "queue_id", "slot_at"],
+    media_assets: ["id", "workspace_id", "state", "sha256", "mime", "width", "height", "duration_ms"],
+    media_derivatives: ["workspace_id", "media_id", "profile", "state", "byte_size"],
+  }).flatMap(([table, columns]) => columns.map((column) => `shoutory_worker ${table}.${column} SELECT`)),
   // The fencing token of a feed's claim is the one column of a feed the app role never reads.
   ...[
     "id",

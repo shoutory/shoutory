@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { VECTORS } from "../../test/support/resolve-local.vectors.js";
 import {
+  localOf,
   nextValidLocal,
   type Resolution,
   type ResolvePolicy,
@@ -123,6 +124,22 @@ describe("zoneIsKnown", () => {
     ["a zone spelled in lower case", "europe/berlin", false],
   ])("%s", (_what, zone, known) => {
     expect(zoneIsKnown(zone)).toBe(known);
+  });
+});
+
+describe("localOf", () => {
+  it.each([
+    ["a zone with no clock change", "2026-12-09T09:00:00Z", "Asia/Riyadh", "2026-12-09", "12:00"],
+    ["a summer instant in New York", "2031-07-01T12:00:00Z", "America/New_York", "2031-07-01", "08:00"],
+    [
+      "an instant that is the next day there",
+      "2026-12-09T22:30:00Z",
+      "Pacific/Auckland",
+      "2026-12-10",
+      "11:30",
+    ],
+  ])("%s", (_what, instant, zone, date, time) => {
+    expect(localOf(instant, zone)).toEqual({ date, time });
   });
 });
 

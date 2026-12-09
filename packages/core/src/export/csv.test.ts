@@ -45,10 +45,38 @@ describe("templateCsv", () => {
   it("holds the header and one example row, and the importer takes it", () => {
     const lines = templateCsv().slice(BOM.length).trimEnd().split("\r\n");
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe("channels,local_date,local_time,text,time_zone,fold,media_ids,labels,campaign");
+    expect(lines[0]).toBe(
+      "channels,local_date,local_time,text,time_zone,fold,media_ids,labels,campaign,link,title,alt_text,first_comment,media_urls",
+    );
     expect(parseImportFile(textOf(templateCsv()))).toMatchObject({ ok: true });
   });
 });
+
+describe("errorsCsv with the new columns", () => {
+  const NEW = ["link", "title", "alt_text", "first_comment", "media_urls", "text"] as const;
+  it.each(NEW)("neutralises a formula start in %s, and the error file uploads again unchanged", (column) => {
+    const cells = { ...parseOne("channels,text\nid,hello\n"), [column]: "=HYPERLINK(1)" };
+    const csv = errorsCsv([{ cells, reasons: ["bad_date:local_date"] }]);
+    expect(csv).toContain("'=HYPERLINK(1)");
+    const again = parseImportFile(textOf(csv));
+    expect(again.ok && again.rows[0]?.cells[column]).toBe("=HYPERLINK(1)");
+  });
+
+  it("lists a setting column of the failed rows after the fixed columns, and the file uploads again", () => {
+    const cells = { ...parseOne("channels,text\nid,hello\n"), "setting.visibility": "public" };
+    const csv = errorsCsv([{ cells, reasons: ["settings_undeclared:setting.visibility"] }]);
+    const lines = csv.slice(BOM.length).trimEnd().split("\r\n");
+    expect(lines[0]).toMatch(/media_urls,setting\.visibility,errors$/);
+    const again = parseImportFile(textOf(csv));
+    expect(again.ok && again.rows[0]?.cells["setting.visibility"]).toBe("public");
+  });
+});
+
+function parseOne(text: string) {
+  const parsed = parseImportFile(textOf(text));
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return parsed.rows[0]?.cells as NonNullable<(typeof parsed.rows)[number]>["cells"];
+}
 
 describe("errorsCsv", () => {
   it("lists the cells of a failed row with its reasons, the date in ISO form and the zone in its own column", () => {
@@ -64,14 +92,19 @@ describe("errorsCsv", () => {
           media_ids: "",
           labels: "",
           campaign: "",
+          link: "",
+          title: "",
+          alt_text: "",
+          first_comment: "",
+          media_urls: "",
         },
         reasons: ["bad_zone", "unknown_label"],
       },
     ]);
     const lines = csv.slice(BOM.length).trimEnd().split("\r\n");
     expect(lines[0]).toBe(
-      "channels,local_date,local_time,text,time_zone,fold,media_ids,labels,campaign,errors",
+      "channels,local_date,local_time,text,time_zone,fold,media_ids,labels,campaign,link,title,alt_text,first_comment,media_urls,errors",
     );
-    expect(lines[1]).toBe("c1,2030-01-01,09:00,x,UTC,,,,,bad_zone;unknown_label");
+    expect(lines[1]).toBe("c1,2030-01-01,09:00,x,UTC,,,,,,,,,,bad_zone;unknown_label");
   });
 });

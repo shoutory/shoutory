@@ -6311,6 +6311,134 @@ msgid "import.reading"
 msgstr "Reading and checking the file"
 
 #. js-lingui-explicit-id
+msgid "import.fetching"
+msgstr "Fetching the files of the links: {done} of {total} rows done. You can leave this page; the import goes on."
+
+#. js-lingui-explicit-id
+msgid "import.mode.label"
+msgstr "How the posts are made"
+
+#. js-lingui-explicit-id
+msgid "import.mode.schedule"
+msgstr "Schedule them. A row with no date takes the next free slot of its channels' queue."
+
+#. js-lingui-explicit-id
+msgid "import.mode.drafts"
+msgstr "Keep them as drafts with no time."
+
+#. js-lingui-explicit-id
+msgid "import.review.link_note"
+msgstr "A link in the link column stays as written, at the end of the text. A row that gets a slot shows it as proposed; write a date and time to choose your own."
+
+#. js-lingui-explicit-id
+msgid "import.done.drafts"
+msgstr "{imported, plural, =0 {No draft was made} one {1 draft was saved} other {{importedShown} drafts were saved}}"
+
+#. js-lingui-explicit-id
+msgid "import.rows.proposed"
+msgstr "proposed"
+
+#. js-lingui-explicit-id
+msgid "import.rows.edit"
+msgstr "Edit row {rowNo}"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_actions"
+msgstr "Actions"
+
+#. js-lingui-explicit-id
+msgid "import.edit.date"
+msgstr "Date (YYYY-MM-DD)"
+
+#. js-lingui-explicit-id
+msgid "import.edit.time"
+msgstr "Time (HH:MM)"
+
+#. js-lingui-explicit-id
+msgid "import.edit.text"
+msgstr "Text"
+
+#. js-lingui-explicit-id
+msgid "import.edit.failed.what"
+msgstr "The row was not saved"
+
+#. js-lingui-explicit-id
+msgid "import.edit.failed.stale"
+msgstr "The row was changed somewhere else. Reload the rows and edit it again."
+
+#. js-lingui-explicit-id
+msgid "import.edit.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "import.edit.save"
+msgstr "Save the row"
+
+#. js-lingui-explicit-id
+msgid "import.edit.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "import.row.set_a_schedule_or_write_the_date"
+msgstr "No queue holds all the channels of this row. Write a date and time, or set up a queue for them."
+
+#. js-lingui-explicit-id
+msgid "import.row.queue_choice_required"
+msgstr "More than one queue holds these channels. Write a date and time for this row."
+
+#. js-lingui-explicit-id
+msgid "import.row.no_free_slot"
+msgstr "The queue has no free slot in the next year. Write a date and time."
+
+#. js-lingui-explicit-id
+msgid "import.row.too_many_media_urls"
+msgstr "A row can name at most 4 links to files."
+
+#. js-lingui-explicit-id
+msgid "import.row.address_not_allowed"
+msgstr "A link points to an address this server may not fetch."
+
+#. js-lingui-explicit-id
+msgid "import.row.fetch_failed"
+msgstr "A link could not be fetched."
+
+#. js-lingui-explicit-id
+msgid "import.row.fetch_timeout"
+msgstr "A link took too long to answer."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_fetch_failed"
+msgstr "The files of this row were not ready in time. Upload the file again to fetch them again."
+
+#. js-lingui-explicit-id
+msgid "import.row.too_large"
+msgstr "A linked file is too large."
+
+#. js-lingui-explicit-id
+msgid "import.row.unsupported_type"
+msgstr "A link does not lead to an image or a video."
+
+#. js-lingui-explicit-id
+msgid "import.row.storage_full"
+msgstr "The workspace has no room left for the linked files."
+
+#. js-lingui-explicit-id
+msgid "import.row.pending_uploads_full"
+msgstr "Too many files are waiting. Try again later."
+
+#. js-lingui-explicit-id
+msgid "import.row.budget_exceeded"
+msgstr "This file already fetched the most linked data it may."
+
+#. js-lingui-explicit-id
+msgid "import.row.library_edit_required"
+msgstr "Your role cannot add files to the library, so links are not fetched."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_or_media_required"
+msgstr "Write some text or name a file."
+
+#. js-lingui-explicit-id
 msgid "import.read_only"
 msgstr "Your role can read this page but cannot import posts."
 
@@ -6324,7 +6452,7 @@ msgstr "Cancel import"
 
 #. js-lingui-explicit-id
 msgid "import.importing"
-msgstr "Importing. Do not close this page."
+msgstr "Importing: {done} of {total} rows done. You can leave this page; the import goes on."
 
 #. js-lingui-explicit-id
 msgid "import.done.calendar"
@@ -6349,6 +6477,34 @@ msgstr "{valid, plural, =0 {No row is valid} one {1 row is valid} other {{validS
 #. js-lingui-explicit-id
 msgid "import.review.invalid"
 msgstr "{invalid, plural, =0 {No row has a problem} one {1 row has a problem and is skipped} other {{invalidShown} rows have problems and are skipped}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.schedulable"
+msgstr "{schedulable, plural, =0 {No row can be scheduled; valid rows can be kept as drafts} one {1 row can be scheduled} other {{schedulableShown} rows can be scheduled}}"
+
+#. js-lingui-explicit-id
+msgid "import.cancelled"
+msgstr "{count, plural, =0 {The import was cancelled.} one {The import was cancelled. 1 file it fetched stays in your library.} other {The import was cancelled. {shown} files it fetched stay in your library.}}"
+
+#. js-lingui-explicit-id
+msgid "import.edit.library"
+msgstr "Add from your files"
+
+#. js-lingui-explicit-id
+msgid "import.edit.upload"
+msgstr "Upload files"
+
+#. js-lingui-explicit-id
+msgid "import.edit.media_remove"
+msgstr "Remove"
+
+#. js-lingui-explicit-id
+msgid "import.edit.media_remove_named"
+msgstr "Remove {name}"
+
+#. js-lingui-explicit-id
+msgid "import.row.fetching_off"
+msgstr "This server does not fetch links. Remove the links or add the files yourself."
 
 #. js-lingui-explicit-id
 msgid "import.review.action"
@@ -6452,7 +6608,7 @@ msgstr "This file has too many rows"
 
 #. js-lingui-explicit-id
 msgid "import.file.rows.meaning"
-msgstr "Nothing was imported. A file may hold up to 200 rows. Split it and upload the parts one at a time."
+msgstr "Nothing was imported. A file may hold up to 500 rows. Split it and upload the parts one at a time."
 
 #. js-lingui-explicit-id
 msgid "import.file.large.what"

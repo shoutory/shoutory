@@ -4,6 +4,7 @@ import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { drainImport } from "../support/import-drain.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -20,6 +21,8 @@ const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
   providerDefault: { max_length: 280, sensitive: false, tag: "x" },
 });
+const adapter = createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" });
+const providers = { fixture_oauth: { adapter, manifest } };
 let fx: Fixture;
 let ws: string;
 let other: string;
@@ -82,13 +85,29 @@ async function staged(who: User, workspace: string, text: string): Promise<strin
   expect(made.status).toBe(201);
   return (await dataOf(made)).id as string;
 }
-const validate = (who: User, job: string, workspace = ws) =>
-  send(who, "POST", `${base(workspace)}/imports/${job}/validate`);
-const commit = (
+// A request only moves the job on; the worker steps it queued run here, and the answer is the job as it stands after them.
+const settled = async (who: User, request: Response, job: string, workspace: string) => {
+  if (!request.ok || workspace !== ws) return request;
+  await drainImport(fx, { providers }, job);
+  return send(who, "GET", `${base(ws)}/imports/${job}`);
+};
+const validate = async (who: User, job: string, workspace = ws) =>
+  settled(who, await send(who, "POST", `${base(workspace)}/imports/${job}/validate`), job, workspace);
+const commit = async (
   who: User,
   job: string,
   headers: Record<string, string> = { "idempotency-key": "import-key" },
-) => send(who, "POST", `${base(ws)}/imports/${job}/commit`, undefined, headers);
+  mode = "schedule",
+) =>
+  settled(
+    who,
+    await send(who, "POST", `${base(ws)}/imports/${job}/commit`, JSON.stringify({ mode }), {
+      "content-type": "application/json",
+      ...headers,
+    }),
+    job,
+    ws,
+  );
 const rowsOf = async (who: User, job: string, only = "") => {
   const answer = await send(who, "GET", `${base(ws)}/imports/${job}/rows${only}`);
   return ((await answer.json()) as { data: { items: Record<string, unknown>[] } }).data.items;
@@ -97,12 +116,7 @@ const rowsOf = async (who: User, job: string, only = "") => {
 beforeAll(async () => {
   fx = await startFixture({
     channels: {
-      providers: {
-        fixture_oauth: {
-          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
-          manifest,
-        },
-      },
+      providers,
       fetch,
       pepper: new SealedSecret(PEPPER),
     },
@@ -209,6 +223,17 @@ const MAY_EDIT: Record<string, boolean> = {
   approver: false,
   viewer: false,
 };
+const call = (who: User, route: Route, job: string, workspace: string) =>
+  send(
+    who,
+    route.method,
+    `${base(workspace)}${route.path(job)}`,
+    route.name === "commit" ? JSON.stringify({ mode: "schedule" }) : undefined,
+    {
+      "idempotency-key": `key-${++counter}`,
+      ...(route.name === "commit" ? { "content-type": "application/json" } : {}),
+    },
+  );
 const routeNamed = (name: string): Route => {
   const found = ROUTES.find((one) => one.name === name);
   if (!found) throw new Error(`no route ${name}`);
@@ -228,10 +253,8 @@ describe("who may call the import routes", () => {
     async (name, seatName) => {
       const route = routeNamed(name);
       const job = await staged(user("owner"), ws, file(line({ text: `${name} ${seatName}` })));
-      await validate(user("owner"), job);
-      const answered = await send(user(seatName), route.method, `${base(ws)}${route.path(job)}`, undefined, {
-        "idempotency-key": `key-${++counter}`,
-      });
+      if (name !== "validate") await validate(user("owner"), job);
+      const answered = await call(user(seatName), route, job, ws);
       if (route.write && !MAY_EDIT[seatName]) {
         expect([answered.status, (await errorOf(answered))?.code]).toEqual([403, "forbidden"]);
       } else {
@@ -250,15 +273,7 @@ describe("a job of another workspace and the key of a commit", () => {
       other,
       file(line({ channels: theirChannel, text: `foreign ${name}` })),
     );
-    const answered = await send(
-      user("owner"),
-      route.method,
-      `${base(ws)}${route.path(theirJob)}`,
-      undefined,
-      {
-        "idempotency-key": `key-${++counter}`,
-      },
-    );
+    const answered = await call(user("owner"), route, theirJob, ws);
     expect([answered.status, (await errorOf(answered))?.code]).toEqual([404, "not_found"]);
     expect((await send(user("foreign"), "GET", `${base(other)}/imports/${theirJob}/rows`)).status).toBe(200);
   });
@@ -361,7 +376,7 @@ const refusal = async (answer: Response) => {
 
 describe("the header of the file", () => {
   const CASES: [string, string, string, string[] | undefined][] = [
-    ["a missing required column", "channels,local_date,local_time", "missing_column", ["text"]],
+    ["a missing required column", "local_date,local_time,text", "missing_column", ["channels"]],
     ["an unknown column", `${HEADER},colour`, "unknown_column", ["colour"]],
     ["a repeated column", `${HEADER},text`, "repeated_column", ["text"]],
   ];
@@ -377,7 +392,7 @@ describe("the header of the file", () => {
       expect(await refusal(answered)).toEqual([422, "unprocessable_content", reason]);
       const details = (await errorOf(answered))?.details;
       expect(details?.columns).toEqual(columns);
-      expect(details?.expected).toEqual(HEADER.split(","));
+      expect(details?.expected).toEqual(expect.arrayContaining(HEADER.split(",")));
       expect(await jobsOf()).toBe(0);
     },
   );
@@ -425,10 +440,10 @@ const REFUSED: [string, () => Response | Promise<Response>, [number, string, str
     () => raw(file(line({ text: "\u0001".repeat(16000) }))),
     [422, "unprocessable_content", "record_too_large"],
   ],
-  ["201 rows", () => raw(file(...rowsOf200(201))), [422, "unprocessable_content", "too_many_rows"]],
+  ["501 rows", () => raw(file(...rowsOf200(501))), [422, "unprocessable_content", "too_many_rows"]],
   [
-    "a bad row after row 201",
-    () => raw(`${file(...rowsOf200(201))}\n"unclosed,quote`),
+    "a bad row after row 501",
+    () => raw(`${file(...rowsOf200(501))}\n"unclosed,quote`),
     [422, "unprocessable_content", "too_many_rows"],
   ],
   [
@@ -707,9 +722,7 @@ describe("resuming and racing commits", () => {
         job,
         earlier,
       ]);
-      await client.query("UPDATE app.import_jobs SET state = 'importing', imported_rows = 1 WHERE id = $1", [
-        job,
-      ]);
+      await client.query("UPDATE app.import_jobs SET imported_rows = 1 WHERE id = $1", [job]);
     });
     expect(await dataOf(await commit(user("editor"), job))).toMatchObject({
       state: "done",
@@ -792,7 +805,7 @@ describe("the same file, and how many jobs are open", () => {
       "conflict",
       { reason: "duplicate_file", job_id: first },
     ]);
-    expect((await send(user("editor"), "DELETE", `${base(ws)}/imports/${first}`)).status).toBe(204);
+    expect((await send(user("editor"), "DELETE", `${base(ws)}/imports/${first}`)).status).toBe(200);
     expect((await upload(user("editor"), ws, text)).status).toBe(201);
   });
 
@@ -867,7 +880,7 @@ const SERVER_REASONS: [string, () => Promise<Partial<Record<string, string>>>, s
     "local_time_ambiguous",
   ],
   ["text over the channel's count", async () => ({ text: "x".repeat(501) }), "text_too_long"],
-  ["no text and no medium", async () => ({ text: "" }), "text_empty"],
+  ["no text and no medium", async () => ({ text: "" }), "text_or_media_required"],
   [
     "more media than the channel takes",
     async () => ({
@@ -914,5 +927,383 @@ describe("what the server finds wrong in a row", () => {
     expect(await dataOf(await commit(user("editor"), job))).toMatchObject({ imported: 1, failed: 0 });
     const [row] = await importedOf(job);
     expect(row?.scheduled).toBe(2);
+  });
+});
+
+const edit = (job: string, row: number, version: number, cells: Record<string, string>) =>
+  send(user("editor"), "PATCH", `${base(ws)}/imports/${job}/rows/${row}`, JSON.stringify({ cells }), {
+    "content-type": "application/json",
+    "if-match": `"${version}"`,
+  });
+
+describe("the link column", () => {
+  it("is counted with the text it stays at the end of", async () => {
+    const sheet = (text: string, link: string) =>
+      `channels,local_date,local_time,text,link\n${channel},2031-06-01,09:00,${text},${link}`;
+    const [fits, over] = [
+      await staged(user("editor"), ws, sheet("a".repeat(470), "https://example.test/a")),
+      await staged(user("editor"), ws, sheet("a".repeat(490), "https://example.test/a-long-path")),
+    ];
+    await validate(user("editor"), fits);
+    await validate(user("editor"), over);
+    expect([
+      (await rowsOf(user("editor"), fits))[0]?.errors,
+      (await rowsOf(user("editor"), over))[0]?.errors,
+    ]).toEqual([[], [expect.objectContaining({ column: "text" })]]);
+  });
+});
+
+describe("the review edit of a row", () => {
+  it("rechecks the row, bumps its version and refuses a stale version", async () => {
+    const job = await staged(user("editor"), ws, file(line({ channels: randomUUID(), text: "fix me" })));
+    await validate(user("editor"), job);
+    const [before] = await rowsOf(user("editor"), job);
+    const version = before?.version as number;
+    const fixed = await edit(job, 1, version, { channels: channel });
+    expect([fixed.status, await dataOf(fixed)]).toEqual([
+      200,
+      { row_no: 1, version: version + 1, errors: [], valid: true, slot_at: null, slot_reason: null },
+    ]);
+    const stale = await edit(job, 1, version, { text: "late" });
+    expect([stale.status, (await errorOf(stale))?.code]).toEqual([409, "conflict"]);
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ valid: true, version: version + 1 });
+  });
+});
+
+describe("a row with no written time", () => {
+  let queue: string;
+  beforeAll(async () => {
+    queue = (
+      await fx.admin((client) =>
+        client.query<{ id: string }>(
+          `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, 'import-queue', 'UTC') RETURNING id),
+           linked AS (INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM made),
+           slots AS (INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
+             SELECT $1, id, d, '09:00' FROM made, generate_series(1, 7) AS d)
+           SELECT id FROM made`,
+          [ws, channel],
+        ),
+      )
+    ).rows[0]?.id as string;
+  });
+  const timeless = (text: string) => line({ local_date: "", local_time: "", text });
+
+  it("takes the next free slot of the queue that holds its channel, one slot for each row", async () => {
+    const job = await staged(user("editor"), ws, file(timeless("slot a"), timeless("slot b")));
+    await validate(user("editor"), job);
+    const proposed = (await rowsOf(user("editor"), job)).map((row) => [row.slot_queue, row.slot_at]);
+    expect(proposed.map(([q]) => q)).toEqual([queue, queue]);
+    expect(new Set(proposed.map(([, at]) => at)).size).toBe(2);
+    expect(await dataOf(await commit(user("editor"), job))).toMatchObject({ imported: 2, failed: 0 });
+    const claimed = await fx.admin((client) =>
+      client.query("SELECT count(*)::int AS n FROM app.queue_slot_claims WHERE queue_id = $1", [queue]),
+    );
+    expect([(await importedOf(job)).map((row) => row.scheduled), claimed.rows[0].n]).toEqual([[1, 1], 2]);
+  });
+
+  it("becomes a draft when the commit is a draft import", async () => {
+    const job = await staged(user("editor"), ws, file(timeless("draft one")));
+    await validate(user("editor"), job);
+    expect(await dataOf(await commit(user("editor"), job, undefined, "drafts"))).toMatchObject({
+      imported: 1,
+      failed: 0,
+    });
+    expect((await importedOf(job)).map((row) => [row.scheduled, row.operations])).toEqual([[0, 0]]);
+  });
+});
+
+async function makeQueue(channels: string[], options: { paused?: boolean } = {}): Promise<string> {
+  const made = await fx.admin((client) =>
+    client.query<{ id: string }>(
+      `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at)
+           VALUES ($1, $3, 'UTC', CASE WHEN $4::boolean THEN now() END) RETURNING id),
+         linked AS (INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id)
+           SELECT $1, made.id, c FROM made, unnest($2::uuid[]) AS c),
+         slots AS (INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
+           SELECT $1, id, d, '09:00' FROM made, generate_series(1, 7) AS d)
+       SELECT id FROM made`,
+      [ws, channels, `import-queue-${++counter}`, options.paused === true],
+    ),
+  );
+  return made.rows[0]?.id as string;
+}
+const ownChannel = () => seedChannel(fx, ws, "connected", `import-own-${++counter}`, "fixture_oauth");
+const blank = (channels: string, text = "blank") => line({ channels, local_date: "", local_time: "", text });
+const jobAnswer = async (job: string) =>
+  dataOf(await send(user("editor"), "GET", `${base(ws)}/imports/${job}`));
+
+const dropQueues = () =>
+  fx.admin((client) =>
+    client.query("DELETE FROM app.queues WHERE workspace_id = $1 AND name LIKE 'import-queue-%'", [ws]),
+  );
+const NO_SINGLE_QUEUE: [string, () => Promise<string>, string][] = [
+  [
+    "two queues hold its channel",
+    async () => {
+      const one = await ownChannel();
+      await makeQueue([one]);
+      await makeQueue([one]);
+      return one;
+    },
+    "queue_choice_required",
+  ],
+  [
+    "only a paused queue holds its channel",
+    async () => {
+      const one = await ownChannel();
+      await makeQueue([one], { paused: true });
+      return one;
+    },
+    "queue_choice_required",
+  ],
+  ["no queue holds its channel", ownChannel, "set_a_schedule_or_write_the_date"],
+];
+
+describe("a row with no written time and no single queue to take a slot from", () => {
+  afterEach(dropQueues);
+
+  it.each(NO_SINGLE_QUEUE)(
+    "%s: the row keeps that reason, stays valid for drafts and fails a scheduled commit with it",
+    async (_name, setup, reason) => {
+      const one = await setup();
+      const job = await staged(user("editor"), ws, file(blank(one, "only text")));
+      await validate(user("editor"), job);
+      expect((await rowsOf(user("editor"), job))[0]).toMatchObject({
+        valid: true,
+        errors: [],
+        slot_queue: null,
+        slot_reason: reason,
+      });
+      expect(await jobAnswer(job)).toMatchObject({ valid: 1, schedulable: 0 });
+      expect(await dataOf(await commit(user("editor"), job))).toMatchObject({ imported: 0, failed: 1 });
+      expect((await importedOf(job))[0]?.commit_error).toBe(reason);
+      const claims = await fx.admin((client) =>
+        client.query(
+          "SELECT count(*)::int AS n FROM app.queue_slot_claims WHERE queue_id IN (SELECT queue_id FROM app.queue_channels WHERE channel_id = $1)",
+          [one],
+        ),
+      );
+      expect(claims.rows[0].n).toBe(0);
+    },
+  );
+
+  it("imports such a row as a draft", async () => {
+    const job = await staged(user("editor"), ws, file(blank(await ownChannel(), "draft only")));
+    await validate(user("editor"), job);
+    expect(await dataOf(await commit(user("editor"), job, undefined, "drafts"))).toMatchObject({
+      imported: 1,
+      failed: 0,
+    });
+  });
+});
+
+describe("a cancel while the links are fetching", () => {
+  it("keeps the media already registered and answers how many", async () => {
+    const job = await staged(user("editor"), ws, file(line({ text: "cancel while fetching" })));
+    expect((await send(user("editor"), "POST", `${base(ws)}/imports/${job}/validate`)).status).toBe(200);
+    expect((await jobAnswer(job)).state).toBe("fetching");
+    const medium = await plantMedium("ready");
+    await fx.admin((client) =>
+      client.query(
+        "INSERT INTO app.import_media (workspace_id, job_id, url_sha256, media_id) VALUES ($1, $2, sha256('cancel-link'::bytea), $3)",
+        [ws, job, medium],
+      ),
+    );
+    const cancelled = await send(user("editor"), "DELETE", `${base(ws)}/imports/${job}`);
+    expect([cancelled.status, await dataOf(cancelled)]).toEqual([
+      200,
+      { id: job, state: "cancelled", kept_media: 1 },
+    ]);
+    const left = await fx.admin((client) =>
+      client.query(
+        "SELECT (SELECT count(*)::int FROM app.import_jobs WHERE id = $2) AS jobs, (SELECT count(*)::int FROM app.media_assets WHERE id = $1) AS media",
+        [medium, job],
+      ),
+    );
+    expect(left.rows[0]).toEqual({ jobs: 0, media: 1 });
+  });
+});
+
+describe("a medium a link became while the job validates", () => {
+  const withMedium = async (state: string) => {
+    const medium = await plantMedium(state);
+    const job = await staged(user("editor"), ws, file(line({ text: `medium ${state}` })));
+    await fx.admin((client) =>
+      client.query("UPDATE app.import_rows SET media = ARRAY[$2::uuid] WHERE job_id = $1", [job, medium]),
+    );
+    expect((await send(user("editor"), "POST", `${base(ws)}/imports/${job}/validate`)).status).toBe(200);
+    return { job, medium };
+  };
+
+  it("holds its row until the medium is ready, then checks the row with it", async () => {
+    const { job, medium } = await withMedium("processing");
+    const readied = setTimeout(() => {
+      void fx.admin(async (client) => {
+        await client.query("UPDATE app.media_assets SET state = 'ready' WHERE id = $1", [medium]);
+        await client.query(
+          `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+           VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
+             sha256(convert_to($2::text || 'stripped', 'UTF8')), 1000)`,
+          [ws, medium],
+        );
+      });
+    }, 300);
+    await drainImport(fx, { providers }, job);
+    clearTimeout(readied);
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ valid: true, errors: [] });
+  });
+
+  it("gives a row whose medium was rejected a reason", async () => {
+    const { job } = await withMedium("rejected");
+    await drainImport(fx, { providers }, job);
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({
+      valid: false,
+      errors: [expect.objectContaining({ column: "media_ids" })],
+    });
+  });
+});
+
+describe("the review edit and the links of a row", () => {
+  it("cannot change the link column once the job was validated, and a row's own links pass unchanged", async () => {
+    const link = "https://example.test/a.png";
+    const job = await staged(
+      user("editor"),
+      ws,
+      `channels,local_date,local_time,text,media_urls\n${channel},2031-06-01,09:00,linked,${link}`,
+    );
+    await fx.admin((client) =>
+      client.query("UPDATE app.import_jobs SET state = 'validated' WHERE id = $1 AND workspace_id = $2", [
+        job,
+        ws,
+      ]),
+    );
+    const refused = await edit(job, 1, 1, { media_urls: "https://example.test/other.png" });
+    expect([refused.status, (await errorOf(refused))?.details]).toEqual([
+      422,
+      expect.objectContaining({ reason: "media_urls_locked" }),
+    ]);
+    expect((await edit(job, 1, 1, { media_urls: link, text: "same link" })).status).toBe(200);
+  });
+});
+
+describe("attaching a library medium in the review edit", () => {
+  it("stores the media the row now names, and refuses another workspace's medium with the unknown-media reason", async () => {
+    const job = await staged(user("editor"), ws, file(line({ text: "attach" })));
+    await validate(user("editor"), job);
+    const [before] = await rowsOf(user("editor"), job);
+    const medium = await plantMedium("ready");
+    const attached = await edit(job, 1, before?.version as number, { media_ids: medium });
+    expect(attached.status).toBe(200);
+    const [after] = await rowsOf(user("editor"), job);
+    expect(after).toMatchObject({ valid: true, raw: expect.objectContaining({ media_ids: medium }) });
+    const foreign = randomUUID();
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, source, created_by, state, sha256)
+         VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'theirs.png', 'upload',
+           $3::uuid, 'ready', sha256(convert_to($1::text, 'UTF8')))`,
+        [foreign, other, user("foreign").id],
+      ),
+    );
+    const refused = await edit(job, 1, after?.version as number, { media_ids: `${medium};${foreign}` });
+    expect([refused.status, (await errorOf(refused))?.details]).toEqual([
+      422,
+      expect.objectContaining({ reason: "unknown_media" }),
+    ]);
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ version: after?.version });
+  });
+});
+
+describe("the review edit of a row with no single queue to take a slot from", () => {
+  it("writing a date makes it schedulable, and clearing the date gives the slot reason again", async () => {
+    const lonely = await ownChannel();
+    const job = await staged(user("editor"), ws, file(blank(lonely, "edit me")));
+    await validate(user("editor"), job);
+    const [before] = await rowsOf(user("editor"), job);
+    const written = await edit(job, 1, before?.version as number, {
+      local_date: "2031-06-01",
+      local_time: "09:00",
+    });
+    expect(await dataOf(written)).toMatchObject({ valid: true });
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ slot_reason: null });
+    expect(await jobAnswer(job)).toMatchObject({ valid: 1, schedulable: 1 });
+    const cleared = await edit(job, 1, (before?.version as number) + 1, { local_date: "", local_time: "" });
+    expect(await dataOf(cleared)).toMatchObject({
+      valid: true,
+      slot_at: null,
+      slot_reason: "set_a_schedule_or_write_the_date",
+    });
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({
+      slot_reason: "set_a_schedule_or_write_the_date",
+    });
+  });
+});
+
+// The posts these jobs make keep their queues, which hold only the channel of the test that made them.
+describe("the slots of a file against the queue", () => {
+  it("a slot taken between review and commit falls to the next free one, stored and shown on the row", async () => {
+    const one = await ownChannel();
+    await makeQueue([one]);
+    const [first, second] = [
+      await staged(user("editor"), ws, file(blank(one, "first job"))),
+      await staged(user("editor"), ws, file(blank(one, "second job"))),
+    ];
+    await validate(user("editor"), first);
+    await validate(user("editor"), second);
+    const proposed = (await rowsOf(user("editor"), first))[0]?.slot_at;
+    expect((await rowsOf(user("editor"), second))[0]?.slot_at).toBe(proposed);
+    await commit(user("editor"), second, { "idempotency-key": "slot-second" });
+    await commit(user("editor"), first, { "idempotency-key": "slot-first" });
+    const shown = (await rowsOf(user("editor"), first))[0]?.slot_at as string;
+    const post = await fx.admin((client) =>
+      client.query<{ at: string }>(
+        `SELECT p.queue_slot_at::text AS at FROM app.import_rows r JOIN app.posts p ON p.id = r.post_id
+         WHERE r.job_id = $1`,
+        [first],
+      ),
+    );
+    expect(Date.parse(shown)).toBeGreaterThan(Date.parse(proposed as string));
+    expect(Date.parse(post.rows[0]?.at as string)).toBe(Date.parse(shown));
+  });
+});
+
+describe("the slots a review edit proposes", () => {
+  it("are never ones the other rows of the file already hold", async () => {
+    const one = await ownChannel();
+    await makeQueue([one]);
+    const job = await staged(user("editor"), ws, file(blank(one, "held one"), blank(one, "held two")));
+    await validate(user("editor"), job);
+    const [first, second] = await rowsOf(user("editor"), job);
+    expect(first?.slot_at).not.toBe(second?.slot_at);
+    const edited = await edit(job, 2, second?.version as number, { text: "held two, edited" });
+    const instant = (value: unknown) => Date.parse(value as string);
+    expect(instant((await dataOf(edited)).slot_at)).toBe(instant(second?.slot_at));
+    const again = await edit(job, 1, first?.version as number, { text: "held one, edited" });
+    expect(instant((await dataOf(again)).slot_at)).toBe(instant(first?.slot_at));
+  });
+});
+
+describe("the slots of 500 rows", () => {
+  it("gives each of 500 rows its own slot up to the horizon, then no_free_slot", async () => {
+    const one = await ownChannel();
+    await makeQueue([one]);
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(...Array.from({ length: 500 }, (_, at) => blank(one, `bulk ${at}`))),
+    );
+    await validate(user("editor"), job);
+    const all: Record<string, unknown>[] = [];
+    for (let cursor = 0; cursor < 500; cursor += 100) {
+      all.push(...(await rowsOf(user("editor"), job, `?limit=100&cursor=${cursor}`)));
+    }
+    const slotted = all.filter((row) => row.slot_at !== null);
+    expect(new Set(slotted.map((row) => row.slot_at)).size).toBe(slotted.length);
+    expect(slotted.length).toBeGreaterThan(300);
+    expect(slotted.length).toBeLessThan(500);
+    expect(all.filter((row) => row.slot_at === null).every((row) => row.slot_reason === "no_free_slot")).toBe(
+      true,
+    );
+    expect(all).toHaveLength(500);
   });
 });

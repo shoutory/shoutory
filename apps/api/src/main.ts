@@ -371,6 +371,7 @@ async function startWorkerRole(
       fetchFor: providerFetch(config),
       resolveTxt: providerTxt(config),
       feedFetch: importFetch(config),
+      importMedia: { getFile: importFetch(config), cap: config.mediaWorkspaceMaxBytes ?? null },
       targetFetch: targetEgress(config),
       sso: { resolveTxt: domainTxt(config), fetch: ssoEgress(config), operator: operatorOf(config) },
     });

@@ -89,10 +89,10 @@ const originOf = (url: string): string | null => {
  * The bytes of the URL. The request's own signal goes with the time limit, so a client that disconnects ends the fetch
  * (and the slot is handed back) instead of keeping both for the rest of the minute.
  */
-async function download(
+export async function download(
   getFile: ImportFetch,
   url: string,
-  logger: Logger,
+  logger: Logger | undefined,
   signal: AbortSignal,
 ): Promise<Uint8Array> {
   let response: EgressResponse;
@@ -106,7 +106,7 @@ async function download(
     });
   } catch (error) {
     if (!(error instanceof EgressError)) throw error;
-    logger.warn({ class: error.class }, "an import was refused");
+    logger?.warn({ class: error.class }, "an import was refused");
     throw refused(reasonOf(error));
   }
   if (response.status !== 200) throw refused("fetch_failed");
@@ -116,13 +116,13 @@ async function download(
   return response.body;
 }
 
-async function typeOf(bytes: Uint8Array): Promise<string> {
+export async function typeOf(bytes: Uint8Array): Promise<string> {
   const found = await fileTypeFromBuffer(bytes.subarray(0, SAMPLE_BYTES));
   if (!found || !(isImageType(found.mime) || isVideoType(found.mime))) throw refused("unsupported_type");
   return found.mime;
 }
 
-const streamOf = (bytes: Uint8Array) =>
+export const streamOf = (bytes: Uint8Array) =>
   new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(bytes);

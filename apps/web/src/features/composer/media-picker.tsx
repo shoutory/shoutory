@@ -82,7 +82,7 @@ function Item({
   );
 }
 
-function Uploads({ entries, onRetry }: { entries: readonly Entry[]; onRetry: (key: number) => void }) {
+export function Uploads({ entries, onRetry }: { entries: readonly Entry[]; onRetry: (key: number) => void }) {
   if (entries.length === 0) return null;
   return (
     <ul className="flex flex-col gap-2" aria-live="polite">

@@ -559,10 +559,54 @@ const DEFINERS: Definer[] = [
   {
     name: "import_rows_set",
     args: "workspace_id uuid, job_id uuid, results jsonb",
+    callers: ["shoutory_worker"],
+  },
+  { name: "commit_import", args: "workspace_id uuid, job_id uuid, rows jsonb", callers: ["shoutory_worker"] },
+  { name: "import_cancel", args: "workspace_id uuid, job_id uuid", callers: ["shoutory_app"] },
+  { name: "import_validate_request", args: "workspace_id uuid, job_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "import_commit_request",
+    args: "workspace_id uuid, job_id uuid, mode text",
     callers: ["shoutory_app"],
   },
-  { name: "commit_import", args: "workspace_id uuid, job_id uuid, rows jsonb", callers: ["shoutory_app"] },
-  { name: "import_cancel", args: "workspace_id uuid, job_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "import_row_edit",
+    args: "workspace_id uuid, job_id uuid, row_no integer, expected_version integer, patch jsonb",
+    callers: ["shoutory_app"],
+  },
+  { name: "import_job_caller", args: "workspace_id uuid, purpose text", callers: [], helper: true },
+  {
+    name: "import_fetch_begin",
+    args: "workspace_id uuid, job_id uuid, row_no integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "import_media_register",
+    args: "workspace_id uuid, job_id uuid, row_no integer, url_digest bytea, file_name text, mime text, declared_size bigint, workspace_max_bytes bigint",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "import_media_mark",
+    args: "workspace_id uuid, job_id uuid, asset_id uuid, digest bytea, byte_size bigint, mime text",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "import_fetch_attach",
+    args: "workspace_id uuid, job_id uuid, row_no integer, url_digest bytea, live_id uuid",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "import_fetch_finish",
+    args: "workspace_id uuid, job_id uuid, row_no integer, reason text",
+    callers: ["shoutory_worker"],
+  },
+  { name: "import_job_read", args: "workspace_id uuid, job_id uuid", callers: ["shoutory_worker"] },
+  {
+    name: "import_rows_read",
+    args: "workspace_id uuid, job_id uuid, after_row integer, lim integer",
+    callers: ["shoutory_worker"],
+  },
+  { name: "import_sweep", args: "", callers: ["shoutory_worker"] },
   {
     name: "rss_feed_save",
     args: "workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]",

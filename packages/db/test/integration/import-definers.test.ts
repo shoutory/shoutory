@@ -102,12 +102,23 @@ async function stage(label: string, count: number, ctx = EDITOR): Promise<string
   const [staged] = await mustRun(ctx, STAGE, [WA, `${label}.csv`, digest(label), rawRows(count)]);
   return staged?.job as string;
 }
-const validateAll = (job: string, count: number) =>
-  mustRun(EDITOR, VALIDATE, [
-    WA,
-    job,
-    JSON.stringify(Array.from({ length: count }, (_, at) => ({ row_no: at + 1, errors: [] }))),
-  ]);
+// Validation is a worker step: the job's fetch purpose, never a member.
+const VALIDATOR: TenantCtx = {
+  principalKind: "job",
+  principalId: randomUUID(),
+  jobPurpose: "import_fetch" as TenantCtx["jobPurpose"],
+  workspaceIds: [WA],
+};
+const validateAll = async (job: string, count: number) => {
+  const answer = await exec(
+    VALIDATOR,
+    VALIDATE,
+    [WA, job, JSON.stringify(Array.from({ length: count }, (_, at) => ({ row_no: at + 1, errors: [] })))],
+    "worker",
+  );
+  if (answer.error) throw answer.error;
+  return answer.rows;
+};
 
 interface CommitOver {
   media?: string[];
@@ -148,11 +159,19 @@ function commitRow(rowNo: number, label: string, over: CommitOver = {}) {
     campaign_id: over.campaign ?? null,
   };
 }
-const commitRows = (
-  job: string,
-  items: (ReturnType<typeof commitRow> & { error?: string })[],
-  ctx = EDITOR,
-) => exec(ctx, COMMIT, [WA, job, JSON.stringify(items)]);
+// The commit is a worker step: the job has no user principal and its state is `committing` when the step runs.
+const COMMITTER: TenantCtx = {
+  principalKind: "job",
+  principalId: randomUUID(),
+  jobPurpose: "import_commit" as TenantCtx["jobPurpose"],
+  workspaceIds: [WA],
+};
+const readyToCommit = async (job: string, count: number) => {
+  await validateAll(job, count);
+  await rows("UPDATE app.import_jobs SET state = 'committing' WHERE id = $1", [job]);
+};
+const commitRows = (job: string, items: (ReturnType<typeof commitRow> & { error?: string })[]) =>
+  exec(COMMITTER, COMMIT, [WA, job, JSON.stringify(items)], "worker");
 
 const stateOf = async (job: string) =>
   (await rows("SELECT state FROM app.import_jobs WHERE id = $1", [job]))[0]?.state;
@@ -190,6 +209,7 @@ describe("who may call the import definers", () => {
     ["a portal contact", PORTAL, "app"],
     ["a service principal", SERVICE, "app"],
     ["the worker role", JOB, "worker"],
+    ["an editor of the workspace on the worker role", EDITOR, "worker"],
   ];
   it.each(
     CALLS.flatMap(([name, build]) =>
@@ -209,10 +229,10 @@ describe("who may call the import definers", () => {
 describe("two commits of one job", () => {
   it("make each row's post once, and the second answers after the first with the same result", async () => {
     const job = await stage("race", 2);
-    await validateAll(job, 2);
+    await readyToCommit(job, 2);
     const items = JSON.stringify([commitRow(1, "race"), commitRow(2, "race")]);
-    const first = await openTx(db.pool("app"), EDITOR);
-    const second = await openTx(db.pool("app"), EDITOR);
+    const first = await openTx(db.pool("worker"), COMMITTER);
+    const second = await openTx(db.pool("worker"), COMMITTER);
     const outcome = await holdThenRace(rows, first, second, (client) =>
       client.query(COMMIT, [WA, job, items]),
     );
@@ -258,7 +278,7 @@ describe("a row that fails at commit", () => {
       [gone, WA, U.editor],
     );
     const job = await stage("partial", 4);
-    await validateAll(job, 4);
+    await readyToCommit(job, 4);
     await rows("DELETE FROM app.labels WHERE id = $1", [label?.id]);
     await rows("UPDATE app.campaigns SET archived_at = now() WHERE id = $1", [campaign?.id]);
     await rows("UPDATE app.media_assets SET state = 'deleted' WHERE id = $1", [gone]);
@@ -285,7 +305,7 @@ describe("a row that fails at commit", () => {
 
   it("marks a row the caller found invalid just now without making a post, and refuses an odd reason", async () => {
     const job = await stage("caller-found", 2);
-    await validateAll(job, 2);
+    await readyToCommit(job, 2);
     const answer = await commitRows(job, [
       commitRow(1, "caller-found"),
       { ...commitRow(2, "caller-found"), error: "channel_not_connected" },
@@ -296,12 +316,12 @@ describe("a row that fails at commit", () => {
       { rowNo: 2, posted: false, error: "channel_not_connected", origin: null },
     ]);
     const odd = await stage("caller-odd", 1);
-    await validateAll(odd, 1);
+    await readyToCommit(odd, 1);
     for (const reason of ["Not A Reason!", "made_up_reason"]) {
       const refused = await commitRows(odd, [{ ...commitRow(1, "caller-odd"), error: reason }]);
       expect(refused.error?.code).toBe("22023");
     }
-    expect(await stateOf(odd)).toBe("validated");
+    expect(await stateOf(odd)).toBe("committing");
   });
 });
 
@@ -369,7 +389,7 @@ describe("an import when the only approver is the importer", () => {
     );
     try {
       const job = await stage("no-approver", 1);
-      await validateAll(job, 1);
+      await readyToCommit(job, 1);
       const done = await commitRows(job, [commitRow(1, "no-approver")]);
       expect(done.error).toBeUndefined();
       expect(await importedPosts(job)).toEqual([
@@ -386,7 +406,7 @@ describe("an import under a covering policy", () => {
     await admin((client) => coverWorkspace(client, WA));
     try {
       const job = await stage("covered", 1);
-      await validateAll(job, 1);
+      await readyToCommit(job, 1);
       const done = await commitRows(job, [commitRow(1, "covered")]);
       expect(done.error).toBeUndefined();
       const [made] = await importedPosts(job);

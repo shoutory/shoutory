@@ -86,6 +86,7 @@ describe("the scheduled upkeep of the worker role", () => {
         { name: "erasure_apply", key: "" },
         { name: "evergreen_fill", key: "" },
         { name: "export_sweep", key: "" },
+        { name: "import_sweep", key: "" },
         { name: "manifest_fingerprint_recheck", key: "" },
         { name: "media_gc", key: "" },
         { name: "purge", key: "" },

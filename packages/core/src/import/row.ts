@@ -1,5 +1,5 @@
 import { zoneIsKnown } from "../time/resolve-local.js";
-import { type Cells, type Column, IMPORT_LIMITS } from "./csv.js";
+import { type Cells, type Column, IMPORT_LIMITS, isSettingColumn, type SettingColumn } from "./csv.js";
 
 export type RowReason =
   | "channels_required"
@@ -16,11 +16,13 @@ export type RowReason =
   | "unknown_label"
   | "too_many_labels"
   | "unknown_campaign"
-  | "campaign_archived";
+  | "campaign_archived"
+  | "text_or_media_required"
+  | "too_many_media_urls";
 
 export interface RowIssue {
   reason: RowReason;
-  column: Column;
+  column: Column | SettingColumn;
   /** The form a date or time must have. */
   form?: string;
 }
@@ -36,13 +38,21 @@ export interface RowContext {
 
 export interface RowValue {
   channelIds: string[];
-  localDue: string;
+  /** Null when the row has no written date and time: the server picks the next free slot. */
+  localDue: string | null;
   zone: string;
   fold: "earlier" | "later" | null;
   text: string;
   mediaIds: string[];
   labelIds: string[];
   campaignId: string | null;
+  link: string;
+  title: string;
+  altText: string;
+  firstComment: string;
+  mediaUrls: string[];
+  /** The `setting.<key>` columns, by key. */
+  settings: Record<string, string>;
 }
 
 export type RowResult = { ok: true; value: RowValue } | { ok: false; reasons: RowIssue[] };
@@ -80,12 +90,29 @@ function channelsOf(cell: string, context: RowContext, issues: RowIssue[]): stri
   return [...new Set(ids)];
 }
 
-function whenOf(cells: Cells, issues: RowIssue[]): string {
+function whenOf(cells: Cells, issues: RowIssue[]): string | null {
   const date = cells.local_date.trim();
   const time = cells.local_time.trim();
+  if (date === "" && time === "") return null;
   if (!dateIsReal(date)) issues.push({ reason: "bad_date", column: "local_date", form: "YYYY-MM-DD" });
   if (!timeIsReal(time)) issues.push({ reason: "bad_time", column: "local_time", form: "HH:MM" });
   return `${date}T${time}`;
+}
+
+function linksOf(cell: string, issues: RowIssue[]): string[] {
+  const urls = [...new Set(list(cell))];
+  if (urls.length > IMPORT_LIMITS.urlsPerRow)
+    issues.push({ reason: "too_many_media_urls", column: "media_urls" });
+  return urls;
+}
+
+function settingsOf(cells: Cells): Record<string, string> {
+  const found = Object.entries(cells).filter(
+    ([name, value]) => isSettingColumn(name) && typeof value === "string" && value.trim() !== "",
+  );
+  return Object.fromEntries(
+    found.map(([name, value]) => [name.slice("setting.".length), String(value).trim()]),
+  );
 }
 
 function mediaOf(cell: string, context: RowContext, issues: RowIssue[]): string[] {
@@ -141,9 +168,27 @@ export function validateRow(cells: Cells, context: RowContext): RowResult {
   const mediaIds = mediaOf(cells.media_ids, context, issues);
   const labelIds = labelsOf(cells.labels, context, issues);
   const campaignId = campaignOf(cells.campaign, context, issues);
+  const mediaUrls = linksOf(cells.media_urls, issues);
+  if (cells.text.trim() === "" && mediaIds.length === 0 && mediaUrls.length === 0)
+    issues.push({ reason: "text_or_media_required", column: "text" });
   if (issues.length > 0) return { ok: false, reasons: issues };
   return {
     ok: true,
-    value: { channelIds, localDue, zone, fold, text: cells.text, mediaIds, labelIds, campaignId },
+    value: {
+      channelIds,
+      localDue,
+      zone,
+      fold,
+      text: cells.text,
+      mediaIds,
+      labelIds,
+      campaignId,
+      link: cells.link.trim(),
+      title: cells.title.trim(),
+      altText: cells.alt_text.trim(),
+      firstComment: cells.first_comment.trim(),
+      mediaUrls,
+      settings: settingsOf(cells),
+    },
   };
 }

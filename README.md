@@ -256,6 +256,17 @@ These are three different answers: refused, failed, and answered but not media. 
 bytes imported twice answer the first asset. An import holds its file in memory while it runs, so a server process runs at
 most 2 at once and answers 429 with `Retry-After` beyond that (with several instances the limit is 2 for each of them).
 
+A member who may edit posts can import up to 500 posts from one CSV file (`PUT …/imports`, `GET …/imports/template.csv` for the
+columns). Besides the text and the time, a row may carry `link` (kept at the end of the text), `title`, `alt_text`,
+`first_comment` and `media_urls`: up to four public links, fetched by the `worker` role under the same network policy as a
+media import, at most once each, and 2 GiB for the whole file. `POST …/imports/{id}/validate` only starts the work; the job
+then moves from `fetching` to `validated` (a fetch that has not ended after two hours ends with `media_fetch_failed` on the
+rows that waited), and `GET …/imports/{id}` shows its state. A row with no written date takes the next free slot of the one
+queue that holds all its channels, a proposal a person may overwrite by writing a time; `PATCH …/imports/{id}/rows/{row_no}`
+with `If-Match` edits a row and checks it again. `POST …/imports/{id}/commit` with `{ "mode": "schedule" | "drafts" }` and an
+`Idempotency-Key` makes the posts, fifty rows at a time, and a redelivery or a resume makes each post once. No link, host or
+address is kept on a row or written to the errors file: a row names only a fixed reason.
+
 A completed upload is checked, stripped of its metadata and resized by the `worker` role (so also by `all`), which
 therefore needs the same storage settings as the `api`: with driver `fs`, the same `SHOUTORY_DATA_DIR` (mount the one
 volume in both containers), and with driver `s3`, the same endpoint, bucket and keys. A worker whose storage cannot be

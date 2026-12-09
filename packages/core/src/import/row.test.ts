@@ -40,6 +40,11 @@ const base: Cells = {
   media_ids: "",
   labels: "",
   campaign: "",
+  link: "",
+  title: "",
+  alt_text: "",
+  first_comment: "",
+  media_urls: "",
 };
 const row = (cells: Partial<Cells>): Cells => ({ ...base, ...cells });
 const reasonsOf = (cells: Partial<Cells>) => {
@@ -92,6 +97,55 @@ describe("validateRow reasons", () => {
   });
 });
 
+describe("validateRow text, media and date", () => {
+  const MEDIA = "https://cdn.example.test/a.png";
+  it.each([
+    ["no text and no media", { text: " " }, ["text_or_media_required"]],
+    ["only media ids", { text: "", media_ids: IMG }, []],
+    ["only media links", { text: "", media_urls: MEDIA }, []],
+    ["only text", { text: "hello" }, []],
+    [
+      "five media links",
+      { media_urls: Array.from({ length: 5 }, (_, i) => `${MEDIA}?${i}`).join(";") },
+      ["too_many_media_urls"],
+    ],
+    ["four media links", { media_urls: Array.from({ length: 4 }, (_, i) => `${MEDIA}?${i}`).join(";") }, []],
+    ["a date and no time", { local_time: "" }, ["bad_time"]],
+    ["a time and no date", { local_date: "" }, ["bad_date"]],
+    ["no date and no time", { local_date: "", local_time: "" }, []],
+  ])("%s gives %j", (_what, cells, reasons) => {
+    expect(reasonsOf(cells)).toEqual(reasons);
+  });
+
+  it("a blank date and time is a row with no written time, and the new columns come through", () => {
+    const result = validateRow(
+      row({
+        local_date: "",
+        local_time: "",
+        link: " https://a.test ",
+        title: "T",
+        alt_text: "A",
+        first_comment: "F",
+        media_urls: `${MEDIA}; ${MEDIA}`,
+        "setting.visibility": "public",
+      }),
+      context,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        localDue: null,
+        link: "https://a.test",
+        title: "T",
+        altText: "A",
+        firstComment: "F",
+        mediaUrls: [MEDIA],
+        settings: { visibility: "public" },
+      },
+    });
+  });
+});
+
 describe("validateRow value", () => {
   it("builds the post fields, matching names without regard to case and the zone of the workspace by default", () => {
     const result = validateRow(
@@ -116,6 +170,12 @@ describe("validateRow value", () => {
         mediaIds: [IMG],
         labelIds: ["label-1", "label-2"],
         campaignId: "campaign-1",
+        link: "",
+        title: "",
+        altText: "",
+        firstComment: "",
+        mediaUrls: [],
+        settings: {},
       },
     });
   });

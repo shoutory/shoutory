@@ -36,6 +36,8 @@ export const RANKS = new Map([
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.
   ["import_jobs", 2.5],
+  // A link's marker follows the job row it belongs to and is written only under that row.
+  ["import_media", 2.6],
   // A queue slot claim is written only while its post row is held, one claim per post, like a variant under its post.
   ...["post_variants", "reply_targets", "moderation_targets", "posts", "queue_slot_claims"].map((table) => [
     table,
@@ -259,10 +261,15 @@ function signaturesOf(files) {
 
 // A post that `post_create` returned into a variable earlier in the same function is not committed yet: no other
 // transaction can see or lock its rows. A write that only touches rows of that post is therefore no lock wait, whatever
-// it has locked before. The post is passed on only as the argument of the callee's `post_id` parameter.
+// it has locked before. The post is passed on only as the argument of the callee's `post_id` parameter. A function that
+// inserts the post row itself under an id it holds in a variable has made the post the same way.
 function bornVariables(text) {
-  const pattern = /\bINTO\s+(\w+)\s+FROM\s+(?:\w+\.)?post_create\s*\(/gi;
-  return [...text.matchAll(pattern)].map((match) => [match[1], match.index]);
+  const created = /\bINTO\s+(\w+)\s+FROM\s+(?:\w+\.)?post_create\s*\(/gi;
+  const inserted = /\bINSERT\s+INTO\s+(?:\w+\.)?posts\s*\([^)]*\)\s*VALUES\s*\(\s*(\w+)\s*,/gi;
+  return [
+    ...[...text.matchAll(created)].map((match) => [match[1], match.index, `${match[1]}\\.post_id`]),
+    ...[...text.matchAll(inserted)].map((match) => [match[1], match.index, match[1]]),
+  ];
 }
 
 function passesNewPost(caller, born, fresh, call, sigs) {
@@ -271,7 +278,7 @@ function passesNewPost(caller, born, fresh, call, sigs) {
   const argument = position < 0 ? undefined : splitArguments(args ?? "")[position]?.trim();
   if (argument === undefined) return false;
   if (fresh && new RegExp(`^${caller}\\.post_id$`, "i").test(argument)) return true;
-  return born.some(([name, from]) => from < at && new RegExp(`^${name}\\.post_id$`, "i").test(argument));
+  return born.some(([, from, shape]) => from < at && new RegExp(`^${shape}$`, "i").test(argument));
 }
 
 function touches(name, context, seen = [], depth = 0, fresh = false) {

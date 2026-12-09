@@ -1,0 +1,12 @@
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_total_rows_check;
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_valid_rows_check;
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_invalid_rows_check;
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_imported_rows_check;
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_failed_rows_check;
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_state_check;
+ALTER TABLE app.import_jobs VALIDATE CONSTRAINT import_jobs_mode_check;
+ALTER TABLE app.import_rows VALIDATE CONSTRAINT import_rows_row_no_check;
+ALTER TABLE app.import_rows VALIDATE CONSTRAINT import_rows_media_check;
+ALTER TABLE app.import_rows VALIDATE CONSTRAINT import_rows_slot_check;
+ALTER TABLE app.import_rows VALIDATE CONSTRAINT import_rows_commit_error_reason_check;
+ALTER TABLE app.import_rows VALIDATE CONSTRAINT import_rows_errors_reason_check;

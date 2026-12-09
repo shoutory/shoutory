@@ -21,6 +21,7 @@ import { providerLimits } from "../evergreen/facts.js";
 import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import type { TargetFetchFor } from "../notify/targets/send.js";
+import type { ImportFetch } from "../routes/media/import.js";
 import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
 import { type CloseDeps, closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
@@ -30,11 +31,14 @@ import { runDigests } from "./digest.js";
 import { ledgerHandler, runErasures, sweepLedger } from "./erasure.js";
 import { fillPools } from "./evergreen-fill.js";
 import { exportHandler, sweepExports } from "./export.js";
+import { importCommitHandler } from "./import/commit.js";
+import { importFetchHandler } from "./import/fetch.js";
+import { importValidateHandler } from "./import/validate.js";
 import { refuseEgress } from "./ledger/held.js";
 import { subscribePublish } from "./ledger/subscribe.js";
 import { createLedgerTick } from "./ledger/tick.js";
 import { createMailSender, type MailSenderOptions } from "./mail-sender.js";
-import { ensurePartitions, purgeExpired, sweepUploadParts } from "./maintenance.js";
+import { ensurePartitions, purgeExpired, sweepImports, sweepUploadParts } from "./maintenance.js";
 import { recheckManifests } from "./manifest-fingerprint-recheck.js";
 import { collectMedia } from "./media/gc.js";
 import type { PipelineDeps } from "./media/pipeline.js";
@@ -73,6 +77,8 @@ export interface WorkerOptions {
   readonly registry?: Registry;
   /** The egress client feeds are read with (a user URL under the operator policy); absent, no feed is read. */
   readonly feedFetch?: FeedFetch;
+  /** The egress client and the workspace storage cap the links of a bulk import are fetched with; absent, a link is not fetched. */
+  readonly importMedia?: { readonly getFile: ImportFetch; readonly cap: number | null } | undefined;
   // A provider with no adapter is admitted but never dispatched (its rows fail).
   readonly adapters?: AdapterMap;
   readonly fetchFor?: (manifest: Manifest, instanceHost: string | undefined) => typeof fetch;
@@ -105,25 +111,34 @@ const STOP_TIMEOUT_MS = 10_000;
 const MEDIA_EVENTS = ["media.uploaded"];
 const MEDIA_HANDLER_TIMEOUT_MS = 30 * 60_000;
 const MEDIA_HEARTBEAT_MS = 60_000;
+// The steps of a bulk import run as long as their work does: a fetch step moves up to 64 MiB for each of four links, and a
+// validate step waits for the media it fetched. The fetch lane takes one event at a time, like the media lane, and the claim
+// gives one job at most two in flight; the other steps have a lane of their own so that a waiting step never holds back a fetch.
+const IMPORT_FETCH_EVENTS = ["import.fetch"];
+const IMPORT_STEP_EVENTS = ["import.validate", "import.commit"];
+const IMPORT_FETCH_BATCH = 1;
+const IMPORT_STEP_BATCH = 2;
 
 function createRelays(
   options: Pick<OutboxRelayOptions, "pool" | "handlers" | "logger" | "intervalMs">,
 ): IntervalLoop {
-  const general = createOutboxRelay({ ...options, excludeTypes: MEDIA_EVENTS });
-  const media = createOutboxRelay({
+  const general = createOutboxRelay({
     ...options,
-    types: MEDIA_EVENTS,
-    batch: 1,
-    handlerTimeoutMs: MEDIA_HANDLER_TIMEOUT_MS,
-    heartbeatMs: MEDIA_HEARTBEAT_MS,
+    excludeTypes: [...MEDIA_EVENTS, ...IMPORT_FETCH_EVENTS, ...IMPORT_STEP_EVENTS],
   });
+  const long = { handlerTimeoutMs: MEDIA_HANDLER_TIMEOUT_MS, heartbeatMs: MEDIA_HEARTBEAT_MS };
+  const lanes = [
+    createOutboxRelay({ ...options, types: MEDIA_EVENTS, batch: 1, ...long }),
+    createOutboxRelay({ ...options, types: IMPORT_FETCH_EVENTS, batch: IMPORT_FETCH_BATCH, ...long }),
+    createOutboxRelay({ ...options, types: IMPORT_STEP_EVENTS, batch: IMPORT_STEP_BATCH, ...long }),
+  ];
   return {
     start() {
       general.start();
-      media.start();
+      for (const lane of lanes) lane.start();
     },
     async stop() {
-      await Promise.all([general.stop(), media.stop()]);
+      await Promise.all([general.stop(), ...lanes.map((lane) => lane.stop())]);
     },
   };
 }
@@ -369,6 +384,16 @@ async function scheduleChallengePoll(
   );
 }
 
+async function registerImportSweep(boss: PgBoss, pool: AppPool, logger: Logger): Promise<void> {
+  await boss.work("import_sweep", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(logger, "import_sweep", async () => {
+      for (const job of jobs) parseJobPayload("import_sweep", job.data);
+      await sweepImports(pool);
+    }),
+  );
+  await boss.schedule("import_sweep", JOB_QUEUES.import_sweep.cron, {}, { missed: "once" });
+}
+
 async function register(
   boss: PgBoss,
   pool: AppPool,
@@ -462,25 +487,43 @@ function deliveryOf(
   });
 }
 
-type RelayHandlerDeps = Pick<WorkerOptions, "pool" | "logger" | "media" | "adapters" | "resolveTxt"> & {
+type RelayHandlerDeps = Pick<
+  WorkerOptions,
+  "pool" | "logger" | "media" | "adapters" | "resolveTxt" | "importMedia"
+> & {
   readonly authPool: AppPool;
   readonly registry: Registry;
   readonly credentials: ReturnType<typeof createCredentialService>;
   readonly fetchFor: NonNullable<WorkerOptions["fetchFor"]>;
+  readonly providers: Readonly<Record<string, ChannelProvider>>;
 };
 
-// One handler for each outbox type a worker acts on.
-function relayHandlers({
-  pool,
-  logger,
-  media,
-  adapters = {},
-  credentials,
-  registry,
-  authPool,
-  ...egress
-}: RelayHandlerDeps) {
+// A worker with no egress client for imports ends each row that has links with a fixed reason instead of fetching.
+const NO_IMPORT_FETCH = { getFile: null, cap: null };
+
+function importHandlers(
+  { pool, logger, media }: Pick<RelayHandlerDeps, "pool" | "logger" | "media">,
+  providers: RelayHandlerDeps["providers"],
+  importMedia: WorkerOptions["importMedia"],
+) {
+  const now = () => new Date();
   return {
+    "import.fetch": importFetchHandler({
+      pool,
+      logger,
+      storage: media.storage,
+      ...(importMedia ?? NO_IMPORT_FETCH),
+    }),
+    "import.validate": importValidateHandler({ pool, logger, providers, now }),
+    "import.commit": importCommitHandler({ pool, logger, providers, now }),
+  };
+}
+
+// One handler for each outbox type a worker acts on.
+function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
+  const { pool, logger, media, adapters = {}, credentials, registry, authPool, ...egress } = base;
+  return {
+    ...importHandlers(base, providers, importMedia),
     ...notificationHandlers({ pool }),
     ...sessionsRevokeHandler(authPool),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
@@ -504,6 +547,7 @@ export async function startWorker({
   auditEnv = {},
   registry = createRegistry(builtInManifests),
   feedFetch,
+  importMedia,
   adapters = {},
   fetchFor = refuseEgress,
   resolveTxt,
@@ -526,8 +570,8 @@ export async function startWorker({
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
   const credentials = createCredentialService({ ...egress, ...mailSecrets(mail), pool, logger, providers });
-  const relayDeps = { pool, authPool, logger, media, registry, adapters, credentials, ...egress };
-  const handlers = relayHandlers(relayDeps);
+  const relayDeps = { pool, authPool, logger, media, registry, adapters, credentials, providers };
+  const handlers = relayHandlers({ ...relayDeps, ...egress, importMedia });
   const relays = createRelays({ pool, handlers, logger, intervalMs: relayIntervalMs });
   const sends = { pool, boss, registry, logger, adapters, ...egress, credentials, storage: media.storage };
   const ledger = createLedgerTick({
@@ -541,6 +585,7 @@ export async function startWorker({
     // Idempotent: a provider added without `shoutory migrate` must not stall admission on a queue that is missing.
     for (const name of registry.allQueueNames()) await boss.createQueue(name, PROVIDER_QUEUE_OPTIONS);
     await register(boss, pool, logger, media, limits);
+    await registerImportSweep(boss, pool, logger);
     await scheduleAuditClose(boss, { pool, logger, storage: media.storage, env: auditEnv });
     await scheduleManifestRecheck(boss, { pool, logger, registry });
     await scheduleLifecycle(boss, { pool, logger, storage: media.storage, credentials, providers });

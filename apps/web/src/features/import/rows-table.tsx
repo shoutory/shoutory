@@ -1,14 +1,18 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
+import { useChange } from "../../settings/member-actions";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
-import { useFormatPrefs } from "../../ui/localized";
+import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { TextField } from "../../ui/text-field";
 import { RowReason } from "./import-copy";
-import { type ImportRow, rowsPageSchema } from "./import-data";
+import { type Edited, editedSchema, type ImportRow, rowsPageSchema } from "./import-data";
+import { RowFiles } from "./row-files";
 
 const PAGE = 50;
 
@@ -49,6 +53,11 @@ function useRowPages(base: string, job: string, onlyInvalid: boolean) {
       current = false;
     };
   }, [base, job, onlyInvalid, cursor, attempt]);
+  const reload = () => {
+    setCursor(null);
+    setPages(LOADING);
+    setAttempt((now) => now + 1);
+  };
   return {
     pages,
     showMore: () => setCursor(pages.next),
@@ -56,42 +65,227 @@ function useRowPages(base: string, job: string, onlyInvalid: boolean) {
       setPages((now) => ({ ...now, status: "loading", error: null }));
       setAttempt((now) => now + 1);
     },
+    reload,
+    replace: (row: ImportRow) =>
+      setPages((now) => ({ ...now, items: now.items.map((one) => (one.row_no === row.row_no ? row : one)) })),
   };
 }
 
-function RowLine({ row }: { row: ImportRow }) {
-  const problems = row.commit_error === null ? row.errors : [{ reason: row.commit_error, column: "" }];
+interface Cells {
+  local_date: string;
+  local_time: string;
+  text: string;
+  media_ids: string;
+}
+
+function SaveFailure({ error, stale, onStale }: { error: ApiError; stale: boolean; onStale: () => void }) {
   return (
-    <tr data-testid="import-row" data-valid={row.valid} className="align-top">
-      <td className="pe-5" dir="ltr">
-        {row.row_no}
-      </td>
-      <td className="pe-5" dir="ltr">
-        {row.raw.local_date} {row.raw.local_time}
-      </td>
-      <td className="pe-5">
-        <DirText>{row.raw.text}</DirText>
-      </td>
-      <td>
-        {problems.length === 0 ? (
-          <Trans id="import.rows.valid">Valid</Trans>
+    <ErrorPanel
+      focusOnMount
+      error={error}
+      what={<Trans id="import.edit.failed.what">The row was not saved</Trans>}
+      meaning={
+        stale ? (
+          <Trans id="import.edit.failed.stale">
+            The row was changed somewhere else. Reload the rows and edit it again.
+          </Trans>
         ) : (
-          <ul>
-            {problems.map((problem) => (
-              <li key={`${problem.column}-${problem.reason}`} data-testid="import-row-reason">
-                <RowReason reason={problem.reason} form={"form" in problem ? problem.form : undefined} />
-              </li>
-            ))}
-          </ul>
-        )}
+          <Trans id="import.edit.failed.meaning">Nothing was changed. Try again.</Trans>
+        )
+      }
+      {...(stale ? { onRetry: onStale } : {})}
+    />
+  );
+}
+
+// A saved edit is checked again by the server against the workspace; its answer carries the new version, so a second
+// edit made from a stale screen is refused instead of overwriting a newer one.
+function RowEditor({
+  workspace,
+  base,
+  job,
+  row,
+  onSaved,
+  onClose,
+  onStale,
+}: {
+  workspace: string;
+  base: string;
+  job: string;
+  row: ImportRow;
+  onSaved: (row: ImportRow, edited: Edited, cells: Cells) => void;
+  onClose: () => void;
+  onStale: () => void;
+}) {
+  const { t } = useLingui();
+  const [cells, setCells] = useState<Cells>({
+    local_date: row.raw.local_date,
+    local_time: row.raw.local_time,
+    text: row.raw.text,
+    media_ids: row.raw.media_ids,
+  });
+  const save = useChange(async () => {
+    const edited = await request(editedSchema, `${base}/${job}/rows/${row.row_no}`, {
+      method: "PATCH",
+      body: { cells },
+      headers: { "If-Match": `"${row.version}"` },
+    });
+    onSaved(row, edited, cells);
+    onClose();
+  });
+  const stale = save.failure?.status === 409 || save.failure?.status === 412;
+  return (
+    <tr data-testid="import-row-edit" className="align-top">
+      <td colSpan={5} className="flex flex-col gap-3 py-3">
+        <div className="flex flex-wrap gap-3">
+          <TextField
+            label={t({ id: "import.edit.date", message: "Date (YYYY-MM-DD)" })}
+            testId="import-edit-date"
+            ltr
+            value={cells.local_date}
+            onChange={(value) => setCells({ ...cells, local_date: value })}
+          />
+          <TextField
+            label={t({ id: "import.edit.time", message: "Time (HH:MM)" })}
+            testId="import-edit-time"
+            ltr
+            value={cells.local_time}
+            onChange={(value) => setCells({ ...cells, local_time: value })}
+          />
+        </div>
+        <TextField
+          label={t({ id: "import.edit.text", message: "Text" })}
+          testId="import-edit-text"
+          value={cells.text}
+          onChange={(value) => setCells({ ...cells, text: value })}
+        />
+        <RowFiles
+          workspace={workspace}
+          value={cells.media_ids}
+          onChange={(value) => setCells({ ...cells, media_ids: value })}
+        />
+        {save.failure ? <SaveFailure error={save.failure} stale={stale} onStale={onStale} /> : null}
+        <div className="flex flex-wrap gap-3">
+          <Button
+            data-testid="import-edit-save"
+            busy={save.pending}
+            aria-disabled={save.pending || !save.online}
+            onPress={() => void save.run()}
+          >
+            <Trans id="import.edit.save">Save the row</Trans>
+          </Button>
+          <Button data-testid="import-edit-cancel" onPress={onClose}>
+            <Trans id="import.edit.cancel">Cancel</Trans>
+          </Button>
+        </div>
       </td>
     </tr>
   );
 }
 
+// A row that wrote no date and time shows the slot the server proposed, so the person can see when it would go out.
+function When({ row }: { row: ImportRow }) {
+  const written = row.raw.local_date !== "" || row.raw.local_time !== "";
+  if (written || row.slot_at === null) {
+    return (
+      <>
+        {row.raw.local_date} {row.raw.local_time}
+      </>
+    );
+  }
+  return (
+    <span data-testid="import-row-proposed">
+      <LocalizedDateTime value={new Date(row.slot_at)} timeZone={readZone()} />{" "}
+      <span className="text-text-muted">
+        <Trans id="import.rows.proposed">proposed</Trans>
+      </span>
+    </span>
+  );
+}
+
+interface LineProps {
+  workspace: string;
+  base: string;
+  job: string;
+  row: ImportRow;
+  /** A row can be edited while the job waits for review; a person who cannot edit posts sees no button. */
+  editable: boolean;
+  onSaved: (row: ImportRow, edited: Edited, cells: Cells) => void;
+  onStale: () => void;
+}
+
+function RowLine({ workspace, base, job, row, editable, onSaved, onStale }: LineProps) {
+  const problems = row.commit_error === null ? row.errors : [{ reason: row.commit_error, column: "" }];
+  const [open, setOpen] = useState(false);
+  const rowNo = row.row_no;
+  return (
+    <>
+      <tr data-testid="import-row" data-valid={row.valid} className="align-top">
+        <td className="pe-5" dir="ltr">
+          {row.row_no}
+        </td>
+        <td className="pe-5" dir="ltr">
+          <When row={row} />
+        </td>
+        <td className="pe-5">
+          <DirText>{row.raw.text}</DirText>
+        </td>
+        <td className="pe-5">
+          {problems.length === 0 ? (
+            <>
+              <Trans id="import.rows.valid">Valid</Trans>
+              {row.slot_reason === null ? null : (
+                <span className="block text-text-muted" data-testid="import-row-slot-reason">
+                  <RowReason reason={row.slot_reason} />
+                </span>
+              )}
+            </>
+          ) : (
+            <ul>
+              {problems.map((problem) => (
+                <li key={`${problem.column}-${problem.reason}`} data-testid="import-row-reason">
+                  <RowReason reason={problem.reason} form={"form" in problem ? problem.form : undefined} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </td>
+        <td>
+          {editable && row.post_id === null ? (
+            <Button data-testid="import-row-edit-open" onPress={() => setOpen(true)}>
+              <Trans id="import.rows.edit">Edit row {rowNo}</Trans>
+            </Button>
+          ) : null}
+        </td>
+      </tr>
+      {open ? (
+        <RowEditor
+          workspace={workspace}
+          base={base}
+          job={job}
+          row={row}
+          onSaved={onSaved}
+          onClose={() => setOpen(false)}
+          onStale={onStale}
+        />
+      ) : null}
+    </>
+  );
+}
+
+interface TableProps {
+  workspace: string;
+  base: string;
+  job: string;
+  onlyInvalid: boolean;
+  editable: boolean;
+  /** A saved edit can change the counts of the job, so the screen asks for them again. */
+  onEdited: () => void;
+}
+
 /** The rows of the file with what is wrong with each; the filter keeps only the rows with a problem. */
-export function RowsTable({ base, job, onlyInvalid }: { base: string; job: string; onlyInvalid: boolean }) {
-  const { pages, showMore, retry } = useRowPages(base, job, onlyInvalid);
+export function RowsTable({ workspace, base, job, onlyInvalid, editable, onEdited }: TableProps) {
+  const { pages, showMore, retry, reload, replace } = useRowPages(base, job, onlyInvalid);
   if (pages.status === "failed" && pages.error) {
     return (
       <ErrorPanel
@@ -103,9 +297,35 @@ export function RowsTable({ base, job, onlyInvalid }: { base: string; job: strin
       />
     );
   }
+  const saved = (row: ImportRow, edited: Edited, cells: Cells) => {
+    replace({
+      ...row,
+      raw: { ...row.raw, ...cells },
+      errors: edited.errors,
+      valid: edited.valid,
+      version: edited.version,
+      slot_at: edited.slot_at,
+      slot_reason: edited.slot_reason,
+    });
+    onEdited();
+  };
   return (
     <div className="flex flex-col gap-3" data-testid="import-rows" aria-busy={pages.status === "loading"}>
-      <RowsGrid items={pages.items} />
+      <RowsGrid
+        items={pages.items}
+        line={(row) => (
+          <RowLine
+            key={row.row_no}
+            workspace={workspace}
+            base={base}
+            job={job}
+            row={row}
+            editable={editable}
+            onSaved={saved}
+            onStale={reload}
+          />
+        )}
+      />
       <Shown count={pages.items.length} />
       {pages.next === null ? null : (
         <div>
@@ -134,7 +354,7 @@ function Shown({ count }: { count: number }) {
   );
 }
 
-function RowsGrid({ items }: { items: readonly ImportRow[] }) {
+function RowsGrid({ items, line }: { items: readonly ImportRow[]; line: (row: ImportRow) => ReactNode }) {
   const { t } = useLingui();
   const label = t({ id: "import.rows.caption", message: "Rows of the file with their results" });
   return (
@@ -159,16 +379,17 @@ function RowsGrid({ items }: { items: readonly ImportRow[] }) {
             <th scope="col" className="pe-5 text-start">
               <Trans id="import.rows.col_text">Text</Trans>
             </th>
-            <th scope="col" className="text-start">
+            <th scope="col" className="pe-5 text-start">
               <Trans id="import.rows.col_result">Result</Trans>
+            </th>
+            <th scope="col" className="text-start">
+              <span className="sr-only">
+                <Trans id="import.rows.col_actions">Actions</Trans>
+              </span>
             </th>
           </tr>
         </thead>
-        <tbody>
-          {items.map((row) => (
-            <RowLine key={row.row_no} row={row} />
-          ))}
-        </tbody>
+        <tbody>{items.map(line)}</tbody>
       </table>
     </section>
   );

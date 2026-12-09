@@ -274,6 +274,18 @@ FIXTURES.push(
     true,
   ],
   [
+    "a claim delete keyed on a post the function inserted under its own id",
+    `${LOCK("media_assets", "FOR SHARE")} INSERT INTO app.posts (id, workspace_id) VALUES (fresh, 1); PERFORM app.clear_claim(1, fresh);`,
+    [OWN_CLAIM],
+    false,
+  ],
+  [
+    "the same claim delete keyed on an id the function did not insert",
+    `${LOCK("media_assets", "FOR SHARE")} INSERT INTO app.posts (id, workspace_id) VALUES (fresh, 1); PERFORM app.clear_claim(1, other);`,
+    [OWN_CLAIM],
+    true,
+  ],
+  [
     "a claim delete of rows that are not the new post's, called with the new post",
     `${BORN} PERFORM app.clear_queue(1, made.post_id);`,
     [CREATE_POST, QUEUE_CLAIMS],
@@ -329,6 +341,34 @@ FIXTURES.push(
     [define("resolve", END_OPERATION), "ALTER FUNCTION app.resolve() RENAME TO resolve_core;"],
     true,
   ],
+);
+// The bulk import: a worker step takes the workspace, then the queues, then the policy, then the job row, then the
+// marker row of a fetched link (written before the medium it names), then the posts.
+FIXTURES.push(
+  [
+    "a job lock before a workspace lock",
+    `${LOCK("import_jobs")} ${LOCK("workspaces", "FOR NO KEY UPDATE")}`,
+    [],
+    true,
+  ],
+  ["a job lock before a queue lock", `${LOCK("import_jobs")} ${LOCK("queues", "FOR SHARE")}`, [], true],
+  [
+    "a queue share, then a policy share, then the job lock, then a post lock",
+    `${LOCK("queues", "FOR SHARE")} ${LOCK("approval_policies", "FOR SHARE")} ${LOCK("import_jobs")} ${LOCK("posts")}`,
+    [],
+    false,
+  ],
+  ["a marker write before the job lock", `${LOCK("import_media")} ${LOCK("import_jobs")}`, [], true],
+  ["the job lock, then a marker lock", `${LOCK("import_jobs")} ${LOCK("import_media")}`, [], false],
+  ["a medium lock before the marker lock", `${LOCK("media_assets")} ${LOCK("import_media")}`, [], true],
+  [
+    "the workspace, the job, the marker, then the medium",
+    `${LOCK("workspaces", "FOR NO KEY UPDATE")} ${LOCK("import_jobs")} ${LOCK("import_media")} ${LOCK("media_assets")}`,
+    [],
+    false,
+  ],
+  ["a marker lock after a post lock", `${LOCK("posts")} ${LOCK("import_media")}`, [], true],
+  ["an import job lock after the outbox claim", `${LOCK("outbox")} ${LOCK("import_jobs")}`, [], true],
 );
 for (const [title, body, files, flagged] of FIXTURES) {
   test(`the lock-order check ${flagged ? "flags" : "passes"} ${title}`, () => {

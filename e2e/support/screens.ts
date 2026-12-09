@@ -577,16 +577,26 @@ const SCROLL_OF_IMPORT = {
 
 export async function fulfilImport(page: Page, workspace: string): Promise<void> {
   await fulfilHub(page, workspace);
-  const answers: Record<string, unknown> = {
-    "PUT ": { id: IMPORT_JOB, state: "staged", total: 3 },
-    [`POST ${IMPORT_JOB}/validate`]: { id: IMPORT_JOB, state: "validated", total: 3, valid: 1, invalid: 2 },
-    [`GET ${IMPORT_JOB}/rows`]: { items: IMPORT_ROWS, next_cursor: null },
-    [`POST ${IMPORT_JOB}/commit`]: { id: IMPORT_JOB, state: "done", imported: 1, failed: 0 },
+  // The page starts the work with a POST and then asks the job until it leaves `fetching` or `committing`.
+  const checked = { id: IMPORT_JOB, total: 3, valid: 1, schedulable: 1, invalid: 2, imported: 0, failed: 0 };
+  let committed = false;
+  const answers: Record<string, () => unknown> = {
+    "PUT ": () => ({ id: IMPORT_JOB, state: "staged", total: 3 }),
+    [`POST ${IMPORT_JOB}/validate`]: () => ({ id: IMPORT_JOB, state: "fetching", total: 3 }),
+    [`GET ${IMPORT_JOB}`]: () =>
+      committed
+        ? { ...checked, state: "done", imported: 1, mode: "schedule" }
+        : { ...checked, state: "validated" },
+    [`GET ${IMPORT_JOB}/rows`]: () => ({ items: IMPORT_ROWS, next_cursor: null }),
+    [`POST ${IMPORT_JOB}/commit`]: () => {
+      committed = true;
+      return { id: IMPORT_JOB, state: "committing", mode: "schedule" };
+    },
   };
   await page.route(new RegExp(`/api/v1/workspaces/${workspace}/imports`), (route) => {
     const request = route.request();
     const rest = new URL(request.url()).pathname.split("/imports/")[1] ?? "";
-    const answer = answers[`${request.method()} ${rest}`];
+    const answer = answers[`${request.method()} ${rest}`]?.();
     return answer === undefined ? route.fallback() : route.fulfill(reply({ data: answer }));
   });
 }

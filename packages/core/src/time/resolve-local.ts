@@ -62,6 +62,15 @@ export function resolveLocal(local: string, zone: string, policy: ResolvePolicy)
   return choice === "later" ? found(later, "fold_later") : { ok: false, code: "local_time_ambiguous" };
 }
 
+/** The date (`YYYY-MM-DD`) and the minute (`HH:MM`) a zone shows at an instant. */
+export function localOf(instant: string, zone: string): { date: string; time: string } {
+  const shown = Temporal.Instant.from(instant).toZonedDateTimeISO(zone);
+  return {
+    date: shown.toPlainDate().toString(),
+    time: shown.toPlainTime().toString({ smallestUnit: "minute" }),
+  };
+}
+
 // The first wall time that exists after a time that falls in a gap; null when the time exists or is not valid.
 export function nextValidLocal(local: string, zone: string): string | null {
   const wall = parseLocal(local);

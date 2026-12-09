@@ -63,14 +63,23 @@ function Done({
   return (
     <section className="flex flex-col gap-4" data-testid="import-done">
       <h2 className="font-heading text-xl" data-testid="import-imported">
-        {t({
-          id: "import.done.imported",
-          message: plural(imported, {
-            0: "No post was made",
-            one: "1 post was scheduled",
-            other: `${importedShown} posts were scheduled`,
-          }),
-        })}
+        {result.mode === "drafts"
+          ? t({
+              id: "import.done.drafts",
+              message: plural(imported, {
+                0: "No draft was made",
+                one: "1 draft was saved",
+                other: `${importedShown} drafts were saved`,
+              }),
+            })
+          : t({
+              id: "import.done.imported",
+              message: plural(imported, {
+                0: "No post was made",
+                one: "1 post was scheduled",
+                other: `${importedShown} posts were scheduled`,
+              }),
+            })}
       </h2>
       {skipped === 0 ? null : (
         <p data-testid="import-skipped">
@@ -137,14 +146,15 @@ function Wizard({ workspace }: { workspace: string }) {
                 : null
           }
           onStage={go}
+          kept={stage.kept}
         />
       ) : null}
       {stage.step === "review" ? (
         <ReviewStep
           workspace={workspace}
           job={stage.job}
-          onCommitted={(result) => go({ step: "done", job: stage.job, result })}
-          onCancelled={() => go({ step: "upload" })}
+          onCommitted={(result, counted) => go({ step: "done", job: counted, result })}
+          onCancelled={(kept) => go({ step: "upload", kept })}
         />
       ) : null}
       {stage.step === "done" ? (

@@ -1,18 +1,42 @@
 import { CsvError, parse } from "csv-parse/sync";
 
 export const IMPORT_LIMITS = {
-  rows: 200,
+  rows: 500,
   bytes: 2 * 1024 * 1024,
   openJobs: 10,
   recordChars: 16384,
   labelsPerRow: 10,
+  /** Public media links a row may name. */
+  urlsPerRow: 4,
+  /** What one job may fetch in all. */
+  jobFetchBytes: 2 * 1024 * 1024 * 1024,
+  /** Fetches of one job that run at once. */
+  jobFetches: 2,
 } as const;
 
-export const REQUIRED_COLUMNS = ["channels", "local_date", "local_time", "text"] as const;
-export const OPTIONAL_COLUMNS = ["time_zone", "fold", "media_ids", "labels", "campaign"] as const;
+export const REQUIRED_COLUMNS = ["channels"] as const;
+export const OPTIONAL_COLUMNS = [
+  "local_date",
+  "local_time",
+  "text",
+  "time_zone",
+  "fold",
+  "media_ids",
+  "labels",
+  "campaign",
+  "link",
+  "title",
+  "alt_text",
+  "first_comment",
+  "media_urls",
+] as const;
 export const COLUMNS = [...REQUIRED_COLUMNS, ...OPTIONAL_COLUMNS] as const;
 export type Column = (typeof COLUMNS)[number];
-export type Cells = Record<Column, string>;
+export type SettingColumn = `setting.${string}`;
+export type Cells = Record<Column, string> & Partial<Record<SettingColumn, string>>;
+
+const SETTING_COLUMN = /^setting\.[a-z][a-z0-9_]{0,39}$/;
+export const isSettingColumn = (name: string): name is SettingColumn => SETTING_COLUMN.test(name);
 
 export interface ImportRow {
   /** The place of the row among the data rows of the file, the first being 1. */
@@ -62,7 +86,9 @@ function delimiterOf(text: string): string | undefined {
 const IGNORED_COLUMN = "errors";
 
 function headerRefusal(names: readonly string[]): FileRefusal | undefined {
-  const unknown = names.filter((name) => !KNOWN.has(name) && name !== IGNORED_COLUMN);
+  const unknown = names.filter(
+    (name) => !KNOWN.has(name) && !isSettingColumn(name) && name !== IGNORED_COLUMN,
+  );
   if (unknown.length > 0) return { ok: false, reason: "unknown_column", columns: unknown };
   const repeated = [...new Set(names.filter((name, at) => names.indexOf(name) !== at))];
   if (repeated.length > 0) return { ok: false, reason: "repeated_column", columns: repeated };
@@ -81,7 +107,9 @@ function toRow(names: readonly string[], record: readonly string[], rowNo: numbe
   if (record.every((cell) => cell.trim() === "")) return undefined;
   const cells = Object.fromEntries(COLUMNS.map((name) => [name, ""])) as Cells;
   names.forEach((name, at) => {
-    if (name !== IGNORED_COLUMN) cells[name as Column] = (record[at] ?? "").replace(NEUTRALISED, "");
+    const cell = (record[at] ?? "").replace(NEUTRALISED, "");
+    if (name === IGNORED_COLUMN || (isSettingColumn(name) && cell === "")) return;
+    (cells as Record<string, string>)[name] = cell;
   });
   return { rowNo, cells };
 }

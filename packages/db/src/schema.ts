@@ -838,6 +838,9 @@ export const importJobs = app.table("import_jobs", {
   failedRows: integer("failed_rows").notNull().default(0),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+  mode: text("mode"),
+  fetchUntil: stamp("fetch_until"),
+  validateQueued: boolean("validate_queued").notNull().default(false),
 });
 
 export const importRows = app.table(
@@ -850,8 +853,28 @@ export const importRows = app.table(
     errors: jsonb("errors").notNull().default(sql`'[]'`),
     postId: uuid("post_id"),
     commitError: text("commit_error"),
+    version: integer("version").notNull().default(1),
+    media: uuid("media").array().notNull().default(sql`'{}'`),
+    fetched: boolean("fetched").notNull().default(false),
+    slotQueue: uuid("slot_queue"),
+    slotAt: stamp("slot_at"),
+    slotReason: text("slot_reason"),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.jobId, table.rowNo] })],
+);
+
+// The media a link of a job became, so that a redelivered fetch registers one medium.
+export const importMedia = app.table(
+  "import_media",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    jobId: uuid("job_id").notNull(),
+    urlSha256: bytea("url_sha256").notNull(),
+    mediaId: uuid("media_id").notNull(),
+    liveId: uuid("live_id"),
+    createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.jobId, table.urlSha256] })],
 );
 
 // A feed whose new items become draft posts, the channels it posts to and the items it has listed. Written only through

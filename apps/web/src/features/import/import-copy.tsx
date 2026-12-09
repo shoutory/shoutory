@@ -78,7 +78,7 @@ export const FILE_WORDS: Readonly<Record<string, Words>> = {
     what: <Trans id="import.file.rows.what">This file has too many rows</Trans>,
     meaning: (
       <Trans id="import.file.rows.meaning">
-        Nothing was imported. A file may hold up to 200 rows. Split it and upload the parts one at a time.
+        Nothing was imported. A file may hold up to 500 rows. Split it and upload the parts one at a time.
       </Trans>
     ),
   },
@@ -201,6 +201,60 @@ const ROW_WORDS: Readonly<Record<string, (form: string) => ReactNode>> = {
   ),
   provider_unavailable: () => (
     <Trans id="import.row.provider_unavailable">A channel cannot be used right now.</Trans>
+  ),
+  set_a_schedule_or_write_the_date: () => (
+    <Trans id="import.row.set_a_schedule_or_write_the_date">
+      No queue holds all the channels of this row. Write a date and time, or set up a queue for them.
+    </Trans>
+  ),
+  queue_choice_required: () => (
+    <Trans id="import.row.queue_choice_required">
+      More than one queue holds these channels. Write a date and time for this row.
+    </Trans>
+  ),
+  no_free_slot: () => (
+    <Trans id="import.row.no_free_slot">
+      The queue has no free slot in the next year. Write a date and time.
+    </Trans>
+  ),
+  too_many_media_urls: () => (
+    <Trans id="import.row.too_many_media_urls">A row can name at most 4 links to files.</Trans>
+  ),
+  address_not_allowed: () => (
+    <Trans id="import.row.address_not_allowed">A link points to an address this server may not fetch.</Trans>
+  ),
+  fetching_off: () => (
+    <Trans id="import.row.fetching_off">
+      This server does not fetch links. Remove the links or add the files yourself.
+    </Trans>
+  ),
+  fetch_failed: () => <Trans id="import.row.fetch_failed">A link could not be fetched.</Trans>,
+  fetch_timeout: () => <Trans id="import.row.fetch_timeout">A link took too long to answer.</Trans>,
+  media_fetch_failed: () => (
+    <Trans id="import.row.media_fetch_failed">
+      The files of this row were not ready in time. Upload the file again to fetch them again.
+    </Trans>
+  ),
+  too_large: () => <Trans id="import.row.too_large">A linked file is too large.</Trans>,
+  unsupported_type: () => (
+    <Trans id="import.row.unsupported_type">A link does not lead to an image or a video.</Trans>
+  ),
+  storage_full: () => (
+    <Trans id="import.row.storage_full">The workspace has no room left for the linked files.</Trans>
+  ),
+  pending_uploads_full: () => (
+    <Trans id="import.row.pending_uploads_full">Too many files are waiting. Try again later.</Trans>
+  ),
+  budget_exceeded: () => (
+    <Trans id="import.row.budget_exceeded">This file already fetched the most linked data it may.</Trans>
+  ),
+  library_edit_required: () => (
+    <Trans id="import.row.library_edit_required">
+      Your role cannot add files to the library, so links are not fetched.
+    </Trans>
+  ),
+  text_or_media_required: () => (
+    <Trans id="import.row.text_or_media_required">Write some text or name a file.</Trans>
   ),
   no_eligible_approver: () => (
     <Trans id="import.row.no_eligible_approver">

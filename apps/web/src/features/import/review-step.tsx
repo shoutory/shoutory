@@ -1,45 +1,69 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useRef, useState } from "react";
-import { z } from "zod";
+import { useEffect, useRef, useState } from "react";
 import { type ApiError, request, uuidv7 } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import { useChange } from "../../settings/member-actions";
 import { Button } from "../../ui/button";
+import { Choice, Choices } from "../../ui/choices";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
-import { type Committed, committedSchema, IMPORT_TIMEOUT_MS, LINK, type Validated } from "./import-data";
+import {
+  type Committed,
+  cancelledSchema,
+  committedSchema,
+  IMPORT_TIMEOUT_MS,
+  type Job,
+  jobSchema,
+  LINK,
+  type Mode,
+  settledJob,
+  startedSchema,
+  type Validated,
+} from "./import-data";
 import { RowsTable } from "./rows-table";
 
 // The import is sent with one key for this review, so pressing the button again after a lost answer continues the same
 // import instead of starting another.
-function useCommit(base: string, job: string, onCommitted: (result: Committed) => void) {
+// The request only starts the posts, fifty rows at a time; the page asks the job until it is done.
+function useCommit(base: string, job: string, mode: Mode, onCommitted: (result: Committed) => void) {
   const key = useRef(uuidv7());
-  return useChange(async () => {
-    onCommitted(
-      await request(committedSchema, `${base}/${job}/commit`, {
-        method: "POST",
-        idempotencyKey: key.current,
-        timeoutMs: IMPORT_TIMEOUT_MS,
-      }),
-    );
+  const mounted = useRef(true);
+  const [seen, setSeen] = useState<Job | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const commit = useChange(async () => {
+    await request(startedSchema, `${base}/${job}/commit`, {
+      method: "POST",
+      body: { mode },
+      idempotencyKey: key.current,
+      timeoutMs: IMPORT_TIMEOUT_MS,
+    });
+    const found = await settledJob(base, job, { onSeen: setSeen, alive: () => mounted.current });
+    if (found?.state === "done") onCommitted(committedSchema.parse(found));
   });
+  return { ...commit, seen };
 }
 
-function useCancel(base: string, job: string, onCancelled: () => void) {
+function useCancel(base: string, job: string, onCancelled: (kept: number) => void) {
   return useChange(async () => {
-    await request(z.undefined(), `${base}/${job}`, { method: "DELETE", envelope: false });
-    onCancelled();
+    const answer = await request(cancelledSchema, `${base}/${job}`, { method: "DELETE" });
+    onCancelled(answer.kept_media);
   });
 }
 
 function Counts({ job }: { job: Validated }) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
-  const { valid, invalid } = job;
+  const { valid, invalid, schedulable } = job;
   const validShown = formatNumber(valid, prefs);
   const invalidShown = formatNumber(invalid, prefs);
+  const schedulableShown = formatNumber(schedulable, prefs);
   return (
     <div className="flex flex-col gap-1" data-testid="import-counts">
       <p data-testid="import-valid-count" className="text-md font-medium">
@@ -49,6 +73,16 @@ function Counts({ job }: { job: Validated }) {
             0: "No row is valid",
             one: "1 row is valid",
             other: `${validShown} rows are valid`,
+          }),
+        })}
+      </p>
+      <p data-testid="import-schedulable-count">
+        {t({
+          id: "import.review.schedulable",
+          message: plural(schedulable, {
+            0: "No row can be scheduled; valid rows can be kept as drafts",
+            one: "1 row can be scheduled",
+            other: `${schedulableShown} rows can be scheduled`,
           }),
         })}
       </p>
@@ -63,6 +97,38 @@ function Counts({ job }: { job: Validated }) {
         })}
       </p>
     </div>
+  );
+}
+
+function Making({ seen, valid }: { seen: Job | null; valid: number }) {
+  const prefs = useFormatPrefs();
+  const [done, total] = [
+    formatNumber((seen?.imported ?? 0) + (seen?.failed ?? 0), prefs),
+    formatNumber(valid, prefs),
+  ];
+  return (
+    <Trans id="import.importing">
+      Importing: {done} of {total} rows done. You can leave this page; the import goes on.
+    </Trans>
+  );
+}
+
+function ModeChoice({ mode, onMode }: { mode: Mode; onMode: (mode: Mode) => void }) {
+  return (
+    <Choices
+      label={<Trans id="import.mode.label">How the posts are made</Trans>}
+      value={mode}
+      onChange={(value) => onMode(value === "drafts" ? "drafts" : "schedule")}
+    >
+      <Choice value="schedule" testId="import-mode-schedule">
+        <Trans id="import.mode.schedule">
+          Schedule them. A row with no date takes the next free slot of its channels' queue.
+        </Trans>
+      </Choice>
+      <Choice value="drafts" testId="import-mode-drafts">
+        <Trans id="import.mode.drafts">Keep them as drafts with no time.</Trans>
+      </Choice>
+    </Choices>
   );
 }
 
@@ -139,7 +205,7 @@ function Actions({
         </Button>
       )}
       <p role="status" data-testid="import-working">
-        {commit.pending ? <Trans id="import.importing">Importing. Do not close this page.</Trans> : null}
+        {commit.pending ? <Making seen={commit.seen} valid={valid} /> : null}
       </p>
     </div>
   );
@@ -148,20 +214,38 @@ function Actions({
 interface Props {
   workspace: string;
   job: Validated;
-  onCommitted: (result: Committed) => void;
-  onCancelled: () => void;
+  /** The job as the review last counted it, which edits may have changed since the file was first read. */
+  onCommitted: (result: Committed, counted: Validated) => void;
+  onCancelled: (kept: number) => void;
 }
 
 /** Step two: what each row came to, then the choice to import the valid rows or to cancel before anything is made. */
-export function ReviewStep({ workspace, job, onCommitted, onCancelled }: Props) {
+export function ReviewStep({ workspace, job: first, onCommitted, onCancelled }: Props) {
   const base = `/api/v1/workspaces/${workspace}/imports`;
   const [onlyInvalid, setOnlyInvalid] = useState(false);
-  const commit = useCommit(base, job.id, onCommitted);
+  const [mode, setMode] = useState<Mode>("schedule");
+  const [counts, setCounts] = useState<Validated>(first);
+  const job = counts;
+  const commit = useCommit(base, job.id, mode, (result) => onCommitted(result, job));
   const cancel = useCancel(base, job.id, onCancelled);
   const failure = commit.failure ?? cancel.failure;
+  // A saved row edit changes how many rows are valid; the numbers come from the job, never from the screen's own sums.
+  const recount = () => {
+    void request(jobSchema, `${base}/${job.id}`).then((now) =>
+      setCounts({
+        id: now.id,
+        state: now.state,
+        total: now.total,
+        valid: now.valid,
+        schedulable: now.schedulable,
+        invalid: now.invalid,
+      }),
+    );
+  };
   return (
     <section className="flex flex-col gap-5" data-testid="import-review">
       <Counts job={job} />
+      <ModeChoice mode={mode} onMode={setMode} />
       {job.invalid === 0 ? null : (
         <div className="flex flex-wrap items-center gap-5">
           <Switch
@@ -174,7 +258,21 @@ export function ReviewStep({ workspace, job, onCommitted, onCancelled }: Props) 
           </a>
         </div>
       )}
-      <RowsTable key={String(onlyInvalid)} base={base} job={job.id} onlyInvalid={onlyInvalid} />
+      <RowsTable
+        key={String(onlyInvalid)}
+        workspace={workspace}
+        base={base}
+        job={job.id}
+        onlyInvalid={onlyInvalid}
+        editable={job.state === "validated"}
+        onEdited={recount}
+      />
+      <p className="text-text-muted" data-testid="import-link-note">
+        <Trans id="import.review.link_note">
+          A link in the link column stays as written, at the end of the text. A row that gets a slot shows it
+          as proposed; write a date and time to choose your own.
+        </Trans>
+      </p>
       <p className="text-text-muted">
         <Trans id="import.review.undo">
           The posts are scheduled when they are made. To take one back, unschedule it from the calendar; there
@@ -182,7 +280,7 @@ export function ReviewStep({ workspace, job, onCommitted, onCancelled }: Props) 
         </Trans>
       </p>
       {failure ? <Failure error={failure} /> : null}
-      <Actions valid={job.valid} started={job.state === "importing"} commit={commit} cancel={cancel} />
+      <Actions valid={job.valid} started={job.state === "committing"} commit={commit} cancel={cancel} />
     </section>
   );
 }

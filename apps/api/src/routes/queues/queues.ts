@@ -39,11 +39,16 @@ const QUEUES = `SELECT q.id, q.name, q.tz, q.paused_at, q.paused_at IS NOT NULL 
   FROM app.queues AS q WHERE q.workspace_id = $1 AND ($2::uuid IS NULL OR q.id = $2::uuid)
   ORDER BY q.created_at, q.id LIMIT ${QUEUE_LIMITS.queues}`;
 
-interface QueueRow {
+export interface QueueRow {
   id: string;
   tz: string;
+  paused: boolean;
   slots: { weekday: number; local_time: string }[];
   channel_ids: string[];
+}
+
+export async function readQueues(tx: TenantTx, workspaceId: string): Promise<QueueRow[]> {
+  return (await tx.query<QueueRow>(QUEUES, [workspaceId, null])).rows;
 }
 
 export async function readQueue(tx: TenantTx, workspaceId: string, queueId: string): Promise<QueueRow> {

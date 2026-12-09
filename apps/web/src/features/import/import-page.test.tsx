@@ -1,6 +1,17 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { channelPage, click, closeApp, json, openApp, roleOf, settle } from "../../../test/support/app";
+import {
+  channelPage,
+  click,
+  closeApp,
+  json,
+  mediaPage,
+  mediaRow,
+  openApp,
+  roleOf,
+  settle,
+  type,
+} from "../../../test/support/app";
 import { byId, type Call, CH, CHANNELS, stubComposerApi } from "../../../test/support/composer-api";
 
 // The three steps of the CSV import and the states of each. A viewer reads the help and the template and is offered
@@ -40,7 +51,7 @@ const ROWS = [
     commit_error: null,
   },
 ];
-const VALIDATED = { id: JOB, state: "validated", total: 3, valid: 1, invalid: 2 };
+const VALIDATED = { id: JOB, state: "validated", total: 3, valid: 1, schedulable: 1, invalid: 2 };
 const failure = (status: number, code: string, details: Record<string, unknown>) =>
   json({ error: { code, message: "words the user must never see", requestId: "req-7", details } }, status);
 
@@ -54,15 +65,33 @@ interface Setup {
   answer?: (call: Call) => Answer;
 }
 
+const STARTED = { id: JOB, state: "committing", mode: "schedule" };
+
 function importApi(setup: Setup) {
+  // The commit only starts the work; the job reads as done once a commit has been answered.
+  let committed = false;
+  const commitAnswer = (): Answer => {
+    const answer = (setup.commit ?? (() => json({ data: STARTED })))();
+    void Promise.resolve(answer).then((made) => {
+      committed ||= made?.ok === true;
+    });
+    return answer;
+  };
   return (call: Call): Answer => {
     const custom = setup.answer?.(call);
     if (custom !== undefined) return custom;
     const key = `${call.method} ${call.path.replace(JOB, ":job").split("?")[0]}`;
     const table: Record<string, () => Answer> = {
       "PUT imports": setup.upload ?? (() => json({ data: { id: JOB, state: "staged", total: 3 } }, 201)),
-      "POST imports/:job/validate": () => json({ data: VALIDATED }),
-      "GET imports/:job": setup.job ?? (() => json({ data: { ...VALIDATED, imported: 0, failed: 0 } })),
+      "POST imports/:job/validate": () => json({ data: { id: JOB, state: "fetching", total: 3 } }),
+      "GET imports/:job":
+        setup.job ??
+        (() =>
+          json({
+            data: committed
+              ? { ...VALIDATED, state: "done", imported: 1, failed: 0, mode: "schedule" }
+              : { ...VALIDATED, imported: 0, failed: 0 },
+          })),
       "GET imports/:job/rows": () =>
         json({
           data: {
@@ -70,9 +99,8 @@ function importApi(setup: Setup) {
             next_cursor: null,
           },
         }),
-      "POST imports/:job/commit":
-        setup.commit ?? (() => json({ data: { id: JOB, state: "done", imported: 1, failed: 0 } })),
-      "DELETE imports/:job": () => new Response(null, { status: 204 }),
+      "POST imports/:job/commit": commitAnswer,
+      "DELETE imports/:job": () => json({ data: { id: JOB, state: "cancelled", kept_media: 0 } }),
     };
     return table[key]?.();
   };
@@ -81,6 +109,7 @@ function importApi(setup: Setup) {
 async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   const stub = stubComposerApi({
     channelList: setup.channels ?? (() => channelPage(CHANNELS, null, [])),
+    mediaList: () => mediaPage([mediaRow()]),
     ...(setup.role === undefined ? {} : { workspaces: roleOf(setup.role) }),
     answer: importApi(setup),
   });
@@ -204,8 +233,7 @@ describe("the review", () => {
 
   it("a file with no valid row cannot be imported and says why", async () => {
     await open({
-      answer: (call) =>
-        call.path.endsWith("/validate") ? json({ data: { ...VALIDATED, valid: 0, invalid: 3 } }) : undefined,
+      job: () => json({ data: { ...VALIDATED, valid: 0, invalid: 3, imported: 0, failed: 0 } }),
     });
     await pick(csv());
     const commit = byId("import-commit");
@@ -349,7 +377,6 @@ describe("a file that is not sent or not reached", () => {
 describe("opening the import of an earlier upload of the same file", () => {
   const JOB_STATES: [string, string, string][] = [
     ["a checked job opens at the review", "validated", "import-review"],
-    ["an interrupted job opens at the review where Import resumes it", "importing", "import-review"],
     ["a finished job opens at its result", "done", "import-done"],
     ["a job that was never checked is checked first", "staged", "import-review"],
   ];
@@ -366,16 +393,23 @@ describe("opening the import of an earlier upload of the same file", () => {
     expect(byId(shows)).not.toBeNull();
   });
 
-  it("an interrupted job offers Import to continue and no cancel", async () => {
-    const stub = await open({
+  it("a job that is still being made is waited for and then shows its result", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    await open({
       upload: () => failure(409, "conflict", { reason: "duplicate_file", job_id: JOB }),
-      job: () => json({ data: { ...VALIDATED, state: "importing", imported: 0, failed: 0 } }),
+      job: () =>
+        json({
+          data: { ...VALIDATED, state: ++asked === 1 ? "committing" : "done", imported: 1, failed: 0 },
+        }),
     });
     await pick(csv());
     await press("import-open-earlier");
-    expect(byId("import-cancel")).toBeNull();
-    await press("import-commit");
-    expect(calls(stub, "POST", "/commit")).toHaveLength(1);
+    expect(byId("import-done")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    await settle();
     expect(byId("import-done")).not.toBeNull();
   });
 
@@ -398,7 +432,7 @@ describe("the tables", () => {
     expect(region?.tabIndex).toBe(0);
     expect(region?.getAttribute("aria-label")).toBe("Rows of the file with their results");
     expect(region?.querySelector("caption")?.textContent).toBe("Rows of the file with their results");
-    expect(region?.querySelectorAll('th[scope="col"]')).toHaveLength(4);
+    expect(region?.querySelectorAll('th[scope="col"]')).toHaveLength(5);
     const shown = byId("import-shown");
     expect(shown?.getAttribute("aria-live")).toBe("polite");
     expect(shown?.textContent).toBe("3 rows shown");
@@ -467,5 +501,281 @@ describe("the steps", () => {
       document.querySelector('[data-testid="import-steps"] [aria-current="step"]')?.getAttribute("data-step"),
     ).toBe("review");
     expect(document.activeElement?.tagName).toBe("H1");
+  });
+});
+
+describe("a job the worker reads and makes", () => {
+  it("shows how far the fetch of the links has come and opens the review when it ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    await open({
+      job: () =>
+        json({
+          data:
+            ++asked === 1
+              ? { ...VALIDATED, state: "fetching", fetched: 1, imported: 0, failed: 0 }
+              : { ...VALIDATED, imported: 0, failed: 0 },
+        }),
+    });
+    await pick(csv());
+    expect(byId("import-reading")?.textContent).toContain("1 of 3 rows done");
+    expect(byId("import-review")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    await settle();
+    expect(byId("import-review")).not.toBeNull();
+  });
+
+  it("sends the way the posts are made, schedule unless drafts is chosen", async () => {
+    const stub = await upload();
+    await press("import-mode-drafts");
+    await press("import-commit");
+    expect(calls(stub, "POST", "/commit").map(([, init]) => init?.body)).toEqual([
+      JSON.stringify({ mode: "drafts" }),
+    ]);
+  });
+
+  it("shows a proposed slot for a row with no written time", async () => {
+    await open({
+      answer: (call) =>
+        call.method === "GET" && call.path.endsWith("/rows")
+          ? json({
+              data: {
+                items: [
+                  {
+                    ...ROWS[0],
+                    raw: { ...RAW, local_date: "", local_time: "", text: "Takes a slot" },
+                    slot_at: "2031-06-03T09:00:00.000Z",
+                  },
+                ],
+                next_cursor: null,
+              },
+            })
+          : undefined,
+    });
+    await pick(csv());
+    expect(byId("import-row-proposed")?.textContent).toContain("proposed");
+  });
+});
+
+describe("the edit of a row", () => {
+  const edited = { row_no: 1, version: 2, errors: [], valid: true };
+  const patch = (answer: () => Answer) => (call: Call) => (call.method === "PATCH" ? answer() : undefined);
+
+  it("sends the cells with the version the row was read at, then asks the job for its counts again", async () => {
+    const stub = await open({ answer: patch(() => json({ data: edited })) });
+    await pick(csv());
+    await press("import-row-edit-open");
+    type(byId("import-edit-text") as HTMLInputElement, "Better text");
+    await press("import-edit-save");
+    const init = calls(stub, "PATCH", "/rows/1")[0]?.[1];
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    expect([
+      headers["If-Match"],
+      (JSON.parse(String(init?.body)) as { cells: { text: string } }).cells.text,
+    ]).toEqual(['"1"', "Better text"]);
+    expect(byId("import-row-edit")).toBeNull();
+    expect(calls(stub, "GET", `/imports/${JOB}`).length).toBeGreaterThan(1);
+  });
+});
+
+describe("the done step after edits", () => {
+  const edited = { row_no: 1, version: 2, errors: [], valid: true };
+  const patch = (answer: () => Answer) => (call: Call) => (call.method === "PATCH" ? answer() : undefined);
+
+  it("reports no skipped row after the edits fixed every problem the file was first read with", async () => {
+    let fixed = false;
+    let committed = false;
+    await open({
+      answer: patch(() => {
+        fixed = true;
+        return json({ data: edited });
+      }),
+      job: () =>
+        json({
+          data: fixed
+            ? {
+                ...VALIDATED,
+                state: committed ? "done" : "validated",
+                valid: 3,
+                schedulable: 3,
+                invalid: 0,
+                imported: committed ? 3 : 0,
+                failed: 0,
+                mode: "schedule",
+              }
+            : { ...VALIDATED, imported: 0, failed: 0 },
+        }),
+      commit: () => {
+        committed = true;
+        return json({ data: STARTED });
+      },
+    });
+    await pick(csv());
+    await press("import-row-edit-open");
+    await press("import-edit-save");
+    await press("import-commit");
+    expect(byId("import-imported")?.textContent).toBe("3 posts were scheduled");
+    expect([byId("import-skipped"), byId("import-errors")]).toEqual([null, null]);
+  });
+});
+
+describe("a stale edit of a row", () => {
+  const patch = (answer: () => Answer) => (call: Call) => (call.method === "PATCH" ? answer() : undefined);
+
+  it("says a stale row was changed somewhere else and keeps the editor open", async () => {
+    await open({ answer: patch(() => failure(409, "conflict", {})) });
+    await pick(csv());
+    await press("import-row-edit-open");
+    await press("import-edit-save");
+    expect(text()).toContain("changed somewhere else");
+    expect(byId("import-row-edit")).not.toBeNull();
+  });
+});
+
+describe("cancelling an import", () => {
+  const FETCHING = { ...VALIDATED, state: "fetching", fetched: 1, imported: 0, failed: 0 };
+  const cancelled = (kept: number) => (call: Call) =>
+    call.method === "DELETE" ? json({ data: { id: JOB, state: "cancelled", kept_media: kept } }) : undefined;
+
+  it("is offered while the links are fetching and says how many fetched files stay in the library", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stub = await open({ job: () => json({ data: FETCHING }), answer: cancelled(2) });
+    await pick(csv());
+    expect(byId("import-reading")?.textContent).toContain("Fetching");
+    await press("import-cancel");
+    expect(calls(stub, "DELETE", `/imports/${JOB}`)).toHaveLength(1);
+    expect(byId("import-kept")?.textContent).toContain("2 files");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    await settle();
+    expect([byId("import-failure"), byId("import-review")]).toEqual([null, null]);
+    expect(byId("import-upload")).not.toBeNull();
+  });
+
+  it("from the review says how many fetched files stay too", async () => {
+    await open({ answer: cancelled(1) });
+    await pick(csv());
+    await press("import-cancel");
+    expect(byId("import-kept")?.textContent).toContain("1 file");
+  });
+
+  it("a reopened job that is still fetching waits and shows the fetch, never the review", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    await open({
+      upload: () => failure(409, "conflict", { reason: "duplicate_file", job_id: JOB }),
+      job: () => json({ data: ++asked < 3 ? FETCHING : { ...VALIDATED, imported: 0, failed: 0 } }),
+    });
+    await pick(csv());
+    await press("import-open-earlier");
+    expect(byId("import-reading")?.textContent).toContain("Fetching");
+    expect(byId("import-review")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    await settle();
+    expect(byId("import-review")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    await settle();
+    expect(byId("import-review")).not.toBeNull();
+  });
+});
+
+describe("a row that has a reason and no slot", () => {
+  const SLOTLESS = {
+    ...ROWS[0],
+    raw: { ...RAW, local_date: "", local_time: "", text: "No slot" },
+    slot_at: null,
+    slot_reason: "queue_choice_required",
+  };
+  const withRows = (items: unknown[]) => (call: Call) =>
+    call.method === "GET" && call.path.endsWith("/rows")
+      ? json({ data: { items, next_cursor: null } })
+      : undefined;
+
+  it("stays valid, says why it has no slot, and the counts name the rows that can be scheduled", async () => {
+    await open({
+      answer: withRows([SLOTLESS]),
+      job: () => json({ data: { ...VALIDATED, valid: 1, schedulable: 0, imported: 0, failed: 0 } }),
+    });
+    await pick(csv());
+    expect(byId("import-row")?.getAttribute("data-valid")).toBe("true");
+    expect(byId("import-row-slot-reason")?.textContent).toContain("More than one queue");
+    expect(byId("import-schedulable-count")?.textContent).toContain("No row can be scheduled");
+  });
+
+  it("a row whose link was not fetched because this server fetches none says so", async () => {
+    await open({
+      answer: withRows([
+        { ...ROWS[1], errors: [{ reason: "fetching_off", column: "media_urls" }], valid: false },
+      ]),
+    });
+    await pick(csv());
+    expect(byId("import-row-reason")?.textContent).toContain("does not fetch links");
+  });
+});
+
+describe("attaching files to a row in the edit", () => {
+  const MEDIUM = "0190a000-0000-7000-8000-0000000000f1";
+  const attached = { row_no: 1, version: 2, errors: [], valid: true };
+  const patch = (call: Call) => (call.method === "PATCH" ? json({ data: attached }) : undefined);
+  const sentCells = (stub: ReturnType<typeof stubComposerApi>) =>
+    (JSON.parse(String(calls(stub, "PATCH", "/rows/1")[0]?.[1]?.body)) as { cells: Record<string, string> })
+      .cells;
+
+  it("adds a file from the library and sends its id with the row", async () => {
+    const stub = await open({ answer: patch });
+    await pick(csv());
+    await press("import-row-edit-open");
+    await press("import-edit-library");
+    await click(document.querySelector<HTMLElement>('[data-testid="library-add"]') as HTMLElement);
+    await settle();
+    expect(byId("import-edit-media")?.textContent).toContain("photo.png");
+    await press("import-edit-save");
+    expect(sentCells(stub).media_ids).toBe(MEDIUM);
+  });
+
+  it.each([
+    ["en", "Remove photo.png"],
+    ["ar", "إزالة photo.png"],
+  ] as const)("names the file on its remove button for a screen reader (%s)", async (locale, label) => {
+    await open({ answer: patch }, locale);
+    await pick(csv());
+    await press("import-row-edit-open");
+    await press("import-edit-library");
+    await click(document.querySelector<HTMLElement>('[data-testid="library-add"]') as HTMLElement);
+    await settle();
+    expect(byId("import-edit-media-remove")?.getAttribute("aria-label")).toBe(label);
+  });
+
+  it("uploads a file from the device and sends its id with the row", async () => {
+    const stub = await open({
+      answer: (call) =>
+        call.method === "POST" && call.path === "media"
+          ? json({ data: { id: MEDIUM, duplicate: true } }, 201)
+          : patch(call),
+    });
+    await pick(csv());
+    await press("import-row-edit-open");
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      value: [new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" })],
+      configurable: true,
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    for (let turn = 0; turn < 500 && byId("upload-duplicate") === null; turn += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+    await press("import-edit-save");
+    expect(sentCells(stub).media_ids).toBe(MEDIUM);
   });
 });

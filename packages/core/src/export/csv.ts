@@ -1,4 +1,4 @@
-import { type Cells, COLUMNS } from "../import/csv.js";
+import { type Cells, COLUMNS, isSettingColumn, type SettingColumn } from "../import/csv.js";
 
 const BOM = String.fromCodePoint(0xfeff);
 // A spreadsheet reads a cell that starts with one of these as a formula.
@@ -37,6 +37,11 @@ const EXAMPLE: Cells = {
   media_ids: "",
   labels: "",
   campaign: "",
+  link: "",
+  title: "",
+  alt_text: "",
+  first_comment: "",
+  media_urls: "",
 };
 
 export function templateCsv(): string {
@@ -48,9 +53,18 @@ export interface FailedRow {
   reasons: readonly string[];
 }
 
+/** The setting columns that any failed row holds, in name order, so the file uploads again with every value. */
+const settingColumnsOf = (rows: readonly FailedRow[]): SettingColumn[] =>
+  [...new Set(rows.flatMap((row) => Object.keys(row.cells).filter(isSettingColumn)))].sort();
+
 export function errorsCsv(rows: readonly FailedRow[]): string {
+  const extra = settingColumnsOf(rows);
+  const columns = [...COLUMNS, ...extra];
   return writeCsv(
-    [...COLUMNS, "errors"],
-    rows.map((row) => [...COLUMNS.map((name) => row.cells[name]), row.reasons.join(";")]),
+    [...columns, "errors"],
+    rows.map((row) => [
+      ...columns.map((name) => (row.cells as Record<string, string | undefined>)[name] ?? ""),
+      row.reasons.join(";"),
+    ]),
   );
 }

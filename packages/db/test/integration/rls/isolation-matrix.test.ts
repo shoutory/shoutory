@@ -634,6 +634,16 @@ REGISTRY["app.import_rows"] = {
   seed: [importRowRow(WA, JOB_A, 1), importRowRow(WB, JOB_B, 1)],
   insertForB: () => importRowRow(WB, JOB_B, 2),
 };
+const importMediaRow = (workspace: string, job: string, medium: string, digest: string) =>
+  `INSERT INTO app.import_media (workspace_id, job_id, url_sha256, media_id)
+   VALUES ('${workspace}', '${job}', sha256('${digest}'::bytea), '${medium}')`;
+REGISTRY["app.import_media"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [importMediaRow(WA, JOB_A, MA, "link-a"), importMediaRow(WB, JOB_B, MB, "link-b")],
+  insertForB: () => importMediaRow(WB, JOB_B, MB, "link-b2"),
+};
 const FEED_A = randomUUID();
 const FEED_B = randomUUID();
 const feedRow = (id: string, workspace: string, user: string, url: string) =>
@@ -1142,6 +1152,7 @@ const SEED_ORDER = [
   "app.post_labels",
   "app.import_jobs",
   "app.import_rows",
+  "app.import_media",
   "app.rss_feeds",
   "app.rss_feed_channels",
   "app.rss_items",

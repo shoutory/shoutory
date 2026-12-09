@@ -6311,6 +6311,134 @@ msgid "import.reading"
 msgstr "جارٍ قراءة الملف وفحصه"
 
 #. js-lingui-explicit-id
+msgid "import.fetching"
+msgstr "جارٍ جلب ملفات الروابط: اكتمل {done} من {total} صفًا. يمكنك مغادرة هذه الصفحة؛ يستمر الاستيراد."
+
+#. js-lingui-explicit-id
+msgid "import.mode.label"
+msgstr "كيف تُنشأ المنشورات"
+
+#. js-lingui-explicit-id
+msgid "import.mode.schedule"
+msgstr "جدولتها. الصف بلا تاريخ يأخذ أقرب موعد فارغ في قائمة انتظار قنواته."
+
+#. js-lingui-explicit-id
+msgid "import.mode.drafts"
+msgstr "حفظها مسودات بلا موعد."
+
+#. js-lingui-explicit-id
+msgid "import.review.link_note"
+msgstr "الرابط في عمود الرابط يبقى كما كُتب في نهاية النص. الصف الذي يأخذ موعدًا يعرضه على أنه مقترح؛ اكتب تاريخًا ووقتًا لتختار موعدك."
+
+#. js-lingui-explicit-id
+msgid "import.done.drafts"
+msgstr "{imported, plural, =0 {لم تُنشأ أي مسودة} zero {حُفظت {importedShown} مسودة} one {حُفظت مسودة واحدة} two {حُفظت مسودتان} few {حُفظت {importedShown} مسودات} many {حُفظت {importedShown} مسودة} other {حُفظت {importedShown} مسودة}}"
+
+#. js-lingui-explicit-id
+msgid "import.rows.proposed"
+msgstr "مقترح"
+
+#. js-lingui-explicit-id
+msgid "import.rows.edit"
+msgstr "تعديل الصف {rowNo}"
+
+#. js-lingui-explicit-id
+msgid "import.rows.col_actions"
+msgstr "الإجراءات"
+
+#. js-lingui-explicit-id
+msgid "import.edit.date"
+msgstr "التاريخ (YYYY-MM-DD)"
+
+#. js-lingui-explicit-id
+msgid "import.edit.time"
+msgstr "الوقت (HH:MM)"
+
+#. js-lingui-explicit-id
+msgid "import.edit.text"
+msgstr "النص"
+
+#. js-lingui-explicit-id
+msgid "import.edit.failed.what"
+msgstr "لم يُحفظ الصف"
+
+#. js-lingui-explicit-id
+msgid "import.edit.failed.stale"
+msgstr "تغيّر الصف في مكان آخر. أعد تحميل الصفوف وعدّله من جديد."
+
+#. js-lingui-explicit-id
+msgid "import.edit.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "import.edit.save"
+msgstr "حفظ الصف"
+
+#. js-lingui-explicit-id
+msgid "import.edit.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "import.row.set_a_schedule_or_write_the_date"
+msgstr "لا توجد قائمة انتظار تضم كل قنوات هذا الصف. اكتب تاريخًا ووقتًا، أو أنشئ قائمة انتظار لها."
+
+#. js-lingui-explicit-id
+msgid "import.row.queue_choice_required"
+msgstr "أكثر من قائمة انتظار تضم هذه القنوات. اكتب تاريخًا ووقتًا لهذا الصف."
+
+#. js-lingui-explicit-id
+msgid "import.row.no_free_slot"
+msgstr "لا يوجد موعد فارغ في قائمة الانتظار خلال السنة القادمة. اكتب تاريخًا ووقتًا."
+
+#. js-lingui-explicit-id
+msgid "import.row.too_many_media_urls"
+msgstr "يمكن للصف أن يذكر 4 روابط ملفات على الأكثر."
+
+#. js-lingui-explicit-id
+msgid "import.row.address_not_allowed"
+msgstr "رابط يشير إلى عنوان لا يجوز لهذا الخادم جلبه."
+
+#. js-lingui-explicit-id
+msgid "import.row.fetch_failed"
+msgstr "تعذّر جلب رابط."
+
+#. js-lingui-explicit-id
+msgid "import.row.fetch_timeout"
+msgstr "استغرق رابط وقتًا طويلًا في الرد."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_fetch_failed"
+msgstr "لم تكن ملفات هذا الصف جاهزة في الوقت المحدد. ارفع الملف مرة أخرى لجلبها من جديد."
+
+#. js-lingui-explicit-id
+msgid "import.row.too_large"
+msgstr "ملف مرتبط كبير جدًا."
+
+#. js-lingui-explicit-id
+msgid "import.row.unsupported_type"
+msgstr "رابط لا يقود إلى صورة أو فيديو."
+
+#. js-lingui-explicit-id
+msgid "import.row.storage_full"
+msgstr "لا توجد مساحة كافية في مساحة العمل للملفات المرتبطة."
+
+#. js-lingui-explicit-id
+msgid "import.row.pending_uploads_full"
+msgstr "ملفات كثيرة في الانتظار. حاول لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "import.row.budget_exceeded"
+msgstr "جلب هذا الملف بالفعل أقصى ما يُسمح به من البيانات المرتبطة."
+
+#. js-lingui-explicit-id
+msgid "import.row.library_edit_required"
+msgstr "دورك لا يسمح بإضافة ملفات إلى المكتبة، لذلك لا تُجلب الروابط."
+
+#. js-lingui-explicit-id
+msgid "import.row.text_or_media_required"
+msgstr "اكتب نصًا أو اذكر ملفًا."
+
+#. js-lingui-explicit-id
 msgid "import.read_only"
 msgstr "يمكن لدورك قراءة هذه الصفحة ولا يمكنه استيراد المنشورات."
 
@@ -6324,7 +6452,7 @@ msgstr "إلغاء الاستيراد"
 
 #. js-lingui-explicit-id
 msgid "import.importing"
-msgstr "جارٍ الاستيراد. لا تُغلق هذه الصفحة."
+msgstr "جارٍ الاستيراد: اكتمل {done} من {total} صفًا. يمكنك مغادرة هذه الصفحة؛ يستمر الاستيراد."
 
 #. js-lingui-explicit-id
 msgid "import.done.calendar"
@@ -6349,6 +6477,34 @@ msgstr "{valid, plural, =0 {لا يوجد صف صحيح} zero {{validShown} صف
 #. js-lingui-explicit-id
 msgid "import.review.invalid"
 msgstr "{invalid, plural, =0 {لا يوجد صف فيه مشكلة} zero {{invalidShown} صف فيه مشكلة وسيُتخطى} one {صف واحد فيه مشكلة وسيُتخطى} two {صفان فيهما مشكلة وسيُتخطيان} few {{invalidShown} صفوف فيها مشكلة وستُتخطى} many {{invalidShown} صفًا فيها مشكلة وستُتخطى} other {{invalidShown} صف فيه مشكلة وسيُتخطى}}"
+
+#. js-lingui-explicit-id
+msgid "import.review.schedulable"
+msgstr "{schedulable, plural, =0 {لا يمكن جدولة أي صف؛ يمكن الاحتفاظ بالصفوف الصحيحة كمسودات} zero {يمكن جدولة {schedulableShown} صف} one {يمكن جدولة صف واحد} two {يمكن جدولة صفين} few {يمكن جدولة {schedulableShown} صفوف} many {يمكن جدولة {schedulableShown} صفًا} other {يمكن جدولة {schedulableShown} صف}}"
+
+#. js-lingui-explicit-id
+msgid "import.cancelled"
+msgstr "{count, plural, =0 {أُلغي الاستيراد.} zero {أُلغي الاستيراد. بقي {shown} ملف جلبها في مكتبتك.} one {أُلغي الاستيراد. بقي ملف واحد جلبه في مكتبتك.} two {أُلغي الاستيراد. بقي ملفان جلبهما في مكتبتك.} few {أُلغي الاستيراد. بقيت {shown} ملفات جلبها في مكتبتك.} many {أُلغي الاستيراد. بقي {shown} ملفًا جلبها في مكتبتك.} other {أُلغي الاستيراد. بقي {shown} ملف جلبها في مكتبتك.}}"
+
+#. js-lingui-explicit-id
+msgid "import.edit.library"
+msgstr "إضافة من ملفاتك"
+
+#. js-lingui-explicit-id
+msgid "import.edit.upload"
+msgstr "رفع ملفات"
+
+#. js-lingui-explicit-id
+msgid "import.edit.media_remove"
+msgstr "إزالة"
+
+#. js-lingui-explicit-id
+msgid "import.edit.media_remove_named"
+msgstr "إزالة {name}"
+
+#. js-lingui-explicit-id
+msgid "import.row.fetching_off"
+msgstr "هذا الخادم لا يجلب الروابط. أزل الروابط أو أضف الملفات بنفسك."
 
 #. js-lingui-explicit-id
 msgid "import.review.action"
@@ -6452,7 +6608,7 @@ msgstr "في هذا الملف صفوف أكثر من المسموح"
 
 #. js-lingui-explicit-id
 msgid "import.file.rows.meaning"
-msgstr "لم يُستورد شيء. يتّسع الملف لـ 200 صف على الأكثر. قسّمه وارفع الأجزاء واحدًا بعد الآخر."
+msgstr "لم يُستورد شيء. يتّسع الملف لـ 500 صف على الأكثر. قسّمه وارفع الأجزاء واحدًا بعد الآخر."
 
 #. js-lingui-explicit-id
 msgid "import.file.large.what"

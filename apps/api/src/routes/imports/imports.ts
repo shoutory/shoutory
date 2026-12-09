@@ -13,20 +13,39 @@ import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
+import {
+  assignSlots,
+  channelsOf,
+  effectiveCells,
+  hasWrittenTime,
+  judgedAs,
+  slotColumns,
+} from "../../jobs/import/slots.js";
 import { nameOf } from "../../names.js";
 import { type App, type AppEnv, defineRoute, type Scoped } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { inFlightLimit } from "../in-flight.js";
 import { zoneOf } from "../operations/operations.js";
+import { expectedNumber } from "../posts/preconditions.js";
 import type { Providers } from "../posts/resolve.js";
-import { checkRow, type Issue, loadContext, ROW_REASONS } from "./check.js";
+import { checkCells, type Issue, rawCells } from "./check.js";
 
-// A bulk import of posts from a CSV file. The upload keeps the parsed rows and the file's hash, validation runs inside the
-// request against the workspace, and nothing is a post until a commit. Reads need posts.view and every write posts.edit.
+// A bulk import of posts from a CSV file. The upload keeps the parsed rows and the file's hash; validation and commit run
+// as worker steps that the requests below start, so no request runs a row check for the whole file. Reads need
+// posts.view and every write posts.edit.
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });
 const jobParams = z.strictObject({ workspace_id: uuid, import_id: uuid });
+const rowParams = z.strictObject({
+  workspace_id: uuid,
+  import_id: uuid,
+  row_no: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(IMPORT_LIMITS.rows)),
+});
 const BASE = "/api/v1/workspaces/{workspace_id}/imports";
 const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
 const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as const;
@@ -52,7 +71,8 @@ const rowsQuery = z.strictObject({
     .pipe(z.number().int().min(1).max(100))
     .default(50),
 });
-const rawCells = z.strictObject(Object.fromEntries(COLUMNS.map((name) => [name, z.string()])));
+const commitBody = z.strictObject({ mode: z.enum(["schedule", "drafts"]) });
+const editBody = z.strictObject({ cells: z.record(z.string().max(60), z.string().max(16384)) });
 
 // An import holds its whole file (at most 2 MiB) in memory for its run: two at a time, and a third is told to retry.
 const takeSlot = inFlightLimit(2, "too many imports are running");
@@ -60,15 +80,25 @@ const takeSlot = inFlightLimit(2, "too many imports are running");
 async function jobOf(tx: TenantTx, workspaceId: string, jobId: string) {
   const found = await tx.query<{
     state: string;
+    mode: string | null;
     file_name: string;
     total_rows: number;
     valid_rows: number;
     invalid_rows: number;
     imported_rows: number;
     failed_rows: number;
+    fetched_rows: number;
+    schedulable_rows: number;
+    fetch_until: Date | null;
   }>(
-    `SELECT state, file_name, total_rows, valid_rows, invalid_rows, imported_rows, failed_rows
-     FROM app.import_jobs WHERE workspace_id = $1 AND id = $2`,
+    `SELECT j.state, j.mode, j.file_name, j.total_rows, j.valid_rows, j.invalid_rows, j.imported_rows, j.failed_rows,
+       j.fetch_until,
+       (SELECT count(*)::int FROM app.import_rows AS r
+         WHERE r.workspace_id = j.workspace_id AND r.job_id = j.id AND r.errors = '[]'::jsonb
+           AND r.slot_reason IS NULL) AS schedulable_rows,
+       (SELECT count(*)::int FROM app.import_rows AS r
+         WHERE r.workspace_id = j.workspace_id AND r.job_id = j.id AND r.fetched) AS fetched_rows
+     FROM app.import_jobs AS j WHERE j.workspace_id = $1 AND j.id = $2`,
     [workspaceId, jobId],
   );
   if (found.rows[0] === undefined) throw new Refusal("not_found", "import job row not visible");
@@ -184,7 +214,7 @@ const csvAnswer = (c: Context<AppEnv>, text: string, filename: string): Response
   });
 
 const ROWS = `SELECT r.row_no, r.raw, r.errors, (r.errors = '[]'::jsonb AND r.commit_error IS NULL) AS valid,
-    r.post_id, r.commit_error
+    r.post_id, r.commit_error, r.version, r.media, r.slot_queue, r.slot_at, r.slot_reason
   FROM app.import_rows AS r
   WHERE r.workspace_id = $1 AND r.job_id = $2 AND r.row_no > $3
     AND (NOT $4::boolean OR r.errors <> '[]'::jsonb OR r.commit_error IS NOT NULL)
@@ -210,12 +240,16 @@ function registerRows(app: App): void {
       return {
         id: params.import_id,
         state: job.state,
+        mode: job.mode,
         file_name: job.file_name,
         total: job.total_rows,
         valid: job.valid_rows,
+        schedulable: job.schedulable_rows,
         invalid: job.invalid_rows,
         imported: job.imported_rows,
         failed: job.failed_rows,
+        fetched: job.fetched_rows,
+        fetch_until: job.fetch_until,
       };
     },
   });
@@ -274,7 +308,8 @@ interface Deps {
   ipHmac: IpHmac;
 }
 
-function registerValidate(app: App, { providers, now, ipHmac }: Deps): void {
+// The request only moves the job on; the worker fetches the links, checks the rows and proposes the slots.
+function registerValidate(app: App, { ipHmac }: Deps): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/{import_id}/validate`,
@@ -283,110 +318,155 @@ function registerValidate(app: App, { providers, now, ipHmac }: Deps): void {
     params: jobParams,
     handler: async ({ c, tx, scope, params, clientAddress }) => {
       const job = await jobOf(tx, scope.workspaceId, params.import_id);
-      const stored = await tx.query<{ row_no: number; raw: unknown }>(
-        "SELECT row_no, raw FROM app.import_rows WHERE workspace_id = $1 AND job_id = $2 ORDER BY row_no",
+      const made = await callDefiner<{ state: string }>(
+        tx,
+        "SELECT app.import_validate_request($1, $2) AS state",
         [scope.workspaceId, params.import_id],
       );
-      const cells = stored.rows.map((row) => rawCells.parse(row.raw) as Cells);
-      const workspaceZone = await zoneOf(tx, scope.workspaceId);
-      const context = await loadContext(tx, scope.workspaceId, cells, workspaceZone);
-      const results = [];
-      for (const [at, row] of stored.rows.entries()) {
-        const cell = cells[at] as Cells;
-        const checked = await checkRow(tx, scope.workspaceId, cell, context, {
-          providers,
-          now,
-          workspaceZone,
-        });
-        results.push({ row_no: row.row_no, errors: checked.issues });
-      }
-      const set = await callDefiner<{ valid: number }>(
-        tx,
-        "SELECT app.import_rows_set($1, $2, $3::jsonb) AS valid",
-        [scope.workspaceId, params.import_id, JSON.stringify(results)],
-      );
-      const counts = { total: job.total_rows, valid: set.valid, invalid: job.total_rows - set.valid };
-      await audit(tx, { c, ipHmac, address: clientAddress }, ["import.validated", params.import_id, counts]);
-      return { id: params.import_id, state: "validated", ...counts };
+      await audit(tx, { c, ipHmac, address: clientAddress }, [
+        "import.validated",
+        params.import_id,
+        { total: job.total_rows },
+      ]);
+      return { id: params.import_id, state: made.state, total: job.total_rows };
     },
   });
 }
 
-const BATCH = 50;
-const PENDING = `SELECT row_no, raw FROM app.import_rows
-  WHERE workspace_id = $1 AND job_id = $2 AND errors = '[]'::jsonb AND post_id IS NULL AND commit_error IS NULL
-  ORDER BY row_no LIMIT $3`;
-
-interface Result {
-  state: string;
-  imported: number;
-  failed: number;
-}
-
-// A reason the definer does not know is stored as the general one.
-const failureOf = (issues: readonly Issue[]): string => {
-  const reason = issues[0]?.reason ?? "";
-  return ROW_REASONS.has(reason) ? reason : "not_importable";
-};
-
-// One batch in one transaction: every pending row is read again against what the workspace holds now, so a channel, label,
-// campaign or medium that went away since validation marks its row and the others go on.
-async function commitBatch(tx: TenantTx, workspaceId: string, jobId: string, deps: Deps): Promise<Result> {
-  const job = await jobOf(tx, workspaceId, jobId);
-  const pending =
-    job.state === "staged"
-      ? []
-      : (await tx.query<{ row_no: number; raw: unknown }>(PENDING, [workspaceId, jobId, BATCH])).rows;
-  const cells = pending.map((row) => rawCells.parse(row.raw) as Cells);
-  const workspaceZone = await zoneOf(tx, workspaceId);
-  const context = await loadContext(tx, workspaceId, cells, workspaceZone);
-  const items = [];
-  for (const [at, row] of pending.entries()) {
-    const checked = await checkRow(tx, workspaceId, cells[at] as Cells, context, {
-      providers: deps.providers,
-      now: deps.now,
-      workspaceZone,
-    });
-    items.push(
-      checked.item
-        ? { row_no: row.row_no, ...checked.item }
-        : { row_no: row.row_no, error: failureOf(checked.issues) },
-    );
-  }
-  const made = await callDefiner<{ job_state: string; imported: number; failed: number }>(
-    tx,
-    "SELECT * FROM app.commit_import($1, $2, $3::jsonb)",
-    [workspaceId, jobId, JSON.stringify(items)],
-  );
-  return { state: made.job_state, imported: made.imported, failed: made.failed };
-}
-
-function registerCommit(app: App, deps: Deps): void {
+function registerCommit(app: App, { ipHmac }: Deps): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/{import_id}/commit`,
     policy: "session",
     access: EDIT_SPLIT,
     params: jobParams,
-    handler: async ({ c, scoped, params, clientAddress }) => {
+    body: commitBody,
+    handler: async ({ c, scoped, params, body, clientAddress }) => {
       requireIdempotencyKey(c);
-      const job = await scoped(true, (tx, scope) => jobOf(tx, scope.workspaceId, params.import_id));
-      if (job.state === "done") {
-        return { id: params.import_id, state: "done", imported: job.imported_rows, failed: job.failed_rows };
-      }
-      // A job holds at most 200 rows, so five batches end it; the last answer is the job's own.
-      let last: Result = { state: job.state, imported: 0, failed: 0 };
-      for (let batch = 0; batch <= IMPORT_LIMITS.rows / BATCH && last.state !== "done"; batch++) {
-        last = await scoped(true, (tx, scope) => commitBatch(tx, scope.workspaceId, params.import_id, deps));
-      }
-      await scoped(true, (tx) =>
-        audit(tx, { c, ipHmac: deps.ipHmac, address: clientAddress }, [
-          "import.committed",
-          params.import_id,
-          { imported: last.imported, failed: last.failed },
-        ]),
+      return scoped(true, async (tx, scope) => {
+        const made = await callDefiner<{ job_state: string; job_mode: string }>(
+          tx,
+          "SELECT * FROM app.import_commit_request($1, $2, $3)",
+          [scope.workspaceId, params.import_id, body.mode],
+        );
+        await audit(tx, { c, ipHmac, address: clientAddress }, ["import.committed", params.import_id, {}]);
+        return { id: params.import_id, state: made.job_state, mode: made.job_mode };
+      });
+    },
+  });
+}
+
+interface StoredRow {
+  raw: unknown;
+  media: string[];
+  version: number;
+}
+
+// A link that was never fetched cannot be a medium, so a row that still names links and has no medium stays invalid
+// until the cell is cleared or a medium is chosen.
+const unfetched = (cells: Cells, media: readonly string[]): Issue[] =>
+  cells.media_urls.trim() !== "" && media.length === 0
+    ? [{ reason: "fetch_failed", column: "media_urls" }]
+    : [];
+
+// The media cell goes to the definer as a list, which is the form that checks each medium against the workspace.
+const patched = (cells: Record<string, string>): Record<string, string | string[]> =>
+  cells.media_ids === undefined
+    ? cells
+    : {
+        ...cells,
+        media_ids: cells.media_ids
+          .split(";")
+          .map((id) => id.trim().toLowerCase())
+          .filter((id) => id !== ""),
+      };
+
+// The slots the other rows of the file keep and have not yet made a post of.
+async function heldByOthers(tx: TenantTx, workspaceId: string, jobId: string, rowNo: number) {
+  const held = await tx.query<{ queue_id: string; at: Date }>(
+    `SELECT slot_queue AS queue_id, slot_at AS at FROM app.import_rows
+      WHERE workspace_id = $1 AND job_id = $2 AND row_no <> $3 AND slot_queue IS NOT NULL AND post_id IS NULL`,
+    [workspaceId, jobId, rowNo],
+  );
+  return held.rows.map((slot) => ({ queueId: slot.queue_id, at: slot.at.toISOString() }));
+}
+
+// The slot a row with no written time would take now, against the slots the file's other rows already hold, and the row
+// checked as it would be made: with that slot's time, or as a draft when it has none.
+async function judgeRow(
+  tx: TenantTx,
+  workspaceId: string,
+  row: { jobId: string; rowNo: number; cells: Cells },
+  deps: Pick<Deps, "providers" | "now">,
+) {
+  const workspaceZone = await zoneOf(tx, workspaceId);
+  const outcome = hasWrittenTime(row.cells)
+    ? undefined
+    : (
+        await assignSlots(
+          tx,
+          workspaceId,
+          [{ rowNo: row.rowNo, channels: channelsOf(row.cells) }],
+          deps.now(),
+          await heldByOthers(tx, workspaceId, row.jobId, row.rowNo),
+        )
+      ).get(row.rowNo);
+  const judged = judgedAs(row.cells, outcome, workspaceZone);
+  const [checked] = await checkCells(tx, workspaceId, [judged.cells], [judged.time], {
+    providers: deps.providers,
+    now: deps.now,
+    workspaceZone,
+  });
+  return { outcome, issues: checked?.issues ?? [] };
+}
+
+// The review edit: the row is checked again against the workspace and the answer stored with the new version, so a
+// stale edit is refused by the database and a row never keeps errors that no longer hold.
+function registerRowEdit(app: App, { providers, now }: Deps): void {
+  defineRoute(app, {
+    method: "patch",
+    path: `${BASE}/{import_id}/rows/{row_no}`,
+    policy: "session",
+    access: EDIT,
+    params: rowParams,
+    body: editBody,
+    handler: async ({ c, tx, scope, params, body }) => {
+      const expected = expectedNumber(c);
+      const found = await tx.query<StoredRow>(
+        "SELECT raw, media, version FROM app.import_rows WHERE workspace_id = $1 AND job_id = $2 AND row_no = $3",
+        [scope.workspaceId, params.import_id, params.row_no],
       );
-      return { id: params.import_id, ...last };
+      const stored = found.rows[0];
+      if (stored === undefined) throw new Refusal("not_found", "import row not visible");
+      const merged = rawCells.parse({ ...(stored.raw as object), ...body.cells }) as Cells;
+      const cells = effectiveCells(merged, stored.media);
+      const judged = await judgeRow(
+        tx,
+        scope.workspaceId,
+        { jobId: params.import_id, rowNo: params.row_no, cells },
+        { providers, now },
+      );
+      const errors = [...judged.issues, ...unfetched(merged, stored.media)];
+      const slot = slotColumns(judged.outcome);
+      const made = await callDefiner<{ version: number }>(
+        tx,
+        "SELECT app.import_row_edit($1, $2, $3, $4, $5::jsonb) AS version",
+        [
+          scope.workspaceId,
+          params.import_id,
+          params.row_no,
+          expected,
+          JSON.stringify({ ...patched(body.cells), errors, slot }),
+        ],
+      );
+      return {
+        row_no: params.row_no,
+        version: made.version,
+        errors,
+        valid: errors.length === 0,
+        slot_at: slot.slot_at,
+        slot_reason: slot.slot_reason,
+      };
     },
   });
 }
@@ -400,9 +480,12 @@ function registerCancel(app: App, ipHmac: IpHmac): void {
     params: jobParams,
     handler: async ({ c, tx, scope, params, clientAddress }) => {
       await jobOf(tx, scope.workspaceId, params.import_id);
-      await callDefiner(tx, "SELECT app.import_cancel($1, $2)", [scope.workspaceId, params.import_id]);
+      const made = await callDefiner<{ kept: number }>(tx, "SELECT app.import_cancel($1, $2) AS kept", [
+        scope.workspaceId,
+        params.import_id,
+      ]);
       await audit(tx, { c, ipHmac, address: clientAddress }, ["import.cancelled", params.import_id, {}]);
-      return new Response(null, { status: 204 });
+      return { id: params.import_id, state: "cancelled", kept_media: made.kept };
     },
   });
 }
@@ -415,5 +498,6 @@ export function registerImports(app: App, providers: Providers, options: ImportO
   registerErrorsFile(app);
   registerValidate(app, deps);
   registerCommit(app, deps);
+  registerRowEdit(app, deps);
   registerCancel(app, deps.ipHmac);
 }

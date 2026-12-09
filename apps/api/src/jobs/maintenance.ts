@@ -34,6 +34,16 @@ export function ensurePartitions(pool: AppPool): Promise<number> {
   );
 }
 
+// A bulk import that stopped moving: a commit with no live event goes back to validated, and a fetch past its two hours
+// ends with a row reason, so a job never waits for ever on work that was lost.
+export function sweepImports(pool: AppPool): Promise<number> {
+  return withSystem(
+    pool,
+    "maintenance",
+    async (tx) => (await tx.query<{ n: number }>("SELECT app.import_sweep() AS n")).rows[0]?.n ?? 0,
+  );
+}
+
 interface DroppedHead {
   readonly workspace_id: string | null;
   readonly day: string;

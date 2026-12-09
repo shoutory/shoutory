@@ -71,10 +71,51 @@ describe("parseImportFile refusals", () => {
     expect(parseImportFile(file(`a,2030-01-01,09:00,${"x".repeat(1000)}`))).toMatchObject({ ok: true });
   });
 
-  it("answers too_many_rows for the 201st row, however bad a later row is", () => {
-    const rows = Array.from({ length: IMPORT_LIMITS.rows + 1 }, () => "a,2030-01-01,09:00,x");
+  it("accepts a file of 500 rows and refuses the 501st, however bad a later row is", () => {
+    expect(IMPORT_LIMITS.rows).toBe(500);
+    const rows = Array.from({ length: 501 }, () => "a,2030-01-01,09:00,x");
     expect(parseImportFile(file(...rows, 'bad,"'))).toMatchObject({ ok: false, reason: "too_many_rows" });
     expect(parseImportFile(file(...rows.slice(1)))).toMatchObject({ ok: true });
+  });
+});
+
+describe("parseImportFile columns", () => {
+  it("needs only the channels column; every other column is optional", () => {
+    const parsed = parseImportFile(bytes("channels,text\nid,hello\n"));
+    expect(parsed.ok && parsed.rows[0]?.cells).toMatchObject({
+      channels: "id",
+      text: "hello",
+      local_date: "",
+    });
+    expect(parseImportFile(bytes("text\nhello\n"))).toMatchObject({
+      ok: false,
+      reason: "missing_column",
+      columns: ["channels"],
+    });
+  });
+
+  it("reads the new columns and the setting columns into the cells", () => {
+    const header = "channels,link,title,alt_text,first_comment,media_urls,setting.visibility";
+    const parsed = parseImportFile(bytes(`${header}\nid,https://a.test,T,A,F,https://m.test/1.png,public\n`));
+    expect(parsed.ok && parsed.rows[0]?.cells).toMatchObject({
+      link: "https://a.test",
+      title: "T",
+      alt_text: "A",
+      first_comment: "F",
+      media_urls: "https://m.test/1.png",
+      "setting.visibility": "public",
+    });
+  });
+
+  it.each([
+    ["a setting key with a dash", "channels,setting.a-b"],
+    ["an empty setting key", "channels,setting."],
+    ["a column that is not known", "channels,board"],
+  ])("refuses %s as an unknown column", (_what, header) => {
+    expect(parseImportFile(bytes(`${header}\nid,x\n`))).toMatchObject({
+      ok: false,
+      reason: "unknown_column",
+    });
   });
 });
 
