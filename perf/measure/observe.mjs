@@ -22,6 +22,7 @@ export const OVERLAY = {
   "auto_explain.log_timing": "off",
   "auto_explain.log_parameter_max_length": "0",
   log_lock_waits: "on",
+  deadlock_timeout: "100ms",
   logging_collector: "on",
   log_destination: "jsonlog",
   log_parameter_max_length: "0",

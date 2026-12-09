@@ -75,6 +75,13 @@ test("pg_stat_statements counts every statement, nested ones too, and no utility
   assert.equal(OVERLAY["pg_stat_statements.track_utility"], "off");
 });
 
+// A lock wait is logged once it lasts as long as deadlock_timeout, whose default of 1 s hides every wait under it.
+// https://www.postgresql.org/docs/18/runtime-config-logging.html (read 2026-12-09)
+test("a lock wait of 100 ms is logged, when it starts and when it ends", () => {
+  assert.equal(OVERLAY.log_lock_waits, "on");
+  assert.equal(OVERLAY.deadlock_timeout, "100ms");
+});
+
 test("the preloaded libraries are given to ALTER SYSTEM as two separate names", () => {
   const statement = overlaySql().find((sql) => sql.includes("shared_preload_libraries"));
   assert.equal(statement, "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements', 'auto_explain'");
