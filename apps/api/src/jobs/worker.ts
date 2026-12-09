@@ -45,7 +45,7 @@ import type { PipelineDeps } from "./media/pipeline.js";
 import { sweepScratch } from "./media/scratch.js";
 import { mediaUploadedHandler } from "./media/uploaded.js";
 import { notificationHandlers } from "./notifications.js";
-import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions } from "./outbox-relay.js";
+import { createOutboxRelay, type IntervalLoop, type OutboxRelayOptions, timedRun } from "./outbox-relay.js";
 import { runPurgeJob } from "./purge.js";
 import { revokeWorkspaceTokens } from "./purge-revoke.js";
 import { expandRecurrences } from "./recurrence-expand.js";
@@ -534,6 +534,11 @@ function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
   };
 }
 
+const heartbeatOf = (pool: AppPool, logger: Logger, workerId: string, role: string) => () =>
+  timedRun("worker heartbeat", logger, () =>
+    withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role])),
+  );
+
 // The first beat is made before this returns, so a worker that cannot reach the database fails its start instead of
 // looking alive.
 export async function startWorker({
@@ -561,8 +566,7 @@ export async function startWorker({
   const boss = createBoss(connectionString, (error) => logger.error({ err: error }, "job queue error"));
   const workerId = randomUUID();
   const closing = new AbortController();
-  const beat = () =>
-    withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role]));
+  const beat = heartbeatOf(pool, logger, workerId, role);
   const mailOptions = { ...mail, storage: media.storage, pool, logger, intervalMs: mailIntervalMs };
   const sender = createMailSender(mailOptions);
   const deliveries = deliveryOf({ pool, logger, mail, ...chat });
