@@ -68,6 +68,13 @@ test("the database logs each statement over 200 ms with its plan, those inside f
   assert.equal(OVERLAY["auto_explain.log_timing"], "off");
 });
 
+// Utility statements (BEGIN, SET, COMMIT) are the most frequent calls and would crowd the heaviest planned statements out
+// of the top list. https://www.postgresql.org/docs/18/pgstatstatements.html (read 2026-12-09)
+test("pg_stat_statements counts every statement, nested ones too, and no utility statement", () => {
+  assert.equal(OVERLAY["pg_stat_statements.track"], "all");
+  assert.equal(OVERLAY["pg_stat_statements.track_utility"], "off");
+});
+
 test("the preloaded libraries are given to ALTER SYSTEM as two separate names", () => {
   const statement = overlaySql().find((sql) => sql.includes("shared_preload_libraries"));
   assert.equal(statement, "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements', 'auto_explain'");

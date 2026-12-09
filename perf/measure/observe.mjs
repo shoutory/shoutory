@@ -11,6 +11,7 @@ import { leaksIn } from "../../e2e/support/canary.ts";
 export const OVERLAY = {
   shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
   "pg_stat_statements.track": "all",
+  "pg_stat_statements.track_utility": "off",
   compute_query_id: "on",
   track_io_timing: "on",
   log_min_duration_statement: "200ms",
