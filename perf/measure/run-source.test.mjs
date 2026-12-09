@@ -50,7 +50,9 @@ test("the app containers are stopped gracefully before the logs are saved and th
 
 test("the database's slow statements and plans are kept in their own bounded, secret-checked file", () => {
   const body = bodyOf("saveSlowStatements");
-  assert.match(body, /duration: /, "only the lines that carry a duration are taken");
+  assert.match(body, /duration: /, "the lines that carry a duration are taken");
+  assert.match(body, /still waiting for/, "and the line that starts a lock wait");
+  assert.match(body, /acquired/, "and the line that ends it");
   assert.match(body, /database-slow\.log/);
   assert.match(body, /boundedServiceLog\([^)]*SERVICE_LOG_BOUND\)/);
   assert.match(body, /logOrRefusal\(/);

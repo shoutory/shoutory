@@ -858,12 +858,19 @@ function stopApps(world) {
     if (app) spawnSync("docker", ["stop", "--time", "30", app], { stdio: "ignore" });
 }
 
-// Every database log line that carries a duration: the statements over 200 ms and their plans. Taken inside the container,
-// since the whole log of a run is far larger than what a read from outside can hold.
+// Every database log line that carries a duration (the statements over 200 ms and their plans) and the two lines of a lock
+// wait, "still waiting for" at its start and "acquired" at its end. Taken inside the container, since the whole log of a run
+// is far larger than what a read from outside can hold.
 function saveSlowStatements(run, world, secrets) {
   const found = spawnSync(
     "docker",
-    ["exec", world.database, "sh", "-c", "grep -h 'duration: ' $PGDATA/log/*"],
+    [
+      "exec",
+      world.database,
+      "sh",
+      "-c",
+      "grep -hE 'duration: |still waiting for|acquired .*Lock' $PGDATA/log/*",
+    ],
     {
       encoding: "utf8",
       maxBuffer: 256 << 20,
