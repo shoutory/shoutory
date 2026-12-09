@@ -108,6 +108,37 @@ test("every artifact upload of measure.yml runs always and has a retention perio
   }
 });
 
+// A profile is written when the process exits and Node needs a folder the app's user can write, so the workflow makes one
+// inside the folder the artifact upload keeps and the measurement's override points both services at it.
+test("the measurement override profiles the API and the worker into a folder the artifact keeps", () => {
+  const services = parse(read("perf/measure/compose.measure.yml")).services;
+  for (const name of ["shoutory", "worker"]) {
+    const options = String(services[name].environment.NODE_OPTIONS).split(" ");
+    assert.ok(options.includes("--cpu-prof"), `${name} starts the profiler`);
+    assert.ok(options.includes("--cpu-prof-dir=/profiles"), `${name} writes to /profiles`);
+    assert.ok(
+      options.some((one) => /^--cpu-prof-interval=\d+$/.test(one)),
+      `${name} sets the sampling interval, so a long run stays under the artifact file cap`,
+    );
+    assert.ok(
+      services[name].volumes.includes("../.artifacts/measure/profiles:/profiles"),
+      `${name} mounts it`,
+    );
+    assert.equal(
+      services[name].stop_grace_period,
+      "30s",
+      `${name} gets time to exit, since the profile is written then`,
+    );
+  }
+  const steps = onlyJob().steps;
+  const prepare = steps.findIndex((one) =>
+    /mkdir -p -m 777 \.artifacts\/measure\/profiles/.test(one.run ?? ""),
+  );
+  assert.ok(prepare >= 0, "a step makes the folder world-writable");
+  const measure = steps.findIndex((one) => one.name === "Measure");
+  assert.ok(prepare < measure, "and runs before the measurement");
+});
+
 test("the check command and the workflow both have the size-budget step", () => {
   assert.ok(STEPS.some((step) => step.name === "size-budget"));
   assert.ok(Object.hasOwn(parse(read(".github/workflows/ci.yml")).jobs, "size-budget"));

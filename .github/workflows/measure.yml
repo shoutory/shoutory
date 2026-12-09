@@ -65,6 +65,8 @@ jobs:
           echo '{"data-root": "/mnt/docker"}' | sudo tee /etc/docker/daemon.json
           sudo systemctl start docker
           df -h / /mnt
+      # The app runs as a user of its own; it can write its CPU profiles here only when the folder is open to everyone.
+      - run: mkdir -p -m 777 .artifacts/measure/profiles
       - run: docker pull grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
       # The inputs reach the script only through the environment. A scheduled run has no inputs, so no suite matches and the
       # step takes the soak's limit at the full scale.
