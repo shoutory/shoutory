@@ -14,9 +14,11 @@ import { type AuditRow, type Filters, NO_FILTERS, useAuditLog } from "./audit-da
 
 const ANY_ACTION = "any";
 
+const isFiltered = (filters: Filters) => filters.action !== "" || filters.from !== "" || filters.to !== "";
+
 function FilterBar({ filters, onChange }: { filters: Filters; onChange: (next: Filters) => void }) {
   const { t } = useLingui();
-  const touched = filters.action !== "" || filters.from !== "" || filters.to !== "";
+  const touched = isFiltered(filters);
   return (
     <form
       aria-label={t({ id: "audit.filters", message: "Filter the audit log" })}
@@ -235,7 +237,11 @@ export function AuditLog({ base, workspaceColumn = false }: { base: string; work
         />
       ) : null}
       {empty ? (
-        <EmptyState kind="cleared" title={<Trans id="audit.empty.title">No entries match</Trans>}>
+        <EmptyState
+          kind={isFiltered(filters) ? "filtered-out" : "cleared"}
+          onClearFilters={() => setFilters(NO_FILTERS)}
+          title={<Trans id="audit.empty.title">No entries match</Trans>}
+        >
           <Trans id="audit.empty.meaning">
             Entries older than the retention period are hidden by policy.
           </Trans>

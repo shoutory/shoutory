@@ -41,8 +41,8 @@ export function OrganizationAuditPage() {
       <h1 className="font-heading text-2xl">
         <Trans id="audit.org.title">Organization audit log</Trans>
       </h1>
-      <AuditLog key={org} base={`/api/v1/organizations/${org}/audit-logs`} workspaceColumn />
       {mine?.org_role === "owner" ? <FloorPanel key={org} org={org} /> : null}
+      <AuditLog key={org} base={`/api/v1/organizations/${org}/audit-logs`} workspaceColumn />
     </div>
   );
 }

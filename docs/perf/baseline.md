@@ -56,7 +56,7 @@ node perf/all-clients.mjs [200]        # the all-clients reads over 500 reachabl
 node perf/measure-approval.mjs [200]   # a client's approval on the image: the portal reads (list, shell, one request) with 210 requests waiting must stay under 300 ms at p95, the decision POST is recorded for information, and 10 posts approved by the client before their due time must each be sent within 60 s of it; n = 200 after 10 warm-ups
 ```
 
-The numbers of the approval run come from the measurement run of the milestone close gate, which runs it alone on a
+The numbers of the approval run come from a full run of the measure workflow, which runs it alone on a
 quiet machine; they are entered here from that run with its date, the tree it was built from and the result line the
 script prints.
 
@@ -304,8 +304,8 @@ phases. Its numbers come from a hosted runner and are never compared with the nu
 - **Phases and time.** Self-test of the measurement, setup, API reads, web vitals, volume steps, k6 scenarios, the approval
   measurement. Each has a deadline; one that passes it ends, is marked incomplete and is not retried. The whole run stops
   at 330 minutes. A free-disk floor ends a phase as incomplete.
-- **Scales.** `smoke` runs a few minutes of each phase and proves the workflow; `full` is the measurement of a milestone
-  close. Only a run on main is recorded.
+- **Scales.** `smoke` runs a few minutes of each phase and proves the workflow; `full` is the whole
+  measurement. Only a run on main is recorded.
 - **Web vitals.** Each screen of the browser tests is loaded three times at widths 390 and 1440 in English and Arabic, with the
   CPU 4 times slower, a 150 ms round trip and 1.6 Mbps down. LCP, INP and CLS are the median of the page's own clock;
   the bounds are 2.5 s, 200 ms and 0.1. A deliberately slow page must report a miss before the numbers count.
@@ -324,7 +324,7 @@ phases. Its numbers come from a hosted runner and are never compared with the nu
   with `ALTER SYSTEM` for the run only; the shipped compose file keeps its defaults, and parameters are never logged.
 - **Output.** Every raw file and `summary.json` (a pass or a miss for each row, the breakpoints, the first container to
   reach 90 percent of its cores, the heaviest statements and the change from the previous summary) are uploaded.
-- **Per slice.** Two light checks run in the check command and the CI workflow: `size-budget` (fixed gzip limits on the web
+- **On every change.** Two light checks run in the check command and the CI workflow: `size-budget` (fixed gzip limits on the web
   build) and the index-use rows of the integration tests (the hot read queries use their index on 200,000 rows).
 
 ## Limits of these numbers

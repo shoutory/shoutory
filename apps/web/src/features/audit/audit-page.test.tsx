@@ -97,6 +97,21 @@ describe("the workspace audit log (T-08)", () => {
   });
 });
 
+describe("an audit filter that finds nothing", () => {
+  it("answers with the filtered-out state and a button that clears the filters", async () => {
+    const { host } = await visit();
+    expect(host.querySelector('[data-kind="cleared"]')).not.toBeNull();
+    pick(host, "Action", "post.scheduled");
+    await settle();
+    const empty = host.querySelector<HTMLElement>('[data-kind="filtered-out"]');
+    expect(empty).not.toBeNull();
+    click(empty?.querySelector("button") as HTMLElement);
+    await settle();
+    expect(host.querySelector('[data-kind="cleared"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="audit-filter-clear"]')).toBeNull();
+  });
+});
+
 describe("verify, export and retention", () => {
   it("names each day's honest state and the first broken row, never green for an unsigned day", async () => {
     const { host } = await visit({
@@ -395,20 +410,20 @@ describe("the organization audit log shows where each entry happened", () => {
   });
 });
 
-describe("the organization retention floor on O-09", () => {
-  const withFloor = (role: "owner" | "admin", extra: Parameters<typeof stubAuditApi>[0] = {}) =>
-    stubAuditApi({
-      workspaces: uuidWorkspaces(),
-      organizations: () =>
-        json({
-          data: [{ id: "o1", name: "Acme Agency", slug: "acme", type: "agency", org_role: role }],
-          meta: { next_cursor: null },
-        }),
-      orgLog: () => auditPage([]),
-      floor: () => json({ data: { floor_months: 12 } }),
-      ...extra,
-    });
+const withFloor = (role: "owner" | "admin", extra: Parameters<typeof stubAuditApi>[0] = {}) =>
+  stubAuditApi({
+    workspaces: uuidWorkspaces(),
+    organizations: () =>
+      json({
+        data: [{ id: "o1", name: "Acme Agency", slug: "acme", type: "agency", org_role: role }],
+        meta: { next_cursor: null },
+      }),
+    orgLog: () => auditPage([]),
+    floor: () => json({ data: { floor_months: 12 } }),
+    ...extra,
+  });
 
+describe("the organization retention floor on O-09", () => {
   it("is offered to an owner only, says what a chosen floor does, and saves with a step-up", async () => {
     let verified = false;
     let saved = 12;
@@ -438,6 +453,15 @@ describe("the organization retention floor on O-09", () => {
     await confirmPassword();
     expect(callsTo(stub, "PUT", "audit-retention-floor")).toHaveLength(2);
     expect(panel()?.textContent).toContain("36 months");
+  });
+
+  it("sits above the log, so the retention rule is read before the entries", async () => {
+    withFloor("owner");
+    const { host } = await openApp("/o/o1/audit");
+    await settle();
+    const panel = host.querySelector('[data-testid="audit-floor"]') as Node;
+    const log = host.querySelector('[data-testid="audit-log"]') as Node;
+    expect(panel.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("is not offered to an admin, who may read the log but not change the floor", async () => {

@@ -72,7 +72,7 @@ describe("the sign-up form (security floor)", () => {
     ["a known address", { user: { name: "T", email: "new@example.test", emailVerified: true } }],
   ])("%s gets the same confirmation, which names no account", async (_name, body) => {
     const { host } = await signUp({ signUp: () => json(body) });
-    const shown = host.querySelector('[role="status"]')?.textContent ?? "";
+    const shown = [...host.querySelectorAll('[role="status"]')].at(-1)?.textContent ?? "";
     expect(shown).toContain("Check your email");
     expect(shown).not.toMatch(/already|exists|taken|new@example/i);
     expect(field(host, "email")).toBeNull();

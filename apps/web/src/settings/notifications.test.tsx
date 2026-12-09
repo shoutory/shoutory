@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { click, closeApp, json, openApp, refusal, settle } from "../../test/support/app";
-import { byId, type Call, stubComposerApi } from "../../test/support/composer-api";
+import { byId, type Call, callsOf, stubComposerApi } from "../../test/support/composer-api";
 
 // The notification settings (T-05): the matrix of event groups by route, each switch saving on its own and showing its
 // new position only after the server answered, the digest schedule and its state. The states are named by test ids and
@@ -24,7 +24,15 @@ const GROUP_IDS = [
   "feed_stopped",
 ];
 const preferences = (digest: Record<string, unknown> = {}) => ({
-  groups: GROUP_IDS.map((event_group) => ({ event_group, in_app: true, email: true, digest: false })),
+  groups: GROUP_IDS.map((event_group) => ({
+    event_group,
+    in_app: true,
+    email: event_group !== "post_held",
+    digest: false,
+    default_in_app: true,
+    default_email: event_group !== "feed_stopped",
+    default_digest: false,
+  })),
   target_kinds: [],
   digest: {
     frequency: null,
@@ -130,6 +138,45 @@ describe("a switch", () => {
     await settle();
     expect(switchOf("post_failed", 2).checked).toBe(false);
     expect(document.querySelector('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe("the default of each switch", () => {
+  const cell = (group: string, column: number) =>
+    document.querySelectorAll(`[data-testid="group-${group}"] td`)[column]?.textContent ?? "";
+
+  it("is named beside the switch, also where the member's own value differs from it", async () => {
+    await open();
+    expect(cell("post_failed", 0)).toContain("Default: on");
+    expect(cell("post_held", 1)).toContain("Default: on");
+    expect(cell("feed_stopped", 1)).toContain("Default: off");
+    expect(cell("post_failed", 2)).toContain("Default: off");
+  });
+
+  it("is named in Arabic too", async () => {
+    await open({}, "ar");
+    expect(cell("post_held", 1)).toContain("الافتراضي: مفعّل");
+    expect(cell("post_failed", 2)).toContain("الافتراضي: متوقف");
+  });
+});
+
+describe("the switches while the browser is offline", () => {
+  it("are aria-disabled under one shared reason and send nothing when pressed", async () => {
+    const stub = await open();
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    act(() => void window.dispatchEvent(new Event("offline")));
+    const first = switchOf("post_failed", 1);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    const named = (control: HTMLInputElement) =>
+      (control.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent ?? "");
+    expect(named(first)).toEqual(["Default: on", expect.stringMatching(/offline/i)]);
+    const [, other] = (switchOf("post_held", 0).getAttribute("aria-describedby") ?? "").split(" ");
+    expect(other).toBe((first.getAttribute("aria-describedby") ?? "").split(" ")[1]);
+    await click(first);
+    expect(callsOf(stub, "PUT", "notification-preferences")).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 });
 

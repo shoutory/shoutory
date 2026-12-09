@@ -86,7 +86,7 @@ describe("the email-verify page", () => {
     click(byText(host, "button", "Send a new link"));
     await settle();
     expect(bodyOf(callsTo(stub, "send-verification-email")[0])).toEqual({ email: "someone@example.test" });
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("we sent a new link");
+    expect([...host.querySelectorAll('[role="status"]')].at(-1)?.textContent).toContain("we sent a new link");
   });
 
   it("a state swap moves focus to the new state's heading", async () => {
@@ -213,7 +213,7 @@ describe("the forgot-password page", () => {
       fill(host, "email", email);
       click(byText(host, "button", "Send the link"));
       await settle();
-      const shown = host.querySelector('[role="status"]')?.textContent ?? "";
+      const shown = [...host.querySelectorAll('[role="status"]')].at(-1)?.textContent ?? "";
       expect(shown).toBe("If an address matches, we sent a link to reset the password.");
     },
   );

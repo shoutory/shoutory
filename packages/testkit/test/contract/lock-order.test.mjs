@@ -192,6 +192,58 @@ FIXTURES.push(
     false,
   ],
 );
+// The tables that take row locks in the approval, sharing, sign-in, branding and notification definers: each has a place in the order,
+// so a function that takes it on the wrong side of its neighbours is refused.
+FIXTURES.push(
+  ["a device lock before the link lock", `${LOCK("share_link_devices")} ${LOCK("share_links")}`, [], true],
+  ["a link lock, then a device lock", `${LOCK("share_links")} ${LOCK("share_link_devices")}`, [], false],
+  ["a flow lock before the link lock", `${LOCK("oauth_flows")} ${LOCK("share_links")}`, [], true],
+  ["a link lock, then a flow lock", `${LOCK("share_links")} ${LOCK("oauth_flows")}`, [], false],
+  ["a bot claim lock, then a provider lock", `${LOCK("bot_claims")} ${LOCK("sso_providers")}`, [], true],
+  ["a provider lock, then a bot claim lock", `${LOCK("sso_providers")} ${LOCK("bot_claims")}`, [], false],
+  [
+    "a branding lock before a derivative lock",
+    `${LOCK("organization_branding")} ${LOCK("media_derivatives")}`,
+    [],
+    true,
+  ],
+  [
+    "a derivative lock, then a branding lock",
+    `${LOCK("media_derivatives")} ${LOCK("organization_branding")}`,
+    [],
+    false,
+  ],
+  [
+    "a notification write before a counter write",
+    `${LOCK("notifications")} UPDATE app.rate_buckets AS r SET tokens = 1 WHERE r.id = 1;`,
+    [],
+    true,
+  ],
+  [
+    "a notification write before the last counter write",
+    `${LOCK("notifications")} UPDATE app.agent_chat_tool_counters AS c SET units = 1 WHERE c.id = 1;`,
+    [],
+    true,
+  ],
+  [
+    "a counter write, then a notification write",
+    `UPDATE app.rate_buckets AS r SET tokens = 1 WHERE r.id = 1; ${LOCK("notifications")}`,
+    [],
+    false,
+  ],
+  [
+    "a session token lock before the audit write",
+    `${LOCK("sso_session_tokens")} PERFORM app.audit_append();`,
+    [AUDIT],
+    true,
+  ],
+  [
+    "the audit write, then a session token lock",
+    `PERFORM app.audit_append(); ${LOCK("sso_session_tokens")}`,
+    [AUDIT],
+    false,
+  ],
+);
 // A post that post_create just returned cannot be seen or locked by another transaction, so a write of its own rows
 // after a higher rank waits for no one. The same write keyed on an existing post, or on rows of other posts, does.
 const defineWith = (name, params, body) =>

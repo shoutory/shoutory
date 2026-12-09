@@ -10,6 +10,8 @@ Working rules for anyone, human or tool, who changes this repository. Read `CONT
 - `packages/db`: Drizzle schema, hand-written SQL migrations, row security and tenant context.
 - `packages/testkit`: repository-wide contract tests (`test/contract/`) and invariants (`test/invariants/`).
 - `e2e`: Playwright specs in `specs/`, helpers in `support/`, data in `fixtures/`.
+- `perf`: the load and speed scripts the measure workflow runs; `docs/perf/baseline.md` holds the numbers they last produced.
+- `docker`: the production image, the compose file and the database role setup.
 
 Dependencies point one way: `core` is imported by `db` and `api`; `core` imports nothing from the other packages. Cloud-only
 code never lands in this repository, and this repository never branches on a cloud flag.
@@ -17,6 +19,10 @@ code never lands in this repository, and this repository never branches on a clo
 ## Commands
 
 - `pnpm verify`: the one check command. Run it before every commit.
+- `pnpm verify --only <step>`: one step of the check, to rerun only what failed (for example after a network error in the
+  vulnerability lookup, never the whole command).
+- The `measure` workflow (`.github/workflows/measure.yml`) is started by hand from GitHub Actions; it builds the production
+  image, runs the `perf` scripts against it and uploads the raw files. It never runs on a push or a pull request.
 - `pnpm test:focus <directory>`: tests of one package by directory name (`core`, `db`, `api`).
 - `node --test "packages/testkit/test/contract/*.test.mjs"`: the contract tests.
 - `node scripts/take-visual-baselines.mjs <run-id> [--screen <screen-name> ...]`: after a CI run started with `update-visual-snapshots`,

@@ -350,7 +350,7 @@ export async function openShareGate(
   if (state === "ready") return;
   await page.getByTestId("share-open").click();
   await page.getByTestId("share-open").waitFor({ state: "detached" });
-  await page.getByRole("status").first().waitFor();
+  await page.locator('p[role="status"]').filter({ hasText: /\S/ }).waitFor();
 }
 
 // The links list of the share links page, from fixed answers: a live calendar link, a post link that was opened, and

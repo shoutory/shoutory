@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../http/client";
-import { useOnline } from "../shell/offline-banner";
+import { OfflineBanner, useOnline } from "../shell/offline-banner";
 import { Button } from "../ui/button";
 
 // When `step` changes, focus moves to the heading, so a screen reader is told the page changed.
@@ -24,6 +24,7 @@ export function AuthFrame({
   }, [step]);
   return (
     <main id="main" className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-10">
+      <OfflineBanner />
       <span translate="no" className="font-heading text-lg">
         Shoutory
       </span>

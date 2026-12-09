@@ -17,7 +17,15 @@ export type Channel = "in_app" | "email" | "digest";
 
 export const preferencesSchema = z.object({
   groups: z.array(
-    z.object({ event_group: z.enum(GROUPS), in_app: z.boolean(), email: z.boolean(), digest: z.boolean() }),
+    z.object({
+      event_group: z.enum(GROUPS),
+      in_app: z.boolean(),
+      email: z.boolean(),
+      digest: z.boolean(),
+      default_in_app: z.boolean(),
+      default_email: z.boolean(),
+      default_digest: z.boolean(),
+    }),
   ),
   target_kinds: z.array(z.object({ kind: z.string(), name: z.string() })),
   digest: z.object({

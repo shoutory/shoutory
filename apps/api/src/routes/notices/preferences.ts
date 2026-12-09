@@ -33,9 +33,12 @@ function registerRead(app: App): void {
     access: { workspace: "workspace_id" },
     params,
     handler: async ({ tx, scope }) => {
-      const groups = await callDefinerRows(tx, "SELECT * FROM app.notification_preferences_read($1)", [
-        scope.workspaceId,
-      ]);
+      const groups = await callDefinerRows(
+        tx,
+        `SELECT event_group, in_app, email, digest, default_in_app, default_email, default_digest
+         FROM app.notification_preferences_read($1)`,
+        [scope.workspaceId],
+      );
       const stored = await tx.query<Schedule>(
         `SELECT digest_frequency AS frequency, to_char(digest_local_time, 'HH24:MI') AS local_time, digest_tz AS zone
          FROM app.notification_preferences WHERE workspace_id = $1 AND event_type = 'digest_schedule'`,

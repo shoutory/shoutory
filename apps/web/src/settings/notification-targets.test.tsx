@@ -14,7 +14,17 @@ afterEach(() => {
 });
 
 const PREFERENCES = {
-  groups: [{ event_group: "post_failed", in_app: true, email: true, digest: false }],
+  groups: [
+    {
+      event_group: "post_failed",
+      in_app: true,
+      email: true,
+      digest: false,
+      default_in_app: true,
+      default_email: true,
+      default_digest: false,
+    },
+  ],
   target_kinds: [
     { kind: "slack", name: "Slack" },
     { kind: "telegram", name: "Telegram" },

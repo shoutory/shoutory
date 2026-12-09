@@ -10848,6 +10848,14 @@ msgid "settings.notifications.saving"
 msgstr "Saving"
 
 #. js-lingui-explicit-id
+msgid "settings.notifications.default.on"
+msgstr "Default: on"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.default.off"
+msgstr "Default: off"
+
+#. js-lingui-explicit-id
 msgid "settings.notifications.matrix.title"
 msgstr "What reaches you"
 

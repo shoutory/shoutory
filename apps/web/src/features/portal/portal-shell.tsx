@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useState
 import { NavLink, Outlet } from "react-router";
 import type { ApiError } from "../../http/client";
 import { activateLocale, type Locale } from "../../i18n/i18n";
+import { OfflineBanner } from "../../shell/offline-banner";
 import { BrandMark, BrandProvider } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -112,6 +113,7 @@ function Frame({ shell, children }: { shell: PortalShell; children: ReactNode })
     <>
       <Header shell={shell} />
       <main id="main" className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-8">
+        <OfflineBanner />
         {children}
       </main>
       <footer className="mx-auto w-full max-w-3xl px-5 pb-10 text-sm text-text-muted">

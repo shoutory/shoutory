@@ -188,14 +188,16 @@ describe("sign in by an emailed link", () => {
     const { host, stub } = await ask();
     expect(field(host, "password")).toBeNull();
     expect(JSON.parse(String(linkCalls(stub)[0]?.[1]?.body))).toEqual({ email: "person@example.test" });
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("If an account exists");
+    expect([...host.querySelectorAll('[role="status"]')].at(-1)?.textContent).toContain(
+      "If an account exists",
+    );
   });
 
   it("editing the address after a send clears the sent line and offers the first button again", async () => {
     const { host } = await ask();
     fill(host, "email", "other@example.test");
     await settle();
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("");
+    expect([...host.querySelectorAll('[role="status"]')].at(-1)?.textContent).toBe("");
     expect(byText(host, "button", "Send the link")).not.toBeNull();
   });
 

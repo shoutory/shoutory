@@ -14,6 +14,7 @@ const COUNTERS = [
 export const RANKS = new Map([
   ...["organizations", "workspaces"].map((table) => [table, 1.5]),
   // The claim of a bot is taken before anything else of a connect, and a challenge after the credentials it ends with.
+  ["sso_providers", 1.6],
   ["bot_claims", 1.7],
   ["recurrence_rules", 1.8],
   // The feed row guards recording, failure, pause and delete against each other before any post or variant is touched.
@@ -29,6 +30,9 @@ export const RANKS = new Map([
   ["portal_grants", 1.99],
   // A preview is consumed, commented and revoked by one conditional update or one row lock; the audit head follows.
   ["share_links", 1.995],
+  // A device row is written only under its link row; a spent flow follows the link that owns it.
+  ["share_link_devices", 1.996],
+  ["oauth_flows", 1.997],
   ["approval_requests", 2],
   // The job row guards cancel, validate and commit against each other before any post or label is touched.
   ["import_jobs", 2.5],
@@ -51,6 +55,8 @@ export const RANKS = new Map([
     7,
   ]),
   ...["media_assets", "media_derivatives", "media_uploads"].map((table) => [table, 7.5]),
+  // A branding save locks the logo asset first, then its own row.
+  ["organization_branding", 7.6],
   ["channel_credentials", 8],
   ["connect_challenges", 8.5],
   // All four sit between the credentials and the first counter. A failed delivery locks its target (the failure count
@@ -61,6 +67,8 @@ export const RANKS = new Map([
   ["notification_preferences", 8.85],
   ["digest_runs", 8.9],
   ...COUNTERS.map((table, at) => [table, 9 + at / 10]),
+  // A bell row is written after every ledger, channel and counter row its event touched.
+  ["notifications", 9.7],
   // The erasure ledger row is written, then the outbox row that copies it out of the backups, then the audit head.
   ["erasure_ledger", 9.95],
   ...["idempotency_keys", "outbox", "webhook_deliveries", "webhook_endpoint_sequences"].map((table) => [
@@ -72,6 +80,8 @@ export const RANKS = new Map([
   // An export request is taken after the outbox and before the audit head: the row of the one export in flight.
   ["audit_exports", 10.5],
   ["audit_heads", 11],
+  // A sign-in token is spent after the audit row of its sign-in, and nothing is waited on after it.
+  ["sso_session_tokens", 11.5],
 ]);
 
 // The one function that may write a rank-10 row after the audit head (rank 11): its single-row update of its own request

@@ -204,7 +204,7 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: the Better-Auth sign-in plugins (the SSO package loads a SAML stack and fetches keys outside the egress
   client; the generic OAuth plugin fetches discovery and keys with the global `fetch`) and a hand-written JWT check
   (cryptography is not reinvented).
-- Advisories: VERIFY at the slice's review: the list of the `panva/jose` repository at 6.2.15 (access date to be
+- Advisories: VERIFY when the dependency is reviewed: the list of the `panva/jose` repository at 6.2.15 (access date to be
   written in the review).
 
 ## Common-password list (data, packages/core)
@@ -420,7 +420,7 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   plural forms. Every message carries an explicit dotted id.
 - Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
-- Rejected: react-i18next and FormatJS (Lingui compiles catalogs at build time and has the macro transform the plan names).
+- Rejected: react-i18next and FormatJS (Lingui compiles catalogs at build time and has the macro transform the web app uses).
 
 ## @lingui/react 6.11.0
 
@@ -611,7 +611,7 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 
 - Used for: the global `Temporal` in `apps/web` for browsers that lack it, so the composer computes the same moment in
   the post zone and in the member's own zone with the same time module the server uses. It is loaded only when the
-  browser has no `Temporal`. The calendar library of the next milestone needs it as a peer (`^1.0.7`). The server keeps
+  browser has no `Temporal`. The calendar library needs it as a peer (`^1.0.7`). The server keeps
   Node's native `Temporal`.
 - Licence: MIT. Published 2026-11-04, more than 14 days before adoption. Dependencies: `temporal-spec` 1.0.1 (types)
   and `temporal-utils` 1.0.4 (MIT, published 2026-11-04). Install scripts: none for either (their `scripts` blocks hold

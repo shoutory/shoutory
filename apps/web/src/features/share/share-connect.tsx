@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router";
 import { z } from "zod";
 import { ApiError, httpsAddress, request } from "../../http/client";
-import { useNeedsServer } from "../../shell/offline-banner";
+import { OfflineBanner, useNeedsServer } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -192,6 +192,7 @@ function Screen({ onEnded }: { onEnded: () => void }) {
   const { page, failed, reload } = usePage(onEnded);
   return (
     <main id="main" className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-8">
+      <OfflineBanner />
       <BrandMark fallback="Shoutory" />
       <h1 className="font-heading text-2xl">
         <Trans id="share.heading.connect">Connect your account</Trans>

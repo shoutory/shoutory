@@ -1,6 +1,6 @@
 name: measure
 
-# The full speed and capacity measurement, run by hand at each milestone close and on a smoke scale to prove the workflow.
+# The full speed and capacity measurement, run by hand when a full measurement is wanted, and on a smoke scale to prove the workflow.
 # It never runs on a pull request or a push, and it reads no secret: it builds the production image on the runner, drives it
 # with the provider simulators and a pinned k6 image, and uploads every raw file with a `summary.json`. A number it
 # produces gates nothing.
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       scale:
-        description: smoke runs a few minutes of each phase; full is the measurement of a milestone close
+        description: smoke runs a few minutes of each phase; full is the whole measurement
         type: choice
         options: [smoke, full]
         default: smoke

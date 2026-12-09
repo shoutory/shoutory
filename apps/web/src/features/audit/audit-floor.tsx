@@ -58,13 +58,13 @@ export function FloorPanel({ org }: { org: string }) {
       <h2 className="font-heading text-xl">
         <Trans id="audit.floor.title">Retention floor</Trans>
       </h2>
-      {saved === null ? null : (
-        <p>
+      <p className="min-h-6">
+        {saved === null ? null : (
           <Trans id="audit.floor.current">
             Every workspace of this organization keeps its entries for at least {saved} months.
           </Trans>
-        </p>
-      )}
+        )}
+      </p>
       {failed ? (
         <ErrorPanel
           what={<Trans id="audit.floor.failed.what">We could not change the retention floor</Trans>}

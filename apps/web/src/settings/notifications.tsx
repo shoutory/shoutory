@@ -5,7 +5,7 @@ import { z } from "zod";
 import { useLoad } from "../account/use-load";
 import { ApiError, request } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
-import { useOnline } from "../shell/offline-banner";
+import { useNeedsServer, useOnline } from "../shell/offline-banner";
 import { isUnknownWorkspace, useShellData } from "../shell/shell-data";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
@@ -42,6 +42,8 @@ function ChannelSwitch({
   channel,
   label,
   value,
+  fallback,
+  offlineReasonId,
   onSaved,
   onFailed,
 }: {
@@ -50,13 +52,14 @@ function ChannelSwitch({
   channel: Channel;
   label: string;
   value: boolean;
+  fallback: boolean;
+  offlineReasonId: string | undefined;
   onSaved: (enabled: boolean) => void;
   onFailed: (error: ApiError) => void;
 }) {
-  const online = useOnline();
+  const defaultId = useId();
   const [busy, setBusy] = useState(false);
   const change = async (enabled: boolean) => {
-    if (!online) return;
     setBusy(true);
     try {
       await request(z.object({ enabled: z.boolean() }), preferencesPath(workspace), {
@@ -71,13 +74,24 @@ function ChannelSwitch({
     setBusy(false);
   };
   return (
-    <Switch
-      label={<span className="sr-only">{label}</span>}
-      isSelected={value}
-      onChange={change}
-      busy={busy}
-      busyText={<Trans id="settings.notifications.saving">Saving</Trans>}
-    />
+    <>
+      <Switch
+        label={<span className="sr-only">{label}</span>}
+        isSelected={value}
+        onChange={change}
+        busy={busy}
+        busyText={<Trans id="settings.notifications.saving">Saving</Trans>}
+        unavailable={offlineReasonId !== undefined}
+        describedBy={offlineReasonId === undefined ? defaultId : `${defaultId} ${offlineReasonId}`}
+      />
+      <span id={defaultId} className="block text-xs text-text-muted">
+        {fallback ? (
+          <Trans id="settings.notifications.default.on">Default: on</Trans>
+        ) : (
+          <Trans id="settings.notifications.default.off">Default: off</Trans>
+        )}
+      </span>
+    </>
   );
 }
 
@@ -85,6 +99,9 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
   const { t } = useLingui();
   const names = useGroupNames();
   const headingId = useId();
+  const reasonId = useId();
+  const needsServer = useNeedsServer();
+  const offlineReason = "reason" in needsServer ? needsServer.reason : undefined;
   const [rows, setRows] = useState(initial);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const channels: [Channel, string][] = [
@@ -101,6 +118,11 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
       <h2 id={headingId} className="font-heading text-xl">
         <Trans id="settings.notifications.matrix.title">What reaches you</Trans>
       </h2>
+      {offlineReason === undefined ? null : (
+        <p id={reasonId} className="text-sm text-text-muted">
+          {offlineReason}
+        </p>
+      )}
       <div className="relative overflow-x-auto" data-testid="notification-matrix-scroll">
         <table aria-labelledby={headingId} className="w-full min-w-96 text-start">
           <thead>
@@ -136,6 +158,8 @@ function Matrix({ workspace, initial }: { workspace: string; initial: Preference
                       channel={channel}
                       label={`${names[row.event_group]}: ${name}`}
                       value={row[channel]}
+                      fallback={row[`default_${channel}`]}
+                      offlineReasonId={offlineReason === undefined ? undefined : reasonId}
                       onSaved={saved(row.event_group, channel)}
                       onFailed={setFailure}
                     />

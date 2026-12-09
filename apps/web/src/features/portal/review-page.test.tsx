@@ -19,7 +19,7 @@ const REVIEW = `/review#token=${TOKEN}`;
 const bodyOf = (stub: ReturnType<typeof stubApi>, part: string) =>
   JSON.parse(String(callsTo(stub, "POST", part)[0]?.[1]?.body));
 const openButton = (host: HTMLElement) => byText(host, "button", "Open your review");
-const status = (host: HTMLElement) => host.querySelector('[role="status"]');
+const status = (host: HTMLElement) => [...host.querySelectorAll('[role="status"]')].at(-1) ?? null;
 const later = () => {
   let answer: (response: Response) => void = () => undefined;
   const wait = () => new Promise<Response>((resolve) => (answer = resolve));

@@ -457,6 +457,32 @@ With driver `s3`, any S3-compatible server works; SeaweedFS (Apache-2.0, licence
 yourself. Create the bucket first, and add a lifecycle rule that aborts incomplete multipart uploads (see the warnings
 above).
 
+### Audit log and verification
+
+Every change to a workspace's settings, members, content and channels is written to an audit log, one chain of hashes per
+workspace and day, so a row that was altered or removed breaks the chain. A member with the audit permission reads it on
+the Audit log page, filters it by action and date, requests an export of a range of days (ready for seven days) and verifies
+the chain. An organization's Owners and Admins read the entries of all its workspaces on the organization's audit page.
+
+A workspace keeps its entries between 12 and 84 months. Shortening the window needs both the settings and the audit
+permission and a fresh identity check. An organization's Owner can set a floor: no workspace of it keeps entries for less.
+
+`shoutory audit verify [YYYY-MM-DD]` checks the chains from the command line, with `SHOUTORY_DATABASE_URL_OWNER` set, and reads the
+signed head of each closed day from storage. It exits 0 only when every day is verified, still open or empty. Without
+`SHOUTORY_AUDIT_SIGNING_KEY` the days are only "unsigned".
+
+### Data export and deletion
+
+A person can ask for a copy of their own data, and a member with the data export permission for a copy of a workspace's
+data, from the settings; each takes a fresh identity check, is made by the `worker` role, and is kept for seven days before it is
+removed.
+
+A person can ask to be erased, and a member who manages the client portal can erase a client contact. A member with the
+workspace danger permission deletes a workspace by typing its name, and an organization's Owner deletes the organization
+the same way. A workspace or an organization waits 30 days before it is removed, and can be restored until then. Each erasure is also written as
+a small object in storage, outside the database dump, so restoring a backup replays it (see the backup and restore page).
+Delete your own backups after 35 days.
+
 ### Logs and telemetry
 
 Logs are JSON lines on standard output. Secrets, tokens, cookies and credentials in URLs are removed before a line is

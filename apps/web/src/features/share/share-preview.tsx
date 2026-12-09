@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { useActions } from "../../auth/auth-frame";
 import { ApiError, request } from "../../http/client";
+import { OfflineBanner } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -173,6 +174,7 @@ function Screen({ onEnded }: { onEnded: () => void }) {
   const { view, failed, reload } = usePreview(onEnded);
   return (
     <main id="main" className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-8">
+      <OfflineBanner />
       <BrandMark fallback="Shoutory" />
       <h1 className="font-heading text-2xl">
         <Trans id="share.heading.preview">A post to read</Trans>

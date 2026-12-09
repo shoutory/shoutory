@@ -138,6 +138,21 @@ describe("the matrix of preferences", () => {
   });
 });
 
+describe("the defaults of the matrix", () => {
+  it("gives each group's default beside the member's own value, so a switched-off route still names what it was", async () => {
+    await turn("post_held", "email", false);
+    const read = await dataOf(await send("GET", PREFS(), reader));
+    const rows = read.groups as Record<string, string | boolean>[];
+    expect(
+      rows.map((row) => [row.event_group, row.default_in_app, row.default_email, row.default_digest]),
+    ).toEqual(GROUPS.map((group) => [group, true, group !== "feed_stopped", false]));
+    expect(rows.find((row) => row.event_group === "post_held")).toMatchObject({
+      email: false,
+      default_email: true,
+    });
+  });
+});
+
 describe("a switch that is off stops its own route and no other", () => {
   it("with everything on a notice gives a bell item and a mail", async () => {
     await notice();

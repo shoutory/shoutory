@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import { ApiError, request } from "../../http/client";
 import { tagOf } from "../../i18n/i18n";
+import { OfflineBanner } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { Chevron } from "../../ui/chevron";
@@ -161,6 +162,7 @@ function Screen({ onEnded }: { onEnded: () => void }) {
   };
   return (
     <main id="main" className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 py-8">
+      <OfflineBanner />
       <BrandMark fallback="Shoutory" />
       <h1 className="font-heading text-2xl">
         <Trans id="share.heading.calendar">Planned posts</Trans>

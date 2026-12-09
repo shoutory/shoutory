@@ -10848,6 +10848,14 @@ msgid "settings.notifications.saving"
 msgstr "جارٍ الحفظ"
 
 #. js-lingui-explicit-id
+msgid "settings.notifications.default.on"
+msgstr "الافتراضي: مفعّل"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.default.off"
+msgstr "الافتراضي: متوقف"
+
+#. js-lingui-explicit-id
 msgid "settings.notifications.matrix.title"
 msgstr "ما يصلك"
 
