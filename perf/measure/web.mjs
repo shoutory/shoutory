@@ -9,7 +9,10 @@ import { chromium } from "@playwright/test";
 
 const require = createRequire(import.meta.url);
 // The package exports only its module and UMD builds; the browser build that defines a global sits beside them.
-const WEB_VITALS = readFileSync(join(dirname(require.resolve("web-vitals")), "web-vitals.iife.js"), "utf8");
+const WEB_VITALS = readFileSync(
+  join(dirname(require.resolve("web-vitals")), "web-vitals.attribution.iife.js"),
+  "utf8",
+);
 
 export const LIMITS = { lcp: 2500, inp: 200, cls: 0.1 };
 /** The throttling a measured run states: Lighthouse's simulated slow 4G with a 4x slower CPU. */
@@ -33,11 +36,31 @@ const median = (values) => {
   return numbers.length % 2 === 1 ? numbers[middle] : (numbers[middle - 1] + numbers[middle]) / 2;
 };
 
-// Each metric is stored as the browser reports it; INP and CLS are final only when the page is hidden.
+// Each metric is stored as the browser reports it; INP and CLS are final only when the page is hidden. The attribution of the
+// LCP (its element, its picture without the query, and the four parts of its time) and of the CLS (the element that moved in
+// the largest shift, when and by how much) says what to fix; it carries selectors, addresses without a query and numbers only.
+// https://web.dev/articles/optimize-lcp for the parts, https://github.com/GoogleChrome/web-vitals for the fields (read 2026-12-09).
+const ATTRIBUTED = {
+  lcp: [
+    "target",
+    "url",
+    "timeToFirstByte",
+    "resourceLoadDelay",
+    "resourceLoadDuration",
+    "elementRenderDelay",
+  ],
+  cls: ["largestShiftTarget", "largestShiftValue", "largestShiftTime", "loadState"],
+};
 const COLLECT = `${WEB_VITALS}
 window.__vitals = {};
+window.__attribution = {};
+const attributed = ${JSON.stringify(ATTRIBUTED)};
+const keep = (name, from) => Object.fromEntries(attributed[name].map((key) => [key, key === "url" ? String(from[key] ?? "").split(/[?#]/)[0] : from[key] ?? null]));
 for (const [name, listen] of [["lcp", webVitals.onLCP], ["inp", webVitals.onINP], ["cls", webVitals.onCLS]])
-  listen((metric) => { window.__vitals[name] = metric.value; }, { reportAllChanges: true });`;
+  listen((metric) => {
+    window.__vitals[name] = metric.value;
+    if (attributed[name]) window.__attribution[name] = keep(name, metric.attribution);
+  }, { reportAllChanges: true });`;
 
 async function throttle(page, profile) {
   if (!profile) return;
@@ -103,6 +126,7 @@ export async function measurePage(target, options = {}) {
   } = options;
   const browser = shared ?? (await chromium.launch());
   const seen = { lcp: [], inp: [], cls: [], heap: [] };
+  const attribution = [];
   try {
     for (let run = 0; run < runs; run += 1) {
       const context = await browser.newContext({ viewport, locale, ...contextOptions });
@@ -116,8 +140,12 @@ export async function measurePage(target, options = {}) {
         await page.waitForTimeout(SETTLE_MS);
         seen.heap.push(await heapMiB(page));
         await interact(page, scripted);
-        const vitals = await page.evaluate(() => window.__vitals);
+        const { vitals, attributed } = await page.evaluate(() => ({
+          vitals: window.__vitals,
+          attributed: window.__attribution,
+        }));
         for (const name of ["lcp", "inp", "cls"]) seen[name].push(vitals[name] ?? null);
+        attribution.push({ lcp: attributed.lcp ?? null, cls: attributed.cls ?? null });
       } finally {
         await context.close();
       }
@@ -131,6 +159,7 @@ export async function measurePage(target, options = {}) {
     inp: median(seen.inp),
     cls: median(seen.cls),
     heapMiB: median(seen.heap),
+    attribution,
   };
 }
 

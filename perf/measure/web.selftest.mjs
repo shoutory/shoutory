@@ -95,6 +95,40 @@ async function inpOf(interact) {
   }
 }
 
+test("the LCP names its element and splits its time, so a held picture is seen as load time", async () => {
+  const { vitals } = await lcpOf(HELD_MS);
+  const [run] = vitals.attribution;
+  assert.match(run.lcp.target, /img/);
+  assert.match(run.lcp.url, /\/picture\.svg$/);
+  assert.ok(run.lcp.resourceLoadDuration > LCP_LIMIT_MS, `load duration ${run.lcp.resourceLoadDuration}`);
+  for (const part of ["timeToFirstByte", "resourceLoadDelay", "elementRenderDelay"])
+    assert.equal(typeof run.lcp[part], "number", part);
+});
+
+// A block that arrives 300 ms after the first paint pushes the paragraph down.
+const SHIFTING_PAGE =
+  '<!doctype html><title>shift</title><body style="margin:0"><div id="content"><p id="text" style="margin:0">text</p></div><script>setTimeout(() => { const block = document.createElement("div"); block.style.height = "300px"; document.body.prepend(block); }, 300);</script>';
+
+test("the layout shift names the element that moved, when it moved and how much", async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(SHIFTING_PAGE);
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const vitals = await measurePage(`http://127.0.0.1:${server.address().port}/`, {
+      runs: 1,
+      viewport: VIEWPORT,
+    });
+    const [{ cls }] = vitals.attribution;
+    assert.match(cls.largestShiftTarget, /#(content|text)/);
+    assert.ok(cls.largestShiftValue > 0, `shift ${cls.largestShiftValue}`);
+    assert.ok(cls.largestShiftTime >= 300, `at ${cls.largestShiftTime}`);
+  } finally {
+    server.close();
+  }
+});
+
 test("a scripted interaction replaces the default press and its slow response is the INP", async () => {
   const scripted = await inpOf((page) => page.click("button"));
   assert.ok(scripted.inp > 200, `inp ${scripted.inp}`);
