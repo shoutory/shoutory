@@ -22,6 +22,7 @@ import {
   workerBackAfter,
 } from "./guarantees.mjs";
 import { maxVusFor, mixedPlan } from "./k6.mjs";
+import { failedRow } from "./phases.mjs";
 
 const until = (world, at) => world.sleep(at - Date.now());
 const FAULT_API_RATE = 10;
@@ -32,7 +33,8 @@ const CONNECT_BUCKETS =
   "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')";
 const UUID = /^[0-9a-f-]{36}$/;
 
-const failedRows = (rows) => rows.filter((one) => !one.pass).map((one) => one.name);
+// A row that was not run has no `pass` and is reported as not run, never as failed.
+const failedRows = (rows) => rows.filter((one) => !one.notRun && !one.pass).map((one) => one.name);
 
 function finish(run, name, rows, detail) {
   run.rows.push(...rows);
@@ -122,12 +124,13 @@ const CALIBRATION_SECONDS = 30;
 const fixedRate = (rate, seconds) =>
   Array.from({ length: seconds / 10 }, () => ({ duration: "10s", target: rate }));
 
-// Holds each candidate rate for 30 s, starting at the run's rate and halving down to 1 a second, until the windows are
-// within the limits. The last candidate is the rate to use: the one that held, or the floor when none did.
-async function calibrate(world) {
+// Holds each candidate rate for `seconds` (30 unless the caller needs a longer hold), starting at the run's rate and halving
+// down to 1 a second, until the windows are within the limits. The last candidate is the rate to use: the one that held,
+// or the floor when none did.
+export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
   const tried = [];
   for (let rate = world.recoveryRate; ; rate = Math.max(1, Math.floor(rate / 2))) {
-    const stages = fixedRate(rate, CALIBRATION_SECONDS);
+    const stages = fixedRate(rate, seconds);
     let result;
     try {
       result = await world.k6Invoke({ scenario: "calibration", plan: mixedPlan({ stages }), abort: false });
@@ -141,10 +144,10 @@ async function calibrate(world) {
   }
 }
 
-const notRunReason = (calibration, rate) =>
+const notRunReason = (calibration, rate, seconds) =>
   calibration.at(-1).held
     ? `the windows before the kill were outside the limits at ${rate} a second`
-    : `no rate down to 1 a second held the limits for ${CALIBRATION_SECONDS} s`;
+    : `no rate down to 1 a second held the limits for ${seconds} s`;
 
 /**
  * Load at a fixed total rate while the worker is killed and, after it is back, the database is restarted. It records how long
@@ -153,7 +156,8 @@ const notRunReason = (calibration, rate) =>
  */
 export async function recoveryPhase(run, world) {
   const g = run.scale.guarantees;
-  const calibration = await calibrate(world);
+  const holdSeconds = g.killAtMinute * 60;
+  const calibration = await calibrate(world, holdSeconds);
   const rate = calibration.at(-1).rate;
   run.recoveryFound = { rate, tried: calibration.map(({ rate: tried, held }) => ({ rate: tried, held })) };
   const stages = fixedRate(rate, g.recoveryMinutes * 60);
@@ -177,8 +181,8 @@ export async function recoveryPhase(run, world) {
   ]);
   const windows = windowsOf(result);
   const at = (time) => (time - began) / 1000;
-  const baseline = baselineRow(windowsBefore(windows, g.killAtMinute * 60));
-  const notRun = baseline.pass ? null : notRunReason(calibration, rate);
+  const baseline = baselineRow(windowsBefore(windows, holdSeconds));
+  const notRun = baseline.pass ? null : notRunReason(calibration, rate, holdSeconds);
   const rows = [
     baseline,
     ...recoveryRows({
@@ -280,16 +284,20 @@ async function publishLoop(world, stop) {
   return failed;
 }
 
-async function drained(world, releasedAt) {
-  const samples = [];
+// From the release, beside the load, every few seconds: the seconds since the release and the open operations by state,
+// until none is open or five minutes have passed. The samples are the evidence the drain is judged from.
+async function drainSamples(world, releasedAt, samples) {
+  await until(world, releasedAt);
   while (Date.now() - releasedAt <= DRAIN_LIMIT_MS) {
-    samples.push(
-      Number(world.rows(`SELECT count(*) FROM app.operations WHERE state IN ${OPEN_STATES}`)[0][0]),
+    const open = Object.fromEntries(
+      world
+        .rows(`SELECT state, count(*) FROM app.operations WHERE state IN ${OPEN_STATES} GROUP BY state`)
+        .map(([state, count]) => [state, Number(count)]),
     );
-    if (samples.at(-1) === 0) break;
+    samples.push({ seconds: Math.round((Date.now() - releasedAt) / 1000), open });
+    if (Object.keys(open).length === 0) break;
     await world.sleep(DRAIN_POLL_MS);
   }
-  return drainRow({ openSamples: samples, seconds: Math.round((Date.now() - releasedAt) / 1000) });
 }
 
 // The 429 and 503 answers the faulted network's commits got since `since` (a time in ms), counted by status from the ledger,
@@ -340,12 +348,23 @@ export async function faultPhase(run, world) {
     plan: { browsing: { stages, maxVus: maxVusFor("browsing", FAULT_API_RATE) } },
     abort: false,
   });
-  const [result, failedPosts] = await alongside(world, "fault", [
-    k6,
-    publishLoop(world, releasedAt),
-    runFaults(world, startedAt, plan),
-  ]);
-  const drain = await drained(world, releasedAt);
+  const samples = [];
+  let outcome;
+  try {
+    outcome = await alongside(world, "fault", [
+      k6,
+      publishLoop(world, releasedAt),
+      runFaults(world, startedAt, plan),
+      drainSamples(world, releasedAt, samples),
+    ]);
+  } catch (error) {
+    // The samples taken beside a run that failed are kept, and the drain is judged on them.
+    run.write("fault.json", { failed: error.message, drainSamples: samples });
+    run.rows.push(drainRow({ samples }), failedRow("fault", error.message));
+    throw error;
+  }
+  const [result, failedPosts] = outcome;
+  const drain = drainRow({ samples });
   const inFault = windowsOf({ scenarios: { browsing: result } }).filter(
     (one) => one.start >= g.leadSeconds && one.start < g.leadSeconds + g.faultSeconds,
   );
@@ -363,6 +382,7 @@ export async function faultPhase(run, world) {
     faulted: latenessOf(world, world.targets),
     other,
     drain,
+    drainSamples: samples,
   });
 }
 

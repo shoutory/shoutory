@@ -1,10 +1,16 @@
 name: measure
 
-# The full speed and capacity measurement, run by hand when a full measurement is wanted, and on a smoke scale to prove the workflow.
-# It never runs on a pull request or a push, and it reads no secret: it builds the production image on the runner, drives it
-# with the provider simulators and a pinned k6 image, and uploads every raw file with a `summary.json`. A number it
-# produces gates nothing.
+# The full speed and capacity measurement, run by hand when a full measurement is wanted, on a smoke scale to prove the
+# workflow, and the soak once a week. It never runs on a pull request or a push, and it reads no secret: it builds the
+# production image on the runner, drives it with the provider simulators and a pinned k6 image, and uploads every raw file
+# with a `summary.json`. A number it produces gates nothing.
 on:
+  # A schedule runs on the default branch only, and has no inputs: each input is read with a fallback to the soak at the full
+  # scale. GitHub disables the schedule of a public repository after 60 days without repository activity, so a run that
+  # stops arriving is re-enabled in the Actions tab (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule,
+  # read 2026-12-08).
+  schedule:
+    - cron: "23 1 * * 6"
   workflow_dispatch:
     inputs:
       scale:
@@ -13,20 +19,25 @@ on:
         options: [smoke, full]
         default: smoke
       suite:
-        description: capacity finds where each kind of work breaks, alone and together; guarantees checks the due-time burst, recovery under load and a failing provider
+        description: capacity finds where each kind of work breaks, alone and together; guarantees checks the due-time burst, recovery under load and a failing provider; soak holds a steady load and watches memory and growth; scale times the front end with large data, many open event streams and a noisy neighbour
         type: choice
-        options: [capacity, guarantees]
+        options: [capacity, guarantees, soak, scale]
         default: capacity
+      soak_rate:
+        description: soak only, the total sessions a second to hold; empty takes half the held mixed rate of the committed full summary, else half the rate a 30 s calibration holds
+        type: string
+        default: ""
       recovery_rate:
-        description: guarantees only, the total sessions a second the recovery phase starts from; it halves it until a 30 s hold is within the limits (not taken from a capacity run)
+        description: guarantees only, the total sessions a second the recovery phase starts from; it halves it until a hold as long as the one before the kill is within the limits (not taken from a capacity run)
         type: number
         default: 40
 
 permissions: {}
 
-# A second run waits for the first: two runs on one repository would not measure what each says it measures.
+# A second run waits for the first: two runs on one repository would not measure what each says it measures. The weekly soak
+# has a group of its own, so a hand-started run is not cancelled by it, and a group holds one running and one pending run.
 concurrency:
-  group: measure
+  group: measure-${{ github.event_name == 'schedule' && 'soak' || 'dispatch' }}
   cancel-in-progress: false
 
 env:
@@ -34,7 +45,7 @@ env:
 
 jobs:
   measure:
-    name: measure (${{ inputs.suite }}, ${{ inputs.scale }})
+    name: measure (${{ inputs.suite || 'soak' }}, ${{ inputs.scale || 'full' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions: { contents: read } # check out the repository
@@ -55,14 +66,16 @@ jobs:
           sudo systemctl start docker
           df -h / /mnt
       - run: docker pull grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
-      # The inputs reach the script only through the environment.
+      # The inputs reach the script only through the environment. A scheduled run has no inputs, so no suite matches and the
+      # step takes the soak's limit at the full scale.
       - name: Measure
-        timeout-minutes: ${{ inputs.suite == 'guarantees' && (inputs.scale == 'full' && 130 || 60) || (inputs.scale == 'full' && 345 || 120) }}
+        timeout-minutes: ${{ inputs.suite == 'capacity' && (inputs.scale == 'full' && 345 || 120) || inputs.suite == 'guarantees' && (inputs.scale == 'full' && 130 || 60) || inputs.suite == 'scale' && (inputs.scale == 'full' && 140 || 75) || (inputs.scale == 'smoke' && 60 || 190) }}
         run: node perf/measure/run.mjs "$SCALE" .artifacts/measure
         env:
-          SCALE: ${{ inputs.scale }}
-          SUITE: ${{ inputs.suite }}
-          RECOVERY_RATE: ${{ inputs.recovery_rate }}
+          SCALE: ${{ inputs.scale || 'full' }}
+          SUITE: ${{ inputs.suite || 'soak' }}
+          RECOVERY_RATE: ${{ inputs.recovery_rate || 40 }}
+          SOAK_RATE: ${{ inputs.soak_rate }}
       # The k6 work folder holds a session cookie and is never uploaded; a raw file over 40 MB is dropped and named in the
       # log, to stay under the 500 MB artifact quota.
       - name: Keep the artifact free of the session file and under its size cap
@@ -74,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
-          name: measure-${{ inputs.suite }}-${{ inputs.scale }}
+          name: measure-${{ inputs.suite || 'soak' }}-${{ inputs.scale || 'full' }}
           path: .artifacts/measure
           if-no-files-found: warn
           retention-days: 30

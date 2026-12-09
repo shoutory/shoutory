@@ -8,7 +8,7 @@ const WINDOW_SECONDS = 10;
 const DRAIN_LIMIT_SECONDS = 300;
 const HOLD_RULE = { host: "discord.com", method: "POST", path: "/api/webhooks/" };
 
-const row = (name, value, limit, unit) => ({
+export const row = (name, value, limit, unit) => ({
   name,
   value,
   limit,
@@ -109,13 +109,16 @@ export const commitsAfterRow = (label, count) => ({
 
 const worst = (list) => (list.length === 0 ? null : Math.max(...list));
 
-/** The ten-second windows of a mixed k6 result: for each stage the worst p95 and error rate of the scenarios that answered. */
-export function windowsOf(result) {
+/**
+ * The windows of a mixed k6 result, one per stage of `stageSeconds` (ten by default): for each the worst p95 and error rate of
+ * the scenarios that answered.
+ */
+export function windowsOf(result, stageSeconds = WINDOW_SECONDS) {
   const lists = Object.values(result.scenarios).map((one) => one.stages);
   return lists[0].map((_, at) => {
     const answered = lists.map((stages) => stages[at]).filter((one) => one.requests > 0);
     return {
-      start: at * WINDOW_SECONDS,
+      start: at * stageSeconds,
       p95: worst(answered.map((one) => one.p95)),
       errorRate: worst(answered.map((one) => one.failureRate)),
     };
@@ -224,7 +227,7 @@ export function faultLandedRow(byStatus) {
   };
 }
 
-const worstOf = (windows, key) =>
+export const worstOf = (windows, key) =>
   windows.length === 0 || windows.some((one) => one[key] === null)
     ? null
     : Math.max(...windows.map((one) => one[key]));
@@ -238,11 +241,18 @@ export function faultRows({ other, windows }) {
   ];
 }
 
-/** The queue drained when no operation is left open, within five minutes of the release. */
-export const drainRow = ({ openSamples, seconds }) => ({
-  name: "fault queue drained after release",
-  value: seconds,
-  limit: DRAIN_LIMIT_SECONDS,
-  unit: "s",
-  pass: openSamples.at(-1) === 0 && seconds <= DRAIN_LIMIT_SECONDS,
-});
+/**
+ * The queue drained when a sample taken after the release shows no operation open, within five minutes of it. Each sample is
+ * the seconds since the release and the open count by state; the value is the first empty sample's time, null when none was.
+ */
+export function drainRow({ samples }) {
+  const empty = samples.find((one) => Object.values(one.open).every((count) => count === 0));
+  const seconds = empty ? empty.seconds : null;
+  return {
+    name: "fault queue drained after release",
+    value: seconds,
+    limit: DRAIN_LIMIT_SECONDS,
+    unit: "s",
+    pass: seconds !== null && seconds <= DRAIN_LIMIT_SECONDS,
+  };
+}

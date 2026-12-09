@@ -54,9 +54,14 @@ async function throttle(page, profile) {
 
 // A scripted interaction: one press and one key, so the page has an input to time; then the page is hidden so the
 // metrics are final.
-async function interact(page) {
+async function pressAndTab(page) {
   await page.mouse.click(2, 2);
   await page.keyboard.press("Tab");
+}
+
+// INP and CLS are final only when the page is hidden; a scripted interaction takes the place of the press and the key.
+async function interact(page, scripted = pressAndTab) {
+  await scripted(page);
   await page.waitForTimeout(SETTLE_MS);
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
@@ -94,6 +99,7 @@ export async function measurePage(target, options = {}) {
     profile = null,
     contextOptions = {},
     browser: shared,
+    interact: scripted,
   } = options;
   const browser = shared ?? (await chromium.launch());
   const seen = { lcp: [], inp: [], cls: [], heap: [] };
@@ -109,7 +115,7 @@ export async function measurePage(target, options = {}) {
         await awaitLcp(page);
         await page.waitForTimeout(SETTLE_MS);
         seen.heap.push(await heapMiB(page));
-        await interact(page);
+        await interact(page, scripted);
         const vitals = await page.evaluate(() => window.__vitals);
         for (const name of ["lcp", "inp", "cls"]) seen[name].push(vitals[name] ?? null);
       } finally {
@@ -140,10 +146,36 @@ export function judgeWeb(vitals) {
 }
 
 /**
+ * The rows of the web phase: for each vital the worst screen against its bound, and a failed row, with its error, for each
+ * screen that could not be opened. With no screen measured each vital is a miss with no value.
+ */
+export function webRows(measured) {
+  const done = measured.filter((one) => !one.error);
+  const worstRows = Object.keys(LIMITS).map((vital) => {
+    const worst = done.filter((one) => typeof one[vital] === "number").sort((a, b) => b[vital] - a[vital])[0];
+    const judged = judgeWeb(worst ?? {}).find((one) => one.name === vital);
+    return {
+      ...judged,
+      name: `web ${vital} worst screen${worst ? ` (${worst.screen} ${worst.viewport} ${worst.locale})` : ""}`,
+    };
+  });
+  const failed = measured
+    .filter((one) => one.error)
+    .map((one) => ({
+      name: `web ${one.screen} ${one.viewport} ${one.locale} failed`,
+      value: null,
+      pass: false,
+      note: one.error,
+    }));
+  return [...worstRows, ...failed];
+}
+
+/**
  * Every screen of the e2e list in each viewport and language, with the throttling stated. `open(screen, page, locale)` is
  * the caller's: it sets the language and runs the screen's own function from e2e/support/screens.ts, so the measurement
  * loads what the browser tests load; `contextFor(screen)` gives the browser context options (the session). A combination
- * that starts after `deadline` (a Date.now() value) is not run, and the answer says so.
+ * that starts after `deadline` (a Date.now() value) is not run, and the answer says so. A screen that throws is a row with
+ * its `error`. The rows go into `rows` as they are made, so a caller that passes its own array keeps them if this throws.
  */
 export async function measureScreens({
   screens,
@@ -153,9 +185,9 @@ export async function measureScreens({
   runs,
   deadline,
   log = () => undefined,
+  rows = [],
 }) {
   const browser = await chromium.launch(launchOptions);
-  const rows = [];
   const profiles = Object.fromEntries(VIEWPORTS.map((one) => [one.name, one.profile]));
   let incomplete = null;
   try {
@@ -166,18 +198,25 @@ export async function measureScreens({
             incomplete = `the deadline passed before ${screen.id} in ${viewport.name} ${locale}`;
             return { rows, incomplete, profiles };
           }
-          const vitals = await measurePage((page) => open(screen, page, locale), {
-            browser,
-            runs,
-            viewport,
-            locale,
-            profile: viewport.profile,
-            contextOptions: contextFor(screen),
-          });
-          rows.push({ screen: screen.id, viewport: viewport.name, locale, ...vitals });
-          log(
-            `${screen.id} ${viewport.name} ${locale}: lcp ${vitals.lcp} inp ${vitals.inp} cls ${vitals.cls}`,
-          );
+          const where = { screen: screen.id, viewport: viewport.name, locale };
+          try {
+            const vitals = await measurePage((page) => open(screen, page, locale), {
+              browser,
+              runs,
+              viewport,
+              locale,
+              profile: viewport.profile,
+              contextOptions: contextFor(screen),
+            });
+            rows.push({ ...where, ...vitals });
+            log(
+              `${screen.id} ${viewport.name} ${locale}: lcp ${vitals.lcp} inp ${vitals.inp} cls ${vitals.cls}`,
+            );
+          } catch (error) {
+            // One screen that cannot be opened is a row of its own; the screens after it are still measured.
+            rows.push({ ...where, error: String(error.message).slice(0, 300) });
+            log(`${screen.id} ${viewport.name} ${locale} failed: ${error.message}`);
+          }
         }
       }
     }

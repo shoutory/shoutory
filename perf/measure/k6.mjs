@@ -139,6 +139,8 @@ const limiterCaused = (stage) =>
  * (`limitedBy`: the ceiling or the deadline) instead of naming the top of the ramp as a limit.
  */
 export function breakpointOf(result, limitedBy = "ceiling") {
+  if (!result.stages.some((stage) => stage.requests > 0))
+    throw new Error("the run recorded no request in any stage, so there is nothing to judge");
   const first = result.stages.findIndex((stage) => answeredBadly(stage) || hadDrops(stage));
   const lastHeld = result.stages.reduce(
     (at, stage, index) => (held(stage) && (first === -1 || index < first) ? index : at),
@@ -165,7 +167,7 @@ const maximum = (list) => (list.length === 0 ? null : Math.max(...list));
 /**
  * The breakpoint of a mixed run, read stage by stage over every scenario: a stage held when all of its scenarios held, and
  * the first stage where any failed (or dropped) is the breakpoint, with the scenarios that failed named. `perScenario` is
- * each scenario's p95, failure rate and requests at the last stage that held.
+ * each scenario's p95, failure rate and requests at the last stage that held, or at the stage that broke when none held.
  */
 export function mixedBreakpointOf(result, limitedBy) {
   const names = Object.keys(result.scenarios);
@@ -196,12 +198,14 @@ export function mixedBreakpointOf(result, limitedBy) {
             .filter(broke)
             .map((one) => one.name),
     perScenario: names.map((name) => {
-      const at = heldAt === -1 ? undefined : result.scenarios[name].stages[heldAt];
+      const shown = heldAt === -1 ? failedAt : heldAt;
+      const at = shown === -1 ? undefined : result.scenarios[name].stages[shown];
       return {
         name,
         p95: at?.p95 ?? null,
         failureRate: at?.failureRate ?? null,
         requests: at?.requests ?? null,
+        stage: heldAt === -1 ? "broke" : "held",
       };
     }),
   };
@@ -223,6 +227,9 @@ export function mixedRows(found) {
       pass: typeof one.p95 === "number" && one.p95 < LIMITS.p95Ms,
       failureRate: one.failureRate,
       requests: one.requests,
+      ...(one.stage === "broke"
+        ? { note: "no stage held: these are the numbers of the stage that broke" }
+        : {}),
     })),
   ];
 }
@@ -257,6 +264,17 @@ export function breakpointRow(
     dropped,
     ...(NOTES[stopped] ? { note: NOTES[stopped](heldRate) } : {}),
   };
+}
+
+/** The rows of one scenario's run; a run that throws is that scenario's failed row, so the scenarios after it still run. */
+export async function scenarioRows(name, work) {
+  try {
+    return await work();
+  } catch (error) {
+    return [
+      { name: `k6 ${name} breakpoint`, value: null, pass: false, note: String(error.message).slice(0, 300) },
+    ];
+  }
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));

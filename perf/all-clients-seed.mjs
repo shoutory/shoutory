@@ -16,13 +16,20 @@ const BYTES = "decode(repeat('01', 16), 'hex')";
 
 // Channels 1 and 2 wait for a reconnect; 3 is connected with a token ending in two days and no refresh token, 4 in three
 // days with one, 5 in sixty. Every eighth post is in review, and the first five of those hold an open request whose only
-// approver is the workspace's owner, so that owner may decide it.
-export const seedOne = (ws, posts = POSTS) => `
+// approver is the workspace's owner, so that owner may decide it. Those requests need an active approval policy, which has
+// no steps and covers every post of the workspace: moving a post then asks for a confirmation and publishing one answers
+// 500, as the API cannot plan the approval. With `policy: false` the workspace gets no policy and no request, for the
+// workspaces whose posts are moved or published through the API.
+export const seedOne = (ws, posts = POSTS, { policy = true } = {}) => `
 WITH owner AS (
   SELECT m.user_id FROM app.workspace_members AS m
   JOIN app.roles AS r ON r.id = m.role_id AND r.workspace_id IS NULL AND r.key = 'owner'
   WHERE m.workspace_id = '${ws}' LIMIT 1),
-pol AS (INSERT INTO app.approval_policies (workspace_id) VALUES ('${ws}') RETURNING id),
+${
+  policy
+    ? `pol AS (INSERT INTO app.approval_policies (workspace_id) VALUES ('${ws}') RETURNING id),`
+    : "pol AS (SELECT NULL::uuid AS id WHERE false),"
+}
 ch AS (
   INSERT INTO app.channels (workspace_id, provider_id, account_kind, provider_account_id, display_name,
     connection_state, health)
@@ -70,5 +77,5 @@ a AS (
     jsonb_build_array(jsonb_build_object('step_no', 1, 'kind', 'members', 'min_approvals', 1,
       'approvers', jsonb_build_array((SELECT user_id FROM owner)))),
     'open', jsonb_build_object(variant_id::text, 'perf-fingerprint'), '${AUTHOR}', now() - g * interval '1 minute'
-  FROM made WHERE status = 'in_review' ORDER BY g LIMIT 5 RETURNING 1)
+  FROM made WHERE status = 'in_review' AND ${policy} ORDER BY g LIMIT 5 RETURNING 1)
 SELECT 1;`;

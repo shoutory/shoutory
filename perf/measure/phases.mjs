@@ -6,8 +6,10 @@ const GLOBAL_MINUTES = 330;
 export const TEARDOWN_MINUTES = 5;
 
 // The recovery rate calibration at its worst: from the default 40 a second it tries 40, 20, 10, 5, 2 and 1, six candidates,
-// each a 30 s hold plus up to 30 s for the k6 container to start and write its result.
-const CALIBRATION_WORST_MINUTES = 6;
+// each a hold plus up to 30 s for the k6 container to start and write its result. The soak and the scale hold 30 s; the
+// recovery holds as long as its run does before the kill.
+export const calibrationWorstMinutes = (holdSeconds) => (6 * (holdSeconds + 30)) / 60;
+export const CALIBRATION_WORST_MINUTES = calibrationWorstMinutes(30);
 
 // Minutes each phase may take; `k6` is for each scenario run alone and `mixed` for the run of all together. A smoke run
 // only proves the workflow, so its limits are short. The approval measurement starts its own stack, schedules posts ten
@@ -18,10 +20,22 @@ export const SUITE_MINUTES = {
     smoke: { setup: 15, api: 5, web: 10, volume: 10, k6: 3, mixed: 3, profile: 0, approval: 30 },
   },
   // The due-time burst, recovery under load and a failing provider, one stack with the API and the worker split. The
-  // recovery limit is the run itself (smoke 8, full 25) plus the calibration's worst case.
+  // recovery limit is the run itself (smoke 8, full 25) plus the calibration's worst case at the hold before the kill.
   guarantees: {
-    full: { setup: 25, burst: 30, recovery: 25 + CALIBRATION_WORST_MINUTES, fault: 15 },
-    smoke: { setup: 15, burst: 8, recovery: 8 + CALIBRATION_WORST_MINUTES, fault: 6 },
+    full: { setup: 25, burst: 30, recovery: 25 + calibrationWorstMinutes(180), fault: 15 },
+    smoke: { setup: 15, burst: 8, recovery: 8 + calibrationWorstMinutes(30), fault: 6 },
+  },
+  // Steady mixed load: the rate calibration at its worst, then the run (smoke 3 minutes, full 2 hours) and 5 minutes for k6
+  // to start and write its result.
+  soak: {
+    full: { setup: 25, calibrate: CALIBRATION_WORST_MINUTES, soak: 120 + 5 },
+    smoke: { setup: 15, calibrate: CALIBRATION_WORST_MINUTES, soak: 3 + 5 },
+  },
+  // The front end with large data, many open event streams and a noisy neighbour; the neighbour's rate is found by the
+  // same calibration as the soak's, so its worst case is budgeted.
+  scale: {
+    full: { setup: 25, calibrate: CALIBRATION_WORST_MINUTES, webLarge: 30, streams: 30, neighbour: 20 },
+    smoke: { setup: 15, calibrate: CALIBRATION_WORST_MINUTES, webLarge: 10, streams: 10, neighbour: 8 },
   },
 };
 
@@ -39,6 +53,13 @@ export const wholeRunMinutes = (minutes, alone) =>
   minutes.mixed +
   minutes.approval +
   TEARDOWN_MINUTES;
+
+/** Every phase of the suite at its limit and the teardown; `alone` counts the capacity scenarios that run. */
+export function wholeMinutes(suite, minutes, alone = 0) {
+  if (suite === "capacity") return wholeRunMinutes(minutes, alone);
+  if (suite === "guarantees") return wholeGuaranteesMinutes(minutes);
+  return Object.values(minutes).reduce((sum, one) => sum + one, TEARDOWN_MINUTES);
+}
 const DISK_FLOOR_GIB = 3;
 
 /**
@@ -81,6 +102,15 @@ async function withinDeadline(working, deadline) {
   }
 }
 
+/** The row of a phase that failed, tagged with the phase so one that already left its own is not given a second. */
+export const failedRow = (phaseName, note) => ({
+  name: `${phaseName} failed`,
+  value: null,
+  pass: false,
+  note: String(note).slice(0, 300),
+  phase: phaseName,
+});
+
 export async function phase(run, name, minutes, work) {
   const began = Date.now();
   const deadline = Math.min(run.deadline, began + minutes * 60_000);
@@ -115,6 +145,7 @@ export async function phase(run, name, minutes, work) {
   } catch (error) {
     process.stderr.write(`${name} failed: ${error.message}\n`);
     record("failed", String(error.message).slice(0, 300));
+    if (!run.rows.some((one) => one.phase === name)) run.rows.push(failedRow(name, error.message));
     return null;
   } finally {
     run.flush();

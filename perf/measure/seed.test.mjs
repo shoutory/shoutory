@@ -78,6 +78,16 @@ test("the per-address sign-in bucket size is read from the database's limit, and
   await assert.rejects(signInBucketSize(asking([])), /per-address sign-in limit/);
 });
 
+// An active approval policy covers every post of its workspace, so moving one asks for a confirmation: the workspaces whose
+// posts are moved are seeded with channels only.
+test("a post seed plants an approval policy unless it is asked for none, which a workspace whose posts are moved asks for", () => {
+  assert.match(seedOne("ws-1", 3), /INSERT INTO app\.approval_policies/);
+  const channelsOnly = seedOne("ws-1", 0, { policy: false });
+  assert.doesNotMatch(channelsOnly, /approval_policies/);
+  assert.match(channelsOnly, /INSERT INTO app\.channels/);
+  assert.ok(channelsOnly.trimEnd().endsWith(";"));
+});
+
 // The seeds of several workspaces are joined by newlines and sent as one query, so each must end its own statement.
 test("a media seed and a post seed each end with a semicolon, so joined seeds are separate statements", () => {
   for (const sql of [seedMedia("ws-1", 3, "author-1"), seedOne("ws-1", 3)]) {

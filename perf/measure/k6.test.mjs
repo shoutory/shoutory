@@ -14,6 +14,7 @@ import {
   RUNNABLE,
   runScenario,
   SCENARIOS,
+  scenarioRows,
   stagesFor,
 } from "./k6.mjs";
 
@@ -360,6 +361,53 @@ const MIXED_ROWS = [
   },
 ];
 
+test("a scenario that throws becomes its own failed breakpoint row with the error, and the next one still runs", async () => {
+  const order = [];
+  const rowsOf = async (name, work) => {
+    order.push(name);
+    return scenarioRows(name, work);
+  };
+  const all = [
+    ...(await rowsOf("browsing", async () => {
+      throw new Error("the run recorded no request in any stage");
+    })),
+    ...(await rowsOf("scheduling", async () => [{ name: "k6 scheduling breakpoint", value: 8, pass: true }])),
+  ];
+  assert.deepEqual(order, ["browsing", "scheduling"]);
+  assert.deepEqual(all, [
+    {
+      name: "k6 browsing breakpoint",
+      value: null,
+      pass: false,
+      note: "the run recorded no request in any stage",
+    },
+    { name: "k6 scheduling breakpoint", value: 8, pass: true },
+  ]);
+});
+
+// A run that recorded no request at all has nothing to judge: it must not read as "no breakpoint up to the ceiling".
+const NO_SAMPLES = [
+  {
+    why: "a single scenario whose every stage answered no request",
+    judge: () => breakpointOf({ stages: [stage(10, null, null, 0), stage(20, null, null, 0)], dropped: 0 }),
+  },
+  {
+    why: "a mixed run in which no scenario answered a request in any stage",
+    judge: () => {
+      const result = mixed([{ total: 10 }, { total: 20 }]);
+      for (const one of Object.values(result.scenarios))
+        one.stages = one.stages.map((at) => ({ ...at, requests: 0, p95: null, failureRate: null }));
+      return mixedBreakpointOf(result);
+    },
+  },
+];
+
+for (const row of NO_SAMPLES) {
+  test(`no samples is an error, never a result: ${row.why}`, () => {
+    assert.throws(row.judge, /recorded no request/);
+  });
+}
+
 for (const row of MIXED_ROWS) {
   test(`mixed breakpoint: ${row.why}`, () => {
     const found = mixedBreakpointOf(row.result);
@@ -385,6 +433,26 @@ test("the mixed rows list each scenario's p95, errors and requests at the last s
   );
   assert.equal(rows.length, 1 + MIX_NAMES.length);
   assert.equal(rows[0].floorIfConstrained, true);
+});
+
+// The capacity smoke's mixed run broke at its first stage, so no stage held and every scenario's numbers were null although
+// each had answered requests: the numbers that show which scenario broke it were thrown away.
+test("a mixed run that broke at its first stage reports each scenario's numbers from that stage, and says so", () => {
+  const found = mixedBreakpointOf(mixed([{ total: 10, signingIn: [313, 0] }, { total: 20 }]));
+  assert.equal(found.heldRate, null);
+  assert.deepEqual(found.failedScenarios, ["signingIn"]);
+  const signingIn = found.perScenario.find((one) => one.name === "signingIn");
+  assert.deepEqual([signingIn.p95, signingIn.requests, signingIn.stage], [313, 50, "broke"]);
+  assert.ok(found.perScenario.every((one) => one.p95 !== null && one.stage === "broke"));
+  const rows = mixedRows(found);
+  assert.equal(rows.find((one) => one.name === "k6 mixed signingIn p95").pass, false);
+  assert.match(rows.find((one) => one.name === "k6 mixed browsing p95").note, /stage that broke/);
+});
+
+test("a mixed run that held a stage reports the numbers of the last stage that held, with no note", () => {
+  const found = mixedBreakpointOf(mixed([{ total: 10 }, { total: 20, uploads: [900, 0] }]));
+  assert.ok(found.perScenario.every((one) => one.stage === "held"));
+  assert.equal(mixedRows(found).find((one) => one.name === "k6 mixed browsing p95").note, undefined);
 });
 
 test("each iteration signs in as its own user from its own forwarded address, 200 in a row", () => {

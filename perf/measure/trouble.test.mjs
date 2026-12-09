@@ -25,7 +25,7 @@ function worldOf(over = {}) {
     ],
     "FROM app.operation_attempts WHERE step = 'commit'": COMMITS,
     "state = 'published'": [["2"]],
-    "state IN": [["0"]],
+    "state IN": [],
     "min(started_at)": [["3.5"]],
     percentile_cont: [["2", "1.5"]],
     ...over.answers,
@@ -220,6 +220,35 @@ test("recovery: the rate is found by halving from the start rate until a 30 s ho
   assert.deepEqual(run.recoveryFound.rate, 10);
 });
 
+test("recovery: the calibration holds as long as the hold runs before the kill, so it judges as many windows", async () => {
+  const run = runOf({ ...RECOVERY, killAtMinute: 3 });
+  const world = worldOf({ k6: k6By({ 5: 100 }) });
+  await recoveryPhase(run, world);
+  const detail = run.written.find(([file]) => file === "recovery.json")[1];
+  assert.equal(detail.calibration[0].windows.length, 18);
+});
+
+test("recovery: a rate that holds for 30 s but not for the whole hold is halved, never returned", async () => {
+  const run = runOf({ ...RECOVERY, killAtMinute: 1 });
+  // At 40 a second the first three windows are fine and the later ones are not, as the failed run's were.
+  const world = worldOf({
+    world: { recoveryRate: 40 },
+    k6: (options) => {
+      const { stages, totals } = options.plan.browsing;
+      return {
+        scenarios: {
+          browsing: {
+            stages: stages.map((_, at) => stage(totals[0] === 40 && at >= 3 ? 400 : 100)),
+          },
+        },
+      };
+    },
+  });
+  await recoveryPhase(run, world);
+  assert.deepEqual(rateOf(world, "calibration"), [40, 20]);
+  assert.equal(run.recoveryFound.rate, 20);
+});
+
 const BACK_ROWS = ["recovery worker back to normal", "recovery database back to normal"];
 const BASELINE = "recovery baseline held before the kill";
 
@@ -242,7 +271,11 @@ for (const row of NO_BASELINE) {
   test(`recovery: ${row.why} fails the baseline row and leaves the back-to-normal rows not run, with the reason`, async () => {
     const run = runOf(RECOVERY);
     const world = worldOf({ world: { recoveryRate: 40 }, k6: row.broken });
-    await assert.rejects(recoveryPhase(run, world), new RegExp(`broke a guarantee: ${BASELINE}`));
+    await assert.rejects(recoveryPhase(run, world), (error) => {
+      // Only the baseline broke a guarantee; the rows that were not run are not named as failed.
+      assert.match(error.message, new RegExp(`broke a guarantee: ${BASELINE}$`));
+      return true;
+    });
     const by = (name) => run.rows.find((one) => one.name === name);
     assert.equal(by(BASELINE).pass, false);
     for (const name of BACK_ROWS) {
@@ -389,6 +422,42 @@ test("fault: the API's windows, the second network and the drain pass, and the h
   );
 });
 
+test("fault: the drain is sampled beside the load, from the release, and each sample is kept in the detail", async () => {
+  const run = runOf(FAULT);
+  const open = [
+    [
+      ["pending", "5"],
+      ["retry_wait", "2"],
+    ],
+    [["pending", "1"]],
+    [],
+  ];
+  let k6Ended = false;
+  const sampledBeforeK6Ended = [];
+  const world = worldOf({
+    k6: async () => {
+      await new Promise((done) => setTimeout(done, 400));
+      k6Ended = true;
+      return { stages: [stage(40)], scenarios: { browsing: { stages: [stage(40)] } } };
+    },
+  });
+  const rows = world.rows;
+  world.rows = (sql) => {
+    if (!sql.includes("GROUP BY state")) return rows(sql);
+    sampledBeforeK6Ended.push(!k6Ended);
+    return open.shift() ?? [];
+  };
+  await faultPhase(run, world);
+  assert.equal(sampledBeforeK6Ended[0], true, "the first sample is taken while k6 still runs");
+  const detail = run.written.find(([file]) => file === "fault.json")[1];
+  assert.deepEqual(
+    detail.drainSamples.map((one) => one.open),
+    [{ pending: 5, retry_wait: 2 }, { pending: 1 }, {}],
+  );
+  assert.ok(detail.drainSamples.every((one) => Number.isInteger(one.seconds)));
+  assert.equal(detail.drain.pass, true);
+});
+
 test("fault: no workspace on the second network asks the database about none and is a miss", async () => {
   const world = worldOf({ world: { otherTargets: [] } });
   await assert.rejects(
@@ -399,6 +468,15 @@ test("fault: no workspace on the second network asks the database about none and
     world.asked.some((sql) => sql.includes("IN ()")),
     false,
   );
+});
+
+test("fault: a failed k6 run keeps the drain samples taken beside it, with the drain judged on them and a failed row", async () => {
+  const run = runOf(FAULT);
+  await assert.rejects(faultPhase(run, worldOf(k6FailsIn("fault"))), /k6 ended with 1/);
+  const detail = run.written.find(([file]) => file === "fault.json")[1];
+  assert.equal(detail.failed, "k6 ended with 1");
+  assert.ok(detail.drainSamples.length >= 1, "the drain was sampled beside the failed run");
+  assert.deepEqual(names(run), ["fault queue drained after release", "fault failed"]);
 });
 
 test("fault: a failed k6 run still releases the hold, after the loops have ended", async () => {

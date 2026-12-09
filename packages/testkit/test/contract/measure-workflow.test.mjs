@@ -17,13 +17,30 @@ const onlyJob = () => {
 };
 const stepsUsing = (action) => onlyJob().steps.filter((step) => String(step.uses ?? "").startsWith(action));
 
-// The measurement is started by hand on a ref the owners choose, never by an event an outsider can raise.
-test("measure.yml starts only by workflow_dispatch with a scale input of smoke or full", () => {
+// The measurement is started by hand on a ref the owners choose or by the weekly soak, never by an event an outsider can raise.
+test("measure.yml starts only by workflow_dispatch with a scale input of smoke or full, and by one weekly schedule", () => {
   const { on } = workflow();
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
+  assert.deepEqual(Object.keys(on).sort(), ["schedule", "workflow_dispatch"]);
+  assert.equal(on.schedule.length, 1);
+  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* \d$/, "one run a week");
   const scale = on.workflow_dispatch.inputs.scale;
   assert.equal(scale.type, "choice");
   assert.deepEqual(scale.options, ["smoke", "full"]);
+});
+
+// A scheduled run has no inputs, so each one the run needs falls back to the soak at the full scale; a dispatched run's own
+// input wins. The first scheduled run is the proof that the fallback reads as intended.
+test("measure.yml reads every input with a fallback, so a scheduled run is the soak at the full scale", () => {
+  const text = read(MEASURE);
+  const uses = [...text.matchAll(/inputs\.(scale|suite|recovery_rate)(?! \|\| | == )/g)];
+  assert.deepEqual(
+    uses.map((one) => one[0]),
+    [],
+    "an input read without a fallback",
+  );
+  assert.match(text, /inputs\.suite \|\| 'soak'/);
+  assert.match(text, /inputs\.scale \|\| 'full'/);
+  assert.match(text, /inputs\.recovery_rate \|\| 40/);
 });
 
 test("measure.yml grants no permission at the top and contents read to its one job", () => {
@@ -37,9 +54,11 @@ test("measure.yml names no secret and no environment", () => {
   assert.equal(workflow().environment, undefined);
 });
 
-test("measure.yml queues a second run instead of cancelling the first", () => {
+// The weekly soak waits in its own group, so a dispatched smoke is never queued behind it, and a scheduled run never takes
+// the place of a dispatched full measurement (a group holds one running and one pending run).
+test("measure.yml queues a second run instead of cancelling the first, and keeps the schedule in a group of its own", () => {
   const { concurrency } = workflow();
-  assert.equal(concurrency.group, "measure");
+  assert.equal(concurrency.group, "measure-${{ github.event_name == 'schedule' && 'soak' || 'dispatch' }}");
   assert.equal(concurrency["cancel-in-progress"], false);
 });
 
@@ -51,9 +70,20 @@ test("measure.yml runs on ubuntu-24.04 for at most six hours with the k6 usage r
   assert.equal(String(env.K6_NO_USAGE_REPORT), "true");
 });
 
-test("the measure step is cut after 120 minutes on the smoke scale, and after 345 on the full one", () => {
+test("the measure step is cut after the minutes of its suite and scale", () => {
   const step = onlyJob().steps.find((one) => one.name === "Measure");
-  assert.match(String(step["timeout-minutes"]), /inputs\.scale == 'full' && 345 \|\| 120/);
+  const limits = String(step["timeout-minutes"]);
+  for (const [suite, full, smoke] of [
+    ["capacity", 345, 120],
+    ["guarantees", 130, 60],
+    ["scale", 140, 75],
+  ])
+    assert.ok(
+      limits.includes(`inputs.suite == '${suite}' && (inputs.scale == 'full' && ${full} || ${smoke})`),
+      suite,
+    );
+  // No suite matches a scheduled run, which has no inputs: it takes the soak's limit at the full scale.
+  assert.ok(limits.endsWith("|| (inputs.scale == 'smoke' && 60 || 190) }}"));
 });
 
 test("every checkout of measure.yml keeps no credentials", () => {

@@ -384,33 +384,56 @@ for (const row of LANDED) {
   });
 }
 
-test("the queue drains when nothing is left open within five minutes of the release", () => {
-  assert.equal(drainRow({ openSamples: [40, 12, 0], seconds: 120 }).pass, true);
-  assert.equal(drainRow({ openSamples: [40, 12, 3], seconds: 300 }).pass, false);
-  assert.equal(drainRow({ openSamples: [0], seconds: 301 }).pass, false);
-});
+const sample = (seconds, open = {}) => ({ seconds, open });
 
-test("the suite input has exactly the suites the run accepts, and the guarantees suite fits its step timeout", () => {
+const DRAINS = [
+  {
+    why: "the first sample with nothing open, within five minutes, is the time to drain",
+    samples: [sample(0, { pending: 40 }), sample(60, { pending: 12, retry_wait: 1 }), sample(120)],
+    expected: { value: 120, pass: true },
+  },
+  {
+    why: "still open at the five-minute sample fails with no time",
+    samples: [sample(0, { pending: 40 }), sample(300, { pending: 3 })],
+    expected: { value: null, pass: false },
+  },
+  {
+    why: "empty only after five minutes fails and says when",
+    samples: [sample(301)],
+    expected: { value: 301, pass: false },
+  },
+  {
+    why: "no sample at all is no proof of a drain",
+    samples: [],
+    expected: { value: null, pass: false },
+  },
+  {
+    why: "open operations in any state keep the queue from being drained",
+    samples: [sample(10, { claimed: 1 })],
+    expected: { value: null, pass: false },
+  },
+];
+
+for (const { why, samples, expected } of DRAINS) {
+  test(`fault drain, judged from the samples: ${why}`, () => {
+    const found = drainRow({ samples });
+    assert.deepEqual({ value: found.value, pass: found.pass }, expected);
+  });
+}
+
+test("the suite input has exactly the suites the run accepts, and the guarantees suite's sums are the ones its timeout was set from", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/measure.yml", import.meta.url), "utf8");
   const options = /suite:[\s\S]*?options: \[([^\]]+)\]/
     .exec(workflow)?.[1]
     .split(",")
     .map((one) => one.trim());
   assert.deepEqual(options, Object.keys(SUITE_MINUTES));
-  assert.match(workflow, /SUITE: \$\{\{ inputs\.suite \}\}/);
-  assert.match(workflow, /name: measure-\$\{\{ inputs\.suite \}\}-\$\{\{ inputs\.scale \}\}/);
-  const { full, smoke } = SUITE_MINUTES.guarantees;
-  assert.equal(wholeGuaranteesMinutes(full), 106);
-  assert.equal(wholeGuaranteesMinutes(smoke), 48);
-  const timeouts = /inputs\.suite == 'guarantees' && \(inputs\.scale == 'full' && (\d+) \|\| (\d+)\)/.exec(
+  assert.match(workflow, /SUITE: \$\{\{ inputs\.suite \|\| 'soak' \}\}/);
+  assert.match(
     workflow,
+    /name: measure-\$\{\{ inputs\.suite \|\| 'soak' \}\}-\$\{\{ inputs\.scale \|\| 'full' \}\}/,
   );
-  assert.ok(
-    wholeGuaranteesMinutes(full) < Number(timeouts?.[1]),
-    "the full guarantees run outlasts its step timeout",
-  );
-  assert.ok(
-    wholeGuaranteesMinutes(smoke) < Number(timeouts?.[2]),
-    "the smoke guarantees run outlasts its step timeout",
-  );
+  const { full, smoke } = SUITE_MINUTES.guarantees;
+  assert.equal(wholeGuaranteesMinutes(full), 121);
+  assert.equal(wholeGuaranteesMinutes(smoke), 48);
 });

@@ -327,13 +327,37 @@ phases. Its numbers come from a hosted runner and are never compared with the nu
 - **On every change.** Two light checks run in the check command and the CI workflow: `size-budget` (fixed gzip limits on the web
   build) and the index-use rows of the integration tests (the hot read queries use their index on 200,000 rows).
 
+### The soak and scale suites
+
+The workflow's `suite` input also takes `soak` and `scale`. Neither gates anything; each row is a pass, a miss or "not run"
+with its reason.
+
+- **Soak.** One steady mixed load for 2 hours (3 minutes on the smoke scale), judged per 300 s window: the p95 under 300 ms
+  and fewer than 1 percent failed; the first window ramps up from 1 session a second, so it carries a lighter load. The rate
+  is the `soak_rate` input, else half the held mixed rate of a committed full summary (a smoke summary is never used), else half
+  the rate a short calibration holds; the report names which. The app and the worker run as two containers, and the largest
+  sum of their memory must stay under 1 GiB. Every 30 s the run also samples the database's memory, its connections by
+  state, the open operations and the ten largest tables; these are series in `soak.json` with no verdict and no slope test.
+  The workflow runs it every Saturday on main; GitHub stops a schedule after 60 days without repository activity.
+- **Front end with large data.** The calendar, the board and the post list of a workspace with 10,000 posts, the calendar
+  range holding exactly 1,000 items, at the slow-mobile profile (width 390), in English and Arabic: the median of three INP
+  values against 200 ms, from presses and keys only, since a scroll is not an interaction.
+- **Open event streams.** 100, 500 and 1,000 streams open at once, from 200 people with five each (the per-person caps are 5
+  in a workspace and 10 in all, the cap of the process 1,000), and the 201st person's single stream, the 1,001st, which must
+  answer 429. At each step 20 posts are moved in every workspace that holds streams, and each event is timed on each stream:
+  the p95 lag must stay under 2 s. A smoke run opens 100 only.
+- **Noisy neighbour.** One workspace with 10,000 posts takes browsing and publishing at the soak rate while twenty small
+  workspaces are read beside it; their p95 and error rate are judged per window, after a baseline of the same reads alone.
+
 ## Limits of these numbers
 
 - **Sign-in samples.** One address holds 60 sign-in tokens and gets one back every 15 s, so one machine takes at most
   60 sign-ins in a burst. The script takes 50 on one account and waits 11 minutes before each further size.
 - **Organizations.** An organization holds at most 100 workspaces, so 500 workspaces are 5 organizations.
-- **Not measured.** The database under a size limit, the event stream under more than one open stream or more than one
-  workspace, and the calendar read with operations planted for the posts.
+- **Not measured.** The database under a size limit, the calendar read with operations planted for the posts, memory per open
+  stream (one app memory reading before and after each step), more than one app instance, and a soak longer than 2 hours.
+- **Open streams.** The server checks every open stream again each 15 s, and the lag includes the event loop of the one
+  process that holds all the streams.
 - **Job queue run.** One run per phase, on the Discord simulator, with 20 workspaces; the burst window ends when its 500
   operations are published and holds three table samples; the settle phase after it holds eight. The per-person limits on
   creating workspaces, starting connects and signing in were emptied by the setup of the latency and queue runs; they

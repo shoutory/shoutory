@@ -5,18 +5,41 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { RUNNABLE } from "./k6.mjs";
 import {
+  CALIBRATION_WORST_MINUTES,
+  calibrationWorstMinutes,
   createRun,
   exitCode,
+  failedRow,
   guarded,
   phase,
   phaseAfter,
   SUITE_MINUTES,
+  wholeMinutes,
   wholeRunMinutes,
 } from "./phases.mjs";
 
 const workflow = readFileSync(new URL("../../.github/workflows/measure.yml", import.meta.url), "utf8");
-// The step timeout of the full scale, as the workflow states it.
-const FULL_STEP_MINUTES = Number(/\|\| \(inputs\.scale == 'full' && (\d+) \|\|/.exec(workflow)?.[1]);
+// The step timeout of each suite and scale, as the workflow states it.
+// The step's expression names a suite and then its two limits, `(inputs.scale == 'full' && <full> || <smoke>)`; the last
+// pair has no suite and is the soak's, which is also what a scheduled run with no inputs takes.
+const limitsOf = (suite) =>
+  new RegExp(
+    `${suite ? `inputs\\.suite == '${suite}' && ` : ""}\\(inputs\\.scale == '(?:full|smoke)' && (\\d+) \\|\\| (\\d+)\\)`,
+  ).exec(workflow);
+const stepLimits = (suite) => {
+  const found = limitsOf(suite);
+  return found ? { full: Number(found[1]), smoke: Number(found[2]) } : undefined;
+};
+const STEP_MINUTES = {
+  capacity: stepLimits("capacity"),
+  guarantees: stepLimits("guarantees"),
+  scale: stepLimits("scale"),
+  soak: (() => {
+    const found = /\(inputs\.scale == 'smoke' && (\d+) \|\| (\d+)\)/.exec(workflow);
+    return found ? { smoke: Number(found[1]), full: Number(found[2]) } : undefined;
+  })(),
+};
+const FULL_STEP_MINUTES = STEP_MINUTES.capacity?.full;
 
 // The stack file reads TypeScript imports without an extension, which the baseline helpers' loader hook resolves.
 await import("../baseline/api-latency.mjs");
@@ -42,6 +65,56 @@ test("the capacity suite's phase minutes sum under the workflow's step timeout, 
     SUITE_MINUTES.capacity.full.k6,
   );
 });
+
+test("a calibration candidate costs its hold plus 30 s for k6, six candidates at the worst", () => {
+  assert.equal(calibrationWorstMinutes(30), CALIBRATION_WORST_MINUTES);
+  assert.equal(calibrationWorstMinutes(30), 6);
+  assert.equal(calibrationWorstMinutes(180), 21);
+  assert.equal(SUITE_MINUTES.guarantees.full.recovery, 25 + calibrationWorstMinutes(180));
+  assert.equal(SUITE_MINUTES.guarantees.smoke.recovery, 8 + calibrationWorstMinutes(30));
+});
+
+test("the soak suite's budgets are its run, its rate calibration at the worst and the k6 start, and sum to the whole run", () => {
+  const { full, smoke } = SUITE_MINUTES.soak;
+  assert.deepEqual(full, { setup: 25, calibrate: CALIBRATION_WORST_MINUTES, soak: 120 + 5 });
+  assert.deepEqual(smoke, { setup: 15, calibrate: CALIBRATION_WORST_MINUTES, soak: 3 + 5 });
+  assert.equal(wholeMinutes("soak", full), 161);
+  assert.equal(wholeMinutes("soak", smoke), 34);
+});
+
+test("the scale suite's budgets are its four phases and the calibration at the worst, and sum to the whole run", () => {
+  const { full, smoke } = SUITE_MINUTES.scale;
+  assert.deepEqual(full, {
+    setup: 25,
+    calibrate: CALIBRATION_WORST_MINUTES,
+    webLarge: 30,
+    streams: 30,
+    neighbour: 20,
+  });
+  assert.deepEqual(smoke, {
+    setup: 15,
+    calibrate: CALIBRATION_WORST_MINUTES,
+    webLarge: 10,
+    streams: 10,
+    neighbour: 8,
+  });
+  assert.equal(wholeMinutes("scale", full), 116);
+  assert.equal(wholeMinutes("scale", smoke), 54);
+});
+
+// Each suite's step timeout must outlast the suite at every phase's limit: a phase budget raised past it would be cut by
+// the runner, not by the run's own deadline, and lose the summary.
+for (const suite of Object.keys(SUITE_MINUTES)) {
+  for (const scale of ["smoke", "full"]) {
+    test(`the workflow's step timeout for ${suite} at ${scale} exceeds the suite's whole run`, () => {
+      const whole = wholeMinutes(suite, SUITE_MINUTES[suite][scale], RUNNABLE.length);
+      assert.ok(
+        STEP_MINUTES?.[suite]?.[scale] > whole,
+        `${suite} ${scale}: ${STEP_MINUTES?.[suite]?.[scale]} <= ${whole}`,
+      );
+    });
+  }
+}
 
 function newRun(extra = {}) {
   const out = mkdtempSync(join(tmpdir(), "measure-phases-"));
@@ -90,6 +163,47 @@ test("work that is not async is a phase too: its result is kept and its throw is
         ["sync-throws", "failed", "plain throw"],
       ],
     );
+  } finally {
+    done();
+  }
+});
+
+test("a phase that throws leaves a failed row naming it, so a reader of the rows sees it fail", async () => {
+  const { run, done } = newRun();
+  try {
+    await phase(run, "streams", 1, async () => {
+      throw new Error("the stream did not open");
+    });
+    await phase(run, "soak", 1, async () => undefined);
+    assert.deepEqual(
+      run.rows.map((one) => [one.name, one.pass, one.note]),
+      [["streams failed", false, "the stream did not open"]],
+    );
+  } finally {
+    done();
+  }
+});
+
+test("a phase that already left its own failed row is not given a second one", async () => {
+  const { run, done } = newRun();
+  try {
+    await phase(run, "neighbour", 1, async () => {
+      run.rows.push(failedRow("neighbour", "the second run failed"));
+      throw new Error("the second run failed");
+    });
+    assert.equal(run.rows.length, 1);
+    assert.equal(run.rows[0].note, "the second run failed");
+  } finally {
+    done();
+  }
+});
+
+test("a phase that is cut at its deadline or skipped leaves no failed row, which only a throw does", async () => {
+  const { run, done } = newRun();
+  try {
+    await phase(run, "stuck", 0.001, () => new Promise(() => undefined));
+    await phaseAfter(run, "setup", "approval", 1, async () => undefined);
+    assert.deepEqual(run.rows, []);
   } finally {
     done();
   }

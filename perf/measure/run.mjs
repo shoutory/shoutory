@@ -1,6 +1,6 @@
 // The measurement run, started by `.github/workflows/measure.yml` and never by the check command:
 //
-//   SUITE=<capacity|guarantees> node perf/measure/run.mjs <smoke|full> <output folder>
+//   SUITE=<capacity|guarantees|soak|scale> node perf/measure/run.mjs <smoke|full> <output folder>
 //
 // SUITE picks the phases (capacity by default); the guarantees suite runs the API and the worker as two services and reads
 // RECOVERY_RATE, the whole number of sessions a second the recovery phase starts from: it halves that until a 30 s hold stays
@@ -26,6 +26,7 @@ import {
   registerFounder,
   session,
 } from "../baseline/api-latency.mjs";
+import { DAY_MS, plantSql } from "../calendar-kit.mjs";
 import { burstWork, prepareBurst, startStackFor } from "../queue-load.mjs";
 import { measureRoutes, openPortal, ROUTES } from "./api.mjs";
 import {
@@ -38,8 +39,10 @@ import {
   RUNNABLE,
   runScenario,
   SCENARIOS,
+  scenarioRows,
   stagesFor,
 } from "./k6.mjs";
+import { neighbourPhase } from "./neighbour.mjs";
 import {
   diff,
   overlaySql,
@@ -58,8 +61,7 @@ import {
   phaseAfter,
   SUITE_MINUTES,
   TEARDOWN_MINUTES,
-  wholeGuaranteesMinutes,
-  wholeRunMinutes,
+  wholeMinutes,
 } from "./phases.mjs";
 import {
   checkSignIn,
@@ -73,15 +75,21 @@ import {
   signInBucketSize,
   signInSeed,
 } from "./seed.mjs";
+import { chooseSoakRate, soakPhase } from "./soak.mjs";
+import { ALL_STEPS, seedStreamWorld, streamsPhase } from "./streams.mjs";
 import { buildSummary, firstSaturated, readPrevious } from "./summary.mjs";
 import { burstPhase, control, faultPhase, recoveryPhase, secondNetwork } from "./trouble.mjs";
-import { judgeWeb, measureScreens } from "./web.mjs";
+import { measureScreens, webRows } from "./web.mjs";
+import { LARGE_POSTS, largeRows, measureLarge, plantTarget, topUpCount } from "./web-large.mjs";
 
 // The capacity suite's sizes: `ramp` is the stage length and the first and last rate of each scenario alone and of the total
 // of the mix. The guarantees suite's `guarantees` is the size of the burst and the times of the disturbances, in the
 // minutes or seconds from the start of their phase; the recovery rate is a workflow input.
 const SCALES = {
   smoke: {
+    soak: { stageSeconds: 60, stages: 3 },
+    streams: { steps: [100], notRunReason: "a smoke run opens 100 streams only" },
+    neighbour: { stageSeconds: 60, aloneStages: 1, stages: 2 },
     reads: 20,
     posts: 20,
     steps: [],
@@ -100,6 +108,9 @@ const SCALES = {
     },
   },
   full: {
+    soak: { stageSeconds: 300, stages: 24 },
+    streams: { steps: [100, 500, 1000], notRunReason: null },
+    neighbour: { stageSeconds: 300, aloneStages: 1, stages: 2 },
     reads: 200,
     posts: POSTS,
     steps: STEPS,
@@ -220,36 +231,43 @@ async function seedBase(run, world) {
   return ids;
 }
 
-// The founder reaches exactly 500 workspaces, the most one person's access can resolve, so the workspaces that only
-// serve the volume and load phases belong to a second person and the founder's reads stay valid.
-async function helperPerson() {
+// The founder reaches exactly 500 workspaces, the most one person's access can resolve, so the workspaces of the load
+// phases belong to a second person and the founder's reads stay valid. The volume copies belong to a third person
+// (`slimSources`): the copies carry their owner's access, which would take the load person past the 500 an access can
+// resolve and refuse it.
+async function helperPerson(name = "measure helper") {
   const founder = session.cookies;
   try {
-    await registerFounder("measure helper");
+    await registerFounder(name);
     return session.cookies;
   } finally {
     session.cookies = founder;
   }
 }
 
+// The suites that time pages first prove that the measurement can see a slow one.
+function selfTest(run, world) {
+  const selftest = spawnSync(process.execPath, ["--test", "perf/measure/web.selftest.mjs"], {
+    encoding: "utf8",
+    timeout: 5 * 60_000,
+  });
+  world.selftest = selftest.status === 0;
+  run.write("selftest.json", {
+    passed: world.selftest,
+    output: `${selftest.stdout}${selftest.stderr}`.slice(-2000),
+  });
+}
+
 async function setup(run, world, suite) {
-  if (suite === "capacity") {
-    const selftest = spawnSync(process.execPath, ["--test", "perf/measure/web.selftest.mjs"], {
-      encoding: "utf8",
-    });
-    world.selftest = selftest.status === 0;
-    run.write("selftest.json", {
-      passed: world.selftest,
-      output: `${selftest.stdout}${selftest.stderr}`.slice(-2000),
-    });
-  }
+  if (suite === "capacity" || suite === "scale") selfTest(run, world);
   assertAlone();
   // The guarantees suite runs the API and the worker as two services; the capacity suite keeps the one `all` service.
-  if (suite === "guarantees") process.env[world.stackModule.COMPOSE_EXTRA_VARIABLE] = COMPOSE_SPLIT;
+  const split = suite !== "capacity";
+  if (split) process.env[world.stackModule.COMPOSE_EXTRA_VARIABLE] = COMPOSE_SPLIT;
   const { files, stack } = await startStackFor(world.stackModule, world.simulatorModule);
   Object.assign(world, { files, stack });
   world.app = containerOf(stack.project, "shoutory");
-  if (suite === "guarantees") world.worker = containerOf(stack.project, "worker");
+  if (split) world.worker = containerOf(stack.project, "worker");
   world.database = containerOf(stack.project, "postgres");
   world.databaseHost = docker(
     "inspect",
@@ -272,6 +290,8 @@ async function setup(run, world, suite) {
   );
   world.refill = refillBuckets(world.database);
   if (suite === "guarantees") return setupGuarantees(run, world);
+  if (suite === "soak") return setupSoak(run, world);
+  if (suite === "scale") return setupScale(run, world);
   const org = (await call("POST", "/api/v1/organizations", { name: "perf org 1", type: "agency" })).json.data;
   const first = (
     await call("POST", "/api/v1/workspaces", {
@@ -284,7 +304,28 @@ async function setup(run, world, suite) {
   Object.assign(world, { organization: org.id, workspace: first });
   world.sources = await seedBase(run, world);
   world.helper = await helperPerson();
-  log(`setup done: ${world.sources.length} workspaces seeded; ${run.pinning}`);
+  world.targets = await connectedTargets(world);
+  log(
+    `setup done: ${world.sources.length} workspaces seeded, ${world.targets.length} connected channels; ${run.pinning}`,
+  );
+}
+
+// The scale suite needs the workspaces and the 201 people of the stream phase; the large workspace is made by its own phase.
+async function setupScale(run, world) {
+  world.streamWorld = await seedStreamWorld(world, ALL_STEPS.length);
+  world.helper = await helperPerson();
+  world.neighbourTargets = await connectedTargets(world);
+  world.targets = [await largeTarget(world)];
+  log(
+    `setup done: ${world.streamWorld.workspaces.length} workspaces for the streams, ${world.neighbourTargets.length} small ones and a large one; ${run.pinning}`,
+  );
+}
+
+// The soak needs the helper person and the first network's channels, and no second network.
+async function setupSoak(run, world) {
+  world.helper = await helperPerson();
+  world.targets = await connectedTargets(world);
+  log(`setup done: ${world.targets.length} connected channels; ${run.pinning}`);
 }
 
 // The guarantees suite needs no seeded volume: the helper person, the workspaces of the first network and those of a second.
@@ -344,7 +385,7 @@ async function apiPhase(run, world) {
 // Volume: grow the database from a small source set, re-time the reads at each step.
 
 async function slimSources(world) {
-  const as = world.helper;
+  const as = await helperPerson("measure volume");
   const org = (await call("POST", "/api/v1/organizations", { name: "perf sources", type: "agency" }, as)).json
     .data;
   const ids = [];
@@ -388,13 +429,13 @@ async function routeAppName() {
   routeAppNameToLoopback(APP_HOST);
 }
 
-async function webPhase(run, world, { deadline }) {
-  if (!world.selftest)
-    throw new Error("the slow-page self-test failed, so the web numbers cannot be trusted");
+// A person who signs up, confirms the address and creates an organization and a workspace through the screens, as a user
+// does; the answer holds the browser context options, the founder's context and the signed-in storage state.
+async function uiAccount(label) {
   const { newAccount, signUp, confirmEmail, signIn, createOrganization, workspaceIdOf } = await import(
     "../../e2e/support/journey.ts"
   );
-  const { SCREENS, setPreferences, founderContext } = await import("../../e2e/support/screens.ts");
+  const { founderContext } = await import("../../e2e/support/screens.ts");
   const { plantedFlags, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
   const { simulatorBrowserArgs } = await import("../../e2e/fixtures/simulators.ts");
   const { waitForLink } = await import("../../e2e/support/mail.ts");
@@ -407,31 +448,120 @@ async function webPhase(run, world, { deadline }) {
   };
   const launchOptions = { args: simulatorBrowserArgs() };
   const browser = await chromium.launch(launchOptions);
-  let context;
-  let storageState;
   // A browser left open by a failed sign-up would keep this process alive after the run.
   try {
     const owner = await browser.newContext(options);
     const page = await owner.newPage();
-    const account = newAccount("measure");
-    await signUp(page, account);
+    const account = newAccount(label);
+    const answers = [];
+    page.on("response", (answer) => {
+      if (answer.url().includes("/api/auth/sign-up/email")) answers.push(answer.status());
+    });
+    await signUp(page, account).catch(async (error) => {
+      const shown = await page
+        .getByRole("alert")
+        .allInnerTexts()
+        .catch(() => []);
+      throw new Error(
+        `the sign-up of ${label} did not finish: the API answered ${answers.join(", ") || "nothing"}, the page shows ${JSON.stringify(shown)} at ${page.url()}: ${String(error.message).split("\n")[0]}`,
+      );
+    });
     await confirmEmail(page, await waitForLink({ to: account.email, path: "/auth/verify" }));
     await signIn(page, account);
-    await createOrganization(page, { organization: "Measure organization", workspace: "Measure workspace" });
-    context = await founderContext(page, workspaceIdOf(page.url()), plantedFlags().defaultOn.key);
-    storageState = await owner.storageState();
+    await createOrganization(page, {
+      organization: `${label} organization`,
+      workspace: `${label} workspace`,
+    });
+    const context = await founderContext(page, workspaceIdOf(page.url()), plantedFlags().defaultOn.key);
+    return {
+      options,
+      launchOptions,
+      context,
+      email: account.email,
+      storageState: await owner.storageState(),
+    };
   } finally {
     await browser.close();
   }
-  return measureWeb(run, {
-    SCREENS,
+}
+
+async function webPhase(run, world, { deadline }) {
+  if (!world.selftest)
+    throw new Error("the slow-page self-test failed, so the web numbers cannot be trusted");
+  const { SCREENS, setPreferences } = await import("../../e2e/support/screens.ts");
+  const account = await uiAccount("measure");
+  // The first person to verify an address on the instance is its admin, and that is the API founder made in the setup; this
+  // account is a second person, so every admin page would answer not found. The admin screens are measured as an admin.
+  await world.client.query(
+    `INSERT INTO app.instance_admins (user_id, granted_by)
+     SELECT u.id, (SELECT user_id FROM app.instance_admins WHERE granted_by IS NULL)
+     FROM auth."user" AS u WHERE u.email = $1`,
+    [account.email],
+  );
+  return measureWeb(run, { SCREENS, setPreferences, ...account, deadline });
+}
+
+const cookieOf = (storageState) => storageState.cookies.map((one) => `${one.name}=${one.value}`).join("; ");
+
+// One workspace holding 10,000 posts: the seed's own mix, then the posts that bring the calendar's range to its cap.
+async function seedLarge(world, workspace, cookie) {
+  // The seed makes the workspace's channels, so the owner and a channel are read after it, not before.
+  await world.client.query(seedOne(workspace, LARGE_POSTS));
+  const { rows } = await world.client.query(
+    `SELECT m.user_id AS author,
+       (SELECT id FROM app.channels WHERE workspace_id = $1 AND connection_state = 'connected' LIMIT 1) AS channel
+     FROM app.workspace_members AS m
+     JOIN app.roles AS r ON r.id = m.role_id AND r.workspace_id IS NULL AND r.key = 'owner'
+     WHERE m.workspace_id = $1 LIMIT 1`,
+    [workspace],
+  );
+  const planter = plantTarget(rows, workspace);
+  const inRange = (
+    await world.client.query(
+      `SELECT count(*)::integer AS count FROM app.post_variants WHERE workspace_id = $1
+       AND schedule_state IN ('scheduled', 'needs_approval') AND due_at >= now() AND due_at < now() + interval '62 days'`,
+      [workspace],
+    )
+  ).rows[0].count;
+  const count = topUpCount(inRange);
+  if (count > 0)
+    await world.client.query(plantSql({ workspace, ...planter, count, from: 1, to: 60, labels: 2 }));
+  await world.client.query("ANALYZE");
+  const from = new Date().toISOString();
+  const to = new Date(Date.now() + 62 * DAY_MS).toISOString();
+  const read = await call(
+    "GET",
+    `/api/v1/workspaces/${workspace}/calendar?from=${from}&to=${to}`,
+    undefined,
+    cookie,
+  );
+  return {
+    seededInRange: inRange,
+    plantedInRange: count,
+    calendarItems: read.json.data.items.length,
+    truncated: read.json.data.truncated,
+  };
+}
+
+async function webLargePhase(run, world, { deadline }) {
+  if (!world.selftest)
+    throw new Error("the slow-page self-test failed, so the web numbers cannot be trusted");
+  const { setPreferences } = await import("../../e2e/support/screens.ts");
+  const account = await uiAccount("measure-large");
+  const data = await seedLarge(world, account.context.workspace, cookieOf(account.storageState));
+  const measured = await measureLarge({
+    workspace: account.context.workspace,
     setPreferences,
-    context,
-    storageState,
-    options,
-    launchOptions,
+    options: account.options,
+    storageState: account.storageState,
+    launchOptions: account.launchOptions,
+    runs: run.scale.runs,
     deadline,
+    log,
   });
+  run.write("web-large.json", { data, ...measured });
+  run.rows.push(...largeRows(measured.results));
+  return measured.incomplete ? { incomplete: measured.incomplete } : undefined;
 }
 
 async function measureWeb(
@@ -439,31 +569,29 @@ async function measureWeb(
   { SCREENS, setPreferences, context, storageState, options, launchOptions, deadline },
 ) {
   const screens = SCREENS.filter((one) => one.id !== "mfa").slice(0, run.scale.screens);
-  const measured = await measureScreens({
-    screens,
-    runs: run.scale.runs,
-    launchOptions,
-    deadline,
-    log,
-    contextFor: (screen) => ({
-      ...options,
-      storageState: screen.audience === "founder" ? storageState : { cookies: [], origins: [] },
-    }),
-    open: async (screen, opened, locale) => {
-      await setPreferences(opened, locale, "light");
-      await screen.open(opened, context);
-    },
-  });
-  run.write("web.json", { ...measured, screensSkipped: ["mfa: needs a password step first"] });
-  for (const vital of ["lcp", "inp", "cls"]) {
-    const worst = measured.rows
-      .filter((one) => typeof one[vital] === "number")
-      .sort((a, b) => b[vital] - a[vital])[0];
-    const row = judgeWeb(worst ?? {}).find((one) => one.name === vital);
-    run.rows.push({
-      ...row,
-      name: `web ${vital} worst screen${worst ? ` (${worst.screen} ${worst.viewport} ${worst.locale})` : ""}`,
+  // The file and the rows are written whatever ends the measurement, with the screens measured so far.
+  const rows = [];
+  let measured = { incomplete: null };
+  try {
+    measured = await measureScreens({
+      screens,
+      rows,
+      runs: run.scale.runs,
+      launchOptions,
+      deadline,
+      log,
+      contextFor: (screen) => ({
+        ...options,
+        storageState: screen.audience === "founder" ? storageState : { cookies: [], origins: [] },
+      }),
+      open: async (screen, opened, locale) => {
+        await setPreferences(opened, locale, "light");
+        await screen.open(opened, context);
+      },
     });
+  } finally {
+    run.write("web.json", { ...measured, rows, screensSkipped: ["mfa: needs a password step first"] });
+    run.rows.push(...webRows(rows));
   }
   return measured.incomplete ? { incomplete: measured.incomplete } : undefined;
 }
@@ -498,30 +626,45 @@ function sampleContainers(world, samples, began) {
   return () => clearInterval(timer);
 }
 
-async function connectedTargets(world) {
+// A workspace of the helper person's with one connected simulator channel; `number` makes the channel's webhook id.
+async function connectedWorkspace(world, org, name, number) {
   const { simulators } = await import("../../e2e/fixtures/simulators.ts");
   const token = simulators().discordWebhook.split("/").at(-1);
   const as = world.helper;
-  const org = (await call("POST", "/api/v1/organizations", { name: "perf load", type: "agency" }, as)).json
-    .data;
+  world.refill();
+  await world.client.query(
+    "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')",
+  );
+  const made = { organization_id: org.id, name, default_tz: "UTC" };
+  const workspace = (await call("POST", "/api/v1/workspaces", made, as)).json.data.id;
+  const secret = `https://discord.com/api/webhooks/9${String(number).padStart(17, "0")}/${token}`;
+  const connected = await call(
+    "POST",
+    `/api/v1/workspaces/${workspace}/connect/discord/secret`,
+    { secret },
+    as,
+  );
+  return { workspace, channel: connected.json.data.channel_id };
+}
+
+const helperOrganization = async (world, name) =>
+  (await call("POST", "/api/v1/organizations", { name, type: "agency" }, world.helper)).json.data;
+
+async function connectedTargets(world) {
+  const org = await helperOrganization(world, "perf load");
   const targets = [];
-  for (let number = 0; number < SLIM_SOURCES; number += 1) {
-    world.refill();
-    await world.client.query(
-      "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')",
-    );
-    const made = { organization_id: org.id, name: `load ${number}`, default_tz: "UTC" };
-    const workspace = (await call("POST", "/api/v1/workspaces", made, as)).json.data.id;
-    const secret = `https://discord.com/api/webhooks/9${String(number + 1).padStart(17, "0")}/${token}`;
-    const connected = await call(
-      "POST",
-      `/api/v1/workspaces/${workspace}/connect/discord/secret`,
-      { secret },
-      as,
-    );
-    targets.push({ workspace, channel: connected.json.data.channel_id });
-  }
+  for (let number = 0; number < SLIM_SOURCES; number += 1)
+    targets.push(await connectedWorkspace(world, org, `load ${number}`, number + 1));
   return targets;
+}
+
+// The workspace the neighbour phase puts under load: the seed's 10,000 posts and one connected channel to publish to.
+async function largeTarget(world) {
+  const org = await helperOrganization(world, "perf large");
+  const target = await connectedWorkspace(world, org, "large", SLIM_SOURCES + 1);
+  await world.client.query(seedOne(target.workspace, LARGE_POSTS, { policy: false }));
+  await world.client.query("ANALYZE");
+  return target;
 }
 
 // Users made by one insert, not through sign-up, which is limited per address by design. Each sign-in they make leaves a
@@ -557,14 +700,18 @@ async function withK6Work(run, world, body) {
   const results = join(run.out, "k6");
   mkdirSync(work, { recursive: true });
   mkdirSync(results, { recursive: true });
-  world.targets ??= await connectedTargets(world);
   if (!world.loginUsers) {
     world.loginUsers = await seedSignInUsers(world);
     await checkSignIn(signInStatus(APP_ORIGIN), world.loginUsers, await signInBucketSize(world.client));
   }
   writeFileSync(
     join(work, "targets.json"),
-    JSON.stringify({ cookies: [world.helper], targets: world.targets, signIn: world.loginUsers }),
+    JSON.stringify({
+      cookies: [world.helper],
+      targets: world.targets,
+      neighbourTargets: world.neighbourTargets ?? [],
+      signIn: world.loginUsers,
+    }),
   );
   try {
     return await body({ origin: APP_ORIGIN, work, results });
@@ -653,14 +800,15 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
     }
     if (Date.now() > deadline) return { incomplete: `the deadline passed before ${scenario.name}` };
     const plan = { [scenario.name]: { stages, maxVus: maxVusFor(scenario.name, stages.at(-1).target) } };
-    const found = await k6Run(run, world, {
-      ...where,
-      scenario: scenario.name,
-      plan,
-      limitedBy,
-      queueBound: !["browsing", "signingIn"].includes(scenario.name),
-    });
-    run.rows.push(breakpointRow(scenario.name, found));
+    const queueBound = !["browsing", "signingIn"].includes(scenario.name);
+    run.rows.push(
+      ...(await scenarioRows(scenario.name, async () => [
+        breakpointRow(
+          scenario.name,
+          await k6Run(run, world, { ...where, scenario: scenario.name, plan, limitedBy, queueBound }),
+        ),
+      ])),
+    );
   }
   run.breakpoints.skipped = SCENARIOS.filter((one) => one.reason).map((one) => ({
     scenario: one.name,
@@ -675,15 +823,21 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
     return { incomplete: "the deadline passed before mixed" };
   }
   const total = stagesFor({ start: mixed[0], ceiling: mixed[1], seconds, minutes: minutes.mixed });
-  const found = await k6Run(run, world, {
-    ...where,
-    scenario: "mixed",
-    plan: mixedPlan({ stages: total.stages }),
-    limitedBy: total.limitedBy,
-    judge: mixedBreakpointOf,
-    queueBound: true,
-  });
-  run.rows.push(...mixedRows(found));
+  const plan = mixedPlan({ stages: total.stages });
+  run.rows.push(
+    ...(await scenarioRows("mixed", async () =>
+      mixedRows(
+        await k6Run(run, world, {
+          ...where,
+          scenario: "mixed",
+          plan,
+          limitedBy: total.limitedBy,
+          judge: mixedBreakpointOf,
+          queueBound: true,
+        }),
+      ),
+    )),
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -742,18 +896,37 @@ const capacityPhases = (run, world, minutes) => [
 ];
 
 // The recovery and the fault phases drive k6 through `world.k6Invoke`, set up with the work folder for the phase's length.
-const guaranteesPhases = (run, world, minutes) => {
-  const withK6 = (phaseWork) => (limits) =>
-    withK6Work(run, world, (where) => {
-      world.k6Invoke = (options) => k6Invoke(run, { ...where, ...options });
-      return phaseWork(run, world, limits);
-    });
-  return [
-    ["burst", minutes.burst, (limits) => burstPhase(run, world, limits)],
-    ["recovery", minutes.recovery, withK6(recoveryPhase)],
-    ["fault", minutes.fault, withK6(faultPhase)],
-  ];
-};
+const withK6 = (run, world, phaseWork) => (limits) =>
+  withK6Work(run, world, (where) => {
+    world.k6Invoke = (options) => k6Invoke(run, { ...where, ...options });
+    return phaseWork(run, world, limits);
+  });
+
+const guaranteesPhases = (run, world, minutes) => [
+  ["burst", minutes.burst, (limits) => burstPhase(run, world, limits)],
+  ["recovery", minutes.recovery, withK6(run, world, recoveryPhase)],
+  ["fault", minutes.fault, withK6(run, world, faultPhase)],
+];
+
+const scalePhases = (run, world, minutes) => [
+  ["web-large", minutes.webLarge, (limits) => webLargePhase(run, world, limits)],
+  [
+    "streams",
+    minutes.streams,
+    async () => {
+      const { APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+      return streamsPhase(run, world, { origin: APP_ORIGIN, ...run.scale.streams });
+    },
+  ],
+  ["calibrate", minutes.calibrate, withK6(run, world, chooseSoakRate)],
+  ["neighbour", minutes.neighbour, withK6(run, world, neighbourPhase)],
+];
+
+// The soak holds one rate the whole time; the rate is chosen first, from the input, a committed full summary or a calibration.
+const soakPhases = (run, world, minutes) => [
+  ["calibrate", minutes.calibrate, withK6(run, world, chooseSoakRate)],
+  ["soak", minutes.soak, withK6(run, world, soakPhase)],
+];
 
 // The phases that need the stack, in order; the stack and its connections are closed whatever happens.
 async function withStack(run, suite) {
@@ -767,8 +940,14 @@ async function withStack(run, suite) {
     const minutes = run.scale.minutes;
     troubleWorld(run, world, run.recoveryRate);
     await phase(run, "setup", minutes.setup, () => setup(run, world, suite));
-    const measuring =
-      suite === "capacity" ? capacityPhases(run, world, minutes) : guaranteesPhases(run, world, minutes);
+    world.previousSummary = run.previous;
+    const phasesOf = {
+      capacity: capacityPhases,
+      guarantees: guaranteesPhases,
+      soak: soakPhases,
+      scale: scalePhases,
+    };
+    const measuring = phasesOf[suite](run, world, minutes);
     for (const [name, minutes, work] of measuring) {
       await phaseAfter(run, "setup", name, minutes, work);
     }
@@ -801,10 +980,7 @@ function approvalPhase(run, { deadline }) {
   run.write("approval.json", JSON.parse(ran.stdout));
 }
 
-const wholeMinutes = (scale, suite) =>
-  suite === "capacity"
-    ? wholeRunMinutes(scale.minutes, RUNNABLE.length)
-    : wholeGuaranteesMinutes(scale.minutes);
+const wholeOf = (scale, suite) => wholeMinutes(suite, scale.minutes, RUNNABLE.length);
 
 // The suite and the recovery rate come from the environment, which is where the workflow puts its inputs.
 function chosen(scaleName) {
@@ -829,7 +1005,7 @@ async function main() {
     out,
     disk: existsSync("/mnt") ? "/mnt" : ".",
     freeGiB,
-    minutes: wholeMinutes(scale, suite) - TEARDOWN_MINUTES,
+    minutes: wholeOf(scale, suite) - TEARDOWN_MINUTES,
     build: (one) =>
       buildSummary({
         rows: one.rows,
@@ -851,16 +1027,20 @@ async function main() {
                 recoveryRatesTried: one.recoveryFound?.tried ?? [],
               }
             : {}),
+          ...(suite === "soak"
+            ? { soakRatePerSecond: one.soakRate?.rate ?? null, soakRateSource: one.soakRate?.source ?? null }
+            : {}),
         },
       }),
   });
   run.recoveryRate = rate;
+  run.previous = previous;
   // Whatever keeps this process alive (a browser, a connection, a child), the run ends by its own limit.
   const watchdog = setTimeout(() => {
     run.failed = "the run did not end within its limit";
     run.flush();
     process.exit(1);
-  }, wholeMinutes(scale, suite) * 60_000).unref();
+  }, wholeOf(scale, suite) * 60_000).unref();
   await guarded(run, async () => {
     await withStack(run, suite);
     if (suite === "capacity")

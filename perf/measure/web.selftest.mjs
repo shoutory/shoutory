@@ -49,3 +49,55 @@ test("the same page with the image at once reports an LCP under 2.5 s and a pass
   assert.ok(vitals.lcp < LCP_LIMIT_MS, `lcp ${vitals.lcp}`);
   assert.equal(row.pass, true);
 });
+
+test("a screen that cannot be opened is a failed row with its error and the next screen is still measured", async () => {
+  const { measureScreens } = await import("./web.mjs");
+  const screens = [{ id: "broken" }, { id: "fine" }];
+  const { rows } = await measureScreens({
+    screens,
+    runs: 1,
+    deadline: Date.now() + 120_000,
+    contextFor: () => ({}),
+    open: async (screen, page) => {
+      if (screen.id === "broken") throw new Error("the element never appeared");
+      await page.goto("data:text/html,<!doctype html><title>fine</title><p>fine</p>");
+    },
+  });
+  const of = (id) => rows.filter((one) => one.screen === id);
+  assert.equal(of("broken").length, 4, "one failed row for each language and viewport");
+  assert.ok(of("broken").every((one) => /never appeared/.test(one.error)));
+  assert.equal(of("fine").length, 4, "the screen after it is measured in every combination");
+  assert.deepEqual(
+    of("fine").map((one) => one.error),
+    [undefined, undefined, undefined, undefined],
+  );
+});
+
+// A button that blocks the page for 400 ms when pressed. The default interaction presses the corner of the page, which is
+// not the button, so only a scripted interaction that presses the button can show the slow response.
+const BUSY_PAGE =
+  '<!doctype html><title>busy</title><button style="margin:200px" onclick="const t=Date.now();while(Date.now()-t<400);">press</button>';
+
+async function inpOf(interact) {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(BUSY_PAGE);
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    return await measurePage(`http://127.0.0.1:${server.address().port}/`, {
+      runs: 1,
+      viewport: VIEWPORT,
+      interact,
+    });
+  } finally {
+    server.close();
+  }
+}
+
+test("a scripted interaction replaces the default press and its slow response is the INP", async () => {
+  const scripted = await inpOf((page) => page.click("button"));
+  assert.ok(scripted.inp > 200, `inp ${scripted.inp}`);
+  const unscripted = await inpOf(undefined);
+  assert.ok(unscripted.inp === null || unscripted.inp <= 200, `inp ${unscripted.inp}`);
+});

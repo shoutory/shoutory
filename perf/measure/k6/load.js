@@ -136,7 +136,10 @@ const created = (target, text) =>
 
 // A session: a client opens the lists and the calendar, with the pauses of a person between them.
 export function browsing() {
-  const target = pick(WORLD.targets);
+  browse(pick(WORLD.targets));
+}
+
+function browse(target) {
   const base = `/api/v1/workspaces/${target.workspace}`;
   const from = new Date();
   const to = new Date(from.getTime() + 30 * 86_400_000);
@@ -145,6 +148,11 @@ export function browsing() {
   send("GET", `${base}/posts?limit=50`);
   sleep(1 + Math.random() * 2);
   send("GET", `${base}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
+}
+
+// The same session as a browsing one, in a small workspace that shares the instance with the one under load.
+export function neighbour() {
+  browse(pick(WORLD.neighbourTargets));
 }
 
 // A post held for a day a month away: the stock the admission pass has to scan past, never due during the run.
