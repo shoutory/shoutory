@@ -32,6 +32,17 @@ test("the stack's logs are saved whether or not a phase failed, before the stack
   assert.ok(save < body.indexOf("world.stack?.down()"), "and before the stack goes down");
 });
 
+// The 400-line tail of the database log is mostly other lines on a busy run, so the statements over 200 ms and their
+// plans are kept in a file of their own, under the cap of the service logs and behind the same secret check.
+test("the database's slow statements and plans are kept in their own bounded, secret-checked file", () => {
+  const body = bodyOf("saveSlowStatements");
+  assert.match(body, /duration: /, "only the lines that carry a duration are taken");
+  assert.match(body, /database-slow\.log/);
+  assert.match(body, /boundedServiceLog\([^)]*SERVICE_LOG_BOUND\)/);
+  assert.match(body, /logOrRefusal\(/);
+  assert.match(bodyOf("saveStackLogs"), /saveSlowStatements\(/);
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);

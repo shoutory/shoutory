@@ -850,6 +850,21 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
 // What the stack's containers said, kept before the stack is removed on every run, so a failed phase and a stall in a
 // healthy one can both be read afterwards. The database writes its own log to a file in its data folder, so that file is
 // read from inside the container.
+// Every database log line that carries a duration: the statements over 200 ms and their plans. Taken inside the container,
+// since the whole log of a run is far larger than what a read from outside can hold.
+function saveSlowStatements(run, world, secrets) {
+  const found = spawnSync(
+    "docker",
+    ["exec", world.database, "sh", "-c", "grep -h 'duration: ' $PGDATA/log/*"],
+    {
+      encoding: "utf8",
+      maxBuffer: 256 << 20,
+    },
+  );
+  const kept = boundedServiceLog(found.stdout, SERVICE_LOG_BOUND);
+  writeFileSync(join(run.out, "logs", "database-slow.log"), logOrRefusal(kept, secrets));
+}
+
 function saveStackLogs(run, world) {
   const inStack = (args) => world.stackModule.composeInStack(args, true);
   const parts = [
@@ -864,6 +879,7 @@ function saveStackLogs(run, world) {
   // The artifact is public: a text that holds one of the stack's secrets is replaced by a refusal naming it.
   const secrets = stackSecrets(world.stack.env);
   writeFileSync(join(run.out, "logs", "stack.log"), logOrRefusal(text, secrets));
+  saveSlowStatements(run, world, secrets);
   for (const service of ["shoutory", "worker"]) {
     const id = inStack(["ps", "--all", "-q", service]).stdout.trim().split("\n")[0];
     if (!id) continue;
