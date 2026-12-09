@@ -8,6 +8,7 @@ import type { AppEnv } from "../routes/define-route.js";
 /** What the client may be told per code. The author's message goes to the log only, so no input is ever echoed. */
 const PUBLIC: Record<ErrorCode, { status: ContentfulStatusCode; message: string }> = {
   validation_failed: { status: 400, message: "The request did not match the expected shape." },
+  credential_in_url: { status: 400, message: "Credentials are not accepted in the URL." },
   payload_too_large: { status: 413, message: "The request body is too large." },
   unsupported_media_type: { status: 415, message: "The request body must be application/json." },
   not_found: { status: 404, message: "Not found." },

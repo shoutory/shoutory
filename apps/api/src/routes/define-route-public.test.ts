@@ -1,0 +1,192 @@
+import { OpenAPIHono } from "@hono/zod-openapi";
+import type { AppPool } from "@shoutory/db/pool";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createLogger } from "../logging/logger.js";
+import type { RateLimiter } from "../public/v1/rate-limit.js";
+import { type App, type AppEnv, defineRoute, initRoutes } from "./define-route.js";
+
+const stream = { write: () => undefined };
+function newApp(): App {
+  const app = new OpenAPIHono<AppEnv>();
+  initRoutes(
+    app,
+    "https://app.example.test",
+    {
+      resolveSession: () => Promise.resolve(null),
+      requireStepUp: () => Promise.resolve(),
+      spendPortalRead: () => Promise.resolve(),
+      limiter: {} as RateLimiter,
+    },
+    {} as AppPool,
+    createLogger({ secrets: [], stream }),
+  );
+  return app;
+}
+
+const ITEM = z.object({ id: z.string(), title: z.string() });
+const WS = z.strictObject({ workspace_id: z.uuid() });
+let counter = 0;
+const path = (workspace = true): string =>
+  `${workspace ? "/api/v1/workspaces/{workspace_id}" : "/api/v1"}/registration-${++counter}`;
+
+// One row per pair of the publicApi flag and the policy (and the options that cannot meet it); an illegal pair throws
+// when the route is registered, so a mistake never reaches a running server.
+const PAIRS: [string, (p: string) => Parameters<typeof defineRoute>[1], boolean][] = [
+  [
+    "publicApi with the session policy and a workspace access",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "session",
+      access: { workspace: "workspace_id" },
+      params: WS,
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    true,
+  ],
+  [
+    "publicApi with the public policy and access none",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "public",
+      access: "none",
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    true,
+  ],
+  [
+    "publicApi with the step_up policy",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "step_up",
+      access: "user",
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    false,
+  ],
+  [
+    "publicApi with the portal policy",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "portal",
+      access: "none",
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    false,
+  ],
+  [
+    "publicApi on a cookieOnly route",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "session",
+      access: "user",
+      cookieOnly: true,
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    false,
+  ],
+  [
+    "publicApi with the token CSRF opt-out",
+    (p) => ({
+      method: "post",
+      path: `${p}/{token}`,
+      policy: "public",
+      access: "none",
+      csrf: "token",
+      params: z.strictObject({ token: z.string().max(64) }),
+      body: z.strictObject({}),
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    false,
+  ],
+  [
+    "publicApi on a raw body route",
+    (p) => ({
+      method: "put",
+      path: p,
+      policy: "session",
+      access: { workspace: "workspace_id", permission: "posts.edit" },
+      params: WS,
+      rawBody: { maxBytes: 1024 },
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    false,
+  ],
+];
+
+describe("defineRoute refuses an illegal publicApi pair when the route is registered", () => {
+  it.each(PAIRS)("%s", (_name, build, legal) => {
+    const app = newApp();
+    const register = () => defineRoute(app, build(path(true)));
+    if (legal) expect(register).not.toThrow();
+    else expect(register).toThrow(/publicApi/);
+  });
+});
+
+const flagged = (output: unknown) => (p: string) =>
+  ({
+    method: "get",
+    path: p,
+    policy: "session",
+    access: { workspace: "workspace_id" },
+    params: WS,
+    publicApi: true,
+    output,
+    handler: () => ({}),
+  }) as unknown as Parameters<typeof defineRoute>[1];
+
+// The output is an allowlist: only a plain z.object strips what the handler left in. Strip is Zod's default for
+// z.object; strict turns an extra database column into an error instead of dropping it, and the loose, catchall, any,
+// unknown and open-record forms let a column through.
+const OUTPUTS: [string, unknown, boolean][] = [
+  [
+    "a plain object with a nested object and an array of objects",
+    z.object({
+      a: z.object({ b: z.string() }),
+      c: z.array(ITEM),
+      d: z.string().nullable(),
+      e: z.enum(["x", "y"]),
+    }),
+    true,
+  ],
+  ["a loose object", z.looseObject({ a: z.string() }), false],
+  ["a strict object", z.strictObject({ a: z.string() }), false],
+  ["an object with a catchall", z.object({ a: z.string() }).catchall(z.string()), false],
+  ["a nested loose object", z.object({ a: z.looseObject({ b: z.string() }) }), false],
+  ["a loose object inside an array", z.object({ a: z.array(z.looseObject({ b: z.string() })) }), false],
+  ["an any leaf", z.object({ a: z.any() }), false],
+  ["an unknown leaf", z.object({ a: z.unknown() }), false],
+  ["an open record leaf", z.object({ a: z.record(z.string(), z.string()) }), false],
+  ["a tuple of plain objects", z.object({ a: z.tuple([ITEM, ITEM]) }), true],
+  ["a tuple with an open rest", z.object({ a: z.tuple([z.string()], z.unknown()) }), false],
+  ["a tuple whose rest is a loose object", z.object({ a: z.tuple([z.string()], z.looseObject({})) }), false],
+  ["no output schema", undefined, false],
+];
+
+describe("defineRoute accepts only a plain object as the output of a publicApi route", () => {
+  it.each(OUTPUTS)("%s", (_name, output, accepted) => {
+    const app = newApp();
+    const register = () => defineRoute(app, flagged(output)(path(true)));
+    if (accepted) expect(register).not.toThrow();
+    else expect(register).toThrow(/output/);
+  });
+});

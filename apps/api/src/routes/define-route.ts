@@ -19,11 +19,25 @@ import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, resolvePortal } from "../portal/session.js";
+import { dataEnvelope, errorEnvelope, publicAnswer } from "../public/v1/envelope.js";
+import { publicEdge, spendUser } from "../public/v1/pipeline.js";
+import type { RateLimiter, Reading } from "../public/v1/rate-limit.js";
+import { createRequestLog, logRequests, type RequestLog } from "../public/v1/request-log.js";
+import { assertPublicApi } from "../public/v1/route-rules.js";
 import { csrf } from "../security/csrf.js";
 import { definerRefusal } from "./definer-refusal.js";
 
 export interface AppEnv {
-  Variables: { requestId: string; clientAddress: string; session: AuthSession };
+  Variables: {
+    requestId: string;
+    clientAddress: string;
+    session: AuthSession;
+    limits: readonly Reading[];
+    /** Set when the address bucket refused the request: a flood from one address is kept out of the request log. */
+    addressRefused: boolean | undefined;
+    /** Set once a request has been let into a workspace the caller belongs to; the request log files it there. */
+    workspaceId: string | undefined;
+  };
 }
 export type App = OpenAPIHono<AppEnv>;
 
@@ -38,6 +52,8 @@ export interface RouteAuth {
   readonly requireStepUp: (session: AuthSession) => Promise<void>;
   /** Takes one token of the address's portal read allowance, and refuses with 429 when it is spent. */
   readonly spendPortalRead: (address: string) => Promise<void>;
+  /** The address and principal buckets of the public API; only a publicApi route spends from it. */
+  readonly limiter: RateLimiter;
 }
 
 // A workspace access without a permission lets any member in. The handler never sees a workspace id that did not come
@@ -68,6 +84,15 @@ export interface RegisteredRoute {
   readonly looseQuery: boolean;
   /** `web`: the web-client CSRF check runs; `token`: the path token is the credential (the one-click unsubscribe). */
   readonly csrf: "web" | "token";
+  /** Part of the public API: documented, with an output allowlist. */
+  readonly publicApi: boolean;
+}
+
+/** What the generated OpenAPI document says about a public route. */
+interface RouteMeta {
+  readonly summary: string;
+  readonly description?: string;
+  readonly tags?: readonly string[];
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -124,6 +149,13 @@ export interface RouteSpec<
    * a mail client's one-click POST carries neither the origin nor the client header, and no ambient credential.
    */
   readonly csrf?: "token";
+  /**
+   * The route is part of the public API: it appears in the generated document and its answer is `output` parsed, so a key
+   * the schema does not name is dropped. Every other route is hidden from the document and keeps its `{data}` answer.
+   */
+  readonly publicApi?: true;
+  readonly output?: z.ZodType;
+  readonly meta?: RouteMeta;
   readonly status?: 200 | 201;
   readonly handler: (input: Input<B, Q, P, A>) => unknown;
 }
@@ -134,6 +166,7 @@ interface RouteState {
   readonly pool: AppPool;
   readonly logger: Logger;
   readonly routes: RegisteredRoute[];
+  readonly requestLog: RequestLog;
 }
 const states = new WeakMap<App, RouteState>();
 
@@ -144,7 +177,14 @@ export function initRoutes(
   pool: AppPool,
   logger: Logger,
 ): void {
-  states.set(app, { publicOrigin, auth, pool, logger, routes: [] });
+  states.set(app, {
+    publicOrigin,
+    auth,
+    pool,
+    logger,
+    routes: [],
+    requestLog: createRequestLog(pool, logger),
+  });
 }
 
 /** A cookie-only route never reads `Authorization`, so any value in it is a refused credential, not an exemption. */
@@ -384,7 +424,19 @@ async function runScoped(
     method: string,
     run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
   ): Promise<T> => {
-    const outcome = await withScope(state.pool, session.userId, scopeRequest(access, params, method), run);
+    // Let in (or refused for a reason only a member is told), the caller belongs to the workspace; a missing one and
+    // one the caller is outside of are the same not_found and stay out of its log.
+    const inside = (): void => base.c.set("workspaceId", String(params?.[access.workspace]));
+    const outcome = await withScope(
+      state.pool,
+      session.userId,
+      scopeRequest(access, params, method),
+      (tx, scope) => {
+        inside();
+        return run(tx, scope);
+      },
+    );
+    if (!outcome.ok && outcome.denial !== "not_found" && outcome.denial !== "invalid") inside();
     if (!outcome.ok)
       throw new Refusal(DENIALS[outcome.denial], `scope denied: ${outcome.denial}`, {
         ...(outcome.denial === "archived" ? { details: { reason: "workspace_archived" } } : {}),
@@ -429,6 +481,48 @@ const jsonBodyOf = (schema: Shape, optional: boolean) => ({
   content: { "application/json": { schema: schema as never } },
 });
 
+type AnySpec = RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>;
+
+// Only a publicApi route is listed in the generated document; every other route is hidden from it and still served.
+function documentOf(spec: AnySpec) {
+  const ok = spec.status ?? 200;
+  if (!spec.publicApi || !spec.output) return { hide: true, responses: { [ok]: { description: "OK" } } };
+  const json = (schema: z.ZodType) => ({ content: { "application/json": { schema: schema as never } } });
+  return {
+    hide: false,
+    ...(spec.meta ? { summary: spec.meta.summary, description: spec.meta.description } : {}),
+    ...(spec.meta?.tags ? { tags: [...spec.meta.tags] } : {}),
+    responses: {
+      [ok]: { description: "OK", ...json(dataEnvelope(spec.output)) },
+      default: { description: "The error answer", ...json(errorEnvelope) },
+    },
+  };
+}
+
+function answerOf(c: Context<AppEnv>, spec: AnySpec, result: unknown): Response {
+  const status = spec.status ?? 200;
+  if (spec.publicApi && spec.output)
+    return publicAnswer(c, `${spec.method} ${spec.path}`, spec.output, status, result);
+  return result instanceof Response ? result : c.json({ data: result ?? null }, status);
+}
+
+// The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
+function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
+  const middleware: MiddlewareHandler[] = [
+    ...(spec.publicApi ? [logRequests(state.requestLog, spec.path), publicEdge(state.auth.limiter)] : []),
+    ...(spec.cookieOnly || spec.policy === "portal" ? [refuseAuthorization] : []),
+    ...(spec.csrf === "token" ? [] : [csrf(state.publicOrigin)]),
+  ];
+  if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
+  if (spec.rawBody)
+    middleware.push(
+      cancelUnreadBody(state.logger),
+      requireLength,
+      bodyLimit({ maxSize: spec.rawBody.maxBytes, onError: tooLarge }),
+    );
+  return middleware;
+}
+
 export function defineRoute<
   B extends Shape | undefined = undefined,
   Q extends Shape = typeof noInput,
@@ -441,32 +535,25 @@ export function defineRoute<
   if (!spec.looseQuery) assertStrict("query", spec.query);
   assertStrict("params", spec.params);
   assertAccess(spec as never);
-  const middleware: MiddlewareHandler[] = [
-    ...(spec.cookieOnly || spec.policy === "portal" ? [refuseAuthorization] : []),
-    ...(spec.csrf === "token" ? [] : [csrf(state.publicOrigin)]),
-  ];
-  if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
-  if (spec.rawBody)
-    middleware.push(
-      cancelUnreadBody(state.logger),
-      requireLength,
-      bodyLimit({ maxSize: spec.rawBody.maxBytes, onError: tooLarge }),
-    );
+  if (spec.publicApi) assertPublicApi(spec);
   const route = createRoute({
     method: spec.method,
     path: spec.path,
-    middleware,
+    middleware: middlewareOf(state, spec as never),
     request: {
       query: (spec.query ?? noInput) as never,
       ...(spec.params ? { params: spec.params as never } : {}),
       ...(spec.body ? { body: jsonBodyOf(spec.body, spec.optionalBody === true) } : {}),
     },
-    responses: { [spec.status ?? 200]: { description: "OK" } },
+    ...documentOf(spec),
   });
   app.openapi(
     route as never,
     (async (c: Context<AppEnv>) => {
       const cookies = isMemberless(spec.policy) ? [] : await authenticate(state.auth, c, spec.policy);
+      if (spec.publicApi && !isMemberless(spec.policy)) {
+        await spendUser(c, state.auth.limiter, c.get("session").userId);
+      }
       const base = {
         portal: portalOf(state, c),
         body: spec.body ? (validated(c, "json") ?? (spec.optionalBody ? {} : undefined)) : undefined,
@@ -476,9 +563,7 @@ export function defineRoute<
         c,
       };
       const result = await runScoped(state, spec as never, base as Base, c.get("session"));
-      const response =
-        result instanceof Response ? result : c.json({ data: result ?? null }, spec.status ?? 200);
-      return withPolicyHeaders(response, spec.policy, cookies);
+      return withPolicyHeaders(answerOf(c, spec, result), spec.policy, cookies);
     }) as never,
   );
   state.routes.push({
@@ -488,6 +573,7 @@ export function defineRoute<
     access: spec.access,
     looseQuery: spec.looseQuery === true,
     csrf: spec.csrf ?? "web",
+    publicApi: spec.publicApi === true,
   });
 }
 

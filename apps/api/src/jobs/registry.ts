@@ -40,11 +40,18 @@ export type JobQueue = keyof typeof JOB_QUEUES;
 export const PROVIDER_QUEUE_OPTIONS = { retryLimit: 0, policy: "short" } as const;
 
 // Their purge takes the maintenance lock; a window class's does not.
-export const PARTITION_CLASSES = ["audit_logs", "outbox"] as const;
+export const PARTITION_CLASSES = [
+  "audit_logs",
+  "outbox",
+  "api_request_log",
+  "api_request_log_instance",
+] as const;
 
 export const RETENTION_CLASSES = [
   "audit_logs",
   "outbox",
+  "api_request_log",
+  "api_request_log_instance",
   "email_outbox",
   "auth.session",
   "auth.verification",

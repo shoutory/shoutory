@@ -18,6 +18,9 @@
       "default": "./dist/logging/logger.js"
     }
   },
+  "scripts": {
+    "openapi:write": "pnpm -w exec vitest run apps/api/test/contract/openapi.test.ts --project contract --update"
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1161.0",
     "@aws-sdk/s3-request-presigner": "3.1161.0",

@@ -1,0 +1,82 @@
+import type { AppPool } from "@shoutory/db/pool";
+import type { MiddlewareHandler } from "hono";
+import type { AuthSession } from "../../auth/session-check.js";
+import type { Logger } from "../../logging/logger.js";
+import type { AppEnv } from "../../routes/define-route.js";
+
+// The log is a record, not part of the answer: a slow or failing write never reaches the caller, and a database that is
+// struggling is not given an unbounded queue of log writes on top. A slot is freed only when its query settles; the
+// pool's statement timeout is what ends a stuck one.
+const MAX_IN_FLIGHT = 32;
+
+interface Entry {
+  readonly requestId: string;
+  readonly workspaceId: string | undefined;
+  readonly userId: string | undefined;
+  /** The route template, never the path the client sent. */
+  readonly route: string;
+  readonly method: string;
+  readonly status: number;
+  readonly durationMs: number;
+}
+
+export interface RequestLog {
+  /** One row for a request, written after its answer; the caller does not wait for it. */
+  record(entry: Entry): void;
+}
+
+export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
+  let inFlight = 0;
+  return {
+    record(entry) {
+      if (inFlight >= MAX_IN_FLIGHT) {
+        logger.warn(
+          { requestId: entry.requestId, event: "request_log_dropped" },
+          "too many log writes in flight",
+        );
+        return;
+      }
+      inFlight += 1;
+      const user = entry.userId;
+      const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8)", [
+        user === undefined ? null : "user",
+        user ?? null,
+        entry.workspaceId ?? null,
+        entry.route,
+        entry.method,
+        entry.status,
+        entry.durationMs,
+        entry.requestId,
+      ]);
+      void write
+        .catch((error: unknown) => {
+          logger.error(
+            { requestId: entry.requestId, event: "request_log_failed", err: error },
+            "the request log write failed",
+          );
+        })
+        .finally(() => {
+          inFlight -= 1;
+        });
+    },
+  };
+}
+
+/** Wraps a publicApi route from the outside, so every answer is recorded: refusals before authentication included. */
+export const logRequests =
+  (log: RequestLog, template: string): MiddlewareHandler<AppEnv> =>
+  async (c, next) => {
+    const started = performance.now();
+    await next();
+    if (c.get("addressRefused")) return;
+    const session: AuthSession | undefined = c.get("session");
+    log.record({
+      requestId: c.get("requestId"),
+      workspaceId: c.get("workspaceId"),
+      userId: session?.userId,
+      route: template,
+      method: c.req.method,
+      status: c.res.status,
+      durationMs: Math.round(performance.now() - started),
+    });
+  };

@@ -221,6 +221,18 @@ REGISTRY["app.audit_logs"] = {
   seed: [auditRow(WA, OA, "01"), auditRow(WB, OB, "02")],
   insertForB: () => auditRow(WB, OB, "03"),
 };
+// The request log is written by a definer only, like the audit log: the read and planted-INSERT cases run.
+const requestLogRow = (workspace: string, request: string) =>
+  `INSERT INTO app.api_request_log (workspace_id, principal_kind, principal_id, route, method, status, duration_ms,
+     request_id)
+   VALUES ('${workspace}', 'user', '${UA}', '/api/v1/matrix', 'GET', 200, 3, '${request}')`;
+REGISTRY["app.api_request_log"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [requestLogRow(WA, "req-matrix-a"), requestLogRow(WB, "req-matrix-b")],
+  insertForB: () => requestLogRow(WB, "req-matrix-new"),
+};
 const CA = randomUUID();
 const CB = randomUUID();
 const channelRow = (id: string, workspace: string, account: string) =>
@@ -1132,6 +1144,7 @@ const SEED_ORDER = [
   "app.workspace_members",
   "app.invitations",
   "app.audit_logs",
+  "app.api_request_log",
   "app.channels",
   "app.channel_capability_snapshots",
   "app.sync_cursors",

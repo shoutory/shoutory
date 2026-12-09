@@ -13,6 +13,7 @@ import { type AppOptions, createApp } from "../../../src/app.js";
 import { type AuthService, createAuth } from "../../../src/auth/auth.js";
 import { createLogger } from "../../../src/logging/logger.js";
 import { emailLinkAad } from "../../../src/mail/enqueue.js";
+import type { RateLimiter } from "../../../src/public/v1/rate-limit.js";
 import { createEventHub, type EventHub } from "../../../src/realtime/hub.js";
 import { SocialFake } from "./social-fake.js";
 
@@ -312,6 +313,12 @@ export interface FixtureOptions {
   readonly mediaWorkspaceMaxBytes?: number;
   /** The folder the profile picture decoder works in; absent, the app has no profile picture routes. */
   readonly scratchDir?: string;
+  /** Routes a test registers over the framework, in the test app only. */
+  readonly routes?: AppOptions["routes"];
+  /** Proxies whose forwarded address is believed; absent, none is. */
+  readonly trustedProxies?: readonly string[];
+  /** The limiter of the public API in place of the one on the sign-in pool, for an outage of its own. */
+  readonly limiter?: RateLimiter;
   /** The plan limits of the app; absent, the app answers the core self-host value. */
   readonly entitlements?: Entitlements;
   /** The providers and egress client of the channel check; absent, the app has no check route. */
@@ -404,9 +411,10 @@ interface Parts {
 }
 
 // The egress clients a test hands the app: the link shortener's, and the team-chat targets' one bound for each kind;
-// and the instance's mail settings.
+// and the instance's mail settings; and the routes a test registers in its own app.
 function egressOptions(options: FixtureOptions) {
   return {
+    ...(options.routes ? { routes: options.routes } : {}),
     ...(options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {}),
     ...(options.targetFetch ? { targetFetch: options.targetFetch } : {}),
     ...(options.mail ? { mail: options.mail } : {}),
@@ -456,11 +464,11 @@ function buildOn(
   const scratch = options.scratchDir ? { scratchDir: options.scratchDir } : {};
   const app = createApp({
     publicOrigin: ORIGIN,
-    trustedProxies: [],
+    trustedProxies: options.trustedProxies ?? [],
     pool: appPool,
     keys,
     logger,
-    auth,
+    auth: options.limiter ? { ...auth, limiter: options.limiter } : auth,
     ...clock,
     ...(hub ? { events: hub } : {}),
     ...storage,

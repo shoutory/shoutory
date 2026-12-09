@@ -36,7 +36,14 @@ type Scope =
   | "connect_link_callback"
   | "sso_discover_ip"
   | "sso_start_ip"
-  | "branding_check";
+  | "branding_check"
+  | "api_key"
+  | "api_user"
+  | "ip"
+  | "api_validate"
+  | "cimd_fetch_host"
+  | "cimd_fetch_global"
+  | "webhook_test";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;

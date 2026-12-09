@@ -23,6 +23,10 @@ when a row names a category that is not in the list.
 - `secrets`: the client secrets of the provider apps the instance registers, always sealed.
 - `none`: no personal data: settings, counters, queues and bookkeeping.
 
+The request log of the public API (`app.api_request_log` and `app.api_request_log_instance`) holds ids and no
+content: the route template, method, status, duration, request id, and the user and workspace ids. Its rows are not
+removed when a workspace or a user is erased; they stay until their retention ends, 30 days after they were written.
+
 ## Tables
 
 | table | category |
@@ -117,6 +121,8 @@ when a row names a category that is not in the list.
 | `app.channels` | `platform-data` |
 | `app.operation_evidence` | `platform-data` |
 | `app.audit_logs` | `audit` |
+| `app.api_request_log` | `account` |
+| `app.api_request_log_instance` | `account` |
 | `app.audit_heads` | `audit` |
 | `app.audit_exports` | `audit` |
 | `app.data_export_jobs` | `none` |

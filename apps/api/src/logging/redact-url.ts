@@ -11,7 +11,8 @@ const PATH_PREFIXES: ReadonlySet<string> = new Set([
   "unsubscribe",
   "signed",
 ]);
-const QUERY_KEYS: ReadonlySet<string> = new Set([
+// Also the names a public API route refuses in a URL.
+export const QUERY_KEYS: ReadonlySet<string> = new Set([
   "token",
   "code",
   "key",
@@ -20,10 +21,18 @@ const QUERY_KEYS: ReadonlySet<string> = new Set([
   "secret",
   "password",
   "access_token",
+  "access-token",
+  "auth-token",
   "refresh_token",
   "id_token",
   "client_secret",
   "api_key",
+  "apikey",
+  "api-key",
+  "x-api-key",
+  "auth_token",
+  "authorization",
+  "bearer",
   // The page to return to after sign-in; an invitation link rides in it.
   "return-to",
   "x-amz-signature",

@@ -16,6 +16,7 @@ import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { enqueueMail, type MailDeps, type MailInput } from "../mail/enqueue.js";
 import { type AccountSecurityEvent, type MailLocale, mailLocale, requestLocale } from "../mail/templates.js";
+import { createRateLimiter } from "../public/v1/rate-limit.js";
 import type { RouteAuth } from "../routes/define-route.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
@@ -490,6 +491,7 @@ export function createAuth(options: AuthOptions): AuthService {
         );
         return found.rows[0]?.cap ?? null;
       }),
+    limiter: createRateLimiter({ pool: options.pool, pepper: options.pepper }),
     requireStepUp: (session) => stepUp.require(session),
     spendPortalRead: async (address) => {
       await throttle.spendIp("portal_read", address);

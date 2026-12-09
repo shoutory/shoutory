@@ -156,6 +156,24 @@ const RESEAL_WRITE =
 const DEFINERS: Definer[] = [
   { name: "bucket_take", args: "key text, scope text, cost integer", callers: AUTH_APP_WORKER },
   { name: "bucket_state", args: "key text, scope text", callers: AUTH_APP_WORKER },
+  { name: "bucket_policy", args: "scope text", callers: ["shoutory_auth"] },
+  {
+    name: "api_log_write",
+    args: "principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text",
+    callers: ["shoutory_app"],
+  },
+  { name: "api_log_instance_read", args: "max_rows integer", callers: ["shoutory_app"] },
+  { name: "api_rank", args: "ws uuid, who uuid", callers: [] },
+  {
+    name: "idem_begin",
+    args: "workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "idem_finish",
+    args: "workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb",
+    callers: ["shoutory_app"],
+  },
   {
     name: "step_up_record",
     args: "session_id uuid, user_id uuid, method text",
@@ -1874,6 +1892,23 @@ describe("row security catalog: definers", () => {
 
 describe("row security catalog: what the definer role may do to the tenancy tables", () => {
   const owner = useOwnerPool();
+
+  it("carry one read purpose for the API definers: api_rank, not one per definer", async () => {
+    const found = await owner().query(
+      `SELECT c.relname AS tbl, p.polname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+       WHERE c.relnamespace = 'app'::regnamespace
+         AND c.relname IN ('workspaces', 'workspace_members', 'organization_members', 'roles')
+         AND (SELECT oid FROM pg_roles WHERE rolname = 'shoutory_definer') = ANY (p.polroles)
+         AND pg_get_expr(p.polqual, p.polrelid) ~ $1 ORDER BY 1, 2`,
+      ["'(api_log_write|idem_begin|idem_finish|api_rank)'"],
+    );
+    expect(found.rows).toEqual(
+      ["organization_members", "roles", "workspace_members", "workspaces"].map((tbl) => ({
+        tbl,
+        policy: "api_rank_select",
+      })),
+    );
+  });
 
   // The definers read and create rows. The table-level DELETEs are a member's removal and the purge of a workspace or
   // an organization, which deletes under its own purpose; an UPDATE is a column grant (a member's role, and the id

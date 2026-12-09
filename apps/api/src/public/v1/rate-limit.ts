@@ -1,0 +1,146 @@
+import type { SealedSecret } from "@shoutory/core/crypto";
+import { pepperDigest } from "@shoutory/core/crypto/digest";
+import type { AppPool } from "@shoutory/db/pool";
+import { ipSubject } from "../../auth/throttle.js";
+import { Refusal } from "../../errors/refusal.js";
+
+type LimiterScope = "ip" | "api_user";
+
+/** One bucket as the response headers state it. */
+export interface Reading {
+  readonly name: LimiterScope;
+  readonly capacity: number;
+  readonly windowSeconds: number;
+  readonly remaining: number;
+}
+
+interface Policy {
+  readonly capacity: number;
+  readonly windowSeconds: number;
+}
+
+interface Taken {
+  readonly allowed: boolean;
+  readonly remaining: number;
+  readonly retry_after_seconds: number;
+}
+
+const UNAVAILABLE_WAIT_SECONDS = 5;
+
+/** A refusal that also carries the buckets it read, so the answer can still say what the limits are. */
+export class LimitRefusal extends Refusal {
+  constructor(
+    code: "too_many_requests" | "service_unavailable",
+    message: string,
+    readonly readings: readonly Reading[],
+    options: { readonly retryAfterSeconds?: number; readonly cause?: unknown } = {},
+  ) {
+    super(code, message, options);
+    this.name = "LimitRefusal";
+  }
+}
+
+/** A database that cannot answer refuses too: the limiter never lets a call pass unmeasured. */
+export interface RateLimiter {
+  /** One token from the address bucket, for the step before a request is authenticated. */
+  spendAddress(address: string): Promise<readonly Reading[]>;
+  /** One token from the signed-in user's bucket, after the address one: `prior` is what that step read. */
+  spendUser(userId: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
+}
+
+interface Buckets {
+  policyOf(scope: LimiterScope): Promise<Policy>;
+  known(scope: LimiterScope): Policy | undefined;
+  take(scope: LimiterScope, subject: string): Promise<Taken>;
+}
+
+// The numbers live in the database only; each is read once per scope and kept, since a limit is a constant.
+function createBuckets(pool: AppPool, pepper: SealedSecret): Buckets {
+  const policies = new Map<LimiterScope, Policy>();
+  return {
+    async policyOf(scope) {
+      const cached = policies.get(scope);
+      if (cached !== undefined) return cached;
+      const found = await pool.query("SELECT * FROM app.bucket_policy($1)", [scope]);
+      const row = found.rows[0] as { capacity: number; refill_seconds: number };
+      const policy = { capacity: row.capacity, windowSeconds: row.refill_seconds };
+      policies.set(scope, policy);
+      return policy;
+    },
+    known: (scope) => policies.get(scope),
+    async take(scope, subject) {
+      const key = pepperDigest(pepper, scope, subject);
+      const answer = await pool.query("SELECT * FROM app.bucket_take($1, $2, 1)", [key, scope]);
+      return answer.rows[0] as Taken;
+    },
+  };
+}
+
+export function createRateLimiter(deps: { pool: AppPool; pepper: SealedSecret }): RateLimiter {
+  const buckets = createBuckets(deps.pool, deps.pepper);
+
+  async function spendOne(scope: LimiterScope, subject: string, readings: Reading[]): Promise<void> {
+    const policy = await buckets.policyOf(scope);
+    const taken = await buckets.take(scope, subject);
+    readings.push({ name: scope, ...policy, remaining: taken.remaining });
+    if (!taken.allowed) {
+      throw new LimitRefusal("too_many_requests", `bucket ${scope} is empty`, readings, {
+        retryAfterSeconds: Math.max(1, taken.retry_after_seconds),
+      });
+    }
+  }
+
+  // Only the buckets whose limits are already known can be named; none of them has a token to count on.
+  const unreadable = (scopes: readonly LimiterScope[]): Reading[] =>
+    scopes.flatMap((name) => {
+      const policy = buckets.known(name);
+      return policy === undefined ? [] : [{ name, ...policy, remaining: 0 }];
+    });
+
+  // A refusal of a bucket passes as it is; anything else, a database that cannot answer included, refuses as unavailable.
+  async function guarded(scopes: readonly LimiterScope[], work: () => Promise<void>): Promise<void> {
+    try {
+      await work();
+    } catch (error) {
+      if (error instanceof LimitRefusal) throw error;
+      throw new LimitRefusal("service_unavailable", "the rate limiter could not answer", unreadable(scopes), {
+        retryAfterSeconds: UNAVAILABLE_WAIT_SECONDS,
+        cause: error,
+      });
+    }
+  }
+
+  return {
+    async spendAddress(address) {
+      const readings: Reading[] = [];
+      await guarded(["ip"], () => spendOne("ip", ipSubject(address), readings));
+      return readings;
+    },
+    async spendUser(userId, prior) {
+      const readings = [...prior];
+      await guarded(["ip", "api_user"], () => spendOne("api_user", userId, readings));
+      return readings;
+    },
+  };
+}
+
+const item = (name: string, params: string): string => `"${name}";${params}`;
+
+// The policy and the current limit as the IETF draft names them (draft-ietf-httpapi-ratelimit-headers-12: items are
+// strings, q is the quota and w its window for a policy; a is the quota available and w the window for a limit), and
+// the three older X- fields from the bucket with the least left, reset in seconds until it is full again.
+export function rateLimitHeaders(readings: readonly Reading[]): Record<string, string> {
+  const [first, ...rest] = readings;
+  if (first === undefined) return {};
+  const tightest = rest.reduce((least, next) => (next.remaining < least.remaining ? next : least), first);
+  const reset = Math.ceil(
+    ((tightest.capacity - tightest.remaining) * tightest.windowSeconds) / tightest.capacity,
+  );
+  return {
+    "RateLimit-Policy": readings.map((r) => item(r.name, `q=${r.capacity};w=${r.windowSeconds}`)).join(", "),
+    RateLimit: readings.map((r) => item(r.name, `a=${r.remaining};w=${r.windowSeconds}`)).join(", "),
+    "X-RateLimit-Limit": String(tightest.capacity),
+    "X-RateLimit-Remaining": String(tightest.remaining),
+    "X-RateLimit-Reset": String(reset),
+  };
+}

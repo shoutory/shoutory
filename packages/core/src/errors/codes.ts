@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const errorCodeSchema = z.enum([
   "validation_failed",
+  "credential_in_url",
   "payload_too_large",
   "unsupported_media_type",
   "not_found",
