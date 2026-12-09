@@ -227,6 +227,7 @@ const DEFINERS: Definer[] = [
   },
   { name: "audit_immutable", args: "", callers: [], helper: true },
   { name: "resolve_workspace_access", args: "", callers: ["shoutory_app"] },
+  { name: "resolve_workspace_access_one", args: "ws uuid", callers: ["shoutory_app"] },
   { name: "my_workspaces", args: "lim integer, after uuid", callers: ["shoutory_app"] },
   { name: "my_organizations", args: "lim integer, after uuid", callers: ["shoutory_app"] },
   {

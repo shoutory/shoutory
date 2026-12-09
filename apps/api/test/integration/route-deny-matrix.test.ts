@@ -611,15 +611,17 @@ describe("create limits", () => {
     return bulk;
   };
 
-  it.each([
-    ["a workspace route", (cookie: string, first: string) => call(cookie, first, "GET")],
-    ["GET /workspaces", (cookie: string) => fx.request(WORKSPACES, { headers: { cookie } })],
-  ])("a caller who reaches 501 workspaces gets 409 limit_reached on %s, never 500", async (_label, send) => {
-    const { cookie, first } = await seedBulk();
-    const answer = await send(cookie, first);
+  it("a caller who reaches 501 workspaces gets 409 limit_reached on GET /workspaces, never 500", async () => {
+    const { cookie } = await seedBulk();
+    const answer = await fx.request(WORKSPACES, { headers: { cookie } });
     expect(answer.status).toBe(409);
     expect((await errorOf(answer)).code).toBe("limit_reached");
     expect(answer.headers.get("retry-after")).toBeNull();
+  });
+
+  it("a caller who reaches 501 workspaces can still open one workspace route", async () => {
+    const { cookie, first } = await seedBulk();
+    expect((await call(cookie, first, "GET")).status).toBe(200);
   });
 });
 

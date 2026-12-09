@@ -37,11 +37,20 @@ const DEFINER_DENIALS: Readonly<Record<string, ScopeDenial>> = {
   "54000": "limit_reached",
 };
 
-async function resolveAccess(tx: TenantTx): Promise<ResolvedAccess[]> {
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// The whole set when no workspace is named, else only that workspace.
+async function resolveAccess(tx: TenantTx, workspaceId?: string): Promise<ResolvedAccess[]> {
   try {
-    const found = await tx.query<ResolvedAccess>(
-      "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access()",
-    );
+    const found =
+      workspaceId === undefined
+        ? await tx.query<ResolvedAccess>(
+            "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access()",
+          )
+        : await tx.query<ResolvedAccess>(
+            "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access_one($1::uuid)",
+            [workspaceId],
+          );
     return found.rows;
   } catch (error) {
     const state = (error as { code?: unknown }).code;
@@ -165,9 +174,11 @@ export async function withScope<T>(
   request: ScopeRequest,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
 ): Promise<ScopeResult<T>> {
+  if (!CANONICAL_UUID.test(request.target)) return { ok: false, denial: "not_found" };
   try {
     const value = await withTenant(pool, { principalKind: "user", principalId }, async (tx) => {
-      const minted = mintScope(await resolveAccess(tx), principalId, request.target, request.permission);
+      const rows = await resolveAccess(tx, request.target);
+      const minted = mintScope(rows, principalId, request.target, request.permission);
       if (minted.kind !== "granted") throw new Denied(minted.kind);
       await narrow(tx, minted.scope, request.write);
       return run(tx, minted.scope);

@@ -247,12 +247,12 @@ describe("a database error on a tick", () => {
     expect(stream.status).toBe(200);
     // A missing function is an error of the database, not an answer of the definer, so it is not a denial.
     const rename = (from: string, to: string) =>
-      fx.admin((client) => client.query(`ALTER FUNCTION app.${from}() RENAME TO ${to}`));
-    await rename("resolve_workspace_access", "resolve_workspace_access_away");
+      fx.admin((client) => client.query(`ALTER FUNCTION app.${from}(uuid) RENAME TO ${to}`));
+    await rename("resolve_workspace_access_one", "resolve_workspace_access_one_away");
     try {
       expect(await stream.ended(3_000)).toBe(true);
     } finally {
-      await rename("resolve_workspace_access_away", "resolve_workspace_access");
+      await rename("resolve_workspace_access_one_away", "resolve_workspace_access_one");
     }
     const failed = stream.frames().find((frame) => frame.event === "error");
     expect(JSON.parse(failed?.data ?? "{}")).toEqual({ code: "stream_failed" });
