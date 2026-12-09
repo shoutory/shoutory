@@ -54,7 +54,8 @@ function worldOf(over = {}) {
     control: async (body) => {
       log.push(["control", body]);
       seenRequests += 1;
-      return body.do === "state" ? { discord: { requests: seenRequests } } : {};
+      // `requests` is the simulators' retained list, full and no longer rising; `requestsSeen` is the count of all.
+      return body.do === "state" ? { discord: { requests: 1000, requestsSeen: seenRequests } } : {};
     },
     k6Calls,
     k6Invoke: async (options) => {
@@ -346,6 +347,29 @@ test("fault: the 429 and 503 answers the ledger recorded are counted in the phas
   assert.equal(run.rows.find((one) => one.name === "fault answers served by the fault").value, 5);
 });
 
+test("fault: a moment that has already passed is waited for by no negative sleep", async () => {
+  const sleeps = [];
+  const base = worldOf();
+  const world = worldOf({
+    world: {
+      sleep: (ms) => {
+        sleeps.push(ms);
+        return base.sleep(Math.max(0, ms));
+      },
+      k6Invoke: async () => {
+        for (const end = Date.now() + 20; Date.now() < end; );
+        return { stages: [stage(40)], scenarios: { browsing: { stages: [stage(40)] } } };
+      },
+    },
+  });
+  await faultPhase(runOf(FAULT), world);
+  assert.ok(sleeps.length > 0);
+  assert.ok(
+    sleeps.every((ms) => ms >= 0),
+    `slept ${Math.min(...sleeps)} ms`,
+  );
+});
+
 test("fault: a fault that never answered 429 or 503 did not land, and fails the phase", async () => {
   const world = worldOf({ answers: { "a.http_status IN (429, 503)": [] } });
   await assert.rejects(
@@ -422,14 +446,25 @@ test("fault: the API's windows, the second network and the drain pass, and the h
   );
 });
 
+test("fault: the arming goes on, 429 then 503, when the simulators' retained request list is full", async () => {
+  const world = worldOf();
+  await faultPhase(runOf({ leadSeconds: 0, faultSeconds: 3, tailSeconds: 7 }), world);
+  const arms = controlled(world).filter((body) => body.do === "arm" && body.provider === "discord");
+  assert.ok(arms.length >= 2, "a full retained list does not stop the re-arming");
+  assert.deepEqual(
+    arms.slice(0, 2).map((body) => body.fault.status),
+    [429, 503],
+  );
+});
+
 test("fault: the drain is sampled beside the load, from the release, and each sample is kept in the detail", async () => {
   const run = runOf(FAULT);
   const open = [
     [
-      ["pending", "5"],
-      ["retry_wait", "2"],
+      ["pending", "5", "0"],
+      ["retry_wait", "11", "9"],
     ],
-    [["pending", "1"]],
+    [["pending", "1", "0"]],
     [],
   ];
   let k6Ended = false;
@@ -456,6 +491,57 @@ test("fault: the drain is sampled beside the load, from the release, and each sa
   );
   assert.ok(detail.drainSamples.every((one) => Number.isInteger(one.seconds)));
   assert.equal(detail.drain.pass, true);
+});
+
+test("fault: the open operations and the provider pauses are kept at the release and at the end, bounded and without ids", async () => {
+  const run = runOf(FAULT);
+  const world = worldOf();
+  const others = world.rows;
+  const snapshotAnswers = [
+    [
+      "o.attempt_count",
+      [
+        ["retry_wait", "2", "299", "429 rate_limited"],
+        ["pending", "0", "", ""],
+      ],
+    ],
+    ["FROM app.rate_buckets WHERE paused_until", [["provider_send", "2", "rate_limited"]]],
+  ];
+  world.rows = (sql) => {
+    const own = snapshotAnswers.find(([part]) => sql.includes(part));
+    if (!own) return others(sql);
+    world.asked.push(sql);
+    return own[1];
+  };
+  await faultPhase(run, world);
+  const { openOperations } = run.written.find(([file]) => file === "fault.json")[1];
+  assert.equal(openOperations.length, 2, "one snapshot at the release and one at the end");
+  assert.deepEqual(openOperations[0].operations, [
+    { state: "retry_wait", attempts: 2, nextAttemptInSeconds: 299, lastCommit: "429 rate_limited" },
+    { state: "pending", attempts: 0, nextAttemptInSeconds: null, lastCommit: null },
+  ]);
+  assert.deepEqual(openOperations[0].pauses, [
+    { scope: "provider_send", endsInSeconds: 2, reason: "rate_limited" },
+  ]);
+  const asked = world.asked.filter(
+    (sql) => sql.includes("o.attempt_count") || sql.includes("paused_until >"),
+  );
+  for (const sql of asked) {
+    assert.match(sql, /LIMIT 300/);
+    assert.doesNotMatch(sql, /external_id|permalink|payload|response_excerpt|request_fingerprint|\bkey\b/);
+  }
+});
+
+test("fault: the lateness is asked only for the operations due since the phase began", async () => {
+  const world = worldOf();
+  const before = Date.now();
+  await faultPhase(runOf(FAULT), world);
+  const asked = world.asked.filter((sql) => sql.includes("percentile_cont"));
+  assert.equal(asked.length, 2);
+  for (const sql of asked) {
+    const since = Number(/o\.due_at >= to_timestamp\(([\d.]+)\)/.exec(sql)?.[1]) * 1000;
+    assert.ok(since >= before - 1 && since <= Date.now(), "the bound is the phase's start");
+  }
 });
 
 test("fault: no workspace on the second network asks the database about none and is a miss", async () => {

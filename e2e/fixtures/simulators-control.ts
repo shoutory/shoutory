@@ -12,6 +12,7 @@ interface Provider {
   effects(): number;
   stored(): readonly unknown[];
   readonly requests: readonly unknown[];
+  requestsSeen(): number;
   readonly issued?: readonly string[];
 }
 
@@ -95,6 +96,7 @@ function stateOf(world: World): Record<string, unknown> {
         effects: one.effects(),
         stored: one.stored(),
         requests: one.requests.length,
+        requestsSeen: one.requestsSeen(),
         issued: one.issued ?? [],
       },
     ]),

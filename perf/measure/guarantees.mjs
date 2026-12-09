@@ -242,8 +242,19 @@ export function faultRows({ other, windows }) {
 }
 
 /**
- * The queue drained when a sample taken after the release shows no operation open, within five minutes of it. Each sample is
- * the seconds since the release and the open count by state; the value is the first empty sample's time, null when none was.
+ * The open operations that are due, by state. Each row is the state, how many are open and how many of those wait for a
+ * next attempt that has not come: the product's back-off ladder is by design, so an operation waiting out a step is not late.
+ */
+export function dueOpen(rows) {
+  const due = Object.entries(
+    Object.fromEntries(rows.map(([state, open, waiting]) => [state, Number(open) - Number(waiting)])),
+  ).filter(([, count]) => count > 0);
+  return Object.fromEntries(due);
+}
+
+/**
+ * The queue drained when a sample taken after the release shows no due operation open, within five minutes of it. Each sample is
+ * the seconds since the release and the due count by state (`dueOpen`); the value is the first empty sample's time, null when none was.
  */
 export function drainRow({ samples }) {
   const empty = samples.find((one) => Object.values(one.open).every((count) => count === 0));

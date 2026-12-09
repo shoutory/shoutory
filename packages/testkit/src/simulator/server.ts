@@ -28,6 +28,8 @@ export interface Simulator {
   readonly faults: FaultQueue;
   /** Raw, for assertions; never written to disk (the scrubber does that). */
   readonly requests: readonly SimRequest[];
+  /** How many requests were ever seen; `requests` keeps only the newest, so its length stops rising. */
+  requestsSeen(): number;
   /** A late effect counts once it has happened. */
   effects(): number;
   settle(): Promise<void>;
@@ -59,6 +61,7 @@ interface State {
   readonly context: SimContext;
   readonly before: ((route: string) => void | Promise<void>) | undefined;
   effects: number;
+  requestsSeen: number;
 }
 
 export interface SimulatorOptions {
@@ -144,6 +147,7 @@ async function handle(state: State, request: IncomingMessage, response: ServerRe
     headers: plainHeaders(request),
     body,
   };
+  state.requestsSeen += 1;
   state.requests.push(seen);
   if (state.requests.length > MAX_RECORDED_REQUESTS) state.requests.shift();
   await state.before?.(route.key);
@@ -167,6 +171,7 @@ export async function startSimulator(routes: Routes, options: SimulatorOptions =
       },
     },
     effects: 0,
+    requestsSeen: 0,
   };
   const server = createServer((request, response) => {
     handle(state, request, response).catch(() => response.socket?.destroy());
@@ -176,6 +181,7 @@ export async function startSimulator(routes: Routes, options: SimulatorOptions =
     url: `http://127.0.0.1:${port}`,
     faults: state.faults,
     requests: state.requests,
+    requestsSeen: () => state.requestsSeen,
     effects: () => state.effects,
     settle: async () => {
       await Promise.all([...state.late]);

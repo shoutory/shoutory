@@ -5,6 +5,7 @@ import { burstWork } from "../queue-load.mjs";
 import {
   burstRows,
   drainRow,
+  dueOpen,
   faultLandedRow,
   faultRows,
   faultStep,
@@ -413,6 +414,45 @@ const DRAINS = [
     expected: { value: null, pass: false },
   },
 ];
+
+// Rows are [state, open, of them waiting for a next attempt that has not come].
+const DUE = [
+  {
+    why: "operations in retry_wait whose next attempt has not come are not late and are not counted",
+    rows: [["retry_wait", "125", "125"]],
+    want: {},
+  },
+  {
+    why: "a retry_wait operation whose next attempt has passed is due and is counted",
+    rows: [["retry_wait", "10", "4"]],
+    want: { retry_wait: 6 },
+  },
+  {
+    why: "pending and in-flight operations are always due",
+    rows: [
+      ["pending", "39", "0"],
+      ["claimed", "2", "0"],
+    ],
+    want: { pending: 39, claimed: 2 },
+  },
+];
+
+for (const { why, rows, want } of DUE) {
+  test(`fault drain, due operations: ${why}`, () => {
+    assert.deepEqual(dueOpen(rows), want);
+  });
+}
+
+test("fault drain: a due operation stuck to the five-minute sample fails, while operations waiting out their back-off do not", () => {
+  const rows = [["retry_wait", "125", "125"]];
+  const waiting = [0, 100, 300].map((seconds) => ({ seconds, open: dueOpen(rows) }));
+  assert.equal(drainRow({ samples: waiting }).pass, true);
+  const stuck = [0, 100, 300].map((seconds) => ({
+    seconds,
+    open: dueOpen([...rows, ["pending", "39", "0"]]),
+  }));
+  assert.equal(drainRow({ samples: stuck }).pass, false);
+});
 
 for (const { why, samples, expected } of DRAINS) {
   test(`fault drain, judged from the samples: ${why}`, () => {

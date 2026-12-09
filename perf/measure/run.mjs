@@ -44,11 +44,14 @@ import {
 } from "./k6.mjs";
 import { neighbourPhase } from "./neighbour.mjs";
 import {
+  boundedServiceLog,
   diff,
+  logOrRefusal,
   overlaySql,
   recordLoss,
   resetStatements,
   snapshot,
+  stackSecrets,
   startSampler,
   topStatements,
 } from "./observe.mjs";
@@ -129,7 +132,9 @@ const SCALES = {
     },
   },
 };
-const DEFAULT_RECOVERY_RATE = 40;
+const DEFAULT_RECOVERY_RATE = 30;
+// What the artifact keeps of each service's log: the newest lines without the access lines, and never more than 4 MB.
+const SERVICE_LOG_BOUND = { lines: 20_000, bytes: 4_000_000 };
 const SECOND_NETWORK_CHANNELS = 5;
 // What this run does not do, each with its reason: the first is the profile phase.
 const NOT_RUN = [
@@ -855,7 +860,19 @@ function saveStackLogs(run, world) {
   const text = parts
     .map(([title, one]) => `== ${title} (exit ${one.status})\n${one.stdout}${one.stderr}`)
     .join("\n");
-  writeFileSync(join(run.out, "logs", "stack.log"), text);
+  // The artifact is public: a text that holds one of the stack's secrets is replaced by a refusal naming it.
+  const secrets = stackSecrets(world.stack.env);
+  writeFileSync(join(run.out, "logs", "stack.log"), logOrRefusal(text, secrets));
+  for (const service of ["shoutory", "worker"]) {
+    const id = inStack(["ps", "--all", "-q", service]).stdout.trim().split("\n")[0];
+    if (!id) continue;
+    const whole = spawnSync("docker", ["logs", "--timestamps", id], {
+      encoding: "utf8",
+      maxBuffer: 256 << 20,
+    });
+    const kept = boundedServiceLog(`${whole.stdout}${whole.stderr}`, SERVICE_LOG_BOUND);
+    writeFileSync(join(run.out, "logs", `${service}.log`), logOrRefusal(kept, secrets));
+  }
 }
 
 const unhealthy = (run) => run.phases.some((one) => one.status === "failed" || one.status === "incomplete");

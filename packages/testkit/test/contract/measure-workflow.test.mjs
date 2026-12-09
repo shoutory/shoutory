@@ -40,7 +40,14 @@ test("measure.yml reads every input with a fallback, so a scheduled run is the s
   );
   assert.match(text, /inputs\.suite \|\| 'soak'/);
   assert.match(text, /inputs\.scale \|\| 'full'/);
-  assert.match(text, /inputs\.recovery_rate \|\| 40/);
+  assert.match(text, /inputs\.recovery_rate \|\| 30/);
+});
+
+test("the recovery rate default is one number in the run script, the input default and the fallback", () => {
+  const inScript = Number(/const DEFAULT_RECOVERY_RATE = (\d+);/.exec(read("perf/measure/run.mjs"))?.[1]);
+  const inInput = workflow().on.workflow_dispatch.inputs.recovery_rate.default;
+  const inFallback = Number(/inputs\.recovery_rate \|\| (\d+)/.exec(read(MEASURE))?.[1]);
+  assert.deepEqual([inInput, inFallback], [inScript, inScript]);
 });
 
 test("measure.yml grants no permission at the top and contents read to its one job", () => {

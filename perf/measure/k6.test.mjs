@@ -542,14 +542,17 @@ const RUN_ENDS = [
 
 for (const row of RUN_ENDS) {
   test(`runScenario: ${row.why}`, async () => {
+    const lines = [];
     const result = await runScenario({
       command: process.execPath,
       args: ["-e", "process.exit(0)"],
       name: "measure-k6-test",
       read: () => MIXED_RESULT,
+      log: (line) => lines.push(line),
       ...row.options,
     });
     assert.deepEqual(result.breakpoint, row.want);
     assert.equal(result.scenario, "recovery");
+    assert.equal(lines.length, row.want === null ? 0 : 1, "a run with no breakpoint logs no breakpoint line");
   });
 }

@@ -8,6 +8,7 @@ import {
   burstRows,
   commitsAfterRow,
   drainRow,
+  dueOpen,
   faultLandedRow,
   faultRows,
   faultStep,
@@ -24,7 +25,7 @@ import {
 import { maxVusFor, mixedPlan } from "./k6.mjs";
 import { failedRow } from "./phases.mjs";
 
-const until = (world, at) => world.sleep(at - Date.now());
+const until = (world, at) => world.sleep(Math.max(0, at - Date.now()));
 const FAULT_API_RATE = 10;
 const DRAIN_POLL_MS = 5000;
 const DRAIN_LIMIT_MS = 300_000;
@@ -36,9 +37,20 @@ const UUID = /^[0-9a-f-]{36}$/;
 // A row that was not run has no `pass` and is reported as not run, never as failed.
 const failedRows = (rows) => rows.filter((one) => !one.notRun && !one.pass).map((one) => one.name);
 
+// The run log's one line per phase: its verdict and, for each failed row, the value against its limit.
+const verdictLine = (name, rows) => {
+  const failed = rows.filter((one) => !one.notRun && !one.pass);
+  if (failed.length === 0) return `${name}: held (${rows.length} rows)\n`;
+  const each = failed.map(
+    (one) => `${one.name} ${one.value} (limit ${one.limit ?? "none"} ${one.unit ?? ""})`,
+  );
+  return `${name}: broke ${failed.length} of ${rows.length} rows: ${each.join("; ")}\n`;
+};
+
 function finish(run, name, rows, detail) {
   run.rows.push(...rows);
   run.write(`${name}.json`, { rows, ...detail });
+  process.stderr.write(verdictLine(name, rows));
   const failed = failedRows(rows);
   if (failed.length > 0) throw new Error(`${name} broke a guarantee: ${failed.join(", ")}`);
 }
@@ -232,10 +244,10 @@ async function runFaults(world, startedAt, plan) {
     for (let at = 0; at <= plan.seconds; at += 1) {
       await until(world, startedAt + at * 1000);
       const { discord } = await world.control({ do: "state" });
-      const step = faultStep({ ...plan, at, requests: discord.requests, armedAtRequests, arms });
+      const step = faultStep({ ...plan, at, requests: discord.requestsSeen, armedAtRequests, arms });
       for (const body of step.calls) await world.control(body);
       if (step.armed) {
-        armedAtRequests = discord.requests;
+        armedAtRequests = discord.requestsSeen;
         arms += 1;
       }
     }
@@ -284,15 +296,65 @@ async function publishLoop(world, stop) {
   return failed;
 }
 
+const SNAPSHOT_ROWS = 300;
+const orNull = (text) => (text === "" || text === undefined ? null : text);
+
+// The faulted network's open operations (their state, attempts, seconds to the next attempt and the last commit's status and
+// error class) and the provider pauses still running, so the cause of a slow drain is read from the run. Ids, keys, texts
+// and links are never selected, and the lists are bounded.
+function operationSnapshot(world, seconds) {
+  const ids = world.targets.map((one) => one.workspace).filter((id) => UUID.test(id));
+  const operations =
+    ids.length === 0
+      ? []
+      : world.rows(
+          `SELECT o.state, o.attempt_count, round(extract(epoch FROM o.next_attempt_at - clock_timestamp())),
+                  (SELECT concat_ws(' ', a.http_status, a.error_class) FROM app.operation_attempts a
+                    WHERE a.operation_id = o.id AND a.step = 'commit' ORDER BY a.attempt_no DESC LIMIT 1)
+             FROM app.operations o
+            WHERE o.workspace_id IN (${ids.map((id) => `'${id}'`).join(", ")}) AND o.state IN ${OPEN_STATES}
+            ORDER BY o.next_attempt_at NULLS FIRST LIMIT ${SNAPSHOT_ROWS}`,
+        );
+  const pauses = world.rows(
+    `SELECT scope, round(extract(epoch FROM paused_until - clock_timestamp())), pause_reason
+       FROM app.rate_buckets WHERE paused_until > clock_timestamp() ORDER BY paused_until DESC LIMIT ${SNAPSHOT_ROWS}`,
+  );
+  return {
+    seconds,
+    operations: operations.map(([state, attempts, nextIn, last]) => ({
+      state,
+      attempts: Number(attempts),
+      nextAttemptInSeconds: orNull(nextIn) === null ? null : Number(nextIn),
+      lastCommit: orNull(last),
+    })),
+    pauses: pauses.map(([scope, endsIn, reason]) => ({
+      scope,
+      endsInSeconds: Number(endsIn),
+      reason: orNull(reason),
+    })),
+  };
+}
+
 // From the release, beside the load, every few seconds: the seconds since the release and the open operations by state,
 // until none is open or five minutes have passed. The samples are the evidence the drain is judged from.
-async function drainSamples(world, releasedAt, samples) {
+async function drainSamples(world, releasedAt, samples, snapshots) {
   await until(world, releasedAt);
+  const snap = () => snapshots.push(operationSnapshot(world, Math.round((Date.now() - releasedAt) / 1000)));
+  snap();
+  try {
+    await sampleDrain(world, releasedAt, samples);
+  } finally {
+    snap();
+  }
+}
+
+async function sampleDrain(world, releasedAt, samples) {
   while (Date.now() - releasedAt <= DRAIN_LIMIT_MS) {
-    const open = Object.fromEntries(
-      world
-        .rows(`SELECT state, count(*) FROM app.operations WHERE state IN ${OPEN_STATES} GROUP BY state`)
-        .map(([state, count]) => [state, Number(count)]),
+    const open = dueOpen(
+      world.rows(
+        `SELECT state, count(*), count(*) FILTER (WHERE state = 'retry_wait' AND next_attempt_at > clock_timestamp())
+           FROM app.operations WHERE state IN ${OPEN_STATES} GROUP BY state`,
+      ),
     );
     samples.push({ seconds: Math.round((Date.now() - releasedAt) / 1000), open });
     if (Object.keys(open).length === 0) break;
@@ -316,15 +378,16 @@ const faultAnswers = (world, since) => {
   );
 };
 
-// How late the commits of these workspaces ended; null when there are no workspaces to ask about.
-const latenessOf = (world, targets) => {
+// How late the commits of these workspaces ended for the operations due since `since` (a time in ms), so the posts of the
+// phases before it do not count; null when there are no workspaces to ask about.
+const latenessOf = (world, targets, since) => {
   const ids = targets.map((one) => one.workspace).filter((id) => UUID.test(id));
   if (ids.length === 0) return null;
   return faultDetail(
     world.rows(
       `SELECT count(*), round(percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM a.finished_at - o.due_at))::numeric, 1)
          FROM app.operations o JOIN app.operation_attempts a ON a.operation_id = o.id AND a.step = 'commit' AND a.finished_at IS NOT NULL
-        WHERE o.workspace_id IN (${ids.map((id) => `'${id}'`).join(", ")})`,
+        WHERE o.workspace_id IN (${ids.map((id) => `'${id}'`).join(", ")}) AND o.due_at >= to_timestamp(${since / 1000})`,
     ),
   );
 };
@@ -340,7 +403,8 @@ export async function faultPhase(run, world) {
     duration: "10s",
     target: FAULT_API_RATE,
   }));
-  const startedAt = Date.now() + g.leadSeconds * 1000;
+  const began = Date.now();
+  const startedAt = began + g.leadSeconds * 1000;
   const releasedAt = startedAt + g.faultSeconds * 1000;
   const plan = { seconds: g.faultSeconds, holdAt: Math.round(g.faultSeconds / 3), holdSeconds: 15 };
   const k6 = world.k6Invoke({
@@ -349,17 +413,18 @@ export async function faultPhase(run, world) {
     abort: false,
   });
   const samples = [];
+  const snapshots = [];
   let outcome;
   try {
     outcome = await alongside(world, "fault", [
       k6,
       publishLoop(world, releasedAt),
       runFaults(world, startedAt, plan),
-      drainSamples(world, releasedAt, samples),
+      drainSamples(world, releasedAt, samples, snapshots),
     ]);
   } catch (error) {
     // The samples taken beside a run that failed are kept, and the drain is judged on them.
-    run.write("fault.json", { failed: error.message, drainSamples: samples });
+    run.write("fault.json", { failed: error.message, drainSamples: samples, openOperations: snapshots });
     run.rows.push(drainRow({ samples }), failedRow("fault", error.message));
     throw error;
   }
@@ -368,7 +433,7 @@ export async function faultPhase(run, world) {
   const inFault = windowsOf({ scenarios: { browsing: result } }).filter(
     (one) => one.start >= g.leadSeconds && one.start < g.leadSeconds + g.faultSeconds,
   );
-  const other = latenessOf(world, world.otherTargets);
+  const other = latenessOf(world, world.otherTargets, began);
   const faultsLanded = faultAnswers(world, startedAt);
   const rows = [
     ...faultRows({ other, windows: inFault }),
@@ -379,10 +444,11 @@ export async function faultPhase(run, world) {
   finish(run, "fault", rows, {
     faultsLanded,
     failedPosts: failedPosts.length,
-    faulted: latenessOf(world, world.targets),
+    faulted: latenessOf(world, world.targets, began),
     other,
     drain,
     drainSamples: samples,
+    openOperations: snapshots,
   });
 }
 

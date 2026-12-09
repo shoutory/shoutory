@@ -30,7 +30,7 @@ on:
       recovery_rate:
         description: guarantees only, the total sessions a second the recovery phase starts from; it halves it until a hold as long as the one before the kill is within the limits (not taken from a capacity run)
         type: number
-        default: 40
+        default: 30
 
 permissions: {}
 
@@ -74,7 +74,7 @@ jobs:
         env:
           SCALE: ${{ inputs.scale || 'full' }}
           SUITE: ${{ inputs.suite || 'soak' }}
-          RECOVERY_RATE: ${{ inputs.recovery_rate || 40 }}
+          RECOVERY_RATE: ${{ inputs.recovery_rate || 30 }}
           SOAK_RATE: ${{ inputs.soak_rate }}
       # The k6 work folder holds a session cookie and is never uploaded; a raw file over 40 MB is dropped and named in the
       # log, to stay under the 500 MB artifact quota.

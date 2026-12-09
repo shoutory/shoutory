@@ -1,6 +1,7 @@
 // What the database shows during a measurement phase, all from PostgreSQL's own views (PostgreSQL 18 monitoring-stats,
 // pg_stat_statements, view-pg-locks and the NOTIFY pages, read 2026-12-07 in docs/research/performance-capacity-2026-12-07.md).
 // Every function takes a connected `pg` client of the superuser: the views show other sessions' rows to it only.
+import { leaksIn } from "../../e2e/support/canary.ts";
 
 // The settings the measurement run adds with ALTER SYSTEM; the shipped compose file keeps its defaults. Parameters are
 // never logged (a statement's values are customer content). auto_explain is sampled so the lean breakpoint pass is not
@@ -185,6 +186,46 @@ export function startSampler(client, intervalMs = 1000) {
  */
 export function recordLoss(client, lost, now = Date.now) {
   client.on("error", (error) => lost.push({ at: now(), message: error.message }));
+}
+
+const SECRET_NAME = /^SHOUTORY_.*(PASSWORD|TOKEN|SECRET|PEPPER|KEK|SIGNING_KEY|DATABASE_URL)/;
+const MIN_SECRET_LENGTH = 12;
+
+/** The secret values of the stack's environment, by name: the ones a log must never hold. */
+export function stackSecrets(env) {
+  return Object.fromEntries(
+    Object.entries(env).filter(
+      ([name, value]) =>
+        SECRET_NAME.test(name) && !name.endsWith("_ID") && value?.length >= MIN_SECRET_LENGTH,
+    ),
+  );
+}
+
+/** The text, or a refusal naming each secret found in it and its form; the value is never written. */
+export function logOrRefusal(text, secrets) {
+  const found = leaksIn(text, secrets);
+  return found.length === 0 ? text : `refused: the log holds ${found.join(", ")}\n`;
+}
+
+const isAccessLine = (line) =>
+  line.includes('"level":"info"') && line.includes('"requestId"') && line.includes('"method"');
+
+/**
+ * A service's log, kept for reading what a failed phase did: the access lines of the API are dropped (one per request, they
+ * would fill the file), then the newest `lines` lines are kept and the oldest go until the text fits `bytes`.
+ */
+export function boundedServiceLog(text, { lines, bytes }) {
+  const kept = text
+    .split("\n")
+    .filter((line) => line !== "" && !isAccessLine(line))
+    .slice(-lines);
+  let size = kept.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0);
+  let from = 0;
+  while (size > bytes && from < kept.length) size -= Buffer.byteLength(kept[from++]) + 1;
+  return kept
+    .slice(from)
+    .map((line) => `${line}\n`)
+    .join("");
 }
 
 /** Zeroes pg_stat_statements so the next phase's numbers are its own. */

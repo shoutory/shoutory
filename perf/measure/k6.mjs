@@ -336,7 +336,7 @@ export async function runScenario({
   // A run the side sampler stopped did not reach its ceiling, so the ceiling is not the reason it stopped.
   // A run with no abort rules measures what happens at a fixed rate and has no breakpoint to judge.
   const breakpoint = abort ? judge(result, stoppedBySampler ? "queue lag" : limitedBy) : null;
-  log(`${result.scenario}: ${JSON.stringify(breakpoint)}`);
+  if (breakpoint) log(`${result.scenario}: ${JSON.stringify(breakpoint)}`);
   return {
     ...result,
     breakpoint,
