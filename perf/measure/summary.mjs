@@ -59,10 +59,11 @@ export function readPrevious(file) {
   }
 }
 
-// A row that was not run is neither a pass nor a miss.
+// A row that was not run is neither a pass nor a miss; a time bound that was not met is a finding, not a miss.
 const verdictOf = (one) => {
   if (one.notRun) return "not run";
-  return one.pass ? "pass" : "miss";
+  if (one.pass) return "pass";
+  return one.finding ? "finding" : "miss";
 };
 
 /**

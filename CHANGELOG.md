@@ -29,7 +29,7 @@
 * **security:** close the gaps found in the approval, portal and SSO review ([8ed72f0](https://github.com/shoutory/shoutory/commit/8ed72f0a5cd8da7a9200dc101e139e83a88409f5))
 * **web:** keep nine pages still while their data loads ([3fee292](https://github.com/shoutory/shoutory/commit/3fee292559b8d127e87e6391e465df1cce4d60ee))
 * **web:** keep the top bar and the queue list still while a screen loads ([31136f1](https://github.com/shoutory/shoutory/commit/31136f15609df54d9dd40427f059dddd39ee1f14))
-* **web:** show times in the saved zone and make the M3 screens readable in both languages ([cd990f5](https://github.com/shoutory/shoutory/commit/cd990f5746edff91c4df98ee2948dc20e22accd7))
+* **web:** show times in the saved zone and make the scheduling screens readable in both languages ([cd990f5](https://github.com/shoutory/shoutory/commit/cd990f5746edff91c4df98ee2948dc20e22accd7))
 
 
 ### Performance Improvements

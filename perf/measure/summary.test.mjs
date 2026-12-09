@@ -29,6 +29,21 @@ test("a run that shared cores between the load generator and the app says it is 
   assert.deepEqual(buildSummary({ rows: [], phases: [] }).constrained, { value: false, reason: null });
 });
 
+test("a finding row that missed reads 'finding', never 'miss', and one that held reads 'pass'", () => {
+  const built = buildSummary({
+    rows: [
+      { name: "burst lateness p95", value: 9000, limit: 7200, unit: "s", pass: false, finding: true },
+      { name: "fault API p95", value: 100, limit: 300, unit: "ms", pass: true, finding: true },
+      { name: "burst missed", value: 1, limit: 1, unit: "posts", pass: false },
+    ],
+    phases: [],
+  });
+  assert.deepEqual(
+    built.rows.map((one) => one.verdict),
+    ["finding", "pass", "miss"],
+  );
+});
+
 test("a mixed breakpoint measured while k6 shared the app's cores reads as a floor, not a ceiling", () => {
   const rows = [
     { name: "k6 mixed breakpoint", value: 40, pass: true, floorIfConstrained: true },

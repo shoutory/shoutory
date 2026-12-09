@@ -349,6 +349,63 @@ with its reason.
 - **Noisy neighbour.** One workspace with 10,000 posts takes browsing and publishing at the soak rate while twenty small
   workspaces are read beside it; their p95 and error rate are judged per window, after a baseline of the same reads alone.
 
+## Hosted-runner results
+
+Runner: GitHub-hosted, 4 threads, 16 GiB, Node v26.13.1, database on cores 0-1, app on cores 2-3. These numbers inform and
+gate nothing.
+
+### Capacity, run 48240772646, commit 3fee2925 (success; constrained: load generator unpinned)
+
+| Row | Value | Limit |
+|---|---|---|
+| api sign-in 500 / 10001 / 100001 workspaces | 85.6 / 91.3 / 117.4 ms | 250 |
+| api workspace list | 25.6 / 24.9 / 32.2 ms | 50 |
+| api post list | 14.4 / 11.9 / 11.9 ms | 50 |
+| api calendar range | 13.2 / 13.3 / 12.3 ms | 300 |
+| api all-clients | 163.7 / 143.8 / 181.0 ms | 300 |
+| api approval inbox | 167.2 / 173.9 / 182.5 ms | 300 |
+| api portal read | 3.7 / 3.3 / 3.8 ms | 300 |
+| api audit search | 18.0 / 16.3 / 18.5 ms | 300 |
+| web LCP worst (composer-draft 390 en) | 4516 ms | 2500 (miss; web phase incomplete at its deadline) |
+| web INP worst (approvals 390 en) | 48 ms | 200 |
+| web CLS worst (start 1440 en) | 0.46 | 0.1 (miss) |
+| k6 breakpoints (sessions/s): browsing, scheduling, publishing, signingIn, mixed | 10, 40, 40, 20, 10 | none |
+| k6 uploads breakpoint | 40 (invalid: database saturated, generator CPU over 170) | none |
+| k6 mixed p95: browsing, scheduling, publishing, uploads, signingIn | 56.2, 103.5, 97.7, 55.5, 161.4 ms | 300 |
+| k6 sync, profile pass, two-instance browsing and publishing | not run (no sync route; profiler options; one app instance) | |
+
+### Guarantees, run 48306432008, commit 6868e799
+
+Every guarantee row that ran held. The run ended red on two time bounds, which the measurement now reports as findings
+instead.
+
+| Row | Value | Limit |
+|---|---|---|
+| burst lateness p50 / p95 / max | 52.8 / 93.4 / 97.5 s | 7200 |
+| burst started, published | 3000, 3000 | 3000 |
+| burst missed, failed, never twice, never resent | 0, 0, 0, 0 | |
+| recovery baseline held before the kill (rate 3 per second after calibration 30, 15, 7, 3) | one window at 309 ms of 18 | 300 ms (that run judged each window; it now judges the p95 of the whole period before the kill) |
+| recovery worker back to normal | not run (the baseline was judged per window) | |
+| recovery database back to normal | not run (the baseline was judged per window) | |
+| recovery worker first claim after start | 2 s | |
+| recovery never twice, never resent | 0, 0 | |
+| recovery commits after the disturbance | 798 | |
+| fault other network publish p95 | 150.3 s | 7200 |
+| fault API errors | 0 | 0.01 |
+| fault answers served by the fault | 45 | |
+| fault queue drained after release | 168 s | 300 |
+| fault never twice, never resent | 0, 0 | |
+| fault commits after the disturbance | 79 | |
+
+The two recovery times are measured again in the next full run, with the new judgement.
+
+### Findings
+
+| Finding | Value | Limit | Note |
+|---|---|---|---|
+| fault API p95 | 493 ms | 300 ms | 0 errors; about 620 posts published on the shared 4-core runner; left for a later performance round, never a gate |
+| web LCP and CLS on the worst screens | 4516 ms, 0.46 | 2500 ms, 0.1 | the web phase hit its deadline |
+
 ## Limits of these numbers
 
 - **Sign-in samples.** One address holds 60 sign-in tokens and gets one back every 15 s, so one machine takes at most

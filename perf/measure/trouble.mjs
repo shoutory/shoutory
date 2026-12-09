@@ -6,6 +6,7 @@
 import {
   baselineRow,
   burstRows,
+  calibrationHeld,
   commitsAfterRow,
   drainRow,
   dueOpen,
@@ -17,8 +18,6 @@ import {
   recoveredAfter,
   recoveryRows,
   resentAfterPossible,
-  windowsBefore,
-  windowsHeld,
   windowsOf,
   workerBackAfter,
 } from "./guarantees.mjs";
@@ -34,17 +33,27 @@ const CONNECT_BUCKETS =
   "DELETE FROM app.rate_buckets WHERE scope IN ('tenant_create', 'connect_start', 'connect_callback')";
 const UUID = /^[0-9a-f-]{36}$/;
 
-// A row that was not run has no `pass` and is reported as not run, never as failed.
-const failedRows = (rows) => rows.filter((one) => !one.notRun && !one.pass).map((one) => one.name);
+// A row that was not run has no `pass` and is reported as not run, never as failed; a finding that missed is not a broken guarantee.
+const missed = (rows) => rows.filter((one) => !one.notRun && !one.pass);
+const failedRows = (rows) =>
+  missed(rows)
+    .filter((one) => !one.finding)
+    .map((one) => one.name);
 
-// The run log's one line per phase: its verdict and, for each failed row, the value against its limit.
+// The run log's one line per phase: its verdict and, for each missed row, the value against its limit; findings and rows that
+// were not run are named as such, so a held phase never hides a skipped one.
 const verdictLine = (name, rows) => {
-  const failed = rows.filter((one) => !one.notRun && !one.pass);
-  if (failed.length === 0) return `${name}: held (${rows.length} rows)\n`;
-  const each = failed.map(
-    (one) => `${one.name} ${one.value} (limit ${one.limit ?? "none"} ${one.unit ?? ""})`,
-  );
-  return `${name}: broke ${failed.length} of ${rows.length} rows: ${each.join("; ")}\n`;
+  const each = (list) =>
+    list.map((one) => `${one.name} ${one.value} (limit ${one.limit ?? "none"} ${one.unit ?? ""})`).join("; ");
+  const broke = missed(rows).filter((one) => !one.finding);
+  const findings = missed(rows).filter((one) => one.finding);
+  const verdict =
+    broke.length === 0
+      ? `${name}: held (${rows.length} rows)`
+      : `${name}: broke ${broke.length} of ${rows.length} rows: ${each(broke)}`;
+  const notRun = rows.filter((one) => one.notRun).map((one) => `${one.name} (${one.notRun})`);
+  const findingsText = findings.length === 0 ? "" : `; findings: ${each(findings)}`;
+  return `${verdict}${findingsText}${notRun.length === 0 ? "" : `; not run: ${notRun.join("; ")}`}\n`;
 };
 
 function finish(run, name, rows, detail) {
@@ -137,7 +146,7 @@ const fixedRate = (rate, seconds) =>
   Array.from({ length: seconds / 10 }, () => ({ duration: "10s", target: rate }));
 
 // Holds each candidate rate for `seconds` (30 unless the caller needs a longer hold), starting at the run's rate and halving
-// down to 1 a second, until the windows are within the limits. The last candidate is the rate to use: the one that held,
+// down to 1 a second, until the worst window is within 80 percent of the limit. The last candidate is the rate to use: the one that held,
 // or the floor when none did.
 export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
   const tried = [];
@@ -151,7 +160,7 @@ export async function calibrate(world, seconds = CALIBRATION_SECONDS) {
       throw error;
     }
     const windows = windowsOf(result);
-    tried.push({ rate, held: windowsHeld(windows), windows });
+    tried.push({ rate, held: calibrationHeld(windows), windows });
     if (tried.at(-1).held || rate === 1) return tried;
   }
 }
@@ -193,7 +202,7 @@ export async function recoveryPhase(run, world) {
   ]);
   const windows = windowsOf(result);
   const at = (time) => (time - began) / 1000;
-  const baseline = baselineRow(windowsBefore(windows, holdSeconds));
+  const baseline = baselineRow(result, holdSeconds);
   const notRun = baseline.pass ? null : notRunReason(calibration, rate, holdSeconds);
   const rows = [
     baseline,

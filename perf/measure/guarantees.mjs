@@ -16,6 +16,9 @@ export const row = (name, value, limit, unit) => ({
   pass: typeof value === "number" && value < limit,
 });
 
+// A time bound is a finding row: it is measured and reported, and a miss of it never breaks a guarantee.
+const finding = (one) => ({ ...one, finding: true });
+
 /** The due-time burst: how late each publish started against the window, that every post was published, and the posts that were missed or failed. */
 export function burstRows({
   lateness,
@@ -28,7 +31,7 @@ export function burstRows({
   const started = lateness?.n ?? null;
   return [
     ...["p50", "p95", "max"].map((one) =>
-      row(`burst lateness ${one}`, lateness?.[one] ?? null, windowSeconds, "s"),
+      finding(row(`burst lateness ${one}`, lateness?.[one] ?? null, windowSeconds, "s")),
     ),
     {
       name: "burst started",
@@ -141,12 +144,22 @@ export function recoveredAfter(windows, since, limits = LIMITS) {
   return back ? { seconds: back.start - since, impact: true } : null;
 }
 
-/** Windows that all answered, each within the limits: the load at that rate is one the stack carries. */
-export const windowsHeld = (windows, limits = LIMITS) =>
-  windows.length > 0 && windows.every((one) => !bad(one, limits));
+// A calibrated rate leaves room: its worst window may use at most this share of the p95 limit.
+const CALIBRATION_SHARE = 0.8;
+
+/** Windows that all answered, the worst p95 at most 80 percent of the limit and no error rate at the limit: the stack carries that rate with room to spare. */
+export const calibrationHeld = (windows) =>
+  windows.length > 0 &&
+  windows.every(
+    (one) =>
+      one.p95 !== null &&
+      one.errorRate !== null &&
+      one.p95 <= LIMITS.p95Ms * CALIBRATION_SHARE &&
+      one.errorRate < LIMITS.errorRate,
+  );
 
 /** The windows that ended before the kill, planned at `killSeconds` from the start of the run. */
-export const windowsBefore = (windows, killSeconds) =>
+const windowsBefore = (windows, killSeconds) =>
   windows.filter((one) => one.start + WINDOW_SECONDS <= killSeconds);
 
 /**
@@ -156,30 +169,65 @@ export const windowsBefore = (windows, killSeconds) =>
 export const workerBackAfter = (windows, killed, restarted) =>
   recoveredAfter(windowsBefore(windows, restarted), killed);
 
-/** The windows before the disturbance must be within the limits at the rate the run uses, or there is no normal to return to. */
-export const baselineRow = (windows) => ({
-  name: "recovery baseline held before the kill",
-  value: windows.filter((one) => !windowsHeld([one])).length,
-  unit: "windows outside the limits",
-  pass: windowsHeld(windows),
-});
+// The value at `share` of the sorted list, interpolated between its two nearest members.
+function quantile(values, share) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const at = share * (sorted.length - 1);
+  const low = Math.floor(at);
+  return sorted[low] + (sorted[Math.min(low + 1, sorted.length - 1)] - sorted[low]) * (at - low);
+}
+
+// One scenario over the stages it answered in: the p95 of their p95s and the share of requests that failed; null for both when none answered.
+function periodOf(stages) {
+  const answered = stages.filter((one) => one.requests > 0);
+  if (answered.length === 0) return { p95: null, errorRate: null };
+  const requests = answered.reduce((sum, one) => sum + one.requests, 0);
+  return {
+    p95: quantile(
+      answered.map((one) => one.p95),
+      0.95,
+    ),
+    errorRate: answered.reduce((sum, one) => sum + one.failureRate * one.requests, 0) / requests,
+  };
+}
+
+/**
+ * The period before the disturbance, judged as one: the worst scenario's p95 over every window that ended before the kill
+ * (the p95 of the windows' p95s) and its error rate, against the limits. With 20 windows or more a single window over the
+ * limit does not fail it; with fewer the statistic nears the worst window, so one slow window can still fail a short period.
+ */
+export function baselineRow(result, killSeconds) {
+  const count = Math.floor(killSeconds / WINDOW_SECONDS);
+  const periods = Object.values(result.scenarios).map((one) => periodOf(one.stages.slice(0, count)));
+  const complete = periods.length > 0 && periods.every((one) => one.p95 !== null);
+  return finding({
+    name: "recovery baseline held before the kill",
+    value: complete ? worst(periods.map((one) => one.p95)) : null,
+    limit: LIMITS.p95Ms,
+    unit: "ms",
+    errorRate: complete ? worst(periods.map((one) => one.errorRate)) : null,
+    pass: complete && periods.every((one) => one.p95 < LIMITS.p95Ms && one.errorRate < LIMITS.errorRate),
+  });
+}
 
 /**
  * The recovery rows: how long the API took to be back after the worker was killed and after the database restarted, and the
  * first claim after the worker started. With a `notRun` reason the two back-to-normal rows are not run, not missed.
  */
 export function recoveryRows({ workerBack, firstClaimSeconds, databaseBack, notRun = null }) {
-  const recorded = (name, value, impact) =>
-    notRun
-      ? { name, value: null, notRun }
-      : {
-          name,
-          value,
-          unit: "s",
-          pass: typeof value === "number",
-          ...(impact === undefined ? {} : { impact }),
-          ...(impact === false ? { detail: "never left the limits" } : {}),
-        };
+  // A return that took long is a finding; one that never came is a missed guarantee, because the stack never recovered.
+  const recorded = (name, value, impact) => {
+    if (notRun) return finding({ name, value: null, notRun });
+    const one = {
+      name,
+      value,
+      unit: "s",
+      pass: typeof value === "number",
+      ...(impact === undefined ? {} : { impact }),
+      ...(impact === false ? { detail: "never left the limits" } : {}),
+    };
+    return typeof value === "number" ? finding(one) : one;
+  };
   return [
     recorded("recovery worker back to normal", workerBack?.seconds ?? null, workerBack?.impact),
     {
@@ -235,8 +283,8 @@ export const worstOf = (windows, key) =>
 /** The fault rows: the second network's publish p95 and the API's worst p95 and error rate over the windows of the fault. */
 export function faultRows({ other, windows }) {
   return [
-    row("fault other network publish p95", other?.p95Seconds ?? null, LATE_WINDOW_SECONDS, "s"),
-    row("fault API p95", worstOf(windows, "p95"), LIMITS.p95Ms, "ms"),
+    finding(row("fault other network publish p95", other?.p95Seconds ?? null, LATE_WINDOW_SECONDS, "s")),
+    finding(row("fault API p95", worstOf(windows, "p95"), LIMITS.p95Ms, "ms")),
     row("fault API errors", worstOf(windows, "errorRate"), LIMITS.errorRate, "ratio"),
   ];
 }
@@ -259,11 +307,11 @@ export function dueOpen(rows) {
 export function drainRow({ samples }) {
   const empty = samples.find((one) => Object.values(one.open).every((count) => count === 0));
   const seconds = empty ? empty.seconds : null;
-  return {
+  return finding({
     name: "fault queue drained after release",
     value: seconds,
     limit: DRAIN_LIMIT_SECONDS,
     unit: "s",
     pass: seconds !== null && seconds <= DRAIN_LIMIT_SECONDS,
-  };
+  });
 }

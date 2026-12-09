@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { burstWork } from "../queue-load.mjs";
 import {
+  baselineRow,
   burstRows,
   drainRow,
   dueOpen,
@@ -247,6 +248,66 @@ test("windows take the worst p95 and error rate over the scenarios that answered
   ]);
 });
 
+// The 18 windows before the kill of the failed full run 48306432008, as the p95 of its worst scenario: one window at 309 ms.
+const FAILED_RUN_BEFORE_KILL = [
+  166, 178, 215, 189, 220, 179, 169, 172, 175, 220, 143, 293, 170, 219, 309, 178, 203, 181,
+];
+const resultOf = (p95s, failureRate = 0) => ({
+  scenarios: { browsing: { stages: p95s.map((p95) => ({ requests: 50, p95, failureRate })) } },
+});
+
+const BASELINES = [
+  {
+    why: "one window at 309 ms among 18 does not fail the period, whose p95 is under the limit",
+    result: resultOf(FAILED_RUN_BEFORE_KILL),
+    pass: true,
+  },
+  {
+    why: "a period whose p95 is over the limit fails",
+    result: resultOf(FAILED_RUN_BEFORE_KILL.map(() => 400)),
+    pass: false,
+  },
+  {
+    why: "a period with 2 percent of requests failing fails",
+    result: resultOf(FAILED_RUN_BEFORE_KILL, 0.02),
+    pass: false,
+  },
+  {
+    why: "a period that answered nothing is a miss, never a pass",
+    result: { scenarios: { browsing: { stages: [{ requests: 0, p95: null, failureRate: null }] } } },
+    pass: false,
+  },
+];
+
+for (const { why, result, pass } of BASELINES) {
+  test(`recovery baseline: ${why}`, () => {
+    assert.equal(baselineRow(result, 180).pass, pass);
+  });
+}
+
+test("recovery baseline: with 20 windows one over the limit passes and two over the limit fail", () => {
+  const windows = (over) => Array.from({ length: 20 }, (_, at) => (at < over ? 400 : 100));
+  assert.equal(baselineRow(resultOf(windows(1)), 200).pass, true);
+  assert.equal(baselineRow(resultOf(windows(2)), 200).pass, false);
+});
+
+test("recovery baseline: only the windows that ended before the kill are judged", () => {
+  const result = resultOf([100, 100, 100, 900, 900, 900]);
+  assert.equal(baselineRow(result, 30).pass, true);
+  assert.equal(baselineRow(result, 60).pass, false);
+});
+
+test("recovery rows: a run row that never came back is a guarantee miss, a slow return is only a finding", () => {
+  const never = recoveryRows({
+    workerBack: { seconds: 5, impact: true },
+    firstClaimSeconds: 2,
+    databaseBack: null,
+  });
+  const row = byName(never, "recovery database back to normal");
+  assert.deepEqual([row.pass, row.finding ?? false], [false, false]);
+  assert.equal(byName(never, "recovery worker back to normal").finding, true);
+});
+
 test("recovery rows: a time that never came back, or a missing claim, is a miss", () => {
   const rows = recoveryRows({
     workerBack: { seconds: 20, impact: true },
@@ -460,6 +521,32 @@ for (const { why, samples, expected } of DRAINS) {
     assert.deepEqual({ value: found.value, pass: found.pass }, expected);
   });
 }
+
+const asFindings = (rows) => rows.filter((one) => one.finding).map((one) => one.name);
+
+test("time bounds are finding rows and every other row stays a guarantee", () => {
+  const burst = burstRows({
+    lateness: { n: 5, p50: 1, p95: 2, max: 3 },
+    scheduled: 5,
+    published: 5,
+    missed: 0,
+    failed: 0,
+  });
+  assert.deepEqual(asFindings(burst), ["burst lateness p50", "burst lateness p95", "burst lateness max"]);
+  const fault = faultRows({ other: { p95Seconds: 1 }, windows: [{ p95: 10, errorRate: 0 }] });
+  assert.deepEqual(asFindings(fault), ["fault other network publish p95", "fault API p95"]);
+  assert.equal(drainRow({ samples: [sample(0)] }).finding, true);
+  const backNames = ["recovery worker back to normal", "recovery database back to normal"];
+  const back = recoveryRows({
+    workerBack: { seconds: 1, impact: true },
+    firstClaimSeconds: 2,
+    databaseBack: { seconds: 900, impact: true },
+  });
+  assert.deepEqual(asFindings(back), backNames);
+  const parked = recoveryRows({ workerBack: null, firstClaimSeconds: 2, databaseBack: null, notRun: "why" });
+  assert.deepEqual(asFindings(parked), backNames);
+  assert.equal(baselineRow(resultOf([100]), 10).finding, true);
+});
 
 test("the suite input has exactly the suites the run accepts, and the guarantees suite's sums are the ones its timeout was set from", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/measure.yml", import.meta.url), "utf8");

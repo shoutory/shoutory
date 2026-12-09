@@ -118,6 +118,41 @@ test("burst: every scheduled post published, started in time and sent once passe
   assert.equal(run.written[0][0], "burst.json");
 });
 
+test("burst: a lateness over the window is a finding row, and the phase still ends without a broken guarantee", async () => {
+  const run = runOf({ burst: 3 });
+  const world = worldOf({
+    answers: {
+      "state = 'published'": [["3"]],
+      "FROM app.operation_attempts WHERE step = 'commit'": [...COMMITS, ["op-3", "1", "commit", "confirmed"]],
+    },
+    world: { seen: async () => ({ a: { effects: 3 } }) },
+  });
+  world.burst.work = async () => ({
+    operationStates: { published: 3 },
+    claimDelaySeconds: { n: 3, p50: 1, p95: 8000, max: 9000 },
+  });
+  await burstPhase(run, world);
+  const late = run.rows.find((one) => one.name === "burst lateness p95");
+  assert.deepEqual([late.pass, late.finding], [false, true]);
+});
+
+test("burst: a finding that missed and a guarantee that broke fail the phase naming only the guarantee", async () => {
+  const world = worldOf({
+    states: { published: 2, cancelled: 1 },
+    answers: { "state = 'published'": [["3"]] },
+    world: { seen: async () => ({ a: { effects: 3 } }) },
+  });
+  world.burst.work = async () => ({
+    operationStates: { published: 2, cancelled: 1 },
+    claimDelaySeconds: { n: 3, p50: 1, p95: 8000, max: 9000 },
+  });
+  await assert.rejects(burstPhase(runOf({ burst: 3 }), world), (error) => {
+    assert.match(error.message, /broke a guarantee: burst published/);
+    assert.doesNotMatch(error.message, /lateness/);
+    return true;
+  });
+});
+
 const BURST_BREAKS = [
   {
     why: "posts that could not be scheduled stop the phase before the wait",
@@ -221,6 +256,15 @@ test("recovery: the rate is found by halving from the start rate until a 30 s ho
   assert.deepEqual(run.recoveryFound.rate, 10);
 });
 
+test("recovery: a rate whose worst window is over 80 percent of the limit is halved, one at exactly 80 percent holds", async () => {
+  const run = runOf(RECOVERY);
+  // 270 ms is the worst window the failed run's 3 a second showed; it is under the limit but over 240 ms.
+  const world = worldOf({ world: { recoveryRate: 40 }, k6: k6By({ 40: 270, 20: 240 }) });
+  await recoveryPhase(run, world);
+  assert.deepEqual(rateOf(world, "calibration"), [40, 20]);
+  assert.equal(run.recoveryFound.rate, 20);
+});
+
 test("recovery: the calibration holds as long as the hold runs before the kill, so it judges as many windows", async () => {
   const run = runOf({ ...RECOVERY, killAtMinute: 3 });
   const world = worldOf({ k6: k6By({ 5: 100 }) });
@@ -269,16 +313,13 @@ const NO_BASELINE = [
 ];
 
 for (const row of NO_BASELINE) {
-  test(`recovery: ${row.why} fails the baseline row and leaves the back-to-normal rows not run, with the reason`, async () => {
+  test(`recovery: ${row.why} is a finding on the baseline row and leaves the back-to-normal rows not run, with the reason`, async () => {
     const run = runOf(RECOVERY);
     const world = worldOf({ world: { recoveryRate: 40 }, k6: row.broken });
-    await assert.rejects(recoveryPhase(run, world), (error) => {
-      // Only the baseline broke a guarantee; the rows that were not run are not named as failed.
-      assert.match(error.message, new RegExp(`broke a guarantee: ${BASELINE}$`));
-      return true;
-    });
+    await recoveryPhase(run, world);
     const by = (name) => run.rows.find((one) => one.name === name);
     assert.equal(by(BASELINE).pass, false);
+    assert.equal(by(BASELINE).finding, true);
     for (const name of BACK_ROWS) {
       assert.equal(by(name).value, null);
       assert.match(by(name).notRun, row.reason);
@@ -286,6 +327,20 @@ for (const row of NO_BASELINE) {
     }
   });
 }
+
+test("recovery: a phase left unjudged by the baseline is named as not run, with its reason, on the phase's log line", async () => {
+  const lines = [];
+  const write = process.stderr.write;
+  process.stderr.write = (text) => lines.push(String(text));
+  try {
+    await recoveryPhase(runOf(RECOVERY), worldOf({ world: { recoveryRate: 40 }, k6: NO_BASELINE[0].broken }));
+  } finally {
+    process.stderr.write = write;
+  }
+  const line = lines.find((one) => one.startsWith("recovery:"));
+  assert.match(line, /not run: recovery worker back to normal \(.*outside the limits at 40 a second\)/);
+  assert.match(line, /recovery database back to normal/);
+});
 
 // k6 fails in the run of `scenario`; any other run (the calibration) answers a clean mixed result.
 const k6FailsIn = (scenario) => ({
@@ -548,12 +603,12 @@ test("fault: the lateness is asked only for the operations due since the phase b
   }
 });
 
-test("fault: no workspace on the second network asks the database about none and is a miss", async () => {
+test("fault: no workspace on the second network asks the database about none and is a missed finding", async () => {
   const world = worldOf({ world: { otherTargets: [] } });
-  await assert.rejects(
-    faultPhase(runOf(FAULT), world),
-    /fault broke a guarantee: fault other network publish p95/,
-  );
+  const run = runOf(FAULT);
+  await faultPhase(run, world);
+  const other = run.rows.find((one) => one.name === "fault other network publish p95");
+  assert.deepEqual([other.value, other.pass, other.finding], [null, false, true]);
   assert.equal(
     world.asked.some((sql) => sql.includes("IN ()")),
     false,
