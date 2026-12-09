@@ -87,6 +87,12 @@ test("pg_stat_statements counts every statement, nested ones too, and no utility
   assert.equal(OVERLAY["pg_stat_statements.track_utility"], "off");
 });
 
+// Planning time is what a statement spends before it runs; without this setting total_plan_time stays zero and a slow plan
+// is read as a slow execution. https://www.postgresql.org/docs/18/pgstatstatements.html (read 2026-12-10)
+test("pg_stat_statements also records planning time", () => {
+  assert.equal(OVERLAY["pg_stat_statements.track_planning"], "on");
+});
+
 // A lock wait is logged once it lasts as long as deadlock_timeout, whose default of 1 s hides every wait under it.
 // https://www.postgresql.org/docs/18/runtime-config-logging.html (read 2026-12-09)
 test("a lock wait of 100 ms is logged, when it starts and when it ends", () => {

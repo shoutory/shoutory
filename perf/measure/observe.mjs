@@ -9,6 +9,7 @@ export const OVERLAY = {
   shared_preload_libraries: ["pg_stat_statements"],
   "pg_stat_statements.track": "all",
   "pg_stat_statements.track_utility": "off",
+  "pg_stat_statements.track_planning": "on",
   compute_query_id: "on",
   track_io_timing: "on",
   log_min_duration_statement: "200ms",
