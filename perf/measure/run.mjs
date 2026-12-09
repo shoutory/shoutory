@@ -847,8 +847,9 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-// What the stack's containers said, kept before the stack is removed so a failed phase can be read afterwards. The
-// database writes its own log to a file in its data folder, so that file is read from inside the container.
+// What the stack's containers said, kept before the stack is removed on every run, so a failed phase and a stall in a
+// healthy one can both be read afterwards. The database writes its own log to a file in its data folder, so that file is
+// read from inside the container.
 function saveStackLogs(run, world) {
   const inStack = (args) => world.stackModule.composeInStack(args, true);
   const parts = [
@@ -874,8 +875,6 @@ function saveStackLogs(run, world) {
     writeFileSync(join(run.out, "logs", `${service}.log`), logOrRefusal(kept, secrets));
   }
 }
-
-const unhealthy = (run) => run.phases.some((one) => one.status === "failed" || one.status === "incomplete");
 
 // A connection to a database that no longer answers never finishes closing, and the run must not wait for it.
 const closing = (client) => Promise.race([client?.end().catch(() => undefined), sleep(10_000)]);
@@ -973,7 +972,7 @@ async function withStack(run, suite) {
       markSkipped(run, "profile", minutes.profile, NOT_RUN[0][1]);
     }
   } finally {
-    if (world.stack && unhealthy(run)) saveStackLogs(run, world);
+    if (world.stack) saveStackLogs(run, world);
     await Promise.all([world.client, world.watch].map((client) => closing(client)));
     world.stack?.down();
     if (world.files) world.simulatorModule?.removeSimulatorFiles(world.files);

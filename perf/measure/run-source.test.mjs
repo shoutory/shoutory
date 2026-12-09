@@ -19,6 +19,19 @@ for (const name of ["setup", "setupSoak", "setupScale"]) {
   });
 }
 
+// A diagnosis run that ends healthy still has to leave the service logs to read, so the save does not wait for a failure.
+test("the stack's logs are saved whether or not a phase failed, before the stack is removed", () => {
+  const body = bodyOf("withStack");
+  const save = body.search(/saveStackLogs\(run, world\)/);
+  assert.notEqual(save, -1, "withStack saves the logs");
+  assert.match(
+    body.slice(0, save).split("\n").at(-1),
+    /^\s*if \(world\.stack\) $/,
+    "on no condition but the stack existing",
+  );
+  assert.ok(save < body.indexOf("world.stack?.down()"), "and before the stack goes down");
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);

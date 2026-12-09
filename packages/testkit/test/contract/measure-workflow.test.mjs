@@ -131,6 +131,11 @@ test("the measurement override profiles the API and the worker into a folder the
     );
   }
   const steps = onlyJob().steps;
+  const uploaded = steps.filter((one) => String(one.uses ?? "").startsWith("actions/upload-artifact@"));
+  assert.ok(
+    uploaded.some((one) => ".artifacts/measure/profiles".startsWith(`${one.with.path}/`)),
+    "the profile folder is inside the uploaded path",
+  );
   const prepare = steps.findIndex((one) =>
     /mkdir -p -m 777 \.artifacts\/measure\/profiles/.test(one.run ?? ""),
   );
