@@ -115,7 +115,11 @@ async function main(): Promise<void> {
   writeFileSync(
     "/sim/ready.json",
     JSON.stringify({
-      telegramToken: telegram.issueToken(),
+      telegramTokens: {
+        checked: telegram.issueToken(),
+        journey: telegram.issueToken(),
+        unclear: telegram.issueToken(),
+      },
       discordWebhook: discord.urlFor(),
       blueskyTokens: bluesky.issuedTokens(),
     }),

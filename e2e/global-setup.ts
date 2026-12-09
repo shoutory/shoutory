@@ -34,8 +34,13 @@ export default async function globalSetup(): Promise<() => void> {
     }
     const started = stack;
     return () => {
-      started.down();
-      removeSimulatorFiles(files);
+      // The stack is deleted below, so a failed run's server side is kept now; the workflow uploads it only on failure.
+      try {
+        started.saveServerSide();
+      } finally {
+        started.down();
+        removeSimulatorFiles(files);
+      }
     };
   } catch (error) {
     stack?.down();

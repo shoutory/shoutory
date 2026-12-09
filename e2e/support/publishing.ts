@@ -49,20 +49,23 @@ export const CONNECTORS: Record<Provider, (page: Page, workspace: string) => Pro
     await field(page, "secret-continue").click();
     return connected(page);
   },
-  async telegram(page, workspace) {
-    await openWizard(page, workspace);
-    await tileOf(page, "telegram").click();
-    await field(page, "secret-field").fill(simulators().telegramToken);
-    await field(page, "secret-continue").click();
-    const word = (await field(page, "challenge-word").textContent())?.trim() ?? "";
-    await say({ id: -1001234, type: "channel", title: "Journey channel" }, `/connect ${word}`);
-    await expect(field(page, "challenge-status")).toHaveAttribute("data-state", "matched", {
-      timeout: 30_000,
-    });
-    await field(page, "challenge-complete").click();
-    return connected(page);
-  },
+  telegram: (page, workspace) => connectTelegram(page, workspace, simulators().telegramTokens.journey),
 };
+
+/** Connects the Telegram channel with the given bot token; one bot serves one workspace at a time. */
+export async function connectTelegram(page: Page, workspace: string, token: string): Promise<string> {
+  await openWizard(page, workspace);
+  await tileOf(page, "telegram").click();
+  await field(page, "secret-field").fill(token);
+  await field(page, "secret-continue").click();
+  const word = (await field(page, "challenge-word").textContent())?.trim() ?? "";
+  await say({ id: -1001234, type: "channel", title: "Journey channel" }, `/connect ${word}`);
+  await expect(field(page, "challenge-status")).toHaveAttribute("data-state", "matched", {
+    timeout: 30_000,
+  });
+  await field(page, "challenge-complete").click();
+  return connected(page);
+}
 
 export const ALL_PROVIDERS = Object.keys(CONNECTORS) as Provider[];
 
@@ -99,7 +102,9 @@ export async function runSecrets(): Promise<Record<string, string>> {
   const issued = (await seen()).mastodon.issued;
   return {
     ...Object.fromEntries(issued.map((token, index) => [`mastodon access token ${index + 1}`, token])),
-    "telegram token": facts.telegramToken,
+    ...Object.fromEntries(
+      Object.entries(facts.telegramTokens).map(([name, token]) => [`telegram ${name} token`, token]),
+    ),
     "discord webhook token": facts.discordWebhook.split("/").at(-1) ?? "",
     "bluesky access token": facts.blueskyTokens.accessToken,
     "bluesky refresh token": facts.blueskyTokens.refreshToken,

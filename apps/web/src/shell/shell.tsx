@@ -45,7 +45,7 @@ function TopBar() {
       <span translate="no" className="font-heading text-lg">
         Shoutory
       </span>
-      <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-3 lg:flex-nowrap">
+      <div className="flex min-w-0 flex-[1_1_100%] flex-wrap items-center gap-3 sm:flex-[1_1_16rem] lg:flex-nowrap">
         {"error" in data ? (
           <ErrorPanel
             what={

@@ -26,7 +26,14 @@ export interface TelegramSimulator extends Simulator {
   setWebhook(url: string): void;
 }
 
-const BOT = { id: 777000, is_bot: true, first_name: "Shoutory Sim", username: "shoutory_sim_bot" };
+const FIRST_BOT_ID = 777000;
+
+interface Bot {
+  readonly id: number;
+  readonly is_bot: true;
+  readonly first_name: string;
+  readonly username: string;
+}
 const TEXT_LIMIT = 4096;
 const CAPTION_LIMIT = 1024;
 const PHOTO_LIMIT = 10_485_760;
@@ -38,7 +45,7 @@ interface Message {
 }
 
 interface State {
-  readonly tokens: Set<string>;
+  readonly tokens: Map<string, Bot>;
   readonly messages: Map<string, Message>;
   readonly byId: Map<number, string>;
   readonly updates: { update_id: number; [key: string]: unknown }[];
@@ -100,13 +107,13 @@ function fieldsOf(request: { headers: Readonly<Record<string, string>>; body: Bu
 const authorized =
   (
     state: State,
-    run: (fields: Fields, files: Map<string, Buffer>, effect: () => void) => SimReply,
+    run: (fields: Fields, files: Map<string, Buffer>, effect: () => void, bot: Bot) => SimReply,
   ): Handler =>
   (request, { effect }) => {
-    const token = (request.params.bot ?? "").replace(/^bot/, "");
-    if (!state.tokens.has(token)) return fail(401, "Unauthorized");
+    const bot = state.tokens.get((request.params.bot ?? "").replace(/^bot/, ""));
+    if (bot === undefined) return fail(401, "Unauthorized");
     const { fields, files } = fieldsOf(request);
-    return run(fields, files, effect);
+    return run(fields, files, effect, bot);
   };
 
 function store(state: State, kind: Message["kind"], text: string, count: number, chatId: number): unknown[] {
@@ -233,9 +240,19 @@ function answerTo(fault: MatrixFault) {
   };
 }
 
+// Every token is its own bot, as in Telegram, where the token starts with the bot's id.
+function botNumber(position: number): Bot {
+  return {
+    id: FIRST_BOT_ID + position - 1,
+    is_bot: true,
+    first_name: "Shoutory Sim",
+    username: position === 1 ? "shoutory_sim_bot" : `shoutory_sim_${position}_bot`,
+  };
+}
+
 export async function startTelegramSimulator(): Promise<TelegramSimulator> {
   const state: State = {
-    tokens: new Set(),
+    tokens: new Map(),
     messages: new Map(),
     byId: new Map(),
     updates: [],
@@ -246,11 +263,11 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
     nextUpdate: 1,
   };
   const simulator = await startSimulator({
-    "POST /:bot/getMe": authorized(state, () => answer(BOT)),
+    "POST /:bot/getMe": authorized(state, (_fields, _files, _effect, bot) => answer(bot)),
     "POST /:bot/getWebhookInfo": authorized(state, () => answer({ url: state.webhook })),
-    "POST /:bot/getChatMember": authorized(state, (fields) =>
+    "POST /:bot/getChatMember": authorized(state, (fields, _files, _effect, bot) =>
       answer(
-        state.members.get(chatOf(fields)) ?? { status: "administrator", can_post_messages: true, user: BOT },
+        state.members.get(chatOf(fields)) ?? { status: "administrator", can_post_messages: true, user: bot },
       ),
     ),
     // getChat answers the chat's type; a chat nobody has written in is a supergroup.
@@ -269,8 +286,9 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
   return {
     ...simulator,
     issueToken(): string {
-      const token = `${BOT.id}:simulator-token-${++issued}`;
-      state.tokens.add(token);
+      const bot = botNumber(++issued);
+      const token = `${bot.id}:simulator-token-${issued}`;
+      state.tokens.set(token, bot);
       return token;
     },
     arm(operation, fault): void {

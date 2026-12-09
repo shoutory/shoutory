@@ -27,17 +27,6 @@ import {
   variantRow,
 } from "../../../test/support/composer-api";
 
-// A browser without Temporal loads a polyfill; the one test that needs that load to fail turns it on here.
-const polyfill = vi.hoisted(() => ({ fails: false }));
-vi.mock("../../zones/zone-pair", async (original) => {
-  const real = await original<typeof import("../../zones/zone-pair")>();
-  return {
-    ...real,
-    ensureTemporal: () =>
-      polyfill.fails ? Promise.reject(new Error("the polyfill could not load")) : real.ensureTemporal(),
-  };
-});
-
 // The seeded times are in December 2026: the clock starts before them, so no test depends on the day it runs.
 let temporal: PropertyDescriptor | undefined;
 
@@ -49,7 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
   if (temporal) Object.defineProperty(globalThis, "Temporal", temporal);
-  polyfill.fails = false;
+  vi.doUnmock("temporal-polyfill/global");
   vi.useRealTimers();
   vi.restoreAllMocks();
   closeApp();
@@ -153,7 +142,10 @@ describe("the zone of a post while choosing the time", () => {
 describe("what the zone fields depend on", () => {
   it("a failed polyfill load reaches the route error page and never an unhandled rejection", async () => {
     Reflect.deleteProperty(globalThis, "Temporal");
-    polyfill.fails = true;
+    // A browser without Temporal loads a polyfill: here that import fails, as a lost network would make it.
+    vi.doMock("temporal-polyfill/global", () => {
+      throw new Error("the polyfill could not load");
+    });
     await open();
     expect(document.body.textContent).toContain("Shoutory did not start correctly");
   });

@@ -105,7 +105,7 @@ test("the app checks a bot token with the Telegram simulator over https: the sim
   const headers = WEB_CLIENT;
   const accepted = await request.post(await connectPath("telegram", "secret"), {
     headers,
-    data: { secret: simulators().telegramToken },
+    data: { secret: simulators().telegramTokens.checked },
   });
   expect(accepted.status()).toBe(200);
   expect(await accepted.json()).toMatchObject({ data: { challenge_id: expect.any(String) } });

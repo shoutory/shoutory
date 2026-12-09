@@ -8,9 +8,10 @@ export async function ensureTemporal(): Promise<void> {
   if (!("Temporal" in globalThis)) await import("temporal-polyfill/global");
 }
 
-// True once `Temporal` is there; a failed load reaches the router's error page.
+// True once `Temporal` is there; a failed load reaches the router's error page. A component that mounts after the
+// library arrived starts ready, so it does not draw once without what the library gives it and again a tick later.
 export function useTemporal(): boolean {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(() => "Temporal" in globalThis);
   const [failure, setFailure] = useState<unknown>(null);
   useEffect(() => {
     ensureTemporal().then(() => setReady(true), setFailure);

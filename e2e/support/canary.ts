@@ -25,6 +25,26 @@ export function leaksIn(haystack: string, canaries: Readonly<Record<string, stri
   );
 }
 
+const SECRET_KIND = /^SHOUTORY_.*(PASSWORD|TOKEN|PEPPER|SECRET|KEK|SIGNING_KEY$)/;
+// A short value would match ordinary words of a log.
+const MIN_SECRET_LENGTH = 16;
+
+/** The values of an environment that are the stack's secrets, by the name of the variable. */
+export function stackSecrets(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        SECRET_KIND.test(entry[0]) && (entry[1]?.length ?? 0) >= MIN_SECRET_LENGTH,
+    ),
+  );
+}
+
+/** The text, or a line that names the secrets found in it (never their values) when it is to leave the run. */
+export function publishable(text: string, canaries: Readonly<Record<string, string>>): string {
+  const found = leaksIn(text, canaries);
+  return found.length === 0 ? text : `refused: the log holds ${found.join(", ")}\n`;
+}
+
 /**
  * The canaries found in every column of every row of the app and auth schemas, and in the log of the app and
  * worker. `run` is the stack's compose call, so this file reads no environment of its own.

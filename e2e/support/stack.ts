@@ -1,11 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { APP_HOST } from "../fixtures/simulators-plan";
+import { publishable, stackSecrets } from "./canary";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const STATE_DIR = `${ROOT}.artifacts/e2e`;
+// What the stack says of itself is saved here before it is deleted; a failed run uploads this folder with the traces.
+export const SERVER_RESULTS_DIR = `${ROOT}test-results/server`;
 // The whole stack is one https origin, as a self-host behind its proxy: the simulators container's TLS server answers
 // the app's `.test` name on this published port and passes it on to the app. An https page is a secure context on any
 // host, so the secure cookies need no `localhost`.
@@ -30,6 +33,8 @@ export interface Stack {
   readonly controlToken: string;
   // Secrets included; only the restore drill hands it on, to run compose itself.
   readonly env: NodeJS.ProcessEnv;
+  /** The app's log and the ledger's evidence and outbox rows, written to `SERVER_RESULTS_DIR`; call before `down`. */
+  saveServerSide(): void;
   down(): void;
 }
 
@@ -70,12 +75,19 @@ function runEnvironment(image: string, folders: NodeJS.ProcessEnv): NodeJS.Proce
   };
 }
 
-function compose(project: string, env: NodeJS.ProcessEnv, args: string[], allowFailure = false) {
+function compose(
+  project: string,
+  env: NodeJS.ProcessEnv,
+  args: string[],
+  allowFailure = false,
+  maxBuffer = 1024 * 1024,
+) {
   const result = spawnSync("docker", ["compose", "-p", project, ...composeFiles(), ...args], {
     cwd: ROOT,
     env,
     encoding: "utf8",
     timeout: STACK_TIMEOUT_MS,
+    maxBuffer,
   });
   if (result.status !== 0 && !allowFailure) {
     const tail = `${result.stderr}`.trim().split("\n").slice(-8).join(" | ");
@@ -161,6 +173,49 @@ const publishedPort = (project: string, env: NodeJS.ProcessEnv, service: string,
   return Number(port);
 };
 
+// No payload, external id or text: only the states, times and counts that say whether a read-back ran and what became of
+// the event that carries it. The outbox keeps no error; the app's log does.
+const LEDGER_DUMPS = {
+  "evidence.csv": `SELECT w.organization_id, e.workspace_id, e.operation_id, e.part_index, e.kind, e.level, e.outcome_kind,
+    e.observed_at, e.source FROM app.operation_evidence AS e JOIN app.workspaces AS w ON w.id = e.workspace_id
+    ORDER BY e.observed_at`,
+  "outbox.csv": `SELECT w.organization_id, o.workspace_id, o.type, o.payload ->> 'operation_id' AS operation_id, o.created_at,
+    o.dispatched_at, o.dead_at, o.claimed_until, o.attempts FROM app.outbox AS o
+    LEFT JOIN app.workspaces AS w ON w.id = o.workspace_id ORDER BY o.created_at`,
+};
+
+// A call that failed to run or ended early (an output over the buffer included) says so at the end of its file.
+const failureNote = (result: { error?: Error; status: number | null }): string => {
+  if (result.error) return `\n[the call failed: ${result.error.message}]\n`;
+  return result.status === 0 ? "" : `\n[the call ended with exit ${result.status}]\n`;
+};
+
+function saveServerSide(project: string, env: NodeJS.ProcessEnv): void {
+  mkdirSync(SERVER_RESULTS_DIR, { recursive: true });
+  const logs = compose(
+    project,
+    env,
+    ["logs", "--no-color", "--timestamps", "shoutory"],
+    true,
+    LOG_BUFFER_BYTES,
+  );
+  // The folder is uploaded for anyone to read, so a log that holds a secret of the stack is not written.
+  const log = publishable(`${logs.stdout}${logs.stderr}`, stackSecrets(env));
+  writeFileSync(`${SERVER_RESULTS_DIR}/shoutory.log`, `${log}${failureNote(logs)}`);
+  const asSuperuser = ["psql", "-U", "postgres", "-d", "shoutory", "-v", "ON_ERROR_STOP=1"];
+  for (const [file, query] of Object.entries(LEDGER_DUMPS)) {
+    const copy = `COPY (${query}) TO STDOUT WITH CSV HEADER`;
+    const dump = compose(
+      project,
+      env,
+      ["exec", "-T", "postgres", ...asSuperuser, "-c", copy],
+      true,
+      DUMP_BUFFER_BYTES,
+    );
+    writeFileSync(`${SERVER_RESULTS_DIR}/${file}`, `${dump.stdout}${dump.stderr}${failureNote(dump)}`);
+  }
+}
+
 /** `folders` are the simulators' certificate and bundle folders (compose reads them from the environment). */
 export function startStack(removeBy: string, folders: NodeJS.ProcessEnv): Stack {
   removeStale();
@@ -186,6 +241,7 @@ export function startStack(removeBy: string, folders: NodeJS.ProcessEnv): Stack 
       controlPort,
       controlToken,
       env,
+      saveServerSide: () => saveServerSide(project, env),
       down,
     };
   } catch (error) {

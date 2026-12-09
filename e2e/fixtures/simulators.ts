@@ -30,7 +30,8 @@ export interface SimulatorFacts {
   readonly controlToken: string;
   readonly caPath: string;
   readonly spki: string;
-  readonly telegramToken: string;
+  // One bot can serve one workspace at a time, so each spec that connects Telegram gets a bot of its own.
+  readonly telegramTokens: { readonly checked: string; readonly journey: string; readonly unclear: string };
   readonly discordWebhook: string;
   readonly blueskyTokens: { readonly accessToken: string; readonly refreshToken: string };
 }
@@ -132,7 +133,7 @@ export function publishSimulators(
 ): void {
   const ready = JSON.parse(readFileSync(join(files.env.SHOUTORY_E2E_SIM_DIR, "ready.json"), "utf8")) as Pick<
     SimulatorFacts,
-    "telegramToken" | "discordWebhook" | "blueskyTokens"
+    "telegramTokens" | "discordWebhook" | "blueskyTokens"
   >;
   const facts: SimulatorFacts = { ...ready, ...ports, caPath: files.caPath, spki: files.spki };
   process.env[FACTS_VARIABLE] = JSON.stringify(facts);

@@ -13,7 +13,7 @@ import { Choice, Choices } from "../../ui/choices";
 import { DirText } from "../../ui/dir-text";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
-import { ensureTemporal, zonePair } from "../../zones/zone-pair";
+import { useTemporal, zonePair } from "../../zones/zone-pair";
 import { cityOf, ZonePicker } from "../../zones/zone-picker";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
@@ -113,13 +113,7 @@ function ZoneFields({
 }) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
-  const [ready, setReady] = useState(false);
-  const [failure, setFailure] = useState<unknown>(null);
-  useEffect(() => {
-    ensureTemporal().then(() => setReady(true), setFailure);
-  }, []);
-  // The router's error page is where an unexpected failure is reported; a throw during render is what reaches it.
-  if (failure !== null) throw failure;
+  const ready = useTemporal();
   const pair = ready ? zonePair(local, zone, readZone(), fold, prefs) : null;
   const time = hint?.slice(11, 16) ?? "";
   return (

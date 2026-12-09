@@ -334,8 +334,9 @@ jobs:
           path: e2e/specs/rtl-visual.spec.ts-snapshots/*.png
           if-no-files-found: error
           retention-days: 7
-      # A failed run keeps its traces and error contexts for a few days. They hold only the run's own random test values,
-      # in a stack that is deleted when the job ends.
+      # A failed run keeps its traces and error contexts for a few days, and with them the stack's app log and the ledger's
+      # evidence and outbox rows, which the run's teardown writes into test-results/server before it deletes the stack. They
+      # hold only the run's own random test values, in a stack that is deleted when the job ends.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
         with:

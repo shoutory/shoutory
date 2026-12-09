@@ -1,12 +1,20 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { simulators } from "../fixtures/simulators";
 import { scanStack } from "../support/canary";
 import { armUnclearCommit, holdBlueskyReads, release, seen } from "../support/control";
-import { createMember, loadFounder, memberHeaders, signIn } from "../support/journey";
+import {
+  createMember,
+  createOrganization,
+  loadFounder,
+  memberHeaders,
+  signIn,
+  workspaceIdOf,
+} from "../support/journey";
 import {
   ALL_PROVIDERS,
   CONNECTORS,
+  connectTelegram,
   errorLeaks,
-  type Provider,
   publishNow,
   runSecrets,
   TICK_WAIT_MS,
@@ -19,8 +27,7 @@ import { inPage } from "../support/quality";
 import { stackRun } from "../support/stack";
 import { nextTotp } from "../support/totp";
 
-// The channels the first test connects, and the provider callbacks it saw, for the tests after it.
-const channels = {} as Record<Provider, string>;
+// The provider callbacks the first test saw, for the secret scan at the end.
 const callbacks: Record<string, string> = {};
 const errors: string[] = [];
 // After the person resolves an unclear outcome, the page shows the new state within a minute.
@@ -60,31 +67,73 @@ async function untilReadBack(page: Page) {
     .toBe(false);
 }
 
+// The first confirmed post happens once per organization, so a test that expects it signs a new person in to an
+// organization of their own, made through the onboarding screens, and takes no part of the founder's.
+async function inFreshOrganization(
+  browser: Browser,
+  inviter: Page,
+  label: string,
+  run: (page: Page) => Promise<void>,
+): Promise<void> {
+  const { workspace } = await loadFounder();
+  const { account, secret } = await createMember({
+    browser,
+    inviter,
+    label,
+    workspaces: [workspace],
+    accept: false,
+  });
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: memberHeaders(label),
+  });
+  try {
+    const mine = await context.newPage();
+    await signIn(mine, account);
+    await mine.waitForURL(/\/mfa/);
+    await field(mine, "mfa-code").fill(await nextTotp(secret));
+    await field(mine, "mfa-submit").click();
+    // The click returns before the code is checked; a page opened now would cut that request off and have no session.
+    await expect(field(mine, "onboarding-organization")).toBeVisible();
+    await run(mine);
+  } finally {
+    await context.close();
+  }
+}
+
 test("publish now to four providers, Bluesky connected through the wizard like the others", async ({
+  browser,
   page,
 }) => {
-  const { workspace } = await loadFounder();
-  watchCallbacks(page, callbacks);
-  watchErrors(page, errors);
-  for (const provider of ALL_PROVIDERS) channels[provider] = await CONNECTORS[provider](page, workspace.id);
-  expect(new Set(Object.values(channels)).size).toBe(4);
+  await inFreshOrganization(browser, page, "four-providers", async (mine) => {
+    watchCallbacks(mine, callbacks);
+    watchErrors(mine, errors);
+    await createOrganization(mine, {
+      organization: "Four providers organization",
+      workspace: "Four providers workspace",
+    });
+    const workspace = workspaceIdOf(mine.url());
+    const connected: string[] = [];
+    for (const provider of ALL_PROVIDERS) connected.push(await CONNECTORS[provider](mine, workspace));
+    expect(new Set(connected).size).toBe(4);
 
-  await publishNow(page, workspace.id, "One post, four networks");
-  await untilTargets(page, (words) => words.filter((word) => word === "published").length === 4);
-  await expect(field(page, "post-summary")).toContainText("4 of 4 published");
+    await publishNow(mine, workspace, "One post, four networks");
+    await untilTargets(mine, (words) => words.filter((word) => word === "published").length === 4);
+    await expect(field(mine, "post-summary")).toContainText("4 of 4 published");
 
-  await untilReadBack(page);
-  const lines = await evidence(page);
-  expect(lines.filter((line) => line === "Sent")).toHaveLength(2);
-  for (const line of lines.filter((one) => one !== "Sent")) {
-    expect(line).toMatch(/^(Confirmed|Sent, .+ accepted it)$/);
-  }
-  await expect(field(page, "first-post-confirmed")).toBeVisible({ timeout: TICK_WAIT_MS });
+    await untilReadBack(mine);
+    const lines = await evidence(mine);
+    expect(lines.filter((line) => line === "Sent")).toHaveLength(2);
+    for (const line of lines.filter((one) => one !== "Sent")) {
+      expect(line).toMatch(/^(Confirmed|Sent, .+ accepted it)$/);
+    }
+    await expect(field(mine, "first-post-confirmed")).toBeVisible({ timeout: TICK_WAIT_MS });
 
-  const stored = await seen();
-  for (const provider of ALL_PROVIDERS) {
-    expect(stored[provider].stored.map((post) => post.text)).toContain("One post, four networks");
-  }
+    const stored = await seen();
+    for (const provider of ALL_PROVIDERS) {
+      expect(stored[provider].stored.map((post) => post.text)).toContain("One post, four networks");
+    }
+  });
 });
 
 test("an unclear outcome is resolved by the user, and nothing is sent twice", async ({ page }) => {
@@ -92,7 +141,9 @@ test("an unclear outcome is resolved by the user, and nothing is sent twice", as
   watchErrors(page, errors);
   const text = "An answer that never arrived";
   await armUnclearCommit("telegram");
-  await publishNow(page, workspace.id, text, [channels.telegram]);
+  await publishNow(page, workspace.id, text, [
+    await connectTelegram(page, workspace.id, simulators().telegramTokens.unclear),
+  ]);
   await untilTargets(page, (words) => words.includes("needs_human"));
 
   await field(page, "action-resolve").click();
@@ -188,7 +239,7 @@ test("the publish journey and the keyboard-only path run once in Arabic", async 
   const { workspace } = await loadFounder();
   await inPage(browser, { audience: "founder", locale: "ar", theme: "light" }, async (page) => {
     watchErrors(page, errors);
-    await publishNow(page, workspace.id, "منشور واحد", [channels.mastodon]);
+    await publishNow(page, workspace.id, "منشور واحد", [await CONNECTORS.mastodon(page, workspace.id)]);
     await untilTargets(page, (words) => words.includes("published"));
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
