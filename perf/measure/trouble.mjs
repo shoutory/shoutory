@@ -454,12 +454,12 @@ export async function faultPhase(run, world) {
 
 /**
  * `count` channels of a second network, so a fault on the first network can be told from the rest. They are all in one
- * workspace: the product lets only one workspace hold a bot, and the simulators have one bot, so a second workspace would
+ * workspace: the product lets only one workspace hold a bot, and they all use one bot token, so a second workspace would
  * be refused with a conflict.
  */
 export async function secondNetwork(world, count) {
   const as = world.helper;
-  const { telegramToken } = world.simulatorModule.simulators();
+  const telegramToken = world.simulatorModule.simulators().telegramTokens.journey;
   const org = (await world.call("POST", "/api/v1/organizations", { name: "perf fault", type: "agency" }, as))
     .json.data;
   const made = { organization_id: org.id, name: "fault network", default_tz: "UTC" };

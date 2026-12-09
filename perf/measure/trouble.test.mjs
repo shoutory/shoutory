@@ -387,7 +387,7 @@ test("second network: one workspace holds every chat of the one bot, each connec
     world: {
       refill: () => undefined,
       client: { query: async () => ({ rows: [] }) },
-      simulatorModule: { simulators: () => ({ telegramToken: "bot-token-1" }) },
+      simulatorModule: { simulators: () => ({ telegramTokens: { journey: "bot-token-1" } }) },
       say: async (chat, text) => said.push([chat.id, text]),
       call: async (method, path, body) => {
         sent.push([method, path, body]);
@@ -414,6 +414,10 @@ test("second network: one workspace holds every chat of the one bot, each connec
   assert.equal(created.length, 1, "one workspace for the one bot");
   const secrets = sent.filter(([, path]) => path.endsWith("/connect/telegram/secret"));
   assert.equal(secrets.length, 3);
+  assert.ok(
+    secrets.every(([, , body]) => body.secret === "bot-token-1"),
+    "every secret is the simulator's token",
+  );
   assert.ok(secrets.every(([, path]) => path.includes("/workspaces/ws-1/")));
   assert.equal(new Set(targets.map((one) => one.channel)).size, 3);
   assert.ok(targets.every((one) => one.workspace === "ws-1"));
