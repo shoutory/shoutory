@@ -195,11 +195,22 @@ export function createLedgerTick({
 }: LedgerTickOptions): LedgerTick {
   const owner = `tick-${randomUUID()}`;
   const closing = new AbortController();
-  const step = stepper(logger);
-  const wake = () => wakePublish(step, boss, registry, adapters);
+  const failing = stepper(logger);
+  const wake = () => wakePublish(failing, boss, registry, adapters);
   const sweep = sweeper(pool, logger, wake);
   const admitBacklog = () => admission(pool, boss, registry, logger);
+  // How long each step of the latest tick took, for the line that names a slow tick.
+  let durations: Record<string, number> = {};
+  const step: Step = async (name, run) => {
+    const startedAt = performance.now();
+    try {
+      await failing(name, run);
+    } finally {
+      durations[name] = Math.round(performance.now() - startedAt);
+    }
+  };
   async function tick(): Promise<void> {
+    durations = {};
     // One reading of the clock for the whole tick: both sweeps see the same live list.
     const sweeps = sweepsAt(registry, clock());
     await step("expired leases", sweep("SELECT app.sweep_expired_leases($1::jsonb) AS n", sweeps.leases));
@@ -212,14 +223,14 @@ export function createLedgerTick({
     await step("admission", admitBacklog);
     // A post is admitted before it is due, so the wake-up of admission can come early: waking the queues at the end of
     // every tick sends it when it falls due, and covers a wake-up that was lost.
-    await wake();
+    await step("wake", wake);
   }
   // Read-backs and media polls run on a loop of their own: a provider that answers slowly never delays admission or
   // the sweeps.
   async function reconcile(): Promise<void> {
     const shared = { pool, logger, registry, adapters, fetchFor, resolveTxt, credentials, owner, clock };
-    await step("reconcile", () => reconcileStep({ ...shared, closing: closing.signal }));
-    await step("media poll", () =>
+    await failing("reconcile", () => reconcileStep({ ...shared, closing: closing.signal }));
+    await failing("media poll", () =>
       pollStep({ ...shared, closing: closing.signal, ...(storage === undefined ? {} : { storage }) }),
     );
     // A resend must reach the publish queue at once.
@@ -228,7 +239,7 @@ export function createLedgerTick({
   const loops = [
     // The first tick runs at once: a post that fell due while the worker was down is admitted at the start, not one
     // interval later. Later ticks follow the interval, and one loop never runs two ticks together.
-    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_MS, 0),
+    intervalLoop("ledger tick", tick, logger, intervalMs, STOP_MS, 0, () => ({ steps: durations })),
     intervalLoop("ledger reconcile", reconcile, logger, intervalMs, STOP_MS),
   ];
   return { tick, reconcile, ...together(loops, closing) };
