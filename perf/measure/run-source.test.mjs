@@ -34,6 +34,20 @@ test("the stack's logs are saved whether or not a phase failed, before the stack
 
 // The 400-line tail of the database log is mostly other lines on a busy run, so the statements over 200 ms and their
 // plans are kept in a file of their own, under the cap of the service logs and behind the same secret check.
+// A profile is written only when the app process exits by itself; a stack that is removed while the run's last restart is
+// still draining, or killed, leaves none. So the app containers are stopped with time to drain before anything is read.
+test("the app containers are stopped gracefully before the logs are saved and the stack is removed", () => {
+  const body = bodyOf("withStack");
+  const stop = body.search(/stopApps\(world\)/);
+  assert.notEqual(stop, -1, "withStack stops the app containers");
+  assert.ok(stop < body.search(/saveStackLogs\(run, world\)/), "before it saves the logs");
+  const stopper = bodyOf("stopApps");
+  assert.match(stopper, /"stop", "--time", "30"/, "with the time the override gives them to exit");
+  assert.match(stopper, /world\.app/);
+  assert.match(stopper, /world\.worker/, "the worker included");
+  assert.doesNotMatch(stopper, /"kill"/);
+});
+
 test("the database's slow statements and plans are kept in their own bounded, secret-checked file", () => {
   const body = bodyOf("saveSlowStatements");
   assert.match(body, /duration: /, "only the lines that carry a duration are taken");

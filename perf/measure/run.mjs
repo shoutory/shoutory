@@ -850,6 +850,14 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
 // What the stack's containers said, kept before the stack is removed on every run, so a failed phase and a stall in a
 // healthy one can both be read afterwards. The database writes its own log to a file in its data folder, so that file is
 // read from inside the container.
+// The app writes its CPU profile as it exits, so each app container is told to stop and given the time the override sets
+// (the worker after a kill and restart included) before the logs are read and the stack is removed. A container that is
+// already gone or fails to stop is no reason to lose the logs, so a failed stop is ignored.
+function stopApps(world) {
+  for (const app of [world.app, world.worker])
+    if (app) spawnSync("docker", ["stop", "--time", "30", app], { stdio: "ignore" });
+}
+
 // Every database log line that carries a duration: the statements over 200 ms and their plans. Taken inside the container,
 // since the whole log of a run is far larger than what a read from outside can hold.
 function saveSlowStatements(run, world, secrets) {
@@ -988,6 +996,7 @@ async function withStack(run, suite) {
       markSkipped(run, "profile", minutes.profile, NOT_RUN[0][1]);
     }
   } finally {
+    if (world.stack) stopApps(world);
     if (world.stack) saveStackLogs(run, world);
     await Promise.all([world.client, world.watch].map((client) => closing(client)));
     world.stack?.down();
