@@ -86,8 +86,20 @@ test("the database's slow statements and plans are kept in their own bounded, se
 test("the heaviest hundred statements of the run are written before the stack stops, behind the secret check", () => {
   const body = bodyOf("saveStatementTotals");
   assert.match(body, /pg_stat_statements/);
-  assert.match(body, /ORDER BY pg_stat_statements\.total_exec_time DESC LIMIT 100/);
-  for (const column of ["calls", "mean_exec_time", "rows", "shared_blks_hit", "shared_blks_read"])
+  assert.match(
+    body,
+    /ORDER BY pg_stat_statements\.total_exec_time \+ pg_stat_statements\.total_plan_time DESC LIMIT 100/,
+  );
+  for (const column of [
+    "calls",
+    "mean_exec_time",
+    "total_plan_time",
+    "mean_plan_time",
+    "plans",
+    "rows",
+    "shared_blks_hit",
+    "shared_blks_read",
+  ])
     assert.match(body, new RegExp(column), `the file carries ${column}`);
   assert.match(body, /pg-stat-statements\.json/);
   assert.match(body, /logOrRefusal\(/);
