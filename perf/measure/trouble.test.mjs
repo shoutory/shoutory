@@ -581,6 +581,34 @@ test("fault: the drain is sampled beside the load, from the release, and each sa
   assert.equal(detail.drain.pass, true);
 });
 
+test("fault: each drain sample keeps how long the oldest due operation has waited unclaimed, by state", async () => {
+  const run = runOf(FAULT);
+  const open = [
+    [
+      ["pending", "5", "0", "2"],
+      ["retry_wait", "11", "9", "34"],
+      ["claimed", "1", "0", ""],
+    ],
+    [["pending", "1", "0", ""]],
+    [],
+  ];
+  const world = worldOf();
+  const rows = world.rows;
+  const sampling = [];
+  world.rows = (sql) => {
+    if (!sql.includes("GROUP BY state")) return rows(sql);
+    sampling.push(sql);
+    return open.shift() ?? [];
+  };
+  await faultPhase(run, world);
+  const detail = run.written.find(([file]) => file === "fault.json")[1];
+  assert.deepEqual(
+    detail.drainSamples.map((one) => one.oldestDueSeconds),
+    [{ pending: 2, retry_wait: 34 }, {}, {}],
+  );
+  assert.match(sampling[0], /state IN \('pending', 'retry_wait'\)/);
+});
+
 test("fault: the open operations and the provider pauses are kept at the release and at the end, bounded and without ids", async () => {
   const run = runOf(FAULT);
   const world = worldOf();

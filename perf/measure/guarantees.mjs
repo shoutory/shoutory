@@ -302,6 +302,18 @@ export function dueOpen(rows) {
 }
 
 /**
+ * How long the oldest due operation of each state has waited unclaimed, in seconds, from the rows of `dueOpen` with a fourth
+ * column: a state with no due operation has an empty one and is left out. A due retry is claimed by the first tick after its
+ * time, so a wait well over the tick's period is a late claim.
+ */
+export const oldestDue = (rows) =>
+  Object.fromEntries(
+    rows
+      .filter(([, , , age]) => age !== undefined && age !== "")
+      .map(([state, , , age]) => [state, Number(age)]),
+  );
+
+/**
  * The queue drained when a sample taken after the release shows no due operation open, within five minutes of it. Each sample is
  * the seconds since the release and the due count by state (`dueOpen`); the value is the first empty sample's time, null when none was.
  */
