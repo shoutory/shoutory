@@ -4,15 +4,21 @@
 import { leaksIn } from "../../e2e/support/canary.ts";
 
 // The settings the measurement run adds with ALTER SYSTEM; the shipped compose file keeps its defaults. Parameters are
-// never logged (a statement's values are customer content). auto_explain is sampled so the lean breakpoint pass is not
-// slowed by per-node timing.
+// never logged (a statement's values are customer content). Every statement over 200 ms is logged with its plan, those
+// inside database functions too, since the ledger's work runs there. The plan carries row counts but no per-node timing,
+// so the lean breakpoint pass is not slowed by clock reads; the statement's own duration is on its line.
+// https://www.postgresql.org/docs/18/auto-explain.html (read 2026-12-09)
 export const OVERLAY = {
   shared_preload_libraries: ["pg_stat_statements", "auto_explain"],
   "pg_stat_statements.track": "all",
   compute_query_id: "on",
   track_io_timing: "on",
-  "auto_explain.log_min_duration": "500ms",
-  "auto_explain.sample_rate": "0.05",
+  log_min_duration_statement: "200ms",
+  "auto_explain.log_min_duration": "200ms",
+  "auto_explain.sample_rate": "1",
+  "auto_explain.log_nested_statements": "on",
+  "auto_explain.log_analyze": "on",
+  "auto_explain.log_timing": "off",
   "auto_explain.log_parameter_max_length": "0",
   log_lock_waits: "on",
   logging_collector: "on",

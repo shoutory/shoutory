@@ -1,7 +1,14 @@
 import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { boundedServiceLog, logOrRefusal, overlaySql, recordLoss, stackSecrets } from "./observe.mjs";
+import {
+  boundedServiceLog,
+  logOrRefusal,
+  OVERLAY,
+  overlaySql,
+  recordLoss,
+  stackSecrets,
+} from "./observe.mjs";
 
 const PLANTED = "planted-session-secret-for-test-1";
 
@@ -48,6 +55,17 @@ test("a connection the server ends is recorded with its message and the process 
     client.emit("error", new Error("terminating connection due to administrator command")),
   );
   assert.deepEqual(lost, [{ at: 1234, message: "terminating connection due to administrator command" }]);
+});
+
+// The ledger tick spends its time waiting on statements that run inside database functions, so a plan is wanted for
+// every statement over 200 ms, nested ones included, not for a sample of the ones over 500 ms.
+test("the database logs each statement over 200 ms with its plan, those inside functions too", () => {
+  assert.equal(OVERLAY.log_min_duration_statement, "200ms");
+  assert.equal(OVERLAY["auto_explain.log_min_duration"], "200ms");
+  assert.equal(OVERLAY["auto_explain.sample_rate"], "1");
+  assert.equal(OVERLAY["auto_explain.log_nested_statements"], "on");
+  assert.equal(OVERLAY["auto_explain.log_analyze"], "on");
+  assert.equal(OVERLAY["auto_explain.log_timing"], "off");
 });
 
 test("the preloaded libraries are given to ALTER SYSTEM as two separate names", () => {
