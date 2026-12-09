@@ -4,12 +4,20 @@
 services:
   # Both services write a CPU profile when they exit, into a folder the workflow made inside the artifact folder. The
   # sampling interval is 10 ms, so a profile of a two-hour run stays far under the 40 MB the artifact step keeps. A killed
-  # process writes none. https://nodejs.org/api/cli.html (--cpu-prof, --cpu-prof-dir and --cpu-prof-interval are allowed in
-  # NODE_OPTIONS; read 2026-12-09).
+  # process writes none. The flags are on the app's own command line (the image's entrypoint with them added), not in
+  # NODE_OPTIONS: every node process of the container reads that variable, and the health check, which starts one every
+  # ten seconds, would write a profile of its own each time. https://nodejs.org/api/cli.html (read 2026-12-09).
   shoutory:
+    entrypoint:
+      - /nodejs/bin/node
+      - --cpu-prof
+      - --cpu-prof-dir=/profiles
+      - --cpu-prof-interval=10000
+      - --import
+      - /app/apps/api/dist/telemetry/preload.js
+      - /app/apps/api/dist/main.js
     environment:
       SHOUTORY_ROLE: api
-      NODE_OPTIONS: --cpu-prof --cpu-prof-dir=/profiles --cpu-prof-interval=10000
     volumes:
       - ../.artifacts/measure/profiles:/profiles
     stop_grace_period: 30s
@@ -28,6 +36,14 @@ services:
     env_file: !reset []
     healthcheck: !reset null
     restart: "no"
+    entrypoint:
+      - /nodejs/bin/node
+      - --cpu-prof
+      - --cpu-prof-dir=/profiles
+      - --cpu-prof-interval=10000
+      - --import
+      - /app/apps/api/dist/telemetry/preload.js
+      - /app/apps/api/dist/main.js
     environment:
       SHOUTORY_ROLE: worker
       SHOUTORY_ACTIVE_KEY_ID: ${SHOUTORY_ACTIVE_KEY_ID:?set SHOUTORY_ACTIVE_KEY_ID}
@@ -36,7 +52,6 @@ services:
       SHOUTORY_AUDIT_SIGNING_KEY: ${SHOUTORY_AUDIT_SIGNING_KEY:?set SHOUTORY_AUDIT_SIGNING_KEY}
       SHOUTORY_EGRESS_ALLOW_CIDRS: 172.30.77.0/24
       NODE_EXTRA_CA_CERTS: /e2e-ca/ca.pem
-      NODE_OPTIONS: --cpu-prof --cpu-prof-dir=/profiles --cpu-prof-interval=10000
     stop_grace_period: 30s
     volumes:
       - type: bind

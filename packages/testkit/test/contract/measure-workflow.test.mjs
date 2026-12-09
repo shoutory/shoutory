@@ -113,7 +113,14 @@ test("every artifact upload of measure.yml runs always and has a retention perio
 test("the measurement override profiles the API and the worker into a folder the artifact keeps", () => {
   const services = parse(read("perf/measure/compose.measure.yml")).services;
   for (const name of ["shoutory", "worker"]) {
-    const options = String(services[name].environment.NODE_OPTIONS).split(" ");
+    // The flags are on the app's own command, not in NODE_OPTIONS: every node process of the container reads that, the
+    // health check's included, and each would write a profile of its own.
+    assert.equal(services[name].environment.NODE_OPTIONS, undefined, `${name} sets no NODE_OPTIONS`);
+    const options = services[name].entrypoint;
+    assert.ok(Array.isArray(options), `${name} starts the app with its own entrypoint`);
+    assert.equal(options[0], "/nodejs/bin/node", `${name} runs the image's node`);
+    assert.ok(options.at(-1).endsWith("/apps/api/dist/main.js"), `${name} still runs the app's main file`);
+    assert.ok(options.includes("--import"), `${name} keeps the telemetry preload of the image`);
     assert.ok(options.includes("--cpu-prof"), `${name} starts the profiler`);
     assert.ok(options.includes("--cpu-prof-dir=/profiles"), `${name} writes to /profiles`);
     assert.ok(
