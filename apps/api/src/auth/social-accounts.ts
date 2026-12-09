@@ -1,3 +1,4 @@
+import { withHeldClient } from "@shoutory/db/locks";
 import type { AppPool } from "@shoutory/db/pool";
 import { Refusal } from "../errors/refusal.js";
 import { SOCIAL_PROVIDERS, type SocialId } from "./social-credentials.js";
@@ -64,41 +65,39 @@ export function createSocialAccounts(pool: AppPool): SocialAccounts {
       // The password row counts as a way to sign in; the sign-in link by mail does not.
       return { accounts, can_unlink: rows.length >= 2 };
     },
-    async unlink({ userId, accountId, requestId, ipHmac }) {
-      const client = await pool.connect();
-      let broken = false;
-      try {
-        await client.query("BEGIN");
-        // Two unlinks at once take turns here, so the second counts what the first left.
-        await client.query('SELECT 1 FROM auth."user" WHERE id = $1 FOR UPDATE', [userId]);
-        const rows = await rowsOf(client, userId);
-        const target = rows.find((row) => row.id === accountId);
-        if (!target || !isSocial(target.provider_id)) {
-          throw new Refusal("validation_failed", "the account cannot be unlinked", {
-            details: { reason: "not_unlinkable" },
-          });
+    unlink({ userId, accountId, requestId, ipHmac }) {
+      return withHeldClient(pool, async (client, doom) => {
+        try {
+          await client.query("BEGIN");
+          // Two unlinks at once take turns here, so the second counts what the first left.
+          await client.query('SELECT 1 FROM auth."user" WHERE id = $1 FOR UPDATE', [userId]);
+          const rows = await rowsOf(client, userId);
+          const target = rows.find((row) => row.id === accountId);
+          if (!target || !isSocial(target.provider_id)) {
+            throw new Refusal("validation_failed", "the account cannot be unlinked", {
+              details: { reason: "not_unlinkable" },
+            });
+          }
+          if (rows.length < 2) {
+            throw new Refusal("conflict", "the last way to sign in cannot be removed", {
+              details: { reason: "last_method" },
+            });
+          }
+          await client.query("DELETE FROM auth.account WHERE id = $1 AND user_id = $2", [accountId, userId]);
+          await client.query("SELECT app.audit_insert_instance($1, 'user', $2, $3, $4, $5)", [
+            "auth.social_unlink",
+            userId,
+            requestId,
+            ipHmac,
+            JSON.stringify({ method: "social", provider: target.provider_id }),
+          ]);
+          await client.query("COMMIT");
+        } catch (error) {
+          // A client whose rollback failed holds an open transaction, so it is destroyed, not handed to the next caller.
+          if (!(await rolledBack(client))) doom();
+          throw error;
         }
-        if (rows.length < 2) {
-          throw new Refusal("conflict", "the last way to sign in cannot be removed", {
-            details: { reason: "last_method" },
-          });
-        }
-        await client.query("DELETE FROM auth.account WHERE id = $1 AND user_id = $2", [accountId, userId]);
-        await client.query("SELECT app.audit_insert_instance($1, 'user', $2, $3, $4, $5)", [
-          "auth.social_unlink",
-          userId,
-          requestId,
-          ipHmac,
-          JSON.stringify({ method: "social", provider: target.provider_id }),
-        ]);
-        await client.query("COMMIT");
-      } catch (error) {
-        broken = !(await rolledBack(client));
-        throw error;
-      } finally {
-        // A client whose rollback failed holds an open transaction, so it is destroyed, not handed to the next caller.
-        client.release(broken);
-      }
+      });
     },
   };
 }

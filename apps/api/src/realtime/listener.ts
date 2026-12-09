@@ -24,14 +24,19 @@ async function open(
   logger: Logger,
 ): Promise<Held> {
   const pool = createAppPool(url, (error) => hooks.onLost(error), 1, "shoutory-api");
+  // The pool takes its own error listener off a client as it acquires it, and this code resumes only later: a connection
+  // the server ends in between would be an uncaught exception, so the listener is added in the acquiring step itself.
+  pool.on("connect", (client) => client.on("error", hooks.onLost));
+  let connection: AppPoolClient | undefined;
   try {
-    const connection = await pool.connect();
+    connection = await pool.connect();
     connection.on("notification", hooks.onWake);
-    connection.on("error", hooks.onLost);
     connection.on("end", () => hooks.onLost());
     await connection.query(`LISTEN ${CHANNEL}`);
     return { pool, connection };
   } catch (error) {
+    // A pool waits for its checked-out client before it ends, so one that failed is given back first.
+    connection?.release(true);
     await endPool(pool, logger);
     throw error;
   }

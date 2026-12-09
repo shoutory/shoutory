@@ -71,6 +71,32 @@ describe("withAdvisoryLock", () => {
   });
 });
 
+describe("withAdvisoryLock on a connection the server ends", () => {
+  let db: TestDatabase;
+  beforeAll(async () => {
+    db = await cloneTemplate(env, inject("shoutoryTemplate"));
+  });
+  afterAll(() => db.drop());
+
+  it("rejects when the server ends the held connection between two statements, and leaves nothing uncaught", async () => {
+    const uncaught: Error[] = [];
+    const note = (error: Error): void => void uncaught.push(error);
+    process.on("uncaughtException", note);
+    try {
+      const run = withAdvisoryLock(db.pool("owner"), "migrate", async (client) => {
+        const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+        await db.pool("owner").query("SELECT pg_terminate_backend($1)", [rows[0].pid]);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      await expect(run).rejects.toThrow(/terminat|connection error/);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off("uncaughtException", note);
+    }
+  });
+});
+
 describe.each<["channel" | "maintenance", number]>([
   ["channel", 2],
   ["maintenance", 3],

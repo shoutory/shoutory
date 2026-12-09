@@ -1,3 +1,4 @@
+import { withHeldClient } from "@shoutory/db/locks";
 import { Refusal } from "../../errors/refusal.js";
 import type { Ctx } from "../forward.js";
 import { rolledBack } from "../social-accounts.js";
@@ -24,27 +25,25 @@ export async function refuseIfEnforced(ctx: Ctx, email: string): Promise<void> {
  * factor off at once take turns and the second one is counted after the first.
  */
 export async function keepLastBreakGlass<T>(ctx: Ctx, userId: string, change: () => Promise<T>): Promise<T> {
-  const client = await ctx.auth.sso.pool.connect();
-  let broken = false;
-  try {
-    await client.query("BEGIN");
-    const found = await client.query<{ last: boolean }>("SELECT app.sso_last_break_glass($1) AS last", [
-      userId,
-    ]);
-    if (found.rows[0]?.last === true) {
-      throw new Refusal("conflict", "a break-glass owner is needed first", {
-        details: { reason: "no_break_glass" },
-      });
+  return withHeldClient(ctx.auth.sso.pool, async (client, doom) => {
+    try {
+      await client.query("BEGIN");
+      const found = await client.query<{ last: boolean }>("SELECT app.sso_last_break_glass($1) AS last", [
+        userId,
+      ]);
+      if (found.rows[0]?.last === true) {
+        throw new Refusal("conflict", "a break-glass owner is needed first", {
+          details: { reason: "no_break_glass" },
+        });
+      }
+      const answer = await change();
+      await client.query("COMMIT");
+      return answer;
+    } catch (error) {
+      if (!(await rolledBack(client))) doom();
+      throw error;
     }
-    const answer = await change();
-    await client.query("COMMIT");
-    return answer;
-  } catch (error) {
-    broken = !(await rolledBack(client));
-    throw error;
-  } finally {
-    client.release(broken);
-  }
+  });
 }
 
 /** A break-glass Owner got in by password: the organization's log records it and every Owner is mailed. */

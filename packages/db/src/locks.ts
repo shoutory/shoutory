@@ -36,21 +36,50 @@ export function withAdvisoryLock<T>(
     : withTransactionLock(db as QueryOnly, id, key, run as () => Promise<T>);
 }
 
-async function withSessionLock<T>(
+/**
+ * Runs `work` on a client taken from the pool. A pool takes its own error listener off a client while it is checked out,
+ * so a connection the server ends between two statements would be an uncaught exception that stops the process: the
+ * listener here keeps it from being one, and the work rejects with it when the work ends. A connection lost after the
+ * work succeeded rejects as well, which `withTenant` does not do: it cannot be shown that the result reached the caller
+ * safely, so the call reports failure, the safe direction. `doom` marks a client in doubt, which is destroyed instead
+ * of returned to the pool.
+ */
+export async function withHeldClient<T>(
+  pool: Pool,
+  work: (client: PoolClient, doom: () => void) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  let lost: Error | undefined;
+  let doomed = false;
+  const onError = (error: Error): void => {
+    lost ??= error;
+  };
+  client.on("error", onError);
+  try {
+    const result = await work(client, () => {
+      doomed = true;
+    });
+    if (lost) throw lost;
+    return result;
+  } finally {
+    client.off("error", onError);
+    client.release(lost ?? doomed);
+  }
+}
+
+// A connection in doubt (a failed lock or unlock call) is destroyed: closing the session frees any lock it holds.
+function withSessionLock<T>(
   pool: Pool,
   id: number,
   key: string,
   run: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
-  // A connection in doubt (a failed lock or unlock call) is destroyed: closing the session frees any lock it holds.
-  let destroy = false;
-  const unlock = () => client.query("SELECT pg_advisory_unlock($1, hashtext($2))", [id, key]);
-  try {
+  return withHeldClient(pool, async (client, doom) => {
+    const unlock = () => client.query("SELECT pg_advisory_unlock($1, hashtext($2))", [id, key]);
     try {
       await client.query("SELECT pg_advisory_lock($1, hashtext($2))", [id, key]);
     } catch (error) {
-      destroy = true;
+      doom();
       throw error;
     }
     let result: T;
@@ -58,19 +87,15 @@ async function withSessionLock<T>(
       result = await run(client);
     } catch (error) {
       // The callback's error is the one the caller needs; a failed unlock only costs the connection.
-      await unlock().catch(() => {
-        destroy = true;
-      });
+      await unlock().catch(doom);
       throw error;
     }
     await unlock().catch((error: unknown) => {
-      destroy = true;
+      doom();
       throw error;
     });
     return result;
-  } finally {
-    client.release(destroy);
-  }
+  });
 }
 
 async function withTransactionLock<T>(
