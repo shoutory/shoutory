@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.5.0](https://github.com/shoutory/shoutory/compare/v0.4.0...v0.5.0) (2026-12-09)
+
+
+### Features
+
+* **api:** let a composition supply the key ring at start ([bb68035](https://github.com/shoutory/shoutory/commit/bb68035a9fc8f46aacb753b06f2621d02131e76a))
+* **approval:** let an Admin add a client step and prove the client approval journey ([c332409](https://github.com/shoutory/shoutory/commit/c332409f5cd00c2114edc361429d8a903ade6fab))
+* **auth:** let an organization sign in through its own identity provider ([239c1b9](https://github.com/shoutory/shoutory/commit/239c1b9343453b06abbdca49da94338184ab6119))
+* **clients:** see every client of an organization on one All clients page ([04fefbf](https://github.com/shoutory/shoutory/commit/04fefbfd7bed337a480c8d466f99a0b213b05c1c))
+* **data:** let owners export, delete and restore their data and people erase themselves ([f2de163](https://github.com/shoutory/shoutory/commit/f2de1637b6a287e6572c808b2792b9656eeea0ac))
+* **org:** let an agency show its own brand to clients ([3bb12f5](https://github.com/shoutory/shoutory/commit/3bb12f5b6a1a05fc480911a8631491c89848d28a))
+* **perf:** measure speed, capacity and screen vitals once on a hosted runner ([1fb5f42](https://github.com/shoutory/shoutory/commit/1fb5f4258f607338a2fa48a7c5b6723f05c6939f))
+* **perf:** measure the load mix, the due-time burst and recovery under trouble ([d1c7b84](https://github.com/shoutory/shoutory/commit/d1c7b8451b1260663611bfb5ec67635b1a6f69f4))
+* **roles:** let a workspace make custom roles from permission codes ([190332c](https://github.com/shoutory/shoutory/commit/190332ce34941fe59ded1168f37276b8f5d6c1f6))
+* **web:** keep each page's shape while its data loads ([1e39352](https://github.com/shoutory/shoutory/commit/1e3935210a218e4c9609eecee04c421754cbb56e))
+* **web:** show offline state everywhere, notification defaults and clearer audit pages ([18b0d18](https://github.com/shoutory/shoutory/commit/18b0d182f0b71da8308127c1d7fd9a958517ba3e))
+
+
+### Bug Fixes
+
+* **api:** a database connection lost mid-operation no longer crashes the server ([659f545](https://github.com/shoutory/shoutory/commit/659f5451660f0a1e76cc8e9a86a2ece44e2f82b2))
+* **db:** close test databases without an unhandled connection error ([7ead83c](https://github.com/shoutory/shoutory/commit/7ead83cbf959a0a639765e6f7a8c199abb46e5f9))
+* **perf:** make every measurement phase report only what it observed ([8338995](https://github.com/shoutory/shoutory/commit/83389956be3aa55799a3dea7994ddb49f46aacab))
+* **perf:** make the measurement run end to end on a hosted runner ([4accfba](https://github.com/shoutory/shoutory/commit/4accfbaae79d5198e3885f296d9051a39b61a464))
+* **perf:** measure the guarantees at full scale on what they promise ([f27417e](https://github.com/shoutory/shoutory/commit/f27417ea99589083fd083ee53d44f98de64a6215))
+* **perf:** seed the measurement's second network with the simulator's journey bot ([6868e79](https://github.com/shoutory/shoutory/commit/6868e799851dac4d1d91f03c1ed62b3b1f7a9918))
+* **security:** close the gaps found in the approval, portal and SSO review ([8ed72f0](https://github.com/shoutory/shoutory/commit/8ed72f0a5cd8da7a9200dc101e139e83a88409f5))
+* **web:** keep nine pages still while their data loads ([3fee292](https://github.com/shoutory/shoutory/commit/3fee292559b8d127e87e6391e465df1cce4d60ee))
+* **web:** keep the top bar and the queue list still while a screen loads ([31136f1](https://github.com/shoutory/shoutory/commit/31136f15609df54d9dd40427f059dddd39ee1f14))
+* **web:** show times in the saved zone and make the M3 screens readable in both languages ([cd990f5](https://github.com/shoutory/shoutory/commit/cd990f5746edff91c4df98ee2948dc20e22accd7))
+
+
+### Performance Improvements
+
+* **db:** open workspaces and lists fast for people with many workspaces ([4967ae9](https://github.com/shoutory/shoutory/commit/4967ae97f82d38300d3d0927f3a91d032d30fccf))
+* **web:** load each page when it is opened and serve assets compressed ([dcb982d](https://github.com/shoutory/shoutory/commit/dcb982d217728d06ebfbe3d4e6a56c0c560341c1))
+
 ## [0.4.0](https://github.com/shoutory/shoutory/compare/v0.3.0...v0.4.0) (2026-12-06)
 
 
