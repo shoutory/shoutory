@@ -9,6 +9,7 @@ import "@fullcalendar/react/themes/classic/theme.css";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useRef } from "react";
+import type { LoadingShape } from "../../ui/loading-status";
 import "./calendar.css";
 import { FC_VIEW, type View } from "./query-range";
 import { fcFirstDay } from "./week-info";
@@ -45,6 +46,13 @@ export interface GridProps {
 const DAY_GRID_MIN = "min-w-[63rem]";
 
 const isoDay = (dow: number) => (dow === 0 ? 7 : dow);
+
+export const LOADING_SHAPE: Record<View, LoadingShape> = {
+  month: "month",
+  week: "week",
+  day: "rows",
+  list: "rows",
+};
 
 // Each event says whether it can be dragged (`editable`); the length of a post is never changed by a drag. A click on an
 // empty cell is listened to only when the page gave a handler for it.

@@ -47,6 +47,26 @@ function deferred() {
   return { answer: () => promise, release };
 }
 
+describe("the channel page while it loads", () => {
+  it("shows the channel and its health together, never the channel alone", async () => {
+    const { host } = await visit({
+      detail: () => new Promise<Response>(() => undefined) as unknown as Response,
+    });
+    expect([byId(host, "detail-state"), byId(host, "detail-provider")]).toEqual([null, null]);
+  });
+
+  it.each<[string, ChannelApi]>([
+    ["the health", { detail: () => refusal("internal_error", 500) }],
+    ["the platform names", { providers: () => refusal("internal_error", 500) }],
+  ])("shows the channel, never a lasting placeholder, when %s cannot be read", async (_name, api) => {
+    const { host } = await visit(api);
+    expect([host.querySelector('[aria-busy="true"]'), byId(host, "detail-state") !== null]).toEqual([
+      null,
+      true,
+    ]);
+  });
+});
+
 describe("the channel page", () => {
   it("shows the name, nickname, handle, platform, state, access end and what the channel can do", async () => {
     setZone("UTC");

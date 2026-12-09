@@ -15,10 +15,11 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
+import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
-import { ClientLinks } from "./client-links";
+import { ClientLinks, useClientLinks } from "./client-links";
 
 const workspaceLocale = z.object({ portal_default_locale: z.enum(["en", "ar"]) });
 const MAX_EMAIL = 254;
@@ -310,14 +311,10 @@ function GrantRow({
   );
 }
 
-function Contacts({ workspace, stamp, onSent }: { workspace: Workspace; stamp: number; onSent: () => void }) {
+function Contacts(props: { workspace: Workspace; load: Reads["contacts"]; onSent: () => void }) {
+  const { workspace, onSent } = props;
   const { t } = useLingui();
-  const { state, reload } = useLoad(
-    contactsSchema,
-    `/api/v1/workspaces/${workspace.id}/portal/contacts?limit=100`,
-    stamp,
-    requestPages,
-  );
+  const { state, reload } = props.load;
   return (
     <Listed state={state} reload={reload} shape="table">
       {(contacts) =>
@@ -416,17 +413,17 @@ function LoadMore({ path, onRead }: { path: string; onRead: (page: GrantPage) =>
 
 function Grants({
   workspace,
-  stamp,
+  load,
   onChanged,
   onRevoke,
 }: {
   workspace: Workspace;
-  stamp: number;
+  load: Reads["grants"];
   onChanged: () => void;
   onRevoke: (grant: Grant) => void;
 }) {
-  const path = `/api/v1/workspaces/${workspace.id}/portal/grants?limit=${GRANT_PAGE}`;
-  const { state, reload } = useLoad(grantPage, path, stamp, readPage);
+  const path = grantsPath(workspace.id);
+  const { state, reload } = load;
   // Pages read after the first belong to the answer they followed: a reload of the first page drops them.
   const [later, setLater] = useState<{ after: unknown; rows: Grant[]; cursor: string | null } | null>(null);
   const extra = later?.after === state ? later : null;
@@ -463,10 +460,35 @@ function Grants({
   );
 }
 
+// The three lists of the page are read here, so the page can hold one placeholder until all of them have answered.
+const grantsPath = (ws: string) => `/api/v1/workspaces/${ws}/portal/grants?limit=${GRANT_PAGE}`;
+function useReads(ws: string, stamp: number) {
+  const contacts = useLoad(
+    contactsSchema,
+    `/api/v1/workspaces/${ws}/portal/contacts?limit=100`,
+    stamp,
+    requestPages,
+  );
+  const grants = useLoad(grantPage, grantsPath(ws), stamp, readPage);
+  return { contacts, grants };
+}
+type Reads = ReturnType<typeof useReads>;
+
 function ShareLinks({ workspace }: { workspace: Workspace }) {
   const [stamp, setStamp] = useState(0);
   const [revoking, setRevoking] = useState<Grant | null>(null);
   const heading = useHeadingFocus();
+  const reads = useReads(workspace.id, stamp);
+  const links = useClientLinks(workspace.id);
+  const settled = useFirstSettled([
+    reads.contacts.state.status,
+    reads.grants.state.status,
+    links.load.state.status,
+    links.namesEnded ? "ended" : "loading",
+  ]);
+  const retry = () => {
+    for (const read of [reads.contacts, reads.grants, links.load]) read.reload();
+  };
   const refresh = () => setStamp((now) => now + 1);
   const run = async () => {
     await request(made, `/api/v1/workspaces/${workspace.id}/portal/grants/${revoking?.id}/revoke`, {
@@ -483,12 +505,23 @@ function ShareLinks({ workspace }: { workspace: Workspace }) {
       <div>
         <AddContact workspace={workspace} onAdded={refresh} />
       </div>
-      <Contacts workspace={workspace} stamp={stamp} onSent={refresh} />
-      <h2 className="font-heading text-xl">
-        <Trans id="share_links.links">Review links</Trans>
-      </h2>
-      <Grants workspace={workspace} stamp={stamp} onChanged={refresh} onRevoke={setRevoking} />
-      <ClientLinks workspace={workspace} onHeading={heading.move} />
+      {settled ? (
+        <>
+          <Contacts workspace={workspace} load={reads.contacts} onSent={refresh} />
+          <h2 className="font-heading text-xl">
+            <Trans id="share_links.links">Review links</Trans>
+          </h2>
+          <Grants workspace={workspace} load={reads.grants} onChanged={refresh} onRevoke={setRevoking} />
+          <ClientLinks workspace={workspace} links={links} onHeading={heading.move} />
+        </>
+      ) : (
+        <LoadingStatus
+          shape="table"
+          label={<Trans id="system.loading">Loading</Trans>}
+          retry={retry}
+          reserve="min-h-[40rem]"
+        />
+      )}
       <ConfirmChange
         title={
           <Trans id="share_links.revoke_title">

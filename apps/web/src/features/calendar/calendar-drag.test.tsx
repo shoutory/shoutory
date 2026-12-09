@@ -10,7 +10,8 @@ import type { GridProps } from "./calendar-grid";
 // The grid is drawn by the library, which needs a layout the test browser does not have, so a stand-in keeps the props
 // the page gives it and the tests call them as the library would: a drop of an event and a click on an empty cell.
 const grid = vi.hoisted(() => ({ props: null as GridProps | null }));
-vi.mock("./calendar-grid", () => ({
+vi.mock("./calendar-grid", async (actual) => ({
+  ...(await actual<typeof import("./calendar-grid")>()),
   CalendarGrid: (props: GridProps) => {
     grid.props = props;
     return createElement("div", { "data-testid": "grid-stand-in" });

@@ -224,10 +224,51 @@ const HOLD_MS = 600;
 // shape (posts rows, media cards, organization members table, general settings form, post detail, calendar month) is
 // held in Arabic at a phone and a desktop width.
 const SHAPE_SCREENS = ["posts", "media", "org-members", "general", "post-detail", "calendar"];
+// Screens whose loading regions arrive apart above other content: held in Arabic at a phone width, and the three whose
+// layout differs most between the loading and the loaded picture also in English.
+const SETTLE_SCREENS = [
+  "board",
+  "share-calendar",
+  "share-links",
+  "start",
+  "channel-detail",
+  "portal-request",
+  "queues",
+  "audit",
+  "archived-workspace",
+];
+const SETTLE_ENGLISH = ["board", "portal-request", "share-calendar"];
 const SHIFT_CASES = [
   ...["workspace", "members", "flags", "security"].map((id) => ({ id, locale: "en" as const, width: 0 })),
   ...SHAPE_SCREENS.flatMap((id) => [390, 1440].map((width) => ({ id, locale: "ar" as const, width }))),
+  ...SETTLE_SCREENS.map((id) => ({ id, locale: "ar" as const, width: 390 })),
+  ...SETTLE_ENGLISH.map((id) => ({ id, locale: "en" as const, width: 390 })),
 ];
+// A handler registered later runs first, so a screen's own mocked answer would reach the page at once and the hold
+// registered first would never see it: every handler waits, once per request, before it answers.
+function holdEveryAnswer(page: Page): void {
+  const held = new WeakSet<object>();
+  const register = page.route.bind(page);
+  page.route = ((url, handler, options) =>
+    register(
+      url,
+      async (route, request) => {
+        if (!held.has(request)) {
+          held.add(request);
+          await new Promise((done) => setTimeout(done, HOLD_MS));
+        }
+        return handler(route, request);
+      },
+      options,
+    )) as Page["route"];
+}
+// The mobile profile of the performance row runs the page four times slower, so a render that is quick on a runner and
+// slow on a phone shifts here as it would there. Chromium only: the session is a DevTools one.
+async function slowCpu(page: Page): Promise<void> {
+  if (page.context().browser()?.browserType().name() !== "chromium") return;
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+}
 for (const { id, locale, width } of SHIFT_CASES) {
   const where = width === 0 ? "" : ` in ${locale} at ${width} px`;
   test(`the ${id} screen${where} shifts less than ${SHIFT_LIMIT} while it loads, with its data held for ${HOLD_MS} ms`, async ({
@@ -236,12 +277,11 @@ for (const { id, locale, width } of SHIFT_CASES) {
     const screen = SCREENS.find((entry) => entry.id === id);
     if (!screen) throw new Error(`no screen ${id}`);
     const view = width === 0 ? {} : { viewport: { width, height: 900 } };
-    await inPage(browser, { audience: "founder", locale, theme: "light", ...view }, async (page) => {
+    await inPage(browser, { audience: screen.audience, locale, theme: "light", ...view }, async (page) => {
+      holdEveryAnswer(page);
+      if (width === 390) await slowCpu(page);
       // The faces too: a face that arrives late replaces the fallback and can move every line of text.
-      await page.route(/\/api\/|\.woff2?$/, async (route) => {
-        await new Promise((done) => setTimeout(done, HOLD_MS));
-        await route.continue();
-      });
+      await page.route(/\/api\/|\.woff2?$/, (route) => route.continue());
       await page.addInitScript(() => {
         const w = window as unknown as { __shift: number; __moved: string[] };
         w.__shift = 0;

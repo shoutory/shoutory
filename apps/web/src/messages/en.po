@@ -11373,6 +11373,14 @@ msgid "audit.export.list_failed.meaning"
 msgstr "Files you already made are not affected."
 
 #. js-lingui-explicit-id
+msgid "audit.export.empty"
+msgstr "No exports yet."
+
+#. js-lingui-explicit-id
+msgid "audit.export.list_label"
+msgstr "Earlier exports"
+
+#. js-lingui-explicit-id
 msgid "audit.export.more"
 msgstr "Show older exports"
 

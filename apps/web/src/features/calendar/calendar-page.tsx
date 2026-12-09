@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { ApiError } from "../../http/client";
 import { formatDate, tagOf } from "../../i18n/i18n";
@@ -10,13 +10,13 @@ import { Button } from "../../ui/button";
 import { Chevron } from "../../ui/chevron";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
-import { type LoadingShape, LoadingStatus } from "../../ui/loading-status";
+import { LoadingStatus, useSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { useNames } from "../posts/post-names";
 import { refusalWords } from "../posts/post-words";
 import type { CalendarItem } from "./calendar-data";
 import { emptyCellSlot, headingOf, slotOf, stepOf, todayIn } from "./calendar-dates";
-import { CalendarGrid, type GridProps as CalendarGridProps } from "./calendar-grid";
+import { CalendarGrid, type GridProps as CalendarGridProps, LOADING_SHAPE } from "./calendar-grid";
 import { CalendarCard, CLOCK, LINK } from "./card";
 import { useDragMove } from "./drag/use-drag-move";
 import { CalendarFilters, isFiltered } from "./filters";
@@ -145,29 +145,6 @@ function Empty({ filtered, canEdit, onClear }: { filtered: boolean; canEdit: boo
     </EmptyState>
   );
 }
-
-// The library lays its columns out a second time a moment after it first draws, so the grid waits two frames before it is
-// shown; the person sees its blocks until then, and nothing visible moves.
-function useSettled(ready: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-  useEffect(() => {
-    if (!ready) {
-      setSettled(false);
-      return;
-    }
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setSettled(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [ready]);
-  return settled;
-}
-
-const LOADING_SHAPE: Record<View, LoadingShape> = { month: "month", week: "week", day: "rows", list: "rows" };
 
 // The region is as tall as a first view of the grid and nothing sits below it, so nothing moves when the grid replaces it.
 function GridArea(props: Parameters<typeof Grid>[0]) {

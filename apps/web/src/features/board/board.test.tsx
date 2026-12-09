@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { click, closeApp, json, openApp, pageOf, press, refusal, settle } from "../../../test/support/app";
 import {
   CHANNEL_ONE,
@@ -197,6 +197,33 @@ describe("the columns and their states", () => {
     expect(host.querySelectorAll(blocks)).toHaveLength(0);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
     expect(host.querySelectorAll(blocks).length).toBeGreaterThan(0);
+  });
+
+  it("shows no column until every first read has ended", async () => {
+    const { host } = await visit({
+      board: (query) =>
+        query.get("column") === "published"
+          ? new Promise<Response>(() => undefined)
+          : board({ draft: [card(1, { status: "draft", moves: [] })] })(query),
+    });
+    expect([byId(host, "board-state")?.dataset.state, all(host, "board-card")]).toEqual(["loading", []]);
+    expect(column(host, "draft")).toBeNull();
+  });
+
+  it("keeps the placeholder over the columns until they have laid out, then shows them", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+    const { host } = await visit({ board: board({ draft: [card(1, { status: "draft", moves: [] })] }) });
+    const area = byId(host, "board-area");
+    const placeholder = () => host.querySelector('[role="status"][aria-busy="true"]');
+    expect([area?.className.includes("invisible"), placeholder() !== null]).toEqual([true, true]);
+    for (let frame = 0; frame < 3; frame++) {
+      act(() => {
+        for (const run of frames.splice(0)) run(0);
+      });
+    }
+    expect([area?.className.includes("invisible"), placeholder()]).toEqual([false, null]);
+    vi.restoreAllMocks();
   });
 
   it("a column that failed shows its own retry beside columns that did not", async () => {

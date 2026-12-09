@@ -5,7 +5,7 @@ import { Button } from "./button";
 const SKELETON_DELAY_MS = 300;
 const STILL_LOADING_MS = 10_000;
 
-export type LoadingShape = "rows" | "cards" | "table" | "form" | "detail" | "month" | "week";
+export type LoadingShape = "rows" | "cards" | "table" | "form" | "detail" | "month" | "week" | "board";
 
 const BLOCK = "rounded-md bg-surface-2";
 const count = (length: number) => Array.from({ length }, (_, index) => index);
@@ -56,6 +56,18 @@ function Blocks({ shape }: { shape: LoadingShape }) {
           <div className={`h-32 ${BLOCK}`} />
         </div>
       );
+    case "board":
+      return (
+        <div className="flex flex-col gap-6 md:flex-row md:items-start">
+          {count(4).map((key) => (
+            <div key={key} className="flex min-w-0 flex-col gap-3 md:w-72 md:shrink-0">
+              <div className={`h-7 w-32 ${BLOCK}`} />
+              <div className={`h-24 ${BLOCK}`} />
+              <div className={`h-24 ${BLOCK}`} />
+            </div>
+          ))}
+        </div>
+      );
     case "month":
       return (
         <div className="grid grid-cols-7 gap-1">
@@ -76,6 +88,41 @@ function Blocks({ shape }: { shape: LoadingShape }) {
         </div>
       );
   }
+}
+
+/**
+ * Whether every first read of a screen has ended (a failed one has). Once true it stays true, so a read made again later
+ * keeps its own place instead of sending the screen back to its placeholder.
+ */
+export function useFirstSettled(statuses: readonly string[]): boolean {
+  const [seen, setSeen] = useState(false);
+  const now = statuses.every((status) => status !== "loading");
+  if (now && !seen) setSeen(true);
+  return seen || now;
+}
+
+/**
+ * True two frames after `ready` became true. A library that lays its content out again a moment after it first draws
+ * (the calendar grid, the board's list of cards) is rendered hidden until then, behind the placeholder, so the person
+ * never sees the first layout and nothing visible moves.
+ */
+export function useSettled(ready: boolean): boolean {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!ready) {
+      setSettled(false);
+      return;
+    }
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setSettled(true));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [ready]);
+  return settled;
 }
 
 // Quiet for the first 300 ms so a fast answer never flashes or announces anything; then the shape of the page and its

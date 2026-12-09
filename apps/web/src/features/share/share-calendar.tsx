@@ -10,10 +10,10 @@ import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
 import { Chevron } from "../../ui/chevron";
 import { EmptyState } from "../../ui/empty-state";
-import { LoadingStatus } from "../../ui/loading-status";
+import { LoadingStatus, useSettled } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { headingOf, stepOf, todayIn } from "../calendar/calendar-dates";
-import { CalendarGrid } from "../calendar/calendar-grid";
+import { CalendarGrid, type GridProps, LOADING_SHAPE } from "../calendar/calendar-grid";
 import { endOf } from "../calendar/drag/drop-target";
 import { queryRange, type View } from "../calendar/query-range";
 import { localeWeek } from "../calendar/week-info";
@@ -142,6 +142,29 @@ function useShareItems(path: string, onEnded: () => void) {
   };
 }
 
+// The placeholder is as tall as a first view of the grid and the grid waits two frames behind it, so the library's second
+// layout happens out of sight and the note below the grid arrives after it.
+function GridArea(props: { loaded: boolean; view: View; reload: () => void; grid: GridProps }) {
+  const settled = useSettled(props.loaded);
+  return (
+    <div className="relative min-w-0">
+      {settled ? null : (
+        <LoadingStatus
+          shape={LOADING_SHAPE[props.view]}
+          label={<Trans id="system.loading">Loading</Trans>}
+          retry={props.reload}
+          reserve="min-h-[40rem]"
+        />
+      )}
+      {props.loaded ? (
+        <div className={settled ? undefined : "invisible absolute inset-x-0 top-0"}>
+          <CalendarGrid {...props.grid} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Screen({ onEnded }: { onEnded: () => void }) {
   const prefs = useFormatPrefs();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -179,35 +202,37 @@ function Screen({ onEnded }: { onEnded: () => void }) {
             </Button>
           </div>
         </div>
-      ) : items === null ? (
-        <LoadingStatus shape="month" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />
-      ) : items.length === 0 ? (
+      ) : items !== null && items.length === 0 ? (
         <EmptyState
           kind="cleared"
           title={<Trans id="share.empty">No posts are planned in this period</Trans>}
         />
-      ) : null}
+      ) : (
+        <GridArea
+          loaded={items !== null}
+          view={view}
+          reload={reload}
+          grid={{
+            view,
+            date,
+            zone: "UTC",
+            tag: tagOf(prefs),
+            direction: prefs.locale === "ar" ? "rtl" : "ltr",
+            firstDay: week.firstDay,
+            weekend: week.weekend,
+            events,
+            card: (id) => {
+              const item = byId.get(id);
+              return item ? <Card item={item} /> : null;
+            },
+            onOpen: () => undefined,
+          }}
+        />
+      )}
       {truncated ? (
         <p role="status" data-testid="share-truncated">
           <Trans id="share.truncated">Only the first 1000 posts of this period are shown.</Trans>
         </p>
-      ) : null}
-      {items !== null && items.length > 0 ? (
-        <CalendarGrid
-          view={view}
-          date={date}
-          zone="UTC"
-          tag={tagOf(prefs)}
-          direction={prefs.locale === "ar" ? "rtl" : "ltr"}
-          firstDay={week.firstDay}
-          weekend={week.weekend}
-          events={events}
-          card={(id) => {
-            const item = byId.get(id);
-            return item ? <Card item={item} /> : null;
-          }}
-          onOpen={() => undefined}
-        />
       ) : null}
     </main>
   );

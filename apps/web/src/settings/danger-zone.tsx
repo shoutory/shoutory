@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LocalizedDateTime } from "../ui/localized";
-import { ArchivedBanner } from "./archive";
+import { ArchivedBanner, BANNER_ROOM } from "./archive";
 import { changeCopy, Listed, useChange } from "./member-actions";
 import { TypedConfirm } from "./typed-confirm";
 
@@ -79,7 +79,7 @@ function DeletionBanner({
   return (
     <section
       data-testid="deletion-banner"
-      className="flex flex-col items-start gap-3 rounded-md border border-danger bg-danger-bg p-4"
+      className={`flex flex-col items-start gap-3 rounded-md border border-danger bg-danger-bg p-4 ${BANNER_ROOM}`}
     >
       <p>
         <Trans id="danger.banner">
@@ -95,7 +95,8 @@ function DeletionBanner({
 // A deletion archives the workspace, so only an archived one can be in its grace and only it asks.
 function ArchivedWorkspaceBanner({ workspace, name }: { workspace: string; name: string }) {
   const grace = useGrace(workspace);
-  if (grace.state.status === "loading") return null;
+  if (grace.state.status === "loading")
+    return <div aria-hidden="true" data-testid="banner-room" className={BANNER_ROOM} />;
   if (grace.state.status === "done" && grace.state.data.purge_after !== null)
     return <DeletionBanner workspace={workspace} name={name} purgeAfter={grace.state.data.purge_after} />;
   return <ArchivedBanner />;

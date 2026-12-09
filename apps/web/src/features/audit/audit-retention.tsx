@@ -75,7 +75,7 @@ export function RetentionPanel({ ws }: { ws: string }) {
           error={failed}
         />
       ) : null}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <Select
           testId="audit-retention-choice"
           label={t({ id: "audit.retention.label", message: "Keep entries for" })}

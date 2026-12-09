@@ -20,6 +20,7 @@ import {
 afterEach(closeApp);
 
 const PATH = "/w/w1/settings/share-links";
+const READ_FAILED = { error: { code: "internal_error", requestId: "r" } };
 const BASE = "/api/v1/workspaces/w1/portal";
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]') as HTMLElement;
 const grantRows = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-testid="grant-row"]')];
@@ -35,6 +36,45 @@ describe("the share links manager", () => {
     expect(grantWith(host, "Not opened")).toBeTruthy();
     expect(grantWith(host, "Revoked")).toBeTruthy();
     expect(host.innerHTML.toLowerCase()).not.toContain("token");
+  });
+});
+
+describe("the share links manager while it loads", () => {
+  it("keeps the title and holds the three lists back until every one has answered", async () => {
+    stubApi({
+      workspaces: roleOf("admin"),
+      shareLinks: () => new Promise<Response>(() => undefined) as unknown as Response,
+    });
+    const { host } = await openApp(PATH);
+    await settle();
+    expect(host.querySelector("h1")?.textContent).toBe("Share links");
+    expect([grantRows(host), host.textContent?.includes("Review links")]).toEqual([[], false]);
+  });
+
+  it("holds the lists back until the platform names have answered too", async () => {
+    stubApi({
+      workspaces: roleOf("admin"),
+      providers: () => new Promise<Response>(() => undefined) as unknown as Response,
+    });
+    const { host } = await openApp(PATH);
+    await settle();
+    expect([grantRows(host), host.querySelector('[aria-busy="true"]') !== null]).toEqual([[], true]);
+  });
+
+  it.each([
+    ["the contacts", { portalContacts: () => json(READ_FAILED, 500) }, true],
+    ["the sent links", { portalGrants: () => json(READ_FAILED, 500) }, true],
+    ["the client links", { shareLinks: () => json(READ_FAILED, 500) }, true],
+    ["the platform names", { providers: () => json(READ_FAILED, 500) }, false],
+  ])("shows the page, never a lasting placeholder, when %s cannot be read", async (_name, api, error) => {
+    stubApi({ workspaces: roleOf("admin"), ...api });
+    const { host } = await openApp(PATH);
+    await settle();
+    expect([
+      host.querySelector('[aria-busy="true"]'),
+      host.querySelector('[role="alert"]') !== null,
+      host.textContent?.includes("Review links"),
+    ]).toEqual([null, error, true]);
   });
 });
 

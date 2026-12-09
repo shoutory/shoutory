@@ -101,6 +101,9 @@ describe("the shared calendar page: what it draws", () => {
     const { host } = await openApp("/share/calendar");
     await settle();
     expect(host.textContent).toContain("Only the first 1000 posts of this period are shown.");
+    const grid = host.querySelector('[data-testid="calendar-grid"]') as Node;
+    const note = host.querySelector('[data-testid="share-truncated"]') as Node;
+    expect(grid.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says a calendar with nothing planned is empty", async () => {

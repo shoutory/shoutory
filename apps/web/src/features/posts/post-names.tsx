@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { ApiError, requestPages } from "../../http/client";
-import { type ProviderInfo, useProviderNames } from "../channels/channel-facts";
+import { type ProviderInfo, useProviders } from "../channels/channel-facts";
 
 const channelsSchema = z.array(
   z.object({
@@ -45,7 +45,7 @@ function useChannelRows(ws: string): ReadonlyMap<string, ChannelRow> {
 export function useNames(ws: string): (channelId: string) => Names {
   const { t } = useLingui();
   const channels = useChannelRows(ws);
-  const providers: ReadonlyMap<string, ProviderInfo> = useProviderNames(ws);
+  const providers: ReadonlyMap<string, ProviderInfo> = useProviders(ws).names;
   const aChannel = t({ id: "posts.a_channel", message: "a channel" });
   const aPlatform = t({ id: "posts.the_platform", message: "the platform" });
   return (channelId) => {

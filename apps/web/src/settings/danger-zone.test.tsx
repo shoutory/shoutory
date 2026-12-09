@@ -164,6 +164,20 @@ describe("who sees the danger zone and what it says", () => {
     );
     expect(host.querySelector('[data-testid="archived-banner"]')).toBeNull();
   });
+});
+
+describe("the banners of an archived workspace", () => {
+  it("holds the room of a banner, with no Restore, until it is known which banner it is", async () => {
+    stubApi({
+      workspaces: archivedList,
+      lifecycle: { grace: () => new Promise<Response>(() => undefined) as unknown as Response },
+    });
+    const { host } = await openApp("/w/w1/settings/general");
+    await settle();
+    const room = host.querySelector('[data-testid="banner-room"]');
+    expect(room?.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector('[data-testid="deletion-restore"]')).toBeNull();
+  });
 
   it("shows the archive banner for an archived workspace that is not being deleted", async () => {
     stubApi({ workspaces: archivedList });

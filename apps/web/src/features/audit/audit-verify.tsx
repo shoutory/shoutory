@@ -148,7 +148,7 @@ export function VerifyPanel({ ws }: { ws: string }) {
       <h2 className="font-heading text-xl">
         <Trans id="audit.verify.title">Verify the log</Trans>
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <TextField
           type="date"
           label={t({ id: "audit.verify.from", message: "From (UTC date)" })}

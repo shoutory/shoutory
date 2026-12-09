@@ -15,6 +15,7 @@ import { TextArea } from "../../ui/text-area";
 import { NoAltText } from "../approval/request/variant-card";
 import { CommentComposer, CommentThread, Tokens } from "./portal-comments";
 import {
+  type CommentPage,
   type RequestView,
   readComments,
   readOne,
@@ -288,9 +289,16 @@ function Said({ notice }: { notice: Notice }) {
   );
 }
 
-function Loaded({ view, reload }: { view: RequestView; reload: () => void }) {
+function Loaded({
+  view,
+  reload,
+  comments,
+}: {
+  view: RequestView;
+  reload: () => void;
+  comments: ReturnType<typeof usePortalLoad<CommentPage>>;
+}) {
   const [notice, setNotice] = useState<Notice | null>(null);
-  const comments = usePortalLoad(() => readComments(view.request_id, null), view.request_id);
   const settled = (next: Notice) => {
     setNotice(next);
     reload();
@@ -336,6 +344,7 @@ function Loaded({ view, reload }: { view: RequestView; reload: () => void }) {
 export function RequestPage() {
   const { request: id = "" } = useParams();
   const { state, reload, refresh } = usePortalLoad(() => readOne(portalRequest, requestPath(id)), id);
+  const comments = usePortalLoad(() => readComments(id, null), id);
   if (state.status === "failed") {
     if (state.error.state === "not_found") {
       return (
@@ -351,8 +360,21 @@ export function RequestPage() {
     }
     return <PortalFailure error={state.error} onRetry={reload} />;
   }
-  if (state.status === "loading") {
-    return <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
+  if (state.status === "loading" || comments.state.status === "loading") {
+    // The post and its first comments come in as one piece, and the placeholder is a screen tall so the footer, which
+    // sits below the post, is out of sight before and after.
+    const again = () => {
+      reload();
+      comments.reload();
+    };
+    return (
+      <LoadingStatus
+        shape="detail"
+        label={<Trans id="system.loading">Loading</Trans>}
+        retry={again}
+        reserve="min-h-dvh"
+      />
+    );
   }
-  return <Loaded view={state.data} reload={refresh} />;
+  return <Loaded view={state.data} reload={refresh} comments={comments} />;
 }

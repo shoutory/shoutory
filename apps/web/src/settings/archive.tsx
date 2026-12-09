@@ -136,6 +136,10 @@ export function ArchiveControl({ workspace, noteId }: { workspace: Workspace } &
   );
 }
 
+// The archive banner and the deletion banner are one height on a phone, and the placeholder that stands before it is known
+// which of the two applies is that height too, so the page below does not move when the answer arrives.
+export const BANNER_ROOM = "min-h-44 md:min-h-32";
+
 export function ArchivedBanner() {
   const { ws } = useParams();
   const data = useShellData();
@@ -144,7 +148,7 @@ export function ArchivedBanner() {
   return (
     <section
       data-testid="archived-banner"
-      className="flex flex-col items-start gap-3 rounded-md border border-border bg-surface p-4"
+      className={`flex flex-col items-start gap-3 rounded-md border border-border bg-surface p-4 ${BANNER_ROOM}`}
     >
       <p>
         <Trans id="archive.banner">

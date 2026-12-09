@@ -12,7 +12,7 @@ import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
-import { LoadingStatus } from "../../ui/loading-status";
+import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { DisconnectButton } from "./channel-disconnect";
@@ -24,10 +24,10 @@ import {
   ExpiryHint,
   type ProviderInfo,
   RECONNECTABLE,
-  useProviderNames,
+  useProviders,
   useWords,
 } from "./channel-facts";
-import { ChannelHealth } from "./channel-health";
+import { ChannelHealth, useChannelHealth } from "./channel-health";
 import { ReconnectOf, useSignIn } from "./channels-hub";
 
 type State =
@@ -200,12 +200,13 @@ interface BodyProps {
   base: string;
   row: Channel;
   info: ProviderInfo | undefined;
+  health: ReturnType<typeof useChannelHealth>;
   onChange: (row: Channel) => void;
   onReload: () => void;
 }
 
 // A control shows only when the server's answer lists its action; none is derived from the state.
-function Body({ ws, base, row, info, onChange, onReload }: BodyProps) {
+function Body({ ws, base, row, info, health, onChange, onReload }: BodyProps) {
   const nameId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const has = (action: string) => row.actions.includes(action);
@@ -220,7 +221,7 @@ function Body({ ws, base, row, info, onChange, onReload }: BodyProps) {
         <DirText>{row.display_name}</DirText>
       </h1>
       <Facts row={row} info={info} zone={readZone()} />
-      <ChannelHealth base={base} />
+      <ChannelHealth load={health} />
       <div className="flex flex-col items-start gap-5">
         {has("rename") ? <Rename row={row} base={base} onChange={onChange} /> : null}
         {has("disable") ? <Move move="disable" base={base} onChange={onChange} /> : null}
@@ -255,7 +256,10 @@ function Failed({ error, retry }: { error: ApiError; retry: () => void }) {
 function ChannelDetail({ ws, id }: { ws: string; id: string }) {
   const base = `/api/v1/workspaces/${ws}/channels/${id}`;
   const { state, retry, refresh, replace } = useChannel(base);
-  const info = useProviderNames(ws);
+  const providers = useProviders(ws);
+  const health = useChannelHealth(base);
+  // The row, its health and the platform names end at different times; one placeholder stands until all have.
+  const settled = useFirstSettled([state.status, health.state.status, providers.ended ? "ended" : "loading"]);
   if (state.status === "failed" && state.error.state === "not_found") return <NotFoundPage />;
   if (state.status === "failed" && state.error.state === "forbidden") return <ForbiddenPage />;
   return (
@@ -266,20 +270,22 @@ function ChannelDetail({ ws, id }: { ws: string; id: string }) {
       >
         <Trans id="channels.detail.back">All channels</Trans>
       </Link>
-      {state.status === "loading" ? (
+      {state.status === "loading" || (!settled && state.status !== "failed") ? (
         <LoadingStatus
           shape="detail"
           label={<Trans id="channels.detail.loading">Loading this channel</Trans>}
           retry={retry}
+          reserve="min-h-[40rem]"
         />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={retry} /> : null}
-      {state.status === "ready" ? (
+      {settled && state.status === "ready" ? (
         <Body
           ws={ws}
           base={base}
           row={state.row}
-          info={info.get(state.row.provider_id)}
+          info={providers.names.get(state.row.provider_id)}
+          health={health}
           onChange={replace}
           onReload={refresh}
         />

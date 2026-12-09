@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
@@ -10,7 +10,8 @@ import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/s
 import { Button } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
-import { LoadingStatus } from "../../ui/loading-status";
+import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
+import { useTemporal } from "../../zones/zone-pair";
 import { type Channel, channelSchema } from "../channels/channel-facts";
 import { QueueCard } from "./queue-card";
 import { type Queue, queueSchema } from "./queue-data";
@@ -22,6 +23,18 @@ const queueList = z.array(queueSchema);
 const channelList = z.array(channelSchema);
 
 type Editing = { queue: Queue | null } | null;
+
+// As tall as the New queue button, so the row does not grow when the button joins it.
+function Header({ children }: { children?: ReactNode }) {
+  return (
+    <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
+      <h1 className="font-heading text-2xl">
+        <Trans id="queues.title">Queues</Trans>
+      </h1>
+      {children}
+    </div>
+  );
+}
 
 function QueueList({
   workspace,
@@ -46,16 +59,13 @@ function QueueList({
   const [editing, setEditing] = useState<Editing>(null);
   return (
     <section className="flex flex-col gap-6" data-testid="queues-page">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl">
-          <Trans id="queues.title">Queues</Trans>
-        </h1>
+      <Header>
         {canEdit && queues.length > 0 ? (
           <Button data-testid="queue-new" onPress={() => setEditing({ queue: null })}>
             <Trans id="queues.new">New queue</Trans>
           </Button>
         ) : null}
-      </div>
+      </Header>
       {channelsFailed ? (
         <p data-testid="queues-channels-failed" role="status" className="text-text-muted">
           <Trans id="queues.channels_failed">
@@ -115,6 +125,20 @@ function QueueList({
   );
 }
 
+function Loading({ retry }: { retry: () => void }) {
+  return (
+    <section className="flex flex-col gap-6">
+      <Header />
+      <LoadingStatus
+        shape="rows"
+        label={<Trans id="queues.loading">Loading queues</Trans>}
+        retry={retry}
+        reserve="min-h-[40rem]"
+      />
+    </section>
+  );
+}
+
 export function QueuesPage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
@@ -123,6 +147,14 @@ export function QueuesPage() {
   // The queue list is bounded by its cap, so one read holds all of it.
   const queues = useLoad(queueList, `${base}/queues`);
   const channels = useLoad(channelList, `${base}/channels?limit=100`, 0, requestPages);
+  // The time library the next-times list needs arrives on its own, and the list pushes the buttons below it out of view
+  // when it does, so the page waits for it with the two reads.
+  const temporal = useTemporal();
+  const settled = useFirstSettled([
+    queues.state.status,
+    channels.state.status,
+    temporal ? "ready" : "loading",
+  ]);
   if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
   if (queues.state.status === "failed") {
     return (
@@ -135,15 +167,8 @@ export function QueuesPage() {
       />
     );
   }
-  if (queues.state.status === "loading") {
-    return (
-      <LoadingStatus
-        shape="rows"
-        label={<Trans id="queues.loading">Loading queues</Trans>}
-        retry={queues.reload}
-        reserve="min-h-24"
-      />
-    );
+  if (queues.state.status === "loading" || !settled) {
+    return <Loading retry={queues.reload} />;
   }
   const list = queues.state.data;
   return (

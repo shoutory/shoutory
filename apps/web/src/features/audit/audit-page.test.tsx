@@ -180,6 +180,39 @@ describe("the export panel keeps up with its job", () => {
   });
 });
 
+describe("the room of the export list", () => {
+  const exported = { id: "e9", state: "ready", from: "2026-11-01", to: "2026-11-30" };
+  it.each([
+    ["still loading", () => new Promise<Response>(() => undefined) as unknown as Response, null],
+    ["empty", () => auditPage([]), null],
+    ["with an export", () => auditPage([exported]), "0"],
+  ])(
+    "is a box named apart from the section heading that the keyboard reaches only while it holds rows, %s",
+    async (_state, exportList, tabindex) => {
+      const { host } = await visit({ exportList });
+      const box = host.querySelector<HTMLElement>('[data-testid="audit-export-scroll"]');
+      expect([box?.getAttribute("tabindex") ?? null, box?.getAttribute("aria-label")]).toEqual([
+        tabindex,
+        "Earlier exports",
+      ]);
+    },
+  );
+
+  it.each([
+    ["empty", () => auditPage([]), true],
+    ["with an export", () => auditPage([exported]), false],
+  ])(
+    "says there are no exports inside the box only when the list is empty, %s",
+    async (_s, exportList, shown) => {
+      const { host } = await visit({ exportList });
+      const empty = host.querySelector(
+        '[data-testid="audit-export-scroll"] [data-testid="audit-export-empty"]',
+      );
+      expect(empty !== null).toBe(shown);
+    },
+  );
+});
+
 describe("the export list and an expired link", () => {
   it("lists the workspace's exports so a ready file can be found again, and says an old one expired", async () => {
     const { host } = await visit({

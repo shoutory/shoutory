@@ -46,14 +46,15 @@ export interface ProviderInfo {
   readonly needsHost: boolean;
 }
 
-// A failed read never fails the page: the platform shows by its id and no chips.
-export function useProviderNames(ws: string): ReadonlyMap<string, ProviderInfo> {
+/** The platforms by id, and whether the read has ended: a page that waits for names must not wait for a failed read. */
+export function useProviders(ws: string): { names: ReadonlyMap<string, ProviderInfo>; ended: boolean } {
   const [names, setNames] = useState<ReadonlyMap<string, ProviderInfo>>(new Map());
+  const [ended, setEnded] = useState(false);
   useEffect(() => {
     let live = true;
     request(providersSchema, `/api/v1/workspaces/${ws}/providers`).then(
-      (providers) =>
-        live &&
+      (providers) => {
+        if (!live) return;
         setNames(
           new Map(
             providers.map((one) => [
@@ -67,17 +68,22 @@ export function useProviderNames(ws: string): ReadonlyMap<string, ProviderInfo> 
               },
             ]),
           ),
-        ),
+        );
+        setEnded(true);
+      },
       (error: unknown) => {
         if (!(error instanceof ApiError)) throw error;
+        if (live) setEnded(true);
       },
     );
     return () => {
       live = false;
     };
   }, [ws]);
-  return names;
+  return { names, ended };
 }
+
+// A failed read never fails the page: the platform shows by its id and no chips.
 
 // A value the page does not know gets the unknown word, never Connected.
 export function useWords() {

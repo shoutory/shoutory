@@ -16,7 +16,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
-import { type ProviderInfo, useProviderNames } from "../channels/channel-facts";
+import { type ProviderInfo, useProviders } from "../channels/channel-facts";
 
 // The links a client opens without a seat: a calendar of planned posts, a one-post preview and a connect link where the
 // client connects their own account. A link is shown once, when it is made; the list afterwards holds what tells links
@@ -426,9 +426,26 @@ function More({ path, onRead }: { path: string; onRead: (page: Page) => void }) 
   );
 }
 
-function Rows(props: { path: string; stamp: number; names: Providers; onRevoke: (row: Row) => void }) {
-  const { path, stamp, names, onRevoke } = props;
-  const { state, reload } = useLoad(linkPage, path, stamp, readPage);
+/** The state of the links list and its filter, owned by the page so its first read ends with the others on the screen. */
+export function useClientLinks(workspaceId: string) {
+  const [stamp, setStamp] = useState(0);
+  const [kind, setKind] = useState("all");
+  const { names, ended: namesEnded } = useProviders(workspaceId);
+  const filter = kind === "all" ? "" : `&kind=${kind}`;
+  const path = `/api/v1/workspaces/${workspaceId}/share-links?limit=${PAGE}${filter}`;
+  const load = useLoad(linkPage, path, stamp, readPage);
+  return { kind, setKind, names, namesEnded, path, load, refresh: () => setStamp((now) => now + 1) };
+}
+export type ClientLinksState = ReturnType<typeof useClientLinks>;
+
+function Rows(props: {
+  path: string;
+  load: ClientLinksState["load"];
+  names: Providers;
+  onRevoke: (row: Row) => void;
+}) {
+  const { path, names, onRevoke } = props;
+  const { state, reload } = props.load;
   // Pages read after the first belong to the answer they followed: a reload of the first page drops them.
   const [later, setLater] = useState<{ after: unknown; rows: Row[]; cursor: string | null } | null>(null);
   const extra = later?.after === state ? later : null;
@@ -510,14 +527,11 @@ function Actions(props: {
   );
 }
 
-export function ClientLinks({ workspace, onHeading }: { workspace: Workspace; onHeading: () => void }) {
-  const [stamp, setStamp] = useState(0);
-  const [kind, setKind] = useState("all");
+export function ClientLinks(props: { workspace: Workspace; links: ClientLinksState; onHeading: () => void }) {
+  const { workspace, onHeading } = props;
+  const { kind, setKind, names, refresh } = props.links;
   const [revoking, setRevoking] = useState<Row | null>(null);
-  const names = useProviderNames(workspace.id);
   const linkable = new Map([...names].filter(([, info]) => info.linkable));
-  const refresh = () => setStamp((now) => now + 1);
-  const filter = kind === "all" ? "" : `&kind=${kind}`;
   const run = async () => {
     const path = `/api/v1/workspaces/${workspace.id}/share-links/${revoking?.id}/revoke`;
     await request(revoked, path, { method: "POST" });
@@ -529,12 +543,7 @@ export function ClientLinks({ workspace, onHeading }: { workspace: Workspace; on
         <Trans id="client_links.heading">Shared links</Trans>
       </h2>
       <Actions workspaceId={workspace.id} linkable={linkable} kind={kind} onKind={setKind} onMade={refresh} />
-      <Rows
-        path={`/api/v1/workspaces/${workspace.id}/share-links?limit=${PAGE}${filter}`}
-        stamp={stamp}
-        names={names}
-        onRevoke={setRevoking}
-      />
+      <Rows path={props.links.path} load={props.links.load} names={names} onRevoke={setRevoking} />
       <ConfirmChange
         title={<Trans id="client_links.revoke_title">Revoke this link?</Trans>}
         label={<Trans id="client_links.revoke">Revoke</Trans>}

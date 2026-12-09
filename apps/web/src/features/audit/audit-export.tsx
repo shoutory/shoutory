@@ -101,6 +101,7 @@ type ListState =
 // The exports of the workspace, newest first and a page at a time, so a ready file can be found again after the page
 // was closed. A list that could not be read says so; it is never shown as no exports.
 function ExportList({ ws, version }: { ws: string; version: number }) {
+  const { t } = useLingui();
   const [state, setState] = useState<ListState>({ status: "loading" });
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the refresh counter.
   useEffect(() => {
@@ -142,7 +143,33 @@ function ExportList({ ws, version }: { ws: string; version: number }) {
       </div>
     );
   }
-  if (state.status === "loading" || state.items.length === 0) return null;
+  const hasRows = state.status === "ready" && state.items.length > 0;
+  return (
+    // A box of one height whatever the list holds, so the sections below it do not move when the list arrives. It takes
+    // the keyboard only while it has rows to scroll.
+    <section
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region has to take the keyboard to be scrolled
+      tabIndex={hasRows ? 0 : undefined}
+      aria-label={t({ id: "audit.export.list_label", message: "Earlier exports" })}
+      data-testid="audit-export-scroll"
+      className="flex h-24 flex-col gap-2 overflow-y-auto"
+    >
+      {state.status === "ready" && hasRows ? <ExportRows ws={ws} state={state} loadMore={loadMore} /> : null}
+      {state.status === "ready" && state.items.length === 0 ? (
+        <p data-testid="audit-export-empty" className="text-text-muted">
+          <Trans id="audit.export.empty">No exports yet.</Trans>
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function ExportRows(props: {
+  ws: string;
+  state: Extract<ListState, { status: "ready" }>;
+  loadMore: () => void;
+}) {
+  const { ws, state } = props;
   return (
     <>
       <ul data-testid="audit-export-list" className="flex flex-col gap-1">
@@ -151,7 +178,7 @@ function ExportList({ ws, version }: { ws: string; version: number }) {
         ))}
       </ul>
       {state.next !== null ? (
-        <Button data-testid="audit-export-more" busy={state.more === "busy"} onPress={loadMore}>
+        <Button data-testid="audit-export-more" busy={state.more === "busy"} onPress={props.loadMore}>
           <Trans id="audit.export.more">Show older exports</Trans>
         </Button>
       ) : null}
@@ -200,7 +227,7 @@ export function ExportPanel({ ws }: { ws: string }) {
           </Trans>
         </p>
       ) : null}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <TextField
           type="date"
           label={t({ id: "audit.export.from", message: "From (UTC date)" })}

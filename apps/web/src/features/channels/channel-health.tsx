@@ -205,9 +205,11 @@ function Operations({ operations, zone }: { operations: Detail["operations"]; zo
   );
 }
 
-/** The channel screen's health detail, read once the row is on screen. */
-export function ChannelHealth({ base }: { base: string }) {
-  const load = useLoad(detailSchema, `${base}/detail`);
+/** The read of the channel's health detail; the screen starts it with the row so both end under one placeholder. */
+export const useChannelHealth = (base: string) => useLoad(detailSchema, `${base}/detail`);
+
+/** The channel screen's health detail. */
+export function ChannelHealth({ load }: { load: ReturnType<typeof useChannelHealth> }) {
   const zone = readZone();
   const { state } = load;
   if (state.status === "loading") {

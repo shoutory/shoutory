@@ -31,7 +31,7 @@ import {
   ExpiryHint,
   type ProviderInfo,
   RECONNECTABLE,
-  useProviderNames,
+  useProviders,
   useWords,
   type Words,
 } from "./channel-facts";
@@ -589,7 +589,7 @@ function ChannelsHub({ ws }: { ws: string }) {
   const { adding, setAdding, addRef } = useAddDialog();
   const canConnect = state.status === "ready" && state.canConnect;
   const context = {
-    names: useProviderNames(ws),
+    names: useProviders(ws).names,
     words: useWords(),
     zone: readZone(),
     ws,

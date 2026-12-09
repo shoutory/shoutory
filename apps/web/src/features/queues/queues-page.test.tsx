@@ -99,6 +99,11 @@ describe("the states of the queues screen", () => {
 });
 
 describe("loading, partial and offline", () => {
+  it("keeps the title and shows no queue until the channels have answered too", async () => {
+    await open({ channels: () => new Promise<Response>(() => undefined) as unknown as Response });
+    expect([document.querySelector("h1")?.textContent, byId("queue-card")]).toEqual(["Queues", null]);
+  });
+
   it("says the channels did not load and still shows the queues", async () => {
     await open({ channels: () => refusal("internal_error", 500) });
     expect(byId("queue-card")).not.toBeNull();

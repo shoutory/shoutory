@@ -110,9 +110,9 @@ function Header({ shell }: { shell: PortalShell }) {
 function Frame({ shell, children }: { shell: PortalShell; children: ReactNode }) {
   const days = IP_KEPT_DAYS;
   return (
-    <>
+    <div className="flex min-h-dvh flex-col">
       <Header shell={shell} />
-      <main id="main" className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 py-8">
+      <main id="main" className="mx-auto flex w-full max-w-3xl grow flex-col gap-5 px-5 py-8">
         <OfflineBanner />
         {children}
       </main>
@@ -121,7 +121,7 @@ function Frame({ shell, children }: { shell: PortalShell; children: ReactNode })
           We record the date and the IP address of your decision for the audit trail, for {days} days.
         </Trans>
       </footer>
-    </>
+    </div>
   );
 }
 

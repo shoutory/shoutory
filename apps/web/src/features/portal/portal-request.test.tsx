@@ -53,6 +53,27 @@ describe("a post in the client's review", () => {
     expect(host.textContent).toContain("UTC");
   });
 
+  it("shows the post and its first comments together, never the post alone", async () => {
+    stubPortal({ comments: () => new Promise<Response>(() => undefined) as unknown as Response });
+    const { host } = await openApp(PATH);
+    await settle();
+    expect([host.querySelector("[data-variant-text]"), byId("portal-decide")]).toEqual([null, null]);
+  });
+
+  it.each([
+    ["the comments", { comments: () => refusal("internal_error", 500) }, true],
+    ["the post", { view: () => refusal("internal_error", 500) }, false],
+  ])("never holds a placeholder for good when %s cannot be read", async (_name, api, postShown) => {
+    stubPortal(api);
+    const { host } = await openApp(PATH);
+    await settle();
+    expect([
+      host.querySelector('[aria-busy="true"]'),
+      host.querySelector('[role="alert"]') !== null,
+      host.querySelector("[data-variant-text]") !== null,
+    ]).toEqual([null, true, postShown]);
+  });
+
   it.each([
     ["no alt text", null],
     ["an empty alt text", ""],
