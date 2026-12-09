@@ -206,32 +206,45 @@ for (const row of RECOVERY) {
   });
 }
 
-// The worker's recovery is judged on the windows that ended before the database restart: the window the restart falls in is
-// the database's, not the worker's. The restart is stamped a moment after its planned second, so a window that starts at that
-// second still starts before it.
+// The worker's recovery is judged on the windows that ended a window before the database restart: the window the restart falls
+// in and the one before it are the database's, not the worker's. The restart is stamped a moment after its planned second.
+const RESTART = [window(30, 900, 0.03), window(40, 900, 0.03)];
 const WORKER_BACK = [
   {
     why: "the API never left the limits after the kill, and the only bad window is the restart's: 0 s",
-    windows: [window(0, 40, 0), window(10, 40, 0), window(20, 40, 0), window(30, 900, 0.03)],
+    windows: [window(0, 40, 0), window(10, 40, 0), window(20, 40, 0), ...RESTART],
     want: { seconds: 0, impact: false },
   },
   {
     why: "a bad window the worker's kill caused, then back before the restart: the seconds it took",
-    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 40, 0), window(30, 900, 0.03)],
+    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 40, 0), ...RESTART],
     want: { seconds: 15, impact: true },
   },
   {
     why: "bad from the kill to the restart and never back: null",
-    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 900, 0), window(30, 900, 0.03)],
+    windows: [window(0, 40, 0), window(10, 900, 0), window(20, 900, 0), ...RESTART],
     want: null,
   },
 ];
 
 for (const row of WORKER_BACK) {
   test(`worker back: ${row.why}`, () => {
-    assert.deepEqual(workerBackAfter(row.windows, 5, 30.04), row.want);
+    assert.deepEqual(workerBackAfter(row.windows, 5, 40.04), row.want);
   });
 }
+
+// The windows of a full guarantees run on a hosted runner, from 170 s to 430 s (p95 in ms): the worker was killed at 180 s and the
+// database restarted at 420 s. The only bad window is the one that starts at 410 s, where the restart already reached the
+// API (2.2 percent errors); the worker had been back for a long time.
+const RUN_P95 = [
+  181.9, 157, 136.6, 155.3, 214.9, 134.3, 158, 181.5, 150.6, 146.1, 222, 148.6, 146.3, 178.8, 139.2, 138.1,
+  216.3, 153.1, 127, 245.5, 172.2, 144.4, 257.9, 139.2, 126.4, 669.4, 218.9,
+];
+const RUN_WINDOWS = RUN_P95.map((p95, at) => window(170 + at * 10, p95, 170 + at * 10 === 410 ? 0.0225 : 0));
+
+test("worker back: the window the database restart already hits is not the worker's, this run reads 0 s with no impact", () => {
+  assert.deepEqual(workerBackAfter(RUN_WINDOWS, 180, 420), { seconds: 0, impact: false });
+});
 
 test("windows take the worst p95 and error rate over the scenarios that answered, and none when no one did", () => {
   const stage = (requests, p95, failureRate) => ({ requests, p95, failureRate });

@@ -173,7 +173,8 @@ const notRunReason = (calibration, rate, seconds) =>
 /**
  * Load at a fixed total rate while the worker is killed and, after it is back, the database is restarted. It records how long
  * the API took to be back after each, the time from the worker's start to its first claim, and that nothing went out twice.
- * The time is counted from the phase's start; k6 starts a few seconds later, which the windows' ten seconds absorb.
+ * The disturbances are placed on k6's own clock (its result carries the real start), because k6 starts some seconds after
+ * the phase's start and its windows count from its own.
  */
 export async function recoveryPhase(run, world) {
   const g = run.scale.guarantees;
@@ -200,8 +201,9 @@ export async function recoveryPhase(run, world) {
     world.k6Invoke({ scenario: "recovery", plan: mixedPlan({ stages }), abort: false }),
     disturb(),
   ]);
+  if (!Number.isFinite(result.startedAt)) throw new Error("k6 start time missing from the recovery result");
   const windows = windowsOf(result);
-  const at = (time) => (time - began) / 1000;
+  const at = (time) => (time - result.startedAt) / 1000;
   const baseline = baselineRow(result, holdSeconds);
   const notRun = baseline.pass ? null : notRunReason(calibration, rate, holdSeconds);
   const rows = [

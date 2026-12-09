@@ -177,7 +177,7 @@ for (const row of BURST_BREAKS) {
 }
 
 const RECOVERY = { recoveryMinutes: 1, killAtMinute: 0.5, workerDownSeconds: 0, restartAtMinute: 0.0001 };
-const MIXED = { scenarios: { browsing: { stages: [stage(40), stage(50)] } } };
+const MIXED = { startedAt: Date.now(), scenarios: { browsing: { stages: [stage(40), stage(50)] } } };
 
 test("recovery: the worker is killed and started, then the database restarted and reconnected, under an unjudged k6 run", async () => {
   const run = runOf(RECOVERY);
@@ -218,6 +218,33 @@ test("recovery: the connections the restart ended and the tries to get back are 
   assert.deepEqual(detail.connections, { lost, reconnectTries: 3 });
 });
 
+test("recovery: the disturbances are placed on k6's own clock, not the phase's, because k6 starts some seconds later", async () => {
+  const run = runOf(RECOVERY);
+  const stages = Array.from({ length: 20 }, (_, at) => (at === 10 ? stage(900) : stage(40)));
+  const k6 = (options) =>
+    options.scenario === "recovery"
+      ? { startedAt: Date.now() - 105_000, scenarios: { browsing: { stages } } }
+      : MIXED;
+  await recoveryPhase(run, worldOf({ k6 }));
+  const back = run.rows.find((one) => one.name === "recovery database back to normal");
+  assert.equal(back.impact, true);
+  assert.ok(
+    back.value > 3 && back.value < 6,
+    `the restart at about 105 s on k6's clock, back at 110 s: ${back.value}`,
+  );
+});
+
+const NO_START = [undefined, null, "1796834247633", Number.NaN, Number.POSITIVE_INFINITY];
+
+for (const startedAt of NO_START) {
+  test(`recovery: a k6 result with start time ${String(startedAt)} never lets a row pass on NaN`, async () => {
+    const world = worldOf({
+      k6: (options) => (options.scenario === "recovery" ? { ...MIXED, startedAt } : MIXED),
+    });
+    await assert.rejects(recoveryPhase(runOf(RECOVERY), world), /k6 start time missing/);
+  });
+}
+
 test("recovery: no claim after the worker started is a miss, not a claim at zero seconds", async () => {
   const world = worldOf({ k6: () => MIXED, answers: { "min(started_at)": [[""]] } });
   await assert.rejects(
@@ -230,6 +257,7 @@ test("recovery: no claim after the worker started is a miss, not a claim at zero
 const k6By = (table) => (options) => {
   const { stages, totals } = options.plan.browsing;
   return {
+    startedAt: Date.now(),
     scenarios: { browsing: { stages: stages.map(() => stage(table[totals[0]] ?? 5000)) } },
   };
 };
@@ -281,6 +309,7 @@ test("recovery: a rate that holds for 30 s but not for the whole hold is halved,
     k6: (options) => {
       const { stages, totals } = options.plan.browsing;
       return {
+        startedAt: Date.now(),
         scenarios: {
           browsing: {
             stages: stages.map((_, at) => stage(totals[0] === 40 && at >= 3 ? 400 : 100)),

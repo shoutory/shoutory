@@ -280,6 +280,8 @@ export function handleSummary(data) {
   const scenarios = Object.fromEntries(NAMES.map((name) => [name, stagesOf(data, name)]));
   const result = {
     scenario: NAME,
+    // The start of k6's run. It equals the scenarios' start, which the stage clock counts from, only while the script has no setup().
+    startedAt: Date.now() - data.state.testRunDurationMs,
     ...(NAMES.length === 1 ? scenarios[NAMES[0]] : { scenarios }),
     dropped: data.metrics.dropped_iterations?.values.count ?? 0,
     vusMax: data.metrics.vus_max?.values.max ?? 0,

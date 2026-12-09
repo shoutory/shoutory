@@ -164,10 +164,11 @@ const windowsBefore = (windows, killSeconds) =>
 
 /**
  * How long the API took to be back after the worker was killed at `killed` seconds, judged on the windows up to the
- * database restart at `restarted`.
+ * database restart at `restarted`, leaving out the last window before it: the restart's first moments already reach the
+ * API in a window that ends just before the restart.
  */
 export const workerBackAfter = (windows, killed, restarted) =>
-  recoveredAfter(windowsBefore(windows, restarted), killed);
+  recoveredAfter(windowsBefore(windows, restarted - WINDOW_SECONDS), killed);
 
 // The value at `share` of the sorted list, interpolated between its two nearest members.
 function quantile(values, share) {
