@@ -48,6 +48,24 @@ test("the app containers are stopped gracefully before the logs are saved and th
   assert.doesNotMatch(stopper, /"kill"/);
 });
 
+// A database on two vCPUs that is short of cores and one that waits look alike in the statement totals, so the artifact
+// carries what the containers used, sampled from the end of the setup to the stop of the apps.
+test("the containers' CPU is sampled after the setup and written, with the core count, before the apps stop", () => {
+  const body = bodyOf("withStack");
+  const start = body.search(/startCpuSampler\(world\)/);
+  assert.notEqual(start, -1, "withStack starts the sampler");
+  assert.ok(start > body.search(/"setup", minutes\.setup/), "after the setup");
+  const save = body.search(/saveContainerCpu\(run, world\)/);
+  assert.ok(save > start && save < body.search(/stopApps\(world\)/), "and writes it before the apps stop");
+  const writer = bodyOf("saveContainerCpu");
+  assert.match(writer, /container-cpu\.json/);
+  assert.match(writer, /logOrRefusal\(/);
+  const starter = bodyOf("startCpuSampler");
+  assert.match(starter, /NCPU/, "the core count is the machine's");
+  assert.match(starter, /startContainerSampler\(/);
+  for (const role of ["database", "app", "worker"]) assert.match(starter, new RegExp(role));
+});
+
 test("the database overlay turns auto_explain on only when the explain input is on", () => {
   assert.match(bodyOf("applyOverlay"), /overlaySql\(process\.env\.EXPLAIN === "on"\)/);
 });

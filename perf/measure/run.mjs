@@ -29,6 +29,7 @@ import {
 import { DAY_MS, plantSql } from "../calendar-kit.mjs";
 import { burstWork, prepareBurst, startStackFor } from "../queue-load.mjs";
 import { measureRoutes, openPortal, ROUTES } from "./api.mjs";
+import { startContainerSampler } from "./container-cpu.mjs";
 import {
   breakpointRow,
   k6Args,
@@ -851,6 +852,22 @@ async function k6Scenarios(run, world, { deadline, ...where }) {
 // What the stack's containers said, kept before the stack is removed on every run, so a failed phase and a stall in a
 // healthy one can both be read afterwards. The database writes its own log to a file in its data folder, so that file is
 // read from inside the container.
+// What the database, the API and the worker (when it has its own container) use, with the machine's core count.
+function startCpuSampler(world) {
+  const cores = Number(docker("info", "--format", "{{.NCPU}}"));
+  const containers = { database: world.database, app: world.app };
+  if (world.worker) containers.worker = world.worker;
+  return startContainerSampler({ containers, cores });
+}
+
+async function saveContainerCpu(run, world) {
+  const sampled = await world.cpu.stop();
+  mkdirSync(join(run.out, "logs"), { recursive: true });
+  const text = `${JSON.stringify(sampled, null, 1)}\n`;
+  const secrets = stackSecrets(world.stack.env);
+  writeFileSync(join(run.out, "logs", "container-cpu.json"), logOrRefusal(text, secrets));
+}
+
 // The app writes its CPU profile as it exits, so each app container is told to stop and given the time the override sets
 // (the worker after a kill and restart included) before the logs are read and the stack is removed. A container that is
 // already gone or fails to stop is no reason to lose the logs, so a failed stop is ignored.
@@ -1008,6 +1025,7 @@ async function withStack(run, suite) {
     const minutes = run.scale.minutes;
     troubleWorld(run, world, run.recoveryRate);
     await phase(run, "setup", minutes.setup, () => setup(run, world, suite));
+    world.cpu = startCpuSampler(world);
     world.previousSummary = run.previous;
     const phasesOf = {
       capacity: capacityPhases,
@@ -1024,6 +1042,7 @@ async function withStack(run, suite) {
       markSkipped(run, "profile", minutes.profile, NOT_RUN[0][1]);
     }
   } finally {
+    if (world.cpu) await saveContainerCpu(run, world);
     if (world.stack) stopApps(world);
     if (world.stack) saveStackLogs(run, world);
     await Promise.all([world.client, world.watch].map((client) => closing(client)));
