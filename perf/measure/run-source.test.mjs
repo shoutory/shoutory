@@ -59,6 +59,19 @@ test("the database's slow statements and plans are kept in their own bounded, se
   assert.match(bodyOf("saveStackLogs"), /saveSlowStatements\(/);
 });
 
+// The per-phase lists hold the ten heaviest statements and are reset at each phase, so the statement that costs the ledger
+// tick its time can fall out of both. The whole run's thirty heaviest are written once, while the database is still up.
+test("the heaviest thirty statements of the run are written before the stack stops, behind the secret check", () => {
+  const body = bodyOf("saveStatementTotals");
+  assert.match(body, /pg_stat_statements/);
+  assert.match(body, /ORDER BY pg_stat_statements\.total_exec_time DESC LIMIT 30/);
+  for (const column of ["calls", "mean_exec_time", "rows", "shared_blks_hit", "shared_blks_read"])
+    assert.match(body, new RegExp(column), `the file carries ${column}`);
+  assert.match(body, /pg-stat-statements\.json/);
+  assert.match(body, /logOrRefusal\(/);
+  assert.match(bodyOf("saveStackLogs"), /saveStatementTotals\(/);
+});
+
 test("the volume sources belong to a third person, never to the helper who owns the load targets", () => {
   const body = bodyOf("slimSources");
   assert.doesNotMatch(body, /world\.helper/);
