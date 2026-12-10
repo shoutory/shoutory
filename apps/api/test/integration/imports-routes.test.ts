@@ -1137,19 +1137,31 @@ describe("a medium a link became while the job validates", () => {
 
   it("holds its row until the medium is ready, then checks the row with it", async () => {
     const { job, medium } = await withMedium("processing");
-    const readied = setTimeout(() => {
-      void fx.admin(async (client) => {
-        await client.query("UPDATE app.media_assets SET state = 'ready' WHERE id = $1", [medium]);
-        await client.query(
-          `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
-           VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
-             sha256(convert_to($2::text || 'stripped', 'UTF8')), 1000)`,
-          [ws, medium],
-        );
-      });
-    }, 300);
-    await drainImport(fx, { providers }, job);
-    clearTimeout(readied);
+    // The step reads the clock twice before its first look at the medium; the third reading follows a look that found
+    // the medium still processing, so the medium becomes ready only after the row was held once. The derivative comes
+    // first and the state last, in one transaction, the order the media pipeline keeps.
+    let reads = 0;
+    let readied: Promise<unknown> | undefined;
+    const now = () => {
+      reads += 1;
+      if (reads === 3) {
+        readied = fx.admin(async (client) => {
+          await client.query("BEGIN");
+          await client.query(
+            `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+             VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
+               sha256(convert_to($2::text || 'stripped', 'UTF8')), 1000)`,
+            [ws, medium],
+          );
+          await client.query("UPDATE app.media_assets SET state = 'ready' WHERE id = $1", [medium]);
+          await client.query("COMMIT");
+        });
+      }
+      return new Date();
+    };
+    await drainImport(fx, { providers, now }, job);
+    expect(readied).toBeDefined();
+    await readied;
     expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ valid: true, errors: [] });
   });
 
