@@ -42,6 +42,8 @@ import {
   SCENARIOS,
   scenarioRows,
   stagesFor,
+  writeBurstPlan,
+  writeBurstRows,
 } from "./k6.mjs";
 import { neighbourPhase } from "./neighbour.mjs";
 import {
@@ -54,6 +56,7 @@ import {
   snapshot,
   stackSecrets,
   startSampler,
+  takeAudit,
   topStatements,
 } from "./observe.mjs";
 import {
@@ -94,6 +97,7 @@ const SCALES = {
     soak: { stageSeconds: 60, stages: 3 },
     streams: { steps: [100], notRunReason: "a smoke run opens 100 streams only" },
     neighbour: { stageSeconds: 60, aloneStages: 1, stages: 2 },
+    writeBurst: { rate: 30, seconds: 30 },
     reads: 20,
     posts: 20,
     steps: [],
@@ -115,6 +119,7 @@ const SCALES = {
     soak: { stageSeconds: 300, stages: 24 },
     streams: { steps: [100, 500, 1000], notRunReason: null },
     neighbour: { stageSeconds: 300, aloneStages: 1, stages: 2 },
+    writeBurst: { rate: 150, seconds: 120 },
     reads: 200,
     posts: POSTS,
     steps: STEPS,
@@ -170,6 +175,7 @@ async function observed(run, world, name, work) {
     return await work();
   } finally {
     const sampled = await sampler.stop();
+    run.sampled[name] = sampled;
     const after = await snapshot(world.watch);
     const statements = await topStatements(world.watch);
     run.statements.push(...statements.map((one) => ({ ...one, phase: name })));
@@ -788,6 +794,17 @@ async function k6Run(run, world, { queueBound, ...options }) {
   }
 }
 
+// Two writes a session at a fixed rate with every commit sending its NOTIFY: the latency of the requests and what the
+// database sampler saw waiting while they ran.
+async function writeBurstPhase(run, world) {
+  const { rate, seconds } = run.scale.writeBurst;
+  const result = await observed(run, world, "write-burst", () =>
+    world.k6Invoke({ scenario: "writeBurst", plan: writeBurstPlan({ rate, seconds }), abort: false }),
+  );
+  run.write("k6-writeBurst.json", result);
+  run.rows.push(...writeBurstRows({ result, sampled: run.sampled["write-burst"], seconds }));
+}
+
 // The scenarios alone, signing in last, then all of them together at fixed shares of one total rate.
 async function k6Scenarios(run, world, { deadline, ...where }) {
   const { seconds, alone, mixed } = run.scale.ramp;
@@ -949,6 +966,23 @@ function saveStackLogs(run, world) {
 // A connection to a database that no longer answers never finishes closing, and the run must not wait for it.
 const closing = (client) => Promise.race([client?.end().catch(() => undefined), sleep(10_000)]);
 
+// What the database holds once the load is over, asked on a connection of its own since the observer's may have gone with a
+// restart. The summary is public: an answer that holds one of the stack's secrets is replaced by a refusal naming it.
+async function saveAudit(run, world) {
+  const { SHOUTORY_POSTGRES_PASSWORD: password } = process.env;
+  let client;
+  try {
+    client = await connect(world, password);
+    const audit = await takeAudit(client, { samples: { workspace: world.targets?.[0]?.workspace } });
+    const text = logOrRefusal(JSON.stringify(audit), stackSecrets(world.stack.env));
+    run.audit = text.startsWith("refused:") ? { notMeasured: `not measured: ${text.trim()}` } : audit;
+  } catch (error) {
+    run.audit = { notMeasured: `not measured: ${error.message}` };
+  } finally {
+    await closing(client);
+  }
+}
+
 // The phases that need the stack, in order; the stack and its connections are closed whatever happens.
 // What the phases of the guarantees suite use of the run: the observer, a new database connection after a restart, and k6.
 function troubleWorld(run, world, recoveryRate) {
@@ -974,10 +1008,13 @@ function troubleWorld(run, world, recoveryRate) {
   };
 }
 
+// The write burst runs ahead of the k6 phase: each observed phase resets the statement totals, so the totals the audit reads
+// at the end are those of the mixed run.
 const capacityPhases = (run, world, minutes) => [
   ["api", minutes.api, () => apiPhase(run, world)],
   ["web", minutes.web, (limits) => webPhase(run, world, limits)],
   ["volume", minutes.volume, (limits) => volumePhase(run, world, limits)],
+  ["write-burst", minutes.writeBurst, withK6(run, world, writeBurstPhase)],
   ["k6", minutes.k6 * RUNNABLE.length + minutes.mixed, (limits) => k6Phase(run, world, limits)],
 ];
 
@@ -1044,6 +1081,7 @@ async function withStack(run, suite) {
     }
   } finally {
     if (world.cpu) await saveContainerCpu(run, world);
+    if (world.stack) await saveAudit(run, world);
     if (world.stack) stopApps(world);
     if (world.stack) saveStackLogs(run, world);
     await Promise.all([world.client, world.watch].map((client) => closing(client)));
@@ -1072,7 +1110,9 @@ function approvalPhase(run, { deadline }) {
 const wholeOf = (scale, suite) => wholeMinutes(suite, scale.minutes, RUNNABLE.length);
 
 // The suite and the recovery rate come from the environment, which is where the workflow puts its inputs.
-function chosen(scaleName) {
+function chosen(scaleName, out) {
+  if (!SCALES[scaleName] || !out)
+    throw new Error("usage: node perf/measure/run.mjs <smoke|full> <output folder>");
   const suite = process.env.SUITE ?? "capacity";
   if (!SUITE_MINUTES[suite])
     throw new Error(`unknown suite ${suite}: ${Object.keys(SUITE_MINUTES).join(", ")}`);
@@ -1084,9 +1124,7 @@ function chosen(scaleName) {
 
 async function main() {
   const [scaleName, out] = process.argv.slice(2);
-  if (!SCALES[scaleName] || !out)
-    throw new Error("usage: node perf/measure/run.mjs <smoke|full> <output folder>");
-  const { suite, rate, scale } = chosen(scaleName);
+  const { suite, rate, scale } = chosen(scaleName, out);
   mkdirSync(out, { recursive: true });
   const previous = readPrevious(PREVIOUS_SUMMARY);
   const run = createRun({
@@ -1103,6 +1141,7 @@ async function main() {
         bottleneck: one.bottleneck,
         constrained: one.constrained,
         statements: one.statements.slice(0, 20),
+        audit: one.audit,
         previous,
         machine: {
           ...machine(),

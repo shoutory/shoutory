@@ -169,6 +169,10 @@ export function scheduling() {
   );
 }
 
+// The write burst: the same two writes as a scheduling session, run at a fixed rate with no think time, to see what a commit
+// costs when many commit at once. Its own scenario name keeps its result file apart from the scheduling breakpoint's.
+export const writeBurst = scheduling;
+
 // A post published at once: it goes to the provider simulator through the ledger and the queue.
 export function publishing() {
   const target = pick(WORLD.targets);

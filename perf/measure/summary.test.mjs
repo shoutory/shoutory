@@ -44,6 +44,26 @@ test("a finding row that missed reads 'finding', never 'miss', and one that held
   );
 });
 
+test("a figure that is measured and not judged reads 'measured', or 'not run' with its reason when it has no value", () => {
+  const built = buildSummary({
+    rows: [
+      { name: "write burst request p95", value: 40, unit: "ms", info: true },
+      { name: "write burst without NOTIFY", value: null, info: true, notRun: "needs two triggers off" },
+    ],
+    phases: [],
+  });
+  assert.deepEqual(
+    built.rows.map((one) => one.verdict),
+    ["measured", "not run"],
+  );
+});
+
+test("the database audit goes into the summary as it was taken, and a run with none says it was not measured", () => {
+  const audit = { policies: { value: [] }, indexes: { notMeasured: "the connection was lost" } };
+  assert.deepEqual(buildSummary({ rows: [], phases: [], audit }).audit, audit);
+  assert.match(buildSummary({ rows: [], phases: [] }).audit.notMeasured, /^not measured: /);
+});
+
 test("a mixed breakpoint measured while k6 shared the app's cores reads as a floor, not a ceiling", () => {
   const rows = [
     { name: "k6 mixed breakpoint", value: 40, pass: true, floorIfConstrained: true },

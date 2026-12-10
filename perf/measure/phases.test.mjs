@@ -57,8 +57,10 @@ test("the stack takes one more compose file only when the run names it, after th
 
 test("the capacity suite's phase minutes sum under the workflow's step timeout, counting only the scenarios that run", () => {
   const alone = RUNNABLE.length;
-  assert.equal(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone), 280);
+  assert.equal(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone), 290);
   assert.ok(wholeRunMinutes(SUITE_MINUTES.capacity.full, alone) < FULL_STEP_MINUTES);
+  assert.ok(SUITE_MINUTES.capacity.smoke.writeBurst > 0, "the write burst has time at the smoke scale too");
+  assert.ok(wholeRunMinutes(SUITE_MINUTES.capacity.smoke, alone) < STEP_MINUTES.capacity.smoke);
   assert.equal(
     wholeRunMinutes(SUITE_MINUTES.capacity.full, alone + 1) -
       wholeRunMinutes(SUITE_MINUTES.capacity.full, alone),

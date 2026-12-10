@@ -16,8 +16,28 @@ export const CALIBRATION_WORST_MINUTES = calibrationWorstMinutes(30);
 // minutes ahead and waits for them to be sent, so even a smoke run needs the stack start plus about fifteen minutes.
 export const SUITE_MINUTES = {
   capacity: {
-    full: { setup: 25, api: 25, web: 35, volume: 60, k6: 15, mixed: 25, profile: 20, approval: 30 },
-    smoke: { setup: 15, api: 5, web: 10, volume: 10, k6: 3, mixed: 3, profile: 0, approval: 30 },
+    full: {
+      setup: 25,
+      api: 25,
+      web: 35,
+      volume: 60,
+      writeBurst: 10,
+      k6: 15,
+      mixed: 25,
+      profile: 20,
+      approval: 30,
+    },
+    smoke: {
+      setup: 15,
+      api: 5,
+      web: 10,
+      volume: 10,
+      writeBurst: 4,
+      k6: 3,
+      mixed: 3,
+      profile: 0,
+      approval: 30,
+    },
   },
   // The due-time burst, recovery under load and a failing provider, one stack with the API and the worker split. The
   // recovery limit is the run itself (smoke 8, full 25) plus the calibration's worst case at the hold before the kill.
@@ -49,6 +69,7 @@ export const wholeRunMinutes = (minutes, alone) =>
   minutes.api +
   minutes.web +
   minutes.volume +
+  minutes.writeBurst +
   minutes.k6 * alone +
   minutes.mixed +
   minutes.approval +
@@ -77,6 +98,8 @@ export function createRun({ scale, out, disk, freeGiB, build, minutes = GLOBAL_M
     rows: [],
     breakpoints: {},
     statements: [],
+    sampled: {},
+    audit: null,
     bottleneck: null,
     failed: null,
     write: (name, value) => writeFileSync(join(out, name), `${JSON.stringify(value, null, 2)}\n`),

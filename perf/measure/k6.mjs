@@ -234,6 +234,59 @@ export function mixedRows(found) {
   ];
 }
 
+const WARM_UP_SECONDS = 10;
+
+/** One scenario at one rate: a warm-up stage, then the stage that is measured, both at the same rate. */
+export const writeBurstPlan = ({ rate, seconds }) => ({
+  writeBurst: {
+    stages: [
+      { duration: `${WARM_UP_SECONDS}s`, target: rate },
+      { duration: `${seconds}s`, target: rate },
+    ],
+    maxVus: maxVusFor("writeBurst", rate),
+  },
+});
+
+const WITHOUT_NOTIFY =
+  "not run: it needs the two statement triggers that call pg_notify (outbox_notify_trigger on app.outbox and notifications_notify_trigger on app.notifications) taken off the measure database, which this run does not do";
+
+const NOT_MEASURED = "k6 wrote no measured stage for the write burst";
+const measuredRow = (name, unit, value, reason) =>
+  value === null || value === undefined
+    ? { name, value: null, unit, info: true, notRun: reason }
+    : { name, value, unit, info: true };
+
+/**
+ * The rows of the write burst: the latency of the requests of the measured stage (each one ends in a commit that sends a
+ * NOTIFY), the lock waits on the NOTIFY lock and the queue's fill the database sampler saw, as figures, not judged.
+ */
+export function writeBurstRows({ result, sampled, seconds }) {
+  const held = result?.stages?.[1];
+  const values = result?.raw?.metrics?.writeBurst_latency_stage_1?.values;
+  const fromStage = (value) => (held && held.requests > 0 ? value : null);
+  const lockWaits = sampled
+    ? Object.entries(sampled.waits)
+        .filter(([key]) => key.endsWith("|Lock|object"))
+        .reduce((sum, [, count]) => sum + count, 0)
+    : null;
+  const sampling = "the database sampler gave no answer for the burst";
+  return [
+    measuredRow("write burst request p50", "ms", fromStage(values?.med), NOT_MEASURED),
+    measuredRow("write burst request p95", "ms", fromStage(held?.p95), NOT_MEASURED),
+    measuredRow("write burst request max", "ms", fromStage(values?.max), NOT_MEASURED),
+    measuredRow("write burst failure rate", "ratio", fromStage(held?.failureRate), NOT_MEASURED),
+    measuredRow(
+      "write burst requests per second",
+      "requests per second",
+      fromStage(held ? held.requests / seconds : null),
+      NOT_MEASURED,
+    ),
+    measuredRow("write burst NOTIFY lock samples", "samples", lockWaits, sampling),
+    measuredRow("write burst notification queue peak", "ratio", sampled?.notificationQueuePeak, sampling),
+    { name: "write burst without NOTIFY", value: null, info: true, notRun: WITHOUT_NOTIFY },
+  ];
+}
+
 const NOTES = {
   ceiling: (rate) => `no breakpoint up to ${rate}/s (stopped at the ceiling)`,
   deadline: (rate) => `no breakpoint up to ${rate}/s (stopped at the deadline)`,
