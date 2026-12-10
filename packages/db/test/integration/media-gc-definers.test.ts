@@ -181,7 +181,7 @@ describe("media_gc_candidates reads every workspace for a job that holds none (f
   });
 });
 
-describe("what the candidate list offers beyond the 0019 rules", () => {
+describe("what the candidate list offers beyond the ledger rules", () => {
   const SCOPES: [string, TenantCtx][] = [
     ["a job of the workspace", job([WA])],
     ["a job of no workspace", SYSTEM_JOB],

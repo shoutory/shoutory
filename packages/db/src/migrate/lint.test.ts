@@ -138,6 +138,21 @@ const cases: [string, string, LintRule[]][] = [
     ["no-transaction-needs-one-statement"],
   ],
   [
+    "a baseline file with statements every other rule refuses",
+    `-- shoutory:baseline\n${ADD};\nCREATE INDEX posts_ws_idx ON posts (workspace_id);\nALTER TABLE posts ALTER COLUMN body SET NOT NULL;`,
+    [],
+  ],
+  [
+    "a baseline marker that is not the first line",
+    "-- a note\n-- shoutory:baseline\nCREATE INDEX posts_ws_idx ON posts (workspace_id);",
+    ["create-index-without-concurrently"],
+  ],
+  [
+    "a baseline file that also carries the no-transaction marker",
+    "-- shoutory:baseline\n-- shoutory:no-transaction\nCREATE INDEX CONCURRENTLY posts_ws_idx ON posts (workspace_id);",
+    ["baseline-no-transaction"],
+  ],
+  [
     "a new table with inline constraints",
     "CREATE TABLE tags (id uuid PRIMARY KEY, post_id uuid REFERENCES posts (id));",
     [],

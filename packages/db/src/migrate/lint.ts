@@ -1,9 +1,16 @@
 // Refuses statements that hold a long lock on a live table. A marker comment on the line before a statement
 // accepts it: `-- shoutory:accepted-lock <reason>`, and the reason may not be empty. Literals, comments and
 // function bodies are never inspected, so a keyword inside them does not trip a rule; the body of a DO block
-// is the one body that is linted, because it runs at once like top-level SQL.
+// is the one body that is linted, because it runs at once like top-level SQL. A file whose first line is the baseline
+// marker builds objects in an empty database and obeys no rule, except that it may not also carry the no-transaction
+// marker, because it runs in one transaction.
 
 export const NO_TRANSACTION_MARKER = "-- shoutory:no-transaction";
+const BASELINE_MARKER = "-- shoutory:baseline";
+
+export function isBaselineFile(sql: string): boolean {
+  return sql.split(/\r?\n/, 1)[0]?.trim() === BASELINE_MARKER;
+}
 
 export type LintRule =
   | "add-constraint-without-not-valid"
@@ -16,6 +23,7 @@ export type LintRule =
   | "set-not-null"
   | "validate-with-add"
   | "no-transaction-needs-one-statement"
+  | "baseline-no-transaction"
   | "accepted-lock-needs-reason";
 
 export interface LintFinding {
@@ -163,6 +171,10 @@ function lintStatements(statements: Statement[]): LintFinding[] {
 }
 
 export function lintMigration(sql: string): LintFinding[] {
+  if (isBaselineFile(sql)) {
+    const conflict = sql.split(/\r?\n/).some((line) => line.trim() === NO_TRANSACTION_MARKER);
+    return conflict ? [{ rule: "baseline-no-transaction", statement: NO_TRANSACTION_MARKER }] : [];
+  }
   const statements = splitStatements(sql);
   const marked = sql.split(/\r?\n/, 1)[0]?.trim() === NO_TRANSACTION_MARKER;
   const single: LintFinding[] =

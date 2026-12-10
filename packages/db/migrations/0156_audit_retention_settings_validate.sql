@@ -1,2 +1,0 @@
-ALTER TABLE app.workspaces VALIDATE CONSTRAINT workspaces_audit_retention_bounds;
-ALTER TABLE app.organizations VALIDATE CONSTRAINT organizations_audit_retention_floor_bounds;

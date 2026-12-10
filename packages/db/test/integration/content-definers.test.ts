@@ -1,10 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
-import { migrationsDir } from "../../src/migrate/runner.js";
 import {
   cloneTemplate,
   readTestEnv,
@@ -788,49 +785,5 @@ describe("the language of a variant with a record", () => {
     const change = write("post_save", one.post, one.version, [variant(CH1, { locale: "ar" })], "language ar");
     expect((await run(EDITOR, change)).error).toMatchObject(refusal("variant_has_history"));
     expect(await variantsOf(one.post)).toEqual([{ ...target, locale: "en" }]);
-  });
-});
-
-describe("the language tag migration", () => {
-  const MIGRATION = join(migrationsDir, "0033_variant_locale_case.sql");
-  const apply = async () => {
-    const sql = await readFile(MIGRATION, "utf8");
-    await admin((client) => client.query(sql));
-  };
-  const plantLocales = async (locales: string[]) => {
-    const { post } = await plantPost();
-    for (const locale of locales) {
-      await rows(
-        "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, locale) VALUES ($1, $2, $3, $4)",
-        [WA, post, CH2, locale],
-      );
-    }
-    return post;
-  };
-
-  it("rewrites every stored tag to the case Intl.getCanonicalLocales gives", async () => {
-    const given = ["en-us", "zh-hant-tw", "AR", "en-x-PRIV", "sr-latn-rs-u-CA-gregory"];
-    const post = await plantLocales(given);
-    await apply();
-    const stored = await rows("SELECT locale FROM app.post_variants WHERE post_id = $1 AND channel_id = $2", [
-      post,
-      CH2,
-    ]);
-    expect(stored.map((row) => row.locale).sort()).toEqual(Intl.getCanonicalLocales(given).sort());
-  });
-
-  it("fails loudly when two tags of one channel differ only in case", async () => {
-    await plantLocales(["en-us", "en-US"]);
-    await expect(apply()).rejects.toMatchObject({ code: "23505" });
-  });
-
-  it("fails loudly on a stored tag that is not well formed and rewrites nothing", async () => {
-    const post = await plantLocales(["fr-ca", "abcdef"]);
-    await expect(apply()).rejects.toMatchObject({ code: "23514" });
-    const stored = await rows("SELECT locale FROM app.post_variants WHERE post_id = $1 AND channel_id = $2", [
-      post,
-      CH2,
-    ]);
-    expect(stored.map((row) => row.locale).sort()).toEqual(["abcdef", "fr-ca"]);
   });
 });

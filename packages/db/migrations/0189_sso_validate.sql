@@ -1,3 +1,0 @@
-ALTER TABLE app.organizations VALIDATE CONSTRAINT organizations_sso_session_max_hours_check;
-ALTER TABLE app.organization_members VALIDATE CONSTRAINT organization_members_break_glass_owner_check;
-ALTER TABLE app.rate_buckets VALIDATE CONSTRAINT rate_buckets_scope_check;

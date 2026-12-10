@@ -1959,7 +1959,7 @@ describe("row security catalog: audit_logs leaves", () => {
   });
   afterAll(() => db.drop());
 
-  it("every audit_logs leaf has row security enabled and forced and no policy, 0008 leaves and a new one", async () => {
+  it("every audit_logs leaf has row security enabled and forced and no policy, the first leaves and a new one", async () => {
     const found = await db.pool("owner").query(
       `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
               (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies

@@ -30,6 +30,7 @@ function sandbox() {
   });
   return {
     write: (name: string, sql: string) => writeFile(join(dir, name), sql),
+    remove: (name: string) => rm(join(dir, name)),
     migrate: (limits?: MigrateLimits, accepted?: AcceptedRevision[]) =>
       migrateDatabase(db.url("owner"), dir, limits, accepted),
     query: (sql: string) => db.pool("owner").query(sql),
@@ -222,6 +223,80 @@ describe("migration runner: folder", () => {
     await box.query("DELETE FROM app.schema_migrations WHERE name = '0001_one.sql'");
     await expect(box.migrate()).rejects.toMatchObject({ name: "MigrationFolderError" });
     expect(await box.recorded()).toEqual(["0002_two.sql"]);
+  });
+});
+
+describe("migration runner: baseline files", () => {
+  const box = sandbox();
+  const BASELINE = "-- shoutory:baseline\n";
+  const WIDGET_INDEX = "CREATE INDEX widgets_id_idx ON public.widgets (id);";
+  const indexExists = async () =>
+    (await box.query("SELECT to_regclass('public.widgets_id_idx') AS found")).rows[0]?.found !== null;
+
+  it("applies marked files to an empty ledger without the lock rules", async () => {
+    await box.write("0001_widgets.sql", `${BASELINE}${CREATE_WIDGETS}`);
+    await box.write("0002_widget_index.sql", `${BASELINE}${WIDGET_INDEX}`);
+    expect(await box.migrate()).toEqual(["0001_widgets.sql", "0002_widget_index.sql"]);
+    expect(await box.recorded()).toEqual(["0001_widgets.sql", "0002_widget_index.sql"]);
+    expect(await indexExists()).toBe(true);
+  });
+
+  it("resumes at the failed file when only marked files are recorded", async () => {
+    await box.write("0001_widgets.sql", `${BASELINE}${CREATE_WIDGETS}`);
+    await box.write("0002_widget_index.sql", `${BASELINE}SELECT 1 / 0;`);
+    await expect(box.migrate()).rejects.toThrow("division by zero");
+    expect(await box.recorded()).toEqual(["0001_widgets.sql"]);
+    await box.write("0002_widget_index.sql", `${BASELINE}${WIDGET_INDEX}`);
+    expect(await box.migrate()).toEqual(["0002_widget_index.sql"]);
+    expect(await indexExists()).toBe(true);
+  });
+
+  it("refuses a marked file when the ledger holds a file that is not marked, and runs none of it", async () => {
+    await box.write("0001_widgets.sql", CREATE_WIDGETS);
+    await box.migrate();
+    await box.write("0002_widget_index.sql", `${BASELINE}${WIDGET_INDEX}`);
+    await expect(box.migrate()).rejects.toMatchObject({ name: "MigrationBaselineError" });
+    expect(await box.recorded()).toEqual(["0001_widgets.sql"]);
+    expect(await indexExists()).toBe(false);
+  });
+
+  it("refuses a marked file that follows a file that is not marked, on an empty ledger, and runs none of it", async () => {
+    await box.write("0001_widgets.sql", `${BASELINE}${CREATE_WIDGETS}`);
+    await box.write("0002_plain.sql", "SELECT 1;");
+    await box.write("0003_widget_index.sql", `${BASELINE}${WIDGET_INDEX}`);
+    await expect(box.migrate()).rejects.toMatchObject({ name: "MigrationBaselineError" });
+    expect(await box.recorded()).toEqual([]);
+  });
+
+  it("refuses a new marked file after the last baseline file when every baseline file is applied", async () => {
+    const files = Array.from({ length: 16 }, (_, i) => `${String(i + 1).padStart(4, "0")}_part.sql`);
+    for (const [i, name] of files.entries()) {
+      await box.write(name, `${BASELINE}CREATE TABLE public.part_${i} (id int);`);
+    }
+    expect(await box.migrate()).toEqual(files);
+    await box.write("0017_late.sql", `${BASELINE}SELECT 1;`);
+    await expect(box.migrate()).rejects.toMatchObject({ name: "MigrationBaselineError" });
+    expect(await box.recorded()).toEqual(files);
+  });
+});
+
+describe("migration runner: a database built from an older file set", () => {
+  const box = sandbox();
+
+  it.each([
+    ["a file that is gone", "0002_second.sql", undefined],
+    ["a file under another name", "0001_first.sql", ["0001_other.sql", "SELECT 3;"]],
+  ] as const)("is refused with one clear error when %s", async (_title, gone, replacement) => {
+    await box.write("0001_first.sql", "SELECT 1;");
+    await box.write("0002_second.sql", "SELECT 2;");
+    await box.migrate();
+    await box.remove(gone);
+    if (replacement) await box.write(replacement[0], replacement[1]);
+    await expect(box.migrate()).rejects.toMatchObject({
+      name: "MigrationOldSetError",
+      message: expect.stringContaining("built from an older migration set; recreate it"),
+    });
+    expect(await box.recorded()).toEqual(["0001_first.sql", "0002_second.sql"]);
   });
 });
 

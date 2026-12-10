@@ -126,7 +126,7 @@ describe("user_avatar_set (floor)", () => {
 
 // A definer sets its purpose at entry and puts the caller's value back at exit, so a job's own purpose does not
 // change under it.
-describe("every 0005 definer restores the caller's job purpose", () => {
+describe("every rate bucket and step-up definer restores the caller's job purpose", () => {
   const t = useUser();
   const key = "c".repeat(64);
   const calls = (user: string): [string, string, unknown[]][] => [
@@ -199,7 +199,7 @@ const accessCalls = (organization: string, workspace: string): [string, string, 
 
 // member_directory and my_workspaces call resolve_workspace_access inside, so their rows also prove that a nested
 // call puts the outer purpose back.
-describe("every 0009 definer restores the caller's job purpose", () => {
+describe("every access definer restores the caller's job purpose", () => {
   const user = randomUUID();
   const organization = randomUUID();
   const workspace = randomUUID();
@@ -231,7 +231,7 @@ describe("every 0009 definer restores the caller's job purpose", () => {
   });
 });
 
-describe("every 0010 definer restores the caller's job purpose", () => {
+describe("every invitation definer restores the caller's job purpose", () => {
   let db: TestDatabase;
   let revokeId = "";
   beforeAll(async () => {

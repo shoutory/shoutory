@@ -11,7 +11,7 @@ import { openTx } from "../support/race.js";
 
 const t = approvalDb();
 
-// The 0180 answer, kept here as the oracle: one correlated pass per workspace over every source row. It runs as the
+// The earlier, per-row answer, kept here as the oracle: one correlated pass per workspace over every source row. It runs as the
 // superuser, so it is the truth about the tables and never depends on the definer under test.
 const ORACLE = `
   WITH src AS (
@@ -194,7 +194,7 @@ const asked = async (user: string, sql: string, params: unknown[] = []) => {
 };
 
 describe("the set of workspaces a person reaches", () => {
-  it("is the 0180 answer for every shape of access", async () => {
+  it("is the oracle's answer for every shape of access", async () => {
     const found = await seeded();
     for (const [title, user] of found.users) {
       expect({ title, rows: await asked(user, SET_ROWS) }).toEqual({ title, rows: await oracleOf(user) });
@@ -302,7 +302,7 @@ describe("resolve_workspace_access_one refusals and grants", () => {
 });
 
 describe("the workspace list", () => {
-  it("has the columns the 0180 list had for every shape of access", async () => {
+  it("has the columns the oracle's list has for every shape of access", async () => {
     const found = await seeded();
     for (const [title, user] of found.users) {
       const old = (await t.admin((a) => a.query(WORKSPACE_ROWS, [user]))).rows;

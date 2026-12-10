@@ -1,0 +1,70 @@
+name: catalog-diff
+
+# Builds a database from the migrations of a git ref and one from this checkout, and fails when their catalogs differ.
+# It runs only when started by hand, is no job of ci.yml and no step of the check command, and reads no secret: the
+# database lives as long as the job and its passwords are throwaway values.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: the branch, tag or commit whose migrations build the old side, normally the tip of main
+        type: string
+        required: true
+
+permissions: {}
+
+# A second dispatch for the same ref waits for the first; a started comparison is never cancelled.
+concurrency:
+  group: catalog-diff-${{ github.workflow }}-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  catalog-diff:
+    name: catalog diff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read } # check out the repository
+    env:
+      SHOUTORY_DATABASE_PASSWORD_OWNER: owner-ci-password
+      SHOUTORY_DATABASE_PASSWORD_APP: app-ci-password
+      SHOUTORY_DATABASE_PASSWORD_WORKER: worker-ci-password
+      SHOUTORY_DATABASE_PASSWORD_AUTH: auth-ci-password
+      SHOUTORY_DATABASE_PASSWORD_READONLY: readonly-ci-password
+    services:
+      postgres:
+        image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+        env:
+          POSTGRES_DB: shoutory
+          POSTGRES_PASSWORD: postgres-ci-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d shoutory"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      # Both databases are built by this checkout's runner, so its compiled form is needed.
+      - run: pnpm exec tsc -b
+      # A service container cannot mount files, so the role script runs inside it with the image's own psql.
+      - name: create the database roles
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec -i
+          -e SHOUTORY_DATABASE_PASSWORD_OWNER -e SHOUTORY_DATABASE_PASSWORD_APP
+          -e SHOUTORY_DATABASE_PASSWORD_WORKER -e SHOUTORY_DATABASE_PASSWORD_AUTH
+          -e SHOUTORY_DATABASE_PASSWORD_READONLY
+          "$PG_ID" psql -U postgres -d shoutory -v ON_ERROR_STOP=1 < docker/postgres/init.sql
+      # The script prints the files it built each side from and the queries it ran, then every difference.
+      - name: compare the catalogs
+        env:
+          CATALOG_DIFF_REF: ${{ inputs.ref }}
+          SHOUTORY_TEST_ADMIN_URL: postgres://postgres:postgres-ci-password@localhost:5432/shoutory
+          SHOUTORY_DATABASE_URL_OWNER: postgres://shoutory_owner:owner-ci-password@localhost:5432/shoutory
+        run: node scripts/catalog-diff.mjs "$CATALOG_DIFF_REF"

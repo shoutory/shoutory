@@ -521,7 +521,7 @@ describe("undo_until is set only while the decider may still undo, and the undo 
   });
 });
 
-describe("the 0115 definers refuse a principal that is not a user and a workspace outside the caller's reach", () => {
+describe("the approval read definers refuse a principal that is not a user and a workspace outside the caller's reach", () => {
   const outsider = { ...asUser(U.outsider), workspaceIds: [WB] };
   it.each([
     ["a job principal", () => LEDGER, (h: Home) => h.ws],
