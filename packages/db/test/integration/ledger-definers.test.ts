@@ -822,6 +822,7 @@ describe("every ledger definer writes its outbox row", () => {
 });
 
 const WRITERS = [
+  "admit_due_targets",
   "channel_disconnect",
   "claim_operations",
   "claim_polls",

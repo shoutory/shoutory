@@ -90,6 +90,10 @@ export const RANKS = new Map([
 // key, which no other transaction can hold. No other name is ever added.
 export const ALLOWED = ["idem_finish"];
 
+// The one function that takes the media rows of a whole batch (rank 7.5, shared, ascending id) before the operation
+// rows it inserts (ranks 6 and 7): no writer of a medium holds an operation row when it locks the medium.
+export const ASSETS_FIRST = ["admit_due_targets"];
+
 const CALL_DEPTH = 4;
 const FUNCTION =
   /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:\w+\.)?(\w+)\s*\([\s\S]*?\bAS\s+(\$\w*\$)([\s\S]*?)\2/gi;
@@ -302,6 +306,13 @@ function touches(name, context, seen = [], depth = 0, fresh = false) {
   });
 }
 
+function allowedMove(name, rank, topRank) {
+  return (
+    (ALLOWED.includes(name) && rank === 10 && topRank === 11) ||
+    (ASSETS_FIRST.includes(name) && rank >= 6 && rank <= 7 && topRank === 7.5)
+  );
+}
+
 export function lockOrderViolations(files) {
   const bodies = functionBodies(files);
   const context = { bodies, triggers: triggersOf(files), signatures: signaturesOf(files) };
@@ -312,8 +323,7 @@ export function lockOrderViolations(files) {
     for (const { table, exempt: ownPost } of touches(name, context)) {
       const rank = RANKS.get(table);
       const late = top && rank < RANKS.get(top) && !held.has(table);
-      const exempt = ownPost || (ALLOWED.includes(name) && rank === 10 && RANKS.get(top) === 11);
-      if (late && !exempt)
+      if (late && !ownPost && !allowedMove(name, rank, RANKS.get(top)))
         found.push(`${name}: ${table} (rank ${rank}) after ${top} (rank ${RANKS.get(top)})`);
       held.add(table);
       if (!ownPost && (!top || rank > RANKS.get(top))) top = table;

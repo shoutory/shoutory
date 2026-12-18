@@ -147,10 +147,21 @@ async function plantTarget(o: Target): Promise<Planted> {
 }
 
 const admitSql = "SELECT * FROM app.admit_due_targets(100, $1::jsonb)";
+// The backend's cache of subtransaction ids, read right after the call: the set path leaves at most one.
+const subxactCache = `SELECT s.subxact_count::int AS count, s.subxact_overflowed AS overflowed
+  FROM pg_stat_get_backend_idset() AS b (id), LATERAL pg_stat_get_backend_subxact(b.id) AS s
+  WHERE pg_stat_get_backend_pid(b.id) = pg_backend_pid()`;
 async function admit(provider: string): Promise<void> {
+  // A plain target with no media beside the one under test: with two targets the cache reading tells the set path
+  // (one id at most) from the one-at-a-time path (one id each).
+  const plain = await plantTarget({ media: [] });
+  await rows("UPDATE app.channels SET provider_id = $2 WHERE id = $1", [plain.channel, provider]);
   const client = await openTx(db.pool("worker"), LEDGER);
   try {
     await client.query(admitSql, [JSON.stringify({ [provider]: LEASE })]);
+    const [cache] = (await client.query(subxactCache)).rows;
+    expect(cache?.overflowed).toBe(false);
+    expect(cache?.count).toBeLessThanOrEqual(1);
     await client.query("COMMIT");
   } finally {
     client.release();
@@ -327,6 +338,34 @@ describe("a medium that is not ready at admission leaves the target scheduled, a
     expect(await outcomeOf(second.variant)).toMatchObject({ operations: ["pending"] });
     expect(await pinsOf(second.variant)).toEqual([pinOf(fine, 0)]);
   });
+});
+
+describe("a late target is never held back by its media (floor)", () => {
+  const SPOILED: [string, () => Promise<Medium>, (m: Medium) => Promise<unknown>][] = [
+    ["ready with no stripped copy", () => plantMedium({ stripped: false }), async () => undefined],
+    [
+      "deleted since",
+      () => plantMedium(),
+      (m) => rows("UPDATE app.media_assets SET state = 'deleted', deleted_at = now() WHERE id = $1", [m.id]),
+    ],
+  ];
+  it.each(SPOILED)(
+    "is inserted missed with no pin and no reservation when its medium is %s",
+    async (_what, plant, spoil) => {
+      const medium = await plant();
+      await spoil(medium);
+      const target = await plantTarget({ media: [medium], dueAgo: 3 * 3600 });
+      await admit(target.provider);
+      expect((await outcomeOf(target.variant)).operations).toEqual(["missed"]);
+      expect(await pinsOf(target.variant)).toEqual([]);
+      expect(
+        await rows(
+          `SELECT 1 FROM app.usage_reservations r JOIN app.operations o ON o.id = r.operation_id WHERE o.variant_id = $1`,
+          [target.variant],
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 // How long a writer of a race has to be seen waiting: well under the 5 s limit of a test, so that a writer that never

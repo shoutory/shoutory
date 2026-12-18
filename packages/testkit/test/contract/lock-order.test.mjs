@@ -383,3 +383,9 @@ test("the lock-order check permits idem_finish as the only write to a lower tabl
   assert.deepEqual(lockOrderViolations([AUDIT, define("idem_finish", AFTER_AUDIT)]), []);
   assert.equal(lockOrderViolations([AUDIT, define("idem_finish_again", AFTER_AUDIT)]).length, 1);
 });
+
+const ASSETS_THEN_OPERATIONS = `${LOCK("media_assets", "FOR SHARE")} UPDATE app.operations AS o SET state = 'x' WHERE o.id = 1;`;
+test("the lock-order check permits admit_due_targets alone to lock media before it inserts operations", () => {
+  assert.deepEqual(lockOrderViolations([define("admit_due_targets", ASSETS_THEN_OPERATIONS)]), []);
+  assert.equal(lockOrderViolations([define("admit_other", ASSETS_THEN_OPERATIONS)]).length, 1);
+});

@@ -39,6 +39,7 @@ CREATE FUNCTION app.admit_due_targets(p_limit integer, p_providers jsonb) RETURN
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
+#variable_conflict use_column
 DECLARE
   r record;
   st text;
@@ -52,6 +53,24 @@ DECLARE
   why text;
   chain_root uuid;
   gate record;
+  fallback boolean := false;
+  now_ts timestamp with time zone;
+  vset uuid[];
+  done_ids uuid[];
+  late_ids uuid[];
+  locked_ids uuid[];
+  work uuid[];
+  open_ids uuid[];
+  need_ids uuid[];
+  bad_ids uuid[];
+  new_ops uuid[];
+  refused_ids uuid[];
+  grant_vars uuid[] := '{}';
+  grant_ids uuid[] := '{}';
+  mitems jsonb;
+  buf jsonb := '[]';
+  written integer;
+  expected integer;
 BEGIN
   PERFORM app.ledger_caller();
   PERFORM set_config('app.job_purpose', 'admit_due_targets', true);
@@ -67,6 +86,189 @@ BEGIN
     RAISE EXCEPTION 'admit_due_targets: the lease of every provider is a positive whole number of seconds'
       USING ERRCODE = '22023';
   END IF;
+  now_ts := clock_timestamp();
+  -- One block for the whole set: the refusals the per-target path answers (a refused move, a taken marker, media that
+  -- cannot be pinned) undo the block and the per-target path below answers them one target at a time.
+  BEGIN
+    SELECT coalesce(array_agg(s.id ORDER BY s.due_at, s.id), '{}') INTO vset FROM (
+      SELECT v.id, v.due_at
+        FROM app.workspaces AS w
+        JOIN app.post_variants AS v ON v.workspace_id = w.id
+        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+        JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
+        WHERE w.archived_at IS NULL
+          AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
+          AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
+            AND q.paused_at IS NOT NULL)
+          AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= now_ts)
+          AND jsonb_exists(p_providers, c.provider_id)
+          AND v.due_at <= now_ts + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
+          AND (now_ts > v.due_at + w.lateness_tolerance OR NOT app.media_held(v.workspace_id, v.frozen_version_id))
+        ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED) AS s;
+    IF cardinality(vset) > 0 THEN
+      SELECT coalesce(array_agg(x.id) FILTER (WHERE x.is_done), '{}'),
+          coalesce(array_agg(x.id) FILTER (WHERE x.is_late AND NOT x.is_done), '{}') INTO done_ids, late_ids
+        FROM (SELECT v.id, now_ts > v.due_at + w.lateness_tolerance AS is_late,
+            EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+              AND o.kind = 'publish' AND o.part_index = 0 AND o.state = 'published') AS is_done
+          FROM app.post_variants AS v JOIN app.workspaces AS w ON w.id = v.workspace_id
+          WHERE v.id = ANY (vset)) AS x;
+      SELECT coalesce(array_agg(l.id), '{}') INTO locked_ids FROM (
+        SELECT v.id FROM app.post_variants AS v
+          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+          WHERE v.id = ANY (done_ids || late_ids) ORDER BY v.id FOR NO KEY UPDATE OF p SKIP LOCKED) AS l;
+      FOR r IN
+        SELECT v.id AS vid, v.workspace_id AS ws FROM app.post_variants AS v
+          WHERE v.id = ANY (done_ids) AND v.id = ANY (locked_ids) ORDER BY v.id
+      LOOP
+        UPDATE app.post_variants AS v SET schedule_state = 'settled', updated_at = now_ts
+          WHERE v.workspace_id = r.ws AND v.id = r.vid;
+        PERFORM app.ledger_rollup(r.ws, r.vid, NULL);
+      END LOOP;
+      SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(vset) WITH ORDINALITY AS t (id, ord)
+        WHERE t.id <> ALL (done_ids) AND (t.id <> ALL (late_ids) OR t.id = ANY (locked_ids));
+      SELECT coalesce(array_agg(t.id ORDER BY t.ord) FILTER (WHERE t.busy), '{}'),
+          coalesce(array_agg(t.id ORDER BY t.ord) FILTER (WHERE NOT t.busy), '{}') INTO open_ids, work
+        FROM (SELECT u.id, u.ord, EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id
+              AND o.target_kind = 'variant' AND coalesce(o.variant_id, o.reply_target_id, o.moderation_target_id) = v.id
+              AND o.state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])) AS busy
+          FROM unnest(work) WITH ORDINALITY AS u (id, ord) JOIN app.post_variants AS v ON v.id = u.id) AS t;
+      SELECT coalesce(array_agg(u.id ORDER BY u.ord), '{}') INTO need_ids
+        FROM unnest(work) WITH ORDINALITY AS u (id, ord)
+          JOIN app.post_variants AS v ON v.id = u.id
+          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+        WHERE EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = v.workspace_id AND x.active
+          AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins)));
+      FOR r IN
+        SELECT v.id AS vid, v.workspace_id AS ws, v.frozen_version_id FROM unnest(need_ids) WITH ORDINALITY AS u (id, ord)
+          JOIN app.post_variants AS v ON v.id = u.id ORDER BY u.ord
+      LOOP
+        SELECT c.blocked, c.grant_id INTO gate FROM app.approval_admission_check(r.ws, r.vid, 'publish') AS c;
+        IF gate.blocked THEN
+          SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(work) WITH ORDINALITY AS t (id, ord)
+            WHERE t.id <> r.vid;
+        ELSE
+          PERFORM app.approval_take_grant(r.ws, r.vid, 'publish', r.frozen_version_id, 0, gate.grant_id);
+          grant_vars := grant_vars || r.vid;
+          grant_ids := grant_ids || gate.grant_id;
+        END IF;
+      END LOOP;
+      PERFORM c.id FROM app.channels AS c
+        WHERE c.id IN (SELECT v.channel_id FROM app.post_variants AS v WHERE v.id = ANY (work)) ORDER BY c.id FOR SHARE;
+      SELECT coalesce(jsonb_agg(jsonb_build_object('vid', v.id, 'ws', v.workspace_id, 'pos', m.ord - 1,
+          'mid', CASE WHEN m.item ->> 'media_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN m.item ->> 'media_id' END)), '[]') INTO mitems
+        FROM app.post_variants AS v
+          JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = v.frozen_version_id
+          CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pv.snapshot -> 'draft' -> 'variants') = 'array'
+            THEN pv.snapshot -> 'draft' -> 'variants' ELSE '[]'::jsonb END) AS dv (item)
+          CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(dv.item -> 'media') = 'array'
+            THEN dv.item -> 'media' ELSE '[]'::jsonb END) WITH ORDINALITY AS m (item, ord)
+        WHERE v.id = ANY (work) AND v.id <> ALL (late_ids) AND lower(dv.item ->> 'channel_id') = v.channel_id::text
+          AND dv.item ->> 'locale' IS NOT DISTINCT FROM v.locale;
+      PERFORM a.id FROM app.media_assets AS a
+        WHERE (a.workspace_id, a.id) IN (SELECT x.ws, x.mid
+          FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid) WHERE x.mid IS NOT NULL)
+        ORDER BY a.id FOR SHARE OF a;
+      SELECT coalesce(array_agg(DISTINCT x.vid), '{}') INTO bad_ids
+        FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid)
+        WHERE x.mid IS NULL OR NOT EXISTS (SELECT 1 FROM app.media_assets AS a
+          JOIN app.media_derivatives AS d ON d.workspace_id = a.workspace_id AND d.media_id = a.id
+            AND d.profile = 'stripped' AND d.state = 'ready'
+          WHERE a.workspace_id = x.ws AND a.id = x.mid AND a.state = 'ready');
+      SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(work) WITH ORDINALITY AS t (id, ord)
+        WHERE t.id <> ALL (bad_ids);
+      WITH ins AS (
+        INSERT INTO app.operations (id, workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state,
+            reason_code, due_at, lateness_deadline, next_attempt_at, blocked_since, idempotency_marker, requested_by,
+            lease_seconds, priority, approval_grant_id, frozen_version_id, frozen_snapshot_hash, last_actor)
+          SELECT uuidv7(), v.workspace_id, v.id, v.channel_id, c.provider_id, 'publish.' || c.provider_id, 'publish', 0,
+              s.st, s.reason, v.due_at, v.due_at + w.lateness_tolerance, v.due_at,
+              CASE WHEN s.st = 'blocked_reconnect' THEN now_ts END, 'admit-' || uuidv7()::text, p.author_id,
+              (p_providers -> c.provider_id -> 'lease_seconds' ->> 'publish')::integer, coalesce(v.publish_now, false),
+              gm.gid, pv.id, pv.snapshot_hash, 'S'
+            FROM unnest(work) WITH ORDINALITY AS u (id, ord)
+              JOIN app.post_variants AS v ON v.id = u.id
+              JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+              JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
+              JOIN app.workspaces AS w ON w.id = v.workspace_id
+              LEFT JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = v.frozen_version_id
+              LEFT JOIN unnest(grant_vars, grant_ids) AS gm (vid, gid) ON gm.vid = v.id
+              CROSS JOIN LATERAL (SELECT CASE WHEN v.id = ANY (late_ids) THEN 'missed'
+                  WHEN c.connection_state = 'connected' THEN 'pending' WHEN c.connection_state = 'disabled' THEN 'paused'
+                  ELSE 'blocked_reconnect' END AS st,
+                CASE WHEN v.id = ANY (late_ids) OR c.connection_state = 'connected' THEN NULL
+                  WHEN c.connection_state = 'disabled' THEN 'channel_disabled' ELSE 'pending' END AS reason) AS s
+            ORDER BY u.ord
+          ON CONFLICT (workspace_id, target_kind, COALESCE(variant_id, reply_target_id, moderation_target_id))
+            WHERE state <> ALL (ARRAY['published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'])
+            DO NOTHING
+          RETURNING id)
+      SELECT coalesce(array_agg(i.id), '{}') INTO new_ops FROM ins AS i;
+      IF EXISTS (SELECT 1 FROM app.operations AS o
+          JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+          WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL
+            AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = v.workspace_id AND x.active
+              AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins)))) THEN
+        RAISE EXCEPTION 'approval: grant_required' USING ERRCODE = 'SH409';
+      END IF;
+      FOR r IN
+        SELECT o.id AS oid, o.workspace_id AS ws, o.approval_grant_id AS gid FROM app.operations AS o
+          WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NOT NULL ORDER BY o.id
+      LOOP
+        PERFORM app.approval_consume_grant(r.ws, r.gid, r.oid);
+      END LOOP;
+      SELECT count(*) INTO expected FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid)
+        JOIN app.operations AS o ON o.workspace_id = x.ws AND o.variant_id = x.vid AND o.id = ANY (new_ops);
+      INSERT INTO app.operation_media (workspace_id, operation_id, position, media_id, derivative_id, derivative_sha256)
+        SELECT x.ws, o.id, x.pos, x.mid, d.id, d.sha256
+          FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid)
+            JOIN app.operations AS o ON o.workspace_id = x.ws AND o.variant_id = x.vid AND o.id = ANY (new_ops)
+            JOIN app.media_assets AS a ON a.workspace_id = x.ws AND a.id = x.mid AND a.state = 'ready'
+            JOIN app.media_derivatives AS d ON d.workspace_id = a.workspace_id AND d.media_id = a.id
+              AND d.profile = 'stripped' AND d.state = 'ready';
+      GET DIAGNOSTICS written = ROW_COUNT;
+      IF written <> expected THEN
+        RAISE EXCEPTION 'resolve_operation: media_unavailable' USING ERRCODE = 'SH422';
+      END IF;
+      INSERT INTO app.usage_reservations (workspace_id, organization_id, operation_id, key, amount)
+        SELECT o.workspace_id, w.organization_id, o.id, 'posts_per_month', 1 FROM app.operations AS o
+          JOIN app.workspaces AS w ON w.id = o.workspace_id WHERE o.id = ANY (new_ops) AND o.state <> 'missed';
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        SELECT o.workspace_id, 'operation.admitted', jsonb_build_object('operation_id', o.id, 'state', o.state)
+          FROM app.operations AS o WHERE o.id = ANY (new_ops);
+      UPDATE app.post_variants AS v SET publish_now = false,
+          schedule_state = CASE WHEN o.state = 'missed' THEN v.schedule_state
+            WHEN o.state = 'blocked_reconnect' THEN 'held' ELSE 'in_progress' END
+        FROM app.operations AS o
+        WHERE o.id = ANY (new_ops) AND v.workspace_id = o.workspace_id AND v.id = o.variant_id
+          AND (o.state <> 'missed' OR v.publish_now);
+      SELECT coalesce(array_agg(t.id), '{}') INTO refused_ids FROM unnest(work) AS t (id)
+        WHERE t.id <> ALL (SELECT o.variant_id FROM app.operations AS o WHERE o.id = ANY (new_ops));
+      refused_ids := open_ids || refused_ids;
+      UPDATE app.post_variants AS v SET admit_skip_until = now_ts + interval '5 minutes' WHERE v.id = ANY (refused_ids);
+      SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.ord), '[]') INTO buf FROM (
+        SELECT o.id AS operation_id, o.workspace_id, 'publish.' || o.provider_id AS queue, o.state, o.variant_id,
+            NULL::text AS reason,
+            CASE WHEN o.state = 'pending' AND o.next_attempt_at > clock_timestamp() THEN o.next_attempt_at END AS wake_at,
+            array_position(vset, o.variant_id) AS ord
+          FROM app.operations AS o WHERE o.id = ANY (new_ops)
+        UNION ALL
+        SELECT NULL::uuid, v.workspace_id, NULL::text, 'refused', v.id, 'target_in_flight', NULL::timestamp with time zone,
+            array_position(vset, v.id)
+          FROM app.post_variants AS v WHERE v.id = ANY (refused_ids)) AS q;
+    END IF;
+  EXCEPTION
+    WHEN unique_violation OR SQLSTATE 'SH409' OR SQLSTATE 'SH422' THEN
+      fallback := true;
+  END;
+  IF NOT fallback THEN
+    RETURN QUERY SELECT j.operation_id, j.workspace_id, j.queue, j.state, j.variant_id, j.reason, j.wake_at
+      FROM jsonb_to_recordset(buf) AS j (operation_id uuid, workspace_id uuid, queue text, state text, variant_id uuid,
+        reason text, wake_at timestamp with time zone);
+  END IF;
+  IF fallback THEN
   FOR r IN
     SELECT v.id AS vid, v.workspace_id AS ws, v.channel_id, v.due_at, v.frozen_version_id, c.provider_id,
         p.author_id, p.id AS post_id
@@ -147,6 +349,7 @@ BEGIN
       RETURN NEXT;
     END IF;
   END LOOP;
+  END IF;
   FOR r IN
     SELECT v.id AS vid, v.workspace_id AS ws, v.channel_id, c.provider_id, prev.id AS prev_id,
         prev.part_index AS prev_part, prev.requested_by AS req, root.id AS root_id,
@@ -167,7 +370,7 @@ BEGIN
           app.ledger_thread_parts(v.workspace_id, root.frozen_version_id, v.channel_id, v.locale))
         AND NOT EXISTS (SELECT 1 FROM app.operations AS n WHERE n.workspace_id = v.workspace_id AND n.variant_id = v.id
           AND n.kind = 'publish' AND n.part_index = prev.part_index + 1)
-      ORDER BY v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED
+      ORDER BY v.id LIMIT p_limit FOR NO KEY UPDATE OF p SKIP LOCKED FOR UPDATE OF v SKIP LOCKED
   LOOP
     added := false;
     why := NULL;
@@ -214,6 +417,7 @@ BEGIN
         d.lease_seconds AS dlease, nxt.part_index AS next_part, jsonb_exists(p_providers, d.provider_id) AS known
       FROM app.operations AS d
       JOIN app.post_variants AS v ON v.workspace_id = d.workspace_id AND v.id = d.variant_id
+      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       JOIN app.workspaces AS w ON w.id = d.workspace_id
       JOIN LATERAL (SELECT max(o.part_index) AS part_index FROM app.operations AS o
           WHERE o.workspace_id = d.workspace_id AND o.variant_id = d.variant_id AND o.kind = 'publish'
@@ -222,7 +426,7 @@ BEGIN
         AND w.archived_at IS NULL AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND NOT EXISTS (SELECT 1 FROM app.operations AS n WHERE n.workspace_id = d.workspace_id
           AND n.depends_on_operation_id = d.id)
-      ORDER BY d.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED
+      ORDER BY d.id LIMIT p_limit FOR NO KEY UPDATE OF p SKIP LOCKED FOR UPDATE OF v SKIP LOCKED
   LOOP
     added := false;
     why := NULL;
