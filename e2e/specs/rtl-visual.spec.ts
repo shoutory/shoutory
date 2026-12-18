@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { inPage, openScreen, qualityRun } from "../support/quality";
-import { ERROR_PAGES, LOCALES, openErrorPage, SCREENS, THEMES } from "../support/screens";
+import { ERROR_PAGES, FIXED_NOW, LOCALES, openErrorPage, SCREENS, THEMES } from "../support/screens";
 import { freezeVolatileValues, masksFor } from "../support/visual";
 
 // The widths of the three layouts: the bottom bar, the collapsed rail and the full rail.
@@ -91,6 +91,7 @@ for (const theme of THEMES) {
       const { context } = await qualityRun(browser);
       const viewport = { width: 1440, height: 900 };
       await inPage(browser, { audience: "founder", locale: "ar", theme, viewport }, async (page) => {
+        await page.clock.setFixedTime(FIXED_NOW);
         await page.route(
           (url) => held(url.pathname, context.workspace, context.organization),
           () => new Promise<void>(() => undefined),

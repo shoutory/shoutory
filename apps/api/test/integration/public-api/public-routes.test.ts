@@ -4,6 +4,7 @@ import { createAppPool } from "@shoutory/db/pool";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ipSubject } from "../../../src/auth/throttle.js";
 import { createRateLimiter } from "../../../src/public/v1/rate-limit.js";
+import { requestLogSettled } from "../../../src/routes/define-route.js";
 import { leaks as canaryLeaks } from "../../support/canary.js";
 import {
   CANARY,
@@ -357,17 +358,20 @@ describe("the request log of a publicApi route", () => {
   it("writes one row per request, with the route template and no query string, after the answer", async () => {
     const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
     const requestId = answer.headers.get("x-request-id") ?? "";
-    const rows = await vi.waitFor(async () => {
-      const found = await fx.admin((client) =>
-        client.query(
-          "SELECT workspace_id, route, method, status FROM app.api_request_log WHERE request_id = $1",
-          [requestId],
-        ),
-      );
-      expect(found.rows).toHaveLength(1);
-      return found.rows;
+    await requestLogSettled(fx.app);
+    const found = await fx.admin((client) =>
+      client.query(
+        "SELECT workspace_id, route, method, status FROM app.api_request_log WHERE request_id = $1",
+        [requestId],
+      ),
+    );
+    expect(found.rows).toHaveLength(1);
+    expect(found.rows[0]).toEqual({
+      workspace_id: ws,
+      route: `${WS}/items/{item_id}`,
+      method: "GET",
+      status: 200,
     });
-    expect(rows[0]).toEqual({ workspace_id: ws, route: `${WS}/items/{item_id}`, method: "GET", status: 200 });
   });
 
   it("writes no row for a request the address bucket refused, and one for a refusal by a user bucket", async () => {
@@ -378,32 +382,30 @@ describe("the request log of a publicApi route", () => {
     const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), viewer);
     expect(answer.status).toBe(429);
     const byUser = answer.headers.get("x-request-id") ?? "";
-    await vi.waitFor(async () => {
-      const found = await fx.admin((client) =>
-        client.query(
-          `SELECT request_id, status FROM app.api_request_log WHERE request_id = ANY($1)
-           UNION ALL
-           SELECT request_id, status FROM app.api_request_log_instance WHERE request_id = ANY($1)`,
-          [[byAddress, byUser]],
-        ),
-      );
-      expect(found.rows).toEqual([{ request_id: byUser, status: 429 }]);
-    });
+    await requestLogSettled(fx.app);
+    const found = await fx.admin((client) =>
+      client.query(
+        `SELECT request_id, status FROM app.api_request_log WHERE request_id = ANY($1)
+         UNION ALL
+         SELECT request_id, status FROM app.api_request_log_instance WHERE request_id = ANY($1)`,
+        [[byAddress, byUser]],
+      ),
+    );
+    expect(found.rows).toEqual([{ request_id: byUser, status: 429 }]);
   });
 
   it("puts a request with no workspace in the instance table, with the credential nowhere in it", async () => {
     const answer = await get(at(ws, `/items/${KNOWN_ITEM}?api_key=${CANARY}`));
     const requestId = answer.headers.get("x-request-id") ?? "";
-    const text = await vi.waitFor(async () => {
-      const found = await fx.admin((client) =>
-        client.query(
-          "SELECT row_to_json(l)::text AS line FROM app.api_request_log_instance AS l WHERE request_id = $1",
-          [requestId],
-        ),
-      );
-      expect(found.rows).toHaveLength(1);
-      return found.rows[0].line as string;
-    });
+    await requestLogSettled(fx.app);
+    const found = await fx.admin((client) =>
+      client.query(
+        "SELECT row_to_json(l)::text AS line FROM app.api_request_log_instance AS l WHERE request_id = $1",
+        [requestId],
+      ),
+    );
+    expect(found.rows).toHaveLength(1);
+    const text = found.rows[0].line as string;
     expect(canaryLeaks(text, [CANARY])).toEqual([]);
     expect(text).not.toContain("api_key");
   });
@@ -424,12 +426,11 @@ describe("the request log when its write fails", () => {
       const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
       expect(answer.status).toBe(200);
       const requestId = answer.headers.get("x-request-id") ?? "";
-      await vi.waitFor(() => {
-        const errors = fx.logged
-          .map((line) => JSON.parse(line) as Record<string, unknown>)
-          .filter((line) => line.level === "error" && line.requestId === requestId);
-        expect(errors).toHaveLength(1);
-      });
+      await requestLogSettled(fx.app);
+      const errors = fx.logged
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.level === "error" && line.requestId === requestId);
+      expect(errors).toHaveLength(1);
     } finally {
       await fx.admin((client) =>
         client.query(`ALTER FUNCTION app.api_log_write_off${signature} RENAME TO api_log_write`),

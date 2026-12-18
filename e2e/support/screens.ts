@@ -621,7 +621,7 @@ export const CALENDAR_DATE = "2026-12-02";
 
 // The browser's "now" for the screens that list dates counted from today (the calendar week, the queue's next slots, the
 // recurring posts' next dates), so their pictures do not change with the day they are taken.
-const FIXED_NOW = new Date(`${CALENDAR_DATE}T08:00:00Z`);
+export const FIXED_NOW = new Date(`${CALENDAR_DATE}T08:00:00Z`);
 const calendarItem = (n: number, due: string, excerpt: string, change: object = {}) => ({
   variant_id: `0190a000-0000-7000-8000-0000000008a${n}`,
   post_id: `0190a000-0000-7000-8000-0000000008b${n}`,

@@ -36,7 +36,8 @@ import { collectSecrets, createScrubber } from "./logging/scrub.js";
 import { TARGET_HOSTS } from "./notify/targets/kinds.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
 import { createEventHub, type EventHub } from "./realtime/hub.js";
-import { closeServer, closeTogether, drain, firstOnly } from "./shutdown.js";
+import { requestLogSettled } from "./routes/define-route.js";
+import { closeServer, closeTogether, drain, firstOnly, settleThenEnd } from "./shutdown.js";
 import { createStorageDriver } from "./storage/driver.js";
 import {
   createS3Multipart,
@@ -289,7 +290,7 @@ async function startServer(
       // request, and a stream never ends by itself.
       await closeTogether([() => server.close(), () => hub.close()]);
       stores.storage.close?.();
-      await Promise.all([pool.end(), authPool.end()]);
+      await settleThenEnd(() => requestLogSettled(app), [pool, authPool]);
     };
     return { port: server.port, close };
   } catch (error) {

@@ -22,6 +22,16 @@ export function closeServer(server: Server): Promise<void> {
   });
 }
 
+// A pool that ends while a request log write still waits for a connection never serves that write, so the log's
+// writes are awaited first.
+export async function settleThenEnd(
+  settled: () => Promise<void>,
+  pools: ReadonlyArray<{ end(): Promise<void> }>,
+): Promise<void> {
+  await settled();
+  await Promise.all(pools.map((pool) => pool.end()));
+}
+
 export async function closeTogether(closers: ReadonlyArray<() => Promise<void>>): Promise<void> {
   const results = await Promise.allSettled(closers.map((close) => close()));
   const failed = results.find((result) => result.status === "rejected");

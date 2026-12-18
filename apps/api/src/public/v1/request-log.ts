@@ -23,20 +23,28 @@ interface Entry {
 export interface RequestLog {
   /** One row for a request, written after its answer; the caller does not wait for it. */
   record(entry: Entry): void;
+  /**
+   * Resolves once every write started so far has ended, whether it succeeded or failed; it never rejects. A pool that
+   * ends first never serves a write still waiting for a connection, so shutdown waits here before it ends the pool.
+   * Call it after the server has stopped taking requests: a write recorded after the call is not waited for.
+   */
+  settled(): Promise<void>;
 }
 
 export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
-  let inFlight = 0;
+  const inFlight = new Set<Promise<void>>();
   return {
+    async settled() {
+      await Promise.allSettled(inFlight);
+    },
     record(entry) {
-      if (inFlight >= MAX_IN_FLIGHT) {
+      if (inFlight.size >= MAX_IN_FLIGHT) {
         logger.warn(
           { requestId: entry.requestId, event: "request_log_dropped" },
           "too many log writes in flight",
         );
         return;
       }
-      inFlight += 1;
       const user = entry.userId;
       const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8)", [
         user === undefined ? null : "user",
@@ -48,16 +56,20 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
         entry.durationMs,
         entry.requestId,
       ]);
-      void write
-        .catch((error: unknown) => {
-          logger.error(
-            { requestId: entry.requestId, event: "request_log_failed", err: error },
-            "the request log write failed",
-          );
-        })
+      const ended: Promise<void> = write
+        .then(
+          () => undefined,
+          (error: unknown) => {
+            logger.error(
+              { requestId: entry.requestId, event: "request_log_failed", err: error },
+              "the request log write failed",
+            );
+          },
+        )
         .finally(() => {
-          inFlight -= 1;
+          inFlight.delete(ended);
         });
+      inFlight.add(ended);
     },
   };
 }

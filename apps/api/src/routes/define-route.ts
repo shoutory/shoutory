@@ -187,6 +187,13 @@ export function initRoutes(
   });
 }
 
+/** Resolves when the request log's writes for this app have ended; shutdown calls it before it ends the pool. */
+export function requestLogSettled(app: App): Promise<void> {
+  const state = states.get(app);
+  if (!state) throw new Error("createApp must run before requestLogSettled");
+  return state.requestLog.settled();
+}
+
 /** A cookie-only route never reads `Authorization`, so any value in it is a refused credential, not an exemption. */
 const refuseAuthorization: MiddlewareHandler = async (c, next) => {
   if (c.req.header("authorization") !== undefined) {
