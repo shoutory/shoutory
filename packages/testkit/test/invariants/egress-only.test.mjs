@@ -16,6 +16,17 @@ const EXCEPTIONS = JSON.parse(readFileSync(join(here, "egress-operator-exception
 // The banned words are joined here so this file never matches its own scan.
 const word = (...parts) => parts.join("");
 const FETCH = word("fe", "tch");
+const PROXY = word("Pro", "xy");
+// A proxy variable, the node switch that reads them, a proxy agent, or a replaced global dispatcher.
+const PROXY_SETTING = new RegExp(
+  [
+    `\\b(?:(?:HTTPS?|ALL|NO)_|NODE_USE_ENV_)${PROXY}\\b`,
+    `(?<![\\w-])--use-env-${PROXY}\\b`,
+    `\\b(?:Env)?(?:Https?)?${PROXY}Agent\\b`,
+    `\\bsetGlobal${word("Dis", "patcher")}\\b`,
+  ].join("|"),
+  "i",
+);
 const MODULE = (name) => `["'](?:node:)?${name}["']`;
 
 // The node network modules are an allowlist: a value import of one is a finding unless every named binding is in this
@@ -101,6 +112,8 @@ const RULES = [
     (code) => new RegExp(`(?:from\\s*|import\\(\\s*|require\\(\\s*)${MODULE("undici")}`).test(code),
   ],
   ["an HTTP client package", (code) => CLIENT_IMPORT.test(code)],
+  // Outbound traffic follows the one egress policy; a proxy variable or agent would route around it.
+  ["a proxy setting", (code) => PROXY_SETTING.test(code)],
   ["a websocket", (code) => new RegExp(`new\\s+WebSocket\\b|from\\s*${MODULE("ws")}`).test(code)],
   ["the S3 driver", (code) => /(?:from\s*|import\(\s*)["']@aws-sdk\/client-s3["']/.test(code)],
   ["the SMTP driver", (code) => new RegExp(`(?:from\\s*|import\\(\\s*)${MODULE("nodemailer")}`).test(code)],
@@ -343,6 +356,14 @@ const FLAGGED = [
   ["a // inside a template before the call", `const s = \`//\`; await ${FETCH}(url);\n`],
   ["a // inside a regex before the call", `const r = /\\/\\//; await ${FETCH}(url);\n`],
   ["a call inside a template expression", `const s = \`\${await ${FETCH}(url)}\`;\n`],
+  ["a proxy variable read", `const url = process.env.${word("HTTPS_PRO", "XY")};\n`],
+  ["a lower-case proxy variable read by index", `const url = process.env["${word("no_pro", "xy")}"];\n`],
+  ["a proxy agent", `const agent = new ${word("Env", "Http", "ProxyAgent")}();\n`],
+  ["the all-protocols proxy variable", `const url = process.env.${word("ALL_PRO", "XY")};\n`],
+  ["the node env-proxy switch", `process.env.${word("NODE_USE_ENV_", "PROXY")} = "1";\n`],
+  ["the env-proxy command-line flag", `spawn(node, ["${word("--use-env-", "proxy")}", file]);\n`],
+  ["a global dispatcher", `setGlobal${word("Dis", "patcher")}(agent);\n`],
+  ["an https proxy agent", `const agent = new ${word("Https", "ProxyAgent")}(url);\n`],
 ];
 for (const ext of EXTENSIONS) {
   FLAGGED.push([`a .${ext} file`, `await ${FETCH}(url);\n`, ext]);

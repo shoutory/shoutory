@@ -13,25 +13,6 @@ blockExoticSubdeps: true
 saveExact: true
 strictPeerDependencies: true
 
-# 2026-11-17: GHSA-fc5q-39xc-vjpf (picomatch <= 4.0.7, ReDoS through repeated extglobs) reaches development tooling
-# only (vitest > vite, tinyglobby), and its glob patterns come from repository config, never from input. No patched
-# picomatch exists. Remove this ignore when the patched release lands; it expires on 2026-12-17.
-# 2026-12-01: GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.6, Windows only) reaches development tooling only (stryker > execa),
-# which no commit runs, and CI runs on Linux. The fixed 7.1.0 was published 2026-11-28, younger than the 14 days a
-# release needs before it is taken. GHSA-m6qr-m48x-3xhh (same package, read 2026-12-04) and GHSA-w3gc-668g-rf8f
-# (published 2026-12-04, fixed in 7.1.1, published 2026-11-28) are the same case. Remove all three ignores with the
-# override of execa's cross-spawn to a 7.1.x release; they expire on 2026-12-12.
-# 2026-12-05: GHSA-3924-r96c-gp9w (minimatch 11.0.6 to 11.0.9, low severity, a __proto__ key in matcher options) reaches
-# the same mutation-testing tool only; its fix 11.0.10 was published 2026-11-30. Remove it with the minimatch override
-# bump to 11.0.10; it expires on 2026-12-14.
-audit:
-  ignore:
-    - GHSA-fc5q-39xc-vjpf
-    - GHSA-ghv9-86vm-4v8m
-    - GHSA-m6qr-m48x-3xhh
-    - GHSA-w3gc-668g-rf8f
-    - GHSA-3924-r96c-gp9w
-
 # 2026-11-21: the Stryker mutation runner (a development tool; no commit runs it) pulls vulnerable versions of two
 # packages. `typed-rest-client` pins qs 6.15.1 exactly: GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26,
 # GHSA-x5fp-wj9c-mxmx (fixed by 6.16.1). Stryker core takes minimatch 10.2.6: GHSA-g3hv-75wg-m249 (fixed in 11.0.1).
@@ -40,10 +21,14 @@ audit:
 # 2026-12-01: two more transitive advisories. Stryker core's minimatch 11.0.4: GHSA-c859-jr93-m5j4, GHSA-cf2h-pxjq-68xw,
 # GHSA-hqmv-qgp3-jx75 (fixed in 11.0.9, published 2026-11-16). happy-dom's ws 8.22.1: GHSA-37g9-w4hg-h9qr (fixed in 8.23.0,
 # published 2026-11-12; 8.23.1 is under the 14-day rule). Remove each override when its parent ships the fixed version.
+#
+# 2026-12-18: stryker > execa takes cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; fixed in
+# 7.1.1). 7.1.2 was published 2026-11-29. Remove the override when execa ships a fixed range.
 overrides:
   "typed-rest-client>qs": 6.16.2
-  "@stryker-mutator/core>minimatch": 11.0.9
+  "@stryker-mutator/core>minimatch": 11.0.10
   "happy-dom>ws": 8.23.0
+  "execa>cross-spawn": 7.1.2
 
 # Packages allowed to run install scripts.
 allowBuilds:

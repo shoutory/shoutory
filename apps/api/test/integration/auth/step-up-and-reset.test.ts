@@ -222,6 +222,17 @@ describe("password reset", () => {
   });
 });
 
+it("a password reset link is stored for one hour, pinning the lifetime against a change of the library default", async () => {
+  const email = "reset-lifetime-1@example.test";
+  await fx.signedIn(email);
+  await post("request-password-reset", { email });
+  const sql = `SELECT extract(epoch FROM expires_at - clock_timestamp())::int AS left FROM auth.verification
+    WHERE value = (SELECT id::text FROM auth."user" WHERE email = $1)`;
+  const [{ left }] = await fx.admin(async (client) => (await client.query(sql, [email])).rows);
+  expect(left).toBeGreaterThan(3590);
+  expect(left).toBeLessThanOrEqual(3600);
+});
+
 const signUpWhileDown = async (email: string) => {
   fx.hibp.down = true;
   const signUp = await post("sign-up/email", { name: "Test", email, password: PASSWORD });

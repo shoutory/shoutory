@@ -207,6 +207,7 @@ function mailOptions({ queue, claimOwner }: Effects, publicOrigin: string) {
       enabled: true,
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
       maxPasswordLength: LIBRARY_MAX_PASSWORD,
       onExistingUserSignUp: async ({ user }: { user: { email: string } }, request?: Request) =>
         afterCommit(queue, {
