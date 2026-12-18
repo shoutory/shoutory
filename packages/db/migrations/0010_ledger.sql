@@ -799,6 +799,7 @@ DECLARE
   stuck boolean;
   busy boolean;
   pstatus text;
+  wrote integer;
 BEGIN
   PERFORM set_config('app.job_purpose', 'operation_rollup', true);
   SELECT v.post_id, v.channel_id, v.locale INTO pid, vchannel, vlocale
@@ -829,12 +830,18 @@ BEGIN
   vstate := CASE WHEN live THEN CASE WHEN held THEN 'held' ELSE 'in_progress' END
     WHEN more THEN 'in_progress'
     WHEN sent > 0 OR p_fired IN ('published', 'failed', 'missed') THEN 'settled' ELSE 'draft' END;
+  -- A row is written only when a value changes: a call that finds nothing new keeps the row and its update time.
   UPDATE app.post_variants AS v SET schedule_state = vstate,
       published_at = CASE WHEN sent > 0 THEN coalesce(v.published_at, done_at) ELSE v.published_at END,
       external_id = CASE WHEN sent > 0 THEN coalesce(ext, v.external_id) ELSE v.external_id END,
       permalink = CASE WHEN sent > 0 THEN coalesce(link, v.permalink) ELSE v.permalink END,
       updated_at = clock_timestamp()
-    WHERE v.workspace_id = p_ws AND v.id = p_variant;
+    WHERE v.workspace_id = p_ws AND v.id = p_variant
+      AND (v.schedule_state, v.published_at, v.external_id, v.permalink) IS DISTINCT FROM (vstate,
+        CASE WHEN sent > 0 THEN coalesce(v.published_at, done_at) ELSE v.published_at END,
+        CASE WHEN sent > 0 THEN coalesce(ext, v.external_id) ELSE v.external_id END,
+        CASE WHEN sent > 0 THEN coalesce(link, v.permalink) ELSE v.permalink END);
+  GET DIAGNOSTICS wrote = ROW_COUNT;
   SELECT count(*) FILTER (WHERE v.schedule_state <> 'draft'),
       count(*) FILTER (WHERE v.schedule_state = 'settled' AND v.published_at IS NOT NULL),
       count(*) FILTER (WHERE v.schedule_state = 'settled' AND v.published_at IS NOT NULL AND v.presence <> 'present'),
@@ -855,7 +862,14 @@ BEGIN
       published_at = CASE WHEN pstatus IN ('published', 'partially_published')
         THEN coalesce(p.published_at, clock_timestamp()) ELSE p.published_at END,
       updated_at = clock_timestamp()
-    WHERE p.workspace_id = p_ws AND p.id = pid;
+    WHERE p.workspace_id = p_ws AND p.id = pid
+      AND (wrote > 0
+        OR EXISTS (SELECT 1 FROM app.post_variants AS s
+          WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id AND s.updated_at > p.updated_at)
+        OR (p.status, p.targets_total, p.targets_published, p.targets_published_not_live, p.published_at)
+        IS DISTINCT FROM (CASE WHEN p.status = 'archived' THEN p.status ELSE pstatus END, targets, pub, away,
+          CASE WHEN pstatus IN ('published', 'partially_published')
+            THEN coalesce(p.published_at, clock_timestamp()) ELSE p.published_at END));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;

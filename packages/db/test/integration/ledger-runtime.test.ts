@@ -292,6 +292,19 @@ describe("admission of a target whose first part is already published (floor)", 
     );
     expect(post?.status).toBe("published");
   });
+
+  it("counts the target and dates the post when it settles the variant itself", async () => {
+    const p = await newProvider();
+    const variant = await newTarget(p, { dueIn: -30 });
+    await plantPublishedRoot(p, variant);
+    expect((await admit(p)).error).toBeUndefined();
+    const [post] = await rows(
+      `SELECT p.targets_total AS total, p.targets_published AS published, p.published_at IS NOT NULL AS dated
+       FROM app.posts p JOIN app.post_variants v ON v.post_id = p.id WHERE v.id = $1`,
+      [variant],
+    );
+    expect(post).toEqual({ total: 1, published: 1, dated: true });
+  });
 });
 
 // The instant a new operation becomes claimable, from the database clock, for the worker to send its wake-up at.

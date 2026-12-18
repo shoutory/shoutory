@@ -564,3 +564,128 @@ describe("a superseded operation", () => {
     },
   );
 });
+
+const stampsOf = async (p: Planted) =>
+  (
+    await rows(
+      `SELECT p.xmin::text AS post_row, v.xmin::text AS variant_row, p.updated_at::text AS post_at,
+         v.updated_at::text AS variant_at, p.status
+       FROM app.post_variants v JOIN app.posts p ON p.id = v.post_id WHERE v.id = $1`,
+      [p.variant],
+    )
+  )[0];
+const dismiss = (op: string) =>
+  exec(OWNER, "SELECT * FROM app.resolve_operation($1::uuid, $2::uuid, 'dismiss', '{}'::jsonb)", [WA, op]);
+// One rollup after planting puts the planted target in the state the ledger itself would have left it in.
+async function plantHeld(): Promise<Planted> {
+  const made = await plant({ state: "needs_human", effect: "possible" });
+  await rows("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [WA, made.variant]);
+  expect(await targetOf(made)).toMatchObject({ variant: "held", post: "needs_attention", total: 1 });
+  return made;
+}
+
+describe("a rollup that changes nothing", () => {
+  it("leaves the post and the variant rows untouched: the held-to-held move from needs_human to unverified", async () => {
+    const made = await plantHeld();
+    const before = await stampsOf(made);
+    expect((await dismiss(made.id)).error).toBeUndefined();
+    expect(await opOf(made.id)).toMatchObject({ state: "unverified" });
+    expect(await stampsOf(made)).toEqual(before);
+  });
+
+  it("does not rewrite an archived post and keeps its status", async () => {
+    const made = await plantHeld();
+    await rows("UPDATE app.posts SET status = 'archived' WHERE id = $1", [made.post]);
+    const before = await stampsOf(made);
+    expect((await dismiss(made.id)).error).toBeUndefined();
+    expect(await stampsOf(made)).toEqual(before);
+    expect(before?.status).toBe("archived");
+  });
+});
+
+describe("a rollup that changes a field", () => {
+  it.each(ROLLUPS)(
+    "a move to %s bumps the update time of the post and of the variant",
+    async (_name, planted, move) => {
+      const made = await plant(planted);
+      const before = await stampsOf(made);
+      expect((await move(made.id)).error).toBeUndefined();
+      const after = await stampsOf(made);
+      expect(after?.post_row).not.toBe(before?.post_row);
+      expect(after?.variant_row).not.toBe(before?.variant_row);
+      expect(after?.post_at).not.toBe(before?.post_at);
+      expect(after?.variant_at).not.toBe(before?.variant_at);
+    },
+  );
+});
+
+describe("a rollup that changes a field of one row only", () => {
+  it("stamps the post when only the variant changes: a later permalink on a published first part", async () => {
+    const made = await plant({ state: "published", effect: "confirmed", extra: { settled_at: new Date() } });
+    await rows("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [WA, made.variant]);
+    expect(await targetOf(made)).toMatchObject({ variant: "settled", post: "published", published: 1 });
+    await rows(
+      `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind, permalink, source)
+       VALUES ($1, $2, 0, 'verified', 'read_back', 'post', 'https://example.test/p/later', 'fixture')`,
+      [WA, made.id],
+    );
+    const before = await stampsOf(made);
+    await rows("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [WA, made.variant]);
+    const after = await stampsOf(made);
+    expect((await rows("SELECT permalink FROM app.post_variants WHERE id = $1", [made.variant]))[0]).toEqual({
+      permalink: "https://example.test/p/later",
+    });
+    expect(after?.status).toBe(before?.status);
+    expect(after?.post_row).not.toBe(before?.post_row);
+    expect(after?.post_at).not.toBe(before?.post_at);
+  });
+
+  it("stamps the post and moves it up the list when only a sibling target's presence changes", async () => {
+    const made = await plant({ state: "published", effect: "confirmed", extra: { settled_at: new Date() } });
+    const [sibling] = await rows(
+      "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, 'draft') RETURNING id",
+      [WA, made.post, channel.needs_reconnect],
+    );
+    await rows("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [WA, made.variant]);
+    const other = await plant();
+    const order = async () =>
+      (
+        await rows("SELECT id FROM app.posts WHERE id = ANY($1) ORDER BY updated_at DESC, id DESC", [
+          [made.post, other.post],
+        ])
+      ).map((row) => row.id);
+    expect(await order()).toEqual([other.post, made.post]);
+    const before = await stampsOf(made);
+    await rows(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, last_actor,
+         due_at, next_attempt_at, lateness_deadline, idempotency_marker, requested_by)
+       VALUES ($1, $2, $3, 'fixture', 'publish.fixture', 'delete', 'pending', 'S', now(), now(),
+         now() + interval '2 hours', $4, $5)`,
+      [WA, sibling?.id, channel.needs_reconnect, `effects-${randomUUID()}`, U.editor],
+    );
+    expect((await rows("SELECT presence FROM app.post_variants WHERE id = $1", [sibling?.id]))[0]).toEqual({
+      presence: "removal_pending",
+    });
+    expect(await targetOf(made)).toMatchObject({ post: "published", total: 1, published: 1 });
+    const after = await stampsOf(made);
+    expect(after?.post_row).not.toBe(before?.post_row);
+    expect(after?.post_at).not.toBe(before?.post_at);
+    expect(await order()).toEqual([made.post, other.post]);
+  });
+});
+
+// The variant already holds the value the rollup would write, so only the post's own fields can show the change.
+const STALE: [string, string, Record<string, unknown>][] = [
+  ["targets_published", "targets_published = 0", { published: 1 }],
+  ["targets_total", "targets_total = 5", { total: 1 }],
+  ["status", "status = 'scheduled'", { post: "published" }],
+];
+describe("a rollup that finds only the post stale", () => {
+  it.each(STALE)("rewrites a stale %s on the post", async (_column, stale, fixed) => {
+    const made = await plant({ state: "published", effect: "confirmed", extra: { settled_at: new Date() } });
+    await rows("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [WA, made.variant]);
+    await rows(`UPDATE app.posts SET ${stale} WHERE id = $1`, [made.post]);
+    await rows("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [WA, made.variant]);
+    expect(await targetOf(made)).toMatchObject({ post: "published", total: 1, published: 1, ...fixed });
+  });
+});

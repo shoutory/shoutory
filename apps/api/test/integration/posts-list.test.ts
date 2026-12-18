@@ -216,6 +216,55 @@ describe("the posts list", () => {
   });
 });
 
+describe("the order of the posts list under a rollup that changes nothing", () => {
+  it("keeps its order and its pages when a resolution moves an operation and the post's own fields stay the same", async () => {
+    const marker = new Date("2020-01-01T00:00:00Z");
+    const at = (minutes: number) => new Date(marker.getTime() + minutes * 60_000);
+    const older = await plant({
+      status: "needs_attention",
+      updated: at(0),
+      targets: [{ state: "held", operation: "needs_human" }],
+    });
+    const newer = await plant({ updated: at(10) });
+    const { variant, operation } = await fx.admin(async (client) => {
+      const found = (
+        await client.query(
+          `SELECT v.id AS variant, o.id AS operation FROM app.post_variants v
+           JOIN app.operations o ON o.variant_id = v.id WHERE v.post_id = $1`,
+          [older.post],
+        )
+      ).rows[0];
+      await client.query("SELECT app.ledger_rollup($1::uuid, $2::uuid, NULL)", [ws, found.variant]);
+      await client.query("UPDATE app.posts SET updated_at = $2 WHERE id = $1", [older.post, at(0)]);
+      await client.query("UPDATE app.post_variants SET updated_at = $2 WHERE post_id = $1", [
+        older.post,
+        at(0),
+      ]);
+      return found as { variant: string; operation: string };
+    });
+    expect(variant).toBeDefined();
+    const shown = async () => {
+      const full = (await pageOf(await list(user("viewer"), "?limit=100"))).data;
+      const cursorPage = await pageOf(await list(user("viewer"), `?limit=1&cursor=${newer.post}`));
+      const ids = full.map((row) => row.id).filter((id) => [older.post, newer.post].includes(id));
+      return {
+        ids,
+        stamp: full.find((row) => row.id === older.post)?.updated_at,
+        first: cursorPage.data.map((row) => row.id),
+      };
+    };
+    const before = await shown();
+    expect(before.ids).toEqual([newer.post, older.post]);
+    const resolved = await fx.request(`/api/v1/workspaces/${ws}/operations/${operation}/resolutions`, {
+      method: "POST",
+      headers: { cookie: user("owner").cookie },
+      body: { kind: "dismiss" },
+    });
+    expect(resolved.status).toBe(200);
+    expect(await shown()).toEqual(before);
+  });
+});
+
 describe("what a posts list row shows", () => {
   it("filters by one status and refuses a status that does not exist", async () => {
     const failed = await plant({ status: "failed" });
