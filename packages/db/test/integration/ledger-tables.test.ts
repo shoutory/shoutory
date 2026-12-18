@@ -13,6 +13,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { definerGrantLines } from "../support/definer-policies.js";
 import { OA, seedMembers, U, WA } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -724,14 +725,13 @@ describe("the definer role on the ledger", () => {
       ]),
     );
     expect(byTable).toEqual(GRANTS);
-    const policies = await rows(
-      `SELECT p.polname || ' on ' || c.relname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-       WHERE c.relnamespace = 'app'::regnamespace
-         AND (p.polname LIKE 'ledger_guard\\_%' OR p.polname LIKE 'media_gc_candidates\\_%' OR p.polname LIKE 'purge_expired\\_%'
-           OR p.polname LIKE 'operation\\_%' OR p.polname LIKE 'record\\_evidence\\_%')
-         AND c.relname = ANY ($1)`,
-      [[...Object.keys(GRANTS), "post_variants", "post_media", "outbox", "channels"]],
+    const tables = [...Object.keys(GRANTS), "post_variants", "post_media", "outbox", "channels"];
+    const policies = await definerGrantLines(
+      db.pool("owner"),
+      (grant) =>
+        tables.includes(grant.table) &&
+        /^(ledger_guard|media_gc_candidates|purge_expired|operation|record_evidence)_/.test(grant.line),
     );
-    expect(policies.map((row) => row.policy as string).sort()).toEqual([...POLICIES].sort());
+    expect(policies).toEqual([...POLICIES].sort());
   });
 });

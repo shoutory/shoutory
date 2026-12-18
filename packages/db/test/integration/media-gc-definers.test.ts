@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { definerGrantLines } from "../support/definer-policies.js";
 import { asUser, attempt, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -559,14 +560,13 @@ describe("who may run media_gc_take (floor)", () => {
 
 describe("what the take and the candidate list may read and write (grants pin)", () => {
   it("holds exactly the purpose policies that the rule and the move need", async () => {
-    const policies = await rows(
-      `SELECT p.polname || ' on ' || c.relname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-       WHERE c.relnamespace = 'app'::regnamespace
-         AND (p.polname LIKE 'media_gc_take\\_%' OR p.polname LIKE 'post_media_guard\\_%'
-           OR p.polname LIKE 'media_mark_unreferenced\\_%' OR p.polname LIKE 'post_apply_draft\\_%'
-           OR (p.polname LIKE 'media_gc_candidates\\_%' AND c.relname = 'workspaces'))`,
+    const policies = await definerGrantLines(
+      db.pool("owner"),
+      (grant) =>
+        /^(media_gc_take|post_media_guard|media_mark_unreferenced|post_apply_draft)_/.test(grant.line) ||
+        (grant.line.startsWith("media_gc_candidates_") && grant.table === "workspaces"),
     );
-    expect(policies.map((row) => row.policy as string).sort()).toEqual(
+    expect(policies).toEqual(
       [
         "media_gc_candidates_select on workspaces",
         "media_gc_take_select on media_derivatives",

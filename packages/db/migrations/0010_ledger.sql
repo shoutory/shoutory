@@ -2445,161 +2445,15 @@ ALTER TABLE ONLY app.usage_reservations
 ALTER TABLE ONLY app.usage_reservations
     ADD CONSTRAINT usage_reservations_workspace_id_operation_id_fkey FOREIGN KEY (workspace_id, operation_id) REFERENCES app.operations(workspace_id, id) ON DELETE CASCADE;
 
-CREATE POLICY activation_metrics_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'activation_metrics'::text));
-
-CREATE POLICY activation_metrics_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'activation_metrics'::text));
-
-CREATE POLICY admit_due_targets_insert ON app.usage_reservations FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'admit_due_targets'::text));
-
-CREATE POLICY admit_due_targets_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'admit_due_targets'::text));
-
-CREATE POLICY approval_core_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY calendar_events_after_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'calendar_events_after'::text));
-
-CREATE POLICY calendar_events_since_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'calendar_events_since'::text));
-
-CREATE POLICY channel_disconnect_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'channel_disconnect'::text));
-
-CREATE POLICY channel_disconnect_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'channel_disconnect'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'channel_disconnect'::text));
-
-CREATE POLICY channel_quota_used_select ON app.provider_quota_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'channel_quota_used'::text));
-
-CREATE POLICY claim_operations_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'claim_operations'::text));
-
-CREATE POLICY claim_operations_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'claim_operations'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'claim_operations'::text));
-
-CREATE POLICY claim_polls_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'claim_polls'::text));
-
-CREATE POLICY claim_polls_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'claim_polls'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'claim_polls'::text));
-
-CREATE POLICY claim_reconciles_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'claim_reconciles'::text));
-
-CREATE POLICY claim_reconciles_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'claim_reconciles'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'claim_reconciles'::text));
-
-CREATE POLICY confirmation_candidate_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'confirmation_candidate'::text));
-
-CREATE POLICY confirmation_candidate_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'confirmation_candidate'::text));
-
-CREATE POLICY confirming_operations_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'confirming_operations'::text));
-
-CREATE POLICY confirming_operations_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'confirming_operations'::text));
-
-CREATE POLICY export_run_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY first_post_confirmed_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'first_post_confirmed'::text));
-
-CREATE POLICY first_post_confirmed_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'first_post_confirmed'::text));
-
-CREATE POLICY instance_admin_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_admin'::text));
-
-CREATE POLICY ledger_guard_select ON app.ledger_transitions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_guard'::text));
-
-CREATE POLICY ledger_guard_select ON app.operation_attempts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_guard'::text));
-
-CREATE POLICY ledger_guard_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_guard'::text));
-
-CREATE POLICY ledger_heartbeat_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_heartbeat'::text));
-
-CREATE POLICY ledger_heartbeat_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_heartbeat'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_heartbeat'::text));
-
-CREATE POLICY ledger_prelock_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_prelock'::text));
-
-CREATE POLICY ledger_prelock_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_prelock'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_prelock'::text));
-
-CREATE POLICY ledger_state_counts_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ledger_state_counts'::text));
-
 ALTER TABLE app.ledger_transitions ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY media_delete_select ON app.operation_media FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text));
-
-CREATE POLICY media_delete_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text));
-
-CREATE POLICY media_gc_candidates_select ON app.operation_media FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_candidates'::text));
-
-CREATE POLICY media_gc_candidates_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_candidates'::text));
-
-CREATE POLICY media_gc_take_select ON app.operation_media FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_gc_take_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_mark_unreferenced_select ON app.operation_media FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text));
-
-CREATE POLICY media_mark_unreferenced_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text));
-
-CREATE POLICY notice_candidates_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_candidates'::text));
-
-CREATE POLICY notice_escalation_advance_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_escalation_advance'::text));
-
-CREATE POLICY notice_escalation_advance_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_escalation_advance'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notice_escalation_advance'::text));
-
-CREATE POLICY notice_recipients_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_recipients'::text));
-
-CREATE POLICY notification_fan_out_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY operation_attempt_finish_select ON app.operation_attempts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_finish'::text));
-
-CREATE POLICY operation_attempt_finish_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_finish'::text));
-
-CREATE POLICY operation_attempt_finish_update ON app.operation_attempts FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_finish'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_finish'::text));
-
-CREATE POLICY operation_attempt_start_insert ON app.operation_attempts FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_insert ON app.provider_quota_ledger FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_select ON app.operation_attempts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_select ON app.provider_quota_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
 
 ALTER TABLE app.operation_attempts ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY operation_cancel_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_cancel'::text));
-
-CREATE POLICY operation_cancel_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_cancel'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_cancel'::text));
-
 ALTER TABLE app.operation_evidence ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY operation_insert_insert ON app.operations FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_insert'::text));
 
 ALTER TABLE app.operation_media ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY operation_media_lock_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_lock'::text));
-
-CREATE POLICY operation_media_pin_insert ON app.operation_media FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_pin'::text));
-
-CREATE POLICY operation_media_pin_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_pin'::text));
-
-CREATE POLICY operation_record_progress_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_record_progress'::text));
-
-CREATE POLICY operation_record_progress_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_record_progress'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_record_progress'::text));
-
 ALTER TABLE app.operation_resolutions ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY operation_rollup_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_rollup'::text));
-
-CREATE POLICY operation_rollup_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_rollup'::text));
-
-CREATE POLICY operation_transition_insert ON app.operation_evidence FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_transition'::text));
-
-CREATE POLICY operation_transition_select ON app.ledger_transitions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_transition'::text));
-
-CREATE POLICY operation_transition_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_transition'::text));
-
-CREATE POLICY operation_transition_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_transition'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_transition'::text));
-
-CREATE POLICY operation_usage_select ON app.provider_quota_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_usage'::text));
-
-CREATE POLICY operation_usage_select ON app.usage_reservations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_usage'::text));
-
-CREATE POLICY operation_usage_update ON app.provider_quota_ledger FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_usage'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_usage'::text));
-
-CREATE POLICY operation_usage_update ON app.usage_reservations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_usage'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_usage'::text));
 
 ALTER TABLE app.operations ENABLE ROW LEVEL SECURITY;
 
@@ -2613,113 +2467,7 @@ CREATE POLICY portal_restrictive ON app.operation_resolutions AS RESTRICTIVE TO 
 
 CREATE POLICY portal_restrictive ON app.operations AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
-CREATE POLICY post_autosave_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_autosave'::text));
-
-CREATE POLICY post_delete_insert ON app.usage_reservations FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_delete'::text));
-
-CREATE POLICY post_delete_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_delete'::text));
-
-CREATE POLICY post_edit_insert ON app.usage_reservations FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_edit'::text));
-
-CREATE POLICY post_edit_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_edit'::text));
-
-CREATE POLICY post_reschedule_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_reschedule'::text));
-
-CREATE POLICY post_reschedule_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_reschedule'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_reschedule'::text));
-
-CREATE POLICY post_restore_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_restore'::text));
-
-CREATE POLICY post_save_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_save'::text));
-
-CREATE POLICY post_schedule_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_schedule'::text));
-
-CREATE POLICY post_unschedule_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_unschedule'::text));
-
 ALTER TABLE app.provider_quota_ledger ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY purge_expired_delete ON app.operation_attempts FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.provider_quota_ledger FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.usage_reservations FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.operation_attempts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.provider_quota_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.usage_reservations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_rows_delete ON app.operation_attempts FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.operation_evidence FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.operation_media FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.operation_resolutions FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.operations FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.provider_quota_ledger FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.usage_reservations FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.operation_attempts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.operation_media FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.operation_resolutions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.provider_quota_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.usage_reservations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY record_evidence_insert ON app.operation_evidence FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'record_evidence'::text));
-
-CREATE POLICY record_evidence_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'record_evidence'::text));
-
-CREATE POLICY record_evidence_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'record_evidence'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'record_evidence'::text));
-
-CREATE POLICY recurrence_delete_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_delete'::text));
-
-CREATE POLICY recurrence_pause_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_pause'::text));
-
-CREATE POLICY recurrence_save_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_save'::text));
-
-CREATE POLICY resolve_operation_insert ON app.operation_evidence FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY resolve_operation_insert ON app.operation_resolutions FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY resolve_operation_insert ON app.usage_reservations FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY resolve_operation_select ON app.operation_attempts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY resolve_operation_select ON app.operation_evidence FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY resolve_operation_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY resolve_operation_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-CREATE POLICY share_session_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
-
-CREATE POLICY sweep_blocked_moves_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_blocked_moves'::text));
-
-CREATE POLICY sweep_blocked_moves_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_blocked_moves'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_blocked_moves'::text));
-
-CREATE POLICY sweep_due_moves_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_due_moves'::text));
-
-CREATE POLICY sweep_due_moves_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_due_moves'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_due_moves'::text));
-
-CREATE POLICY sweep_expired_leases_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_expired_leases'::text));
-
-CREATE POLICY sweep_expired_leases_update ON app.operations FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_expired_leases'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_expired_leases'::text));
 
 ALTER TABLE app.usage_reservations ENABLE ROW LEVEL SECURITY;
 
@@ -2744,8 +2492,6 @@ CREATE POLICY w_select ON app.operations FOR SELECT TO shoutory_app, shoutory_wo
 CREATE POLICY w_update ON app.operation_media FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 CREATE POLICY w_update ON app.operations FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
-
-CREATE POLICY zone_recompute_apply_select ON app.operations FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'zone_recompute_apply'::text));
 
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.activation_metrics() FROM PUBLIC;

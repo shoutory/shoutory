@@ -6,6 +6,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { definerGrants, definerPolicies } from "../support/definer-policies.js";
 
 const env = readTestEnv();
 
@@ -1800,31 +1801,57 @@ const RUNTIME_AND_OWNER_ROLES = [
   "shoutory_auth",
   "shoutory_readonly",
 ];
-// Tables outside row security on purpose: the migration ledger holds no tenant data.
-const RLS_ALLOWLIST = ["schema_migrations"];
+// Tables outside row security on purpose: the migration ledger holds no tenant data, and the purpose registry is read
+// only when policies are built, by the owner role, with no grant to any other role.
+const RLS_ALLOWLIST = ["schema_migrations", "definer_purposes"];
 
-interface PolicyRow {
-  tbl: string;
-  policy: string;
-  cmd: string;
-  expr: string | null;
+const arrayText = (list: string[]) =>
+  `(( SELECT app.job_purpose() AS job_purpose) = ANY ('{${list.join(",")}}'::text[]))`;
+
+interface PolicyShape {
+  key: string;
+  name: string;
+  permissive: boolean;
+  roles: string[];
+  using: string | null;
+  check: string | null;
 }
 
-function purposeProblems(rows: PolicyRow[]): string[] {
-  const seen = new Map<string, string>();
-  const problems: string[] = [];
-  for (const row of rows) {
-    const purpose = /job_purpose\(\)[^=]*= '([a-z_]+)'/.exec(row.expr ?? "")?.[1];
-    if (!purpose) problems.push(`${row.tbl}.${row.policy}: no purpose`);
-    const commands = row.cmd === "*" ? ["r", "a", "w", "d"] : [row.cmd];
-    for (const command of commands) {
-      const key = `${row.tbl}/${purpose}/${command}`;
-      const first = seen.get(key);
-      if (first) problems.push(`${key}: ${first} and ${row.policy}`);
-      seen.set(key, row.policy);
-    }
-  }
-  return problems;
+const byKey = (a: PolicyShape, b: PolicyShape) => a.key.localeCompare(b.key);
+
+function expectedShape(row: Record<string, unknown>): PolicyShape {
+  const purposes = row.purposes as string[];
+  const checked = row.checked as string[];
+  const command = row.command as string;
+  const checks: Record<string, string> = {
+    insert: arrayText(purposes),
+    update: checked.length > 0 ? arrayText(checked) : "false",
+  };
+  return {
+    key: `${row.table_name}/${command}`,
+    name: `${row.table_name}_definer_${command}`,
+    permissive: true,
+    roles: ["shoutory_definer"],
+    using: command === "insert" ? null : arrayText(purposes),
+    check: checks[command] ?? null,
+  };
+}
+
+async function policiesAndRegistry(pool: Pool): Promise<{ found: PolicyShape[]; expected: PolicyShape[] }> {
+  const registry = await pool.query(
+    `SELECT table_name, command, array_agg(purpose ORDER BY purpose COLLATE "C") AS purposes,
+            coalesce(array_agg(purpose ORDER BY purpose COLLATE "C") FILTER (WHERE check_allowed), '{}') AS checked
+     FROM app.definer_purposes GROUP BY table_name, command`,
+  );
+  const found = (await definerPolicies(pool)).map((policy) => ({
+    key: `${policy.table}/${policy.command}`,
+    name: policy.name,
+    permissive: policy.permissive,
+    roles: policy.roles,
+    using: policy.using,
+    check: policy.check,
+  }));
+  return { found: found.sort(byKey), expected: registry.rows.map(expectedShape).sort(byKey) };
 }
 
 describe("row security catalog: definers", () => {
@@ -1878,15 +1905,10 @@ describe("row security catalog: definers", () => {
     },
   );
 
-  it("every policy of the definer role names a purpose, once per table and command", async () => {
-    const found = await owner().query(
-      `SELECT c.relname AS tbl, p.polname AS policy, p.polcmd AS cmd,
-              coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)) AS expr
-       FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-       WHERE c.relnamespace = 'app'::regnamespace
-         AND (SELECT oid FROM pg_roles WHERE rolname = 'shoutory_definer') = ANY (p.polroles)`,
-    );
-    expect(purposeProblems(found.rows)).toEqual([]);
+  it("each table and command has exactly one definer policy; its purpose arrays equal the registry rows; text and roles are exact", async () => {
+    const { found, expected } = await policiesAndRegistry(owner());
+    expect(expected.length).toBeGreaterThan(0);
+    expect(found).toEqual(expected);
   });
 });
 
@@ -1894,19 +1916,15 @@ describe("row security catalog: what the definer role may do to the tenancy tabl
   const owner = useOwnerPool();
 
   it("carry one read purpose for the API definers: api_rank, not one per definer", async () => {
-    const found = await owner().query(
-      `SELECT c.relname AS tbl, p.polname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-       WHERE c.relnamespace = 'app'::regnamespace
-         AND c.relname IN ('workspaces', 'workspace_members', 'organization_members', 'roles')
-         AND (SELECT oid FROM pg_roles WHERE rolname = 'shoutory_definer') = ANY (p.polroles)
-         AND pg_get_expr(p.polqual, p.polrelid) ~ $1 ORDER BY 1, 2`,
-      ["'(api_log_write|idem_begin|idem_finish|api_rank)'"],
+    const tenancy = ["workspaces", "workspace_members", "organization_members", "roles"];
+    const found = await definerGrants(
+      owner(),
+      (grant) =>
+        tenancy.includes(grant.table) &&
+        /^(api_log_write|idem_begin|idem_finish|api_rank)$/.test(grant.purpose),
     );
-    expect(found.rows).toEqual(
-      ["organization_members", "roles", "workspace_members", "workspaces"].map((tbl) => ({
-        tbl,
-        policy: "api_rank_select",
-      })),
+    expect(found.map((grant) => grant.line).sort()).toEqual(
+      tenancy.map((tbl) => `api_rank_select on ${tbl}`).sort(),
     );
   });
 

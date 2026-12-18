@@ -690,167 +690,17 @@ ALTER TABLE ONLY app.media_uploads
 ALTER TABLE ONLY app.workspaces
     ADD CONSTRAINT workspaces_avatar_fkey FOREIGN KEY (id, avatar) REFERENCES app.media_assets(workspace_id, id);
 
-CREATE POLICY admit_due_targets_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'admit_due_targets'::text));
-
-CREATE POLICY evergreen_pool_preview_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'evergreen_pool_preview'::text));
-
-CREATE POLICY evergreen_pools_page_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'evergreen_pools_page'::text));
-
-CREATE POLICY export_run_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY import_media_mark_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text));
-
-CREATE POLICY import_media_mark_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text));
-
-CREATE POLICY import_media_mark_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text));
-
-CREATE POLICY import_media_mark_update ON app.media_uploads FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text));
-
-CREATE POLICY import_media_register_insert ON app.media_assets FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_register'::text));
-
-CREATE POLICY import_media_register_insert ON app.media_uploads FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_register'::text));
-
-CREATE POLICY import_media_register_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_register'::text));
-
-CREATE POLICY import_media_register_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_register'::text));
-
-CREATE POLICY import_media_register_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_register'::text));
-
-CREATE POLICY import_row_edit_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_row_edit'::text));
-
-CREATE POLICY mail_branding_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'mail_branding'::text));
-
-CREATE POLICY mail_branding_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'mail_branding'::text));
-
-CREATE POLICY media_advance_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_advance'::text));
-
-CREATE POLICY media_advance_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_advance'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_advance'::text));
-
 ALTER TABLE app.media_assets ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY media_delete_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text));
-
-CREATE POLICY media_delete_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text));
-
-CREATE POLICY media_derivative_put_insert ON app.media_derivatives FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text));
-
-CREATE POLICY media_derivative_put_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text));
-
-CREATE POLICY media_derivative_put_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text));
-
-CREATE POLICY media_derivative_put_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text));
-
-CREATE POLICY media_derivative_put_update ON app.media_derivatives FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_derivative_put'::text));
 
 ALTER TABLE app.media_derivatives ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY media_gc_candidates_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_candidates'::text));
-
-CREATE POLICY media_gc_take_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_gc_take_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_gc_take_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_mark_unreferenced_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text));
-
-CREATE POLICY media_mark_unreferenced_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text));
-
-CREATE POLICY media_mark_uploaded_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text));
-
-CREATE POLICY media_mark_uploaded_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text));
-
-CREATE POLICY media_mark_uploaded_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text));
-
-CREATE POLICY media_mark_uploaded_update ON app.media_uploads FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text));
-
-CREATE POLICY media_object_removed_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_object_removed'::text));
-
-CREATE POLICY media_object_removed_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_object_removed'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_object_removed'::text));
-
-CREATE POLICY media_register_insert ON app.media_assets FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_register'::text));
-
-CREATE POLICY media_register_insert ON app.media_uploads FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_register'::text));
-
-CREATE POLICY media_register_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_register'::text));
-
-CREATE POLICY media_register_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_register'::text));
-
-CREATE POLICY media_register_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_register'::text));
-
-CREATE POLICY media_set_metadata_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_metadata'::text));
-
-CREATE POLICY media_set_metadata_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_metadata'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_metadata'::text));
-
-CREATE POLICY media_set_multipart_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_multipart'::text));
-
-CREATE POLICY media_set_multipart_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_multipart'::text));
-
-CREATE POLICY media_set_multipart_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_multipart'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_multipart'::text));
-
-CREATE POLICY media_set_multipart_update ON app.media_uploads FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_multipart'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_set_multipart'::text));
-
 ALTER TABLE app.media_uploads ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY notice_candidates_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_candidates'::text));
-
-CREATE POLICY operation_media_lock_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_lock'::text));
-
-CREATE POLICY operation_media_lock_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_lock'::text));
-
-CREATE POLICY operation_media_lock_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_lock'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_lock'::text));
-
-CREATE POLICY operation_media_pin_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_pin'::text));
-
-CREATE POLICY operation_media_pin_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_media_pin'::text));
-
-CREATE POLICY organization_branding_save_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text));
-
-CREATE POLICY organization_branding_save_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text));
-
-CREATE POLICY organization_branding_save_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text)) WITH CHECK (false);
 
 CREATE POLICY portal_restrictive ON app.media_assets AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 CREATE POLICY portal_restrictive ON app.media_derivatives AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 CREATE POLICY portal_restrictive ON app.media_uploads AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
-
-CREATE POLICY portal_session_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY post_apply_draft_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_apply_draft'::text));
-
-CREATE POLICY post_apply_draft_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_apply_draft'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_apply_draft'::text));
-
-CREATE POLICY post_media_guard_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_media_guard'::text));
-
-CREATE POLICY post_media_guard_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'post_media_guard'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_media_guard'::text));
-
-CREATE POLICY purge_expired_delete ON app.media_uploads FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_rows_delete ON app.media_assets FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.media_derivatives FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.media_uploads FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.media_uploads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY share_branding_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_branding'::text));
-
-CREATE POLICY share_branding_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_branding'::text));
-
-CREATE POLICY share_session_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
-
-CREATE POLICY share_session_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
 
 CREATE POLICY w_delete ON app.media_assets FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
@@ -875,16 +725,6 @@ CREATE POLICY w_update ON app.media_assets FOR UPDATE TO shoutory_app, shoutory_
 CREATE POLICY w_update ON app.media_derivatives FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 CREATE POLICY w_update ON app.media_uploads FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
-
-CREATE POLICY workspace_avatar_set_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_avatar_set'::text));
-
-CREATE POLICY workspace_avatar_set_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_avatar_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_avatar_set'::text));
-
-CREATE POLICY workspace_branding_save_select ON app.media_assets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text));
-
-CREATE POLICY workspace_branding_save_select ON app.media_derivatives FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text));
-
-CREATE POLICY workspace_branding_save_update ON app.media_assets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text)) WITH CHECK (false);
 
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.media_advance(workspace_id uuid, asset_id uuid, from_state text, to_state text, reject_reason text, facts jsonb) FROM PUBLIC;

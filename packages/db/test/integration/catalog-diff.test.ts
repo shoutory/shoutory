@@ -241,6 +241,87 @@ describe("the catalog snapshot and its diff", () => {
   });
 });
 
+const DEFINER = "(SELECT oid FROM pg_roles WHERE rolname = 'shoutory_definer')";
+const FIRST_DEFINER_POLICY = (
+  where: string,
+) => `SELECT polname, polrelid::regclass::text AS tbl FROM pg_policy
+  WHERE polroles = ARRAY[${DEFINER}]::oid[] AND ${where} AND polrelid::regclass::text LIKE 'app.%' ORDER BY 1, 2 LIMIT 1`;
+
+// Each row changes what one definer policy allows and names the section of the policy mode that must show it.
+const POLICY_PLANTS: [string, string, (client: Client) => Promise<unknown>][] = [
+  [
+    "a purpose added through a second policy",
+    "definer_policies",
+    (client) =>
+      client.query(
+        `CREATE POLICY planted_extra ON app.roles FOR SELECT TO shoutory_definer
+         USING ((SELECT app.job_purpose()) = ANY ('{planted_a,planted_b}'::text[]))`,
+      ),
+  ],
+  [
+    "a definer policy dropped",
+    "definer_policies",
+    async (client) => {
+      const policy = await one(client, FIRST_DEFINER_POLICY("polcmd = 'r'"));
+      await client.query(`DROP POLICY ${policy.polname} ON ${policy.tbl}`);
+    },
+  ],
+  [
+    "a check that stops allowing a purpose",
+    "definer_policies",
+    async (client) => {
+      const policy = await one(
+        client,
+        FIRST_DEFINER_POLICY("polcmd = 'w' AND pg_get_expr(polwithcheck, polrelid) <> 'false'"),
+      );
+      await client.query(`ALTER POLICY ${policy.polname} ON ${policy.tbl} WITH CHECK (false)`);
+    },
+  ],
+  [
+    "a definer policy that gains another role",
+    "definer_policies",
+    async (client) => {
+      const policy = await one(client, FIRST_DEFINER_POLICY("polcmd = 'r'"));
+      await client.query(`ALTER POLICY ${policy.polname} ON ${policy.tbl} TO shoutory_definer, shoutory_app`);
+    },
+  ],
+  [
+    "a definer policy on a table of another schema",
+    "definer_policies",
+    async (client) => {
+      await client.query("CREATE TABLE auth.planted_other (id int)");
+      await client.query(
+        "CREATE POLICY planted_other_select ON auth.planted_other FOR SELECT TO shoutory_definer USING (true)",
+      );
+    },
+  ],
+  [
+    "a policy of another role",
+    "policies",
+    (client) => client.query("ALTER POLICY portal_restrictive ON app.posts USING (true)"),
+  ],
+];
+
+describe("the policy mode", () => {
+  const read = (db: TestDatabase) => snapshot(adminUrl(db), { policies: true });
+
+  it("is empty for two databases built from one template, and reads one line per purpose", async () => {
+    const one = await read(left);
+    expect(diffSnapshots(one, await read(right))).toEqual({});
+    expect(one.definer_policies.length).toBeGreaterThan(0);
+    expect(
+      one.definer_policies.every((line: string) =>
+        /^app\.\w+ \| (select|insert|update|delete) \| /.test(line),
+      ),
+    ).toBe(true);
+  });
+
+  it.each(POLICY_PLANTS)("shows %s in the %s section", async (_title, section, plant) => {
+    await onRight(plant);
+    expect(Object.keys(diffSnapshots(await read(left), await read(right)))).toContain(section);
+  });
+});
+
 describe("what the snapshot reads as data", () => {
   const onLeft = <T>(run: (client: Client) => Promise<T>) => withAdminClient(env, left.name, run);
   const SETTING = "INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true')";

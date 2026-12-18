@@ -3410,77 +3410,11 @@ ALTER TABLE ONLY app.share_link_items
 ALTER TABLE ONLY app.share_links
     ADD CONSTRAINT share_links_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id);
 
-CREATE POLICY approval_core_insert ON app.approval_decisions FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_insert ON app.approval_grants FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_insert ON app.approval_requests FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_insert ON app.client_review_items FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_insert ON app.portal_contact_identities FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_decisions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_policy_steps FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_step_approvers FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.approval_step_portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_select ON app.portal_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_update ON app.approval_grants FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_update ON app.approval_policies FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY approval_core_update ON app.approval_requests FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
 ALTER TABLE app.approval_decisions ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.approval_grants ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.approval_policies ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY approval_policy_deactivate_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_deactivate'::text));
-
-CREATE POLICY approval_policy_deactivate_update ON app.approval_policies FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_deactivate'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_deactivate'::text));
-
-CREATE POLICY approval_policy_save_delete ON app.approval_policy_steps FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_delete ON app.approval_step_approvers FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_delete ON app.approval_step_portal_contacts FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_insert ON app.approval_policies FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_insert ON app.approval_policy_steps FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_insert ON app.approval_step_approvers FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_insert ON app.approval_step_portal_contacts FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_select ON app.approval_policy_steps FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_select ON app.approval_step_approvers FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_select ON app.approval_step_portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_update ON app.approval_policies FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
-
-CREATE POLICY approval_policy_save_update ON app.approval_policy_steps FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_policy_save'::text));
 
 ALTER TABLE app.approval_policy_steps ENABLE ROW LEVEL SECURITY;
 
@@ -3492,107 +3426,15 @@ ALTER TABLE app.approval_step_portal_contacts ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.client_review_items ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY comment_apply_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_apply'::text));
-
-CREATE POLICY comment_apply_update ON app.content_comments FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_apply'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'comment_apply'::text));
-
-CREATE POLICY comment_create_insert ON app.content_comments FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'comment_create'::text));
-
-CREATE POLICY comment_create_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_create'::text));
-
-CREATE POLICY comment_resolve_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_resolve'::text));
-
-CREATE POLICY comment_resolve_update ON app.content_comments FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_resolve'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'comment_resolve'::text));
-
-CREATE POLICY comment_visibility_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_visibility'::text));
-
-CREATE POLICY comment_visibility_update ON app.content_comments FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'comment_visibility'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'comment_visibility'::text));
-
-CREATE POLICY connect_link_select ON app.share_link_connect FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'connect_link'::text));
-
-CREATE POLICY connect_link_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'connect_link'::text));
-
-CREATE POLICY connect_link_update ON app.share_links FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'connect_link'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'connect_link'::text));
-
 ALTER TABLE app.content_comments ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY erasure_apply_delete ON app.portal_contacts FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_delete ON app.portal_decision_ips FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_select ON app.approval_decisions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_select ON app.portal_contact_identities FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_select ON app.portal_decision_ips FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_request_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_request'::text));
-
-CREATE POLICY export_run_select ON app.approval_decisions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.approval_policy_steps FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.approval_step_approvers FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.approval_step_portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY notification_fan_out_select ON app.approval_decisions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY portal_contact_add_insert ON app.portal_contacts FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_contact_add'::text));
-
-CREATE POLICY portal_contact_add_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_contact_add'::text));
 
 ALTER TABLE app.portal_contact_identities ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.portal_contacts ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY portal_context_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_context'::text));
-
-CREATE POLICY portal_context_select ON app.portal_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_context'::text));
-
 ALTER TABLE app.portal_decision_ips ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY portal_grant_admin_insert ON app.client_review_items FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_insert ON app.portal_grants FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_select ON app.client_review_items FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_select ON app.portal_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_update ON app.approval_policies FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_update ON app.client_review_items FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_update ON app.portal_contacts FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
-CREATE POLICY portal_grant_admin_update ON app.portal_grants FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_grant_admin'::text));
-
 ALTER TABLE app.portal_grants ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY portal_open_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_open'::text));
-
-CREATE POLICY portal_open_select ON app.portal_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_open'::text));
-
-CREATE POLICY portal_open_update ON app.portal_grants FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_open'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_open'::text));
 
 CREATE POLICY portal_restrictive ON app.approval_decisions AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
@@ -3628,140 +3470,6 @@ CREATE POLICY portal_restrictive ON app.share_link_items AS RESTRICTIVE TO shout
 
 CREATE POLICY portal_restrictive ON app.share_links AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
-CREATE POLICY portal_session_insert ON app.content_comments FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_insert ON app.portal_decision_ips FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.approval_decisions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.approval_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.client_review_items FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.portal_contact_identities FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.portal_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_update ON app.portal_grants FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY purge_expired_delete ON app.portal_decision_ips FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.share_links FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.portal_decision_ips FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_decisions FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_grants FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_policies FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_policy_steps FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_requests FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_step_approvers FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.approval_step_portal_contacts FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.client_review_items FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.content_comments FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.portal_contact_identities FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.portal_contacts FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.portal_decision_ips FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.portal_grants FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.share_link_connect FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.share_link_devices FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.share_link_items FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.share_links FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_decisions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_policy_steps FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_step_approvers FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.approval_step_portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.client_review_items FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.portal_contact_identities FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.portal_contacts FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.portal_decision_ips FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.portal_grants FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.share_link_connect FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.share_link_devices FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.share_link_items FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY recurrence_delete_delete ON app.content_comments FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_delete'::text));
-
-CREATE POLICY recurrence_delete_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_delete'::text));
-
-CREATE POLICY recurrence_pause_delete ON app.content_comments FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_pause'::text));
-
-CREATE POLICY recurrence_pause_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_pause'::text));
-
-CREATE POLICY recurrence_save_delete ON app.content_comments FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_save'::text));
-
-CREATE POLICY recurrence_save_select ON app.content_comments FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'recurrence_save'::text));
-
-CREATE POLICY role_named_in_approvals_select ON app.approval_policies FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'role_named_in_approvals'::text));
-
-CREATE POLICY role_named_in_approvals_select ON app.approval_policy_steps FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'role_named_in_approvals'::text));
-
-CREATE POLICY role_named_in_approvals_select ON app.approval_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'role_named_in_approvals'::text));
-
-CREATE POLICY share_admin_insert ON app.share_link_connect FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text));
-
-CREATE POLICY share_admin_insert ON app.share_link_items FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text));
-
-CREATE POLICY share_admin_insert ON app.share_links FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text));
-
-CREATE POLICY share_admin_select ON app.share_link_items FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text));
-
-CREATE POLICY share_admin_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text));
-
-CREATE POLICY share_admin_update ON app.share_links FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_admin'::text));
-
-CREATE POLICY share_context_select ON app.share_link_devices FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_context'::text));
-
-CREATE POLICY share_context_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_context'::text));
-
 ALTER TABLE app.share_link_connect ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.share_link_devices ENABLE ROW LEVEL SECURITY;
@@ -3769,24 +3477,6 @@ ALTER TABLE app.share_link_devices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.share_link_items ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.share_links ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY share_open_delete ON app.share_link_devices FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_open'::text));
-
-CREATE POLICY share_open_insert ON app.share_link_devices FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_open'::text));
-
-CREATE POLICY share_open_select ON app.share_link_devices FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_open'::text));
-
-CREATE POLICY share_open_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_open'::text));
-
-CREATE POLICY share_open_update ON app.share_links FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_open'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_open'::text));
-
-CREATE POLICY share_session_insert ON app.content_comments FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
-
-CREATE POLICY share_session_select ON app.share_link_items FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
-
-CREATE POLICY share_session_select ON app.share_links FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
-
-CREATE POLICY share_session_update ON app.share_links FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'share_session'::text));
 
 CREATE POLICY w_delete ON app.approval_grants FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 

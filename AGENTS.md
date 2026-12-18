@@ -28,6 +28,11 @@ code never lands in this repository, and this repository never branches on a clo
 - `node scripts/catalog-diff.mjs <ref>`: builds one database from the migration files of a git ref and one from this
   checkout, and prints every difference of their catalogs and seed rows (exit 0 equal, 1 differ, 2 error). Needs the
   local database and `pnpm exec tsc -b` first; a change to the schema shows up as exactly its intended difference.
+  With `--policies` the policies of the definer role are compared as one line per table, command and purpose, and the
+  checkout must hold one policy per table and command.
+- `node scripts/definer-behaviour-diff.mjs <ref>`: builds the same two databases, plants the same rows in both, and compares
+  what the definer role reaches or how its writes end for every purpose, table and command (exit 0 equal, 1 differ,
+  2 error); it lists the tables that took no generic row. Same prerequisites as the catalog diff.
 - `node scripts/take-visual-baselines.mjs <run-id> [--screen <screen-name> ...]`: after a CI run started with `update-visual-snapshots`,
   copies each locale's new screenshots from its own artifact into `e2e/specs/rtl-visual.spec.ts-snapshots/`. Never copy
   the artifacts by hand: each also holds the other locale's stale pictures.

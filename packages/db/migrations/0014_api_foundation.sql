@@ -207,12 +207,6 @@ ALTER TABLE ONLY app.api_request_log
 ALTER TABLE ONLY app.api_request_log_instance
     ADD CONSTRAINT api_request_log_instance_pkey PRIMARY KEY (at, id);
 
-CREATE POLICY api_log_instance_read_select ON app.api_request_log_instance FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'api_log_instance_read'::text));
-
-CREATE POLICY api_log_write_insert ON app.api_request_log FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'api_log_write'::text));
-
-CREATE POLICY api_log_write_insert ON app.api_request_log_instance FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'api_log_write'::text));
-
 ALTER TABLE app.api_request_log ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.api_request_log_instance ENABLE ROW LEVEL SECURITY;

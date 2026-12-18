@@ -1300,121 +1300,17 @@ ALTER TABLE app.data_export_jobs ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY data_export_jobs_select ON app.data_export_jobs FOR SELECT TO shoutory_app USING (((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])) OR ((scope = 'user'::text) AND (user_id = ( SELECT app.principal_id() AS principal_id)))));
 
-CREATE POLICY deletion_request_insert ON app.erasure_requests FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'deletion_request'::text));
-
-CREATE POLICY deletion_request_select ON app.erasure_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'deletion_request'::text));
-
-CREATE POLICY deletion_request_update ON app.erasure_requests FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'deletion_request'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'deletion_request'::text));
-
-CREATE POLICY erasure_apply_insert ON app.erasure_ledger FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_insert ON app.erasure_requests FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_select ON app.erasure_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_select ON app.erasure_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_update ON app.erasure_ledger FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY erasure_apply_update ON app.erasure_requests FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
 ALTER TABLE app.erasure_ledger ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY erasure_request_insert ON app.erasure_requests FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_request'::text));
-
-CREATE POLICY erasure_request_select ON app.erasure_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_request'::text));
-
 ALTER TABLE app.erasure_requests ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY export_request_insert ON app.data_export_jobs FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'export_request'::text));
-
-CREATE POLICY export_request_select ON app.data_export_jobs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_request'::text));
-
-CREATE POLICY export_run_select ON app.data_export_jobs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.tenant_data_catalog FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_update ON app.data_export_jobs FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_sweep_delete ON app.data_export_jobs FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_sweep'::text));
-
-CREATE POLICY export_sweep_select ON app.data_export_jobs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_sweep'::text));
-
-CREATE POLICY mail_branding_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'mail_branding'::text));
-
-CREATE POLICY mail_branding_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'mail_branding'::text));
-
-CREATE POLICY mail_sender_refused_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'mail_sender_refused'::text));
-
-CREATE POLICY mail_sender_refused_update ON app.organization_branding FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'mail_sender_refused'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'mail_sender_refused'::text));
-
-CREATE POLICY media_delete_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text));
-
-CREATE POLICY media_delete_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_delete'::text));
-
-CREATE POLICY media_gc_candidates_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_candidates'::text));
-
-CREATE POLICY media_gc_candidates_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_candidates'::text));
-
-CREATE POLICY media_gc_take_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_gc_take_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_gc_take'::text));
-
-CREATE POLICY media_mark_unreferenced_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text));
-
-CREATE POLICY media_mark_unreferenced_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_unreferenced'::text));
 
 CREATE POLICY o_select ON app.organization_branding FOR SELECT TO shoutory_app, shoutory_worker USING ((organization_id = ( SELECT app.org() AS org)));
 
 ALTER TABLE app.organization_branding ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY organization_branding_save_insert ON app.organization_branding FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text));
-
-CREATE POLICY organization_branding_save_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text));
-
-CREATE POLICY organization_branding_save_update ON app.organization_branding FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'organization_branding_save'::text));
-
-CREATE POLICY organization_sender_mark_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_sender_mark'::text));
-
-CREATE POLICY organization_sender_mark_update ON app.organization_branding FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_sender_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'organization_sender_mark'::text));
-
-CREATE POLICY organization_sender_open_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'organization_sender_open'::text));
-
 CREATE POLICY portal_restrictive ON app.organization_branding AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 CREATE POLICY portal_restrictive ON app.workspace_branding AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
-
-CREATE POLICY portal_session_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY portal_session_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'portal_session'::text));
-
-CREATE POLICY purge_rows_delete ON app.data_export_jobs FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.organization_branding FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.workspace_branding FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_insert ON app.erasure_ledger FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.data_export_jobs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.erasure_ledger FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.erasure_requests FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.tenant_data_catalog FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_update ON app.erasure_requests FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY share_branding_select ON app.organization_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_branding'::text));
-
-CREATE POLICY share_branding_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'share_branding'::text));
 
 ALTER TABLE app.tenant_data_catalog ENABLE ROW LEVEL SECURITY;
 
@@ -1427,12 +1323,6 @@ CREATE POLICY w_select ON app.workspace_branding FOR SELECT TO shoutory_app, sho
 CREATE POLICY w_update ON app.workspace_branding FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 ALTER TABLE app.workspace_branding ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY workspace_branding_save_insert ON app.workspace_branding FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text));
-
-CREATE POLICY workspace_branding_save_select ON app.workspace_branding FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text));
-
-CREATE POLICY workspace_branding_save_update ON app.workspace_branding FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'workspace_branding_save'::text));
 
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.apply_erasure(p_request uuid, p_now timestamp with time zone) FROM PUBLIC;

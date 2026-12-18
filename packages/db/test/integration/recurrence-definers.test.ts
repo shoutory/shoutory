@@ -10,6 +10,7 @@ import {
   withDatabase,
 } from "../../src/testing/template.js";
 import { coverWorkspace, plantPolicy, plantRequest, uncoverWorkspace } from "../support/approval-seed.js";
+import { definerGrantLines } from "../support/definer-policies.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -910,11 +911,8 @@ describe("the purposes of the recurrence definers", () => {
     ["post_versions", "recurrence_pause_delete", true],
   ];
   it.each(POLICIES)("%s holds %s: %s", async (table, policy, held) => {
-    const found = await rows(
-      "SELECT 1 FROM pg_policies WHERE schemaname = 'app' AND tablename = $1 AND policyname = $2",
-      [table, policy],
-    );
-    expect(found.length).toBe(held ? 1 : 0);
+    const lines = await definerGrantLines(db.pool("owner"));
+    expect(lines.includes(`${policy} on ${table}`)).toBe(held);
   });
 });
 

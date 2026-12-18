@@ -137,6 +137,7 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.bot_claims` | `none` |
 | `app.feature_flags` | `none` |
 | `app.feature_flag_overrides` | `none` |
+| `app.definer_purposes` | `none` |
 | `app.instance_settings` | `none` |
 | `app.ledger_transitions` | `none` |
 | `app.outbox` | `none` |

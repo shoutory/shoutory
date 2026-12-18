@@ -25,6 +25,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   session_step_ups: { shoutory_app: READ, shoutory_worker: READ },
   rate_buckets: {},
   instance_admins: {},
+  definer_purposes: {},
   instance_settings: {},
   feature_flags: {},
   feature_flag_overrides: {},

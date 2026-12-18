@@ -860,90 +860,18 @@ ALTER TABLE ONLY app.audit_exports
 ALTER TABLE ONLY app.audit_exports
     ADD CONSTRAINT audit_exports_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id) ON DELETE CASCADE;
 
-SET ROLE shoutory_definer;
-CREATE POLICY audit_append_insert ON app.audit_heads FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_append'::text));
-
-CREATE POLICY audit_append_insert ON app.audit_logs FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_append'::text));
-
-CREATE POLICY audit_append_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_append'::text));
-
-CREATE POLICY audit_append_update ON app.audit_heads FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_append'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_append'::text));
-
-CREATE POLICY audit_chain_check_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_chain_check'::text));
-
-CREATE POLICY audit_chain_check_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_chain_check'::text));
-
-CREATE POLICY audit_day_chains_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_day_chains'::text));
-
-CREATE POLICY audit_day_chains_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_day_chains'::text));
-
-RESET ROLE;
-CREATE POLICY audit_export_claim_select ON app.audit_exports FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_claim'::text));
-
-CREATE POLICY audit_export_claim_update ON app.audit_exports FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_claim'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_claim'::text));
-
-CREATE POLICY audit_export_end_select ON app.audit_exports FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_end'::text));
-
-CREATE POLICY audit_export_end_update ON app.audit_exports FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_end'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_end'::text));
-
-CREATE POLICY audit_export_page_select ON app.audit_exports FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_page'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY audit_export_page_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_page'::text));
-
-RESET ROLE;
-CREATE POLICY audit_export_request_insert ON app.audit_exports FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_request'::text));
-
-CREATE POLICY audit_export_request_select ON app.audit_exports FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_request'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY audit_export_request_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_request'::text));
-
-RESET ROLE;
-CREATE POLICY audit_export_request_update ON app.audit_exports FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_request'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_request'::text));
-
-CREATE POLICY audit_export_sweep_delete ON app.audit_exports FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_sweep'::text));
-
-CREATE POLICY audit_export_sweep_select ON app.audit_exports FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_sweep'::text));
-
 ALTER TABLE app.audit_exports ENABLE ROW LEVEL SECURITY;
 
 SET ROLE shoutory_definer;
-CREATE POLICY audit_head_close_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_head_close'::text));
-
-CREATE POLICY audit_head_close_update ON app.audit_heads FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_head_close'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_head_close'::text));
-
 ALTER TABLE app.audit_heads ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY audit_heads_gone_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_heads_gone'::text));
-
-CREATE POLICY audit_heads_gone_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_heads_gone'::text));
-
 ALTER TABLE app.audit_logs ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY audit_org_log_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_org_log'::text));
-
-CREATE POLICY audit_verify_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_verify'::text));
-
-CREATE POLICY audit_verify_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'audit_verify'::text));
 
 RESET ROLE;
 CREATE POLICY portal_restrictive ON app.audit_exports AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 SET ROLE shoutory_definer;
 CREATE POLICY portal_restrictive ON app.audit_logs AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
-
-CREATE POLICY purge_expired_delete ON app.audit_heads FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.audit_heads FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-RESET ROLE;
-CREATE POLICY purge_rows_delete ON app.audit_exports FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.audit_exports FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY user_export_read_select ON app.audit_logs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'user_export_read'::text));
 
 RESET ROLE;
 CREATE POLICY w_select ON app.audit_exports FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));

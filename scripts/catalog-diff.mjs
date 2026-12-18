@@ -2,7 +2,11 @@
 // Builds one database from the migration files of a git ref and one from this checkout, reads the same ordered catalog
 // query from both and prints every difference.
 //
-//   node scripts/catalog-diff.mjs <ref>
+//   node scripts/catalog-diff.mjs <ref> [--policies]
+//
+// With --policies the policies of the shoutory_definer role are compared as one line per table, command and purpose
+// (a policy for ALL commands counts as four, and an array of purposes as one line each), and the working tree must
+// hold one policy per table and command; every other policy is compared as text, as without the flag.
 //
 // Needs a running PostgreSQL: SHOUTORY_TEST_ADMIN_URL (a superuser, which also reads the rows that forced row security
 // hides from the owner) and SHOUTORY_DATABASE_URL_OWNER (the migration owner), and the compiled db package
@@ -58,6 +62,26 @@ const sorted = (column) =>
 const named = (alias) =>
   `(SELECT format('%s.%s', s.nspname, ${alias}.relname) FROM pg_namespace s WHERE s.oid = ${alias}.relnamespace)`;
 
+const roleNames = `(SELECT string_agg(CASE WHEN r = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(r) END, ','
+  ORDER BY CASE WHEN r = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(r) END) FROM unnest(p.polroles) r)`;
+const DEFINER_ONLY = `p.polroles = ARRAY[(SELECT oid FROM pg_roles WHERE rolname = 'shoutory_definer')]::oid[]`;
+
+// The policy mode leaves the policies of the definer role out of this section; they are compared by purpose instead.
+const policiesSql = (withoutDefiner) => `
+    SELECT concat_ws(' | ', ${named("c")}, p.polname, p.polpermissive, p.polcmd, ${roleNames},
+      ${flat("pg_get_expr(p.polqual, p.polrelid)")}, ${flat("pg_get_expr(p.polwithcheck, p.polrelid)")}) AS line
+    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE ${SYSTEM} AND NOT c.relispartition${withoutDefiner ? ` AND NOT (${DEFINER_ONLY})` : ""}
+    ORDER BY 1`;
+
+const DEFINER_POLICIES = `
+    SELECT n.nspname AS schema, c.relname AS tbl, p.polname AS name, p.polcmd AS cmd, p.polpermissive AS permissive,
+      ${roleNames} AS roles,
+      pg_get_expr(p.polqual, p.polrelid) AS using_expr, pg_get_expr(p.polwithcheck, p.polrelid) AS check_expr
+    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE ${SYSTEM} AND NOT c.relispartition AND ${DEFINER_ONLY}
+    ORDER BY 1, 2`;
+
 const SECTIONS = {
   relations: `
     SELECT concat_ws(' | ', ${named("c")}, c.relkind, pg_get_userbyid(c.relowner),
@@ -85,14 +109,7 @@ const SECTIONS = {
       coalesce((SELECT string_agg(x::text, ',' ORDER BY x::text) FROM unnest(d.defaclacl) x), '')) AS line
     FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
     ORDER BY 1`,
-  policies: `
-    SELECT concat_ws(' | ', ${named("c")}, p.polname, p.polpermissive, p.polcmd,
-      (SELECT string_agg(CASE WHEN r = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(r) END, ','
-         ORDER BY CASE WHEN r = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(r) END) FROM unnest(p.polroles) r),
-      ${flat("pg_get_expr(p.polqual, p.polrelid)")}, ${flat("pg_get_expr(p.polwithcheck, p.polrelid)")}) AS line
-    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE ${SYSTEM} AND NOT c.relispartition
-    ORDER BY 1`,
+  policies: policiesSql(false),
   constraints: `
     SELECT concat_ws(' | ', coalesce(${named("c")}, 'domain ' || t.typname), k.conname, k.contype,
       ${flat("pg_get_constraintdef(k.oid)")}, k.convalidated, k.condeferrable, k.condeferred, k.conenforced,
@@ -211,6 +228,67 @@ const SECTIONS = {
     ORDER BY 1`,
 };
 
+// The policy mode compares the policies of the definer role as one line per table, command and purpose, with whether a
+// row changed by an UPDATE may keep that purpose. A policy names one purpose as a literal or several as an array.
+const PURPOSE_TEST =
+  /^\(\( SELECT app\.job_purpose\(\) AS job_purpose\) = (?:'([a-z0-9_]+)'::text|ANY \('\{((?:[a-z0-9_]+|"null")(?:,(?:[a-z0-9_]+|"null"))*)\}'::text\[\]\))\)$/;
+const COMMAND_NAMES = { r: "select", a: "insert", w: "update", d: "delete" };
+
+function purposesOf(expression) {
+  const found = PURPOSE_TEST.exec(expression ?? "");
+  if (!found) return null;
+  // Array output quotes the one purpose that reads as a null element.
+  return found[1] ? [found[1]] : found[2].replaceAll('"', "").split(",");
+}
+
+/** The lines of one policy of the definer role; a policy of another shape gives one UNPARSED line. */
+export function expandPolicy(row) {
+  const using = purposesOf(row.using_expr);
+  const hasCheck = row.check_expr !== null;
+  const check = row.check_expr === "false" ? [] : hasCheck ? purposesOf(row.check_expr) : using;
+  const lines = [];
+  for (const cmd of row.cmd === "*" ? ["r", "a", "w", "d"] : [row.cmd]) {
+    const purposes = cmd === "a" && hasCheck ? check : using;
+    const readable = COMMAND_NAMES[cmd] && purposes && (cmd !== "w" || check);
+    if (!readable) {
+      return [
+        `UNPARSED | ${row.schema}.${row.tbl} | ${row.name} | ${row.cmd} | ${row.using_expr} | ${row.check_expr}`,
+      ];
+    }
+    lines.push(...purposeLines(`${row.schema}.${row.tbl}`, cmd, purposes, check));
+  }
+  return lines;
+}
+
+function purposeLines(table, cmd, purposes, check) {
+  return purposes.map(
+    (purpose) => `${table} | ${COMMAND_NAMES[cmd]} | ${purpose} | ${cmd === "w" && check.includes(purpose)}`,
+  );
+}
+
+/** What the working tree must hold on top: one policy per table and command, named for it, with an array of purposes. */
+export function shapeProblems(rows) {
+  const seen = new Set();
+  const problems = [];
+  for (const row of rows) {
+    const command = COMMAND_NAMES[row.cmd];
+    const key = `${row.schema}.${row.tbl}/${command}`;
+    const hasCheck = row.check_expr !== null;
+    const wanted = {
+      name: command && row.name === `${row.tbl}_definer_${command}`,
+      once: !seen.has(key),
+      permissive: row.permissive,
+      array: [row.using_expr, row.check_expr].every((text) => text === null || !PURPOSE_TEST.exec(text)?.[1]),
+      check: hasCheck === (command === "insert" || command === "update"),
+    };
+    seen.add(key);
+    for (const [what, held] of Object.entries(wanted)) {
+      if (!held) problems.push(`NOT MERGED | ${row.schema}.${row.tbl} | ${row.name} | ${what}`);
+    }
+  }
+  return problems;
+}
+
 const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
 const VOLATILE_DEFAULT =
   /(now\(\)|clock_timestamp|current_timestamp|statement_timestamp|transaction_timestamp|gen_random_uuid|uuidv[0-9]|nextval|random\()/i;
@@ -306,20 +384,59 @@ async function seedRows(client) {
   return lines;
 }
 
-/** Every section of one database as lines of text, read in one read-only transaction. */
-export async function snapshot(url) {
+async function definerPolicyRows(client) {
+  const tidy = (text) => (text === null ? null : collapse(`${START}${text}${END}`));
+  return (await client.query(DEFINER_POLICIES)).rows.map((row) => ({
+    ...row,
+    using_expr: tidy(row.using_expr),
+    check_expr: tidy(row.check_expr),
+  }));
+}
+
+/** The table, command, purpose and check of every purpose the definer role's policies of one database name. */
+export async function definerGrants(url) {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  try {
+    return (await definerPolicyRows(client)).flatMap(expandPolicy).map((line) => {
+      const [table, command, purpose, allowed] = line.split(" | ");
+      // A table of the app schema is named bare; one of another schema keeps its schema.
+      return { table: table.replace(/^app\./, ""), command, purpose, checkAllowed: allowed === "true" };
+    });
+  } finally {
+    await client.end();
+  }
+}
+
+async function definerPolicyLines(client, shape) {
+  const rows = await definerPolicyRows(client);
+  return {
+    definer_policies: rows.flatMap(expandPolicy).sort(),
+    ...(shape ? { policy_shape: shapeProblems(rows) } : {}),
+  };
+}
+
+/**
+ * Every section of one database as lines of text, read in one read-only transaction. With `policies` the policies of the
+ * definer role are read as one line per table, command and purpose; `shape` also asks that they be one merged policy per
+ * table and command.
+ */
+export async function snapshot(url, { policies = false, shape = false } = {}) {
   const client = new Client({ connectionString: url });
   await client.connect();
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const found = {};
-    for (const [name, sql] of Object.entries(SECTIONS)) {
+    for (const [name, sql] of Object.entries(
+      policies ? { ...SECTIONS, policies: policiesSql(true) } : SECTIONS,
+    )) {
       try {
         found[name] = (await client.query(sql)).rows.map((row) => collapse(row.line));
       } catch (error) {
         throw new Error(`section ${name}: ${error.message}`, { cause: error });
       }
     }
+    if (policies) Object.assign(found, await definerPolicyLines(client, shape));
     found.seed_rows = await seedRows(client);
     await client.query("COMMIT");
     return found;
@@ -344,6 +461,100 @@ export function diffSnapshots(old, current) {
     if (removed.length > 0 || added.length > 0) found[name] = { removed, added };
   }
   return found;
+}
+
+// The objects that moving the definer policies into a registry adds or removes, as the exact lines of their sections
+// (control marks and trailing blanks left out). The policy mode does not report them; a line that differs from one of
+// them in any field, an owner or a privilege included, is still reported. A function is compared without its body hash
+// and length, which change with every edit of its text.
+const REGISTRY_FIELDS = (rest) => ["app.definer_purposes", ...rest].join(" | ");
+const REGISTRY_LINES = {
+  relations: [
+    REGISTRY_FIELDS([
+      "r",
+      "shoutory_owner",
+      "shoutory_owner=arwdDxtm/shoutory_owner",
+      "f",
+      "f",
+      "",
+      "p",
+      "d",
+      "heap",
+    ]),
+  ],
+  columns: [
+    ["0001", "table_name", "text", "t", "", "", "", "x", "0", "", "", "", ""],
+    ["0002", "command", "text", "t", "", "", "", "x", "0", "", "", "", ""],
+    ["0003", "purpose", "text", "t", "", "", "", "x", "0", "", "", "", ""],
+    ["0004", "check_allowed", "boolean", "t", "", "", "", "p", "0", "", "false", "", ""],
+  ].map(REGISTRY_FIELDS),
+  constraints: [
+    [
+      "definer_purposes_check_allowed_check",
+      "c",
+      "CHECK (((NOT check_allowed) OR (command = 'update'::text)))",
+    ],
+    ["definer_purposes_check_allowed_not_null", "n", "NOT NULL check_allowed"],
+    [
+      "definer_purposes_command_check",
+      "c",
+      "CHECK ((command = ANY (ARRAY['select'::text, 'insert'::text, 'update'::text, 'delete'::text])))",
+    ],
+    ["definer_purposes_command_not_null", "n", "NOT NULL command"],
+    ["definer_purposes_pkey", "p", "PRIMARY KEY (table_name, command, purpose)"],
+    ["definer_purposes_purpose_check", "c", "CHECK ((purpose ~ '^[a-z0-9_]+$'::text))"],
+    ["definer_purposes_purpose_not_null", "n", "NOT NULL purpose"],
+    ["definer_purposes_table_name_not_null", "n", "NOT NULL table_name"],
+  ].map(([name, kind, text]) =>
+    REGISTRY_FIELDS([name, kind, text, "t", "f", "f", "t", kind === "p" ? "t" : "f", "f", " ", " ", " "]),
+  ),
+  indexes: [
+    REGISTRY_FIELDS([
+      "definer_purposes_pkey",
+      "CREATE UNIQUE INDEX definer_purposes_pkey ON app.definer_purposes USING btree (table_name, command, purpose)",
+      "t",
+      "t",
+      "f",
+      "t",
+      "f",
+      "t",
+      "t",
+      "f",
+      "f",
+    ]),
+  ],
+  comments: [
+    "table app.definer_purposes | The purposes under which the definer role may read, insert, update or delete a table; check_allowed marks an update purpose that may keep the changed row.",
+  ],
+  functions: [
+    "app.grant_purposes(IN tbl text, IN cmd text, IN purposes text[]) | p | shoutory_owner | f | v | u | f | f | 100 | 0 | plpgsql | search_path=pg_catalog, pg_temp | shoutory_owner=X/shoutory_owner | IN tbl text, IN cmd text, IN purposes text[] |  | - |",
+    "app.rebuild_definer_policies(IN tbl text) | p | shoutory_owner | f | v | u | f | f | 100 | 0 | plpgsql | search_path=pg_catalog, pg_temp | shoutory_owner=X/shoutory_owner | IN tbl text |  | - |",
+  ],
+};
+
+// Empty trailing fields are left out of both sides, so a line compares by its filled fields.
+const plainLine = (line) =>
+  line
+    .replaceAll("\u0001", "")
+    .replaceAll("\u0002", "")
+    .replace(/ \| [0-9a-f]{64} \| \d+$/, "")
+    .replace(/[\s|]+$/, "");
+
+/** The differences of a comparison without the registry objects (see REGISTRY_LINES) that the old set cannot hold. */
+export function withoutRegistryObjects(found) {
+  const kept = {};
+  for (const [name, { removed, added }] of Object.entries(found)) {
+    const exempt = new Set((REGISTRY_LINES[name] ?? []).map(plainLine));
+    // The registry's own rows are new on the working-tree side only; the definer policy lines, equal on both sides,
+    // are what shows that they say the same as the policies they replace.
+    const isRegistryRow = (line) => name === "seed_rows" && line.startsWith("app.definer_purposes | ");
+    const rest = {
+      removed: removed.filter((line) => !exempt.has(plainLine(line))),
+      added: added.filter((line) => !exempt.has(plainLine(line)) && !isRegistryRow(line)),
+    };
+    if (rest.removed.length > 0 || rest.added.length > 0) kept[name] = rest;
+  }
+  return kept;
 }
 
 const SHOWN = 25;
@@ -412,28 +623,29 @@ async function admin(url, sql) {
   }
 }
 
-async function build(migrate, folder, label) {
+/** A database migrated from a folder of files: the superuser URL to read it with, and the call that drops it. */
+async function createDatabase(migrate, folder, label) {
   const adminUrl = need("SHOUTORY_TEST_ADMIN_URL");
   const name = `catalog_diff_${label}_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   await admin(adminUrl, `CREATE DATABASE ${quoted(name)} OWNER shoutory_owner`);
   const drop = () => admin(adminUrl, `DROP DATABASE IF EXISTS ${quoted(name)} WITH (FORCE)`);
   try {
     await migrate(withDatabase(need("SHOUTORY_DATABASE_URL_OWNER"), name), folder);
-    return { snapshot: await snapshot(withDatabase(adminUrl, name)), drop };
+    return { url: withDatabase(adminUrl, name), drop };
   } catch (error) {
     await drop();
     throw error;
   }
 }
 
-async function compare(ref) {
+/** Builds the database of a ref and the one of this checkout, runs `use` on their URLs and drops both. */
+export async function withRefDatabases(ref, use) {
   const runner = join(root, RUNNER);
   if (!existsSync(runner)) throw new Error(`${RUNNER} is missing; run "pnpm exec tsc -b" first`);
   const { migrateDatabase } = await import(pathToFileURL(runner).href);
   const commit = resolveCommit(ref);
   const scratch = mkdtempSync(join(tmpdir(), "catalog-diff-"));
-  let old;
-  let current;
+  const built = [];
   try {
     const oldDir = join(scratch, "old");
     mkdirSync(oldDir);
@@ -447,30 +659,47 @@ async function compare(ref) {
     console.log(
       `working tree: ${currentFiles.length} files:\n${currentFiles.map((f) => `  ${f}`).join("\n")}`,
     );
-    console.log(
-      "not compared: dated partition leaves (the parents and the function that makes the leaves are), the pgboss schema, the migration ledger rows",
-    );
-    console.log("queries run on both databases:");
-    for (const [name, sql] of Object.entries(SECTIONS)) console.log(`-- section ${name}${sql}`);
-    console.log(
-      "-- section seed_rows: one count and one ordered read per table that has rows (built from the catalog)",
-    );
-    old = await build(migrateDatabase, oldDir, "old");
-    current = await build(migrateDatabase, join(root, MIGRATIONS), "new");
-    return diffSnapshots(old.snapshot, current.snapshot);
+    built.push(await createDatabase(migrateDatabase, oldDir, "old"));
+    built.push(await createDatabase(migrateDatabase, join(root, MIGRATIONS), "new"));
+    return await use({ old: built[0].url, current: built[1].url });
   } finally {
-    await Promise.all([old?.drop(), current?.drop()]);
+    await Promise.all(built.map((database) => database.drop()));
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
+function describeQueries(policies) {
+  console.log(
+    "not compared: dated partition leaves (the parents and the function that makes the leaves are), the pgboss schema, the migration ledger rows",
+  );
+  console.log("queries run on both databases:");
+  for (const [name, sql] of Object.entries(SECTIONS)) console.log(`-- section ${name}${sql}`);
+  console.log(
+    "-- section seed_rows: one count and one ordered read per table that has rows (built from the catalog)",
+  );
+  if (policies)
+    console.log(`-- definer policies, one line per table, command and purpose${DEFINER_POLICIES}`);
+}
+
+async function compare(ref, policies) {
+  return withRefDatabases(ref, async ({ old, current }) => {
+    describeQueries(policies);
+    const before = await snapshot(old, { policies });
+    const after = await snapshot(current, { policies, shape: policies });
+    const found = diffSnapshots(before, after);
+    return policies ? withoutRegistryObjects(found) : found;
+  });
+}
+
 async function main(argv) {
-  if (argv.length !== 1) {
-    console.error("usage: node scripts/catalog-diff.mjs <ref>");
+  const policies = argv.includes("--policies");
+  const refs = argv.filter((arg) => arg !== "--policies");
+  if (refs.length !== 1) {
+    console.error("usage: node scripts/catalog-diff.mjs <ref> [--policies]");
     return 2;
   }
   try {
-    const found = await compare(argv[0]);
+    const found = await compare(refs[0], policies);
     if (Object.keys(found).length === 0) {
       console.log("the catalogs are equal");
       return 0;

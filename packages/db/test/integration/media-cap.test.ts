@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { definerGrantLines } from "../support/definer-policies.js";
 import { asUser, attempt, digestOf, OA, seedMembers, U } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -195,11 +196,10 @@ describe("an upload cannot be larger than the size it was registered with (secur
 
 describe("what media_register may read (grants pin)", () => {
   it("holds exactly the purpose policies the count and the insert need", async () => {
-    const policies = await rows(
-      `SELECT p.polname || ' on ' || c.relname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-       WHERE c.relnamespace = 'app'::regnamespace AND p.polname LIKE 'media\\_register\\_%'`,
+    const policies = await definerGrantLines(db.pool("owner"), (grant) =>
+      grant.line.startsWith("media_register_"),
     );
-    expect(policies.map((row) => row.policy as string).sort()).toEqual(
+    expect(policies).toEqual(
       [
         "media_register_insert on media_assets",
         "media_register_insert on media_uploads",

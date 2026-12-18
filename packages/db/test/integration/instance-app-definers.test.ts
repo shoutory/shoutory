@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { definerGrantLines } from "../support/definer-policies.js";
 import { asUser, attempt, commitAs, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -245,13 +246,17 @@ describe("instance_app_put: a replace is compare-and-set on the client id (floor
 
 describe("the app table's policies (floor)", () => {
   it("the policies on the app table and of its purposes are exactly these", async () => {
-    const found = await rows(
+    const definer = await definerGrantLines(
+      db.pool("owner"),
+      (grant) => grant.table === "provider_instance_apps" || grant.line.startsWith("instance_app_"),
+    );
+    const others = await rows(
       `SELECT p.polname || ' on ' || c.relname AS policy FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-       WHERE c.relnamespace = 'app'::regnamespace
-         AND (c.relname = 'provider_instance_apps' OR p.polname LIKE 'instance\\_app\\_%')`,
+       WHERE c.oid = 'app.provider_instance_apps'::regclass
+         AND NOT (SELECT oid FROM pg_roles WHERE rolname = 'shoutory_definer') = ANY (p.polroles)`,
     );
     const tenancy = ["workspaces", "workspace_members", "organization_members", "roles"];
-    expect(found.map((row) => row.policy as string).sort()).toEqual(
+    expect([...definer, ...others.map((row) => row.policy as string)].sort()).toEqual(
       [
         "provider_instance_apps_deny_runtime on provider_instance_apps",
         "instance_app_get_select on provider_instance_apps",

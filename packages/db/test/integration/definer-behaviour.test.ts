@@ -377,3 +377,55 @@ describe("instance_setting_set", () => {
     expect(purpose).toBe("x");
   });
 });
+
+// The outer definer reads workspaces under its own purpose, the inner one holds a purpose that no policy names: inside
+// the inner call nothing is visible, and the outer purpose is back when it returns.
+describe("a definer called by another definer", () => {
+  let db: TestDatabase;
+  beforeAll(async () => {
+    db = await cloneTemplate(env, inject("shoutoryTemplate"));
+    await withAdminClient(env, db.name, async (admin) => {
+      await seedMembers(admin);
+      const body = (name: string, purpose: string, work: string) => `
+        CREATE FUNCTION app.${name}() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+          SET search_path TO 'pg_catalog', 'app', 'pg_temp' AS $f$
+        DECLARE prior text := current_setting('app.job_purpose', true); result jsonb;
+        BEGIN
+          PERFORM set_config('app.job_purpose', '${purpose}', true);
+          ${work}
+          PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+          RETURN result;
+        END $f$;
+        ALTER FUNCTION app.${name}() OWNER TO shoutory_definer;`;
+      await admin.query(
+        body(
+          "probe_nested_inner",
+          "probe_nested_inner",
+          "result := to_jsonb((SELECT count(*)::int FROM app.workspaces));",
+        ),
+      );
+      await admin.query(
+        body(
+          "probe_nested_outer",
+          "api_rank",
+          `result := jsonb_build_object(
+             'before', (SELECT count(*)::int FROM app.workspaces),
+             'inner', app.probe_nested_inner(),
+             'during', current_setting('app.job_purpose', true),
+             'after', (SELECT count(*)::int FROM app.workspaces));`,
+        ),
+      );
+    });
+  });
+  afterAll(() => db.drop());
+
+  it("sees only the purpose it sets, and the outer purpose is back after it returns", async () => {
+    const found = await withAdminClient(
+      env,
+      db.name,
+      async (admin) => (await admin.query("SELECT app.probe_nested_outer() AS seen")).rows[0].seen,
+    );
+    expect(found.before).toBeGreaterThan(0);
+    expect(found).toEqual({ before: found.before, inner: 0, during: "api_rank", after: found.before });
+  });
+});

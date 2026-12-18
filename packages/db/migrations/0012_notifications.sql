@@ -1268,123 +1268,15 @@ ALTER TABLE ONLY app.notifications
 ALTER TABLE ONLY app.notifications
     ADD CONSTRAINT notifications_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id) ON DELETE CASCADE;
 
-CREATE POLICY digest_claim_insert ON app.digest_runs FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_claim_select ON app.digest_runs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_claim_select ON app.notification_kind_groups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_claim_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_claim_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_claim_update ON app.digest_runs FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_due_select ON app.digest_runs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_due'::text));
-
-CREATE POLICY digest_due_select ON app.notification_kind_groups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_due'::text));
-
-CREATE POLICY digest_due_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_due'::text));
-
-CREATE POLICY digest_due_update ON app.digest_runs FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_due'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'digest_due'::text));
-
 ALTER TABLE app.digest_runs ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY digest_state_select ON app.digest_runs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_state'::text));
-
-CREATE POLICY export_run_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY export_run_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'export_run'::text));
-
-CREATE POLICY notice_candidates_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_candidates'::text));
-
-CREATE POLICY notice_create_insert ON app.notification_deliveries FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_create_insert ON app.notifications FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_create_select ON app.notification_deliveries FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_create_select ON app.notification_kind_groups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_create_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_create_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_create_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
 
 ALTER TABLE app.notification_deliveries ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY notification_delivery_claim_select ON app.notification_deliveries FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_claim'::text));
-
-CREATE POLICY notification_delivery_claim_select ON app.notification_kind_groups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_claim'::text));
-
-CREATE POLICY notification_delivery_claim_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_claim'::text));
-
-CREATE POLICY notification_delivery_claim_update ON app.notification_deliveries FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_claim'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_claim'::text));
-
-CREATE POLICY notification_delivery_mark_select ON app.notification_deliveries FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_mark'::text));
-
-CREATE POLICY notification_delivery_mark_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_mark'::text));
-
-CREATE POLICY notification_delivery_mark_update ON app.notification_deliveries FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_mark'::text));
-
-CREATE POLICY notification_delivery_mark_update ON app.notification_targets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_delivery_mark'::text));
-
-CREATE POLICY notification_events_after_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_events_after'::text));
-
-CREATE POLICY notification_events_since_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_events_since'::text));
-
-CREATE POLICY notification_fan_out_insert ON app.notification_deliveries FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_insert ON app.notifications FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_select ON app.notification_deliveries FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_select ON app.notification_kind_groups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY notification_fan_out_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
 ALTER TABLE app.notification_kind_groups ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY notification_mark_read_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_mark_read'::text));
-
-CREATE POLICY notification_mark_read_update ON app.notifications FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_mark_read'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_mark_read'::text));
-
-CREATE POLICY notification_preference_set_insert ON app.notification_preferences FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_preference_set'::text));
-
-CREATE POLICY notification_preference_set_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_preference_set'::text));
-
-CREATE POLICY notification_preference_set_update ON app.notification_preferences FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_preference_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_preference_set'::text));
 
 ALTER TABLE app.notification_preferences ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY notification_preferences_read_select ON app.notification_kind_groups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_preferences_read'::text));
-
-CREATE POLICY notification_preferences_read_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_preferences_read'::text));
-
-CREATE POLICY notification_target_delete_delete ON app.notification_targets FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_delete'::text));
-
-CREATE POLICY notification_target_delete_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_delete'::text));
-
-CREATE POLICY notification_target_open_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_open'::text));
-
-CREATE POLICY notification_target_save_insert ON app.notification_targets FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_save'::text));
-
-CREATE POLICY notification_target_save_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_save'::text));
-
-CREATE POLICY notification_target_save_update ON app.notification_targets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_save'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_target_save'::text));
-
 ALTER TABLE app.notification_targets ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY notification_targets_reseal_batch_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_targets_reseal_batch'::text));
-
-CREATE POLICY notification_targets_reseal_write_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_targets_reseal_write'::text));
-
-CREATE POLICY notification_targets_reseal_write_update ON app.notification_targets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_targets_reseal_write'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_targets_reseal_write'::text));
 
 ALTER TABLE app.notifications ENABLE ROW LEVEL SECURITY;
 
@@ -1403,40 +1295,6 @@ CREATE POLICY portal_restrictive ON app.notification_preferences AS RESTRICTIVE 
 CREATE POLICY portal_restrictive ON app.notification_targets AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
 CREATE POLICY portal_restrictive ON app.notifications AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
-
-CREATE POLICY purge_expired_delete ON app.digest_runs FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.notification_deliveries FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.notifications FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.digest_runs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.notification_deliveries FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_rows_delete ON app.digest_runs FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.notification_deliveries FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.notification_preferences FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.notification_targets FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.notifications FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.digest_runs FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.notification_deliveries FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.notification_preferences FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.notifications FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY sealed_key_ids_select ON app.notification_targets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sealed_key_ids'::text));
 
 CREATE POLICY w_delete ON app.digest_runs FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 

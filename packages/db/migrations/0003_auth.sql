@@ -304,47 +304,11 @@ ALTER TABLE ONLY auth.session
 ALTER TABLE ONLY auth.two_factor
     ADD CONSTRAINT two_factor_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
 
-CREATE POLICY digest_claim_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY notice_create_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notice_recipients_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notice_recipients'::text));
-
-CREATE POLICY notification_fan_out_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-CREATE POLICY password_recheck_set_all ON app.user_profiles TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'password_recheck_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'password_recheck_set'::text));
-
-CREATE POLICY purge_expired_delete ON app.session_step_ups FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.session_step_ups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
 ALTER TABLE app.session_step_ups ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY sso_break_glass_used_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sso_break_glass_used'::text));
-
-CREATE POLICY sso_domain_reverify_fail_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sso_domain_reverify_fail'::text));
-
-CREATE POLICY step_up_read_select ON app.session_step_ups FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'step_up_read'::text));
-
-CREATE POLICY step_up_record_insert ON app.session_step_ups FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'step_up_record'::text));
 
 CREATE POLICY u_select ON app.session_step_ups FOR SELECT TO shoutory_app, shoutory_worker USING (((user_id = ( SELECT app.principal_id() AS principal_id)) AND (( SELECT app.principal_kind() AS principal_kind) = 'user'::text)));
 
 CREATE POLICY u_select ON app.user_profiles FOR SELECT TO shoutory_app, shoutory_worker USING (((user_id = ( SELECT app.principal_id() AS principal_id)) AND (( SELECT app.principal_kind() AS principal_kind) = 'user'::text)));
-
-CREATE POLICY user_avatar_set_insert ON app.user_profiles FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'user_avatar_set'::text));
-
-CREATE POLICY user_avatar_set_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'user_avatar_set'::text));
-
-CREATE POLICY user_avatar_set_update ON app.user_profiles FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'user_avatar_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'user_avatar_set'::text));
-
-CREATE POLICY user_locale_of_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'user_locale_of'::text));
-
-CREATE POLICY user_locale_set_insert ON app.user_profiles FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'user_locale_set'::text));
-
-CREATE POLICY user_locale_set_select ON app.user_profiles FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'user_locale_set'::text));
-
-CREATE POLICY user_locale_set_update ON app.user_profiles FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'user_locale_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'user_locale_set'::text));
 
 ALTER TABLE app.user_profiles ENABLE ROW LEVEL SECURITY;
 

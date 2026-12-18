@@ -49,26 +49,84 @@ $$;
 
 ALTER FUNCTION app.apply_rls_template(tbl regclass, template text, key_col text) OWNER TO shoutory_owner;
 
-CREATE PROCEDURE app.grant_purposes(IN tbl text, IN cmd text, IN purposes text[])
+CREATE TABLE app.definer_purposes (
+    table_name text NOT NULL,
+    command text NOT NULL,
+    purpose text NOT NULL,
+    check_allowed boolean DEFAULT false NOT NULL,
+    CONSTRAINT definer_purposes_pkey PRIMARY KEY (table_name, command, purpose),
+    CONSTRAINT definer_purposes_command_check CHECK (command IN ('select', 'insert', 'update', 'delete')),
+    CONSTRAINT definer_purposes_purpose_check CHECK (purpose ~ '^[a-z0-9_]+$'),
+    CONSTRAINT definer_purposes_check_allowed_check CHECK (NOT check_allowed OR command = 'update')
+);
+
+ALTER TABLE app.definer_purposes OWNER TO shoutory_owner;
+
+COMMENT ON TABLE app.definer_purposes IS
+  'The purposes under which the definer role may read, insert, update or delete a table; check_allowed marks an update purpose that may keep the changed row.';
+
+-- Builds the definer role's policies of one table from the registry: one policy per command that has rows, naming
+-- every purpose of that command. It runs with the caller's rights and switches to the table's owner only for the
+-- statements, then back, because the definer role owns a few tables that the owner role may not alter otherwise.
+CREATE PROCEDURE app.rebuild_definer_policies(IN tbl text)
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
 DECLARE
-  p text;
-  test constant text := '(SELECT app.job_purpose()) = %L';
+  rel regclass := to_regclass(format('app.%I', tbl));
+  caller constant name := current_user;
+  table_owner name;
+  cmd text;
+  statement text;
+  listed text[];
+  allowed text[];
+  test constant text := '(SELECT app.job_purpose()) = ANY (%L::text[])';
+  using_sql text;
+  check_sql text;
 BEGIN
-  FOREACH p IN ARRAY purposes LOOP
-    EXECUTE format('CREATE POLICY %I ON app.%I FOR %s TO shoutory_definer %s', p || '_' || lower(cmd), tbl, cmd,
-      CASE cmd
-        WHEN 'INSERT' THEN format('WITH CHECK (' || test || ')', p)
-        WHEN 'UPDATE' THEN format('USING (' || test || ') WITH CHECK (' || test || ')', p, p)
-        ELSE format('USING (' || test || ')', p)
-      END);
+  IF rel IS NULL THEN
+    RAISE EXCEPTION 'unknown table app.%', tbl USING ERRCODE = '42P01';
+  END IF;
+  IF octet_length(tbl) + octet_length('_definer_select') > 63 THEN
+    RAISE EXCEPTION 'the policy name of table % would pass 63 bytes', tbl USING ERRCODE = '22023';
+  END IF;
+  SELECT pg_get_userbyid(relowner) INTO table_owner FROM pg_class WHERE oid = rel;
+  FOREACH cmd IN ARRAY ARRAY['select', 'insert', 'update', 'delete'] LOOP
+    SELECT array_agg(purpose ORDER BY purpose COLLATE "C"),
+           array_agg(purpose ORDER BY purpose COLLATE "C") FILTER (WHERE check_allowed)
+      INTO listed, allowed
+      FROM app.definer_purposes WHERE table_name = tbl AND command = cmd;
+    statement := NULL;
+    IF listed IS NOT NULL THEN
+      using_sql := format(test, listed::text);
+      check_sql := CASE
+        WHEN cmd <> 'update' THEN using_sql
+        WHEN allowed IS NULL THEN 'false'
+        ELSE format(test, allowed::text)
+      END;
+      statement := format('CREATE POLICY %I ON app.%I FOR %s TO shoutory_definer %s', tbl || '_definer_' || cmd, tbl,
+        upper(cmd),
+        CASE cmd
+          WHEN 'insert' THEN 'WITH CHECK (' || check_sql || ')'
+          WHEN 'update' THEN 'USING (' || using_sql || ') WITH CHECK (' || check_sql || ')'
+          ELSE 'USING (' || using_sql || ')'
+        END);
+    END IF;
+    IF table_owner <> caller THEN
+      EXECUTE format('SET LOCAL ROLE %I', table_owner);
+    END IF;
+    EXECUTE format('DROP POLICY IF EXISTS %I ON app.%I', tbl || '_definer_' || cmd, tbl);
+    IF statement IS NOT NULL THEN
+      EXECUTE statement;
+    END IF;
+    IF table_owner <> caller THEN
+      EXECUTE format('SET LOCAL ROLE %I', caller);
+    END IF;
   END LOOP;
 END
 $$;
 
-ALTER PROCEDURE app.grant_purposes(IN tbl text, IN cmd text, IN purposes text[]) OWNER TO shoutory_owner;
+ALTER PROCEDURE app.rebuild_definer_policies(IN tbl text) OWNER TO shoutory_owner;
 
 CREATE FUNCTION app.job_purpose() RETURNS text
     LANGUAGE sql STABLE
@@ -148,7 +206,7 @@ ALTER FUNCTION app.ws_ids() OWNER TO shoutory_owner;
 
 REVOKE ALL ON FUNCTION app.apply_rls_template(tbl regclass, template text, key_col text) FROM PUBLIC;
 
-REVOKE ALL ON PROCEDURE app.grant_purposes(IN tbl text, IN cmd text, IN purposes text[]) FROM PUBLIC;
+REVOKE ALL ON PROCEDURE app.rebuild_definer_policies(IN tbl text) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.job_purpose() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.job_purpose() TO shoutory_app;

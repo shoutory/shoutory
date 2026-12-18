@@ -1009,8 +1009,10 @@ BEGIN
   window_of := CASE WHEN r.table_name = 'app.audit_logs' THEN app.audit_longest_window() ELSE r.retain END;
   IF r.kind = 'window' THEN
     batch_key := CASE WHEN has_table_privilege(r.table_name::regclass, 'SELECT') THEN 'ctid' ELSE 'id' END;
+    -- The batch is collected into an array first: a join against the subquery is planned from a guessed row count, and
+    -- the planner then picks a nested loop that compares every pair of the 5000 rows.
     EXECUTE format(
-      'DELETE FROM %1$s WHERE %2$s IN (SELECT %2$s FROM %1$s WHERE (%3$s) < clock_timestamp() - %4$L::interval LIMIT 5000)',
+      'DELETE FROM %1$s WHERE %2$s = ANY (ARRAY(SELECT %2$s FROM %1$s WHERE (%3$s) < clock_timestamp() - %4$L::interval LIMIT 5000))',
       r.table_name::regclass, batch_key, r.event_column, r.retain);
     GET DIAGNOSTICS removed = ROW_COUNT;
   ELSE
@@ -1498,304 +1500,30 @@ ALTER TABLE ONLY app.feature_flag_overrides
 ALTER TABLE ONLY app.instance_admins
     ADD CONSTRAINT instance_admins_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
 
-SET ROLE shoutory_definer;
-CREATE POLICY admit_due_targets_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'admit_due_targets'::text));
-
-RESET ROLE;
-CREATE POLICY api_log_instance_read_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'api_log_instance_read'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY approval_core_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'approval_core'::text));
-
-CREATE POLICY audit_export_request_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'audit_export_request'::text));
-
-RESET ROLE;
-CREATE POLICY bucket_pause_insert ON app.rate_buckets FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_pause'::text));
-
-CREATE POLICY bucket_pause_select ON app.rate_buckets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_pause'::text));
-
-CREATE POLICY bucket_pause_update ON app.rate_buckets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_pause'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_pause'::text));
-
-CREATE POLICY bucket_state_select ON app.rate_buckets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_state'::text));
-
-CREATE POLICY bucket_take_all ON app.rate_buckets TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_take'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_take'::text));
-
-CREATE POLICY bucket_take_scoped_insert ON app.rate_buckets FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_take_scoped'::text));
-
-CREATE POLICY bucket_take_scoped_select ON app.rate_buckets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_take_scoped'::text));
-
-CREATE POLICY bucket_take_scoped_update ON app.rate_buckets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_take_scoped'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'bucket_take_scoped'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY calendar_events_after_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'calendar_events_after'::text));
-
-CREATE POLICY calendar_events_since_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'calendar_events_since'::text));
-
-CREATE POLICY channel_disconnect_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'channel_disconnect'::text));
-
-CREATE POLICY claim_operations_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'claim_operations'::text));
-
-CREATE POLICY claim_reconciles_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'claim_reconciles'::text));
-
-CREATE POLICY confirming_operations_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'confirming_operations'::text));
-
-RESET ROLE;
-CREATE POLICY digest_claim_insert ON app.email_outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'digest_claim'::text));
-
-CREATE POLICY digest_due_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_due'::text));
-
-CREATE POLICY digest_state_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'digest_state'::text));
-
 ALTER TABLE app.email_outbox ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY email_outbox_claim_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_claim'::text));
-
-CREATE POLICY email_outbox_claim_update ON app.email_outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_claim'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_claim'::text));
-
-CREATE POLICY email_outbox_enqueue_insert ON app.email_outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_enqueue'::text));
-
-CREATE POLICY email_outbox_mark_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_mark'::text));
-
-CREATE POLICY email_outbox_mark_update ON app.email_outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_mark'::text));
-
-CREATE POLICY email_outbox_reseal_batch_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_reseal_batch'::text));
-
-CREATE POLICY email_outbox_reseal_write_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_reseal_write'::text));
-
-CREATE POLICY email_outbox_reseal_write_update ON app.email_outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_reseal_write'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'email_outbox_reseal_write'::text));
-
-CREATE POLICY email_suppression_add_insert ON app.email_suppressions FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'email_suppression_add'::text));
-
-CREATE POLICY email_suppression_add_select ON app.email_suppressions FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'email_suppression_add'::text));
 
 ALTER TABLE app.email_suppressions ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY ensure_partitions_select ON app.retention_classes FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'ensure_partitions'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY erasure_apply_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'erasure_apply'::text));
-
-CREATE POLICY export_request_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'export_request'::text));
-
-RESET ROLE;
 ALTER TABLE app.feature_flag_overrides ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.feature_flags ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY flag_override_set_all ON app.feature_flag_overrides TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'feature_flag_override_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'feature_flag_override_set'::text));
-
-CREATE POLICY flag_override_set_select ON app.feature_flags FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'feature_flag_override_set'::text));
-
-CREATE POLICY flag_override_set_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'feature_flag_override_set'::text));
-
-CREATE POLICY flags_read_select ON app.feature_flag_overrides FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'flags_read'::text));
-
-CREATE POLICY flags_read_select ON app.feature_flags FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'flags_read'::text));
-
-CREATE POLICY idem_begin_insert ON app.idempotency_keys FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'idem_begin'::text));
-
-CREATE POLICY idem_begin_select ON app.idempotency_keys FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'idem_begin'::text));
-
-CREATE POLICY idem_begin_update ON app.idempotency_keys FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'idem_begin'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'idem_begin'::text));
-
-CREATE POLICY idem_finish_select ON app.idempotency_keys FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'idem_finish'::text));
-
-CREATE POLICY idem_finish_update ON app.idempotency_keys FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'idem_finish'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'idem_finish'::text));
-
 ALTER TABLE app.idempotency_keys ENABLE ROW LEVEL SECURITY;
-
-SET ROLE shoutory_definer;
-CREATE POLICY import_commit_request_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_commit_request'::text));
-
-CREATE POLICY import_fetch_finish_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_fetch_finish'::text));
-
-CREATE POLICY import_media_mark_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_media_mark'::text));
-
-CREATE POLICY import_sweep_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_sweep'::text));
-
-CREATE POLICY import_sweep_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'import_sweep'::text));
-
-CREATE POLICY import_validate_request_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'import_validate_request'::text));
-
-RESET ROLE;
-CREATE POLICY instance_admin_check_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_admin_check'::text));
-
-CREATE POLICY instance_admin_claim_insert ON app.instance_admins FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'instance_admin_claim'::text));
-
-CREATE POLICY instance_admin_claim_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_admin_claim'::text));
-
-CREATE POLICY instance_admin_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_admin'::text));
 
 ALTER TABLE app.instance_admins ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY instance_setting_set_all ON app.instance_settings TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_setting_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'instance_setting_set'::text));
-
-CREATE POLICY instance_setting_set_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_setting_set'::text));
-
 ALTER TABLE app.instance_settings ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY instance_settings_read_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_settings_read'::text));
-
-CREATE POLICY instance_settings_read_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_settings_read'::text));
-
-CREATE POLICY instance_settings_reseal_batch_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_settings_reseal_batch'::text));
-
-CREATE POLICY instance_settings_reseal_write_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_settings_reseal_write'::text));
-
-CREATE POLICY instance_settings_reseal_write_update ON app.instance_settings FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'instance_settings_reseal_write'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'instance_settings_reseal_write'::text));
-
 SET ROLE shoutory_definer;
-CREATE POLICY media_mark_uploaded_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'media_mark_uploaded'::text));
-
-RESET ROLE;
-CREATE POLICY notice_create_insert ON app.email_outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notice_create'::text));
-
-CREATE POLICY notification_fan_out_insert ON app.email_outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'notification_fan_out'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY operation_attempt_start_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-RESET ROLE;
-CREATE POLICY operation_attempt_start_insert ON app.rate_buckets FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_select ON app.rate_buckets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-CREATE POLICY operation_attempt_start_update ON app.rate_buckets FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_attempt_start'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY operation_cancel_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_cancel'::text));
-
-CREATE POLICY operation_transition_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'operation_transition'::text));
-
-CREATE POLICY organization_member_remove_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'organization_member_remove'::text));
-
 ALTER TABLE app.outbox ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY outbox_claim_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_claim'::text));
-
-CREATE POLICY outbox_claim_update ON app.outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_claim'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_claim'::text));
-
-CREATE POLICY outbox_fail_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_fail'::text));
-
-CREATE POLICY outbox_fail_update ON app.outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_fail'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_fail'::text));
-
-CREATE POLICY outbox_heartbeat_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_heartbeat'::text));
-
-CREATE POLICY outbox_heartbeat_update ON app.outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_heartbeat'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_heartbeat'::text));
-
-CREATE POLICY outbox_lag_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_lag'::text));
-
-CREATE POLICY outbox_mark_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_mark'::text));
-
-CREATE POLICY outbox_mark_update ON app.outbox FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_mark'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'outbox_mark'::text));
 
 RESET ROLE;
 CREATE POLICY portal_restrictive ON app.idempotency_keys AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
-SET ROLE shoutory_definer;
-CREATE POLICY post_delete_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_delete'::text));
-
-CREATE POLICY post_edit_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_edit'::text));
-
-CREATE POLICY post_reschedule_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'post_reschedule'::text));
-
-RESET ROLE;
-CREATE POLICY purge_expired_delete ON app.email_outbox FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.idempotency_keys FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.rate_buckets FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_delete ON app.worker_heartbeats FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.idempotency_keys FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY purge_expired_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-RESET ROLE;
-CREATE POLICY purge_expired_select ON app.rate_buckets FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.retention_classes FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_expired_select ON app.worker_heartbeats FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_expired'::text));
-
-CREATE POLICY purge_rows_delete ON app.email_outbox FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.feature_flag_overrides FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_delete ON app.idempotency_keys FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY purge_rows_delete ON app.outbox FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-RESET ROLE;
-CREATE POLICY purge_rows_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.feature_flag_overrides FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-CREATE POLICY purge_rows_select ON app.idempotency_keys FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY purge_rows_select ON app.outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'purge_rows'::text));
-
-RESET ROLE;
 ALTER TABLE app.rate_buckets ENABLE ROW LEVEL SECURITY;
 
-SET ROLE shoutory_definer;
-CREATE POLICY record_evidence_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'record_evidence'::text));
-
-CREATE POLICY resolve_operation_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'resolve_operation'::text));
-
-RESET ROLE;
 ALTER TABLE app.retention_classes ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY sealed_key_ids_select ON app.email_outbox FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sealed_key_ids'::text));
-
-CREATE POLICY sealed_key_ids_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'sealed_key_ids'::text));
-
-CREATE POLICY signup_gate_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'signup_gate'::text));
-
-CREATE POLICY signup_gate_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'signup_gate'::text));
-
-CREATE POLICY signup_open_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'signup_open'::text));
-
-CREATE POLICY signup_open_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'signup_open'::text));
-
-CREATE POLICY social_provider_set_delete ON app.instance_settings FOR DELETE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_provider_set'::text));
-
-CREATE POLICY social_provider_set_insert ON app.instance_settings FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'social_provider_set'::text));
-
-CREATE POLICY social_provider_set_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_provider_set'::text));
-
-CREATE POLICY social_provider_set_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_provider_set'::text));
-
-CREATE POLICY social_provider_set_update ON app.instance_settings FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_provider_set'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'social_provider_set'::text));
-
-CREATE POLICY social_providers_runtime_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_providers_runtime'::text));
-
-CREATE POLICY social_secret_generation_select ON app.instance_admins FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_secret_generation'::text));
-
-CREATE POLICY social_secret_generation_select ON app.instance_settings FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_secret_generation'::text));
-
-CREATE POLICY social_secret_generation_update ON app.instance_settings FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'social_secret_generation'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'social_secret_generation'::text));
-
-CREATE POLICY sso_break_glass_used_insert ON app.email_outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sso_break_glass_used'::text));
-
-CREATE POLICY sso_domain_reverify_fail_insert ON app.email_outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sso_domain_reverify_fail'::text));
-
-SET ROLE shoutory_definer;
-CREATE POLICY sweep_blocked_moves_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_blocked_moves'::text));
-
-CREATE POLICY sweep_due_moves_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_due_moves'::text));
-
-CREATE POLICY sweep_expired_leases_insert ON app.outbox FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'sweep_expired_leases'::text));
-
-RESET ROLE;
 CREATE POLICY w_delete ON app.idempotency_keys FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 CREATE POLICY w_insert ON app.idempotency_keys FOR INSERT TO shoutory_app, shoutory_worker WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
@@ -1804,15 +1532,7 @@ CREATE POLICY w_select ON app.idempotency_keys FOR SELECT TO shoutory_app, shout
 
 CREATE POLICY w_update ON app.idempotency_keys FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
-CREATE POLICY worker_heartbeat_insert ON app.worker_heartbeats FOR INSERT TO shoutory_definer WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'worker_heartbeat'::text));
-
-CREATE POLICY worker_heartbeat_select ON app.worker_heartbeats FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'worker_heartbeat'::text));
-
-CREATE POLICY worker_heartbeat_update ON app.worker_heartbeats FOR UPDATE TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'worker_heartbeat'::text)) WITH CHECK ((( SELECT app.job_purpose() AS job_purpose) = 'worker_heartbeat'::text));
-
 ALTER TABLE app.worker_heartbeats ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY worker_status_select ON app.worker_heartbeats FOR SELECT TO shoutory_definer USING ((( SELECT app.job_purpose() AS job_purpose) = 'worker_status'::text));
 
 SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.admin_codes() FROM PUBLIC;
