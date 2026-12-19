@@ -5,14 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
-import {
-  bucketTokens,
-  cookieNamed,
-  DEVICE_COOKIE,
-  newToken,
-  plantPortal,
-  recordStatements,
-} from "../support/portal.js";
+import { bucketTokens, cookieNamed, DEVICE_COOKIE, newToken, plantPortal } from "../support/portal.js";
 import {
   CANARY,
   drainBucket,
@@ -27,6 +20,7 @@ import {
   type ShareWorld,
   shareCall,
 } from "../support/share.js";
+import { recordStatements } from "../support/statements.js";
 import {
   addWorkspaceMember,
   seedChannel,

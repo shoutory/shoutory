@@ -15,9 +15,8 @@ import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
-import type { Logger } from "../../logging/logger.js";
 import { type App, defineRoute } from "../define-route.js";
-import { callDefiner, definerRefusal } from "../definer-refusal.js";
+import { callDefiner, callDefinerRows, definerRefusal } from "../definer-refusal.js";
 import { pageQuery } from "../input.js";
 import { factsOf } from "../posts/publish.js";
 
@@ -227,14 +226,17 @@ function registerDecide(
   });
 }
 
-// Each request is its own transaction, so a refused one leaves the others as they were. The access check runs first
-// and alone: a caller outside the workspace is refused for the whole call, never item by item.
-function registerBulk(
-  app: App,
-  auth: AuthService,
-  providers: Readonly<Record<string, HealthProvider>>,
-  logger: Logger,
-): void {
+interface BulkRow extends Record<string, unknown> {
+  request_id: string;
+  outcome: string;
+  sqlstate: string | null;
+  message: string | null;
+}
+
+// One definer call decides every item in a single transaction: a refused item leaves the others as they were, and an
+// error that is not a refusal answers 500 with nothing decided. A caller outside the workspace is refused for the whole
+// call by the access check, never item by item.
+function registerBulk(app: App, auth: AuthService): void {
   defineRoute(app, {
     method: "post",
     path: `${ROOT}/bulk-approve`,
@@ -243,30 +245,28 @@ function registerBulk(
     params: workspaceParams,
     body: bulkInput,
     handler: async ({ c, scoped, body }) => {
-      await scoped(true, async () => undefined);
-      const attempt = (request: string) =>
-        scoped(true, async (tx, scope) => {
-          const { view } = await callDefiner<{ view: { kind: string } }>(
-            tx,
-            "SELECT app.approval_request_view($1, $2) AS view",
-            [scope.workspaceId, request],
-          );
-          if (view.kind !== "publish") return NOT_PUBLISH;
-          return callDefiner(tx, decideSql, [
-            scope.workspaceId,
-            request,
-            "approve",
-            null,
-            factsOf(providers),
-            c.get("requestId"),
-            auth.ipHmac(c.get("clientAddress")),
-          ]);
-        });
-      const onFailure = (error: unknown) =>
-        logger.error({ requestId: c.get("requestId"), err: error }, "the bulk approval stopped at an item");
-      return bulkAnswer.parse({ results: await approveEach(body.request_ids, attempt, onFailure) });
+      const results = await scoped(true, async (tx, scope) => {
+        const rows = await callDefinerRows<BulkRow>(
+          tx,
+          "SELECT * FROM app.approval_bulk_decide($1, $2::uuid[], $3, $4)",
+          [scope.workspaceId, body.request_ids, c.get("requestId"), auth.ipHmac(c.get("clientAddress"))],
+        );
+        return rows.map(bulkResult);
+      });
+      return bulkAnswer.parse({ results });
     },
   });
+}
+
+function bulkResult(row: BulkRow): BulkAnswer["results"][number] {
+  const request_id = row.request_id;
+  if (row.outcome === "approved" || row.outcome === "recorded") return { request_id, outcome: row.outcome };
+  if (row.outcome === "stale_version") return { request_id, outcome: "refused", reason: "stale_version" };
+  if (row.outcome === NOT_PUBLISH) return { request_id, outcome: "refused", reason: NOT_PUBLISH };
+  const refusal =
+    row.outcome === "refused" ? definerRefusal({ code: row.sqlstate, message: row.message }) : undefined;
+  if (refusal === undefined) throw new Error(`the bulk approval answered an item with ${row.outcome}`);
+  return { request_id, outcome: "refused", reason: String(refusal.details?.reason ?? refusal.code) };
 }
 
 // A failure that is not a refusal of the item (the database, a bug) stops the run: the items done stay done, the failed
@@ -381,13 +381,12 @@ export function registerApprovalRequests(
   app: App,
   auth: AuthService,
   providers: Readonly<Record<string, HealthProvider>>,
-  logger: Logger,
 ): void {
   registerInbox(app);
   registerRead(app);
   registerDecide(app, auth, providers);
   registerUndo(app, auth);
-  registerBulk(app, auth, providers, logger);
+  registerBulk(app, auth);
   registerOverride(app, auth, providers);
   registerWithdraw(app, auth);
 }

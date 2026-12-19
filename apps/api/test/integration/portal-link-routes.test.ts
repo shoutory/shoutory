@@ -13,8 +13,8 @@ import {
   postNewLink,
   postOpen,
   probeState,
-  recordStatements,
 } from "../support/portal.js";
+import { recordStatements } from "../support/statements.js";
 import { seedOrganization, signedUser } from "../support/tenancy.js";
 import { type Fixture, freshPeer, startFixture, tokenOf } from "./auth/harness.js";
 

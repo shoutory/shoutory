@@ -30,7 +30,7 @@ const updateBody = z.strictObject({ min_gap_days: MIN_GAP, version: z.int().posi
 const addBody = z.strictObject({ post_id: uuid });
 
 const POOLS = `SELECT p.id, p.queue_id, q.name AS queue_name, p.min_gap_days, p.version, p.last_fill_at,
-    p.last_fill_status, p.created_by,
+    p.last_fill_status, p.created_by, pv.facts,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'post_id', i.post_id, 'last_used_at', i.last_used_at,
         'uses', i.uses, 'text', left(coalesce(f.snapshot #>> '{draft,variants,0,text}', ''), 140))
         ORDER BY i.last_used_at, i.id)
@@ -39,9 +39,9 @@ const POOLS = `SELECT p.id, p.queue_id, q.name AS queue_name, p.min_gap_days, p.
       WHERE i.workspace_id = p.workspace_id AND i.pool_id = p.id), '[]'::jsonb) AS items
   FROM app.evergreen_pools AS p
   JOIN app.queues AS q ON q.workspace_id = p.workspace_id AND q.id = p.queue_id
+  LEFT JOIN LATERAL (SELECT to_jsonb(f) AS facts FROM app.evergreen_pool_preview($1, p.id, $3) AS f) AS pv ON true
   WHERE p.workspace_id = $1 AND ($2::uuid IS NULL OR p.id = $2::uuid)
   ORDER BY p.created_at, p.id LIMIT 20`;
-const PREVIEW = "SELECT * FROM app.evergreen_pool_preview($1, $2, $3)";
 
 interface Request {
   c: Context<AppEnv>;
@@ -66,20 +66,22 @@ async function readPools(
   now: Date,
 ) {
   const limits = providerLimits(Object.values(providers).map((provider) => provider.manifest));
-  const listed = (await tx.query<{ id: string }>(POOLS, [workspaceId, poolId])).rows;
-  const shown = [];
-  for (const row of listed) {
-    const facts = (await tx.query<PoolRow>(PREVIEW, [workspaceId, row.id, heldWindowSeconds(limits)]))
-      .rows[0];
-    const plan = facts === undefined ? undefined : planPool(factsOf(facts), instantText(now), limits);
-    shown.push({
+  const listed = (
+    await tx.query<{ id: string; facts: PoolRow | null }>(POOLS, [
+      workspaceId,
+      poolId,
+      heldWindowSeconds(limits),
+    ])
+  ).rows;
+  return listed.map(({ facts, ...row }) => {
+    const plan = facts === null ? undefined : planPool(factsOf(facts), instantText(now), limits);
+    return {
       ...row,
       plan_status: plan?.status ?? null,
       next_picks: (plan?.picks ?? []).map((pick) => ({ slot: pick.slot, item_id: pick.itemId })),
       held_back: plan?.misses ?? [],
-    });
-  }
-  return shown;
+    };
+  });
 }
 
 async function readOne(tx: TenantTx, workspaceId: string, poolId: string, providers: Providers, now: Date) {

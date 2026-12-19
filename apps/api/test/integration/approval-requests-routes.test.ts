@@ -920,31 +920,135 @@ describe("a bulk approval touches only requests to publish", () => {
     expect(await Promise.all([r.ok, r.edit, r.remove].map(stateOf))).toEqual(["approved", "open", "open"]);
   });
 
-  it("stops at an item that fails for a reason that is not a refusal, answers what was done, and logs the failure", async () => {
+  const BROKEN = [
+    [
+      "a variant list the call cannot read",
+      (request: string) =>
+        `UPDATE app.approval_requests SET variant_fingerprints = '{"not-a-uuid": "x"}'::jsonb WHERE id = '${request}'`,
+    ],
+    [
+      "a failure that has a refusal state and a message that is not a refusal",
+      (request: string) => `CREATE FUNCTION public.bulk_route_break() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.request_id = '${request}' THEN RAISE EXCEPTION 'the decision store is broken' USING ERRCODE = '22023'; END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER bulk_route_break BEFORE INSERT ON app.approval_decisions
+          FOR EACH ROW EXECUTE FUNCTION public.bulk_route_break()`,
+    ],
+  ] as const;
+  it.each(BROKEN)("answers 500 and approves nothing when an item meets %s", async (_what, breakWith) => {
     const home = await plantShared({
       first: { author: "owner", approvers: ["approver"] },
       broken: { author: "owner", approvers: ["approver"] },
       last: { author: "owner", approvers: ["approver"] },
     });
     const r = home.requests;
-    await fx.admin((client) =>
-      client.query(
-        `UPDATE app.approval_requests SET variant_fingerprints = '{"not-a-uuid": "x"}'::jsonb WHERE id = $1`,
-        [r.broken],
-      ),
-    );
-    const before = fx.logged.length;
+    await fx.admin(async (client) => {
+      await client.query(breakWith(r.broken));
+    });
     const answered = await send(user("approver"), `${ROOT(home.ws)}/bulk-approve`, {
       request_ids: [r.first, r.broken, r.last],
     });
+    expect(answered.status).toBe(500);
+    expect(await Promise.all([r.first, r.broken, r.last].map(stateOf))).toEqual(["open", "open", "open"]);
+  });
+});
+
+describe("a bulk approval gives each refused item the reason a single decision gives", () => {
+  const alone = (item: { author: Seat; approvers: readonly Seat[] }) => plantShared({ item });
+  it.each<[string, Seat, () => Promise<{ ws: string; request: string }>]>([
+    [
+      "self_approval_forbidden",
+      "approver",
+      async () => {
+        const home = await alone({ author: "approver", approvers: ["approver"] });
+        return { ws: home.ws, request: home.requests.item };
+      },
+    ],
+    [
+      "request_not_open",
+      "approver",
+      async () => {
+        const home = await alone({ author: "owner", approvers: ["approver"] });
+        await fx.admin((client) =>
+          client.query("UPDATE app.approval_requests SET state = 'withdrawn' WHERE id = $1", [
+            home.requests.item,
+          ]),
+        );
+        return { ws: home.ws, request: home.requests.item };
+      },
+    ],
+    [
+      "role_lost",
+      "viewer",
+      async () => {
+        const home = await alone({ author: "owner", approvers: ["viewer"] });
+        return { ws: home.ws, request: home.requests.item };
+      },
+    ],
+    [
+      "not_found",
+      "approver",
+      async () => ({
+        ws: (await alone({ author: "owner", approvers: ["approver"] })).ws,
+        request: randomUUID(),
+      }),
+    ],
+  ])("%s", async (reason, seat, make) => {
+    const planted = await make();
+    const answered = await send(user(seat), `${ROOT(planted.ws)}/bulk-approve`, {
+      request_ids: [planted.request],
+    });
     expect(answered.status).toBe(200);
-    expect(await itemOutcomes(answered)).toEqual([
-      ["approved", undefined],
-      ["failed", undefined],
-      ["not_attempted", undefined],
-    ]);
-    expect(await Promise.all([r.first, r.last].map(stateOf))).toEqual(["approved", "open"]);
-    expect(fx.logged.slice(before).some((line) => line.includes("the bulk approval stopped"))).toBe(true);
+    expect(await itemOutcomes(answered)).toEqual([["refused", reason]]);
+  });
+});
+
+describe("a bulk approval never overrides and honours a custom role's seat", () => {
+  async function withCustomMember(ws: string, request: string, seated: boolean): Promise<User> {
+    const member = await signedUser(fx, unique("areq-custom"));
+    await fx.admin(async (client) => {
+      const role = await client.query(
+        `INSERT INTO app.roles (workspace_id, key, name, permissions)
+         VALUES ($1, $2, 'Custom approver', ARRAY['posts.view', 'approval.decide']) RETURNING id`,
+        [ws, `custom_${randomUUID().replaceAll("-", "").slice(-25)}`],
+      );
+      await client.query(
+        "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
+        [ws, member.id, role.rows[0].id],
+      );
+      if (seated) {
+        await client.query(
+          `UPDATE app.approval_requests SET step_plan = jsonb_build_array(jsonb_build_object('step_no', 1,
+             'kind', 'members', 'min_approvals', 1, 'approvers', jsonb_build_array($2::text))) WHERE id = $1`,
+          [request, member.id],
+        );
+      }
+    });
+    return member;
+  }
+
+  it("an Owner who wrote the post is refused even when the policy allows the override", async () => {
+    const home = await plantShared({ item: { author: "owner", approvers: ["owner"] } });
+    const answered = await send(user("owner"), `${ROOT(home.ws)}/bulk-approve`, {
+      request_ids: [home.requests.item],
+    });
+    expect(await itemOutcomes(answered)).toEqual([["refused", "self_approval_forbidden"]]);
+    expect(await stateOf(home.requests.item)).toBe("open");
+  });
+
+  it.each([
+    [false, "refused", "not_in_step", "open"],
+    [true, "approved", undefined, "approved"],
+  ])("a custom role with approval.decide and a step seat %s: %s", async (seated, outcome, reason, state) => {
+    const home = await plantShared({ item: { author: "owner", approvers: ["admin"] } });
+    const member = await withCustomMember(home.ws, home.requests.item, seated);
+    const answered = await send(member, `${ROOT(home.ws)}/bulk-approve`, {
+      request_ids: [home.requests.item],
+    });
+    expect(await itemOutcomes(answered)).toEqual([[outcome, reason]]);
+    expect(await stateOf(home.requests.item)).toBe(state);
   });
 });
 

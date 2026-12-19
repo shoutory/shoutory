@@ -1,5 +1,4 @@
 import { BOARD_COLUMNS, COLUMN_STATUSES } from "@shoutory/core/board";
-import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -38,6 +37,7 @@ interface DetailRow {
   requesters: string[];
   request_id: string | null;
   approval_covers: boolean;
+  request_view: unknown;
 }
 
 // The targets of the page with the live request that holds each post (open or waiting for changes), and coverage asked
@@ -52,8 +52,11 @@ const DETAILS = `
   covers AS MATERIALIZED (
     SELECT d.origin, app.approval_covers($1, d.origin) AS covered
     FROM (SELECT DISTINCT page.origin FROM page) AS d)
-  SELECT page.id, page.author_id, page.targets, page.requesters, page.request_id, covers.covered AS approval_covers
-  FROM page JOIN covers ON covers.origin IS NOT DISTINCT FROM page.origin`;
+  SELECT page.id, page.author_id, page.targets, page.requesters, page.request_id, covers.covered AS approval_covers,
+    held.view AS request_view
+  FROM page JOIN covers ON covers.origin IS NOT DISTINCT FROM page.origin
+  LEFT JOIN LATERAL (SELECT app.approval_request_view($1, page.request_id) AS view
+    WHERE page.request_id IS NOT NULL) AS held ON true`;
 
 const requestView = z.object({
   state: z.string(),
@@ -63,36 +66,18 @@ const requestView = z.object({
   can_withdraw: z.boolean(),
 });
 
-// The definer's own refusal for a request that is not there. Row security refuses with the same code, and that, like
-// every other error, fails the read.
-export const isRefusedRequest = (error: unknown): boolean =>
-  error instanceof Object &&
-  "code" in error &&
-  error.code === "42501" &&
-  "message" in error &&
-  error.message === "approval: refused";
-
-// A request that went between the two reads leaves the card without approval facts, not the page without cards. The
-// savepoint keeps the refusal from ending the transaction; any other failure propagates.
-async function approvalOf(tx: TenantTx, workspace: string, request: string, mayEdit: boolean) {
-  await tx.query("SAVEPOINT board_request");
-  try {
-    const { rows } = await tx.query("SELECT app.approval_request_view($1, $2) AS view", [workspace, request]);
-    await tx.query("RELEASE SAVEPOINT board_request");
-    const view = requestView.parse(rows[0]?.view);
-    if (view.state !== "open" && view.state !== "changes_requested") return undefined;
-    return {
-      request_id: request,
-      step: view.current_step,
-      step_count: view.steps.length,
-      stale: view.stale,
-      can_withdraw: view.can_withdraw && mayEdit,
-    };
-  } catch (error) {
-    if (!isRefusedRequest(error)) throw error;
-    await tx.query("ROLLBACK TO SAVEPOINT board_request");
-    return undefined;
-  }
+// A request that is no longer open leaves the card without approval facts.
+function approvalOf(detail: DetailRow, mayEdit: boolean) {
+  if (detail.request_id === null) return undefined;
+  const view = requestView.parse(detail.request_view);
+  if (view.state !== "open" && view.state !== "changes_requested") return undefined;
+  return {
+    request_id: detail.request_id,
+    step: view.current_step,
+    step_count: view.steps.length,
+    stale: view.stale,
+    can_withdraw: view.can_withdraw && mayEdit,
+  };
 }
 
 function movesOf(allowed: readonly boolean[], reasons: readonly (string | null)[], variants: string[]) {
@@ -186,9 +171,7 @@ export function registerBoard(
       for (const row of rows) {
         const detail = details.get(row.id);
         if (!detail) continue;
-        const approval = detail.request_id
-          ? await approvalOf(tx, scope.workspaceId, detail.request_id, mayEdit)
-          : undefined;
+        const approval = approvalOf(detail, mayEdit);
         cards.push({ ...cardOf(row, detail, facts), ...(approval ? { approval } : {}) });
       }
       const policy = await tx.query<{ covered: boolean }>(

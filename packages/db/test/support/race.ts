@@ -45,6 +45,18 @@ export async function waitsForLock(rows: Rows, pid: number, waitMs: number): Pro
   throw new Error("the second writer never waited for the lock");
 }
 
+// Waits until the database names `holder` as what blocks `waiter`, so the wait under test is the one seen and no pause
+// is guessed.
+export async function waitsOn(rows: Rows, waiter: number, holder: number, waitMs = 15_000): Promise<void> {
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline) {
+    const found = await rows("SELECT $2::int = ANY (pg_blocking_pids($1::int)) AS blocked", [waiter, holder]);
+    if (found[0]?.blocked === true) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("the call was never blocked by the other writer");
+}
+
 export interface RaceOutcome {
   secondError: unknown;
 }

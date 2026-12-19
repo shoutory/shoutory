@@ -996,6 +996,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "approval_bulk_decide",
+    args: "p_ws uuid, p_requests uuid[], p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "owner_override_publish",
     args: "p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea",
     callers: ["shoutory_app"],

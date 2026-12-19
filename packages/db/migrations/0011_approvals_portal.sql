@@ -139,6 +139,82 @@ $$;
 
 ALTER FUNCTION app.approval_admission_check(p_ws uuid, p_variant uuid, p_kind text) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.approval_bulk_decide(p_ws uuid, p_requests uuid[], p_request_id text, p_ip bytea) RETURNS TABLE(request_id uuid, outcome text, sqlstate text, message text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  eligible uuid[];
+  item uuid;
+  kind_of text;
+  done record;
+  code text;
+  msg text;
+  answers jsonb := '[]';
+  decided jsonb := '[]';
+  entry jsonb;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR p_ws IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
+    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_requests IS NULL OR cardinality(p_requests) NOT BETWEEN 1 AND 25 THEN
+    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '22023';
+  END IF;
+  -- Every lock an item takes is taken here in rank order, so two calls over the same requests in opposite order wait for
+  -- each other and never deadlock: the policy, the requests by id, then the posts and their variants by id.
+  PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active FOR SHARE;
+  eligible := ARRAY(SELECT x.id FROM app.approval_requests AS x
+    WHERE x.workspace_id = p_ws AND x.id = ANY (p_requests) ORDER BY x.id FOR UPDATE);
+  eligible := ARRAY(SELECT x.id FROM app.approval_requests AS x
+    WHERE x.workspace_id = p_ws AND x.id = ANY (eligible) AND x.state = 'open' AND x.kind = 'publish');
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws
+    AND p.id IN (SELECT x.post_id FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = ANY (eligible))
+    ORDER BY p.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws
+    AND v.id IN (SELECT k::uuid FROM app.approval_requests AS x, jsonb_object_keys(x.variant_fingerprints) AS k
+      WHERE x.workspace_id = p_ws AND x.id = ANY (eligible))
+    ORDER BY v.id FOR NO KEY UPDATE;
+  FOREACH item IN ARRAY p_requests LOOP
+    SELECT x.kind INTO kind_of FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = item;
+    IF FOUND AND kind_of <> 'publish' THEN
+      answers := answers || jsonb_build_object('request_id', item, 'outcome', 'not_publish');
+      CONTINUE;
+    END IF;
+    BEGIN
+      SELECT d.* INTO done FROM app.approval_decide(p_ws, item, 'member', caller, NULL, NULL, NULL, 'approve', NULL,
+        NULL) AS d;
+      answers := answers || jsonb_build_object('request_id', item, 'outcome', done.outcome);
+      IF done.outcome <> 'stale_version' THEN
+        decided := decided || jsonb_build_object('request_id', item, 'outcome', done.outcome,
+          'step_no', done.decided_step, 'post_id', done.decided_post);
+      END IF;
+    EXCEPTION
+      WHEN SQLSTATE 'SH403' OR SQLSTATE 'SH409' OR SQLSTATE 'SH422' OR SQLSTATE '22023' OR SQLSTATE '42501' THEN
+        GET STACKED DIAGNOSTICS code = RETURNED_SQLSTATE, msg = MESSAGE_TEXT;
+        IF msg NOT LIKE 'approval: %' THEN
+          RAISE;
+        END IF;
+        answers := answers || jsonb_build_object('request_id', item, 'outcome', 'refused', 'sqlstate', code,
+          'message', msg);
+    END;
+  END LOOP;
+  FOR entry IN SELECT e.value FROM jsonb_array_elements(decided) WITH ORDINALITY AS e (value, ord) ORDER BY e.ord LOOP
+    PERFORM app.audit_insert('approval.decided', 'approval_request', entry ->> 'request_id', p_request_id, p_ip,
+      jsonb_build_object('decision', 'approve', 'step_no', entry -> 'step_no', 'outcome', entry ->> 'outcome',
+        'post_id', entry ->> 'post_id'));
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN QUERY SELECT (e.value ->> 'request_id')::uuid, e.value ->> 'outcome', e.value ->> 'sqlstate',
+      e.value ->> 'message'
+    FROM jsonb_array_elements(answers) WITH ORDINALITY AS e (value, ord) ORDER BY e.ord;
+END
+$$;
+
+ALTER FUNCTION app.approval_bulk_decide(p_ws uuid, p_requests uuid[], p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.approval_consume_grant(p_ws uuid, p_grant uuid, p_operation uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -3616,6 +3692,9 @@ REVOKE ALL ON FUNCTION app.apply_suggestion(p_ws uuid, p_comment uuid, p_expecte
 GRANT ALL ON FUNCTION app.apply_suggestion(p_ws uuid, p_comment uuid, p_expected uuid, p_snapshot jsonb, p_hash bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.approval_admission_check(p_ws uuid, p_variant uuid, p_kind text) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.approval_bulk_decide(p_ws uuid, p_requests uuid[], p_request_id text, p_ip bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.approval_bulk_decide(p_ws uuid, p_requests uuid[], p_request_id text, p_ip bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.approval_consume_grant(p_ws uuid, p_grant uuid, p_operation uuid) FROM PUBLIC;
 

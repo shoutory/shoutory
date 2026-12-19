@@ -283,7 +283,7 @@ function registerPlanningRoutes(
   registerRss(app, options);
   registerEvergreen(app, providers, options);
   registerApprovalPolicy(app, options.auth);
-  registerApprovalRequests(app, options.auth, providers, options.logger);
+  registerApprovalRequests(app, options.auth, providers);
   registerPortalOpen(app, options.auth, options.pool);
   registerShareOpen(app, options.auth, options.pool);
   registerShareView(app, options.pool);
