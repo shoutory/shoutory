@@ -279,22 +279,26 @@ bytes imported twice answer the first asset. An import holds its file in memory 
 most 2 at once and answers 429 with `Retry-After` beyond that (with several instances the limit is 2 for each of them).
 
 A member who may edit posts can import up to 500 posts from one CSV file (`PUT …/imports`, `GET …/imports/template.csv` for the
-columns). Besides the text and the time, a row may carry `link` (kept at the end of the text), `title`, `alt_text`,
-`first_comment` and `media_urls`: up to four public links, fetched by the `worker` role under the same network policy as a
+columns; its example row names the first connected channel of the workspace for a caller who may view channels). Besides the text and the time, a row may carry `link` (kept at the end of the text), `title`, `alt_text`,
+`first_comment` and `media_urls`: up to ten public links, fetched by the `worker` role under the same network policy as a
 media import, at most once each, and 2 GiB for the whole file. `POST …/imports/{id}/validate` only starts the work; the job
 then moves from `fetching` to `validated` (a fetch that has not ended after two hours ends with `media_fetch_failed` on the
 rows that waited), and `GET …/imports/{id}` shows its state. A row with no written date takes the next free slot of the one
 queue that holds all its channels, a proposal a person may overwrite by writing a time; `PATCH …/imports/{id}/rows/{row_no}`
 with `If-Match` edits a row and checks it again. `POST …/imports/{id}/commit` with `{ "mode": "schedule" | "drafts" }` and an
 `Idempotency-Key` makes the posts, fifty rows at a time, and a redelivery or a resume makes each post once. No link, host or
-address is kept on a row or written to the errors file: a row names only a fixed reason.
+address is kept on a row: a row names only a fixed reason. The app builds the file of the rows with problems in the
+browser from `GET …/imports/{id}/rows?only=invalid`, in the language of the screen, one sentence for each reason. A `setting.<key>` column sets a
+setting the channel's provider declares: `GET …/providers` lists each declared setting with its type, default and, for a
+text setting, the values it takes. A cell is read as the declared type: `true` or `false` in any case for a yes-or-no
+setting, a whole number for a number setting; a value of another type or outside the list is refused as `settings_type`.
 
 A completed upload is checked, stripped of its metadata and resized by the `worker` role (so also by `all`), which
 therefore needs the same storage settings as the `api`: with driver `fs`, the same `SHOUTORY_DATA_DIR` (mount the one
 volume in both containers), and with driver `s3`, the same endpoint, bucket and keys. A worker whose storage cannot be
 opened does not start. An image the worker cannot process in three tries is rejected as `processing_failed`. A post takes only
 ready media that fits its channel's limits: a medium still processing, rejected or over a limit is refused when the
-draft is saved (422 `media_unavailable`, with the refused limit in `details.rule`). A scheduled post whose media
+draft is saved (422 `media_unavailable`, with the refused limit in `details.rule`; for `too_many` the details also carry the `channel_id` and the `limit`). A scheduled post whose media
 are not all ready when it falls due stays scheduled and is taken once they are; if they are still not ready when
 the workspace's late window ends, the target is recorded as missed.
 

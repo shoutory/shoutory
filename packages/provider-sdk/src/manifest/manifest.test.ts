@@ -212,6 +212,21 @@ const REFUSALS: [string, Mutate, string][] = [
     },
     "providerDefault.max_length",
   ]),
+  // The fixture's default for visibility is "public".
+  [
+    "a setting default outside its allowed values",
+    (m) => {
+      m.settingsAllowed = { visibility: ["unlisted", "private"] };
+    },
+    "settingsAllowed.visibility",
+  ],
+  [
+    "an allowed list with no value",
+    (m) => {
+      m.settingsAllowed = { visibility: [] };
+    },
+    "settingsAllowed.visibility",
+  ],
   ["an edit capability without an edit lease", (m) => delete at(m, "leaseSeconds").edit, "leaseSeconds.edit"],
   [
     "a delete capability without a delete lease",
@@ -336,6 +351,14 @@ REFUSALS.push(
     "quotas.0.windowSeconds",
   ],
 );
+
+describe("manifestSchema allowed values", () => {
+  it("keeps the allowed values of a setting whose default is among them", () => {
+    const manifest = { ...fixtureManifest(), settingsAllowed: { visibility: ["public", "private"] } };
+    const parsed = manifestSchema.parse(manifest);
+    expect(parsed.settingsAllowed).toEqual({ visibility: ["public", "private"] });
+  });
+});
 
 describe("manifestSchema", () => {
   it("accepts a complete manifest", () => {

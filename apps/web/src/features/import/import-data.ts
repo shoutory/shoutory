@@ -1,3 +1,4 @@
+import { createContext } from "react";
 import { z } from "zod";
 import { request } from "../../http/client";
 
@@ -30,7 +31,18 @@ export const committedSchema = z.object({
 });
 export type Committed = z.infer<typeof committedSchema>;
 
-const issueSchema = z.object({ reason: z.string(), column: z.string(), form: z.string().optional() });
+const issueSchema = z.object({
+  reason: z.string(),
+  column: z.string(),
+  form: z.string().optional(),
+  channel_id: z.string().optional(),
+  limit: z.number().optional(),
+  allowed: z.array(z.string()).optional(),
+});
+export type ImportIssue = z.infer<typeof issueSchema>;
+
+/** The names of the workspace's channels by id, for the sentences that name one. */
+export const ChannelNames = createContext<ReadonlyMap<string, string>>(new Map());
 const rowSchema = z.object({
   row_no: z.number(),
   raw: z

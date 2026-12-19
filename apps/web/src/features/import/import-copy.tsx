@@ -1,6 +1,10 @@
-import { Trans } from "@lingui/react/macro";
-import type { ReactNode } from "react";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { IMPORT_LIMITS } from "@shoutory/core/import/columns";
+import { type ReactNode, useContext } from "react";
 import type { ApiError } from "../../http/client";
+import { ChannelNames, type ImportIssue } from "./import-data";
 
 // Why a file was not taken, from the server's refusal (or from the browser, before anything was sent).
 export interface FileFailure {
@@ -152,119 +156,156 @@ export const FILE_WORDS: Readonly<Record<string, Words>> = {
   failed: NOT_READ,
 };
 
-const ROW_WORDS: Readonly<Record<string, (form: string) => ReactNode>> = {
-  channels_required: () => <Trans id="import.row.channels_required">Name at least one channel.</Trans>,
-  unknown_channel: () => (
-    <Trans id="import.row.unknown_channel">A channel id is not in this workspace.</Trans>
-  ),
-  channel_not_connected: () => (
-    <Trans id="import.row.channel_not_connected">A channel is not connected. Reconnect it first.</Trans>
-  ),
-  duplicate_channel: () => <Trans id="import.row.duplicate_channel">A channel is named twice.</Trans>,
-  bad_date: (form) => <Trans id="import.row.bad_date">Write the date as {form}.</Trans>,
-  bad_time: (form) => <Trans id="import.row.bad_time">Write the time as {form}.</Trans>,
-  bad_zone: () => <Trans id="import.row.bad_zone">The time zone name is not valid.</Trans>,
-  invalid_zone: () => <Trans id="import.row.bad_zone">The time zone name is not valid.</Trans>,
-  bad_fold: () => <Trans id="import.row.bad_fold">Write earlier or later, or leave it empty.</Trans>,
-  text_has_nul: () => (
-    <Trans id="import.row.text_has_nul">The text holds a character that cannot be stored.</Trans>
-  ),
-  unknown_media: () => (
-    <Trans id="import.row.unknown_media">A file id is not in this workspace's library.</Trans>
-  ),
-  media_unavailable: () => (
-    <Trans id="import.row.media_unavailable">A file of this row cannot be used any more.</Trans>
-  ),
-  mixed_media: () => <Trans id="import.row.mixed_media">A post cannot mix images and videos.</Trans>,
-  unknown_label: () => <Trans id="import.row.unknown_label">A label name does not exist.</Trans>,
-  too_many_labels: () => <Trans id="import.row.too_many_labels">A row can name at most 10 labels.</Trans>,
-  unknown_campaign: () => <Trans id="import.row.unknown_campaign">The campaign name does not exist.</Trans>,
-  campaign_archived: () => <Trans id="import.row.campaign_archived">The campaign is archived.</Trans>,
-  in_the_past: () => <Trans id="import.row.in_the_past">This time has already passed.</Trans>,
-  local_time_nonexistent: () => (
-    <Trans id="import.row.nonexistent">
-      This time does not exist on that day, because the clocks skip it.
-    </Trans>
-  ),
-  local_time_ambiguous: () => (
-    <Trans id="import.row.ambiguous">
-      This time happens twice on that day. Write earlier or later in the fold column.
-    </Trans>
-  ),
-  text_too_long: () => <Trans id="import.row.text_too_long">The text is longer than a channel allows.</Trans>,
-  text_empty: () => <Trans id="import.row.text_empty">The post has no text and no file.</Trans>,
-  post_type_unsupported: () => (
-    <Trans id="import.row.type_unsupported">A channel does not take this kind of post.</Trans>
-  ),
-  media_too_many: () => (
-    <Trans id="import.row.media_too_many">A channel takes fewer files than this row names.</Trans>
-  ),
-  provider_unavailable: () => (
-    <Trans id="import.row.provider_unavailable">A channel cannot be used right now.</Trans>
-  ),
-  set_a_schedule_or_write_the_date: () => (
-    <Trans id="import.row.set_a_schedule_or_write_the_date">
-      No queue holds all the channels of this row. Write a date and time, or set up a queue for them.
-    </Trans>
-  ),
-  queue_choice_required: () => (
-    <Trans id="import.row.queue_choice_required">
-      More than one queue holds these channels. Write a date and time for this row.
-    </Trans>
-  ),
-  no_free_slot: () => (
-    <Trans id="import.row.no_free_slot">
-      The queue has no free slot in the next year. Write a date and time.
-    </Trans>
-  ),
-  too_many_media_urls: () => (
-    <Trans id="import.row.too_many_media_urls">A row can name at most 4 links to files.</Trans>
-  ),
-  address_not_allowed: () => (
-    <Trans id="import.row.address_not_allowed">A link points to an address this server may not fetch.</Trans>
-  ),
-  fetching_off: () => (
-    <Trans id="import.row.fetching_off">
-      This server does not fetch links. Remove the links or add the files yourself.
-    </Trans>
-  ),
-  fetch_failed: () => <Trans id="import.row.fetch_failed">A link could not be fetched.</Trans>,
-  fetch_timeout: () => <Trans id="import.row.fetch_timeout">A link took too long to answer.</Trans>,
-  media_fetch_failed: () => (
-    <Trans id="import.row.media_fetch_failed">
-      The files of this row were not ready in time. Upload the file again to fetch them again.
-    </Trans>
-  ),
-  too_large: () => <Trans id="import.row.too_large">A linked file is too large.</Trans>,
-  unsupported_type: () => (
-    <Trans id="import.row.unsupported_type">A link does not lead to an image or a video.</Trans>
-  ),
-  storage_full: () => (
-    <Trans id="import.row.storage_full">The workspace has no room left for the linked files.</Trans>
-  ),
-  pending_uploads_full: () => (
-    <Trans id="import.row.pending_uploads_full">Too many files are waiting. Try again later.</Trans>
-  ),
-  budget_exceeded: () => (
-    <Trans id="import.row.budget_exceeded">This file already fetched the most linked data it may.</Trans>
-  ),
-  library_edit_required: () => (
-    <Trans id="import.row.library_edit_required">
-      Your role cannot add files to the library, so links are not fetched.
-    </Trans>
-  ),
-  text_or_media_required: () => (
-    <Trans id="import.row.text_or_media_required">Write some text or name a file.</Trans>
-  ),
-  no_eligible_approver: () => (
-    <Trans id="import.row.no_eligible_approver">
-      No one but you can approve this post. Change the approval steps and import the row again.
-    </Trans>
-  ),
+type Sentence = (issue: ImportIssue, channel: string) => MessageDescriptor;
+
+const urlsPerRow = IMPORT_LIMITS.urlsPerRow;
+
+// One sentence for each reason a row is refused; a sentence may name the column, the form, the channel or the limit.
+const SENTENCES: Readonly<Record<string, Sentence>> = {
+  channels_required: () => msg({ id: "import.row.channels_required", message: "Name at least one channel." }),
+  unknown_channel: () =>
+    msg({ id: "import.row.unknown_channel", message: "A channel id is not in this workspace." }),
+  channel_not_connected: () =>
+    msg({
+      id: "import.row.channel_not_connected",
+      message: "A channel is not connected. Reconnect it first.",
+    }),
+  duplicate_channel: () => msg({ id: "import.row.duplicate_channel", message: "A channel is named twice." }),
+  bad_date: ({ form = "" }) => msg({ id: "import.row.bad_date", message: `Write the date as ${form}.` }),
+  bad_time: ({ form = "" }) => msg({ id: "import.row.bad_time", message: `Write the time as ${form}.` }),
+  bad_zone: () => msg({ id: "import.row.bad_zone", message: "The time zone name is not valid." }),
+  invalid_zone: () => msg({ id: "import.row.bad_zone", message: "The time zone name is not valid." }),
+  bad_fold: () => msg({ id: "import.row.bad_fold", message: "Write earlier or later, or leave it empty." }),
+  text_has_nul: () =>
+    msg({ id: "import.row.text_has_nul", message: "The text holds a character that cannot be stored." }),
+  unknown_media: () =>
+    msg({ id: "import.row.unknown_media", message: "A file id is not in this workspace's library." }),
+  media_unavailable: () =>
+    msg({ id: "import.row.media_unavailable", message: "A file of this row cannot be used any more." }),
+  mixed_media: () => msg({ id: "import.row.mixed_media", message: "A post cannot mix images and videos." }),
+  unknown_label: () => msg({ id: "import.row.unknown_label", message: "A label name does not exist." }),
+  too_many_labels: () =>
+    msg({ id: "import.row.too_many_labels", message: "A row can name at most 10 labels." }),
+  unknown_campaign: () =>
+    msg({ id: "import.row.unknown_campaign", message: "The campaign name does not exist." }),
+  campaign_archived: () => msg({ id: "import.row.campaign_archived", message: "The campaign is archived." }),
+  in_the_past: () => msg({ id: "import.row.in_the_past", message: "This time has already passed." }),
+  local_time_nonexistent: () =>
+    msg({
+      id: "import.row.nonexistent",
+      message: "This time does not exist on that day, because the clocks skip it.",
+    }),
+  local_time_ambiguous: () =>
+    msg({
+      id: "import.row.ambiguous",
+      message: "This time happens twice on that day. Write earlier or later in the fold column.",
+    }),
+  text_too_long: () =>
+    msg({ id: "import.row.text_too_long", message: "The text is longer than a channel allows." }),
+  text_empty: () => msg({ id: "import.row.text_empty", message: "The post has no text and no file." }),
+  post_type_unsupported: () =>
+    msg({ id: "import.row.type_unsupported", message: "A channel does not take this kind of post." }),
+  media_too_many: ({ limit }, channel) =>
+    limit === undefined || channel === ""
+      ? msg({ id: "import.row.media_too_many", message: "A channel takes fewer files than this row names." })
+      : msg({
+          id: "import.row.media_too_many_named",
+          message: `${channel} takes at most ${limit} files in a post, and this row names more.`,
+        }),
+  settings_undeclared: ({ column }) =>
+    msg({
+      id: "import.row.settings_undeclared",
+      message: `${column} is not a setting the channel takes. Remove the column or leave the cell empty.`,
+    }),
+  settings_type: ({ column, allowed }) =>
+    allowed
+      ? msg({
+          id: "import.row.settings_type_allowed",
+          message: `The value in ${column} must be one of: ${allowed.join(", ")}.`,
+        })
+      : msg({
+          id: "import.row.settings_type",
+          message: `The value in ${column} does not fit this setting. Write true or false for a yes-or-no setting and a whole number for a number setting.`,
+        }),
+  provider_unavailable: () =>
+    msg({ id: "import.row.provider_unavailable", message: "A channel cannot be used right now." }),
+  set_a_schedule_or_write_the_date: () =>
+    msg({
+      id: "import.row.set_a_schedule_or_write_the_date",
+      message:
+        "No queue holds all the channels of this row. Write a date and time, or set up a queue for them.",
+    }),
+  queue_choice_required: () =>
+    msg({
+      id: "import.row.queue_choice_required",
+      message: "More than one queue holds these channels. Write a date and time for this row.",
+    }),
+  no_free_slot: () =>
+    msg({
+      id: "import.row.no_free_slot",
+      message: "The queue has no free slot in the next year. Write a date and time.",
+    }),
+  too_many_media_urls: () =>
+    msg({
+      id: "import.row.too_many_media_urls",
+      message: `A row can name at most ${urlsPerRow} links to files.`,
+    }),
+  address_not_allowed: () =>
+    msg({
+      id: "import.row.address_not_allowed",
+      message: "A link points to an address this server may not fetch.",
+    }),
+  fetching_off: () =>
+    msg({
+      id: "import.row.fetching_off",
+      message: "This server does not fetch links. Remove the links or add the files yourself.",
+    }),
+  fetch_failed: () => msg({ id: "import.row.fetch_failed", message: "A link could not be fetched." }),
+  fetch_timeout: () => msg({ id: "import.row.fetch_timeout", message: "A link took too long to answer." }),
+  media_fetch_failed: () =>
+    msg({
+      id: "import.row.media_fetch_failed",
+      message: "The files of this row were not ready in time. Upload the file again to fetch them again.",
+    }),
+  too_large: () => msg({ id: "import.row.too_large", message: "A linked file is too large." }),
+  unsupported_type: () =>
+    msg({ id: "import.row.unsupported_type", message: "A link does not lead to an image or a video." }),
+  storage_full: () =>
+    msg({ id: "import.row.storage_full", message: "The workspace has no room left for the linked files." }),
+  pending_uploads_full: () =>
+    msg({ id: "import.row.pending_uploads_full", message: "Too many files are waiting. Try again later." }),
+  budget_exceeded: () =>
+    msg({
+      id: "import.row.budget_exceeded",
+      message: "This file already fetched the most linked data it may.",
+    }),
+  library_edit_required: () =>
+    msg({
+      id: "import.row.library_edit_required",
+      message: "Your role cannot add files to the library, so links are not fetched.",
+    }),
+  text_or_media_required: () =>
+    msg({ id: "import.row.text_or_media_required", message: "Write some text or name a file." }),
+  no_eligible_approver: () =>
+    msg({
+      id: "import.row.no_eligible_approver",
+      message: "No one but you can approve this post. Change the approval steps and import the row again.",
+    }),
 };
 
+const GENERAL = msg({ id: "import.row.not_importable", message: "This row cannot be imported." });
+
+/** The sentence for one refused row, in the language of the screen: what the table and the error file both say. */
+export function useRowWords(): (issue: ImportIssue) => string {
+  const { i18n } = useLingui();
+  const names = useContext(ChannelNames);
+  return (issue) => {
+    const say = Object.hasOwn(SENTENCES, issue.reason) ? SENTENCES[issue.reason] : undefined;
+    return i18n._(say ? say(issue, names.get(issue.channel_id ?? "") ?? "") : GENERAL);
+  };
+}
+
 /** The words for one reason a row was refused; a reason the screen does not know gets the general sentence. */
-export function RowReason({ reason, form = "" }: { reason: string; form?: string | undefined }) {
-  const words = Object.hasOwn(ROW_WORDS, reason) ? ROW_WORDS[reason] : undefined;
-  return words ? words(form) : <Trans id="import.row.not_importable">This row cannot be imported.</Trans>;
+export function RowReason({ issue }: { issue: ImportIssue }) {
+  return useRowWords()(issue);
 }

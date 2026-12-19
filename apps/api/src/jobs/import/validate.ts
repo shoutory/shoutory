@@ -1,4 +1,4 @@
-import { type Cells, IMPORT_LIMITS } from "@shoutory/core/import/csv";
+import { type Cells, IMPORT_LIMITS } from "@shoutory/core/import/columns";
 import { type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";

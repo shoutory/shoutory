@@ -49,6 +49,7 @@ export const mastodonManifest = manifestSchema.parse({
   egressHostSource: "channel",
   // `default` leaves the visibility out of a create, so the account's own default applies.
   providerDefault: { visibility: "default", sensitive: false, spoiler_text: "" },
+  settingsAllowed: { visibility: ["default", "public", "unlisted", "private"] },
   followUpRoles: ["thread_reply", "first_comment"],
   leaseSeconds: { prepare: 60, commit: 120, readBack: 60, edit: 60, delete: 60 },
   callTimeoutSeconds: 30,

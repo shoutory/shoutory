@@ -24,7 +24,7 @@ import {
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
-const DEFAULTS = { max_length: 280, sensitive: false, tag: "x" };
+const DEFAULTS = { max_length: 280, sensitive: false, tag: "x", note: "" };
 // The channel takes video too, within 10 MB, one minute and 2 MP (the image limits are the fixture's own).
 const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
@@ -36,6 +36,7 @@ const manifest = manifestSchema.parse({
     videoMaxPixels: { ...fixtureOAuthManifest.limits.imageMaxBytes, value: 2_000_000 },
   },
   providerDefault: DEFAULTS,
+  settingsAllowed: { tag: ["x", "y"] },
 });
 const DIGEST = snapshotOf(manifest, new Date(0)).manifestDigest;
 const SEATS = ["owner", "admin", "editor", "approver", "viewer"] as const;
@@ -610,6 +611,13 @@ const REFUSAL_ROWS: [string, () => unknown, number, string | undefined, string][
     "unprocessable_content",
   ],
   [
+    "a setting outside the values the channel allows",
+    () => draftBody(variant(c1, { settings: { tag: "z" } })),
+    422,
+    "settings_type",
+    "unprocessable_content",
+  ],
+  [
     "a channel that does not exist",
     () => draftBody(variant(randomUUID())),
     422,
@@ -712,7 +720,10 @@ describe("only ready media is attached, and only media the channel's rule takes"
   it("a fifth medium over mediaMaxCount is refused at create with the rule named", async () => {
     const five = await Promise.all([1, 2, 3, 4, 5].map(() => plantMedia(ws, "ready")));
     const answer = await call(user("editor"), "POST", base(ws), attach(...five));
-    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable", rule: "too_many" }]);
+    expect(await refusedDetails(answer)).toEqual([
+      422,
+      { reason: "media_unavailable", rule: "too_many", channel_id: c1, limit: 4 },
+    ]);
   });
 });
 
@@ -820,6 +831,22 @@ describe("a draft the server refuses", () => {
     ]);
   });
 
+  it("a value outside the allowed list is refused at save, with the allowed values and without the value", async () => {
+    const answer = await call(
+      user("editor"),
+      "POST",
+      base(ws),
+      draftBody(variant(c1, { settings: { tag: "outside-the-list" } })),
+    );
+    const text = await answer.text();
+    expect(answer.status).toBe(422);
+    expect(JSON.parse(text).error.details).toMatchObject({
+      reason: "settings_type",
+      issues: [{ variant: 0, key: "tag", reason: "type", allowed: ["x", "y"] }],
+    });
+    expect(text).not.toContain("outside-the-list");
+  });
+
   it("lists at most 20 issues and says when it cut the list", async () => {
     const settings = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`nope${i}`, 1]));
     const answer = await call(user("editor"), "POST", base(ws), draftBody(variant(c1, { settings })));
@@ -894,7 +921,7 @@ const LIMITS: Limit[] = [
     limit: 65536,
     over: { status: 400, code: "validation_failed" },
     build: (bytes) => {
-      const settings = sized(bytes, ([pad]) => ({ tag: pad })) as Record<string, unknown>;
+      const settings = sized(bytes, ([pad]) => ({ note: pad })) as Record<string, unknown>;
       return { variants: [variant(c1, { settings })], value: settings };
     },
     column: "SELECT octet_length(settings::text) AS n FROM app.post_variants WHERE post_id = $1",

@@ -6392,7 +6392,7 @@ msgstr "The queue has no free slot in the next year. Write a date and time."
 
 #. js-lingui-explicit-id
 msgid "import.row.too_many_media_urls"
-msgstr "A row can name at most 4 links to files."
+msgstr "A row can name at most {urlsPerRow} links to files."
 
 #. js-lingui-explicit-id
 msgid "import.row.address_not_allowed"
@@ -6445,6 +6445,10 @@ msgstr "Your role can read this page but cannot import posts."
 #. js-lingui-explicit-id
 msgid "import.errors"
 msgstr "Download errors"
+
+#. js-lingui-explicit-id
+msgid "import.errors.failed"
+msgstr "We could not read the rows, so no file was made. Try again."
 
 #. js-lingui-explicit-id
 msgid "import.cancel"
@@ -6704,7 +6708,7 @@ msgstr "Channel ids from the list below, with ; between them"
 
 #. js-lingui-explicit-id
 msgid "import.help.date"
-msgstr "The date as YYYY-MM-DD, for example 2030-01-31"
+msgstr "The date as YYYY-MM-DD, for example 2030-01-31. Leave the date and the time empty to take the next free slot of the queue that holds all the channels of the row."
 
 #. js-lingui-explicit-id
 msgid "import.help.time"
@@ -6712,7 +6716,7 @@ msgstr "The time as HH:MM on a 24-hour clock, for example 09:30"
 
 #. js-lingui-explicit-id
 msgid "import.help.text"
-msgstr "The text of the post"
+msgstr "The text of the post. A post needs text or a file."
 
 #. js-lingui-explicit-id
 msgid "import.help.zone"
@@ -6733,6 +6737,70 @@ msgstr "Label names with ; between them, up to 10. A name that contains ; cannot
 #. js-lingui-explicit-id
 msgid "import.help.campaign"
 msgstr "The name of one campaign"
+
+#. js-lingui-explicit-id
+msgid "import.help.link"
+msgstr "A link kept at the end of the text. For example:"
+
+#. js-lingui-explicit-id
+msgid "import.help.title_column"
+msgstr "A title, for the channels whose platform takes one (listed below). For example:"
+
+#. js-lingui-explicit-id
+msgid "import.help.alt"
+msgstr "A description of the files for people who cannot see them. For example:"
+
+#. js-lingui-explicit-id
+msgid "import.help.first_comment"
+msgstr "A first comment, for the channels whose platform takes one (listed below). For example:"
+
+#. js-lingui-explicit-id
+msgid "import.help.media_urls"
+msgstr "Up to {urlsPerRow} public links to images or videos, with ; between them. They are fetched when you review the file. For example:"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting"
+msgstr "One column for each setting of a platform, such as setting.visibility (listed below). Write the value the platform takes. For example:"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_boolean"
+msgstr "true or false. Default: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_number"
+msgstr "A whole number. Default: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_choice"
+msgstr "One of: {values}. Default: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_text_free"
+msgstr "Text."
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_text"
+msgstr "Text. Default: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.title_none"
+msgstr "No connected channel takes the title column."
+
+#. js-lingui-explicit-id
+msgid "import.help.title_some"
+msgstr "Channels that take the title column: {titles}"
+
+#. js-lingui-explicit-id
+msgid "import.help.first_comment_none"
+msgstr "No connected channel takes the first_comment column."
+
+#. js-lingui-explicit-id
+msgid "import.help.first_comment_some"
+msgstr "Channels that take the first_comment column: {comments}"
+
+#. js-lingui-explicit-id
+msgid "import.help.settings_title"
+msgstr "Settings of your channels"
 
 #. js-lingui-explicit-id
 msgid "import.help.channels_title"
@@ -6837,6 +6905,22 @@ msgstr "A channel does not take this kind of post."
 #. js-lingui-explicit-id
 msgid "import.row.media_too_many"
 msgstr "A channel takes fewer files than this row names."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_many_named"
+msgstr "{channel} takes at most {limit} files in a post, and this row names more."
+
+#. js-lingui-explicit-id
+msgid "import.row.settings_undeclared"
+msgstr "{column} is not a setting the channel takes. Remove the column or leave the cell empty."
+
+#. js-lingui-explicit-id
+msgid "import.row.settings_type_allowed"
+msgstr "The value in {column} must be one of: {0}."
+
+#. js-lingui-explicit-id
+msgid "import.row.settings_type"
+msgstr "The value in {column} does not fit this setting. Write true or false for a yes-or-no setting and a whole number for a number setting."
 
 #. js-lingui-explicit-id
 msgid "import.row.provider_unavailable"

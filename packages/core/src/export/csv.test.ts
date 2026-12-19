@@ -50,6 +50,18 @@ describe("templateCsv", () => {
     );
     expect(parseImportFile(textOf(templateCsv()))).toMatchObject({ ok: true });
   });
+
+  it("carries the channel id it is given in the example row, and the importer takes it", () => {
+    const id = "0192f0aa-0000-7000-8000-000000000001";
+    const parsed = parseImportFile(textOf(templateCsv(id)));
+    expect(parsed.ok && parsed.rows[0]?.cells.channels).toBe(id);
+    expect(templateCsv(id)).not.toContain("00000000-0000-7000-8000-000000000000");
+  });
+
+  it("carries the placeholder id when it is given none", () => {
+    const parsed = parseImportFile(textOf(templateCsv()));
+    expect(parsed.ok && parsed.rows[0]?.cells.channels).toBe("00000000-0000-7000-8000-000000000000");
+  });
 });
 
 describe("errorsCsv with the new columns", () => {

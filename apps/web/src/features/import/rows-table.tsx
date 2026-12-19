@@ -236,7 +236,7 @@ function RowLine({ workspace, base, job, row, editable, onSaved, onStale }: Line
               <Trans id="import.rows.valid">Valid</Trans>
               {row.slot_reason === null ? null : (
                 <span className="block text-text-muted" data-testid="import-row-slot-reason">
-                  <RowReason reason={row.slot_reason} />
+                  <RowReason issue={{ reason: row.slot_reason, column: "" }} />
                 </span>
               )}
             </>
@@ -244,7 +244,7 @@ function RowLine({ workspace, base, job, row, editable, onSaved, onStale }: Line
             <ul>
               {problems.map((problem) => (
                 <li key={`${problem.column}-${problem.reason}`} data-testid="import-row-reason">
-                  <RowReason reason={problem.reason} form={"form" in problem ? problem.form : undefined} />
+                  <RowReason issue={problem} />
                 </li>
               ))}
             </ul>

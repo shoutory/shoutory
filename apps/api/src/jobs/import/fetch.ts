@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { IMPORT_LIMITS } from "@shoutory/core/import/csv";
+import { IMPORT_LIMITS } from "@shoutory/core/import/columns";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";

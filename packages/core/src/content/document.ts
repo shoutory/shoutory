@@ -181,19 +181,26 @@ export interface SettingsIssue {
   variant: number;
   key: string;
   reason: "undeclared" | "type";
+  /** The values the channel takes for the key, when it lists them and the value is not one. */
+  allowed?: readonly string[];
 }
 
-// The channel's `providerDefault` map arrives as a plain record keyed by the lower-case channel id, so core imports
-// nothing from the provider package.
+// The channel's `providerDefault` and `settingsAllowed` maps arrive as plain records keyed by the lower-case channel id,
+// so core imports nothing from the provider package.
 export function settingsIssues(
   draft: Draft,
   providerDefaults: Readonly<Record<string, Readonly<Record<string, string | number | boolean>>>>,
+  allowedValues: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>,
 ): SettingsIssue[] {
   return draft.variants.flatMap((variant, index) => {
-    const declared = providerDefaults[variant.channel_id.toLowerCase()] ?? {};
+    const id = variant.channel_id.toLowerCase();
+    const declared = providerDefaults[id] ?? {};
     return Object.entries(variant.settings).flatMap(([key, value]): SettingsIssue[] => {
       if (!Object.hasOwn(declared, key)) return [{ variant: index, key, reason: "undeclared" }];
-      return typeof value === typeof declared[key] ? [] : [{ variant: index, key, reason: "type" }];
+      if (typeof value !== typeof declared[key]) return [{ variant: index, key, reason: "type" }];
+      const allowed = allowedValues[id]?.[key];
+      if (allowed === undefined || allowed.includes(String(value))) return [];
+      return [{ variant: index, key, reason: "type", allowed }];
     });
   });
 }

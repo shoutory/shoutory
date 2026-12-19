@@ -1,6 +1,8 @@
 import { countText } from "@shoutory/core/counting";
+import { SealedSecret } from "@shoutory/core/crypto";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { describe, expect, it } from "vitest";
+import { createMastodonAdapter } from "./adapter.js";
 import { mastodonManifest } from "./manifest.js";
 
 describe("the manifest of the instance provider", () => {
@@ -48,4 +50,31 @@ describe("the manifest of the instance provider", () => {
       expect(limit.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     },
   );
+});
+
+describe("the visibilities of the instance provider", () => {
+  it("are listed in the manifest, and the adapter takes exactly those", async () => {
+    const parsed = manifestSchema.parse(mastodonManifest);
+    const allowed = parsed.settingsAllowed?.visibility ?? [];
+    expect(allowed).toEqual(["default", "public", "unlisted", "private"]);
+    expect(allowed).toContain(parsed.providerDefault?.visibility);
+    const fetch: typeof globalThis.fetch = async () => Response.json({ id: "1090000000000001" });
+    const accepted = async (visibility: string) =>
+      (
+        await createMastodonAdapter().commit(
+          { fetch, now: () => new Date("2026-11-27T00:00:00Z") },
+          {
+            idempotencyKey: `visibility-${visibility}`,
+            text: "hello",
+            settings: { visibility },
+            account: {
+              accessToken: new SealedSecret("token-for-visibility"),
+              instanceHost: "social.example",
+            },
+          },
+        )
+      ).ok;
+    const answers = await Promise.all([...allowed, "direct"].map(accepted));
+    expect(answers).toEqual([...allowed.map(() => true), false]);
+  });
 });

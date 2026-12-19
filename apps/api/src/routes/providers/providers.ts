@@ -31,6 +31,19 @@ function composerLimits({ manifest }: HealthProvider) {
   };
 }
 
+// The settings a post may carry, by key, so a client can state a value's type and the values a text setting takes.
+function declaredSettings({ manifest }: HealthProvider) {
+  const { providerDefault = {}, settingsAllowed = {} } = manifest;
+  return Object.entries(providerDefault)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, fallback]) => ({
+      key,
+      type: typeof fallback,
+      default: fallback,
+      allowed: settingsAllowed[key] ?? null,
+    }));
+}
+
 // What a person pastes instead of authorizing, for the providers whose credential is a secret they hold.
 const secretKind = ({ manifest }: HealthProvider) =>
   manifest.auth.method === "bot_token" || manifest.auth.method === "webhook_url"
@@ -87,6 +100,7 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
         limits: composerLimits(provider),
         follow_up_roles: provider.manifest.followUpRoles,
         mention_syntax: provider.manifest.mentionSyntax?.template ?? null,
+        settings: declaredSettings(provider),
       })),
   });
   defineRoute(app, {

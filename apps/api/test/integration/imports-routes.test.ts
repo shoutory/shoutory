@@ -20,6 +20,7 @@ type User = { id: string; cookie: string };
 const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
   providerDefault: { max_length: 280, sensitive: false, tag: "x" },
+  settingsAllowed: { tag: ["x", "y"] },
 });
 const adapter = createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" });
 const providers = { fixture_oauth: { adapter, manifest } };
@@ -211,7 +212,6 @@ const ROUTES: Route[] = [
   { name: "template", method: "GET", path: () => "/imports/template.csv", write: false },
   { name: "job", method: "GET", path: (job) => `/imports/${job}`, write: false },
   { name: "rows", method: "GET", path: (job) => `/imports/${job}/rows`, write: false },
-  { name: "errors file", method: "GET", path: (job) => `/imports/${job}/errors.csv`, write: false },
   { name: "validate", method: "POST", path: (job) => `/imports/${job}/validate`, write: true },
   { name: "commit", method: "POST", path: (job) => `/imports/${job}/commit`, write: true },
   { name: "cancel", method: "DELETE", path: (job) => `/imports/${job}`, write: true },
@@ -555,8 +555,81 @@ describe("the job", () => {
   });
 });
 
-describe("the template and the error file", () => {
-  it("the template is a downloadable CSV with a fixed name, no sniffing and a byte order mark", async () => {
+const PLACEHOLDER = "00000000-0000-7000-8000-000000000000";
+const templateFor = async (who: User, workspace: string) => {
+  const answer = await send(who, "GET", `${base(workspace)}/imports/template.csv`);
+  return { answer, text: new TextDecoder().decode(new Uint8Array(await answer.arrayBuffer())) };
+};
+const lonely = async (states: readonly string[]) => {
+  const owner = await signedUser(fx, `import-lone-${++counter}`);
+  const workspace = await seedWorkspace(fx, await seedOrganization(fx, owner.id));
+  await addWorkspaceMember(fx, workspace, owner.id, "owner");
+  const ids: string[] = [];
+  for (const state of states)
+    ids.push(await seedChannel(fx, workspace, state, `import-lone-${++counter}`, "fixture_oauth"));
+  return { owner, workspace, ids };
+};
+
+describe("the channel id in the example row of the template", () => {
+  it("is the first connected channel of the workspace for a caller who may view channels", async () => {
+    const { text } = await templateFor(user("editor"), ws);
+    expect(text).toContain(channel);
+    expect(text).not.toContain(PLACEHOLDER);
+  });
+
+  it("is the placeholder for a caller who holds posts.view and not channels.view", async () => {
+    const { text } = await templateFor(user("viewer"), ws);
+    expect(text).toContain(PLACEHOLDER);
+    expect(text).not.toContain(channel);
+  });
+
+  it("is the placeholder for a member of a custom role that holds posts.view and not channels.view", async () => {
+    const member = await signedUser(fx, `import-custom-${++counter}`);
+    await fx.admin(async (client) => {
+      const role = await client.query(
+        "INSERT INTO app.roles (workspace_id, key, name, permissions) VALUES ($1, $2, 'posts only', $3) RETURNING id",
+        [ws, `custom_${randomUUID().replaceAll("-", "").slice(-25)}`, ["posts.view"]],
+      );
+      await client.query(
+        "INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)",
+        [ws, member.id, role.rows[0].id],
+      );
+    });
+    const { answer, text } = await templateFor(member, ws);
+    expect(answer.status).toBe(200);
+    expect(text).toContain(PLACEHOLDER);
+    expect(text).not.toContain(channel);
+  });
+
+  it("never names a channel of another workspace", async () => {
+    const mine = await templateFor(user("foreign"), other);
+    expect(mine.text).toContain(theirChannel);
+    expect(mine.text).not.toContain(channel);
+    expect((await templateFor(user("editor"), ws)).text).not.toContain(theirChannel);
+  });
+
+  it("is the placeholder when the workspace holds only channels that are not connected", async () => {
+    const { owner, workspace, ids } = await lonely(["disabled"]);
+    const { text } = await templateFor(owner, workspace);
+    expect(text).toContain(PLACEHOLDER);
+    expect(ids.some((id) => text.includes(id))).toBe(false);
+  });
+
+  it("skips a channel that is not connected and takes the first one that is", async () => {
+    const { owner, workspace, ids } = await lonely(["disabled", "connected"]);
+    const { text } = await templateFor(owner, workspace);
+    expect(text).toContain(ids[1] as string);
+    expect(text).not.toContain(ids[0] as string);
+  });
+
+  it.each(["editor", "viewer"])("is sent to %s with a private, no-store cache rule", async (seat) => {
+    const { answer } = await templateFor(user(seat), ws);
+    expect(answer.headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
+describe("the template file", () => {
+  it("is a downloadable CSV with a fixed name, no sniffing and a byte order mark", async () => {
     const answer = await send(user("viewer"), "GET", `${base(ws)}/imports/template.csv`);
     expect([
       answer.status,
@@ -570,35 +643,6 @@ describe("the template and the error file", () => {
       'attachment; filename="shoutory-posts-template.csv"',
     ]);
     expect(startsWithBom(new Uint8Array(await answer.arrayBuffer()))).toBe(true);
-  });
-
-  it("the error file has a fixed name, the failing rows with their reasons, and uploads again once fixed", async () => {
-    const job = await staged(user("editor"), ws, file(line({ text: "=SUM(1)", local_date: "2000-01-01" })));
-    await validate(user("editor"), job);
-    const answer = await send(user("editor"), "GET", `${base(ws)}/imports/${job}/errors.csv`);
-    expect([
-      answer.status,
-      answer.headers.get("content-type"),
-      answer.headers.get("x-content-type-options"),
-      answer.headers.get("content-disposition"),
-    ]).toEqual([
-      200,
-      "text/csv; charset=utf-8",
-      "nosniff",
-      'attachment; filename="shoutory-import-errors.csv"',
-    ]);
-    const bytes = new Uint8Array(await answer.arrayBuffer());
-    expect(startsWithBom(bytes)).toBe(true);
-    const text = new TextDecoder().decode(bytes);
-    expect(text).toContain("'=SUM(1)");
-    expect(text).toContain("in_the_past");
-    const again = await upload(user("editor"), ws, text.replace("2000-01-01", "2031-07-01"));
-    expect(again.status).toBe(201);
-    const fixed = (await dataOf(again)).id as string;
-    expect(await dataOf(await validate(user("editor"), fixed))).toMatchObject({ valid: 1, invalid: 0 });
-    expect((await rowsOf(user("editor"), fixed))[0]?.raw).toMatchObject({ text: "=SUM(1)" });
-    expect((await send(user("editor"), "GET", `${base(ws)}/imports/${fixed}/errors.csv`)).status).toBe(200);
-    expect(await dataOf(await commit(user("editor"), fixed))).toMatchObject({ state: "done", imported: 1 });
   });
 });
 
@@ -882,13 +926,6 @@ const SERVER_REASONS: [string, () => Promise<Partial<Record<string, string>>>, s
   ["text over the channel's count", async () => ({ text: "x".repeat(501) }), "text_too_long"],
   ["no text and no medium", async () => ({ text: "" }), "text_or_media_required"],
   [
-    "more media than the channel takes",
-    async () => ({
-      media_ids: (await Promise.all([1, 2, 3, 4, 5].map(() => plantMedium("ready")))).join(";"),
-    }),
-    "media_unavailable",
-  ],
-  [
     "an image and a video in one post",
     async () => ({
       media_ids: [await plantMedium("ready"), await plantMedium("ready", "video/mp4")].join(";"),
@@ -916,6 +953,33 @@ describe("what the server finds wrong in a row", () => {
     ]);
   });
 
+  // The fixture channel takes 4 files. A file a link became counts like one written as an id.
+  it.each([
+    ["written as ids", false],
+    ["fetched from links", true],
+  ])("more files than the channel takes, %s, names the channel and its limit", async (_how, fetched) => {
+    const ids = await Promise.all([1, 2, 3, 4, 5].map(() => plantMedium("ready")));
+    const job = await staged(
+      user("editor"),
+      ws,
+      file(line({ text: "ok", ...(fetched ? {} : { media_ids: ids.join(";") }) })),
+    );
+    if (fetched) {
+      await fx.admin((client) =>
+        client.query("UPDATE app.import_rows SET media = $2::uuid[] WHERE job_id = $1", [job, ids]),
+      );
+    }
+    expect(await dataOf(await validate(user("editor"), job))).toMatchObject({ valid: 0, invalid: 1 });
+    expect((await rowsOf(user("editor"), job, "?only=invalid"))[0]?.errors).toEqual([
+      expect.objectContaining({
+        reason: "media_too_many",
+        column: "media_ids",
+        channel_id: channel,
+        limit: 4,
+      }),
+    ]);
+  });
+
   it("a row with two channels in one cell makes one post scheduled on both", async () => {
     const second = await seedChannel(fx, ws, "connected", `import-two-${++counter}`, "fixture_oauth");
     const job = await staged(
@@ -935,6 +999,25 @@ const edit = (job: string, row: number, version: number, cells: Record<string, s
     "content-type": "application/json",
     "if-match": `"${version}"`,
   });
+
+// The fixture declares `sensitive` as a boolean and `tag` as text with two allowed values.
+describe("the setting columns of a file", () => {
+  const settingFile = (sensitive: string, tag: string) =>
+    [`${HEADER},setting.sensitive,setting.tag`, `${line({})},${sensitive},${tag}`].join("\n");
+  it.each([
+    ["a boolean written true", "true", "", []],
+    [
+      "a value outside the allowed list",
+      "",
+      "z",
+      [expect.objectContaining({ reason: "settings_type", column: "setting.tag", allowed: ["x", "y"] })],
+    ],
+  ])("%s", async (_what, sensitive, tag, errors) => {
+    const job = await staged(user("editor"), ws, settingFile(sensitive, tag));
+    await validate(user("editor"), job);
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ valid: errors.length === 0, errors });
+  });
+});
 
 describe("the link column", () => {
   it("is counted with the text it stays at the end of", async () => {

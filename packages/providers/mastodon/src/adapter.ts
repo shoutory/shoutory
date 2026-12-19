@@ -448,8 +448,12 @@ const createdStatus = z.object({ id: z.string().min(1).max(64), url: z.string().
 
 // What the instance takes besides the text (docs.joinmastodon.org/methods/statuses/, read 2026-11-27). `direct` is not
 // offered: a direct status is a message to named people, which this product does not publish.
+const VISIBILITIES: readonly string[] = mastodonManifest.settingsAllowed?.visibility ?? [];
 const postSettings = z.object({
-  visibility: z.enum(["default", "public", "unlisted", "private"]).optional(),
+  visibility: z
+    .string()
+    .refine((value) => VISIBILITIES.includes(value))
+    .optional(),
   sensitive: z.boolean().optional(),
   spoiler_text: z.string().max(10_000).optional(),
 });

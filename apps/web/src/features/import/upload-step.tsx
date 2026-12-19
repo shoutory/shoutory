@@ -251,7 +251,7 @@ export function UploadStep({ workspace, canEdit, channels, onStage, kept }: Prop
       )}
       {kept === undefined ? null : <Kept count={kept} />}
       {failure ? <Failure failure={failure} onOpen={open} /> : null}
-      <HelpPanel channels={channels} />
+      <HelpPanel workspace={workspace} channels={channels} />
     </section>
   );
 }

@@ -99,6 +99,17 @@ const rowOf = async (job: string) =>
       (await client.query("SELECT errors, commit_error FROM app.import_rows WHERE job_id = $1", [job]))
         .rows[0],
   );
+// What a person is told of the rows: the reasons and nothing the row's own cells hold, the links included.
+const rowsAnswer = async (job: string): Promise<string> => {
+  const answer = await fx.app.request(
+    `/api/v1/workspaces/${ws}/imports/${job}/rows?only=invalid`,
+    { headers: { ...WEB, cookie: editor.cookie } },
+    { incoming: { socket: { remoteAddress: "192.0.2.9" } } },
+  );
+  const items = ((await answer.json()) as { data: { items: { errors: unknown; commit_error: unknown }[] } })
+    .data.items;
+  return JSON.stringify(items.map(({ errors, commit_error }) => ({ errors, commit_error })));
+};
 const mediaOf = async (workspace: string) =>
   fx.admin(
     async (client) =>
@@ -125,17 +136,24 @@ describe("a link the egress policy refuses", () => {
       await run(job);
       const row = await rowOf(job);
       expect(row.errors).toEqual([{ reason: "address_not_allowed", column: "media_urls" }]);
-      const file = await fx.app.request(
-        `/api/v1/workspaces/${ws}/imports/${job}/errors.csv`,
-        { headers: { ...WEB, cookie: editor.cookie } },
-        { incoming: { socket: { remoteAddress: "192.0.2.9" } } },
-      );
-      const text = [JSON.stringify(row), lines.join("\n"), await file.text()].join("\n");
+      const text = [JSON.stringify(row), lines.join("\n"), await rowsAnswer(job)].join("\n");
       expect(leaks(text, [CANARY, new URL(url).host])).toEqual([]);
       expect(text).not.toMatch(/"class"|blocked_|invalid_url/);
       expect(await mediaOf(ws)).toBe(0);
     },
   );
+
+  it("a row of ten distinct links gives the one fixed reason, and nothing of any link in a row, log or answer", async () => {
+    lines.length = 0;
+    const urls = Array.from({ length: 10 }, (_, at) => `https://10.0.0.${at + 1}/${CANARY}?token=${CANARY}`);
+    const job = await plantJob(ws, urls.join(";"));
+    await run(job);
+    const row = await rowOf(job);
+    expect(row.errors).toEqual([{ reason: "address_not_allowed", column: "media_urls" }]);
+    const text = [JSON.stringify(row), lines.join("\n"), await rowsAnswer(job)].join("\n");
+    expect(leaks(text, [CANARY, "10.0.0."])).toEqual([]);
+    expect(await mediaOf(ws)).toBe(0);
+  });
 
   it("a redirect to a private address is refused with the same reason and no medium", async () => {
     const job = await plantJob(ws, `https://public.example.test/${CANARY}`);
@@ -199,18 +217,24 @@ describe("the bounds of a row's links", () => {
 
   it.each([
     [
-      "more than four links",
-      Array.from({ length: 5 }, (_, at) => `https://cdn.example.test/${at}.png`),
+      "more than ten links, fetched 0 times",
+      Array.from({ length: 11 }, (_, at) => `https://cdn.example.test/${at}.png`),
       0,
       "too_many_media_urls",
     ],
     [
-      "the same link twice",
+      "ten links, fetched 10 times",
+      Array.from({ length: 10 }, (_, at) => `https://cdn.example.test/${at}.png`),
+      10,
+      null,
+    ],
+    [
+      "the same link twice, fetched once",
       ["https://cdn.example.test/same.png", "https://cdn.example.test/same.png"],
       1,
       null,
     ],
-  ])("a row with %s is fetched %i time(s)", async (_name, urls, calls, reason) => {
+  ])("a row with %s", async (_name, urls, calls, reason) => {
     const job = await plantJob(ws, urls.join(";"));
     let asked = 0;
     await run(job, ws, async () => {
@@ -238,6 +262,33 @@ describe("the bounds of a row's links", () => {
     );
     await run(job, ws, served);
     expect((await rowOf(job)).errors).toEqual([{ reason: "budget_exceeded", column: "media_urls" }]);
+  });
+});
+
+describe("a row of ten links at the cap of pending uploads", () => {
+  const served = async () => ({ status: 200, headers: {}, body: new Uint8Array(await png()) });
+
+  it("gives pending_uploads_full when the workspace holds a hundred pending uploads", async () => {
+    const urls = Array.from({ length: 10 }, (_, at) => `https://cdn.example.test/pending-${at}.png`);
+    const job = await plantJob(ws, urls.join(";"));
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.media_assets (workspace_id, object_key, file_name, source, created_by, state)
+         SELECT $1::uuid, 'ws/' || $1::text || '/' || gen_random_uuid()::text || '/1/original', 'gone.png', 'upload',
+           $2::uuid, 'pending_upload' FROM generate_series(1, 100)`,
+        [ws, editor.id],
+      ),
+    );
+    try {
+      await run(job, ws, served);
+      expect((await rowOf(job)).errors).toEqual([{ reason: "pending_uploads_full", column: "media_urls" }]);
+    } finally {
+      await fx.admin((client) =>
+        client.query("DELETE FROM app.media_assets WHERE workspace_id = $1 AND state = 'pending_upload'", [
+          ws,
+        ]),
+      );
+    }
   });
 });
 

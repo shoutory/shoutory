@@ -1090,6 +1090,26 @@ describe("the media of a scheduled post", () => {
     if (status === 422) expect((await errorOf(answered))?.details?.reason).toBe("media_unavailable");
     expect((await stateOf(p)).variants[0]?.schedule_state).toBe(status === 200 ? "scheduled" : "draft");
   });
+
+  // A draft saved before the channel's limit fell can hold more files than the limit now allows.
+  it("more files than the channel takes answers variant_invalid naming the channel and its limit", async () => {
+    const p = await planted("too many files");
+    const media = Array.from({ length: 5 }, () => ({ media_id: randomUUID(), alt_text: null, crop: null }));
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        "UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb) WHERE id = $1",
+        [p.version, JSON.stringify(media)],
+      );
+      await client.query("COMMIT");
+    });
+    const error = await errorOf(await scheduleVia("schedule", p));
+    expect([error?.details?.reason, error?.details?.issues]).toEqual([
+      "variant_invalid",
+      [{ variant: 0, key: "media", reason: "too_many", channel_id: channel, limit: 4 }],
+    ]);
+  });
 });
 
 describe("what a schedule does to the post", () => {

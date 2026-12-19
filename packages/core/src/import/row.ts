@@ -1,5 +1,5 @@
 import { zoneIsKnown } from "../time/resolve-local.js";
-import { type Cells, type Column, IMPORT_LIMITS, isSettingColumn, type SettingColumn } from "./csv.js";
+import { type Cells, type Column, IMPORT_LIMITS, isSettingColumn, type SettingColumn } from "./columns.js";
 
 export type RowReason =
   | "channels_required"
@@ -113,6 +113,22 @@ function settingsOf(cells: Cells): Record<string, string> {
   return Object.fromEntries(
     found.map(([name, value]) => [name.slice("setting.".length), String(value).trim()]),
   );
+}
+
+const typed = (cell: string, declared: string | number | boolean | undefined): string | number | boolean => {
+  if (typeof declared === "boolean" && /^(true|false)$/i.test(cell)) return cell.toLowerCase() === "true";
+  if (typeof declared === "number" && /^-?\d+$/.test(cell) && Number.isSafeInteger(Number(cell))) {
+    return Number(cell);
+  }
+  return cell;
+};
+
+/** Each cell of a setting read as the type the channel declares for it; a cell that does not fit stays text. */
+export function typeSettings(
+  settings: Readonly<Record<string, string>>,
+  declared: Readonly<Record<string, string | number | boolean>>,
+): Record<string, string | number | boolean> {
+  return Object.fromEntries(Object.entries(settings).map(([key, cell]) => [key, typed(cell, declared[key])]));
 }
 
 function mediaOf(cell: string, context: RowContext, issues: RowIssue[]): string[] {

@@ -1,4 +1,4 @@
-import { type Cells, COLUMNS, isSettingColumn, type SettingColumn } from "../import/csv.js";
+import { type Cells, COLUMNS, isSettingColumn, type SettingColumn } from "../import/columns.js";
 
 const BOM = String.fromCodePoint(0xfeff);
 // A spreadsheet reads a cell that starts with one of these as a formula.
@@ -44,8 +44,10 @@ const EXAMPLE: Cells = {
   media_urls: "",
 };
 
-export function templateCsv(): string {
-  return writeCsv(COLUMNS, [COLUMNS.map((name) => EXAMPLE[name])]);
+/** The template with its one example row; `channelId` is written into it in place of the zero id. */
+export function templateCsv(channelId?: string): string {
+  const example = channelId === undefined ? EXAMPLE : { ...EXAMPLE, channels: channelId };
+  return writeCsv(COLUMNS, [COLUMNS.map((name) => example[name])]);
 }
 
 export interface FailedRow {

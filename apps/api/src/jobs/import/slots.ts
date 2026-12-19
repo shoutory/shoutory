@@ -1,4 +1,4 @@
-import type { Cells } from "@shoutory/core/import/csv";
+import type { Cells } from "@shoutory/core/import/columns";
 import { instantText, openSlots, QUEUE_LIMITS } from "@shoutory/core/queue";
 import { localOf } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";

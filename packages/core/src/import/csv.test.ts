@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { IMPORT_LIMITS, parseImportFile } from "./csv.js";
+import { IMPORT_LIMITS } from "./columns.js";
+import { parseImportFile } from "./csv.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const HEADER = "channels,local_date,local_time,text";

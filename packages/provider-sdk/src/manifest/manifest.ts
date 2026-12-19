@@ -114,6 +114,9 @@ const manifestShape = z.strictObject({
   providerDefault: z
     .record(name, z.union([z.string().max(256), z.number().refine(Number.isSafeInteger), z.boolean()]))
     .optional(),
+  // The values a text setting may take, by key: the adapter takes exactly these, an import and a save refuse any other,
+  // and the default of the key must be one of them.
+  settingsAllowed: z.record(name, z.array(z.string().max(256)).min(1).max(32)).optional(),
   followUpRoles: z.array(z.enum(["thread_reply", "first_comment"])).max(2),
   leaseSeconds: z.strictObject({
     prepare: leaseSeconds,
@@ -264,6 +267,20 @@ function capabilityIssues(manifest: ManifestShape): CrossFieldIssue[] {
   return issues;
 }
 
+function allowedIssues({ settingsAllowed = {}, providerDefault = {} }: ManifestShape): CrossFieldIssue[] {
+  return Object.entries(settingsAllowed).flatMap(([key, allowed]) => {
+    const fallback = providerDefault[key];
+    return typeof fallback === "string" && allowed.includes(fallback)
+      ? []
+      : [
+          {
+            path: ["settingsAllowed", key],
+            message: "the default of a setting is one of its allowed values",
+          },
+        ];
+  });
+}
+
 function versionIssues({ apiVersions }: ManifestShape): CrossFieldIssue[] {
   return apiVersions.flatMap((version, index) =>
     version.sunset !== undefined && version.sunset < version.introduced
@@ -281,6 +298,7 @@ export const manifestSchema = manifestShape.superRefine((manifest, context) => {
   const issues = [
     ...capabilityIssues(manifest),
     ...versionIssues(manifest),
+    ...allowedIssues(manifest),
     ...declaredActionIssues(manifest),
     ...resendIssues(manifest),
     ...hostSourceIssues(manifest),

@@ -1,4 +1,4 @@
-import type { Cells } from "@shoutory/core/import/csv";
+import type { Cells } from "@shoutory/core/import/columns";
 import { instantText } from "@shoutory/core/queue";
 import type { TenantTx } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";

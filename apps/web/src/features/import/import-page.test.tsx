@@ -12,16 +12,46 @@ import {
   settle,
   type,
 } from "../../../test/support/app";
-import { byId, type Call, CH, CHANNELS, stubComposerApi } from "../../../test/support/composer-api";
+import {
+  byId,
+  type Call,
+  CH,
+  CHANNELS,
+  PROVIDER_LIST,
+  stubComposerApi,
+} from "../../../test/support/composer-api";
 
 // The three steps of the CSV import and the states of each. A viewer reads the help and the template and is offered
 // no upload. The screen has no drag, so there is no drag alternative to test.
+let restoreDownload: (() => void) | undefined;
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
+  restoreDownload?.();
+  restoreDownload = undefined;
   closeApp();
 });
+
+// The error file is built in the browser and handed over as a download: the blob and the name it is saved under.
+function captureDownload() {
+  const blobs: Blob[] = [];
+  const names: string[] = [];
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = (blob) => {
+    blobs.push(blob as Blob);
+    return "blob:error-file";
+  };
+  URL.revokeObjectURL = () => undefined;
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    names.push(this.download);
+  });
+  restoreDownload = () => {
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+  };
+  return { blobs, names };
+}
 
 const JOB = "0190a000-0000-7000-8000-0000000009a1";
 const RAW = { channels: CH.short, time_zone: "", fold: "", media_ids: "", labels: "", campaign: "" };
@@ -62,6 +92,7 @@ interface Setup {
   job?: () => Answer;
   commit?: () => Answer;
   channels?: () => Response;
+  providers?: () => Response;
   answer?: (call: Call) => Answer;
 }
 
@@ -109,6 +140,7 @@ function importApi(setup: Setup) {
 async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   const stub = stubComposerApi({
     channelList: setup.channels ?? (() => channelPage(CHANNELS, null, [])),
+    ...(setup.providers === undefined ? {} : { providers: setup.providers }),
     mediaList: () => mediaPage([mediaRow()]),
     ...(setup.role === undefined ? {} : { workspaces: roleOf(setup.role) }),
     answer: importApi(setup),
@@ -152,7 +184,7 @@ describe("the first step", () => {
     expect(byId("import-template")?.getAttribute("href")).toBe("/api/v1/workspaces/w1/imports/template.csv");
     expect(byId("import-template")?.hasAttribute("download")).toBe(true);
     expect(document.querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe(".csv,text/csv");
-    expect(document.querySelectorAll('[data-testid="import-columns"] tbody tr')).toHaveLength(9);
+    expect(document.querySelectorAll('[data-testid="import-columns"] tbody tr')).toHaveLength(15);
     expect(byId("import-channel-ids")?.textContent).toContain(CH.short);
     expect(byId("import-channel-ids")?.textContent).toContain("Short One");
     expect(text()).toContain("CSV UTF-8");
@@ -207,9 +239,7 @@ describe("the review", () => {
     expect(rows[2]?.textContent).toContain("A label name does not exist.");
     expect(text()).not.toContain("bad_date");
     expect(byId("import-commit")?.textContent).toBe("Import 1 valid row");
-    expect(byId("import-errors")?.getAttribute("href")).toBe(
-      `/api/v1/workspaces/w1/imports/${JOB}/errors.csv`,
-    );
+    expect(byId("import-errors")?.tagName).toBe("BUTTON");
   });
 
   it("the filter reads only the rows with a problem", async () => {
@@ -777,5 +807,356 @@ describe("attaching files to a row in the edit", () => {
     }
     await press("import-edit-save");
     expect(sentCells(stub).media_ids).toBe(MEDIUM);
+  });
+});
+
+const providersWith = (settings: Record<string, unknown[]>) => () =>
+  json({ data: PROVIDER_LIST.map((one) => ({ ...one, settings: settings[one.id] ?? [] })) });
+const DECLARED = {
+  short_net: [
+    { key: "visibility", type: "string", default: "default", allowed: ["default", "public", "private"] },
+    { key: "sensitive", type: "boolean", default: false, allowed: null },
+  ],
+};
+const columnRow = (name: string) =>
+  [...document.querySelectorAll('[data-testid="import-columns"] tbody tr')].find(
+    (row) => row.querySelector("th")?.textContent === name,
+  );
+
+describe("the help lists every column of the template", () => {
+  const NAMES = [
+    "channels",
+    "local_date",
+    "local_time",
+    "text",
+    "time_zone",
+    "fold",
+    "media_ids",
+    "labels",
+    "campaign",
+    "link",
+    "title",
+    "alt_text",
+    "first_comment",
+    "media_urls",
+    "setting.<key>",
+  ];
+
+  it("names all fourteen columns and the setting columns, and marks only the channels as required", async () => {
+    await open();
+    const names = [...document.querySelectorAll('[data-testid="import-columns"] tbody th')].map(
+      (cell) => cell.textContent,
+    );
+    expect(names.sort()).toEqual([...NAMES].sort());
+    expect(columnRow("channels")?.querySelectorAll("td")[0]?.textContent).toBe("Required");
+    for (const name of ["local_date", "local_time", "text"]) {
+      expect(columnRow(name)?.querySelectorAll("td")[0]?.textContent).not.toBe("Required");
+    }
+  });
+
+  it("says a blank date and time takes the next free queue slot, and that a post needs text or a file", async () => {
+    await open();
+    expect(columnRow("local_date")?.textContent).toContain("next free");
+    expect(columnRow("text")?.textContent).toContain("file");
+  });
+
+  it.each(["link", "title", "alt_text", "first_comment", "media_urls", "setting.<key>"])(
+    "gives %s one example, written left to right",
+    async (name) => {
+      await open();
+      const example = columnRow(name)?.querySelector("code");
+      expect(example?.getAttribute("dir")).toBe("ltr");
+      expect(example?.textContent).not.toBe("");
+    },
+  );
+
+  it("shows the separator and a link in the example of media_urls", async () => {
+    await open();
+    expect(columnRow("media_urls")?.textContent).toContain(";");
+    expect(columnRow("media_urls")?.querySelector("code")?.textContent).toContain("https://");
+  });
+
+  it("lists all fifteen rows in Arabic too", async () => {
+    await open({}, "ar");
+    expect(document.querySelectorAll('[data-testid="import-columns"] tbody tr')).toHaveLength(15);
+  });
+});
+
+describe("the help lists the settings of each connected channel", () => {
+  it("names each channel with the keys it takes, their types, defaults and allowed values", async () => {
+    await open({ providers: providersWith(DECLARED) });
+    const list = byId("import-settings")?.textContent ?? "";
+    for (const part of [
+      "Short One",
+      "setting.visibility",
+      "public",
+      "private",
+      "setting.sensitive",
+      "true",
+      "false",
+    ]) {
+      expect(list).toContain(part);
+    }
+  });
+
+  it("leaves out a channel that declares no setting", async () => {
+    await open({ providers: providersWith(DECLARED) });
+    expect(byId("import-settings")?.textContent).not.toContain("Thread One");
+  });
+
+  it("says no connected channel takes a title or a first comment when none declares them", async () => {
+    await open({ providers: providersWith(DECLARED) });
+    for (const id of ["import-title-channels", "import-first-comment-channels"]) {
+      expect(byId(id)?.getAttribute("data-count")).toBe("0");
+      for (const channel of CHANNELS) expect(byId(id)?.textContent).not.toContain(channel.display_name);
+    }
+  });
+
+  it("names the connected channels whose provider declares a title or a first comment", async () => {
+    const declared = [{ key: "title", type: "string", default: "", allowed: null }];
+    await open({ providers: providersWith({ thread_net: declared }) });
+    expect(byId("import-title-channels")?.textContent).toContain("Thread One");
+    expect(byId("import-title-channels")?.textContent).not.toContain("Short One");
+    expect(byId("import-first-comment-channels")?.getAttribute("data-count")).toBe("0");
+  });
+
+  it("shows every column and the channel ids, and no settings list, when the providers cannot be read", async () => {
+    await open({ providers: () => json({ error: { code: "internal_error", requestId: "r" } }, 500) });
+    expect(document.querySelectorAll('[data-testid="import-columns"] tbody tr')).toHaveLength(15);
+    expect(byId("import-channel-ids")?.textContent).toContain(CH.short);
+    expect(byId("import-settings")).toBeNull();
+  });
+
+  it("shows no settings list when no channel is connected", async () => {
+    await open({ providers: providersWith(DECLARED), channels: () => channelPage([], null, []) });
+    expect(byId("import-settings")).toBeNull();
+    expect(text()).toContain("no channels yet");
+  });
+});
+
+const SENTENCES: [string, Record<string, unknown>, string[]][] = [
+  [
+    "too many files names the channel and its limit",
+    { reason: "media_too_many", column: "media_ids", channel_id: CH.short, limit: 7 },
+    ["Short One", "7"],
+  ],
+  [
+    "an undeclared setting names its column",
+    { reason: "settings_undeclared", column: "setting.colour" },
+    ["setting.colour"],
+  ],
+  [
+    "a setting of the wrong kind lists the allowed values",
+    { reason: "settings_type", column: "setting.visibility", allowed: ["default", "public", "private"] },
+    ["setting.visibility", "default", "public", "private"],
+  ],
+  [
+    "a setting of the wrong kind names its column",
+    { reason: "settings_type", column: "setting.sensitive" },
+    ["setting.sensitive"],
+  ],
+  ["too many links says ten", { reason: "too_many_media_urls", column: "media_urls" }, ["10"]],
+];
+const withProblems = (errors: unknown[]) => (call: Call) =>
+  call.method === "GET" && call.path.endsWith("/rows")
+    ? json({ data: { items: [{ ...ROWS[1], errors, valid: false }], next_cursor: null } })
+    : undefined;
+
+describe("the sentences of the new reasons", () => {
+  it.each(SENTENCES)("%s", async (_what, issue, parts) => {
+    await open({ answer: withProblems([issue]) });
+    await pick(csv());
+    const words = byId("import-row")?.textContent ?? "";
+    for (const part of parts) expect(words).toContain(part);
+    expect(words).not.toContain("at most 4");
+    expect(words).not.toContain(String(issue.reason));
+  });
+
+  it.each(SENTENCES)("%s, in Arabic", async (_what, issue, parts) => {
+    await open({ answer: withProblems([issue]) }, "ar");
+    await pick(csv());
+    const words = byId("import-row")?.textContent ?? "";
+    expect(words).toMatch(new RegExp(`[${String.fromCodePoint(0x600)}-${String.fromCodePoint(0x6ff)}]`));
+    for (const part of parts) expect(words).toContain(part);
+  });
+});
+
+const CANARY = "canary-error-file-1";
+const FAILED = [
+  {
+    ...ROWS[1],
+    raw: { ...RAW, local_date: "2031-6-1", local_time: "09:00", text: "=SUM(1)" },
+    media: [CANARY],
+    slot_queue: CANARY,
+  },
+  ROWS[2],
+  {
+    ...ROWS[1],
+    row_no: 4,
+    errors: [],
+    commit_error: "channel_not_connected",
+    raw: { ...RAW, local_date: "2031-06-02", local_time: "09:00", text: "Lost channel" },
+  },
+  {
+    ...ROWS[1],
+    row_no: 5,
+    errors: [{ reason: "a_reason_the_screen_does_not_know", column: "text" }],
+    raw: { ...RAW, local_date: "2031-06-02", local_time: "09:00", text: "Odd one" },
+  },
+];
+const pages =
+  (answer: (call: Call) => Answer = () => undefined) =>
+  (call: Call) => {
+    if (call.method !== "GET" || !call.path.endsWith("/rows") || call.query.get("only") !== "invalid") {
+      return undefined;
+    }
+    return answer(call) ?? json({ data: { items: FAILED, next_cursor: null } });
+  };
+const built = async (file: ReturnType<typeof captureDownload>) => (await file.blobs[0]?.text()) ?? "";
+
+describe("the error file", () => {
+  it("is built from the rows with problems, in the user's language, with the formula start neutralised and no code", async () => {
+    const file = captureDownload();
+    const stub = await upload({ answer: pages() });
+    await press("import-errors");
+    const asked = calls(stub, "GET", "/rows").map(
+      ([url]) => new URL(String(url), "http://x.invalid").searchParams,
+    );
+    const query = asked.find((one) => one.get("only") === "invalid");
+    expect(Number(query?.get("limit"))).toBeLessThanOrEqual(100);
+    const csvText = await built(file);
+    expect(csvText.codePointAt(0)).toBe(0xfeff);
+    expect(csvText).toContain("'=SUM(1)");
+    expect(csvText).toContain("Write the date as YYYY-MM-DD.");
+    expect(csvText).toContain("A label name does not exist.");
+    expect(csvText).not.toContain(CANARY);
+    for (const code of ["bad_date", "unknown_label", "channel_not_connected"]) {
+      expect(csvText).not.toContain(code);
+    }
+    expect(file.names).toEqual(["shoutory-import-errors.csv"]);
+  });
+
+  it("says a row that failed at the commit with the sentence of its reason, and an unknown reason with the general one", async () => {
+    const file = captureDownload();
+    await upload({ answer: pages() });
+    await press("import-errors");
+    const csvText = await built(file);
+    expect(csvText).toContain("A channel is not connected. Reconnect it first.");
+    expect(csvText).toContain("This row cannot be imported.");
+    expect(csvText).not.toContain("a_reason_the_screen_does_not_know");
+  });
+
+  it("is written in Arabic when the screen is", async () => {
+    const file = captureDownload();
+    await open({ answer: pages() }, "ar");
+    await pick(csv());
+    await press("import-errors");
+    expect(await built(file)).toContain("اسم تسمية غير موجود.");
+  });
+
+  it("follows the cursor of the rows to the last page", async () => {
+    const file = captureDownload();
+    const stub = await upload({
+      answer: pages((call) =>
+        call.query.get("cursor") === null
+          ? json({ data: { items: FAILED.slice(0, 2), next_cursor: 3 } })
+          : json({ data: { items: FAILED.slice(2), next_cursor: null } }),
+      ),
+    });
+    await press("import-errors");
+    const asked = calls(stub, "GET", "/rows").map(([url]) => String(url));
+    expect(asked.some((url) => url.includes("only=invalid") && url.includes("cursor=3"))).toBe(true);
+    const csvText = await built(file);
+    expect([csvText.includes("Odd one"), csvText.includes("No label")]).toEqual([true, true]);
+  });
+});
+
+describe("the error file for rows that are hard to write", () => {
+  it("neutralises a formula start in a sentence that opens with a channel name", async () => {
+    const file = captureDownload();
+    const formula = { ...(CHANNELS[0] as object), display_name: "=cmd", nickname: null };
+    const tooMany = { reason: "media_too_many", column: "media_ids", channel_id: CH.short, limit: 3 };
+    const items = [{ ...FAILED[0], errors: [tooMany] }];
+    await upload({
+      channels: () => channelPage([formula as (typeof CHANNELS)[number]], null, []),
+      answer: pages(() => json({ data: { items, next_cursor: null } })),
+    });
+    await press("import-errors");
+    const csvText = await built(file);
+    expect(csvText).toContain("'=cmd takes at most 3 files");
+    expect(csvText).not.toContain(",=cmd");
+  });
+
+  it("gives no file and says it failed when the rows never end", async () => {
+    const file = captureDownload();
+    await upload({
+      answer: pages(() => json({ data: { items: FAILED.slice(0, 1), next_cursor: 3 } })),
+    });
+    await press("import-errors");
+    expect(file.blobs).toHaveLength(0);
+    expect(byId("import-errors-failed")?.getAttribute("role")).toBe("alert");
+  });
+});
+
+describe("the buttons of the error file", () => {
+  it("is busy while the rows are read and gives the file only when they all were", async () => {
+    const file = captureDownload();
+    const hold: { release: () => void } = { release: () => undefined };
+    await upload({
+      answer: pages(
+        () =>
+          new Promise<Response>((resolve) => {
+            hold.release = () => resolve(json({ data: { items: FAILED, next_cursor: null } }));
+          }),
+      ),
+    });
+    await press("import-errors");
+    expect(byId("import-errors")?.getAttribute("aria-busy")).toBe("true");
+    expect(file.blobs).toHaveLength(0);
+    await act(async () => hold.release());
+    await settle();
+    expect([byId("import-errors")?.getAttribute("aria-busy"), file.blobs.length]).toEqual([null, 1]);
+  });
+
+  it("says it failed when a page cannot be read, gives no partial file, and builds it on the next try", async () => {
+    const file = captureDownload();
+    let attempt = 0;
+    await upload({
+      answer: pages((call) => {
+        if (call.query.get("cursor") === null) {
+          return json({ data: { items: FAILED.slice(0, 2), next_cursor: 3 } });
+        }
+        return ++attempt === 1
+          ? json({ error: { code: "internal_error", requestId: "r" } }, 500)
+          : json({ data: { items: FAILED.slice(2), next_cursor: null } });
+      }),
+    });
+    await press("import-errors");
+    expect(file.blobs).toHaveLength(0);
+    expect(byId("import-errors-failed")?.getAttribute("role")).toBe("alert");
+    expect(byId("import-errors")?.getAttribute("aria-busy")).toBeNull();
+    await press("import-errors");
+    expect(file.blobs).toHaveLength(1);
+    expect(byId("import-errors-failed")).toBeNull();
+  });
+
+  it("is built the same way from the result of the import, with its own busy state", async () => {
+    const file = captureDownload();
+    const hold: { release: () => void } = { release: () => undefined };
+    await upload({
+      answer: pages(
+        () =>
+          new Promise<Response>((resolve) => {
+            hold.release = () => resolve(json({ data: { items: FAILED, next_cursor: null } }));
+          }),
+      ),
+    });
+    await press("import-commit");
+    expect(byId("import-imported")).not.toBeNull();
+    await press("import-errors");
+    expect(byId("import-errors")?.getAttribute("aria-busy")).toBe("true");
+    await act(async () => hold.release());
+    await settle();
+    expect(await built(file)).toContain("'=SUM(1)");
   });
 });

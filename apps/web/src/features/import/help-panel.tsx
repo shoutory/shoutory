@@ -1,14 +1,28 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { IMPORT_LIMITS } from "@shoutory/core/import/columns";
 import type { ReactNode } from "react";
 import { DirText } from "../../ui/dir-text";
 import { LoadingStatus } from "../../ui/loading-status";
-import type { Channel } from "../channels/channel-facts";
+import {
+  type Channel,
+  type DeclaredSetting,
+  type ProviderInfo,
+  useProviders,
+} from "../channels/channel-facts";
 
 interface Column {
   name: string;
   required: boolean;
   format: ReactNode;
 }
+
+const { urlsPerRow } = IMPORT_LIMITS;
+
+const Example = ({ children }: { children: string }) => (
+  <code className="font-mono text-sm" dir="ltr">
+    {children}
+  </code>
+);
 
 const COLUMNS: readonly Column[] = [
   {
@@ -18,15 +32,24 @@ const COLUMNS: readonly Column[] = [
   },
   {
     name: "local_date",
-    required: true,
-    format: <Trans id="import.help.date">The date as YYYY-MM-DD, for example 2030-01-31</Trans>,
+    required: false,
+    format: (
+      <Trans id="import.help.date">
+        The date as YYYY-MM-DD, for example 2030-01-31. Leave the date and the time empty to take the next
+        free slot of the queue that holds all the channels of the row.
+      </Trans>
+    ),
   },
   {
     name: "local_time",
-    required: true,
+    required: false,
     format: <Trans id="import.help.time">The time as HH:MM on a 24-hour clock, for example 09:30</Trans>,
   },
-  { name: "text", required: true, format: <Trans id="import.help.text">The text of the post</Trans> },
+  {
+    name: "text",
+    required: false,
+    format: <Trans id="import.help.text">The text of the post. A post needs text or a file.</Trans>,
+  },
   {
     name: "time_zone",
     required: false,
@@ -63,6 +86,78 @@ const COLUMNS: readonly Column[] = [
     name: "campaign",
     required: false,
     format: <Trans id="import.help.campaign">The name of one campaign</Trans>,
+  },
+  {
+    name: "link",
+    required: false,
+    format: (
+      <>
+        <Trans id="import.help.link">A link kept at the end of the text. For example:</Trans>{" "}
+        <Example>https://example.com/offer</Example>
+      </>
+    ),
+  },
+  {
+    name: "title",
+    required: false,
+    format: (
+      <>
+        <Trans id="import.help.title_column">
+          A title, for the channels whose platform takes one (listed below). For example:
+        </Trans>{" "}
+        <Example>Spring sale</Example>
+      </>
+    ),
+  },
+  {
+    name: "alt_text",
+    required: false,
+    format: (
+      <>
+        <Trans id="import.help.alt">
+          A description of the files for people who cannot see them. For example:
+        </Trans>{" "}
+        <Example>A red kettle on a table</Example>
+      </>
+    ),
+  },
+  {
+    name: "first_comment",
+    required: false,
+    format: (
+      <>
+        <Trans id="import.help.first_comment">
+          A first comment, for the channels whose platform takes one (listed below). For example:
+        </Trans>{" "}
+        <Example>More in the link above</Example>
+      </>
+    ),
+  },
+  {
+    name: "media_urls",
+    required: false,
+    format: (
+      <>
+        <Trans id="import.help.media_urls">
+          Up to {urlsPerRow} public links to images or videos, with ; between them. They are fetched when you
+          review the file. For example:
+        </Trans>{" "}
+        <Example>https://example.com/a.jpg;https://example.com/b.jpg</Example>
+      </>
+    ),
+  },
+  {
+    name: "setting.<key>",
+    required: false,
+    format: (
+      <>
+        <Trans id="import.help.setting">
+          One column for each setting of a platform, such as setting.visibility (listed below). Write the
+          value the platform takes. For example:
+        </Trans>{" "}
+        <Example>unlisted</Example>
+      </>
+    ),
   },
 ];
 
@@ -152,8 +247,110 @@ function ChannelIds({ channels }: { channels: Channels }) {
   );
 }
 
-/** What a person needs to write the file: the saving steps, each column and the ids of the workspace's channels. */
-export function HelpPanel({ channels }: { channels: Channels }) {
+function SettingValue({ setting }: { setting: DeclaredSetting }) {
+  const { t } = useLingui();
+  const fallback = String(setting.default);
+  if (setting.type === "boolean") {
+    return t({ id: "import.help.setting_boolean", message: `true or false. Default: ${fallback}` });
+  }
+  if (setting.type === "number") {
+    return t({ id: "import.help.setting_number", message: `A whole number. Default: ${fallback}` });
+  }
+  if (setting.allowed !== null) {
+    const values = setting.allowed.join(", ");
+    return t({ id: "import.help.setting_choice", message: `One of: ${values}. Default: ${fallback}` });
+  }
+  if (fallback === "") return t({ id: "import.help.setting_text_free", message: "Text." });
+  return t({ id: "import.help.setting_text", message: `Text. Default: ${fallback}` });
+}
+
+interface Connected {
+  channel: Channel;
+  info: ProviderInfo;
+}
+
+const connectedWith = (channels: readonly Channel[], providers: ReadonlyMap<string, ProviderInfo>) =>
+  channels.flatMap((channel): Connected[] => {
+    const info = providers.get(channel.provider_id);
+    return channel.connection_state === "connected" && info ? [{ channel, info }] : [];
+  });
+
+const nameOf = (channel: Channel) => channel.nickname ?? channel.display_name;
+
+function ChannelSettings({ connected }: { connected: readonly Connected[] }) {
+  const declaring = connected.filter(({ info }) => info.settings.length > 0);
+  if (declaring.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-3" data-testid="import-settings">
+      {declaring.map(({ channel, info }) => (
+        <li key={channel.id} className="flex flex-col gap-1">
+          <DirText>{nameOf(channel)}</DirText>
+          <ul className="flex flex-col gap-1 ps-5">
+            {info.settings.map((setting) => (
+              <li key={setting.key} className="flex flex-wrap items-baseline gap-x-3">
+                <code className="font-mono text-sm" dir="ltr">
+                  {`setting.${setting.key}`}
+                </code>
+                <span>
+                  <SettingValue setting={setting} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function NamedColumns({ connected }: { connected: readonly Connected[] }) {
+  const { t } = useLingui();
+  const takers = (key: string) =>
+    connected.filter(({ info }) => info.settings.some((setting) => setting.key === key));
+  const titled = takers("title");
+  const commented = takers("first_comment");
+  const titles = titled.map(({ channel }) => nameOf(channel)).join(", ");
+  const comments = commented.map(({ channel }) => nameOf(channel)).join(", ");
+  return (
+    <div className="flex flex-col gap-1">
+      <p data-testid="import-title-channels" data-count={titled.length}>
+        {titled.length === 0
+          ? t({ id: "import.help.title_none", message: "No connected channel takes the title column." })
+          : t({ id: "import.help.title_some", message: `Channels that take the title column: ${titles}` })}
+      </p>
+      <p data-testid="import-first-comment-channels" data-count={commented.length}>
+        {commented.length === 0
+          ? t({
+              id: "import.help.first_comment_none",
+              message: "No connected channel takes the first_comment column.",
+            })
+          : t({
+              id: "import.help.first_comment_some",
+              message: `Channels that take the first_comment column: ${comments}`,
+            })}
+      </p>
+    </div>
+  );
+}
+
+function Settings({ workspace, channels }: { workspace: string; channels: Channels }) {
+  const { names, ended } = useProviders(workspace);
+  if (!ended || names.size === 0 || !channels) return null;
+  const connected = connectedWith(channels, names);
+  if (connected.length === 0) return null;
+  return (
+    <>
+      <h3 className="text-sm font-medium">
+        <Trans id="import.help.settings_title">Settings of your channels</Trans>
+      </h3>
+      <ChannelSettings connected={connected} />
+      <NamedColumns connected={connected} />
+    </>
+  );
+}
+
+/** What a person needs to write the file: the saving steps, each column, the ids of the workspace's channels and the settings they take. */
+export function HelpPanel({ workspace, channels }: { workspace: string; channels: Channels }) {
   return (
     <details className="rounded-md border border-border-control px-5 py-4" data-testid="import-help">
       <summary className="min-h-6 cursor-pointer text-md font-medium">
@@ -171,6 +368,7 @@ export function HelpPanel({ channels }: { channels: Channels }) {
           <Trans id="import.help.channels_title">Your channels</Trans>
         </h3>
         <ChannelIds channels={channels} />
+        <Settings workspace={workspace} channels={channels} />
       </div>
     </details>
   );

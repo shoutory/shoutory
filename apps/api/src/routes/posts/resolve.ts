@@ -22,9 +22,9 @@ type Defaults = Readonly<Record<string, string | number | boolean>>;
 
 const MAX_ISSUES = 20;
 
-const unprocessable = (reason: string, rule?: RejectReason): Refusal =>
+const unprocessable = (reason: string, rule?: RejectReason, more: Record<string, unknown> = {}): Refusal =>
   new Refusal("unprocessable_content", `draft refused: ${reason}`, {
-    details: { reason, ...(rule ? { rule } : {}) },
+    details: { reason, ...(rule ? { rule } : {}), ...more },
   });
 
 // Own keys only: a provider id read from a row is never looked up on the prototype.
@@ -120,13 +120,22 @@ function checkMediaRules(
       const medium = media.get(id.toLowerCase());
       if (!medium || !rules) continue;
       const fit = mediaFits({ ...medium, count: variant.media.length }, rules);
-      if (!fit.ok) throw unprocessable("media_unavailable", fit.reason);
+      if (fit.ok) continue;
+      const tooMany =
+        fit.reason === "too_many"
+          ? { channel_id: variant.channel_id.toLowerCase(), limit: rules.limits.mediaMaxCount?.value }
+          : {};
+      throw unprocessable("media_unavailable", fit.reason, tooMany);
     }
   }
 }
 
-function checkSettings(draft: Draft, defaults: Record<string, Defaults>): void {
-  const issues = settingsIssues(draft, defaults);
+function checkSettings(
+  draft: Draft,
+  defaults: Record<string, Defaults>,
+  allowed: Record<string, Readonly<Record<string, readonly string[]>>>,
+): void {
+  const issues = settingsIssues(draft, defaults, allowed);
   const first = issues[0];
   if (!first) return;
   const reason = first.reason === "undeclared" ? "settings_undeclared" : "settings_type";
@@ -142,6 +151,9 @@ interface VariantIssue {
   reason: string;
   /** The variables still in the text, for `variable_unresolved`. */
   names?: string[];
+  /** The channel and the number of files it takes, for a `too_many` media issue. */
+  channel_id?: string;
+  limit?: number;
 }
 
 // The text and each part that still hold a `{{name}}`, which no provider is ever sent.
@@ -186,7 +198,13 @@ function variantIssues(
   issues.push(...variableIssues(variant, index));
   const most = manifest.limits.mediaMaxCount?.value;
   if (most !== undefined && variant.media.length > most) {
-    issues.push({ variant: index, key: "media", reason: "too_many" });
+    issues.push({
+      variant: index,
+      key: "media",
+      reason: "too_many",
+      channel_id: variant.channel_id.toLowerCase(),
+      limit: most,
+    });
   }
   return issues;
 }
@@ -341,7 +359,10 @@ export async function resolveDraft(
   const defaults = Object.fromEntries(
     [...channels].map(([id, provider]) => [id, provider.manifest.providerDefault ?? {}]),
   );
-  checkSettings(draft, defaults);
+  const allowed = Object.fromEntries(
+    [...channels].map(([id, provider]) => [id, provider.manifest.settingsAllowed ?? {}]),
+  );
+  checkSettings(draft, defaults, allowed);
   const resolved: Resolved = {
     variants: draft.variants.map((variant) => {
       const manifest = channels.get(variant.channel_id.toLowerCase())?.manifest;

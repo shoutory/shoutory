@@ -26,6 +26,15 @@ export const dateOf = (value: string | null): Date | null => {
 };
 export const RECONNECTABLE = new Set(["needs_reconnect", "disconnected", "revoked_by_provider"]);
 
+const settingSchema = z.object({
+  key: z.string(),
+  type: z.enum(["string", "number", "boolean"]),
+  default: z.union([z.string(), z.number(), z.boolean()]),
+  allowed: z.array(z.string()).nullable(),
+});
+/** A setting a platform declares for its posts: its key, type, default and, for text, the values it takes. */
+export type DeclaredSetting = z.infer<typeof settingSchema>;
+
 const providersSchema = z.array(
   z.object({
     id: z.string(),
@@ -34,9 +43,11 @@ const providersSchema = z.array(
     capabilities: z.array(z.string()).default([]),
     linkable: z.boolean().default(false),
     needs_instance_host: z.boolean().default(false),
+    settings: z.array(settingSchema).default([]),
   }),
 );
 export interface ProviderInfo {
+  readonly settings: readonly DeclaredSetting[];
   readonly name: string;
   readonly secretKind: "bot_token" | "webhook_url" | null;
   readonly capabilities: readonly string[];
@@ -65,6 +76,7 @@ export function useProviders(ws: string): { names: ReadonlyMap<string, ProviderI
                 capabilities: one.capabilities,
                 linkable: one.linkable,
                 needsHost: one.needs_instance_host,
+                settings: one.settings,
               },
             ]),
           ),

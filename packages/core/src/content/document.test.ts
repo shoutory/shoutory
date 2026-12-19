@@ -242,18 +242,40 @@ describe("settingsIssues", () => {
     ],
   ];
   it.each(ROWS)("%s", (_what, settings, issues) => {
-    expect(settingsIssues(asDraft(variant({ settings })), DEFAULTS)).toEqual(issues);
+    expect(settingsIssues(asDraft(variant({ settings })), DEFAULTS, {})).toEqual(issues);
+  });
+
+  describe("against the values a channel allows", () => {
+    const ALLOWED = { [CH]: { tag: ["x", "y"] } };
+    it.each([
+      ["a value in the list", { tag: "y" }, []],
+      [
+        "a value outside the list",
+        { tag: "z" },
+        [{ variant: 0, key: "tag", reason: "type", allowed: ["x", "y"] }],
+      ],
+      ["a key with no list", { max_length: 100 }, []],
+    ])("%s", (_what, settings, issues) => {
+      expect(settingsIssues(asDraft(variant({ settings })), DEFAULTS, ALLOWED)).toEqual(issues);
+    });
+
+    it("an upper-case channel id finds the list kept under its lower-case form", () => {
+      const upper = variant({ channel_id: CH.toUpperCase(), settings: { tag: "z" } });
+      expect(settingsIssues(asDraft(upper), DEFAULTS, ALLOWED)).toEqual([
+        { variant: 0, key: "tag", reason: "type", allowed: ["x", "y"] },
+      ]);
+    });
   });
 
   it("a channel with no declared defaults declares nothing", () => {
-    expect(settingsIssues(asDraft(variant({ settings: { tag: "x" } })), {})).toEqual([
+    expect(settingsIssues(asDraft(variant({ settings: { tag: "x" } })), {}, {})).toEqual([
       { variant: 0, key: "tag", reason: "undeclared" },
     ]);
   });
 
   it("an upper-case channel id finds the defaults kept under its lower-case form", () => {
     const upper = variant({ channel_id: CH.toUpperCase(), settings: { max_length: 100, nope: 1 } });
-    expect(settingsIssues(asDraft(upper), DEFAULTS)).toEqual([
+    expect(settingsIssues(asDraft(upper), DEFAULTS, {})).toEqual([
       { variant: 0, key: "nope", reason: "undeclared" },
     ]);
   });

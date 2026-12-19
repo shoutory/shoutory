@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../../account/use-load";
@@ -10,8 +10,9 @@ import { NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { useFormatPrefs } from "../../ui/localized";
-import { channelSchema } from "../channels/channel-facts";
-import { type Committed, LINK, type Stage, type Validated } from "./import-data";
+import { type Channel, channelSchema } from "../channels/channel-facts";
+import { ErrorFileButton } from "./error-file";
+import { ChannelNames, type Committed, LINK, type Stage, type Validated } from "./import-data";
 import { ReviewStep } from "./review-step";
 import { UploadStep } from "./upload-step";
 
@@ -93,16 +94,7 @@ function Done({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-5">
-        {skipped === 0 ? null : (
-          <a
-            className={LINK}
-            href={`/api/v1/workspaces/${workspace}/imports/${job.id}/errors.csv`}
-            download
-            data-testid="import-errors"
-          >
-            <Trans id="import.errors">Download errors</Trans>
-          </a>
-        )}
+        {skipped === 0 ? null : <ErrorFileButton workspace={workspace} job={job.id} />}
         <Link className={LINK} to={`/w/${workspace}/calendar`} data-testid="import-calendar">
           <Trans id="import.done.calendar">Open the calendar</Trans>
         </Link>
@@ -114,6 +106,9 @@ function Done({
   );
 }
 
+const channelNames = (state: { status: string; data?: readonly Channel[] }): ReadonlyMap<string, string> =>
+  new Map((state.data ?? []).map((one) => [one.id, one.nickname ?? one.display_name]));
+
 function Wizard({ workspace }: { workspace: string }) {
   const canEdit = useCanEditPosts(workspace);
   const channels = useLoad(
@@ -122,6 +117,7 @@ function Wizard({ workspace }: { workspace: string }) {
     0,
     requestPages,
   );
+  const names = useMemo(() => channelNames(channels.state), [channels.state]);
   const [stage, setStage] = useState<Stage>({ step: "upload" });
   const heading = useRef<HTMLHeadingElement>(null);
   const go = (next: Stage) => {
@@ -149,22 +145,24 @@ function Wizard({ workspace }: { workspace: string }) {
           kept={stage.kept}
         />
       ) : null}
-      {stage.step === "review" ? (
-        <ReviewStep
-          workspace={workspace}
-          job={stage.job}
-          onCommitted={(result, counted) => go({ step: "done", job: counted, result })}
-          onCancelled={(kept) => go({ step: "upload", kept })}
-        />
-      ) : null}
-      {stage.step === "done" ? (
-        <Done
-          workspace={workspace}
-          job={stage.job}
-          result={stage.result}
-          onAgain={() => go({ step: "upload" })}
-        />
-      ) : null}
+      <ChannelNames value={names}>
+        {stage.step === "review" ? (
+          <ReviewStep
+            workspace={workspace}
+            job={stage.job}
+            onCommitted={(result, counted) => go({ step: "done", job: counted, result })}
+            onCancelled={(kept) => go({ step: "upload", kept })}
+          />
+        ) : null}
+        {stage.step === "done" ? (
+          <Done
+            workspace={workspace}
+            job={stage.job}
+            result={stage.result}
+            onAgain={() => go({ step: "upload" })}
+          />
+        ) : null}
+      </ChannelNames>
     </section>
   );
 }

@@ -91,7 +91,8 @@ async function fixTheDate(page: Page): Promise<void> {
   await page.getByTestId("import-errors").click();
   const failed = await readFile(await (await pending).path(), "utf8");
   expect(failed).toContain("Wrong date form");
-  expect(failed).toContain("bad_date");
+  expect(failed).toContain("Write the date as YYYY-MM-DD.");
+  expect(failed).not.toContain("bad_date");
 
   await page.getByTestId("import-row").nth(1).getByTestId("import-row-edit-open").click();
   await page.getByTestId("import-edit-date").fill("2031-06-02");

@@ -1,6 +1,12 @@
 import { type Draft, typeFor } from "@shoutory/core/content";
-import { type Cells, COLUMNS } from "@shoutory/core/import/csv";
-import { type RowContext, type RowIssue, type RowValue, validateRow } from "@shoutory/core/import/row";
+import { type Cells, COLUMNS } from "@shoutory/core/import/columns";
+import {
+  type RowContext,
+  type RowIssue,
+  type RowValue,
+  typeSettings,
+  validateRow,
+} from "@shoutory/core/import/row";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
@@ -13,6 +19,11 @@ export interface Issue {
   column: string;
   form?: string;
   rule?: string;
+  /** The channel and the number of files it takes, when a row names too many. */
+  channel_id?: string;
+  limit?: number;
+  /** The values a setting takes, when a row gives another. */
+  allowed?: string[];
 }
 
 /** One element of the `rows` argument of the commit definer. */
@@ -101,17 +112,28 @@ const idsOf = (cell: string): string[] =>
     .filter((id) => UUID.test(id));
 const unique = (ids: string[]) => [...new Set(ids)];
 
+type Defaults = Readonly<Record<string, string | number | boolean>>;
+
+/** What a row is read against: the workspace's own facts and the settings each named channel's provider declares. */
+interface Loaded extends RowContext {
+  declared: ReadonlyMap<string, Defaults>;
+}
+
+const declaredBy = (providers: Providers, providerId: string): Defaults =>
+  (Object.hasOwn(providers, providerId) ? providers[providerId]?.manifest.providerDefault : undefined) ?? {};
+
 /** The channels, media, labels and campaigns of the workspace that the rows name, read once for all of them. */
 async function loadContext(
   tx: TenantTx,
   workspaceId: string,
   rows: readonly Cells[],
   defaultZone: string,
-): Promise<RowContext> {
+  providers: Providers,
+): Promise<Loaded> {
   const channelIds = unique(rows.flatMap((cells) => idsOf(cells.channels)));
   const mediaIds = unique(rows.flatMap((cells) => idsOf(cells.media_ids)));
-  const channels = await tx.query<{ id: string; connection_state: string }>(
-    "SELECT id, connection_state FROM app.channels WHERE workspace_id = $1 AND id = ANY ($2::uuid[])",
+  const channels = await tx.query<{ id: string; connection_state: string; provider_id: string }>(
+    "SELECT id, connection_state, provider_id FROM app.channels WHERE workspace_id = $1 AND id = ANY ($2::uuid[])",
     [workspaceId, channelIds],
   );
   const labels = await tx.query<{ key: string; id: string }>(
@@ -125,6 +147,7 @@ async function loadContext(
   const media = mediaIds.length === 0 ? new Map() : await readyMediaOf(tx, workspaceId, mediaIds);
   return {
     defaultZone,
+    declared: new Map(channels.rows.map((row) => [row.id, declaredBy(providers, row.provider_id)])),
     channels: new Map(
       channels.rows.map((row) => [row.id, { connected: row.connection_state === "connected" }]),
     ),
@@ -151,21 +174,42 @@ const COLUMN_OF: Readonly<Record<string, string>> = {
 interface ListedIssue {
   key: string;
   reason: string;
+  channel_id?: string;
+  limit?: number;
+  allowed?: string[];
 }
+
+const tooManyOf = (channel_id: unknown, limit: unknown): Pick<Issue, "channel_id" | "limit"> => ({
+  ...(typeof channel_id === "string" ? { channel_id } : {}),
+  ...(typeof limit === "number" ? { limit } : {}),
+});
 
 const NAMED_SETTINGS: ReadonlySet<string> = new Set(["title", "first_comment"]);
 const settingColumn = (key: string): string => (NAMED_SETTINGS.has(key) ? key : `setting.${key}`);
+
+function variantIssueOf(first: ListedIssue): Issue {
+  if (first.key === "media") {
+    return {
+      reason: `media_${first.reason}`,
+      column: "media_ids",
+      ...tooManyOf(first.channel_id, first.limit),
+    };
+  }
+  return { reason: `${first.key.startsWith("parts") ? "parts" : first.key}_${first.reason}`, column: "text" };
+}
 
 // The server's own refusals carry fixed reason codes; one row names the first.
 function issueOf(refusal: Refusal): Issue {
   const details = refusal.details ?? {};
   const reason = typeof details.reason === "string" ? details.reason : "not_importable";
   const first = Array.isArray(details.issues) ? (details.issues as ListedIssue[])[0] : undefined;
-  if (first && reason === "variant_invalid") {
-    const key = first.key.startsWith("parts") ? "parts" : first.key;
-    return { reason: `${key}_${first.reason}`, column: key === "media" ? "media_ids" : "text" };
+  if (first && reason === "variant_invalid") return variantIssueOf(first);
+  if (first && reason.startsWith("settings_")) {
+    return { reason, column: settingColumn(first.key), ...(first.allowed ? { allowed: first.allowed } : {}) };
   }
-  if (first && reason.startsWith("settings_")) return { reason, column: settingColumn(first.key) };
+  if (reason === "media_unavailable" && details.rule === "too_many") {
+    return { reason: "media_too_many", column: "media_ids", ...tooManyOf(details.channel_id, details.limit) };
+  }
   const rule = typeof details.rule === "string" ? { rule: details.rule } : {};
   return { reason, column: COLUMN_OF[reason] ?? "text", ...rule };
 }
@@ -181,7 +225,7 @@ export interface CheckDeps {
 const present = (key: string, text: string): Record<string, string> => (text === "" ? {} : { [key]: text });
 
 // The link stays as written at the end of the text; a title and a first comment are settings a network must declare.
-function draftOf(value: RowValue, kinds: RowContext["media"]): Draft {
+function draftOf(value: RowValue, { media: kinds, declared }: Loaded): Draft {
   const alt = value.altText === "" ? null : value.altText;
   const media = value.mediaIds.map((id) => ({ media_id: id, alt_text: alt, crop: null }));
   const post_type = typeFor(media, (id) => kinds.get(id) ?? "image");
@@ -198,7 +242,7 @@ function draftOf(value: RowValue, kinds: RowContext["media"]): Draft {
       post_type,
       text,
       parts: [],
-      settings,
+      settings: typeSettings(settings, declared.get(channel_id) ?? {}),
       media,
     })),
   };
@@ -208,10 +252,10 @@ async function serverChecks(
   tx: TenantTx,
   workspaceId: string,
   value: RowValue,
-  context: RowContext,
+  context: Loaded,
   deps: CheckDeps,
 ): Promise<Pick<CommitItem, "snapshot" | "snapshot_hash" | "variants">> {
-  const draft = draftOf(value, context.media);
+  const draft = draftOf(value, context);
   const { snapshot, hash } = await resolveDraft(tx, workspaceId, draft, deps.providers, deps.now());
   await checkVariants(tx, workspaceId, draft, deps.providers);
   if (deps.time === "skip") return { snapshot, snapshot_hash: hash.toString("hex"), variants: [] };
@@ -257,7 +301,7 @@ async function checkRow(
   tx: TenantTx,
   workspaceId: string,
   cells: Cells,
-  context: RowContext,
+  context: Loaded,
   deps: CheckDeps,
 ): Promise<Checked> {
   const shape = validateRow(cells, context);
@@ -287,7 +331,7 @@ export async function checkCells(
   times: readonly CheckDeps["time"][],
   deps: Omit<CheckDeps, "time">,
 ): Promise<Checked[]> {
-  const context = await loadContext(tx, workspaceId, cells, deps.workspaceZone);
+  const context = await loadContext(tx, workspaceId, cells, deps.workspaceZone, deps.providers);
   const checked: Checked[] = [];
   for (const [at, one] of cells.entries()) {
     checked.push(await checkRow(tx, workspaceId, one, context, { ...deps, time: times[at] ?? "check" }));

@@ -111,7 +111,7 @@ const STOP_TIMEOUT_MS = 10_000;
 const MEDIA_EVENTS = ["media.uploaded"];
 const MEDIA_HANDLER_TIMEOUT_MS = 30 * 60_000;
 const MEDIA_HEARTBEAT_MS = 60_000;
-// The steps of a bulk import run as long as their work does: a fetch step moves up to 64 MiB for each of four links, and a
+// The steps of a bulk import run as long as their work does: a fetch step moves up to 64 MiB for each of ten links, and a
 // validate step waits for the media it fetched. The fetch lane takes one event at a time, like the media lane, and the claim
 // gives one job at most two in flight; the other steps have a lane of their own so that a waiting step never holds back a fetch.
 const IMPORT_FETCH_EVENTS = ["import.fetch"];

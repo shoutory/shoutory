@@ -6392,7 +6392,7 @@ msgstr "لا يوجد موعد فارغ في قائمة الانتظار خلا�
 
 #. js-lingui-explicit-id
 msgid "import.row.too_many_media_urls"
-msgstr "يمكن للصف أن يذكر 4 روابط ملفات على الأكثر."
+msgstr "يمكن للصف أن يذكر {urlsPerRow} روابط ملفات على الأكثر."
 
 #. js-lingui-explicit-id
 msgid "import.row.address_not_allowed"
@@ -6445,6 +6445,10 @@ msgstr "يمكن لدورك قراءة هذه الصفحة ولا يمكنه ا�
 #. js-lingui-explicit-id
 msgid "import.errors"
 msgstr "تنزيل الأخطاء"
+
+#. js-lingui-explicit-id
+msgid "import.errors.failed"
+msgstr "تعذّرت قراءة الصفوف فلم يُنشأ الملف. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "import.cancel"
@@ -6704,7 +6708,7 @@ msgstr "معرّفات القنوات من القائمة أدناه، بينه�
 
 #. js-lingui-explicit-id
 msgid "import.help.date"
-msgstr "التاريخ بصيغة YYYY-MM-DD، مثل 2030-01-31"
+msgstr "التاريخ بصيغة YYYY-MM-DD، مثل 2030-01-31. اترك التاريخ والوقت فارغين ليأخذ المنشور أول موعد متاح في الطابور الذي يضم كل قنوات الصف."
 
 #. js-lingui-explicit-id
 msgid "import.help.time"
@@ -6712,7 +6716,7 @@ msgstr "الوقت بصيغة HH:MM بنظام 24 ساعة، مثل 09:30"
 
 #. js-lingui-explicit-id
 msgid "import.help.text"
-msgstr "نص المنشور"
+msgstr "نص المنشور. يحتاج المنشور إلى نص أو ملف."
 
 #. js-lingui-explicit-id
 msgid "import.help.zone"
@@ -6733,6 +6737,70 @@ msgstr "أسماء التسميات بينها ;، حتى 10. لا يمكن اس
 #. js-lingui-explicit-id
 msgid "import.help.campaign"
 msgstr "اسم حملة واحدة"
+
+#. js-lingui-explicit-id
+msgid "import.help.link"
+msgstr "رابط يبقى في آخر النص. مثال:"
+
+#. js-lingui-explicit-id
+msgid "import.help.title_column"
+msgstr "عنوان، للقنوات التي تقبله منصتها (مذكورة أدناه). مثال:"
+
+#. js-lingui-explicit-id
+msgid "import.help.alt"
+msgstr "وصف للملفات لمن لا يستطيع رؤيتها. مثال:"
+
+#. js-lingui-explicit-id
+msgid "import.help.first_comment"
+msgstr "تعليق أول، للقنوات التي تقبله منصتها (مذكورة أدناه). مثال:"
+
+#. js-lingui-explicit-id
+msgid "import.help.media_urls"
+msgstr "حتى {urlsPerRow} روابط عامة لصور أو فيديوهات، يفصل بينها ;. تُجلب عند مراجعة الملف. مثال:"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting"
+msgstr "عمود لكل إعداد من إعدادات المنصة، مثل setting.visibility (مذكورة أدناه). اكتب القيمة التي تقبلها المنصة. مثال:"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_boolean"
+msgstr "true أو false. الافتراضي: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_number"
+msgstr "عدد صحيح. الافتراضي: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_choice"
+msgstr "واحدة من: {values}. الافتراضي: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_text_free"
+msgstr "نص."
+
+#. js-lingui-explicit-id
+msgid "import.help.setting_text"
+msgstr "نص. الافتراضي: {fallback}"
+
+#. js-lingui-explicit-id
+msgid "import.help.title_none"
+msgstr "لا توجد قناة متصلة تقبل عمود title."
+
+#. js-lingui-explicit-id
+msgid "import.help.title_some"
+msgstr "القنوات التي تقبل عمود title: {titles}"
+
+#. js-lingui-explicit-id
+msgid "import.help.first_comment_none"
+msgstr "لا توجد قناة متصلة تقبل عمود first_comment."
+
+#. js-lingui-explicit-id
+msgid "import.help.first_comment_some"
+msgstr "القنوات التي تقبل عمود first_comment: {comments}"
+
+#. js-lingui-explicit-id
+msgid "import.help.settings_title"
+msgstr "إعدادات قنواتك"
 
 #. js-lingui-explicit-id
 msgid "import.help.channels_title"
@@ -6837,6 +6905,22 @@ msgstr "إحدى القنوات لا تقبل هذا النوع من المنش�
 #. js-lingui-explicit-id
 msgid "import.row.media_too_many"
 msgstr "إحدى القنوات تقبل ملفات أقل مما يذكره هذا الصف."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_many_named"
+msgstr "تقبل {channel} {limit} ملفات على الأكثر في المنشور الواحد، وهذا الصف يذكر أكثر من ذلك."
+
+#. js-lingui-explicit-id
+msgid "import.row.settings_undeclared"
+msgstr "{column} ليس إعدادًا تقبله القناة. احذف العمود أو اترك الخلية فارغة."
+
+#. js-lingui-explicit-id
+msgid "import.row.settings_type_allowed"
+msgstr "يجب أن تكون القيمة في {column} واحدة من: {0}."
+
+#. js-lingui-explicit-id
+msgid "import.row.settings_type"
+msgstr "القيمة في {column} لا تناسب هذا الإعداد. اكتب true أو false لإعداد نعم أو لا، وعددًا صحيحًا لإعداد رقمي."
 
 #. js-lingui-explicit-id
 msgid "import.row.provider_unavailable"

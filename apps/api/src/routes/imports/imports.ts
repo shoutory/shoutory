@@ -1,14 +1,8 @@
 import { createHash } from "node:crypto";
 import type { AuditAction } from "@shoutory/core/audit/actions";
-import { errorsCsv, templateCsv } from "@shoutory/core/export/csv";
-import {
-  type Cells,
-  COLUMNS,
-  type FileRefusal,
-  IMPORT_LIMITS,
-  parseImportFile,
-  REQUIRED_COLUMNS,
-} from "@shoutory/core/import/csv";
+import { templateCsv } from "@shoutory/core/export/csv";
+import { type Cells, COLUMNS, IMPORT_LIMITS, REQUIRED_COLUMNS } from "@shoutory/core/import/columns";
+import { type FileRefusal, parseImportFile } from "@shoutory/core/import/csv";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -213,6 +207,33 @@ const csvAnswer = (c: Context<AppEnv>, text: string, filename: string): Response
     "x-content-type-options": "nosniff",
   });
 
+// The example row of the template names a real channel for a caller who may see the channel list. Ids are time-ordered,
+// so the first is the oldest.
+async function firstConnectedChannel(tx: TenantTx, workspaceId: string): Promise<string | undefined> {
+  const found = await tx.query<{ id: string }>(
+    "SELECT id FROM app.channels WHERE workspace_id = $1 AND connection_state = 'connected' ORDER BY id LIMIT 1",
+    [workspaceId],
+  );
+  return found.rows[0]?.id;
+}
+
+function registerTemplate(app: App): void {
+  defineRoute(app, {
+    method: "get",
+    path: `${BASE}/template.csv`,
+    policy: "session",
+    access: VIEW,
+    params: workspaceParams,
+    handler: async ({ c, tx, scope }) => {
+      const channelId = scope.permissions.has("channels.view")
+        ? await firstConnectedChannel(tx, scope.workspaceId)
+        : undefined;
+      c.header("cache-control", "private, no-store");
+      return csvAnswer(c, templateCsv(channelId), "shoutory-posts-template.csv");
+    },
+  });
+}
+
 const ROWS = `SELECT r.row_no, r.raw, r.errors, (r.errors = '[]'::jsonb AND r.commit_error IS NULL) AS valid,
     r.post_id, r.commit_error, r.version, r.media, r.slot_queue, r.slot_at, r.slot_reason
   FROM app.import_rows AS r
@@ -221,14 +242,6 @@ const ROWS = `SELECT r.row_no, r.raw, r.errors, (r.errors = '[]'::jsonb AND r.co
   ORDER BY r.row_no LIMIT $5`;
 
 function registerRows(app: App): void {
-  defineRoute(app, {
-    method: "get",
-    path: `${BASE}/template.csv`,
-    policy: "session",
-    access: VIEW,
-    params: workspaceParams,
-    handler: ({ c }) => csvAnswer(c, templateCsv(), "shoutory-posts-template.csv"),
-  });
   defineRoute(app, {
     method: "get",
     path: `${BASE}/{import_id}`,
@@ -274,30 +287,6 @@ function registerRows(app: App): void {
         items: found.rows,
         next_cursor: found.rows.length === query.limit && last ? last.row_no : null,
       };
-    },
-  });
-}
-
-function registerErrorsFile(app: App): void {
-  defineRoute(app, {
-    method: "get",
-    path: `${BASE}/{import_id}/errors.csv`,
-    policy: "session",
-    access: VIEW,
-    params: jobParams,
-    handler: async ({ c, tx, scope, params }) => {
-      await jobOf(tx, scope.workspaceId, params.import_id);
-      const found = await tx.query<{ raw: unknown; errors: Issue[]; commit_error: string | null }>(
-        `SELECT raw, errors, commit_error FROM app.import_rows
-         WHERE workspace_id = $1 AND job_id = $2 AND (errors <> '[]'::jsonb OR commit_error IS NOT NULL)
-         ORDER BY row_no`,
-        [scope.workspaceId, params.import_id],
-      );
-      const failed = found.rows.map((row) => ({
-        cells: rawCells.parse(row.raw) as Cells,
-        reasons: row.commit_error === null ? row.errors.map((issue) => issue.reason) : [row.commit_error],
-      }));
-      return csvAnswer(c, errorsCsv(failed), "shoutory-import-errors.csv");
     },
   });
 }
@@ -494,8 +483,8 @@ export function registerImports(app: App, providers: Providers, options: ImportO
   const now = () => new Date(options.now?.() ?? Date.now());
   const deps = { providers, now, ipHmac: options.auth.ipHmac };
   registerUpload(app, deps.ipHmac);
+  registerTemplate(app);
   registerRows(app);
-  registerErrorsFile(app);
   registerValidate(app, deps);
   registerCommit(app, deps);
   registerRowEdit(app, deps);

@@ -9,6 +9,7 @@ import { Choice, Choices } from "../../ui/choices";
 import { ErrorPanel } from "../../ui/error-panel";
 import { useFormatPrefs } from "../../ui/localized";
 import { Switch } from "../../ui/switch";
+import { ErrorFileButton } from "./error-file";
 import {
   type Committed,
   cancelledSchema,
@@ -16,7 +17,6 @@ import {
   IMPORT_TIMEOUT_MS,
   type Job,
   jobSchema,
-  LINK,
   type Mode,
   settledJob,
   startedSchema,
@@ -253,9 +253,7 @@ export function ReviewStep({ workspace, job: first, onCommitted, onCancelled }: 
             isSelected={onlyInvalid}
             onChange={setOnlyInvalid}
           />
-          <a className={LINK} href={`${base}/${job.id}/errors.csv`} download data-testid="import-errors">
-            <Trans id="import.errors">Download errors</Trans>
-          </a>
+          <ErrorFileButton workspace={workspace} job={job.id} />
         </div>
       )}
       <RowsTable

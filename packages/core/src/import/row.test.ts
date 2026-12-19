@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Cells } from "./csv.js";
-import { type RowContext, validateRow } from "./row.js";
+import type { Cells } from "./columns.js";
+import { type RowContext, typeSettings, validateRow } from "./row.js";
 
 const CH1 = "0192f0aa-0000-7000-8000-000000000001";
 const CH2 = "0192f0aa-0000-7000-8000-000000000002";
@@ -105,11 +105,11 @@ describe("validateRow text, media and date", () => {
     ["only media links", { text: "", media_urls: MEDIA }, []],
     ["only text", { text: "hello" }, []],
     [
-      "five media links",
-      { media_urls: Array.from({ length: 5 }, (_, i) => `${MEDIA}?${i}`).join(";") },
+      "eleven media links",
+      { media_urls: Array.from({ length: 11 }, (_, i) => `${MEDIA}?${i}`).join(";") },
       ["too_many_media_urls"],
     ],
-    ["four media links", { media_urls: Array.from({ length: 4 }, (_, i) => `${MEDIA}?${i}`).join(";") }, []],
+    ["ten media links", { media_urls: Array.from({ length: 10 }, (_, i) => `${MEDIA}?${i}`).join(";") }, []],
     ["a date and no time", { local_time: "" }, ["bad_time"]],
     ["a time and no date", { local_date: "" }, ["bad_date"]],
     ["no date and no time", { local_date: "", local_time: "" }, []],
@@ -143,6 +143,27 @@ describe("validateRow text, media and date", () => {
         settings: { visibility: "public" },
       },
     });
+  });
+});
+
+describe("typeSettings", () => {
+  const DECLARED = { sensitive: false, max_length: 280, tag: "x" };
+  it.each([
+    ["true", "sensitive", "true", true],
+    ["true in capitals", "sensitive", "TRUE", true],
+    ["false", "sensitive", "false", false],
+    ["a word that is not a boolean", "sensitive", "yes", "yes"],
+    ["a blank cell against a boolean", "sensitive", "", ""],
+    ["a whole number", "max_length", "12", 12],
+    ["a number with a fraction", "max_length", "1.5", "1.5"],
+    ["a number past the safe integers", "max_length", "9007199254740993", "9007199254740993"],
+    ["a word against a number", "max_length", "true", "true"],
+    ["a blank cell against a number", "max_length", "", ""],
+    ["a string setting that looks like a number", "tag", "12", "12"],
+    ["a string setting that looks like a boolean", "tag", "true", "true"],
+    ["a key the channel does not declare", "nope", "true", "true"],
+  ])("%s", (_what, key, cell, typed) => {
+    expect(typeSettings({ [key]: cell }, DECLARED)).toEqual({ [key]: typed });
   });
 });
 

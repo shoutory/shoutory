@@ -36,6 +36,7 @@ const ALLOWLIST = [
   "needs_login_hint",
   "needs_public_origin",
   "secret_kind",
+  "settings",
 ];
 const NO_STEPS = { needs_login_hint: false, needs_public_origin: false, secret_kind: null };
 const COMPOSER = {
@@ -44,6 +45,7 @@ const COMPOSER = {
   follow_up_roles: [...fixtureOAuthManifest.followUpRoles],
   limits: { text_length: 500, media_max_count: 4 },
   mention_syntax: null,
+  settings: [],
 };
 const { textLength: _length, ...limitsWithoutLength } = fixtureOAuthManifest.limits;
 const manifestOf = (id: string, displayName: string, lifecycle: "beta" | "ga") =>
@@ -87,6 +89,8 @@ beforeAll(async () => {
               textBytes: { ...fixtureOAuthManifest.limits.textLength, value: 1000 },
               hashtagMaxCount: { ...fixtureOAuthManifest.limits.textLength, value: 30 },
             },
+            providerDefault: { tag: "x", sensitive: false, max_length: 280 },
+            settingsAllowed: { tag: ["x", "y"] },
           }),
         },
         fixture_docs: documentsProvider(),
@@ -208,6 +212,18 @@ describe("what the providers route answers", () => {
     const secret = body.data.find((row) => row.id === "fixture_secret");
     expect(secret?.limits).toEqual({ text_bytes: 1000, media_max_count: 4, hashtag_max_count: 30 });
     expect(secret?.mention_syntax).toBe("<{handle}>");
+  });
+});
+
+describe("the settings the providers route declares", () => {
+  it("states each declared setting with its type, default and allowed values, by key, and none where none is declared", async () => {
+    const body = (await (await providers(user("admin"))).json()) as { data: Array<Record<string, unknown>> };
+    expect(body.data.find((row) => row.id === "fixture_secret")?.settings).toEqual([
+      { key: "max_length", type: "number", default: 280, allowed: null },
+      { key: "sensitive", type: "boolean", default: false, allowed: null },
+      { key: "tag", type: "string", default: "x", allowed: ["x", "y"] },
+    ]);
+    expect(body.data.find((row) => row.id === "fixture_alpha")?.settings).toEqual([]);
   });
 });
 
