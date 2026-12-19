@@ -1019,7 +1019,7 @@ $$;
 
 ALTER FUNCTION app.resolve_workspace_access() OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.resolve_workspace_access_one(ws uuid) RETURNS TABLE(workspace_id uuid, organization_id uuid, role_key text, role_name text, permissions text[])
+CREATE FUNCTION app.resolve_workspace_access_one(ws uuid) RETURNS TABLE(workspace_id uuid, organization_id uuid, role_key text, role_name text, permissions text[], workspace_state text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1034,20 +1034,27 @@ BEGIN
   RETURN QUERY
     WITH src AS (
       SELECT m.workspace_id AS wid, w.organization_id AS org, ro.key AS rkey, ro.name AS rname,
-             ro.permissions AS perms, false AS implicit
+             ro.permissions AS perms, false AS implicit,
+             CASE WHEN w.archived_at IS NULL THEN 'active'
+                  WHEN w.deletion_requested_at IS NOT NULL THEN 'deletion_pending'
+                  ELSE 'archived' END AS wstate
         FROM app.workspace_members AS m
         JOIN app.workspaces AS w ON w.id = m.workspace_id
         JOIN app.roles AS ro ON ro.id = m.role_id
         WHERE m.workspace_id = resolve_workspace_access_one.ws AND m.user_id = caller AND m.status = 'active'
       UNION ALL
-      SELECT w.id, w.organization_id, 'admin', 'Admin', app.admin_codes(), true
+      SELECT w.id, w.organization_id, 'admin', 'Admin', app.admin_codes(), true,
+             CASE WHEN w.archived_at IS NULL THEN 'active'
+                  WHEN w.deletion_requested_at IS NOT NULL THEN 'deletion_pending'
+                  ELSE 'archived' END
         FROM app.workspaces AS w
         JOIN app.organization_members AS om ON om.organization_id = w.organization_id
         WHERE w.id = resolve_workspace_access_one.ws AND om.user_id = caller AND om.org_role IN ('owner', 'admin')
     )
     SELECT s.wid, s.org, s.rkey, s.rname,
            coalesce((SELECT array_agg(DISTINCT u.code ORDER BY u.code) FROM src AS x
-              CROSS JOIN LATERAL unnest(x.perms) AS u (code)), ARRAY[]::text[])
+              CROSS JOIN LATERAL unnest(x.perms) AS u (code)), ARRAY[]::text[]),
+           s.wstate
       FROM src AS s
       ORDER BY cardinality(s.perms) DESC, s.implicit
       LIMIT 1;

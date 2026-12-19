@@ -242,6 +242,23 @@ describe("resolve_workspace_access_one", () => {
       }
     }
   });
+
+  it("answers the lifecycle of the workspace in workspace_state, and no row to a non-member of an archived one", async () => {
+    const found = await seeded();
+    const state = (user: string, ws: string) =>
+      asked(user, "SELECT workspace_state FROM app.resolve_workspace_access_one($1::uuid)", [ws]);
+    expect({
+      active: await state(U.orgAdmin, found.w1),
+      archived: await state(U.orgAdmin, found.archived),
+      deleting: await state(U.orgAdmin, found.deleting),
+      outsider: await state(U.outsider, found.archived),
+    }).toEqual({
+      active: [{ workspace_state: "active" }],
+      archived: [{ workspace_state: "archived" }],
+      deleting: [{ workspace_state: "deletion_pending" }],
+      outsider: [],
+    });
+  });
 });
 
 describe("resolve_workspace_access_one refusals and grants", () => {

@@ -1,6 +1,6 @@
 import type { Permission } from "@shoutory/core/authz";
 import { type AuthorizedScope, mintScope, type ResolvedAccess } from "@shoutory/core/authz/scope";
-import type { Pool } from "pg";
+import type { Pool, QueryResultRow } from "pg";
 import { type TenantTx, withTenant } from "./with-tenant.js";
 
 // A denial rolls the transaction back, so the handler never holds a connection that is wider than its scope.
@@ -39,19 +39,15 @@ const DEFINER_DENIALS: Readonly<Record<string, ScopeDenial>> = {
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// The whole set when no workspace is named, else only that workspace.
-async function resolveAccess(tx: TenantTx, workspaceId?: string): Promise<ResolvedAccess[]> {
+type WorkspaceState = "active" | "archived" | "deletion_pending";
+
+async function askDefiner<R extends QueryResultRow>(
+  tx: TenantTx,
+  text: string,
+  values?: unknown[],
+): Promise<R[]> {
   try {
-    const found =
-      workspaceId === undefined
-        ? await tx.query<ResolvedAccess>(
-            "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access()",
-          )
-        : await tx.query<ResolvedAccess>(
-            "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access_one($1::uuid)",
-            [workspaceId],
-          );
-    return found.rows;
+    return (await tx.query<R>(text, values)).rows;
   } catch (error) {
     const state = (error as { code?: unknown }).code;
     const denial = typeof state === "string" ? DEFINER_DENIALS[state] : undefined;
@@ -59,6 +55,14 @@ async function resolveAccess(tx: TenantTx, workspaceId?: string): Promise<Resolv
     throw error;
   }
 }
+
+// The access answer and the reach are one statement. The reach comes from the definer's row alone, so a caller that is
+// not a member gets no row and sets nothing; the `set_config` texts it returns are discarded.
+const RESOLVE_ONE = `SELECT r.workspace_id, r.organization_id, r.role_key, r.permissions, r.workspace_state,
+  set_config('app.organization_id', r.organization_id::text, true),
+  set_config('app.workspace_ids', '{' || r.workspace_id::text || '}', true),
+  set_config('app.write_workspace_id', CASE WHEN $2::boolean THEN r.workspace_id::text ELSE '' END, true)
+  FROM app.resolve_workspace_access_one($1::uuid) AS r`;
 
 async function setReach(
   tx: TenantTx,
@@ -71,16 +75,6 @@ async function setReach(
             set_config('app.write_workspace_id', $3, true)`,
     [organizationId, `{${workspaceIds.join(",")}}`, writeWorkspaceId],
   );
-}
-
-async function narrow(tx: TenantTx, scope: AuthorizedScope, write: boolean): Promise<void> {
-  await setReach(tx, scope.organizationId, [scope.workspaceId], write ? scope.workspaceId : "");
-  if (!write) return;
-  const found = await tx.query<{ deleting: boolean }>(
-    "SELECT deletion_requested_at IS NOT NULL AS deleting FROM app.workspaces WHERE id = $1 AND archived_at IS NOT NULL",
-    [scope.workspaceId],
-  );
-  if (found.rowCount) throw new Denied(found.rows[0]?.deleting ? "deletion_pending" : "archived");
 }
 
 /** The reachable, active workspaces of one organization with the role the caller holds in each. */
@@ -103,7 +97,11 @@ async function enterOrganization(
   principalId: string,
   organizationId: string,
 ): Promise<OrganizationScope> {
-  const reached = (await resolveAccess(tx)).filter((row) => row.organization_id === organizationId);
+  const everything = await askDefiner<ResolvedAccess>(
+    tx,
+    "SELECT workspace_id, organization_id, role_key, permissions FROM app.resolve_workspace_access()",
+  );
+  const reached = everything.filter((row) => row.organization_id === organizationId);
   await setReach(
     tx,
     organizationId,
@@ -177,10 +175,14 @@ export async function withScope<T>(
   if (!CANONICAL_UUID.test(request.target)) return { ok: false, denial: "not_found" };
   try {
     const value = await withTenant(pool, { principalKind: "user", principalId }, async (tx) => {
-      const rows = await resolveAccess(tx, request.target);
-      const minted = mintScope(rows, principalId, request.target, request.permission);
+      const [row] = await askDefiner<ResolvedAccess & { workspace_state: WorkspaceState }>(tx, RESOLVE_ONE, [
+        request.target,
+        request.write,
+      ]);
+      if (!row) throw new Denied("not_found");
+      const minted = mintScope([row], principalId, request.target, request.permission);
       if (minted.kind !== "granted") throw new Denied(minted.kind);
-      await narrow(tx, minted.scope, request.write);
+      if (request.write && row.workspace_state !== "active") throw new Denied(row.workspace_state);
       return run(tx, minted.scope);
     });
     return { ok: true, value };
