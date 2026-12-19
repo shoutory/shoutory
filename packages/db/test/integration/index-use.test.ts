@@ -155,3 +155,41 @@ describe("the plans of the hot read queries on 200,000 rows", () => {
     expect(readsIndex(await plan(hot.sql(world), hot.indexes), hot)).toBe(false);
   });
 });
+
+// A channel gathers every operation of its life, so its detail screen must read the newest ones in index order.
+const CHANNEL_OPERATIONS = 3000;
+const LATEST_OF_CHANNEL = (
+  workspace: string,
+  channel: string,
+) => `SELECT id, kind, state, updated_at FROM app.operations
+  WHERE workspace_id = '${workspace}' AND channel_id = '${channel}' ORDER BY created_at DESC, id DESC LIMIT 20`;
+
+describe("the channel detail read on a channel with a long history", () => {
+  let channel = "";
+  beforeAll(async () => {
+    await t.admin(async (client) => {
+      const seeds = await client.query(
+        `SELECT channel_id, variant_id FROM app.operations WHERE workspace_id = '${world.one}' LIMIT 1`,
+      );
+      channel = seeds.rows[0].channel_id;
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+            fencing_token, last_actor, due_at, lateness_deadline, idempotency_marker, requested_by, created_at)
+          SELECT '${world.one}', '${seeds.rows[0].variant_id}', '${channel}', 'fixture-oauth', 'publish.fixture-oauth',
+              'edit', 'failed', 'none', 1, 'S', now(), now() + interval '2 hours', 'channel-history-' || n,
+              '${U.editor}', now() - n * interval '1 minute'
+            FROM generate_series(1, ${CHANNEL_OPERATIONS}) AS n`,
+      );
+      await client.query("COMMIT");
+      await client.query("ANALYZE app.operations");
+    });
+  }, 120_000);
+
+  it("the channel's latest operation is read in index order", async () => {
+    const found = await plan(LATEST_OF_CHANNEL(world.one, channel));
+    expect(found.some((node) => node["Index Name"] === "operations_channel_idx")).toBe(true);
+    expect(found.some((node) => node["Node Type"] === "Sort")).toBe(false);
+  });
+});

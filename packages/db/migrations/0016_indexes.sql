@@ -131,7 +131,7 @@ CREATE INDEX operation_resolutions_absence_idx ON app.operation_resolutions USIN
 
 CREATE INDEX operation_resolutions_operation_idx ON app.operation_resolutions USING btree (workspace_id, operation_id);
 
-CREATE INDEX operations_channel_idx ON app.operations USING btree (workspace_id, channel_id);
+CREATE INDEX operations_channel_idx ON app.operations USING btree (workspace_id, channel_id, created_at DESC, id DESC);
 
 CREATE INDEX operations_check_idx ON app.operations USING btree (queue, next_check_at) WHERE (state = ANY (ARRAY['processing'::text, 'provider_accepted'::text, 'unknown_external_state'::text]));
 
