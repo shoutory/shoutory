@@ -83,6 +83,7 @@ const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
   "57P02",
   "57P03",
   "57014",
+  "53300",
 ]);
 const UNAVAILABLE_MESSAGES = [/timeout exceeded when trying to connect/i, /connection terminated/i];
 

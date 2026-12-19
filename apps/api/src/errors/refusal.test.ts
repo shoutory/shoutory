@@ -25,6 +25,11 @@ describe("a database outage behind wrapper errors", () => {
     ["one wrapper (the query builder's error)", wrapped(refused(), 1), true],
     ["five wrappers", wrapped(refused(), 5), true],
     ["six wrappers, past the bound", wrapped(refused(), 6), false],
+    [
+      "a server with no free connection slot (53300)",
+      Object.assign(new Error("sorry, too many clients already"), { code: "53300" }),
+      true,
+    ],
     ["a wrapper around a plain failure", wrapped(new Error("syntax error"), 1), false],
   ])("%s is classified from its cause chain", (_name, error, unavailable) => {
     expect(isUnavailable(error)).toBe(unavailable);

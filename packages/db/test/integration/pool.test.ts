@@ -23,3 +23,19 @@ describe("the process name in pg_stat_activity", () => {
     }
   });
 });
+
+describe("the bounds every app pool session starts with", () => {
+  it("a session leaves with a minute for an idle transaction and half a minute for a statement", async () => {
+    const pool = createAppPool(db.url("app"), () => undefined, 1);
+    try {
+      const row = (
+        await pool.query(
+          "SELECT current_setting('idle_in_transaction_session_timeout') AS idle, current_setting('statement_timeout') AS stmt",
+        )
+      ).rows[0];
+      expect([row.idle, row.stmt]).toEqual(["1min", "30s"]);
+    } finally {
+      await pool.end();
+    }
+  });
+});

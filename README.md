@@ -117,6 +117,28 @@ while it keeps its claim on it. Within that time it copies the original from sto
 5 GiB video needs about 17 MiB/s between the worker and storage. With driver `s3` a file above 64 MiB is written in parts
 of 16 MiB, so the worker holds at most about 150 MiB of it in memory whatever its size.
 
+### Database connections
+
+Each process opens fixed pools, so PostgreSQL's `max_connections` (check it with `SHOW max_connections`; the default is 100,
+of which 3 are reserved for superusers) must cover their sum. Role `api` holds 21: the app pool (10), the auth pool (10) and
+the live-updates listener (1). Role `worker` holds 54: its pool (40), the auth pool (10) and the queue client (4). Role `all`
+holds 75, both together. Add up to 2 for a `shoutory migrate` run (the migration runner, then the queue install), one at a
+time for `audit verify` and `secrets check` (their pool holds at most 10), and your backup and monitoring clients. Several processes against one server add up, so raise `max_connections` before you scale out. There is no pool-size
+variable; the sizes follow the providers' declared concurrency.
+
+A connection is held only while a transaction runs, and every session starts with a statement timeout of 30 seconds and an
+idle-in-transaction timeout of 60 seconds. A session the server ends for the second reason leaves
+`terminating connection due to idle-in-transaction timeout` in the PostgreSQL log, and its request fails after the
+transaction rolls back. A caller that waits more than 5 seconds for a free pool connection, or finds the server at
+`max_connections` (SQLSTATE `53300`), gets 503.
+
+Behind PgBouncer in transaction mode, set `ignore_startup_parameters = options`: the sessions send their timeouts as a
+startup option, which PgBouncer otherwise refuses. PgBouncer then ignores that option (its documentation says unknown
+parameters inside `options` are "ignored"), so the two timeouts do not apply. Set them on the roles instead, with
+`ALTER ROLE shoutory_app SET idle_in_transaction_session_timeout = '60s'` and `ALTER ROLE shoutory_app SET statement_timeout = '30s'`,
+and the same two for `shoutory_worker` and `shoutory_auth`. The live-updates listener and `shoutory migrate` hold a session across
+transactions (`LISTEN`, an advisory lock), so point them at PostgreSQL directly.
+
 ### Backup and restore
 
 What to keep, how to dump and restore, and how to test your backups: [docs/self-host/backup-restore.md](docs/self-host/backup-restore.md).

@@ -14,6 +14,11 @@ export const WORKER_POOL_MAX = 40;
 const CONNECT_TIMEOUT_MS = 5_000;
 const IDLE_TIMEOUT_MS = 10_000;
 const STATEMENT_TIMEOUT_MS = 30_000;
+const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000;
+
+// Sent in the startup packet, so it works against any PostgreSQL with no superuser. The idle bound ends a session that
+// leaked an open transaction, which would otherwise hold its locks and the vacuum horizon for good.
+export const SESSION_OPTIONS = `-c statement_timeout=${STATEMENT_TIMEOUT_MS} -c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION_TIMEOUT_MS}`;
 
 // Every wait is bounded: without a connect timeout node-postgres waits forever, and an idle client that fails with
 // no `error` listener crashes the process.
@@ -30,7 +35,7 @@ export function createAppPool(
     ...(name === undefined ? {} : { application_name: name }),
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
-    options: `-c statement_timeout=${STATEMENT_TIMEOUT_MS}`,
+    options: SESSION_OPTIONS,
   });
   pool.on("error", onError);
   return pool;
