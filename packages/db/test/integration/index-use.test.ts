@@ -173,16 +173,21 @@ describe("the channel detail read on a channel with a long history", () => {
       );
       channel = seeds.rows[0].channel_id;
       await client.query("BEGIN");
-      await client.query("SET LOCAL session_replication_role = replica");
-      await client.query(
-        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+      try {
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(
+          `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
             fencing_token, last_actor, due_at, lateness_deadline, idempotency_marker, requested_by, created_at)
           SELECT '${world.one}', '${seeds.rows[0].variant_id}', '${channel}', 'fixture-oauth', 'publish.fixture-oauth',
               'edit', 'failed', 'none', 1, 'S', now(), now() + interval '2 hours', 'channel-history-' || n,
               '${U.editor}', now() - n * interval '1 minute'
             FROM generate_series(1, ${CHANNEL_OPERATIONS}) AS n`,
-      );
-      await client.query("COMMIT");
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
       await client.query("ANALYZE app.operations");
     });
   }, 120_000);

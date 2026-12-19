@@ -163,3 +163,41 @@ describe("saving the provider again", () => {
     ]);
   });
 });
+
+describe("moving the provider to a new issuer", () => {
+  const stored = () =>
+    fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            `SELECT issuer, secret_generation, encode(secret_ciphertext, 'hex') AS ciphertext
+               FROM app.sso_providers WHERE organization_id = $1`,
+            [org],
+          )
+        ).rows[0],
+    );
+  const MOVED = { ...PROVIDER, issuer: "https://idp-moved.fixture.example" };
+
+  it("a save that moves the issuer and sends no client_secret is refused and changes nothing", async () => {
+    await age(owner, "1 minute");
+    const before = await stored();
+    expect(before).toBeDefined();
+    const { client_secret: _omitted, ...withoutSecret } = MOVED;
+    const answer = await send(owner, "PUT", "/provider", withoutSecret);
+    expect([answer.status, await codeOf(answer), await stored()]).toEqual([400, "validation_failed", before]);
+  });
+
+  it("a save with a new issuer and a new secret stores the issuer and reseals the secret", async () => {
+    await age(owner, "1 minute");
+    const before = await stored();
+    const answer = await send(owner, "PUT", "/provider", {
+      ...MOVED,
+      client_secret: "sso-second-secret-value-2",
+    });
+    const after = await stored();
+    expect(answer.status).toBe(200);
+    expect(after.issuer).toBe(MOVED.issuer);
+    expect(after.ciphertext).not.toBe(before.ciphertext);
+    expect(after.secret_generation).toBe(before.secret_generation + 1);
+  });
+});

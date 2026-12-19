@@ -1,5 +1,7 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -35,6 +37,39 @@ test("catalog-diff.yml reads the ref only through the environment and runs the s
   }
   assert.match(text, /node scripts\/catalog-diff\.mjs "\$CATALOG_DIFF_REF"/);
 });
+
+// A step without `shell:` runs its script as `bash -e {0}` (GitHub Actions workflow syntax, jobs.<job_id>.steps[*].shell).
+const HEADING = "## catalog diff: main (abc)";
+for (const [exit, writesHeading, passes] of [
+  [0, true, true],
+  [1, true, true],
+  [1, false, false],
+  [2, true, false],
+]) {
+  const title = `exits ${exit} and ${writesHeading ? "wrote" : "wrote no"} summary heading`;
+  test(`catalog-diff.yml: the compare step ${passes ? "passes" : "fails"} when the script ${title}`, () => {
+    const step = onlyJob().steps.find((one) => one.name === "compare the catalogs");
+    assert.ok(step?.run?.includes("node scripts/catalog-diff.mjs"), "the compare step runs the script");
+    assert.match(step.run, /--summary "\$GITHUB_STEP_SUMMARY"/);
+    const write = writesHeading
+      ? `require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, '${HEADING}\\n');`
+      : "";
+    const fake = `node -e "${write} process.exit(${exit})"`;
+    const script = step.run.replace("node scripts/catalog-diff.mjs", () => fake);
+    const cwd = mkdtempSync(join(tmpdir(), "catalog-diff-step-"));
+    try {
+      const ran = spawnSync("bash", ["-e", "-c", script], {
+        cwd,
+        env: { ...process.env, CATALOG_DIFF_REF: "main", GITHUB_STEP_SUMMARY: "summary.md" },
+        encoding: "utf8",
+      });
+      assert.equal(ran.error, undefined);
+      assert.equal(ran.status === 0, passes, ran.stderr);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+}
 
 test("catalog-diff.yml queues a second run of the same ref instead of cancelling the first", () => {
   const { concurrency } = workflow();

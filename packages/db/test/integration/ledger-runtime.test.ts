@@ -560,12 +560,26 @@ describe("claim order and heartbeat", () => {
     const dead = await plant(p, { state: "claimed", token: 3, at: { lease_expires_at: -5 }, extra: LEASED });
     const beat = (id: string, token: number, owner: string) =>
       ledger("SELECT * FROM app.heartbeat($1, $2, $3, 90)", [id, token, owner]);
+    const stamps = async (id: string) =>
+      (
+        await rows(
+          `SELECT lease_expires_at, heartbeat_at,
+             extract(epoch FROM lease_expires_at - heartbeat_at) AS span
+           FROM app.operations WHERE id = $1`,
+          [id],
+        )
+      )[0] as { lease_expires_at: Date; heartbeat_at: Date | null; span: string | null };
+    const planted = await stamps(live);
+    const plantedDead = await stamps(dead);
     expect((await beat(live, 2, "worker-a")).rows?.[0]).toMatchObject({ outcome: "lost" });
     expect((await beat(live, 3, "worker-b")).rows?.[0]).toMatchObject({ outcome: "lost" });
     expect((await beat(dead, 3, "worker-a")).rows?.[0]).toMatchObject({ outcome: "lost" });
-    expect(Math.round(Number((await opOf(live)).lease_in))).toBe(30);
-    expect((await beat(live, 3, "worker-a")).rows?.[0]).toMatchObject({ outcome: "ok" });
-    expect(Math.round(Number((await opOf(live)).lease_in))).toBe(90);
+    expect([await stamps(live), await stamps(dead)]).toEqual([planted, plantedDead]);
+    const ok = (await beat(live, 3, "worker-a")).rows?.[0];
+    const extended = await stamps(live);
+    expect(ok).toMatchObject({ outcome: "ok" });
+    expect(ok?.lease_expires_at).toEqual(extended.lease_expires_at);
+    expect(Math.round(Number(extended.span))).toBe(90);
     expect(await outboxTypes(live)).toEqual([]);
   });
 });

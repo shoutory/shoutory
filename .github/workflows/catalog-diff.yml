@@ -1,6 +1,7 @@
 name: catalog-diff
 
-# Builds a database from the migrations of a git ref and one from this checkout, and fails when their catalogs differ.
+# Builds a database from the migrations of a git ref and one from this checkout, and reports how their catalogs differ
+# in the run summary.
 # It runs only when started by hand, is no job of ci.yml and no step of the check command, and reads no secret: the
 # database lives as long as the job and its passwords are throwaway values.
 on:
@@ -61,10 +62,14 @@ jobs:
           -e SHOUTORY_DATABASE_PASSWORD_WORKER -e SHOUTORY_DATABASE_PASSWORD_AUTH
           -e SHOUTORY_DATABASE_PASSWORD_READONLY
           "$PG_ID" psql -U postgres -d shoutory -v ON_ERROR_STOP=1 < docker/postgres/init.sql
-      # The script prints the files it built each side from and the queries it ran, then every difference.
+      # The script prints the files it built each side from and the queries it ran, then every difference, and adds the
+      # same report to the run summary. Exit 1 (the catalogs differ) is a result to read there and leaves the run green
+      # only when the summary heading was written, so a crash that exits 1 stays red; exit 2 (a usage or build error)
+      # still fails it.
       - name: compare the catalogs
         env:
           CATALOG_DIFF_REF: ${{ inputs.ref }}
           SHOUTORY_TEST_ADMIN_URL: postgres://postgres:postgres-ci-password@localhost:5432/shoutory
           SHOUTORY_DATABASE_URL_OWNER: postgres://shoutory_owner:owner-ci-password@localhost:5432/shoutory
-        run: node scripts/catalog-diff.mjs "$CATALOG_DIFF_REF"
+        run: |
+          node scripts/catalog-diff.mjs "$CATALOG_DIFF_REF" --summary "$GITHUB_STEP_SUMMARY" || { [ $? -eq 1 ] && grep -q '^## catalog diff: ' "$GITHUB_STEP_SUMMARY"; }

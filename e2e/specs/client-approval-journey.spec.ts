@@ -486,8 +486,9 @@ async function auditTrail(request: APIRequestContext, workspace: string): Promis
   return rows.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
 }
 
-// The audit log lists exactly the steps of the journey, in order, each with the request it was made in.
-async function expectAuditOrder(request: APIRequestContext, workspace: string): Promise<void> {
+// The audit log lists exactly the steps of the journey, in order, each with the request it was made in; the rows come back
+// so the days the journey wrote can be verified, whatever hour the run crossed midnight.
+async function expectAuditOrder(request: APIRequestContext, workspace: string): Promise<AuditRow[]> {
   const rows = await auditTrail(request, workspace);
   const names = new Map<string, string>();
   const nameOf = (row: AuditRow) => {
@@ -502,6 +503,7 @@ async function expectAuditOrder(request: APIRequestContext, workspace: string): 
   for (const row of rows.filter((one) => one.action !== "portal.grant_issued")) {
     expect(row.request_id, `${row.action} carries a request id`).toBeTruthy();
   }
+  return rows;
 }
 
 // The days are signed as the worker signs them, after the last write, and the log verifies against the signed head.
@@ -518,8 +520,6 @@ async function expectVerifiedLog(page: Page, workspace: string, days: readonly s
     );
   }
 }
-
-const utcDay = () => new Date().toISOString().slice(0, 10);
 
 // A person may make ten organizations and workspaces a day, and the founder has used them in the earlier specs, so the
 // agency's owner is a person of its own: invited once into the founder's workspace to be able to sign up, then signed in.
@@ -549,7 +549,6 @@ test("a client approves through a magic link, a bound change re-requests, and th
 
 async function journey(browser: Browser, page: Page, request: APIRequestContext): Promise<void> {
   await setPreferences(page, "en", "light");
-  const startDay = utcDay();
   const world = await test.step("the agency, its people and the two-step policy", () =>
     setUp(page, browser, request));
   const first = `Client post one ${world.tag}`;
@@ -564,8 +563,10 @@ async function journey(browser: Browser, page: Page, request: APIRequestContext)
     expectGrantConsumed(world.workspace, post);
   });
   await test.step("the audit log has exactly the journey's steps and verifies", async () => {
-    await expectAuditOrder(request, world.workspace);
-    await expectVerifiedLog(page, world.workspace, [startDay, utcDay()]);
+    const rows = await expectAuditOrder(request, world.workspace);
+    const days = rows.map((row) => new Date(row.at).toISOString().slice(0, 10));
+    expect(days.length, "the journey wrote audit rows").toBeGreaterThan(0);
+    await expectVerifiedLog(page, world.workspace, days);
   });
 }
 

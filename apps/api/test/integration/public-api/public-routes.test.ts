@@ -356,6 +356,8 @@ describe("what a publicApi route discloses", () => {
 
 describe("the request log of a publicApi route", () => {
   it("writes one row per request, with the route template and no query string, after the answer", async () => {
+    // An earlier test emptied this bucket a moment ago; a refusal by it is logged in the instance table, not here.
+    await freeze("api_user", owner.id, 100);
     const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
     const requestId = answer.headers.get("x-request-id") ?? "";
     await requestLogSettled(fx.app);
@@ -423,6 +425,7 @@ describe("the request log when its write fails", () => {
       client.query(`ALTER FUNCTION app.api_log_write${signature} RENAME TO api_log_write_off`),
     );
     try {
+      await freeze("api_user", owner.id, 100);
       const answer = await get(at(ws, `/items/${KNOWN_ITEM}`), owner);
       expect(answer.status).toBe(200);
       const requestId = answer.headers.get("x-request-id") ?? "";

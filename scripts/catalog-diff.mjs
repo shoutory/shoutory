@@ -2,7 +2,10 @@
 // Builds one database from the migration files of a git ref and one from this checkout, reads the same ordered catalog
 // query from both and prints every difference.
 //
-//   node scripts/catalog-diff.mjs <ref> [--policies]
+//   node scripts/catalog-diff.mjs <ref> [--policies] [--summary <file>]
+//
+// With --summary the result is also appended to <file> as Markdown (a heading with the ref and commit, then the report in a
+// code fence); nothing is written when the run ends with exit code 2.
 //
 // With --policies the policies of the shoutory_definer role are compared as one line per table, command and purpose
 // (a policy for ALL commands counts as four, and an array of purposes as one line each), and the working tree must
@@ -21,7 +24,15 @@
 // Roles are compared by name and attributes, minus the throwaway login roles the tests create while a comparison runs.
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -661,7 +672,7 @@ export async function withRefDatabases(ref, use) {
     );
     built.push(await createDatabase(migrateDatabase, oldDir, "old"));
     built.push(await createDatabase(migrateDatabase, join(root, MIGRATIONS), "new"));
-    return await use({ old: built[0].url, current: built[1].url });
+    return await use({ old: built[0].url, current: built[1].url, commit });
   } finally {
     await Promise.all(built.map((database) => database.drop()));
     rmSync(scratch, { recursive: true, force: true });
@@ -682,30 +693,50 @@ function describeQueries(policies) {
 }
 
 async function compare(ref, policies) {
-  return withRefDatabases(ref, async ({ old, current }) => {
+  return withRefDatabases(ref, async ({ old, current, commit }) => {
     describeQueries(policies);
     const before = await snapshot(old, { policies });
     const after = await snapshot(current, { policies, shape: policies });
     const found = diffSnapshots(before, after);
-    return policies ? withoutRegistryObjects(found) : found;
+    return { found: policies ? withoutRegistryObjects(found) : found, commit };
   });
 }
 
+/** The Markdown of one comparison: a heading naming the ref and commit, then the report in a fence no catalog line can close. */
+export function summaryOf(ref, commit, found) {
+  const text = Object.keys(found).length === 0 ? "the catalogs are equal" : report(found).join("\n");
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `## catalog diff: ${ref} (${commit})\n\n${fence}\n${text}\n${fence}\n`;
+}
+
+function parseArguments(argv) {
+  const refs = [];
+  let policies = false;
+  let summary;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--policies") policies = true;
+    else if (argv[i] === "--summary") {
+      summary = argv[++i];
+      if (!summary) return undefined;
+    } else refs.push(argv[i]);
+  }
+  if (refs.length !== 1) return undefined;
+  return { ref: refs[0], policies, summary };
+}
+
 async function main(argv) {
-  const policies = argv.includes("--policies");
-  const refs = argv.filter((arg) => arg !== "--policies");
-  if (refs.length !== 1) {
-    console.error("usage: node scripts/catalog-diff.mjs <ref> [--policies]");
+  const parsed = parseArguments(argv);
+  if (!parsed) {
+    console.error("usage: node scripts/catalog-diff.mjs <ref> [--policies] [--summary <file>]");
     return 2;
   }
   try {
-    const found = await compare(refs[0], policies);
-    if (Object.keys(found).length === 0) {
-      console.log("the catalogs are equal");
-      return 0;
-    }
-    console.log(report(found).join("\n"));
-    return 1;
+    const { found, commit } = await compare(parsed.ref, parsed.policies);
+    const differs = Object.keys(found).length > 0;
+    console.log(differs ? report(found).join("\n") : "the catalogs are equal");
+    if (parsed.summary) appendFileSync(parsed.summary, summaryOf(parsed.ref, commit, found));
+    return differs ? 1 : 0;
   } catch (error) {
     console.error(`catalog-diff: ${error instanceof Error ? error.message : String(error)}`);
     return 2;

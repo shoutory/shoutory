@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { expandPolicy, shapeProblems, withoutRegistryObjects } from "./catalog-diff.mjs";
+import { expandPolicy, shapeProblems, summaryOf, withoutRegistryObjects } from "./catalog-diff.mjs";
 
 const ONE = (purpose) => `(( SELECT app.job_purpose() AS job_purpose) = '${purpose}'::text)`;
 const MANY = (...purposes) =>
@@ -143,5 +143,34 @@ test("the registry objects are left out of a comparison, and any change to one i
     const kept = withoutRegistryObjects(found);
     if (expected === "reported") assert.deepEqual(Object.keys(kept).length, 1, title);
     else assert.deepEqual(kept, expected, title);
+  }
+});
+
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+test("the run summary names the ref and commit and keeps the report inside a fence nothing in it can close", () => {
+  const cases = [
+    ["equal catalogs", {}, ["the catalogs are equal"], 3],
+    [
+      "one differing section",
+      { relations: { removed: ["app.old_table"], added: ["app.new_table"] } },
+      ["section relations: 1 only in the old set, 1 only in the working tree", "  - app.old_table"],
+      3,
+    ],
+    [
+      "a catalog line holding a run of backticks",
+      { functions: { removed: [], added: ["app.f() | ```` | ``` x"] } },
+      ["  + app.f() | ```` | ``` x"],
+      5,
+    ],
+  ];
+  for (const [title, found, lines, fence] of cases) {
+    const text = summaryOf("main", COMMIT, found);
+    const [heading, ...rest] = text.split("\n");
+    assert.match(heading, /^## /, title);
+    assert.ok(heading.includes("main") && heading.includes(COMMIT), `${title}: heading names ref and commit`);
+    for (const line of lines) assert.ok(rest.includes(line), `${title}: holds ${line}`);
+    const marks = rest.filter((line) => /^`{3,}$/.test(line));
+    assert.deepEqual(marks, ["`".repeat(fence), "`".repeat(fence)], `${title}: one fence, opened and closed`);
   }
 });

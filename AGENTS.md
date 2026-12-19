@@ -29,7 +29,8 @@ code never lands in this repository, and this repository never branches on a clo
   checkout, and prints every difference of their catalogs and seed rows (exit 0 equal, 1 differ, 2 error). Needs the
   local database and `pnpm exec tsc -b` first; a change to the schema shows up as exactly its intended difference.
   With `--policies` the policies of the definer role are compared as one line per table, command and purpose, and the
-  checkout must hold one policy per table and command.
+  checkout must hold one policy per table and command. With `--summary <file>` the report is also appended to that file as
+  Markdown (the CI workflow passes the run summary and treats exit 1 as a result, not a failure).
 - `node scripts/definer-behaviour-diff.mjs <ref>`: builds the same two databases, plants the same rows in both, and compares
   what the definer role reaches or how its writes end for every purpose, table and command (exit 0 equal, 1 differ,
   2 error); it lists the tables that took no generic row. Same prerequisites as the catalog diff.
