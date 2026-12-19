@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.6.0](https://github.com/shoutory/shoutory/compare/v0.5.0...v0.6.0) (2026-12-19)
+
+
+### Features
+
+* **api-keys:** let organizations call the public API with scoped keys ([9f89265](https://github.com/shoutory/shoutory/commit/9f89265686d74439ee3310ed34126bc8d66a0d2a))
+* **api:** open the public API foundation with limits, a request log and a checked API document ([d6944d9](https://github.com/shoutory/shoutory/commit/d6944d9203991056a32f33e7cb655d345f46eb98))
+* **import:** bulk import up to 500 posts with linked media, review and slots ([051d162](https://github.com/shoutory/shoutory/commit/051d162887abf9b13783efbd1997ad7b14dd94e7))
+* **import:** explain every column and build the error file in plain words ([e24aa73](https://github.com/shoutory/shoutory/commit/e24aa73f23b34e3090032b432f1179b390e66f0b))
+* **provider-sdk:** publishable provider kit and core subpaths with a gated npm release ([7b633d7](https://github.com/shoutory/shoutory/commit/7b633d7cab69b7b0a5fdbc16c2c9a8c72a77c0f2))
+
+
+### Bug Fixes
+
+* **api:** keep request log rows written at shutdown and pin the loading checks' clock ([2d860b9](https://github.com/shoutory/shoutory/commit/2d860b9fe17aa9ee565972a6e21ba28122ab818b))
+* **db:** ask a provider to end a revoking token once when two workers sweep or purge together ([478d24c](https://github.com/shoutory/shoutory/commit/478d24c46a0bb080485ef5af8dc60738fd1d42a7))
+* **db:** end idle transactions after a minute and answer 503 when the database is full ([12fa4d2](https://github.com/shoutory/shoutory/commit/12fa4d22a1f0423f2a3775962324d3eb9bdda950))
+* **perf:** judge recovery by the whole baseline period and report time bounds as findings ([918a20d](https://github.com/shoutory/shoutory/commit/918a20dad37b9145935abcb5ae5dcf7d7a57e712))
+* **perf:** judge the recovery worker on k6's own clock, clear of the database restart ([5702b08](https://github.com/shoutory/shoutory/commit/5702b08405c8966c9244bc1bfabf867c16ee454b))
+
+
+### Performance Improvements
+
+* **api:** read the review board, evergreen previews and bulk approvals in fixed statements ([e2bbe81](https://github.com/shoutory/shoutory/commit/e2bbe81b0e25625362b3ec8f23c88397bd9bec33))
+* **db:** admit due publish targets as one set and skip posts another writer holds ([ad756d2](https://github.com/shoutory/shoutory/commit/ad756d2eefa24f5da1a6d3832000e3291e03243d))
+* **db:** read a channel's latest operations from the index ([ae5dbff](https://github.com/shoutory/shoutory/commit/ae5dbff64808eccb706a17eaf5a8f8abb4e3cac7))
+* **db:** resolve workspace access, reach and lifecycle in one statement ([497ffa4](https://github.com/shoutory/shoutory/commit/497ffa4e6202e263664ca4141891e60f5331ab18))
+* **db:** skip rollup writes that change nothing on a target or its post ([a68e991](https://github.com/shoutory/shoutory/commit/a68e99143c12b84e7dd81ab5fc79a1396a598734))
+
 ## [0.5.0](https://github.com/shoutory/shoutory/compare/v0.4.0...v0.5.0) (2026-12-09)
 
 
