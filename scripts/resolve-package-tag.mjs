@@ -1,6 +1,6 @@
 // Resolves a package tag (`<component>-v<version>`) to the package it publishes and prints `package=` and `version=`
-// for the workflow output. A package is publishable only when it is named in ALLOWED, so an empty list stops every tag
-// before a tarball exists.
+// for the workflow output. A package is publishable only when it is named in ALLOWED, so any other tag stops before a
+// tarball exists.
 //
 //   node scripts/resolve-package-tag.mjs <tag>
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Tag component -> package directory under packages/.
-const ALLOWED = {};
+const ALLOWED = { core: "core", "provider-sdk": "provider-sdk" };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Stable versions only: packages are released from main, and a prerelease version has no publish path.

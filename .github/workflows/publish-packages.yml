@@ -2,8 +2,8 @@ name: publish-packages
 
 # Publishes one npm package per run, from its own tag (`<component>-v<version>`, never a `v` tag, which builds the image).
 # The release job starts this workflow on each package tag it creates, core first, because a tag made with the workflow
-# token starts no run by itself. Which tags may publish is the allowlist in scripts/resolve-package-tag.mjs; it is empty
-# until the trusted publishers exist on npmjs.com, so every run stops in the first job.
+# token starts no run by itself. Which tags may publish is the allowlist in scripts/resolve-package-tag.mjs; it names
+# core and provider-sdk, and every other tag stops in the first job.
 #
 # Two jobs: `pack` runs the repository's code with no identity and uploads one tarball; `publish` runs no repository
 # code, checks the tarball's tag, and is the only job that holds the OIDC permission. No npm token exists anywhere.

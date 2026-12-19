@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -310,17 +311,52 @@ test("the build job runs only on a refs/tags/v ref, so a push to main or beta pu
   }
   assert.equal(jobs.build.permissions.packages, "write", "the job that pushes is the job that is gated");
 
-  // A package tag is any tag that is not a `v` tag, and it publishes only a package the allowlist names; the
-  // allowlist is empty today, so every tag stops before a tarball exists.
+  // A package tag is any tag that is not a `v` tag, and it publishes only a package the allowlist names.
   for (const [id, job] of Object.entries(workflow("publish-packages.yml").jobs)) {
     assert.match(job.if ?? "", /startsWith\(github\.ref, 'refs\/tags\/'\)/, `${id}: not gated on a tag`);
     assert.match(job.if, /!startsWith\(github\.ref, 'refs\/tags\/v'\)/, `${id}: a v tag is accepted`);
     assert.doesNotMatch(job.if, /\|\||always\(|cancelled\(|failure\(/, `${id}: the gate can be bypassed`);
   }
-  for (const tag of ["core-v0.1.0", "provider-sdk-v0.1.0", "v0.1.0", "toString-v0.1.0", "x"]) {
-    const run = spawnSync("node", ["scripts/resolve-package-tag.mjs", tag], { cwd: root, encoding: "utf8" });
-    assert.equal(run.status, 1, `${tag}: resolved although the allowlist is empty`);
-    assert.equal(run.stdout, "", `${tag}: wrote an output`);
+});
+
+test("a package tag resolves only for an allowlisted package whose manifest version matches", () => {
+  // The resolver reads packages/<dir>/package.json next to its own folder, so a copy in a temporary tree
+  // stands in for a manifest at 0.1.0.
+  const fixture = mkdtempSync(join(tmpdir(), "resolve-tag-"));
+  try {
+    mkdirSync(join(fixture, "scripts"));
+    copyFileSync(
+      join(root, "scripts/resolve-package-tag.mjs"),
+      join(fixture, "scripts/resolve-package-tag.mjs"),
+    );
+    for (const directory of ["core", "provider-sdk", "cli"]) {
+      mkdirSync(join(fixture, "packages", directory), { recursive: true });
+      writeFileSync(join(fixture, "packages", directory, "package.json"), '{ "version": "0.1.0" }');
+    }
+    const resolveTag = (tag) =>
+      spawnSync("node", [join(fixture, "scripts/resolve-package-tag.mjs"), tag], { encoding: "utf8" });
+
+    for (const name of ["core", "provider-sdk"]) {
+      const run = resolveTag(`${name}-v0.1.0`);
+      assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+      assert.equal(run.stdout, `package=${name}\nversion=0.1.0\n`);
+    }
+    for (const tag of [
+      "core-v0.2.0",
+      "provider-sdk-v0.1.1",
+      "v0.6.0",
+      "core-v0.1.0-beta.1",
+      "cli-v0.1.0",
+      "constructor-v1.0.0",
+      "x",
+    ]) {
+      const run = resolveTag(tag);
+      assert.equal(run.status, 1, `${tag}: resolved`);
+      assert.equal(run.stdout, "", `${tag}: wrote an output`);
+      assert.doesNotMatch(run.stderr, /\n\s+at /, `${tag}: crashed instead of being refused`);
+    }
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
   }
 });
 
