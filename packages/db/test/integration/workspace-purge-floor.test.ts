@@ -18,6 +18,7 @@ import {
   seatIn,
   subjectHmac,
 } from "../support/erasure-seed.js";
+import { holdThenRace, openTx } from "../support/race.js";
 
 const t = approvalDb();
 
@@ -191,6 +192,25 @@ describe("a purge waits for an operation that may have had an effect", () => {
     });
     expect((await purge(s.ws, afterGrace())).rows[0]?.outcome).toBe("purged");
     expect(await t.rows("SELECT id FROM app.operations WHERE workspace_id = $1", [s.ws])).toEqual([]);
+  });
+});
+
+describe("purging the same workspace from two sessions", () => {
+  it("purges once: the first answers purged, the second waits for the workspace row and answers gone", async () => {
+    const s = await t.admin((client) => plantScene(client, "purge-twice"));
+    await requestDeletion(s, s.owner);
+    const now = afterGrace();
+    const answers: Record<number, unknown> = {};
+    const result = await holdThenRace(
+      t.rows,
+      await openTx(t.pool("worker"), jobAs("purge")),
+      await openTx(t.pool("worker"), jobAs("purge")),
+      async (client, n) => {
+        answers[n] = (await client.query(SQL.purge, [s.ws, now])).rows[0]?.outcome;
+      },
+    );
+    expect(result.secondError).toBeUndefined();
+    expect(answers).toEqual({ 1: "purged", 2: "gone" });
   });
 });
 

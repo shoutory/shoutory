@@ -133,6 +133,12 @@ describe("a purge ends the provider tokens before the salt goes", () => {
     expect(revoked).toEqual([tokenOfAccount(`acct-ok-${tag}`)]);
 
     failFor = undefined;
+    await fx.admin((a) =>
+      a.query(
+        "UPDATE app.channel_credentials SET revoking_since = now() - interval '11 minutes' WHERE workspace_id = $1 AND state = 'revoking'",
+        [ws],
+      ),
+    );
     await purge();
     expect(revoked).toEqual([tokenOfAccount(`acct-ok-${tag}`), tokenOfAccount(`acct-bad-${tag}`)]);
     expect(await workspaceExists(ws)).toBe(false);

@@ -1,6 +1,12 @@
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
-import type { ChannelProvider, CredentialService } from "../../channels/credentials.js";
+import {
+  type ChannelProvider,
+  type CredentialService,
+  claimRevoke,
+  REVOKE_LEASE,
+  type RevokeCandidate,
+} from "../../channels/credentials.js";
 import type { Logger } from "../../logging/logger.js";
 
 export interface RevokingDeps {
@@ -10,8 +16,9 @@ export interface RevokingDeps {
   readonly logger: Logger;
 }
 
-// A disconnect that stopped between its two transactions leaves a credential `revoking`. After ten minutes the provider
-// is asked once more and the secret bytes are overwritten whatever it answers.
+// A disconnect that stopped between its two transactions leaves a credential `revoking`. After the lease the provider is
+// asked once more and the secret bytes are overwritten whatever it answers; a credential another process has claimed is
+// left to it.
 export async function finishRevoking({
   pool,
   credentials,
@@ -19,11 +26,15 @@ export async function finishRevoking({
   logger,
 }: RevokingDeps): Promise<number> {
   const stale = await withSystem(pool, "ledger", (tx) =>
-    tx.query<{ workspace_id: string; channel_id: string; provider_id: string }>(
-      "SELECT * FROM app.credentials_revoking_stale(interval '10 minutes')",
+    tx.query<RevokeCandidate & { provider_id: string }>(
+      "SELECT * FROM app.credentials_revoking_stale($1::interval)",
+      [REVOKE_LEASE],
     ),
   );
+  let finished = 0;
   for (const row of stale.rows) {
+    if (!(await claimRevoke(pool, "ledger", row))) continue;
+    finished += 1;
     const provider = Object.hasOwn(providers, row.provider_id) ? providers[row.provider_id] : undefined;
     const outcome = provider
       ? await credentials.revoke(row.workspace_id, row.channel_id, provider)
@@ -36,5 +47,5 @@ export async function finishRevoking({
       "finished a disconnect",
     );
   }
-  return stale.rows.length;
+  return finished;
 }

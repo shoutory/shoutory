@@ -12,7 +12,6 @@ const env = readTestEnv();
 
 const POLICIES = [
   ["rate_buckets", "bucket_take"],
-  ["rate_buckets", "bucket_state"],
   ["session_step_ups", "step_up_read"],
   ["user_profiles", "password_recheck_set"],
   ["instance_admins", "instance_admin_claim"],
@@ -59,9 +58,7 @@ describe("the tenancy definers: index and caller", () => {
   });
 
   it("a role outside the matrix is refused when it calls a definer", async () => {
-    const call = db
-      .pool("readonly")
-      .query("SELECT * FROM app.bucket_state($1, 'login_ip')", ["b".repeat(64)]);
+    const call = db.pool("readonly").query("SELECT * FROM app.bucket_take($1, 'login_ip')", ["b".repeat(64)]);
     await expect(call).rejects.toMatchObject({ code: "42501" });
   });
 });

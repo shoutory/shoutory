@@ -22,7 +22,6 @@ interface Answer {
 
 interface Buckets {
   take: (key: string, scope: string, cost?: number) => Promise<Answer>;
-  state: (key: string, scope: string) => Promise<Answer>;
   rows: (key: string) => Promise<number>;
   ago: (key: string, scope: string, seconds: number) => Promise<unknown>;
   client: () => Promise<PoolClient>;
@@ -40,8 +39,6 @@ function useBuckets(): Buckets {
     client: () => auth.connect(),
     take: async (key, scope, cost = 1) =>
       (await auth.query("SELECT * FROM app.bucket_take($1, $2, $3)", [key, scope, cost])).rows[0],
-    state: async (key, scope) =>
-      (await auth.query("SELECT * FROM app.bucket_state($1, $2)", [key, scope])).rows[0],
     // The table is the definers' alone, so the count is read as the superuser.
     rows: (key) =>
       withAdminClient(
@@ -126,17 +123,14 @@ describe("bucket_take: the refill clock", () => {
     expect((await b.take(key, "totp_code")).allowed).toBe(true);
   });
 
-  it.each(["take", "state"] as const)(
-    "%s: a refilled_at in the future never lengthens the wait past the scope's span",
-    async (call) => {
-      const key = fresh();
-      await b.take(key, "totp_code");
-      await b.ago(key, "totp_code", -3600);
-      const answer = await b[call](key, "totp_code");
-      expect(answer.allowed).toBe(false);
-      expect(answer.retry_after_seconds).toBeLessThanOrEqual(90);
-    },
-  );
+  it("a refilled_at in the future never lengthens the wait past the scope's span", async () => {
+    const key = fresh();
+    await b.take(key, "totp_code");
+    await b.ago(key, "totp_code", -3600);
+    const answer = await b.take(key, "totp_code");
+    expect(answer.allowed).toBe(false);
+    expect(answer.retry_after_seconds).toBeLessThanOrEqual(90);
+  });
 });
 
 describe("bucket_take: refunds and scopes", () => {
@@ -197,7 +191,7 @@ describe("bucket_take race", () => {
   });
 });
 
-describe("bucket_take refusals and bucket_state", () => {
+describe("bucket_take refusals", () => {
   const b = useBuckets();
 
   it.each([
@@ -211,29 +205,5 @@ describe("bucket_take refusals and bucket_state", () => {
   ])("refuses %s", async (_title, key, scope, cost) => {
     await expect(b.take(key, scope, cost)).rejects.toMatchObject({ code: "22023" });
     expect(await b.rows(key)).toBe(0);
-  });
-
-  it.each([
-    ["an unknown scope", fresh(), "nope"],
-    ["a raw email instead of a digest", "someone@example.test", "login_account"],
-    ["a digest one character short", "0".repeat(63), "login_account"],
-  ])("bucket_state refuses %s", async (_title, key, scope) => {
-    await expect(b.state(key, scope)).rejects.toMatchObject({ code: "22023" });
-    expect(await b.rows(key)).toBe(0);
-  });
-
-  it("bucket_state reads without spending and writes no row for an unseen key", async () => {
-    const key = fresh();
-    expect(await b.state(key, "two_factor")).toEqual({
-      allowed: true,
-      remaining: 10,
-      retry_after_seconds: 0,
-    });
-    expect(await b.rows(key)).toBe(0);
-    await b.take(key, "two_factor");
-    expect(await b.state(key, "two_factor")).toMatchObject({ allowed: true, remaining: 9 });
-    expect(await b.state(key, "two_factor")).toMatchObject({ allowed: true, remaining: 9 });
-    await b.take(key, "totp_code");
-    expect(await b.state(key, "totp_code")).toMatchObject({ allowed: false, remaining: 0 });
   });
 });

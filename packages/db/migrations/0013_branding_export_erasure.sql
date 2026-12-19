@@ -373,7 +373,7 @@ $_$;
 
 ALTER FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.purge_revoke_begin(p_workspace uuid) RETURNS TABLE(channel_id uuid, provider_id text)
+CREATE FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) RETURNS TABLE(channel_id uuid, provider_id text, revoking_since text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -384,17 +384,26 @@ BEGIN
     RAISE EXCEPTION 'purge_revoke_begin: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'purge_revoke', true);
-  UPDATE app.channel_credentials AS k SET state = 'revoking', revoking_since = clock_timestamp()
-    WHERE k.workspace_id = p_workspace AND k.state IN ('active', 'read_only');
-  RETURN QUERY SELECT DISTINCT k.channel_id, c.provider_id FROM app.channel_credentials AS k
-    JOIN app.channels AS c ON c.workspace_id = k.workspace_id AND c.id = k.channel_id
-    WHERE k.workspace_id = p_workspace AND k.state = 'revoking'
-      AND k.kind IN ('channel_token', 'bot_token', 'webhook_url');
+  -- Only what this call moved and what an earlier claim left past the lease: a fresh claim belongs to its holder.
+  RETURN QUERY
+    WITH moved AS (
+      UPDATE app.channel_credentials AS k SET state = 'revoking', revoking_since = clock_timestamp()
+        WHERE k.workspace_id = p_workspace AND k.state IN ('active', 'read_only')
+        RETURNING k.channel_id, k.revoking_since),
+    candidates AS (
+      SELECT m.channel_id, m.revoking_since FROM moved AS m
+      UNION ALL
+      SELECT k.channel_id, k.revoking_since FROM app.channel_credentials AS k
+        WHERE k.workspace_id = p_workspace AND k.state = 'revoking'
+          AND k.revoking_since <= clock_timestamp() - p_age)
+    SELECT n.channel_id, c.provider_id, max(n.revoking_since)::text FROM candidates AS n
+      JOIN app.channels AS c ON c.workspace_id = p_workspace AND c.id = n.channel_id
+      GROUP BY n.channel_id, c.provider_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.purge_revoke_begin(p_workspace uuid) OWNER TO shoutory_definer;
+ALTER FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
@@ -447,6 +456,11 @@ BEGIN
   IF p_probe THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'ready';
+  END IF;
+  -- A token another process is still ending keeps its credential `revoking`; the salt that opens it must stay.
+  IF EXISTS (SELECT 1 FROM app.channel_credentials AS k WHERE k.workspace_id = p_workspace AND k.state = 'revoking') THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'waiting';
   END IF;
   SELECT e.subject_hmac INTO subject FROM app.erasure_requests AS e
     WHERE e.subject_kind = 'workspace' AND e.subject_id = p_workspace AND e.state = 'grace'
@@ -1363,8 +1377,8 @@ GRANT ALL ON FUNCTION app.purge_due(p_now timestamp with time zone, p_limit inte
 REVOKE ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_organization(p_organization uuid, p_now timestamp with time zone) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.purge_revoke_begin(p_workspace uuid, p_age interval) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.purge_workspace(p_workspace uuid, p_now timestamp with time zone) TO shoutory_worker;

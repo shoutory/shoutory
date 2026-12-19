@@ -156,7 +156,6 @@ const RESEAL_WRITE =
   "p_id uuid, p_generation integer, p_ciphertext bytea, p_iv bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_key_id text, p_format_version integer";
 const DEFINERS: Definer[] = [
   { name: "bucket_take", args: "key text, scope text, cost integer", callers: AUTH_APP_WORKER },
-  { name: "bucket_state", args: "key text, scope text", callers: AUTH_APP_WORKER },
   { name: "bucket_policy", args: "scope text", callers: ["shoutory_auth"] },
   {
     name: "api_log_write",
@@ -1241,6 +1240,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "credential_open_revoking", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
+  {
+    name: "credential_revoke_claim",
+    args: "p_workspace uuid, p_channel uuid, p_seen text",
+    callers: ["shoutory_worker"],
+  },
   { name: "credentials_revoking_stale", args: "p_age interval", callers: ["shoutory_worker"] },
   {
     name: "notice_create",
@@ -1741,7 +1745,7 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_worker"],
   },
   { name: "instance_admin_enter", args: "fname text", callers: [] },
-  { name: "purge_revoke_begin", args: "p_workspace uuid", callers: ["shoutory_worker"] },
+  { name: "purge_revoke_begin", args: "p_workspace uuid, p_age interval", callers: ["shoutory_worker"] },
   {
     name: "erase_subject",
     args: "p_request uuid, p_now timestamp with time zone, p_replayed_ledger uuid",

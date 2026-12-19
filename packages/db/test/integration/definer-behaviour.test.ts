@@ -131,7 +131,6 @@ describe("every rate bucket and step-up definer restores the caller's job purpos
   const key = "c".repeat(64);
   const calls = (user: string): [string, string, unknown[]][] => [
     ["bucket_take", "SELECT * FROM app.bucket_take($1, 'login_ip', 1)", [key]],
-    ["bucket_state", "SELECT * FROM app.bucket_state($1, 'login_ip')", [key]],
     ["step_up_record", "SELECT app.step_up_record($1, $2, 'password')", [randomUUID(), user]],
     ["step_up_read", "SELECT * FROM app.step_up_read($1, $2)", [randomUUID(), user]],
     ["password_recheck_set", "SELECT app.password_recheck_set($1, now())", [user]],

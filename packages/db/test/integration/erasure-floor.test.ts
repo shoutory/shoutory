@@ -15,6 +15,7 @@ import {
   seatIn,
   subjectHmac,
 } from "../support/erasure-seed.js";
+import { holdThenRace, openTx } from "../support/race.js";
 
 const t = approvalDb();
 const NOW = () => new Date();
@@ -124,6 +125,24 @@ describe("asking for the same erasure twice", () => {
       [String(first.rows[0]?.id)],
     );
     expect(audit).toHaveLength(1);
+  });
+});
+
+describe("applying the same erasure from two sessions", () => {
+  it("writes one ledger row: the second applier waits for the request row and does nothing", async () => {
+    const s = await t.admin((client) => plantScene(client, "apply-twice"));
+    const asked = await ask(s, s.admin, "user", s.admin);
+    const id = asked.rows[0]?.id;
+    const result = await holdThenRace(
+      t.rows,
+      await openTx(t.pool("worker"), jobAs("erasure")),
+      await openTx(t.pool("worker"), jobAs("erasure")),
+      async (client) => client.query(SQL.applyErasure, [id, NOW()]),
+    );
+    expect(result.secondError).toBeUndefined();
+    expect(
+      await t.rows("SELECT id FROM app.erasure_ledger WHERE subject_hmac = $1", [subjectHmac(s.admin)]),
+    ).toHaveLength(1);
   });
 });
 

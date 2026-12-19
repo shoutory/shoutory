@@ -37,6 +37,32 @@ const LEASE_SECONDS = 60;
 const PROVIDER_TIMEOUT_MS = 30_000;
 const REFRESH_MARGIN_MS = 5 * 60_000;
 
+// A credential left `revoking` is claimed for this long before its provider is asked, so two processes never ask twice
+// while the first is inside the call. A claim that is not finished is taken again after it.
+export const REVOKE_LEASE = "10 minutes";
+
+export interface RevokeCandidate {
+  readonly workspace_id: string;
+  readonly channel_id: string;
+  readonly revoking_since: string;
+}
+
+// True when this caller holds the lease now. Committed on its own, before the provider call.
+export async function claimRevoke(
+  pool: AppPool,
+  purpose: "ledger" | "purge",
+  row: RevokeCandidate,
+): Promise<boolean> {
+  const claimed = await withSystem(pool, purpose, (tx) =>
+    tx.query<{ claimed: boolean }>("SELECT app.credential_revoke_claim($1, $2, $3) AS claimed", [
+      row.workspace_id,
+      row.channel_id,
+      row.revoking_since,
+    ]),
+  );
+  return claimed.rows[0]?.claimed === true;
+}
+
 export interface ChannelProvider {
   readonly adapter: ProviderAdapter;
   readonly manifest: Manifest;

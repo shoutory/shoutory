@@ -1385,7 +1385,37 @@ $$;
 
 ALTER FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.credentials_revoking_stale(p_age interval) RETURNS TABLE(workspace_id uuid, channel_id uuid, provider_id text)
+CREATE FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  seen timestamptz := p_seen::timestamptz;
+  moved integer;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'job' OR prior IS NULL OR prior NOT IN ('ledger', 'purge') THEN
+    RAISE EXCEPTION 'credential_revoke_claim: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'credential_revoke_claim', true);
+  -- The caller commits this before it asks the provider, so a second caller finds the stamp moved or the row locked.
+  WITH held AS (
+    SELECT k.id FROM app.channel_credentials AS k
+      WHERE k.workspace_id = p_workspace AND k.channel_id = p_channel AND k.state = 'revoking'
+        AND k.revoking_since <= seen
+      ORDER BY k.id FOR UPDATE OF k SKIP LOCKED)
+  UPDATE app.channel_credentials AS k SET revoking_since = clock_timestamp()
+    FROM held
+    WHERE k.id = held.id AND k.state = 'revoking' AND k.revoking_since <= seen;
+  GET DIAGNOSTICS moved = ROW_COUNT;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN moved > 0;
+END
+$$;
+
+ALTER FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.credentials_revoking_stale(p_age interval) RETURNS TABLE(workspace_id uuid, channel_id uuid, provider_id text, revoking_since text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1395,10 +1425,11 @@ BEGIN
   PERFORM app.ledger_caller();
   PERFORM set_config('app.job_purpose', 'credentials_revoking_stale', true);
   RETURN QUERY
-    SELECT k.workspace_id, k.channel_id, c.provider_id FROM app.channel_credentials AS k
+    SELECT k.workspace_id, k.channel_id, c.provider_id, max(k.revoking_since)::text FROM app.channel_credentials AS k
       JOIN app.channels AS c ON c.workspace_id = k.workspace_id AND c.id = k.channel_id
       WHERE k.state = 'revoking' AND k.revoking_since <= clock_timestamp() - p_age
-      ORDER BY k.id LIMIT 100;
+      GROUP BY k.workspace_id, k.channel_id, c.provider_id
+      ORDER BY k.workspace_id, k.channel_id LIMIT 100;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2328,6 +2359,9 @@ GRANT ALL ON FUNCTION app.credential_refresh_commit(workspace_id uuid, channel_i
 REVOKE ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) TO shoutory_app;
 GRANT ALL ON FUNCTION app.credential_refresh_fail(workspace_id uuid, channel_id uuid, expected_digest text, expected_fencing integer, outcome text, state_reason text) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.credential_revoke_claim(p_workspace uuid, p_channel uuid, p_seen text) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.credentials_revoking_stale(p_age interval) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.credentials_revoking_stale(p_age interval) TO shoutory_worker;

@@ -115,35 +115,6 @@ $$;
 
 ALTER FUNCTION app.bucket_policy(scope text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.bucket_state(key text, scope text) RETURNS TABLE(allowed boolean, remaining integer, retry_after_seconds integer)
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
-    AS $_$
-DECLARE
-  prior text := current_setting('app.job_purpose', true);
-  cap integer;
-  span integer;
-  have double precision;
-BEGIN
-  PERFORM set_config('app.job_purpose', 'bucket_state', true);
-  SELECT l.capacity, l.refill_seconds INTO cap, span FROM app.bucket_limits(bucket_state.scope) AS l;
-  IF cap IS NULL OR bucket_state.key !~ '^[0-9a-f]{64}$' THEN
-    RAISE EXCEPTION 'bucket_state refuses this scope or key' USING ERRCODE = '22023';
-  END IF;
-  SELECT least(cap, b.tokens + greatest(0, extract(epoch FROM clock_timestamp() - b.refilled_at)) * cap / span)
-    INTO have
-    FROM app.rate_buckets AS b WHERE b.scope = bucket_state.scope AND b.key = bucket_state.key;
-  have := coalesce(have, cap);
-  allowed := have >= 1;
-  remaining := floor(have)::integer;
-  retry_after_seconds := CASE WHEN allowed THEN 0 ELSE ceil((1 - have) * span / cap)::integer END;
-  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN NEXT;
-END
-$_$;
-
-ALTER FUNCTION app.bucket_state(key text, scope text) OWNER TO shoutory_definer;
-
 CREATE FUNCTION app.bucket_take(key text, scope text, cost integer DEFAULT 1) RETURNS TABLE(allowed boolean, remaining integer, retry_after_seconds integer)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1544,11 +1515,6 @@ GRANT ALL ON FUNCTION app.bucket_pause(p_key text, p_scope text, p_until timesta
 
 REVOKE ALL ON FUNCTION app.bucket_policy(scope text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.bucket_policy(scope text) TO shoutory_auth;
-
-REVOKE ALL ON FUNCTION app.bucket_state(key text, scope text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.bucket_state(key text, scope text) TO shoutory_auth;
-GRANT ALL ON FUNCTION app.bucket_state(key text, scope text) TO shoutory_app;
-GRANT ALL ON FUNCTION app.bucket_state(key text, scope text) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.bucket_take(key text, scope text, cost integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.bucket_take(key text, scope text, cost integer) TO shoutory_auth;
