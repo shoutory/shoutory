@@ -4,6 +4,7 @@ import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { leaks } from "../support/canary.js";
 import { drainImport } from "../support/import-drain.js";
 import {
   addWorkspaceMember,
@@ -97,7 +98,7 @@ const validate = async (who: User, job: string, workspace = ws) =>
 const commit = async (
   who: User,
   job: string,
-  headers: Record<string, string> = { "idempotency-key": "import-key" },
+  headers: Record<string, string> = { "idempotency-key": `import-key-${job}` },
   mode = "schedule",
 ) =>
   settled(
@@ -289,6 +290,30 @@ describe("a job of another workspace and the key of a commit", () => {
       "idempotency_key_required",
     ]);
     expect((await rowsOf(user("owner"), job))[0]?.post_id).toBeNull();
+  });
+
+  it("a commit sent twice under one key answers the same JSON, marked as a replay, and makes one post", async () => {
+    const job = await staged(user("owner"), ws, file(line({ text: "replayed commit" })));
+    await validate(user("owner"), job);
+    const sendCommit = () =>
+      send(user("owner"), "POST", `${base(ws)}/imports/${job}/commit`, JSON.stringify({ mode: "schedule" }), {
+        "content-type": "application/json",
+        "idempotency-key": `import-replay-${job}`,
+      });
+    const first = await sendCommit();
+    const second = await sendCommit();
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect([first.headers.get("idempotent-replayed"), second.headers.get("idempotent-replayed")]).toEqual([
+      null,
+      "true",
+    ]);
+    expect(await second.json()).toEqual(await first.json());
+    await drainImport(fx, { providers }, job);
+    expect((await importedOf(job)).filter((row) => row.origin === "csv")).toHaveLength(1);
+    const keyed = await fx.admin(async (client) =>
+      JSON.stringify((await client.query("SELECT t::text AS row FROM app.idempotency_keys AS t")).rows),
+    );
+    expect(leaks(keyed, [user("owner").cookie.split("=").slice(1).join("=")])).toEqual([]);
   });
 });
 

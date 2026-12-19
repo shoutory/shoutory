@@ -1261,10 +1261,13 @@ export const idempotencyKeys = app.table(
     key: text("key").notNull(),
     requestHash: bytea("request_hash").notNull(),
     state: text("state").notNull().default("in_flight"),
-    inFlightUntil: stamp("in_flight_until").notNull().default(sql`clock_timestamp() + interval '60 seconds'`),
+    inFlightUntil: stamp("in_flight_until")
+      .notNull()
+      .default(sql`clock_timestamp() + interval '120 seconds'`),
+    holder: uuid("holder").notNull().default(sql`gen_random_uuid()`),
     responseStatus: integer("response_status"),
     responseBody: jsonb("response_body"),
-    resourceIds: jsonb("resource_ids"),
+    responseHeaders: jsonb("response_headers").notNull().default(sql`'{}'::jsonb`),
     expiresAt: stamp("expires_at").notNull().default(sql`clock_timestamp() + interval '24 hours'`),
   },
   (table) => [

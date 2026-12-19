@@ -30,7 +30,10 @@ const base = `/api/v1/workspaces`;
 const call = (who: string, method: string, path: string, body?: Record<string, unknown>) =>
   fx.request(`${base}/${ws}/portal${path}`, {
     method,
-    headers: { cookie: users[who]?.cookie ?? "" },
+    headers: {
+      cookie: users[who]?.cookie ?? "",
+      ...(method === "POST" ? { "idempotency-key": unique("grant-key") } : {}),
+    },
     ...(body ? { body } : {}),
   });
 const addContact = async (who = "admin", email = `${unique("client")}@example.test`) => {
@@ -100,6 +103,31 @@ describe("the agency routes", { timeout: 30_000 }, () => {
     expect(second.data.length).toBeGreaterThan(0);
     const again = await addContact("admin", emails[0]?.toUpperCase());
     expect(again.answer.status).toBe(409);
+  });
+});
+
+describe("the key of a grant", { timeout: 30_000 }, () => {
+  it("a grant issued twice under one key is one grant and one mail, and the repeat is a replay; a missing key is 400", async () => {
+    const { id: contact } = await addContact();
+    const send = (headers: Record<string, string>) =>
+      fx.request(`${base}/${ws}/portal/grants`, {
+        method: "POST",
+        headers: { cookie: users.admin?.cookie ?? "", ...headers },
+        body: { contact_id: contact, scope: "workspace_review_scope" },
+      });
+    const headers = { "idempotency-key": unique("grant-replay") };
+    const first = await send(headers);
+    const second = await send(headers);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(second.headers.get("idempotent-replayed")).toBe("true");
+    expect(await second.json()).toEqual(await first.json());
+    expect(await grantsOf(contact)).toHaveLength(1);
+    const keyed = await fx.admin(async (client) =>
+      JSON.stringify((await client.query("SELECT t::text AS row FROM app.idempotency_keys AS t")).rows),
+    );
+    expect(leaks(keyed, [(users.admin?.cookie ?? "").split("=").slice(1).join("=")])).toEqual([]);
+    const missing = await send({});
+    expect([missing.status, await grantsOf(contact).then((rows) => rows.length)]).toEqual([400, 1]);
   });
 });
 

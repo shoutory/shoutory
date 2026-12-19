@@ -12,6 +12,7 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["SH403", `${ACCEPT}: email_mismatch`, undefined, "forbidden", { reason: "email_mismatch" }],
   ["SH403", "member_role_set: rank too low", undefined, "forbidden", undefined],
   ["SH409", "member_remove: last_owner", undefined, "conflict", { reason: "last_owner" }],
+  ["SH409", "idempotency: in_flight", undefined, "conflict", { reason: "in_flight" }],
   ["42501", "invitation_revoke: refused", undefined, "not_found", undefined],
   ["42501", "post: refused", undefined, "not_found", undefined],
   ["42501", "media: refused", undefined, "not_found", undefined],

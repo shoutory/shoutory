@@ -159,7 +159,7 @@ const DEFINERS: Definer[] = [
   { name: "bucket_policy", args: "scope text", callers: ["shoutory_auth"] },
   {
     name: "api_log_write",
-    args: "principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text",
+    args: "principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea",
     callers: ["shoutory_app"],
   },
   { name: "api_log_instance_read", args: "max_rows integer", callers: ["shoutory_app"] },
@@ -185,14 +185,15 @@ const DEFINERS: Definer[] = [
   { name: "api_key_list", args: "workspace_id uuid, lim integer, after uuid", callers: ["shoutory_app"] },
   {
     name: "idem_begin",
-    args: "workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea",
+    args: "workspace_id uuid, key text, request_hash bytea",
     callers: ["shoutory_app"],
   },
   {
     name: "idem_finish",
-    args: "workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb",
+    args: "workspace_id uuid, key text, request_hash bytea, holder uuid, response_status integer, response_body jsonb, response_headers jsonb",
     callers: ["shoutory_app"],
   },
+  { name: "idem_release", args: "workspace_id uuid, key text, holder uuid", callers: ["shoutory_app"] },
   {
     name: "step_up_record",
     args: "session_id uuid, user_id uuid, method text",

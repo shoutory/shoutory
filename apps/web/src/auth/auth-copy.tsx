@@ -133,6 +133,14 @@ const KEY_REUSED: Words = {
 // A refusal that any write screen can meet is named by its reason, whatever the screen.
 const BY_REASON: Record<string, Words> = {
   idempotency_key_reused: KEY_REUSED,
+  idempotency_key_in_flight: {
+    what: <Trans id="auth.copy.key_in_flight.what">That request is still running</Trans>,
+    meaning: (
+      <Trans id="auth.copy.key_in_flight.meaning">
+        Wait a moment, then try again. Nothing is done twice.
+      </Trans>
+    ),
+  },
   workspace_archived: {
     what: <Trans id="auth.copy.archived.what">This workspace is archived</Trans>,
     meaning: (

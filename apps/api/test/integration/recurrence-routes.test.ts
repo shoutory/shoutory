@@ -4,6 +4,7 @@ import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { leaks } from "../support/canary.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -309,6 +310,33 @@ describe("the Idempotency-Key of the POST routes", () => {
       "idempotency_key_required",
     ]);
     expect(await stored(target)).toEqual(before);
+  });
+
+  it("a rule created twice under one key answers the same JSON, marked as a replay, and makes one rule", async () => {
+    const template = await makePost(ws, user("editor"), channel);
+    const body = ruleBody(template, { name: "Replayed rule" });
+    const headers = { "idempotency-key": key() };
+    const first = await send(user("owner"), "POST", `${base(ws)}/recurrence-rules`, body, headers);
+    const second = await send(user("owner"), "POST", `${base(ws)}/recurrence-rules`, body, headers);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect([first.headers.get("idempotent-replayed"), second.headers.get("idempotent-replayed")]).toEqual([
+      null,
+      "true",
+    ]);
+    expect(await second.json()).toEqual(await first.json());
+    const made = await fx.admin(
+      async (client) =>
+        (
+          await client.query("SELECT count(*)::int AS n FROM app.recurrence_rules WHERE name = $1", [
+            body.name,
+          ])
+        ).rows[0].n as number,
+    );
+    expect(made).toBe(1);
+    const keyed = await fx.admin(async (client) =>
+      JSON.stringify((await client.query("SELECT t::text AS row FROM app.idempotency_keys AS t")).rows),
+    );
+    expect(leaks(keyed, [user("owner").cookie.split("=").slice(1).join("=")])).toEqual([]);
   });
 });
 

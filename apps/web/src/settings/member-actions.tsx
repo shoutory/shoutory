@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useRevalidator } from "react-router";
 import type { Loaded } from "../account/use-load";
 import { authCopy } from "../auth/auth-copy";
 import { useAction } from "../auth/auth-frame";
-import type { ApiError } from "../http/client";
+import { type ApiError, uuidv7 } from "../http/client";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
@@ -22,6 +22,24 @@ export function useChange(run: () => Promise<void>, onFailure?: (error: ApiError
     if (error.state === "forbidden") void revalidator.revalidate();
     onFailure?.(error);
   });
+}
+
+/**
+ * One `Idempotency-Key` per submission: a retry of the same body (a double click, a dropped answer) sends the key again,
+ * so the server makes one thing. A changed body is another request and gets a new key; `done` ends the submission.
+ */
+export function useSubmissionKey() {
+  const held = useRef<{ body: string; key: string } | null>(null);
+  return {
+    keyFor(body: unknown): string {
+      const text = JSON.stringify(body);
+      if (held.current?.body !== text) held.current = { body: text, key: uuidv7() };
+      return held.current.key;
+    },
+    done() {
+      held.current = null;
+    },
+  };
 }
 
 export function useHeadingFocus() {

@@ -132,7 +132,91 @@ describe("making a client link", () => {
     expect(host.innerHTML).not.toContain("cccccccccc");
     expect(document.body.innerHTML).not.toContain("cccccccccc");
   });
+});
 
+describe("the key of a client link", () => {
+  it("sends one key for a submission and again on its retry, and a new key for another choice of days", async () => {
+    let answers = 0;
+    const stub = stubApi({
+      workspaces: roleOf("admin"),
+      createShareLink: () =>
+        ++answers < 3 ? refusal("internal_error", 500) : json({ data: { url: SHARE_URL } }, 201),
+    });
+    await openApp(PATH);
+    click(byId("make-calendar-link") as HTMLElement);
+    await settle();
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    click(byId("client-link-days") as HTMLElement);
+    await settle();
+    click(document.querySelector('[data-testid="client-link-days-30"]') as HTMLElement);
+    await settle();
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    const keys = callsTo(stub, "POST", LINKS).map(([, init]) =>
+      new Headers(init?.headers).get("idempotency-key"),
+    );
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect([keys[1] === keys[0], keys[2] === keys[0]]).toEqual([true, false]);
+  });
+});
+
+describe("a client link that was already made or is still being made", () => {
+  const press = async () => {
+    click(byId("make-calendar-link") as HTMLElement);
+    await settle();
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+  };
+  const keysOf = (stub: ReturnType<typeof stubApi>) =>
+    callsTo(stub, "POST", LINKS).map(([, init]) => new Headers(init?.headers).get("idempotency-key"));
+
+  it("says the link was made and is in the list, reloads the list, and drops the key", async () => {
+    const stub = stubApi({
+      workspaces: roleOf("admin"),
+      createShareLink: () => refusal("conflict", 409, { reason: "idempotency_key_consumed" }),
+    });
+    await openApp(PATH);
+    const listed = callsTo(stub, "GET", LINKS).length;
+    await press();
+    expect(dialog().textContent).toContain("The link was already made");
+    expect(dialog().textContent).toContain("It is in the list");
+    expect(callsTo(stub, "GET", LINKS).length).toBeGreaterThan(listed);
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    const keys = keysOf(stub);
+    expect([keys.length, keys[0] === keys[1]]).toEqual([2, false]);
+  });
+
+  it("says the request is still running, and keeps the key for the next try", async () => {
+    const stub = stubApi({
+      workspaces: roleOf("admin"),
+      createShareLink: () => refusal("conflict", 409, { reason: "idempotency_key_in_flight" }),
+    });
+    await openApp(PATH);
+    await press();
+    expect(dialog().textContent).toContain("That request is still running");
+    click(byId("client-link-create") as HTMLElement);
+    await settle();
+    const keys = keysOf(stub);
+    expect([keys.length, keys[0] === keys[1]]).toEqual([2, true]);
+  });
+
+  it("says both in Arabic", async () => {
+    stubApi({
+      workspaces: roleOf("admin"),
+      createShareLink: () => refusal("conflict", 409, { reason: "idempotency_key_consumed" }),
+    });
+    await openApp(PATH, "ar");
+    await press();
+    expect(dialog().textContent).toContain("أُنشئ الرابط من قبل");
+  });
+});
+
+describe("the form of a client link", () => {
   it.each([
     ["7", "7 أيام"],
     ["14", "14 يومًا"],

@@ -6,7 +6,13 @@ import { readZone } from "../../account/prefs";
 import { useLoad } from "../../account/use-load";
 import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
-import { ConfirmChange, changeCopy, Listed, useChange } from "../../settings/member-actions";
+import {
+  ConfirmChange,
+  changeCopy,
+  Listed,
+  useChange,
+  useSubmissionKey,
+} from "../../settings/member-actions";
 import { useCan, useShellData, type Workspace } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
@@ -43,6 +49,16 @@ type Page = z.infer<typeof linkPage>;
 const readPage = (schema: ZodType<Page>, path: string) => request(schema, path, { envelope: false });
 
 function failureCopy(error: ApiError) {
+  if (error.details?.reason === "idempotency_key_consumed")
+    return {
+      what: <Trans id="client_links.consumed.what">The link was already made</Trans>,
+      meaning: (
+        <Trans id="client_links.consumed.meaning">
+          It is in the list. Its address was shown only once: revoke it and make another if you did not copy
+          it.
+        </Trans>
+      ),
+    };
   if (error.code === "limit_reached")
     return {
       what: <Trans id="client_links.cap.what">We could not make the link</Trans>,
@@ -154,33 +170,52 @@ function ConnectFields({
   );
 }
 
-function CreateForm(props: {
+interface CreateProps {
   workspaceId: string;
   kind: Kind;
   postId?: string;
   providers: Providers;
   onMade: () => void;
   onClose: () => void;
-}) {
+}
+
+function useCreate(props: CreateProps, days: string, facts: ReturnType<typeof useConnectFacts>) {
+  const [url, setUrl] = useState<string | null>(null);
+  const submission = useSubmissionKey();
+  const create = useChange(
+    async () => {
+      const body = {
+        kind: props.kind,
+        expires_in_days: Number(days),
+        ...(props.postId === undefined ? {} : { post_id: props.postId }),
+        ...(props.kind === "connect" ? facts.body() : {}),
+      };
+      const made = await request(created, `/api/v1/workspaces/${props.workspaceId}/share-links`, {
+        method: "POST",
+        body,
+        idempotencyKey: submission.keyFor(body),
+      });
+      submission.done();
+      setUrl(made.url);
+      props.onMade();
+    },
+    (error) => {
+      // The link exists: the request that made it is spent, so a new press is a new request, and the list shows it.
+      if (error.details?.reason === "idempotency_key_consumed") {
+        submission.done();
+        props.onMade();
+      }
+    },
+  );
+  return { create, url };
+}
+
+function CreateForm(props: CreateProps) {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
   const [days, setDays] = useState("14");
-  const [url, setUrl] = useState<string | null>(null);
   const facts = useConnectFacts(props.providers);
-  const create = useChange(async () => {
-    const body = {
-      kind: props.kind,
-      expires_in_days: Number(days),
-      ...(props.postId === undefined ? {} : { post_id: props.postId }),
-      ...(props.kind === "connect" ? facts.body() : {}),
-    };
-    const made = await request(created, `/api/v1/workspaces/${props.workspaceId}/share-links`, {
-      method: "POST",
-      body,
-    });
-    setUrl(made.url);
-    props.onMade();
-  });
+  const { create, url } = useCreate(props, days, facts);
   if (url !== null) return <Made url={url} onClose={props.onClose} />;
   return (
     <div className="flex flex-col gap-5">

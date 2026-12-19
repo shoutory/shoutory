@@ -135,8 +135,8 @@ function registerCreate(app: App, deps: Deps): void {
     params: workspaceParams,
     body: recurrenceCreateInput,
     status: 201,
+    idempotent: "store",
     handler: async ({ c, tx, scope, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       checkStart(body.starts_on, now);
       await requireNoVariables(tx, scope.workspaceId, body.template_post_id, "current");
       const margin = await marginOf(tx, scope.workspaceId, body.template_post_id, margins);

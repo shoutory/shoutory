@@ -279,3 +279,41 @@ describe("defineRoute accepts only a plain object as the output of a publicApi r
     else expect(register).toThrow(/output/);
   });
 });
+
+const effect = (method: "post" | "delete" | "get", extra: object) => (p: string) =>
+  ({
+    method,
+    path: p,
+    policy: "session",
+    access: { workspace: "workspace_id", permission: "posts.edit" },
+    params: WS,
+    ...(method === "get" ? {} : { body: z.strictObject({}) }),
+    publicApi: true,
+    output: ITEM,
+    handler: () => ({ id: "x", title: "y" }),
+    ...extra,
+  }) as unknown as Parameters<typeof defineRoute>[1];
+
+const EFFECTS: [string, ReturnType<typeof effect>, RegExp | undefined][] = [
+  ["a POST with no declaration", effect("post", {}), /idempotent/],
+  ["a DELETE with no declaration", effect("delete", {}), /idempotent/],
+  ["a POST that stores its answer", effect("post", { idempotent: "store" }), undefined],
+  ["a DELETE that stores its answer", effect("delete", { idempotent: "store" }), undefined],
+  ["a POST that answers once", effect("post", { idempotent: "no_answer" }), undefined],
+  ["a POST that changes nothing", effect("post", { effect: false }), undefined],
+  ["a GET with no declaration", effect("get", {}), undefined],
+  ["an idempotent GET", effect("get", { idempotent: "store" }), /idempotent route/],
+  [
+    "an idempotent route of a public caller",
+    effect("post", { idempotent: "store", policy: "public", access: "none" }),
+    /idempotent route/,
+  ],
+];
+
+describe("defineRoute makes a public route with an effect declare how it is repeated", () => {
+  it.each(EFFECTS)("%s", (_name, build, refused) => {
+    const register = () => defineRoute(newApp(), build(path(true)));
+    if (refused) expect(register).toThrow(refused);
+    else expect(register).not.toThrow();
+  });
+});

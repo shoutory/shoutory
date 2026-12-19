@@ -75,6 +75,8 @@ function bearerRoutes({ defineRoute }: RouteRegister): void {
     params,
     body: z.strictObject({}),
     publicApi: true,
+    // This route only counts its calls: it is here for the policy, not for an effect.
+    effect: false,
     output: z.object({ ok: z.boolean() }),
     handler: () => {
       writes.count += 1;
@@ -89,6 +91,7 @@ function bearerRoutes({ defineRoute }: RouteRegister): void {
     params,
     body: z.strictObject({}),
     publicApi: true,
+    effect: false,
     output: z.object({ ok: z.boolean() }),
     handler: () => {
       writes.count += 1;

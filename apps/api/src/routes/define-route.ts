@@ -3,6 +3,7 @@ import { PERMISSIONS, type Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { expandScopes, type Scope } from "@shoutory/core/authz/scopes";
 import type { ErrorCode } from "@shoutory/core/errors";
+import { requestHash } from "@shoutory/core/idempotency/request-hash";
 import type { TenantTx } from "@shoutory/db/context";
 import {
   type OrganizationScope,
@@ -24,12 +25,14 @@ import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, resolvePortal } from "../portal/session.js";
 import { dataEnvelope, errorEnvelope, publicAnswer } from "../public/v1/envelope.js";
+import { type Enter, type Mode, runIdempotent } from "../public/v1/idempotency.js";
 import { publicEdge, spendKey, spendUser } from "../public/v1/pipeline.js";
 import type { RateLimiter, Reading } from "../public/v1/rate-limit.js";
 import { createRequestLog, logRequests, type RequestLog } from "../public/v1/request-log.js";
 import { assertPublicApi } from "../public/v1/route-rules.js";
 import { csrf } from "../security/csrf.js";
 import { definerRefusal } from "./definer-refusal.js";
+import { requireIdempotencyKey } from "./idempotency-key.js";
 
 export interface AppEnv {
   Variables: {
@@ -80,9 +83,12 @@ export const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as c
 
 // Each call is its own short scoped transaction, so the handler may call outside the database between them (no
 // external call inside a transaction).
+// On an idempotent route, the call marked `answer` is the last write: its result is the answer of the request, and the
+// request's key is finished in that call's transaction.
 export type Scoped = <T>(
   write: boolean,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
+  options?: { readonly answer: true },
 ) => Promise<T>;
 
 export interface RegisteredRoute {
@@ -166,6 +172,13 @@ export interface RouteSpec<
    */
   readonly publicApi?: true;
   readonly output?: z.ZodType;
+  /**
+   * The request's `Idempotency-Key` is required and kept. `store`: a repeat of a committed request is answered with the
+   * stored answer. `no_answer`: the answer carries a one-time secret, so none is stored and a repeat is refused.
+   */
+  readonly idempotent?: "store" | "no_answer";
+  /** A public POST or DELETE that changes nothing (a validation call) says so; any other one must be `idempotent`. */
+  readonly effect?: false;
   readonly meta?: RouteMeta;
   readonly status?: 200 | 201;
   readonly handler: (input: Input<B, Q, P, A>) => unknown;
@@ -355,6 +368,14 @@ function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefine
       `defineRoute: ${method} ${spec.path}: only a publicApi bearer route names the scope a key needs, and it must`,
     );
   }
+  if (
+    spec.idempotent &&
+    (method === "get" || isMemberless(policy) || typeof access !== "object" || !("workspace" in access))
+  ) {
+    throw new Error(
+      `defineRoute: ${method} ${spec.path}: an idempotent route is a POST, PUT, PATCH or DELETE of a member in a workspace`,
+    );
+  }
   const problem = accessProblem(access, policy, method, params);
   if (problem) throw new Error(`defineRoute: ${method} ${spec.path}: ${problem}`);
 }
@@ -500,11 +521,27 @@ async function runScoped(
     return spec.handler({ ...base, tx: undefined, scope: undefined, inUserTx } as never);
   }
   if ("organization" in access) return runOrganization(state, spec, base, sessionOf(who), access);
+  const entered = enterWorkspaceOf(state, spec, base, who, access);
+  if (spec.idempotent) return runKeyed(state, spec, base, entered, access);
+  if (access.split) {
+    const scoped: Scoped = (write, run) => entered(write ? "post" : "get", run);
+    return spec.handler({ ...base, tx: undefined, scope: undefined, scoped, inUserTx: undefined } as never);
+  }
+  return entered(spec.method, (tx, scope) =>
+    Promise.resolve(spec.handler({ ...base, tx, scope, inUserTx: undefined } as never)),
+  );
+}
+
+// The workspace the request names, entered as a transaction of its own per call.
+function enterWorkspaceOf(
+  state: RouteState,
+  spec: AnySpec,
+  base: Base,
+  who: Who,
+  access: Extract<Access, { readonly workspace: string }>,
+): Enter {
   const params = base.params as Record<string, unknown> | undefined;
-  const entered = async <T>(
-    method: string,
-    run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
-  ): Promise<T> => {
+  return async <T>(method: string, run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>): Promise<T> => {
     // Let in (or refused for a reason only a member is told), the caller belongs to the workspace; a missing one and
     // one the caller is outside of are the same not_found and stay out of its log.
     const inside = (): void => base.c.set("workspaceId", String(params?.[access.workspace]));
@@ -528,13 +565,66 @@ async function runScoped(
       });
     return outcome.value;
   };
-  if (access.split) {
-    const scoped: Scoped = (write, run) => entered(write ? "post" : "get", run);
-    return spec.handler({ ...base, tx: undefined, scope: undefined, scoped, inUserTx: undefined } as never);
-  }
-  return entered(spec.method, (tx, scope) =>
-    Promise.resolve(spec.handler({ ...base, tx, scope, inUserTx: undefined } as never)),
-  );
+}
+
+const jsonOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null));
+
+// The request is taken under its key before its transaction, and its answer is stored in that transaction. A split route
+// reads the database first, so a workspace in its grace period can still be used by a route that says so.
+function runKeyed(
+  state: RouteState,
+  spec: AnySpec,
+  base: Base,
+  entered: Enter,
+  access: Extract<Access, { readonly workspace: string }>,
+): Promise<Response> {
+  const params = (base.params ?? {}) as Record<string, string>;
+  const split = access.split === true;
+  const answer = (result: unknown) => answerOf(base.c, spec, result);
+  return runIdempotent({
+    mode: spec.idempotent as Mode,
+    key: requireIdempotencyKey(base.c),
+    workspaceId: String(params[access.workspace]),
+    hash: requestHash({
+      method: spec.method,
+      template: spec.path,
+      params,
+      query: jsonOf(base.query) as Record<string, string>,
+      body: jsonOf(base.body),
+    }),
+    method: split ? "get" : spec.method,
+    enter: entered,
+    logger: state.logger,
+    route: split
+      ? {
+          split: true,
+          run: ({ finish, committed }) => {
+            const scoped: Scoped = async (write, run, options) => {
+              const value = await entered(write ? "post" : "get", async (tx, scope) => {
+                const made = await run(tx, scope);
+                if (options?.answer) await finish(tx, answer(made));
+                return made;
+              });
+              if (write) committed();
+              return value;
+            };
+            return Promise.resolve(
+              spec.handler({
+                ...base,
+                tx: undefined,
+                scope: undefined,
+                scoped,
+                inUserTx: undefined,
+              } as never),
+            );
+          },
+        }
+      : {
+          split: false,
+          run: async (tx, scope) =>
+            answer(await spec.handler({ ...base, tx, scope, inUserTx: undefined } as never)),
+        },
+  });
 }
 
 /**
@@ -652,7 +742,8 @@ export function defineRoute<
         c,
       };
       const result = await runScoped(state, spec as never, base as Base, who);
-      return withPolicyHeaders(answerOf(c, spec, result), spec.policy, cookies);
+      const answer = spec.idempotent ? (result as Response) : answerOf(c, spec, result);
+      return withPolicyHeaders(answer, spec.policy, cookies);
     }) as never,
   );
   state.routes.push({

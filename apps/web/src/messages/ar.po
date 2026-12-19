@@ -456,6 +456,22 @@ msgid "auth.copy.key_reused.meaning"
 msgstr "أُرسلت محاولة سابقة ببيانات أخرى. لم يتغيّر شيء. راجع النموذج وحاول مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "auth.copy.key_in_flight.what"
+msgstr "ما زال الطلب قيد التنفيذ"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.key_in_flight.meaning"
+msgstr "انتظر لحظة ثم حاول مرة أخرى. لن يتكرر أي إجراء."
+
+#. js-lingui-explicit-id
+msgid "client_links.consumed.what"
+msgstr "أُنشئ الرابط من قبل"
+
+#. js-lingui-explicit-id
+msgid "client_links.consumed.meaning"
+msgstr "هو في القائمة. عُرض عنوانه مرة واحدة فقط: ألغِه وأنشئ رابطًا آخر إن لم تنسخه."
+
+#. js-lingui-explicit-id
 msgid "auth.invite.expired.meaning"
 msgstr "تتوقف الدعوة عن العمل بعد مدة."
 

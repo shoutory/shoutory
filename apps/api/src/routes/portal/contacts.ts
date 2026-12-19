@@ -111,6 +111,7 @@ function registerGrants(app: App, auth: AuthService): void {
     path: `${BASE}/grants`,
     policy: "session",
     access: MANAGE,
+    idempotent: "store",
     status: 201,
     params,
     body: issueBody,

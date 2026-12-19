@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AppPool } from "@shoutory/db/pool";
 import type { MiddlewareHandler } from "hono";
 import type { AuthSession } from "../../auth/session-check.js";
@@ -20,6 +21,8 @@ interface Entry {
   readonly method: string;
   readonly status: number;
   readonly durationMs: number;
+  /** The `Idempotency-Key` the request sent; only its SHA-256 is written. */
+  readonly idempotencyKey?: string | undefined;
 }
 
 export interface RequestLog {
@@ -49,7 +52,7 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
       }
       const principal = entry.keyId ?? entry.userId;
       const kind = entry.keyId === undefined ? "user" : "service";
-      const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8)", [
+      const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
         principal === undefined ? null : kind,
         principal ?? null,
         entry.workspaceId ?? null,
@@ -58,6 +61,9 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
         entry.status,
         entry.durationMs,
         entry.requestId,
+        entry.idempotencyKey === undefined
+          ? null
+          : createHash("sha256").update(entry.idempotencyKey).digest(),
       ]);
       const ended: Promise<void> = write
         .then(
@@ -94,5 +100,6 @@ export const logRequests =
       method: c.req.method,
       status: c.res.status,
       durationMs: Math.round(performance.now() - started),
+      idempotencyKey: c.req.header("idempotency-key"),
     });
   };

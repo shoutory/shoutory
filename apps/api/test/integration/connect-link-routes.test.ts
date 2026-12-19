@@ -122,10 +122,11 @@ afterAll(async () => {
 const q = <T>(sql: string, params: unknown[] = []) =>
   fx.admin(async (c) => (await c.query(sql, params)).rows as T[]);
 const linksUrl = (ws = workspace) => `/api/v1/workspaces/${ws}/share-links`;
+let linkKeys = 0;
 const makeLink = (who: User, body: Record<string, unknown> = {}, ws = workspace) =>
   fx.request(linksUrl(ws), {
     method: "POST",
-    headers: { cookie: who.cookie },
+    headers: { cookie: who.cookie, "idempotency-key": `link-key-${++linkKeys}` },
     body: { kind: "connect", provider_id: GENERIC, expires_in_days: 14, ...body },
   });
 const tokenOf = async (answer: Response): Promise<string> => {

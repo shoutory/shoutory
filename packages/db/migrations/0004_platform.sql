@@ -1313,16 +1313,17 @@ CREATE TABLE app.idempotency_keys (
     key text NOT NULL,
     request_hash bytea NOT NULL,
     state text DEFAULT 'in_flight'::text NOT NULL,
-    in_flight_until timestamp with time zone DEFAULT (clock_timestamp() + '00:01:00'::interval) NOT NULL,
+    in_flight_until timestamp with time zone DEFAULT (clock_timestamp() + '00:02:00'::interval) NOT NULL,
+    holder uuid DEFAULT gen_random_uuid() NOT NULL,
     response_status integer,
     response_body jsonb,
-    resource_ids jsonb,
+    response_headers jsonb DEFAULT '{}'::jsonb NOT NULL,
     expires_at timestamp with time zone DEFAULT (clock_timestamp() + '24:00:00'::interval) NOT NULL,
     CONSTRAINT idempotency_keys_key_check CHECK (((char_length(key) >= 1) AND (char_length(key) <= 255))),
     CONSTRAINT idempotency_keys_principal_kind_check CHECK ((principal_kind = ANY (ARRAY['user'::text, 'service'::text]))),
     CONSTRAINT idempotency_keys_request_hash_check CHECK ((octet_length(request_hash) = 32)),
-    CONSTRAINT idempotency_keys_resource_ids_check CHECK ((octet_length((resource_ids)::text) <= 4096)),
-    CONSTRAINT idempotency_keys_response_body_check CHECK ((octet_length((response_body)::text) <= 65536)),
+    CONSTRAINT idempotency_keys_response_headers_check CHECK (((jsonb_typeof(response_headers) = 'object'::text) AND (response_headers - ARRAY['etag'::text, 'location'::text, 'content-type'::text] = '{}'::jsonb))),
+    CONSTRAINT idempotency_keys_response_body_check CHECK (((octet_length((response_body)::text) + octet_length((response_headers)::text)) <= 65536)),
     CONSTRAINT idempotency_keys_response_status_check CHECK (((response_status >= 100) AND (response_status <= 599))),
     CONSTRAINT idempotency_keys_state_check CHECK ((state = ANY (ARRAY['in_flight'::text, 'done'::text])))
 );
@@ -1694,7 +1695,9 @@ GRANT UPDATE(response_status) ON TABLE app.idempotency_keys TO shoutory_definer;
 
 GRANT UPDATE(response_body) ON TABLE app.idempotency_keys TO shoutory_definer;
 
-GRANT UPDATE(resource_ids) ON TABLE app.idempotency_keys TO shoutory_definer;
+GRANT UPDATE(response_headers) ON TABLE app.idempotency_keys TO shoutory_definer;
+
+GRANT UPDATE(holder) ON TABLE app.idempotency_keys TO shoutory_definer;
 
 GRANT UPDATE(expires_at) ON TABLE app.idempotency_keys TO shoutory_definer;
 

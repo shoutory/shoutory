@@ -8,7 +8,14 @@ import { useLoad } from "../../account/use-load";
 import { SubmitButton } from "../../auth/auth-frame";
 import { type ApiError, request, requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
-import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "../../settings/member-actions";
+import {
+  ConfirmChange,
+  changeCopy,
+  Listed,
+  useChange,
+  useHeadingFocus,
+  useSubmissionKey,
+} from "../../settings/member-actions";
 import { useCan, useShellData, type Workspace } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
@@ -222,9 +229,15 @@ function ContactRow({
   onSent: () => void;
 }) {
   const { t } = useLingui();
+  const submission = useSubmissionKey();
   const issue = useChange(async () => {
     const body = { contact_id: contact.id, scope: REVIEW_SCOPE };
-    await request(made, `/api/v1/workspaces/${workspace.id}/portal/grants`, { method: "POST", body });
+    await request(made, `/api/v1/workspaces/${workspace.id}/portal/grants`, {
+      method: "POST",
+      body,
+      idempotencyKey: submission.keyFor(body),
+    });
+    submission.done();
     onSent();
   });
   return (

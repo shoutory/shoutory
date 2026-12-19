@@ -108,17 +108,20 @@ function registerExportRequest(app: App, deps: LifecycleRouteDeps): void {
     access: { workspace: "workspace_id", permission: "data.export", split: true },
     params: workspaceParams,
     status: 201,
-    handler: ({ c, params, clientAddress, scoped }) => {
-      requireIdempotencyKey(c);
-      return scoped(false, async (tx) => {
-        const made = await callDefiner<{ id: string }>(
-          tx,
-          "SELECT app.request_workspace_export($1, $2, $3, $4) AS id",
-          [params.workspace_id, new Date(deps.now()), c.get("requestId"), deps.auth.ipHmac(clientAddress)],
-        );
-        return { id: made.id, state: "queued" };
-      });
-    },
+    idempotent: "store",
+    handler: ({ c, params, clientAddress, scoped }) =>
+      scoped(
+        false,
+        async (tx) => {
+          const made = await callDefiner<{ id: string }>(
+            tx,
+            "SELECT app.request_workspace_export($1, $2, $3, $4) AS id",
+            [params.workspace_id, new Date(deps.now()), c.get("requestId"), deps.auth.ipHmac(clientAddress)],
+          );
+          return { id: made.id, state: "queued" };
+        },
+        { answer: true },
+      ),
   });
 }
 

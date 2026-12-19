@@ -456,6 +456,22 @@ msgid "auth.copy.key_reused.meaning"
 msgstr "An earlier try was sent with other details. Nothing was changed. Check the form and try again."
 
 #. js-lingui-explicit-id
+msgid "auth.copy.key_in_flight.what"
+msgstr "That request is still running"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.key_in_flight.meaning"
+msgstr "Wait a moment, then try again. Nothing is done twice."
+
+#. js-lingui-explicit-id
+msgid "client_links.consumed.what"
+msgstr "The link was already made"
+
+#. js-lingui-explicit-id
+msgid "client_links.consumed.meaning"
+msgstr "It is in the list. Its address was shown only once: revoke it and make another if you did not copy it."
+
+#. js-lingui-explicit-id
 msgid "auth.invite.expired.meaning"
 msgstr "An invitation stops working after a while."
 

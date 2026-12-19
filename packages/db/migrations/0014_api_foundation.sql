@@ -26,7 +26,7 @@ $$;
 
 ALTER FUNCTION app.api_log_instance_read(max_rows integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text) RETURNS void
+CREATE FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea DEFAULT NULL) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -49,15 +49,16 @@ BEGIN
       RAISE EXCEPTION 'api_log_write: refused' USING ERRCODE = '42501';
     END IF;
     INSERT INTO app.api_request_log (workspace_id, principal_kind, principal_id, route, method, status, duration_ms,
-        request_id)
+        request_id, idempotency_key_sha256)
       VALUES (api_log_write.workspace_id, api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route,
-        api_log_write.method, api_log_write.status, api_log_write.duration_ms, api_log_write.request_id);
+        api_log_write.method, api_log_write.status, api_log_write.duration_ms, api_log_write.request_id,
+        api_log_write.idempotency_key_sha256);
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.api_rank(ws uuid, who uuid) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -93,34 +94,39 @@ $$;
 
 ALTER FUNCTION app.api_key_rank(ws uuid, key uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) RETURNS TABLE(outcome text, response_status integer, response_body jsonb, resource_ids jsonb)
+CREATE FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) RETURNS TABLE(outcome text, holder uuid, response_status integer, response_body jsonb, response_headers jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  kind constant text := app.principal_kind();
+  who constant uuid := app.principal_id();
+  token constant uuid := gen_random_uuid();
+  held integer;
   made integer;
   seen app.idempotency_keys;
   stamp constant timestamptz := clock_timestamp();
 BEGIN
   PERFORM set_config('app.job_purpose', 'idem_begin', true);
-  IF idem_begin.principal_kind IS DISTINCT FROM 'user' THEN
-    RAISE EXCEPTION 'idem_begin refuses this principal kind' USING ERRCODE = '22023';
-  END IF;
-  IF app.api_rank(idem_begin.workspace_id, idem_begin.principal_id) = 0 THEN
+  held := CASE WHEN who IS NULL THEN 0
+    WHEN kind = 'user' THEN app.api_rank(idem_begin.workspace_id, who)
+    WHEN kind = 'service' AND app.service_kind() = 'api_key' THEN app.api_key_rank(idem_begin.workspace_id, who)
+    ELSE 0 END;
+  IF held = 0 THEN
     RAISE EXCEPTION 'idem_begin: refused' USING ERRCODE = '42501';
   END IF;
-  INSERT INTO app.idempotency_keys (workspace_id, principal_kind, principal_id, key, request_hash)
-    VALUES (idem_begin.workspace_id, idem_begin.principal_kind, idem_begin.principal_id, idem_begin.key,
-      idem_begin.request_hash)
+  INSERT INTO app.idempotency_keys (workspace_id, principal_kind, principal_id, key, request_hash, holder)
+    VALUES (idem_begin.workspace_id, kind, who, idem_begin.key, idem_begin.request_hash, token)
     ON CONFLICT ON CONSTRAINT idempotency_keys_pkey DO NOTHING;
   GET DIAGNOSTICS made = ROW_COUNT;
   IF made = 1 THEN
     outcome := 'started';
+    holder := token;
   ELSE
     SELECT k.* INTO seen FROM app.idempotency_keys AS k
-      WHERE k.workspace_id = idem_begin.workspace_id AND k.principal_kind = idem_begin.principal_kind
-        AND k.principal_id = idem_begin.principal_id AND k.key = idem_begin.key
+      WHERE k.workspace_id = idem_begin.workspace_id AND k.principal_kind = kind AND k.principal_id = who
+        AND k.key = idem_begin.key
       FOR UPDATE;
     IF NOT FOUND THEN
       outcome := 'in_flight';
@@ -128,18 +134,21 @@ BEGIN
       outcome := 'mismatch';
     ELSIF seen.expires_at <= stamp OR (seen.state = 'in_flight' AND seen.in_flight_until <= stamp) THEN
       UPDATE app.idempotency_keys AS k SET request_hash = idem_begin.request_hash, state = 'in_flight',
-          in_flight_until = stamp + interval '60 seconds', response_status = NULL, response_body = NULL,
-          resource_ids = NULL, expires_at = stamp + interval '24 hours'
-        WHERE k.workspace_id = idem_begin.workspace_id AND k.principal_kind = idem_begin.principal_kind
-          AND k.principal_id = idem_begin.principal_id AND k.key = idem_begin.key;
+          holder = token, in_flight_until = stamp + interval '120 seconds', response_status = NULL,
+          response_body = NULL, response_headers = '{}'::jsonb, expires_at = stamp + interval '24 hours'
+        WHERE k.workspace_id = idem_begin.workspace_id AND k.principal_kind = kind AND k.principal_id = who
+          AND k.key = idem_begin.key;
       outcome := 'started';
+      holder := token;
     ELSIF seen.state = 'in_flight' THEN
       outcome := 'in_flight';
+    ELSIF seen.response_status IS NULL THEN
+      outcome := 'consumed';
     ELSE
       outcome := 'replay';
       response_status := seen.response_status;
       response_body := seen.response_body;
-      resource_ids := seen.resource_ids;
+      response_headers := seen.response_headers;
     END IF;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -147,33 +156,66 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) RETURNS void
+CREATE FUNCTION app.idem_finish(workspace_id uuid, key text, request_hash bytea, holder uuid, response_status integer, response_body jsonb, response_headers jsonb DEFAULT '{}'::jsonb) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  kind constant text := app.principal_kind();
+  who constant uuid := app.principal_id();
+  held integer;
 BEGIN
   PERFORM set_config('app.job_purpose', 'idem_finish', true);
-  IF idem_finish.principal_kind IS DISTINCT FROM 'user'
-     OR app.api_rank(idem_finish.workspace_id, idem_finish.principal_id) = 0 THEN
+  held := CASE WHEN who IS NULL THEN 0
+    WHEN kind = 'user' THEN app.api_rank(idem_finish.workspace_id, who)
+    WHEN kind = 'service' AND app.service_kind() = 'api_key' THEN app.api_key_rank(idem_finish.workspace_id, who)
+    ELSE 0 END;
+  IF held = 0 THEN
     RAISE EXCEPTION 'idem_finish: refused' USING ERRCODE = '42501';
   END IF;
   UPDATE app.idempotency_keys AS k SET state = 'done', response_status = idem_finish.response_status,
-      response_body = idem_finish.response_body, resource_ids = idem_finish.resource_ids
-    WHERE k.workspace_id = idem_finish.workspace_id AND k.principal_kind = idem_finish.principal_kind
-      AND k.principal_id = idem_finish.principal_id AND k.key = idem_finish.key
-      AND k.request_hash = idem_finish.request_hash AND k.state = 'in_flight';
+      response_body = idem_finish.response_body, response_headers = coalesce(idem_finish.response_headers, '{}'::jsonb)
+    WHERE k.workspace_id = idem_finish.workspace_id AND k.principal_kind = kind AND k.principal_id = who
+      AND k.key = idem_finish.key AND k.request_hash = idem_finish.request_hash AND k.state = 'in_flight'
+      AND k.holder = idem_finish.holder;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'idem_finish: refused' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'idempotency: in_flight' USING ERRCODE = 'SH409';
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) OWNER TO shoutory_definer;
+ALTER FUNCTION app.idem_finish(workspace_id uuid, key text, request_hash bytea, holder uuid, response_status integer, response_body jsonb, response_headers jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.idem_release(workspace_id uuid, key text, holder uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  kind constant text := app.principal_kind();
+  who constant uuid := app.principal_id();
+  held integer;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'idem_release', true);
+  held := CASE WHEN who IS NULL THEN 0
+    WHEN kind = 'user' THEN app.api_rank(idem_release.workspace_id, who)
+    WHEN kind = 'service' AND app.service_kind() = 'api_key' THEN app.api_key_rank(idem_release.workspace_id, who)
+    ELSE 0 END;
+  IF held = 0 THEN
+    RAISE EXCEPTION 'idem_release: refused' USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM app.idempotency_keys AS k
+    WHERE k.workspace_id = idem_release.workspace_id AND k.principal_kind = kind AND k.principal_id = who
+      AND k.key = idem_release.key AND k.state = 'in_flight' AND k.holder = idem_release.holder;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.idem_release(workspace_id uuid, key text, holder uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.api_key_scope_permissions(scopes text[]) RETURNS text[]
     LANGUAGE sql IMMUTABLE
@@ -525,6 +567,8 @@ CREATE TABLE app.api_request_log (
     status integer NOT NULL,
     duration_ms integer NOT NULL,
     request_id text NOT NULL,
+    idempotency_key_sha256 bytea,
+    CONSTRAINT api_request_log_idempotency_key_sha256_check CHECK (((idempotency_key_sha256 IS NULL) OR (octet_length(idempotency_key_sha256) = 32))),
     CONSTRAINT api_request_log_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
     CONSTRAINT api_request_log_principal_kind_check CHECK ((principal_kind = ANY (ARRAY['user'::text, 'service'::text]))),
@@ -620,18 +664,21 @@ CREATE POLICY w_select ON app.api_request_log FOR SELECT TO shoutory_app, shouto
 REVOKE ALL ON FUNCTION app.api_log_instance_read(max_rows integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.api_log_instance_read(max_rows integer) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.api_rank(ws uuid, who uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.api_key_rank(ws uuid, key uuid) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.idem_finish(workspace_id uuid, key text, request_hash bytea, holder uuid, response_status integer, response_body jsonb, response_headers jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.idem_finish(workspace_id uuid, key text, request_hash bytea, holder uuid, response_status integer, response_body jsonb, response_headers jsonb) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.idem_release(workspace_id uuid, key text, holder uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.idem_release(workspace_id uuid, key text, holder uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.api_key_scope_permissions(scopes text[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.create_api_key(organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea) FROM PUBLIC;

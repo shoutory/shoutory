@@ -229,6 +229,7 @@ export async function drainBucket(fx: Fixture, scope: string, subject: string): 
   );
 }
 
+let keyNo = 0;
 export const shareCall = (
   fx: Fixture,
   cookie: string | undefined,
@@ -239,7 +240,10 @@ export const shareCall = (
 ) =>
   fx.request(path, {
     method,
-    ...(cookie === undefined ? {} : { headers: { cookie } }),
+    headers: {
+      ...(cookie === undefined ? {} : { cookie }),
+      ...(method === "POST" ? { "idempotency-key": `share-key-${++keyNo}` } : {}),
+    },
     ...(body === undefined ? {} : { body }),
     ...(peer === undefined ? {} : { peer }),
   });

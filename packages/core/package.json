@@ -105,6 +105,10 @@
       "source": "./src/content/labels.ts",
       "default": "./dist/content/labels.js"
     },
+    "./idempotency/request-hash": {
+      "source": "./src/idempotency/request-hash.ts",
+      "default": "./dist/idempotency/request-hash.js"
+    },
     "./content/snapshot": {
       "source": "./src/content/snapshot.ts",
       "default": "./dist/content/snapshot.js"

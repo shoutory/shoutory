@@ -458,7 +458,59 @@ describe("creating and revoking links", () => {
     expect(leaks(listed, forms)).toEqual([]);
     expect(leaks(stored, forms)).toEqual([]);
   });
+});
 
+describe("the key of a link", () => {
+  it("a link created twice under one key is one link: the repeat is 409 idempotency_key_consumed, and no token is stored with the key", async () => {
+    const { content } = await shown("preview");
+    const admin = await signedUser(fx, "share-key");
+    await addWorkspaceMember(fx, content.ws, admin.id, "admin");
+    const path = `/api/v1/workspaces/${content.ws}/share-links`;
+    const send = (headers: Record<string, string>) =>
+      fx.request(path, {
+        method: "POST",
+        headers: { cookie: admin.cookie, ...headers },
+        body: { kind: "preview", post_id: content.post, expires_in_days: 14 },
+      });
+    const count = () =>
+      fx.admin(
+        async (client) =>
+          (
+            await client.query("SELECT count(*)::int AS n FROM app.share_links WHERE workspace_id = $1", [
+              content.ws,
+            ])
+          ).rows[0].n as number,
+      );
+    const before = await count();
+    const headers = { "idempotency-key": "share-link-key-1" };
+    const first = await send(headers);
+    const token = new URL(
+      String(((await first.json()) as { data: { url: string } }).data.url),
+      "https://app.example.test",
+    ).hash.replace("#token=", "");
+    const repeat = await send(headers);
+    const error = (await repeat.json()) as { error: { code: string; details: { reason: string } } };
+    expect([first.status, repeat.status, error.error.code, error.error.details.reason]).toEqual([
+      201,
+      409,
+      "conflict",
+      "idempotency_key_consumed",
+    ]);
+    expect((await count()) - before).toBe(1);
+    const keyed = await fx.admin(async (client) =>
+      JSON.stringify((await client.query("SELECT to_jsonb(k) AS row FROM app.idempotency_keys AS k")).rows),
+    );
+    expect(leaks(keyed, [token, Buffer.from(token, "base64url").toString("hex")])).toEqual([]);
+    const missing = await send({});
+    expect([
+      missing.status,
+      ((await missing.json()) as { error: { details: { reason: string } } }).error.details.reason,
+    ]).toEqual([400, "idempotency_key_required"]);
+    expect((await count()) - before).toBe(1);
+  });
+});
+
+describe("who may create a link", () => {
   it.each([
     ["owner", 201],
     ["admin", 201],

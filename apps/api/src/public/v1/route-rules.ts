@@ -18,6 +18,8 @@ export interface PublicSpecView {
   readonly csrf?: string | undefined;
   readonly rawBody?: unknown;
   readonly output?: z.ZodType | undefined;
+  readonly idempotent?: "store" | "no_answer" | undefined;
+  readonly effect?: false | undefined;
 }
 
 // What a public route may not combine with, and why: each option exists for a cookie or a mail link, which a key or
@@ -91,4 +93,10 @@ export function assertPublicApi(spec: PublicSpecView): void {
   }
   const problem = shapeProblem(spec.output, "output");
   if (problem) throw new Error(`${where}: the output schema is refused: ${problem}`);
+  const writes = spec.method === "post" || spec.method === "delete";
+  if (writes && spec.effect !== false && spec.idempotent === undefined) {
+    throw new Error(
+      `${where}: a publicApi POST or DELETE declares idempotent, or effect: false when it changes nothing`,
+    );
+  }
 }

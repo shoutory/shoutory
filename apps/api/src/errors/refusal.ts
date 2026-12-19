@@ -144,6 +144,8 @@ export function errorResponse(c: Context<AppEnv>, refusal: Refusal): Response {
   const { status, message } = PUBLIC[refusal.code];
   if (status === 503) c.header("Retry-After", RETRY_AFTER_SECONDS);
   if (status === 429) c.header("Retry-After", String(refusal.retryAfterSeconds ?? RETRY_AFTER_SECONDS));
+  if (status === 409 && refusal.retryAfterSeconds !== undefined)
+    c.header("Retry-After", String(refusal.retryAfterSeconds));
   if (refusal.etag !== undefined) c.header("ETag", refusal.etag);
   if (refusal.challenge !== undefined) c.header("WWW-Authenticate", refusal.challenge);
   const requestId = c.get("requestId");

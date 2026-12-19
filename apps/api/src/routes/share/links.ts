@@ -99,6 +99,7 @@ export function registerShareLinks(app: App, auth: AuthService, providers: Provi
     path: BASE,
     policy: "session",
     access: MANAGE,
+    idempotent: "no_answer",
     status: 201,
     params,
     body: createBody,

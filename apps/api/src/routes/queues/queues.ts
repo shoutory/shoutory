@@ -158,8 +158,8 @@ function registerWrites(app: App, ipHmac: (address: string) => Buffer): void {
     params: workspaceParams,
     body: queueSaveInput,
     status: 201,
+    idempotent: "store",
     handler: async ({ c, tx, scope, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       const id = await saved(tx, [
         scope.workspaceId,
         null,

@@ -10,6 +10,7 @@ import {
   PORTAL_GRANTS,
   pageOf,
   pick,
+  refusal,
   roleOf,
   selectTrigger,
   settle,
@@ -210,6 +211,26 @@ describe("the share links manager: links and access", () => {
     click(byText(grantWith(host, "Not opened"), "button", "Resend"));
     await settle();
     expect(callsTo(stub, "POST", "/grants/g-unused/resend")).toHaveLength(1);
+  });
+
+  it("sends the key of a send again on its retry, and a new key once it has gone through", async () => {
+    let answers = 0;
+    const stub = stubApi({
+      workspaces: roleOf("admin"),
+      issueGrant: () =>
+        ++answers === 1 ? refusal("internal_error", 500) : json({ data: { id: "g-new" } }, 201),
+    });
+    const { host } = await openApp(PATH);
+    for (let press = 0; press < 3; press++) {
+      click(byText(host, "button", "Send a link"));
+      await settle();
+    }
+    const keys = callsTo(stub, "POST", `${BASE}/grants`).map(([, init]) =>
+      new Headers(init?.headers).get("idempotency-key"),
+    );
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect([keys[1] === keys[0], keys[2] === keys[0]]).toEqual([true, false]);
   });
 
   it("revokes only after the question is answered yes", async () => {

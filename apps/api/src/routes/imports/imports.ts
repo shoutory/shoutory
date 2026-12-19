@@ -18,7 +18,6 @@ import {
 import { nameOf } from "../../names.js";
 import { type App, type AppEnv, defineRoute, type Scoped } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
 import { inFlightLimit } from "../in-flight.js";
 import { zoneOf } from "../operations/operations.js";
 import { expectedNumber } from "../posts/preconditions.js";
@@ -330,18 +329,21 @@ function registerCommit(app: App, { ipHmac }: Deps): void {
     access: EDIT_SPLIT,
     params: jobParams,
     body: commitBody,
-    handler: async ({ c, scoped, params, body, clientAddress }) => {
-      requireIdempotencyKey(c);
-      return scoped(true, async (tx, scope) => {
-        const made = await callDefiner<{ job_state: string; job_mode: string }>(
-          tx,
-          "SELECT * FROM app.import_commit_request($1, $2, $3)",
-          [scope.workspaceId, params.import_id, body.mode],
-        );
-        await audit(tx, { c, ipHmac, address: clientAddress }, ["import.committed", params.import_id, {}]);
-        return { id: params.import_id, state: made.job_state, mode: made.job_mode };
-      });
-    },
+    idempotent: "store",
+    handler: ({ c, scoped, params, body, clientAddress }) =>
+      scoped(
+        true,
+        async (tx, scope) => {
+          const made = await callDefiner<{ job_state: string; job_mode: string }>(
+            tx,
+            "SELECT * FROM app.import_commit_request($1, $2, $3)",
+            [scope.workspaceId, params.import_id, body.mode],
+          );
+          await audit(tx, { c, ipHmac, address: clientAddress }, ["import.committed", params.import_id, {}]);
+          return { id: params.import_id, state: made.job_state, mode: made.job_mode };
+        },
+        { answer: true },
+      ),
   });
 }
 

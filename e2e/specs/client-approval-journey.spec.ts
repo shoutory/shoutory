@@ -143,7 +143,7 @@ async function approveFirstStep(page: Page, workspace: string, text: string): Pr
 // The Admin sends the client a link: the grant and its mail are one request.
 async function issueGrant(request: APIRequestContext, workspace: string, contact: string): Promise<string> {
   const made = await request.post(`/api/v1/workspaces/${workspace}/portal/grants`, {
-    headers: WEB_CLIENT,
+    headers: { ...WEB_CLIENT, "Idempotency-Key": `grant-${crypto.randomUUID()}` },
     data: { contact_id: contact, scope: "workspace_review_scope" },
   });
   expect(made.status()).toBe(201);
