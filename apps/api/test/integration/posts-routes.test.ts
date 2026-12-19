@@ -1049,7 +1049,7 @@ describe("the autosave limit", () => {
   const empty = (who: User) =>
     fx.admin((client) =>
       client.query(
-        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() WHERE scope = 'post_autosave' AND key = $1",
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'post_autosave' AND key = $1",
         [fx.auth.bucketKey("post_autosave", who.id)],
       ),
     );

@@ -188,7 +188,7 @@ describe("the address bucket of a publicApi route", () => {
     expect((await get("/api/v1/fixture/open", undefined, from)).status).toBe(200);
     await fx.admin((client) =>
       client.query(
-        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() WHERE scope = 'ip' AND key = $1",
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'ip' AND key = $1",
         [pepperDigest(pepper, "ip", ipSubject(from))],
       ),
     );
@@ -299,7 +299,7 @@ describe("the principal buckets of a publicApi route", () => {
     expect((await get(at(ws, `/items/${KNOWN_ITEM}`), viewer)).status).toBe(200);
     await fx.admin((client) =>
       client.query(
-        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() WHERE scope = 'api_user' AND key = $1",
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'api_user' AND key = $1",
         [pepperDigest(pepper, "api_user", owner.id)],
       ),
     );

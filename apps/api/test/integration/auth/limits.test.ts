@@ -26,7 +26,7 @@ const empty = (scope: string, subject: string) =>
   fx.admin((client) =>
     client.query(
       `INSERT INTO app.rate_buckets (scope, key, tokens) VALUES ($1, $2, 0)
-       ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp()`,
+       ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour'`,
       [scope, bucketKey(scope, subject)],
     ),
   );

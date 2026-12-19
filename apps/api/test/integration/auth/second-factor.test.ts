@@ -109,7 +109,7 @@ describe("the backup code path and the disabled second-factor paths", () => {
     await fx.admin(async (client) =>
       client.query(
         `INSERT INTO app.rate_buckets (scope, key, tokens) VALUES ('two_factor', $1, 0)
-         ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp()`,
+         ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour'`,
         [bucketKey("two_factor", await userId(email))],
       ),
     );

@@ -222,10 +222,10 @@ const pepper = new SealedSecret(PEPPER);
 /** Empties a bucket the way a run of failures would, after one request has made its row. */
 export async function drainBucket(fx: Fixture, scope: string, subject: string): Promise<void> {
   await fx.admin((client) =>
-    client.query("UPDATE app.rate_buckets SET tokens = 0 WHERE scope = $1 AND key = $2", [
-      scope,
-      pepperDigest(pepper, scope, subject),
-    ]),
+    client.query(
+      "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = $1 AND key = $2",
+      [scope, pepperDigest(pepper, scope, subject)],
+    ),
   );
 }
 

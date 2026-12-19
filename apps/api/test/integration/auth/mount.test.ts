@@ -154,7 +154,9 @@ describe("sign-in answers", () => {
       unknownMs.push((await attempt(`nobody-${i + 2}@example.test`, "wrong-password-1")).ms);
     }
     await fx.admin((client) =>
-      client.query("UPDATE app.rate_buckets SET tokens = 0 WHERE scope = 'login_account'"),
+      client.query(
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'login_account'",
+      ),
     );
     const locked = await attempt(email, PASSWORD);
     const lockedMs = [locked.ms];

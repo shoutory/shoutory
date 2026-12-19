@@ -144,7 +144,7 @@ describe("a backup code that is refused, and one that finishes a sign-in (securi
         await fx.admin((client) =>
           client.query(
             `INSERT INTO app.rate_buckets (scope, key, tokens) VALUES ('two_factor', $1, 0)
-             ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp()`,
+             ON CONFLICT (scope, key) DO UPDATE SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour'`,
             [fx.auth.bucketKey("two_factor", id)],
           ),
         );

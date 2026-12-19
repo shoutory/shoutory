@@ -13,6 +13,7 @@ const DUMP_FILE = `${STATE_DIR}/shoutory.dump`;
 const POLL_MS = 500;
 const WAIT_MS = 60_000;
 const STEP_MS = 30_000;
+const FRESH_MARGIN_MS = 1_000;
 
 interface Ran {
   readonly status: number;
@@ -138,14 +139,15 @@ export function secretsCheck(ring: "saved" | "without-the-saved-id"): Ran {
 // journey's second code is the next step's, so the last step the server saw can be one ahead of that journey's clock.
 // A code is fresh once two whole steps have passed since the journey saved its session (or, for a member of its own,
 // since the member's last code, the file `savedFile` names). The wait is a protocol fact, so it extends the running
-// test's timeout by the time it sleeps.
+// test's timeout by the time it sleeps. Timers can wake a few milliseconds early, while the clock is still in the
+// previous step, so the wait ends only once the clock is a margin past the boundary.
 export async function waitForFreshCode(savedFile: string = FOUNDER_STATE): Promise<void> {
   const savedAt = statSync(savedFile).mtimeMs;
-  const fresh = (Math.floor(savedAt / STEP_MS) + 2) * STEP_MS;
+  const fresh = (Math.floor(savedAt / STEP_MS) + 2) * STEP_MS + FRESH_MARGIN_MS;
   const waitMs = fresh - Date.now();
   if (waitMs <= 0) return;
   test.info().setTimeout(test.info().timeout + waitMs);
-  await sleep(waitMs);
+  while (Date.now() < fresh) await sleep(fresh - Date.now());
 }
 
 export function startApp(): void {

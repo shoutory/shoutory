@@ -343,7 +343,7 @@ describe("the organization create key and the rate bucket", () => {
     const [key, spend] = [await uuidv7(), bucket()];
     await commit(asUser(U.outsider), ORG_CREATE, ["drained-org", spend, key]);
     await rows(
-      "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() WHERE scope = 'tenant_create' AND key = $1",
+      "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() + interval '1 hour' WHERE scope = 'tenant_create' AND key = $1",
       [spend],
     );
     const again = await commit(asUser(U.outsider), ORG_CREATE, ["drained-org", spend, key]);
