@@ -13308,3 +13308,263 @@ msgstr "الحالة"
 #. js-lingui-explicit-id
 msgid "admin.workspaces.col_action"
 msgstr "الإجراء"
+
+#. js-lingui-explicit-id
+msgid "api_keys.title"
+msgstr "مفاتيح API"
+
+#. js-lingui-explicit-id
+msgid "api_keys.new"
+msgstr "إنشاء مفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.empty_title"
+msgstr "لا توجد مفاتيح API بعد"
+
+#. js-lingui-explicit-id
+msgid "api_keys.empty_body"
+msgstr "أنشئ مفتاحًا ثم أرسل به أول طلب لك:"
+
+#. js-lingui-explicit-id
+msgid "api_keys.need_permission"
+msgstr "تحتاج إلى صلاحية إدارة مفاتيح API لعرضها. اطلب ذلك من مالك مساحة العمل أو مديرها."
+
+#. js-lingui-explicit-id
+msgid "api_keys.zone_note"
+msgstr "الأوقات معروضة بتوقيت {zone}."
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.prefix"
+msgstr "المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.scopes"
+msgstr "ما يمكنه فعله"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.expires"
+msgstr "ينتهي في"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.last_used"
+msgstr "آخر استخدام"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.creator"
+msgstr "أنشأه"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.workspaces"
+msgstr "مساحات العمل"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.no_expiry"
+msgstr "بلا انتهاء"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.revoked"
+msgstr "ملغى"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.expired"
+msgstr "منتهي"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.never_used"
+msgstr "لم يُستخدم قط"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.creator_gone"
+msgstr "عضو غادر"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.revoke"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_title"
+msgstr "إلغاء <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_confirm"
+msgstr "إلغاء المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_impact"
+msgstr "تفشل الطلبات بهذا المفتاح من الآن فصاعدًا. لا يمكن التراجع عن ذلك؛ أنشئ مفتاحًا جديدًا إذا احتجت إليه."
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_all"
+msgstr "يصل هذا المفتاح إلى {count} من مساحات العمل، ويتوقف عن العمل في جميع مساحات العمل التابعة له."
+
+#. js-lingui-explicit-id
+msgid "api_keys.group.read"
+msgstr "القراءة"
+
+#. js-lingui-explicit-id
+msgid "api_keys.group.write"
+msgstr "كتابة المنشورات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.group.manage"
+msgstr "الإدارة"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_read"
+msgstr "قراءة المنشورات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.channels_read"
+msgstr "قراءة القنوات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.inbox_read"
+msgstr "قراءة صندوق الوارد"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.inbox_read_dm"
+msgstr "قراءة الرسائل المباشرة"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.analytics_read"
+msgstr "قراءة التحليلات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.requests_read"
+msgstr "قراءة سجل طلبات API"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.drafts_create"
+msgstr "إنشاء مسودات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_create"
+msgstr "إنشاء منشورات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_schedule"
+msgstr "جدولة المنشورات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_delete"
+msgstr "حذف المنشورات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.channels_manage"
+msgstr "ربط القنوات وفصلها"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.webhooks_manage"
+msgstr "إدارة خطافات الويب"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.30"
+msgstr "30 يومًا"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.90"
+msgstr "90 يومًا (موصى به)"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.year"
+msgstr "سنة واحدة"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.never"
+msgstr "بلا انتهاء"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.title"
+msgstr "إنشاء مفتاح API"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.name_bad"
+msgstr "أدخل اسمًا للمفتاح."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.scopes"
+msgstr "ما يمكن للمفتاح فعله"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.reach"
+msgstr "مساحات العمل التي يصل إليها المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.expiry"
+msgstr "ينتهي في"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.reason"
+msgstr "سبب عدم انتهاء هذا المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.incomplete"
+msgstr "اختر اسمًا، وشيئًا واحدًا على الأقل يمكن للمفتاح فعله، ومدة انتهاء أو سببًا لعدم الانتهاء."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.submit"
+msgstr "إنشاء المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.not_confirmed.what"
+msgstr "لم يتم تأكيد هويتك"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.not_confirmed.meaning"
+msgstr "لم يُنشأ أي مفتاح. اضغط «إنشاء المفتاح» مرة أخرى وأكّد عندما يُطلب منك ذلك."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.limit.what"
+msgstr "تعذّر إنشاء المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.limit.meaning"
+msgstr "لدى هذه المؤسسة 50 مفتاحًا نشطًا، وهو الحد الأقصى. ألغِ أحدها أولًا. لم يُنشأ أي مفتاح."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.refused.what"
+msgstr "تعذّر إنشاء المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.refused.meaning"
+msgstr "قد لا يسمح دورك بأحد الخيارات، أو ربما تغيّر. لم يُنشأ أي مفتاح."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.title"
+msgstr "مفتاحك الجديد"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.intro"
+msgstr "مفتاحك جاهز. يظهر الآن فقط. انسخه واحتفظ به في مكان آمن؛ لا يمكننا عرضه مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.copy"
+msgstr "نسخ المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.copied"
+msgstr "تم النسخ."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.copy_failed"
+msgstr "تعذّر النسخ. حدّد المفتاح أعلاه وانسخه يدويًا."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.saved"
+msgstr "لقد حفظت هذا المفتاح"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.done"
+msgstr "تم"

@@ -32,6 +32,7 @@ CREATE FUNCTION app.api_log_write(principal_kind text, principal_id uuid, worksp
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  live boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'api_log_write', true);
   IF api_log_write.workspace_id IS NULL THEN
@@ -39,8 +40,12 @@ BEGIN
       VALUES (api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route, api_log_write.method,
         api_log_write.status, api_log_write.duration_ms, api_log_write.request_id);
   ELSE
-    IF api_log_write.principal_kind IS DISTINCT FROM 'user' OR api_log_write.principal_id IS NULL
-       OR app.api_rank(api_log_write.workspace_id, api_log_write.principal_id) = 0 THEN
+    IF api_log_write.principal_kind = 'user' AND api_log_write.principal_id IS NOT NULL THEN
+      live := app.api_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
+    ELSIF api_log_write.principal_kind = 'service' AND api_log_write.principal_id IS NOT NULL THEN
+      live := app.api_key_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
+    END IF;
+    IF NOT live THEN
       RAISE EXCEPTION 'api_log_write: refused' USING ERRCODE = '42501';
     END IF;
     INSERT INTO app.api_request_log (workspace_id, principal_kind, principal_id, route, method, status, duration_ms,
@@ -70,6 +75,23 @@ END
 $$;
 
 ALTER FUNCTION app.api_rank(ws uuid, who uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.api_key_rank(ws uuid, key uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  have integer;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_rank', true);
+  SELECT count(*)::integer INTO have FROM app.api_key_access(api_key_rank.key, api_key_rank.ws);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN have;
+END
+$$;
+
+ALTER FUNCTION app.api_key_rank(ws uuid, key uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) RETURNS TABLE(outcome text, response_status integer, response_body jsonb, resource_ids jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -153,6 +175,345 @@ $$;
 
 ALTER FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.api_key_scope_permissions(scopes text[]) RETURNS text[]
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT coalesce(array_agg(DISTINCT m.code ORDER BY m.code), ARRAY[]::text[])
+    FROM unnest(api_key_scope_permissions.scopes) AS s (scope)
+    JOIN (VALUES
+      ('posts:read', 'posts.view'),
+      ('posts:create', 'posts.edit'), ('posts:create', 'channels.view'),
+      ('posts:schedule', 'posts.edit'), ('posts:schedule', 'channels.view'),
+      ('posts:delete', 'posts.edit'),
+      ('drafts:create', 'posts.edit'),
+      ('channels:read', 'channels.view'),
+      ('channels:manage', 'channels.manage'),
+      ('webhooks:manage', 'developers.manage'),
+      ('requests:read', 'developers.manage'),
+      ('inbox:read', 'inbox.view'),
+      ('inbox:read_dm', 'inbox.view'),
+      ('analytics:read', 'analytics.view')
+    ) AS m (scope, code) ON m.scope = s.scope
+$$;
+
+ALTER FUNCTION app.api_key_scope_permissions(scopes text[]) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.create_api_key(organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  org constant uuid := create_api_key.organization_id;
+  new_id constant uuid := uuidv7();
+  spaces uuid[];
+  ws uuid;
+  held text[];
+  expiry timestamptz := create_api_key.expires_at;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'create_api_key', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'create_api_key: refused' USING ERRCODE = '42501';
+  END IF;
+  IF create_api_key.name IS NULL OR btrim(create_api_key.name) = '' OR char_length(create_api_key.name) > 100
+     OR (create_api_key.never_expires_reason IS NOT NULL
+         AND (btrim(create_api_key.never_expires_reason) = '' OR char_length(create_api_key.never_expires_reason) > 500))
+     OR create_api_key.scopes IS NULL OR cardinality(create_api_key.scopes) NOT BETWEEN 1 AND 12
+     OR create_api_key.workspace_ids IS NULL OR cardinality(create_api_key.workspace_ids) NOT BETWEEN 1 AND 50 THEN
+    RAISE EXCEPTION 'create_api_key: a field is outside its bounds' USING ERRCODE = '54000';
+  END IF;
+  IF create_api_key.permissions IS NULL OR create_api_key.public_id IS NULL
+     OR create_api_key.public_id !~ '^[A-Z0-9]{16}$' OR octet_length(create_api_key.secret_hmac) IS DISTINCT FROM 32
+     OR (expiry IS NOT NULL AND create_api_key.never_expires_reason IS NOT NULL) THEN
+    RAISE EXCEPTION 'create_api_key: malformed request' USING ERRCODE = '22023';
+  END IF;
+  IF expiry IS NULL AND create_api_key.never_expires_reason IS NULL THEN
+    expiry := clock_timestamp() + interval '90 days';
+  ELSIF expiry IS NOT NULL AND (expiry <= clock_timestamp() OR expiry > clock_timestamp() + interval '1 year') THEN
+    RAISE EXCEPTION 'create_api_key: the expiry is outside its bounds' USING ERRCODE = '54000';
+  END IF;
+  SELECT array_agg(DISTINCT x ORDER BY x) INTO spaces FROM unnest(create_api_key.workspace_ids) AS x;
+  IF (SELECT count(*) FROM app.workspaces AS w WHERE w.id = ANY (spaces) AND w.organization_id = org)
+     <> cardinality(spaces) THEN
+    RAISE EXCEPTION 'create_api_key: refused' USING ERRCODE = '42501';
+  END IF;
+  FOREACH ws IN ARRAY spaces LOOP
+    PERFORM app.tenancy_enter('create_api_key', ws, caller, 1);
+    held := app.member_permissions(ws, caller);
+    IF NOT ('developers.manage' = ANY (held)) OR NOT (create_api_key.permissions <@ held) THEN
+      RAISE EXCEPTION 'create_api_key: refused' USING ERRCODE = '42501';
+    END IF;
+    -- Roles are told apart by their codes, never by key: an Owner or an Admin is whoever holds every code of the Admin role.
+    IF 'posts:delete' = ANY (create_api_key.scopes) AND NOT (app.admin_codes() <@ held) THEN
+      RAISE EXCEPTION 'create_api_key: refused' USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM app.api_keys AS k WHERE k.organization_id = org AND k.revoked_at IS NULL
+        AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())) >= 50 THEN
+    RAISE EXCEPTION 'create_api_key: too many active keys' USING ERRCODE = '54000';
+  END IF;
+  BEGIN
+    INSERT INTO app.api_keys (id, organization_id, public_id, secret_hmac, name, scopes, expires_at,
+        never_expires_reason, created_by_actor_ref)
+      VALUES (new_id, org, create_api_key.public_id, create_api_key.secret_hmac, create_api_key.name,
+        create_api_key.scopes, expiry, create_api_key.never_expires_reason, caller);
+  EXCEPTION WHEN check_violation THEN
+    RAISE EXCEPTION 'create_api_key: a field is outside its bounds' USING ERRCODE = '54000';
+  END;
+  IF (SELECT coalesce(array_agg(DISTINCT p ORDER BY p), ARRAY[]::text[]) FROM unnest(create_api_key.permissions) AS p)
+     IS DISTINCT FROM app.api_key_scope_permissions(create_api_key.scopes) THEN
+    RAISE EXCEPTION 'create_api_key: malformed request' USING ERRCODE = '22023';
+  END IF;
+  INSERT INTO app.api_key_workspaces (api_key_id, organization_id, workspace_id)
+    SELECT new_id, org, x FROM unnest(spaces) AS x;
+  FOREACH ws IN ARRAY spaces LOOP
+    PERFORM app.audit_append(ws, org, 'user', caller::text, 'api_key.created', 'api_key', new_id::text,
+      create_api_key.request_id, create_api_key.ip_hmac,
+      jsonb_build_object('scopes', to_jsonb(create_api_key.scopes), 'expires_at', expiry));
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN new_id;
+END
+$$;
+
+ALTER FUNCTION app.create_api_key(organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.revoke_api_key(key_id uuid, request_id text, ip_hmac bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  k app.api_keys;
+  ws uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'revoke_api_key', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'revoke_api_key: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT a.* INTO k FROM app.api_keys AS a WHERE a.id = revoke_api_key.key_id FOR UPDATE;
+  IF NOT FOUND OR NOT (k.created_by_actor_ref = caller OR EXISTS (
+      SELECT 1 FROM app.api_key_workspaces AS kw
+        WHERE kw.api_key_id = k.id AND 'developers.manage' = ANY (app.member_permissions(kw.workspace_id, caller)))) THEN
+    RAISE EXCEPTION 'revoke_api_key: refused' USING ERRCODE = '42501';
+  END IF;
+  IF k.revoked_at IS NULL THEN
+    UPDATE app.api_keys AS a SET revoked_at = clock_timestamp() WHERE a.id = k.id;
+    FOR ws IN SELECT kw.workspace_id FROM app.api_key_workspaces AS kw WHERE kw.api_key_id = k.id
+        ORDER BY kw.workspace_id LOOP
+      PERFORM app.audit_append(ws, k.organization_id, 'user', caller::text, 'api_key.revoked', 'api_key', k.id::text,
+        revoke_api_key.request_id, revoke_api_key.ip_hmac, '{}');
+    END LOOP;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.revoke_api_key(key_id uuid, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.reassign_api_key(key_id uuid, new_creator uuid, request_id text, ip_hmac bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  k app.api_keys;
+  spaces uuid[];
+  ws uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'reassign_api_key', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' OR reassign_api_key.new_creator IS NULL THEN
+    RAISE EXCEPTION 'reassign_api_key: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT coalesce(array_agg(kw.workspace_id ORDER BY kw.workspace_id), ARRAY[]::uuid[]) INTO spaces
+    FROM app.api_key_workspaces AS kw WHERE kw.api_key_id = reassign_api_key.key_id;
+  IF cardinality(spaces) = 0 THEN
+    RAISE EXCEPTION 'reassign_api_key: refused' USING ERRCODE = '42501';
+  END IF;
+  FOREACH ws IN ARRAY spaces LOOP
+    PERFORM app.tenancy_lock(ws);
+  END LOOP;
+  FOREACH ws IN ARRAY spaces LOOP
+    -- Only an Owner holds a code outside the Admin set; an organization Admin reaching the workspace does not.
+    IF app.member_permissions(ws, caller) <@ app.admin_codes() THEN
+      RAISE EXCEPTION 'reassign_api_key: refused' USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+  SELECT a.* INTO k FROM app.api_keys AS a WHERE a.id = reassign_api_key.key_id FOR UPDATE;
+  IF NOT FOUND OR k.revoked_at IS NOT NULL OR (k.expires_at IS NOT NULL AND k.expires_at <= clock_timestamp()) THEN
+    RAISE EXCEPTION 'reassign_api_key: the key is no longer active' USING ERRCODE = 'SH409';
+  END IF;
+  FOREACH ws IN ARRAY spaces LOOP
+    IF app.tenancy_rank(ws, reassign_api_key.new_creator) = 0 THEN
+      RAISE EXCEPTION 'reassign_api_key: the new creator is not an active member of every reached workspace'
+        USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+  UPDATE app.api_keys AS a SET created_by_actor_ref = reassign_api_key.new_creator WHERE a.id = k.id;
+  FOREACH ws IN ARRAY spaces LOOP
+    PERFORM app.audit_append(ws, k.organization_id, 'user', caller::text, 'api_key.reassigned', 'api_key',
+      k.id::text, reassign_api_key.request_id, reassign_api_key.ip_hmac,
+      jsonb_build_object('from', k.created_by_actor_ref, 'to', reassign_api_key.new_creator));
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.reassign_api_key(key_id uuid, new_creator uuid, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) RETURNS TABLE(id uuid, public_id text, name text, scopes text[], workspace_count integer, expires_at timestamp with time zone, never_expires_reason text, last_used_at timestamp with time zone, revoked_at timestamp with time zone, created_at timestamp with time zone, creator_id uuid, creator_name text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_key_list', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'api_key_list: refused' USING ERRCODE = '42501';
+  END IF;
+  IF api_key_list.lim IS NULL OR api_key_list.lim NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION 'api_key_list: lim must be from 1 to 100' USING ERRCODE = '22023';
+  END IF;
+  IF NOT ('developers.manage' = ANY (app.member_permissions(api_key_list.workspace_id, caller))) THEN
+    RAISE EXCEPTION 'api_key_list: refused' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    SELECT k.id, k.public_id, k.name, k.scopes,
+        (SELECT count(*)::integer FROM app.api_key_workspaces AS reach WHERE reach.api_key_id = k.id),
+        k.expires_at, k.never_expires_reason, k.last_used_at, k.revoked_at, k.created_at,
+        u.id, u.name
+      FROM app.api_keys AS k
+      JOIN app.api_key_workspaces AS kw ON kw.api_key_id = k.id AND kw.workspace_id = api_key_list.workspace_id
+      LEFT JOIN auth."user" AS u ON u.id = k.created_by_actor_ref
+      WHERE api_key_list.after IS NULL OR k.id < api_key_list.after
+      ORDER BY k.id DESC
+      LIMIT api_key_list.lim;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) RETURNS TABLE(key_id uuid, organization_id uuid, creator uuid, scopes text[], status text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  k record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'lookup_api_key', true);
+  SELECT a.id, a.organization_id AS org, a.created_by_actor_ref AS made_by, a.scopes AS granted, a.secret_hmac,
+      a.revoked_at, a.expires_at, a.last_used_at
+    INTO k FROM app.api_keys AS a WHERE a.public_id = lookup_api_key.public_id;
+  IF NOT FOUND OR sha256(k.secret_hmac) IS DISTINCT FROM sha256(lookup_api_key.presented_hmac) THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN;
+  END IF;
+  key_id := k.id;
+  organization_id := k.org;
+  creator := k.made_by;
+  scopes := k.granted;
+  IF k.revoked_at IS NOT NULL THEN
+    status := 'revoked';
+  ELSIF k.expires_at IS NOT NULL AND k.expires_at <= clock_timestamp() THEN
+    status := 'expired';
+  ELSIF NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS kw
+      CROSS JOIN LATERAL app.user_access(k.made_by, kw.workspace_id) AS ua WHERE kw.api_key_id = k.id) THEN
+    status := 'revoked';
+  ELSE
+    status := 'active';
+    UPDATE app.api_keys AS a SET last_used_at = clock_timestamp()
+      WHERE a.id = k.id AND (a.last_used_at IS NULL OR a.last_used_at < clock_timestamp() - interval '1 minute');
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NEXT;
+END
+$$;
+
+ALTER FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_keys_revoke_orphaned', true);
+  UPDATE app.api_keys AS k SET revoked_at = clock_timestamp()
+    WHERE k.created_by_actor_ref = p_user AND k.revoked_at IS NULL
+      AND EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id = p_ws)
+      AND NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS kw
+        CROSS JOIN LATERAL app.user_access(p_user, kw.workspace_id) AS ua WHERE kw.api_key_id = k.id);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.api_keys_revoke_all(p_user uuid, p_org uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_keys_revoke_all', true);
+  UPDATE app.api_keys AS k SET revoked_at = clock_timestamp()
+    WHERE k.created_by_actor_ref = p_user AND k.revoked_at IS NULL
+      AND (p_org IS NULL OR k.organization_id = p_org);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.api_keys_revoke_all(p_user uuid, p_org uuid) OWNER TO shoutory_definer;
+
+RESET ROLE;
+
+CREATE TABLE app.api_keys (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    organization_id uuid NOT NULL,
+    public_id text NOT NULL,
+    secret_hmac bytea NOT NULL,
+    name text NOT NULL,
+    scopes text[] NOT NULL,
+    expires_at timestamp with time zone,
+    never_expires_reason text,
+    last_used_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    created_by_actor_ref uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT api_keys_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 100))),
+    CONSTRAINT api_keys_never_expires_reason_check CHECK (((never_expires_reason IS NULL) OR ((char_length(never_expires_reason) >= 1) AND (char_length(never_expires_reason) <= 500)))),
+    CONSTRAINT api_keys_public_id_check CHECK ((public_id ~ '^[A-Z0-9]{16}$'::text)),
+    CONSTRAINT api_keys_secret_hmac_check CHECK ((octet_length(secret_hmac) = 32)),
+    CONSTRAINT api_keys_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text]))),
+    CONSTRAINT api_keys_expiry_or_reason CHECK (((expires_at IS NOT NULL) OR (never_expires_reason IS NOT NULL)))
+);
+
+ALTER TABLE ONLY app.api_keys FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.api_keys OWNER TO shoutory_owner;
+
+CREATE TABLE app.api_key_workspaces (
+    api_key_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL
+);
+
+ALTER TABLE ONLY app.api_key_workspaces FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.api_key_workspaces OWNER TO shoutory_owner;
+
+SET ROLE shoutory_definer;
+
 CREATE TABLE app.api_request_log (
     at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -201,11 +562,52 @@ ALTER TABLE ONLY app.api_request_log_instance FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.api_request_log_instance OWNER TO shoutory_definer;
 
+RESET ROLE;
+
+ALTER TABLE ONLY app.api_keys
+    ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY app.api_keys
+    ADD CONSTRAINT api_keys_id_organization_id_key UNIQUE (id, organization_id);
+
+ALTER TABLE ONLY app.api_keys
+    ADD CONSTRAINT api_keys_public_id_key UNIQUE (public_id);
+
+ALTER TABLE ONLY app.api_keys
+    ADD CONSTRAINT api_keys_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.api_key_workspaces
+    ADD CONSTRAINT api_key_workspaces_pkey PRIMARY KEY (workspace_id, api_key_id);
+
+ALTER TABLE ONLY app.api_key_workspaces
+    ADD CONSTRAINT api_key_workspaces_key_fkey FOREIGN KEY (api_key_id, organization_id) REFERENCES app.api_keys(id, organization_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.api_key_workspaces
+    ADD CONSTRAINT api_key_workspaces_workspace_fkey FOREIGN KEY (organization_id, workspace_id) REFERENCES app.workspaces(organization_id, id) ON DELETE CASCADE;
+
+SET ROLE shoutory_definer;
+
 ALTER TABLE ONLY app.api_request_log
     ADD CONSTRAINT api_request_log_pkey PRIMARY KEY (at, id);
 
 ALTER TABLE ONLY app.api_request_log_instance
     ADD CONSTRAINT api_request_log_instance_pkey PRIMARY KEY (at, id);
+
+RESET ROLE;
+
+ALTER TABLE app.api_keys ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.api_key_workspaces ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.api_keys AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.api_keys FOR SELECT TO shoutory_app, shoutory_worker USING ((id IN ( SELECT kw.api_key_id FROM app.api_key_workspaces kw WHERE (kw.workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))));
+
+CREATE POLICY portal_restrictive ON app.api_key_workspaces AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.api_key_workspaces FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
+
+SET ROLE shoutory_definer;
 
 ALTER TABLE app.api_request_log ENABLE ROW LEVEL SECURITY;
 
@@ -223,12 +625,40 @@ GRANT ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, 
 
 REVOKE ALL ON FUNCTION app.api_rank(ws uuid, who uuid) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.api_key_rank(ws uuid, key uuid) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.idem_begin(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.idem_finish(workspace_id uuid, principal_kind text, principal_id uuid, key text, request_hash bytea, response_status integer, response_body jsonb, resource_ids jsonb) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.api_key_scope_permissions(scopes text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.create_api_key(organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.create_api_key(organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.revoke_api_key(key_id uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.revoke_api_key(key_id uuid, request_id text, ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.reassign_api_key(key_id uuid, new_creator uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.reassign_api_key(key_id uuid, new_creator uuid, request_id text, ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.api_keys_revoke_all(p_user uuid, p_org uuid) FROM PUBLIC;
+
 GRANT SELECT ON TABLE app.api_request_log TO shoutory_app;
 
 RESET ROLE;
+
+GRANT SELECT (id, organization_id, public_id, name, scopes, expires_at, never_expires_reason, last_used_at, revoked_at, created_by_actor_ref, created_at) ON TABLE app.api_keys TO shoutory_app;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.api_keys TO shoutory_definer;
+
+GRANT SELECT ON TABLE app.api_key_workspaces TO shoutory_app;
+GRANT SELECT,INSERT,DELETE ON TABLE app.api_key_workspaces TO shoutory_definer;

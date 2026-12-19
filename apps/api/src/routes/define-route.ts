@@ -1,12 +1,15 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { PERMISSIONS, type Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
+import { expandScopes, type Scope } from "@shoutory/core/authz/scopes";
 import type { ErrorCode } from "@shoutory/core/errors";
 import type { TenantTx } from "@shoutory/db/context";
 import {
   type OrganizationScope,
   type ScopeDenial,
   type ScopeRequest,
+  type ScopeResult,
+  withKeyScope,
   withOrganization,
   withScope,
   withUser,
@@ -15,12 +18,13 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { createKeyResolver, type KeyResolver, type ResolvedKey } from "../auth/api-key.js";
 import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, resolvePortal } from "../portal/session.js";
 import { dataEnvelope, errorEnvelope, publicAnswer } from "../public/v1/envelope.js";
-import { publicEdge, spendUser } from "../public/v1/pipeline.js";
+import { publicEdge, spendKey, spendUser } from "../public/v1/pipeline.js";
 import type { RateLimiter, Reading } from "../public/v1/rate-limit.js";
 import { createRequestLog, logRequests, type RequestLog } from "../public/v1/request-log.js";
 import { assertPublicApi } from "../public/v1/route-rules.js";
@@ -32,6 +36,8 @@ export interface AppEnv {
     requestId: string;
     clientAddress: string;
     session: AuthSession;
+    /** Set on a `bearer` route once its key is known to be live; the request log files the call under it. */
+    apiKey: ResolvedKey | undefined;
     limits: readonly Reading[];
     /** Set when the address bucket refused the request: a flood from one address is kept out of the request log. */
     addressRefused: boolean | undefined;
@@ -43,11 +49,14 @@ export type App = OpenAPIHono<AppEnv>;
 
 // A `portal` route is for a reviewer with no seat: it answers without any member session and never reads one, and the
 // device cookie is looked up only when the handler asks for it. Like a session route it is cookie-only and `no-store`.
-const POLICIES = ["public", "session", "step_up", "portal"] as const;
+// A `bearer` route is for an API key: it reads the `Authorization` header and no cookie, and reaches one workspace.
+const POLICIES = ["public", "session", "step_up", "portal", "bearer"] as const;
 type Policy = (typeof POLICIES)[number];
 
 export interface RouteAuth {
   readonly resolveSession: SessionResolver;
+  /** The bytes a key's secret is stored and compared as. */
+  readonly keyDigest: (secret: string) => Buffer;
   /** Refuses with `step_up_required` unless the session proved its identity again in the last ten minutes. */
   readonly requireStepUp: (session: AuthSession) => Promise<void>;
   /** Takes one token of the address's portal read allowance, and refuses with 429 when it is spent. */
@@ -142,6 +151,8 @@ export interface RouteSpec<
   // For the SPA shell route and the OAuth callback (a provider may add parameters, RFC 6749 section 4.1.2).
   readonly looseQuery?: boolean;
   readonly params?: P;
+  /** The scope a key needs to call a `bearer` route; its permission code only narrows by the creator's live role. */
+  readonly scope?: Scope;
   /** The route authenticates by its cookie alone: a request carrying an `Authorization` header is refused. */
   readonly cookieOnly?: boolean;
   /**
@@ -167,6 +178,7 @@ interface RouteState {
   readonly logger: Logger;
   readonly routes: RegisteredRoute[];
   readonly requestLog: RequestLog;
+  readonly resolveKey: KeyResolver;
 }
 const states = new WeakMap<App, RouteState>();
 
@@ -184,6 +196,7 @@ export function initRoutes(
     logger,
     routes: [],
     requestLog: createRequestLog(pool, logger),
+    resolveKey: createKeyResolver(pool, auth.keyDigest),
   });
 }
 
@@ -194,10 +207,10 @@ export function requestLogSettled(app: App): Promise<void> {
   return state.requestLog.settled();
 }
 
-/** A cookie-only route never reads `Authorization`, so any value in it is a refused credential, not an exemption. */
+/** A route that is not a bearer route never reads `Authorization`, so any value in it is a refused credential, not an exemption. */
 const refuseAuthorization: MiddlewareHandler = async (c, next) => {
   if (c.req.header("authorization") !== undefined) {
-    throw new Refusal("unauthenticated", "this route authenticates by cookie only");
+    throw new Refusal("unauthenticated", "this route does not authenticate by Authorization");
   }
   await next();
 };
@@ -224,6 +237,24 @@ async function authenticate(auth: RouteAuth, c: Context<AppEnv>, policy: Policy)
   c.set("session", found.session);
   if (policy === "step_up") await auth.requireStepUp(found.session);
   return found.cookies;
+}
+
+// A bearer route reads the key from `Authorization` alone, then takes the key's bucket and its creator's.
+async function principalOf(
+  state: RouteState,
+  c: Context<AppEnv>,
+  policy: Policy,
+  publicApi: boolean,
+): Promise<{ readonly who: Who; readonly cookies: readonly string[] }> {
+  if (policy === "bearer") {
+    const key = await state.resolveKey(c.req.raw.headers);
+    c.set("apiKey", key);
+    await spendKey(c, state.auth.limiter, key);
+    return { who: { key }, cookies: [] };
+  }
+  const cookies = isMemberless(policy) ? [] : await authenticate(state.auth, c, policy);
+  if (publicApi && !isMemberless(policy)) await spendUser(c, state.auth.limiter, c.get("session").userId);
+  return { who: { session: c.get("session") }, cookies };
 }
 
 export function registeredRoutes(app: App): readonly RegisteredRoute[] {
@@ -314,11 +345,23 @@ function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefine
       `defineRoute: ${method} ${spec.path}: the token CSRF opt-out is for a public POST with a token`,
     );
   }
+  if (policy === "bearer" && !spec.publicApi) {
+    throw new Error(
+      `defineRoute: ${method} ${spec.path}: a bearer route needs publicApi, which spends its buckets`,
+    );
+  }
+  if ((policy === "bearer") !== (spec.scope !== undefined)) {
+    throw new Error(
+      `defineRoute: ${method} ${spec.path}: only a publicApi bearer route names the scope a key needs, and it must`,
+    );
+  }
   const problem = accessProblem(access, policy, method, params);
   if (problem) throw new Error(`defineRoute: ${method} ${spec.path}: ${problem}`);
 }
 
 const isMemberless = (policy: Policy): boolean => policy === "public" || policy === "portal";
+// The policies that authenticate by cookie or by no credential, so an `Authorization` header is never theirs.
+const COOKIE_POLICIES: ReadonlySet<Policy> = new Set(["session", "step_up", "portal"]);
 
 function accessProblem(
   access: Access,
@@ -329,6 +372,9 @@ function accessProblem(
   if (access === "none")
     return isMemberless(policy) ? undefined : "access none is only for a public or portal route";
   if (isMemberless(policy)) return `a ${policy} route has no member principal, so its access is none`;
+  if (policy === "bearer" && (typeof access !== "object" || !("workspace" in access))) {
+    return "a bearer route reaches one workspace, so its access names a workspace";
+  }
   if (access === "user") return undefined;
   const shape = (params?._zod.def as z.core.$ZodObjectDef | undefined)?.shape ?? {};
   if (typeof access === "object" && access !== null && "organization" in access) {
@@ -414,18 +460,46 @@ async function runOrganization(
   return outcome.value;
 }
 
+/** Who a request acts as: a person with a session, or an API key. */
+type Who = { readonly session: AuthSession } | { readonly key: ResolvedKey };
+
+function sessionOf(who: Who): AuthSession {
+  if (!("session" in who)) throw new Error("defineRoute: a key reached a route that needs a session");
+  return who.session;
+}
+
+// The key's scopes are a property of the key, so a route they do not cover is refused before the database is asked
+// anything, whatever workspace the call names.
+function requireScope(key: ResolvedKey, needs: Scope | undefined): void {
+  if (needs === undefined || !expandScopes(key.scopes).has(needs)) {
+    throw new Refusal("forbidden", "the key's scopes do not cover this route");
+  }
+}
+
+function enterWorkspace<T>(
+  state: RouteState,
+  who: Who,
+  request: ScopeRequest,
+  needs: Scope | undefined,
+  run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
+): Promise<ScopeResult<T>> {
+  if (!("key" in who)) return withScope(state.pool, who.session.userId, request, run);
+  requireScope(who.key, needs);
+  return withKeyScope(state.pool, who.key, request, run);
+}
+
 async function runScoped(
   state: RouteState,
   spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>,
   base: Base,
-  session: AuthSession,
+  who: Who,
 ): Promise<unknown> {
   const { access } = spec;
   if (access === "none" || access === "user") {
-    const inUserTx = access === "user" ? userTx(state.pool, session.userId) : undefined;
+    const inUserTx = access === "user" ? userTx(state.pool, sessionOf(who).userId) : undefined;
     return spec.handler({ ...base, tx: undefined, scope: undefined, inUserTx } as never);
   }
-  if ("organization" in access) return runOrganization(state, spec, base, session, access);
+  if ("organization" in access) return runOrganization(state, spec, base, sessionOf(who), access);
   const params = base.params as Record<string, unknown> | undefined;
   const entered = async <T>(
     method: string,
@@ -434,10 +508,11 @@ async function runScoped(
     // Let in (or refused for a reason only a member is told), the caller belongs to the workspace; a missing one and
     // one the caller is outside of are the same not_found and stay out of its log.
     const inside = (): void => base.c.set("workspaceId", String(params?.[access.workspace]));
-    const outcome = await withScope(
-      state.pool,
-      session.userId,
+    const outcome = await enterWorkspace(
+      state,
+      who,
       scopeRequest(access, params, method),
+      spec.scope,
       (tx, scope) => {
         inside();
         return run(tx, scope);
@@ -513,12 +588,22 @@ function answerOf(c: Context<AppEnv>, spec: AnySpec, result: unknown): Response 
   return result instanceof Response ? result : c.json({ data: result ?? null }, status);
 }
 
+// Set before anything can refuse, so an error answer of a bearer route is as uncacheable and as keyed on the credential
+// as a good one.
+const bearerHeaders: MiddlewareHandler = async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  c.header("Vary", "Authorization");
+  await next();
+};
+
 // The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
 function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
   const middleware: MiddlewareHandler[] = [
+    ...(spec.policy === "bearer" ? [bearerHeaders] : []),
     ...(spec.publicApi ? [logRequests(state.requestLog, spec.path), publicEdge(state.auth.limiter)] : []),
-    ...(spec.cookieOnly || spec.policy === "portal" ? [refuseAuthorization] : []),
-    ...(spec.csrf === "token" ? [] : [csrf(state.publicOrigin)]),
+    ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
+    // A bearer route reads no cookie, so there is nothing for a forged request to ride on.
+    ...(spec.csrf === "token" || spec.policy === "bearer" ? [] : [csrf(state.publicOrigin)]),
   ];
   if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
   if (spec.rawBody)
@@ -557,10 +642,7 @@ export function defineRoute<
   app.openapi(
     route as never,
     (async (c: Context<AppEnv>) => {
-      const cookies = isMemberless(spec.policy) ? [] : await authenticate(state.auth, c, spec.policy);
-      if (spec.publicApi && !isMemberless(spec.policy)) {
-        await spendUser(c, state.auth.limiter, c.get("session").userId);
-      }
+      const { who, cookies } = await principalOf(state, c, spec.policy, spec.publicApi === true);
       const base = {
         portal: portalOf(state, c),
         body: spec.body ? (validated(c, "json") ?? (spec.optionalBody ? {} : undefined)) : undefined,
@@ -569,7 +651,7 @@ export function defineRoute<
         clientAddress: c.get("clientAddress"),
         c,
       };
-      const result = await runScoped(state, spec as never, base as Base, c.get("session"));
+      const result = await runScoped(state, spec as never, base as Base, who);
       return withPolicyHeaders(answerOf(c, spec, result), spec.policy, cookies);
     }) as never,
   );

@@ -233,6 +233,32 @@ REGISTRY["app.api_request_log"] = {
   seed: [requestLogRow(WA, "req-matrix-a"), requestLogRow(WB, "req-matrix-b")],
   insertForB: () => requestLogRow(WB, "req-matrix-new"),
 };
+// A key has no workspace column: it is shown only through a live reach row naming a workspace of the caller. Both
+// tables are written by definers only, so the read and planted-INSERT cases run.
+const KA = randomUUID();
+const KB = randomUUID();
+const apiKeyRow = (id: string, organization: string, publicId: string) =>
+  `INSERT INTO app.api_keys (id, organization_id, public_id, secret_hmac, name, scopes, expires_at,
+     created_by_actor_ref)
+   VALUES ('${id}', '${organization}', '${publicId}', decode(repeat('ab', 32), 'hex'), 'matrix key', '{posts:read}',
+     now() + interval '30 days', '${UA}')`;
+REGISTRY["app.api_keys"] = {
+  key: "organization_id",
+  a: OA,
+  b: OB,
+  seed: [apiKeyRow(KA, OA, "MATRIXKEYAAAAAAA"), apiKeyRow(KB, OB, "MATRIXKEYBBBBBBB")],
+  insertForB: () => apiKeyRow(randomUUID(), OB, "MATRIXKEYNEWNEWN"),
+};
+const keyReach = (key: string, organization: string, workspace: string) =>
+  `INSERT INTO app.api_key_workspaces (api_key_id, organization_id, workspace_id)
+   VALUES ('${key}', '${organization}', '${workspace}')`;
+REGISTRY["app.api_key_workspaces"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [keyReach(KA, OA, WA), keyReach(KB, OB, WB)],
+  insertForB: () => keyReach(KB, OB, WB),
+};
 const CA = randomUUID();
 const CB = randomUUID();
 const channelRow = (id: string, workspace: string, account: string) =>
@@ -1145,6 +1171,8 @@ const SEED_ORDER = [
   "app.invitations",
   "app.audit_logs",
   "app.api_request_log",
+  "app.api_keys",
+  "app.api_key_workspaces",
   "app.channels",
   "app.channel_capability_snapshots",
   "app.sync_cursors",

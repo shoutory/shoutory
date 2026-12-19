@@ -1,9 +1,10 @@
 import type { z } from "zod";
 
-// One row per policy: whether a route of that policy may be part of the public API. Bearer access adds its row when its
-// policy exists; a policy missing from the table is refused.
+// One row per policy: whether a route of that policy may be part of the public API; a policy missing from the table is
+// refused.
 const PUBLIC_POLICIES: Readonly<Record<string, boolean>> = {
   session: true,
+  bearer: true,
   public: true,
   step_up: false,
   portal: false,

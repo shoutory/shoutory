@@ -249,6 +249,7 @@ BEGIN
     RAISE EXCEPTION 'member_remove: rank too low' USING ERRCODE = 'SH403';
   END IF;
   DELETE FROM app.workspace_members AS m WHERE m.id = target.id;
+  PERFORM app.api_keys_revoke_orphaned(member_remove.user_id, member_remove.workspace_id);
   PERFORM app.approval_recheck_deciders(member_remove.workspace_id);
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = member_remove.workspace_id;
   PERFORM app.audit_append(member_remove.workspace_id, org, 'user', caller::text,
@@ -741,6 +742,7 @@ BEGIN
       RAISE EXCEPTION 'organization_member_remove: workspace_owner' USING ERRCODE = 'SH409';
     END IF;
   END LOOP;
+  PERFORM app.api_keys_revoke_all(organization_member_remove.user_id, organization_member_remove.organization_id);
   -- In each workspace the person leaves exactly as a workspace removal or a leave does: the row goes, the open
   -- requests ask again whether their step still has someone, and the workspace's own log records it.
   FOREACH space IN ARRAY spaces LOOP
@@ -958,6 +960,60 @@ $_$;
 
 ALTER FUNCTION app.permissions_valid(codes text[]) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.user_access(who uuid, ws uuid DEFAULT NULL) RETURNS TABLE(workspace_id uuid, organization_id uuid, role_key text, role_name text, permissions text[], workspace_state text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  WITH src AS (
+    SELECT m.workspace_id AS wid, w.organization_id AS org, ro.key AS rkey, ro.name AS rname,
+           ro.permissions AS perms, false AS implicit,
+           CASE WHEN w.archived_at IS NULL THEN 'active'
+                WHEN w.deletion_requested_at IS NOT NULL THEN 'deletion_pending'
+                ELSE 'archived' END AS wstate
+      FROM app.workspace_members AS m
+      JOIN app.workspaces AS w ON w.id = m.workspace_id
+      JOIN app.roles AS ro ON ro.id = m.role_id
+      WHERE m.user_id = who AND m.status = 'active' AND (ws IS NULL OR m.workspace_id = ws)
+    UNION ALL
+    SELECT w.id, w.organization_id, 'admin', 'Admin', (SELECT app.admin_codes()), true,
+           CASE WHEN w.archived_at IS NULL THEN 'active'
+                WHEN w.deletion_requested_at IS NOT NULL THEN 'deletion_pending'
+                ELSE 'archived' END
+      FROM app.organization_members AS om
+      JOIN app.workspaces AS w ON w.organization_id = om.organization_id
+      WHERE om.user_id = who AND om.org_role IN ('owner', 'admin') AND (ws IS NULL OR w.id = ws)
+  ),
+  codes AS (
+    SELECT s.wid, array_agg(DISTINCT u.code ORDER BY u.code) AS perms
+      FROM src AS s CROSS JOIN LATERAL unnest(s.perms) AS u (code)
+      GROUP BY s.wid
+  ),
+  winner AS (
+    SELECT DISTINCT ON (s.wid) s.wid, s.org, s.rkey, s.rname, s.wstate
+      FROM src AS s
+      ORDER BY s.wid, cardinality(s.perms) DESC, s.implicit
+  )
+  SELECT x.wid, x.org, x.rkey, x.rname, coalesce(c.perms, ARRAY[]::text[]), x.wstate
+    FROM winner AS x LEFT JOIN codes AS c ON c.wid = x.wid
+$$;
+
+ALTER FUNCTION app.user_access(who uuid, ws uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.api_key_access(key uuid, ws uuid DEFAULT NULL) RETURNS TABLE(workspace_id uuid, organization_id uuid, role_key text, role_name text, permissions text[], workspace_state text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT a.workspace_id, a.organization_id, a.role_key, a.role_name, a.permissions, a.workspace_state
+    FROM app.api_keys AS k
+    JOIN app.api_key_workspaces AS kw ON kw.api_key_id = k.id
+    CROSS JOIN LATERAL app.user_access(k.created_by_actor_ref, kw.workspace_id) AS a
+    WHERE k.id = key AND (ws IS NULL OR kw.workspace_id = ws)
+      AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > clock_timestamp())
+      AND a.workspace_state = 'active'
+$$;
+
+ALTER FUNCTION app.api_key_access(key uuid, ws uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.resolve_workspace_access() RETURNS TABLE(workspace_id uuid, organization_id uuid, role_key text, role_name text, permissions text[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -965,41 +1021,23 @@ CREATE FUNCTION app.resolve_workspace_access() RETURNS TABLE(workspace_id uuid, 
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.principal_id();
-  admins constant text[] := app.admin_codes();
+  by_user constant boolean := app.principal_kind() IS NOT DISTINCT FROM 'user';
+  by_key constant boolean := app.principal_kind() IS NOT DISTINCT FROM 'service'
+    AND app.service_kind() IS NOT DISTINCT FROM 'api_key';
   reached record;
   seen integer := 0;
 BEGIN
   PERFORM set_config('app.job_purpose', 'resolve_workspace_access', true);
-  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+  IF caller IS NULL OR NOT (by_user OR by_key) THEN
     RAISE EXCEPTION 'resolve_workspace_access refuses this caller' USING ERRCODE = '42501';
   END IF;
   FOR reached IN
-    WITH src AS (
-      SELECT m.workspace_id AS wid, w.organization_id AS org, ro.key AS rkey, ro.name AS rname,
-             ro.permissions AS perms, false AS implicit
-        FROM app.workspace_members AS m
-        JOIN app.workspaces AS w ON w.id = m.workspace_id
-        JOIN app.roles AS ro ON ro.id = m.role_id
-        WHERE m.user_id = caller AND m.status = 'active'
-      UNION ALL
-      SELECT w.id, w.organization_id, 'admin', 'Admin', admins, true
-        FROM app.organization_members AS om
-        JOIN app.workspaces AS w ON w.organization_id = om.organization_id
-        WHERE om.user_id = caller AND om.org_role IN ('owner', 'admin')
-    ),
-    codes AS (
-      SELECT s.wid, array_agg(DISTINCT u.code ORDER BY u.code) AS perms
-        FROM src AS s CROSS JOIN LATERAL unnest(s.perms) AS u (code)
-        GROUP BY s.wid
-    ),
-    winner AS (
-      SELECT DISTINCT ON (s.wid) s.wid, s.org, s.rkey, s.rname
-        FROM src AS s
-        ORDER BY s.wid, cardinality(s.perms) DESC, s.implicit
-    )
-    SELECT x.wid, x.org, x.rkey, x.rname, coalesce(c.perms, ARRAY[]::text[]) AS perms
-      FROM winner AS x LEFT JOIN codes AS c ON c.wid = x.wid
-      ORDER BY x.wid
+    SELECT a.workspace_id AS wid, a.organization_id AS org, a.role_key AS rkey, a.role_name AS rname,
+           a.permissions AS perms
+      FROM (SELECT u.* FROM app.user_access(caller) AS u WHERE by_user
+            UNION ALL
+            SELECT k.* FROM app.api_key_access(caller) AS k WHERE by_key) AS a
+      ORDER BY a.workspace_id
       LIMIT 501
   LOOP
     seen := seen + 1;
@@ -1027,37 +1065,16 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.principal_id();
 BEGIN
-  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+  IF caller IS NULL OR NOT (app.principal_kind() IS NOT DISTINCT FROM 'user'
+      OR (app.principal_kind() IS NOT DISTINCT FROM 'service' AND app.service_kind() IS NOT DISTINCT FROM 'api_key')) THEN
     RAISE EXCEPTION 'resolve_workspace_access_one refuses this caller' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'resolve_workspace_access', true);
-  RETURN QUERY
-    WITH src AS (
-      SELECT m.workspace_id AS wid, w.organization_id AS org, ro.key AS rkey, ro.name AS rname,
-             ro.permissions AS perms, false AS implicit,
-             CASE WHEN w.archived_at IS NULL THEN 'active'
-                  WHEN w.deletion_requested_at IS NOT NULL THEN 'deletion_pending'
-                  ELSE 'archived' END AS wstate
-        FROM app.workspace_members AS m
-        JOIN app.workspaces AS w ON w.id = m.workspace_id
-        JOIN app.roles AS ro ON ro.id = m.role_id
-        WHERE m.workspace_id = resolve_workspace_access_one.ws AND m.user_id = caller AND m.status = 'active'
-      UNION ALL
-      SELECT w.id, w.organization_id, 'admin', 'Admin', app.admin_codes(), true,
-             CASE WHEN w.archived_at IS NULL THEN 'active'
-                  WHEN w.deletion_requested_at IS NOT NULL THEN 'deletion_pending'
-                  ELSE 'archived' END
-        FROM app.workspaces AS w
-        JOIN app.organization_members AS om ON om.organization_id = w.organization_id
-        WHERE w.id = resolve_workspace_access_one.ws AND om.user_id = caller AND om.org_role IN ('owner', 'admin')
-    )
-    SELECT s.wid, s.org, s.rkey, s.rname,
-           coalesce((SELECT array_agg(DISTINCT u.code ORDER BY u.code) FROM src AS x
-              CROSS JOIN LATERAL unnest(x.perms) AS u (code)), ARRAY[]::text[]),
-           s.wstate
-      FROM src AS s
-      ORDER BY cardinality(s.perms) DESC, s.implicit
-      LIMIT 1;
+  IF app.principal_kind() = 'user' THEN
+    RETURN QUERY SELECT u.* FROM app.user_access(caller, resolve_workspace_access_one.ws) AS u LIMIT 1;
+  ELSE
+    RETURN QUERY SELECT k.* FROM app.api_key_access(caller, resolve_workspace_access_one.ws) AS k LIMIT 1;
+  END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2936,6 +2953,9 @@ ALTER TABLE ONLY app.workspace_members
     ADD CONSTRAINT workspace_members_workspace_user_key UNIQUE (workspace_id, user_id);
 
 ALTER TABLE ONLY app.workspaces
+    ADD CONSTRAINT workspaces_organization_id_id_key UNIQUE (organization_id, id);
+
+ALTER TABLE ONLY app.workspaces
     ADD CONSTRAINT workspaces_organization_slug_key UNIQUE (organization_id, slug);
 
 ALTER TABLE ONLY app.workspaces
@@ -3153,6 +3173,10 @@ REVOKE ALL ON FUNCTION app.member_directory(workspace_id uuid, lim integer, afte
 GRANT ALL ON FUNCTION app.member_directory(workspace_id uuid, lim integer, after uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.member_permissions(ws uuid, who uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.user_access(who uuid, ws uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.api_key_access(key uuid, ws uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.member_remove(workspace_id uuid, user_id uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.member_remove(workspace_id uuid, user_id uuid, request_id text, ip_hmac bytea) TO shoutory_app;

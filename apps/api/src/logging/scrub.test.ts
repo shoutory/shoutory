@@ -98,3 +98,33 @@ describe("a Bearer header value", () => {
     expect(lines.join("")).not.toContain("token-only-canary-0001");
   });
 });
+
+// A key is recognised by its shape, so it stays out of a line under any field name, inside longer text, in the message
+// and in an error; a value with a wrong checksum has the same shape and goes with it.
+const KEY_SHAPES = [
+  ["a full key", "shy_ABCDEFGHIJKLMNOP_secret-part-for-log-tests-0123456789abcdefghiJKLMNO"],
+  ["a key with a wrong checksum", "shy_ABCDEFGHIJKLMNOP_secret-part-for-log-tests-0123456789abcdefghiAAAAAA"],
+  ["a key cut off 20 characters after the prefix", "shy_ABCDEFGHIJKLMNOP_sec"],
+  ["the secret part of a key alone", "secret-part-for-log-tests-0123456789abcdefg"],
+] as const;
+
+describe("an API key value", () => {
+  it.each(KEY_SHAPES)(
+    "is redacted from %s under any field name, in text, in the message and in an error",
+    (_name, key) => {
+      const lines: string[] = [];
+      const logger = createLogger({ secrets: [], stream: { write: (line) => void lines.push(line) } });
+      logger.info(
+        {
+          anything: key,
+          nested: { deeper: [key] },
+          note: `sent ${key} upstream`,
+          err: new Error(`refused ${key}`),
+        },
+        `got ${key}`,
+      );
+      expect(lines.join("")).not.toContain(key);
+      expect(lines.join("")).not.toContain(key.slice(5));
+    },
+  );
+});

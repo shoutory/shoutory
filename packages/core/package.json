@@ -57,6 +57,10 @@
       "source": "./src/authz/scope.ts",
       "default": "./dist/authz/scope.js"
     },
+    "./authz/scopes": {
+      "source": "./src/authz/scopes.ts",
+      "default": "./dist/authz/scopes.js"
+    },
     "./board": {
       "source": "./src/board/columns.ts",
       "default": "./dist/board/columns.js"

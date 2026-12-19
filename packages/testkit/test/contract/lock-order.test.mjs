@@ -336,6 +336,25 @@ FIXTURES.push(
     false,
   ],
   [
+    "a key row locked after a post (a key is rank 1.55, after the workspace)",
+    `${LOCK("posts")} ${LOCK("api_keys")}`,
+    [],
+    true,
+  ],
+  ["a key's workspace row locked after the key row", `${LOCK("api_keys")} ${LOCK("workspaces")}`, [], true],
+  [
+    "a workspace row, then the key, then the policy",
+    `${LOCK("workspaces")} ${LOCK("api_keys")} ${LOCK("approval_policies")}`,
+    [],
+    false,
+  ],
+  [
+    "a reach row written after a request row",
+    `${LOCK("approval_requests")} DELETE FROM app.api_key_workspaces AS t WHERE t.id = 1;`,
+    [],
+    true,
+  ],
+  [
     "a renamed core that ends an operation, then a wrapper write of grants",
     `PERFORM app.resolve_core(); ${TOUCH_GRANTS}`,
     [define("resolve", END_OPERATION), "ALTER FUNCTION app.resolve() RENAME TO resolve_core;"],

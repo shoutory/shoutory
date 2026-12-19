@@ -4,7 +4,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { ipSubject } from "../../auth/throttle.js";
 import { Refusal } from "../../errors/refusal.js";
 
-type LimiterScope = "ip" | "api_user";
+type LimiterScope = "ip" | "api_key" | "api_user";
 
 /** One bucket as the response headers state it. */
 export interface Reading {
@@ -46,12 +46,19 @@ export interface RateLimiter {
   spendAddress(address: string): Promise<readonly Reading[]>;
   /** One token from the signed-in user's bucket, after the address one: `prior` is what that step read. */
   spendUser(userId: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
+  /**
+   * One token from the key's bucket, then one from its creator's, which the creator's own calls share. When the second
+   * refuses, the key's token is given back: the call did no work.
+   */
+  spendKey(keyId: string, creatorId: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
 }
 
 interface Buckets {
   policyOf(scope: LimiterScope): Promise<Policy>;
   known(scope: LimiterScope): Policy | undefined;
   take(scope: LimiterScope, subject: string): Promise<Taken>;
+  /** Puts one token back; a bucket never holds more than its capacity. */
+  refund(scope: LimiterScope, subject: string): Promise<void>;
 }
 
 // The numbers live in the database only; each is read once per scope and kept, since a limit is a constant.
@@ -72,6 +79,12 @@ function createBuckets(pool: AppPool, pepper: SealedSecret): Buckets {
       const key = pepperDigest(pepper, scope, subject);
       const answer = await pool.query("SELECT * FROM app.bucket_take($1, $2, 1)", [key, scope]);
       return answer.rows[0] as Taken;
+    },
+    async refund(scope, subject) {
+      await pool.query("SELECT * FROM app.bucket_take($1, $2, -1)", [
+        pepperDigest(pepper, scope, subject),
+        scope,
+      ]);
     },
   };
 }
@@ -119,6 +132,19 @@ export function createRateLimiter(deps: { pool: AppPool; pepper: SealedSecret })
     async spendUser(userId, prior) {
       const readings = [...prior];
       await guarded(["ip", "api_user"], () => spendOne("api_user", userId, readings));
+      return readings;
+    },
+    async spendKey(keyId, creatorId, prior) {
+      const readings = [...prior];
+      await guarded(["ip", "api_key", "api_user"], async () => {
+        await spendOne("api_key", keyId, readings);
+        try {
+          await spendOne("api_user", creatorId, readings);
+        } catch (error) {
+          if (error instanceof LimitRefusal) await buckets.refund("api_key", keyId);
+          throw error;
+        }
+      });
       return readings;
     },
   };

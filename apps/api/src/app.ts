@@ -33,6 +33,7 @@ import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
 import { registerAllClients } from "./routes/all-clients/all-clients.js";
+import { registerApiKeys } from "./routes/api-keys/api-keys.js";
 import { registerApprovalPolicy } from "./routes/approval/policy.js";
 import { registerApprovalRequests } from "./routes/approval/requests.js";
 import { type AuditRouteDeps, registerAudit } from "./routes/audit/audit.js";
@@ -336,6 +337,12 @@ function registerLifecycleRoutes(app: App, options: AppOptions): void {
   registerAdminLifecycle(app, lifecycle);
 }
 
+function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
+  registerMembers(app, auth.ipHmac);
+  registerRoles(app, auth);
+  registerApiKeys(app, auth);
+}
+
 export function createApp(options: AppOptions): App {
   // Read once, first: a shell that cannot be hashed refuses the start, and the copy hashed here is the one served.
   const shell = options.webRoot ? readShell(options.webRoot) : undefined;
@@ -375,8 +382,7 @@ export function createApp(options: AppOptions): App {
   });
   registerEntitlements(app, options.entitlements ?? selfHost);
   registerInvitations(app, options.auth);
-  registerMembers(app, options.auth.ipHmac);
-  registerRoles(app, options.auth);
+  registerAccessRoutes(app, options.auth);
   registerOrganizationMembers(app, options.auth, options.logger);
   registerSso(app, options.auth);
   registerBranding(app, options.auth, options.mail ?? { from: undefined, dkimSelector: undefined });

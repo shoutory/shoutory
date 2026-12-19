@@ -210,6 +210,20 @@ const COLUMN_GRANTS = [
     "created_by",
     "created_at",
   ].map((column) => `shoutory_app portal_grants.${column} SELECT`),
+  // The secret hash of an API key is the one column the app role never reads.
+  ...[
+    "id",
+    "organization_id",
+    "public_id",
+    "name",
+    "scopes",
+    "expires_at",
+    "never_expires_reason",
+    "last_used_at",
+    "revoked_at",
+    "created_by_actor_ref",
+    "created_at",
+  ].map((column) => `shoutory_app api_keys.${column} SELECT`),
   // The digests of a share link are the two columns the app role never reads.
   ...[
     "id",

@@ -18,6 +18,7 @@ import { enqueueMail, type MailDeps, type MailInput } from "../mail/enqueue.js";
 import { type AccountSecurityEvent, type MailLocale, mailLocale, requestLocale } from "../mail/templates.js";
 import { createRateLimiter } from "../public/v1/rate-limit.js";
 import type { RouteAuth } from "../routes/define-route.js";
+import { keyDigest } from "./api-key.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
@@ -492,6 +493,7 @@ export function createAuth(options: AuthOptions): AuthService {
         );
         return found.rows[0]?.cap ?? null;
       }),
+    keyDigest: (secret) => keyDigest(options.pepper, secret),
     limiter: createRateLimiter({ pool: options.pool, pepper: options.pepper }),
     requireStepUp: (session) => stepUp.require(session),
     spendPortalRead: async (address) => {

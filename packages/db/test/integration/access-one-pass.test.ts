@@ -263,7 +263,10 @@ describe("resolve_workspace_access_one", () => {
 
 describe("resolve_workspace_access_one refusals and grants", () => {
   it.each([
-    ["a service principal", { principalKind: "service", serviceKind: "api_key", principalId: randomUUID() }],
+    [
+      "a service principal of another kind",
+      { principalKind: "service", serviceKind: "oauth_client", principalId: randomUUID() },
+    ],
     ["a job principal", { principalKind: "job", principalId: randomUUID(), jobPurpose: "x" }],
     ["a portal principal", { principalKind: "portal", portalGrantId: randomUUID() }],
     ["no principal", {}],

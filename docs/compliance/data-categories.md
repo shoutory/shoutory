@@ -121,6 +121,8 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.channels` | `platform-data` |
 | `app.operation_evidence` | `platform-data` |
 | `app.audit_logs` | `audit` |
+| `app.api_keys` | `account` |
+| `app.api_key_workspaces` | `none` |
 | `app.api_request_log` | `account` |
 | `app.api_request_log_instance` | `account` |
 | `app.audit_heads` | `audit` |

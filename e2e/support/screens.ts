@@ -353,6 +353,49 @@ export async function openShareGate(
   await page.locator('p[role="status"]').filter({ hasText: /\S/ }).waitFor();
 }
 
+// The keys list of the API keys page, from fixed answers: a key in use, one with no expiry whose creator has left, and
+// one that was revoked.
+const API_KEY_ROW = {
+  workspace_count: 1,
+  never_expires_reason: null,
+  created_at: "2026-03-01T10:00:00.000Z",
+  creator_id: "0190a000-0000-7000-8000-0000000000e1",
+  creator_name: "Dana Reed",
+  revoked_at: null,
+  last_used_at: null,
+};
+const API_KEYS = [
+  {
+    ...API_KEY_ROW,
+    id: "0190a000-0000-7000-8000-0000000000f1",
+    public_id: "ABCDEFGHIJKLMNOP",
+    name: "Nightly import",
+    scopes: ["posts:read", "posts:create", "channels:read"],
+    expires_at: "2099-12-01T10:00:00.000Z",
+    last_used_at: "2026-03-05T09:30:00.000Z",
+  },
+  {
+    ...API_KEY_ROW,
+    id: "0190a000-0000-7000-8000-0000000000f2",
+    public_id: "QRSTUVWXYZ234567",
+    name: "Reporting",
+    scopes: ["analytics:read"],
+    expires_at: null,
+    never_expires_reason: "Feeds the weekly client report",
+    creator_id: null,
+    creator_name: null,
+  },
+  {
+    ...API_KEY_ROW,
+    id: "0190a000-0000-7000-8000-0000000000f3",
+    public_id: "ZZZZZZZZZZZZZZZZ",
+    name: "Old script",
+    scopes: ["posts:read"],
+    expires_at: "2099-12-01T10:00:00.000Z",
+    revoked_at: "2026-03-02T10:00:00.000Z",
+  },
+];
+
 // The links list of the share links page, from fixed answers: a live calendar link, a post link that was opened, and
 // one that was revoked.
 const CLIENT_LINKS = {
@@ -1693,6 +1736,20 @@ export const SCREENS: readonly Screen[] = [
           route.request().method() === "GET" ? route.fulfill({ json: CLIENT_LINKS }) : route.fallback(),
       );
       await visit((c) => `/w/${c.workspace}/settings/share-links`)(page, context);
+    },
+  },
+  {
+    id: "api-keys",
+    pattern: "/w/:ws/settings/api-keys",
+    audience: "founder",
+    scrollRegions: ["api-keys-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/api-keys`,
+        (route) => route.fulfill({ json: { data: API_KEYS, meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/api-keys`)(page, context);
     },
   },
   {

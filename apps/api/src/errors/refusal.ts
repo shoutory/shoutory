@@ -14,6 +14,8 @@ const PUBLIC: Record<ErrorCode, { status: ContentfulStatusCode; message: string 
   not_found: { status: 404, message: "Not found." },
   csrf_rejected: { status: 403, message: "The request was refused." },
   unauthenticated: { status: 401, message: "Authentication is required." },
+  api_key_revoked: { status: 401, message: "The API key has been revoked." },
+  api_key_expired: { status: 401, message: "The API key has expired." },
   invalid_credentials: { status: 401, message: "The email or password is not correct." },
   email_not_verified: { status: 403, message: "The email address is not verified." },
   forbidden: { status: 403, message: "The request is not allowed." },
@@ -55,12 +57,15 @@ interface RefusalOptions extends ErrorOptions {
   readonly details?: RefusalDetails;
   readonly etag?: string;
   readonly retryAfterSeconds?: number;
+  /** The `WWW-Authenticate` challenge of a 401 (RFC 6750 section 3); only a bearer route sets one. */
+  readonly challenge?: string;
 }
 
 export class Refusal extends Error {
   readonly details: RefusalDetails | undefined;
   readonly retryAfterSeconds: number | undefined;
   readonly etag: string | undefined;
+  readonly challenge: string | undefined;
   constructor(
     readonly code: ErrorCode,
     message: string,
@@ -71,6 +76,7 @@ export class Refusal extends Error {
     this.details = options.details;
     this.retryAfterSeconds = options.retryAfterSeconds;
     this.etag = options.etag;
+    this.challenge = options.challenge;
   }
 }
 
@@ -139,6 +145,7 @@ export function errorResponse(c: Context<AppEnv>, refusal: Refusal): Response {
   if (status === 503) c.header("Retry-After", RETRY_AFTER_SECONDS);
   if (status === 429) c.header("Retry-After", String(refusal.retryAfterSeconds ?? RETRY_AFTER_SECONDS));
   if (refusal.etag !== undefined) c.header("ETag", refusal.etag);
+  if (refusal.challenge !== undefined) c.header("WWW-Authenticate", refusal.challenge);
   const requestId = c.get("requestId");
   // The public probe names no cause: a caller must not learn which dependency is down (the log carries it).
   const details = c.req.path === "/readyz" ? undefined : refusal.details;

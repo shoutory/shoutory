@@ -82,6 +82,24 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     }),
   ],
   [
+    "an API key is created",
+    () => ({
+      method: "POST",
+      path: `/api/v1/organizations/${org}/api-keys`,
+      body: { name: "stale-step-up", scopes: ["posts:read"], workspace_ids: [ws] },
+      as: () => wsOwner,
+    }),
+  ],
+  [
+    "an API key is reassigned",
+    () => ({
+      method: "POST",
+      path: `/api/v1/api-keys/${OVERRIDE_REQUEST}/reassign`,
+      body: { user_id: wsOwner.id },
+      as: () => wsOwner,
+    }),
+  ],
+  [
     "an instance flag override is set",
     () => ({
       method: "PUT",

@@ -49,7 +49,6 @@ describe("CSRF on unsafe methods", () => {
   it.each([
     ["same-origin fetch metadata with the client header", { "sec-fetch-site": "same-origin", ...CLIENT }],
     ["no fetch metadata, the exact public origin and the client header", { origin: ORIGIN, ...CLIENT }],
-    ["a bearer credential, exempt from the browser checks", { authorization: "Bearer test-token-1" }],
   ])("passes %s", async (_name, headers) => {
     const { send, calls } = build();
     expect((await send("POST", headers)).status).toBe(200);
@@ -69,6 +68,10 @@ describe("CSRF on unsafe methods", () => {
     ["the exact origin without the client header", { origin: ORIGIN }],
     ["a wrong client header value", { "sec-fetch-site": "same-origin", "x-shoutory-client": "mobile" }],
     ["an empty bearer scheme", { authorization: "Bearer" }],
+    [
+      "a bearer credential on a public route, which no key authenticates",
+      { authorization: "Bearer test-token-1" },
+    ],
   ])("refuses %s with 403 and the envelope before the handler", async (_name, headers) => {
     const { send, calls } = build();
     const response = await send("POST", headers);

@@ -13,6 +13,8 @@ interface Entry {
   readonly requestId: string;
   readonly workspaceId: string | undefined;
   readonly userId: string | undefined;
+  /** The key that made the call, when one did; a call is made by a user or by a key, never both. */
+  readonly keyId?: string | undefined;
   /** The route template, never the path the client sent. */
   readonly route: string;
   readonly method: string;
@@ -45,10 +47,11 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
         );
         return;
       }
-      const user = entry.userId;
+      const principal = entry.keyId ?? entry.userId;
+      const kind = entry.keyId === undefined ? "user" : "service";
       const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8)", [
-        user === undefined ? null : "user",
-        user ?? null,
+        principal === undefined ? null : kind,
+        principal ?? null,
         entry.workspaceId ?? null,
         entry.route,
         entry.method,
@@ -86,6 +89,7 @@ export const logRequests =
       requestId: c.get("requestId"),
       workspaceId: c.get("workspaceId"),
       userId: session?.userId,
+      keyId: c.get("apiKey")?.keyId,
       route: template,
       method: c.req.method,
       status: c.res.status,

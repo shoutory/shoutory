@@ -167,8 +167,12 @@ function approvalLinks(ws: string, can: { canView: boolean; canManage: boolean }
 function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
   const canExport = useCan(ws ?? "", "data.export");
   const canDelete = useCan(ws ?? "", "workspace.danger");
+  const canDevelop = useCan(ws ?? "", "developers.manage");
   if (!ws) return [];
   return [
+    ...(canDevelop
+      ? [own(`/w/${ws}/settings/api-keys`, "api-keys", t({ id: "api_keys.title", message: "API keys" }))]
+      : []),
     ...(canExport
       ? [own(`/w/${ws}/settings/data`, "data", t({ id: "data_export.title", message: "Data export" }))]
       : []),

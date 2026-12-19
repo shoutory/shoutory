@@ -1,7 +1,8 @@
 import type { Permission } from "@shoutory/core/authz";
 import { type AuthorizedScope, mintScope, type ResolvedAccess } from "@shoutory/core/authz/scope";
+import { effectivePermissions, type Scope } from "@shoutory/core/authz/scopes";
 import type { Pool, QueryResultRow } from "pg";
-import { type TenantTx, withTenant } from "./with-tenant.js";
+import { type TenantCtx, type TenantTx, withTenant } from "./with-tenant.js";
 
 // A denial rolls the transaction back, so the handler never holds a connection that is wider than its scope.
 
@@ -166,21 +167,26 @@ export function withUser<T>(pool: Pool, principalId: string, run: (tx: TenantTx)
   return withTenant(pool, { principalKind: "user", principalId }, run);
 }
 
-export async function withScope<T>(
+type Narrow = (held: readonly string[]) => readonly string[];
+
+async function enterScope<T>(
   pool: Pool,
-  principalId: string,
+  ctx: TenantCtx,
+  narrow: Narrow,
   request: ScopeRequest,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
 ): Promise<ScopeResult<T>> {
   if (!CANONICAL_UUID.test(request.target)) return { ok: false, denial: "not_found" };
+  const principalId = ctx.principalId as string;
   try {
-    const value = await withTenant(pool, { principalKind: "user", principalId }, async (tx) => {
+    const value = await withTenant(pool, ctx, async (tx) => {
       const [row] = await askDefiner<ResolvedAccess & { workspace_state: WorkspaceState }>(tx, RESOLVE_ONE, [
         request.target,
         request.write,
       ]);
       if (!row) throw new Denied("not_found");
-      const minted = mintScope([row], principalId, request.target, request.permission);
+      const held = { ...row, permissions: narrow(row.permissions) };
+      const minted = mintScope([held], principalId, request.target, request.permission);
       if (minted.kind !== "granted") throw new Denied(minted.kind);
       if (request.write && row.workspace_state !== "active") throw new Denied(row.workspace_state);
       return run(tx, minted.scope);
@@ -190,4 +196,29 @@ export async function withScope<T>(
     if (error instanceof Denied) return { ok: false, denial: error.denial };
     throw error;
   }
+}
+
+export function withScope<T>(
+  pool: Pool,
+  principalId: string,
+  request: ScopeRequest,
+  run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
+): Promise<ScopeResult<T>> {
+  return enterScope(pool, { principalKind: "user", principalId }, (held) => held, request, run);
+}
+
+/**
+ * The same transaction for an API key: the database answers with its creator's live access to a workspace of the key's
+ * list, and what the key may do there is that access narrowed to the codes its scopes ask for. A workspace outside the
+ * list is `not_found`.
+ */
+export function withKeyScope<T>(
+  pool: Pool,
+  key: { readonly keyId: string; readonly scopes: readonly Scope[] },
+  request: ScopeRequest,
+  run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
+): Promise<ScopeResult<T>> {
+  const ctx: TenantCtx = { principalKind: "service", serviceKind: "api_key", principalId: key.keyId };
+  const narrow: Narrow = (held) => [...effectivePermissions(key.scopes, held)];
+  return enterScope(pool, ctx, narrow, request, run);
 }

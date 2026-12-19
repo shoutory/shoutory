@@ -155,7 +155,9 @@ describe("sealed_key_ids", () => {
         WHERE c.table_schema = 'app' AND t.table_type = 'BASE TABLE'
           AND (c.column_name = 'key_id' OR c.column_name LIKE '%\\_key\\_id')
           -- the signing key id of an audit head names a public key kept for verifying, not a key-encryption key
-          AND c.table_name <> 'audit_heads'`,
+          AND c.table_name <> 'audit_heads'
+          -- an API key id is the foreign key of a key's workspace list, not a key-encryption key id
+          AND c.column_name <> 'api_key_id'`,
     );
     const [definition] = await rows("SELECT pg_get_functiondef('app.sealed_key_ids'::regproc) AS body");
     const body = String(definition?.body);

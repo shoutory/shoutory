@@ -179,6 +179,7 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.session', 'auth.session', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.verification', 'auth.verification', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.invitations', 'app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.rate_buckets', 'app.rate_buckets', 'window', 'refilled_at', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.worker_heartbeats', 'app.worker_heartbeats', 'window', 'seen_at', '7 days', NULL);
@@ -333,6 +334,8 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queues', 'workspace', true, true, NULL, '{id,workspace_id,name,tz,paused_at,version,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspaces', 'organization', true, true, NULL, '{id,organization_id,name,slug,colour,avatar,default_tz,lateness_tolerance,region,deletion_requested_at,archived_at,week_start,weekend_days,portal_default_locale,audit_retention_months}', 3);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('import_media', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_keys', 'organization', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_key_workspaces', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_request_log', 'workspace', false, false, 'kept: thirty-day retention drops its leaves, never a purge', NULL, NULL);
 
 ALTER TABLE ONLY app.tenant_data_catalog FORCE ROW LEVEL SECURITY;
@@ -2737,6 +2740,42 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('zone_rule_state', 'insert', 'zone_rule_state_write', false),
   ('zone_rule_state', 'update', 'zone_rule_state_write', true);
 
+-- API keys: the purposes that read who may do what in a workspace, lock it, or touch the key tables.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', p.name, false
+    FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
+    CROSS JOIN unnest(ARRAY['create_api_key', 'revoke_api_key', 'reassign_api_key', 'lookup_api_key',
+      'api_keys_revoke_orphaned', 'api_key_list']) AS p (name)
+  UNION ALL
+  SELECT t.name, c.name, p.name, false
+    FROM unnest(ARRAY['organizations', 'workspaces']) AS t (name)
+    CROSS JOIN unnest(ARRAY['select', 'update']) AS c (name)
+    CROSS JOIN unnest(ARRAY['create_api_key', 'reassign_api_key']) AS p (name)
+  UNION ALL
+  SELECT 'api_keys', 'select', p.name, false
+    FROM unnest(ARRAY['create_api_key', 'revoke_api_key', 'reassign_api_key', 'lookup_api_key',
+      'api_keys_revoke_orphaned', 'api_keys_revoke_all', 'api_rank', 'resolve_workspace_access',
+      'api_key_list', 'purge_expired', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'api_keys', 'update', p.name, true
+    FROM unnest(ARRAY['revoke_api_key', 'reassign_api_key', 'lookup_api_key', 'api_keys_revoke_orphaned',
+      'api_keys_revoke_all', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'api_keys', 'delete', p.name, false FROM unnest(ARRAY['purge_expired', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'api_keys', 'insert', 'create_api_key', false
+  UNION ALL
+  SELECT 'api_key_workspaces', 'select', p.name, false
+    FROM unnest(ARRAY['create_api_key', 'revoke_api_key', 'reassign_api_key', 'lookup_api_key',
+      'api_keys_revoke_orphaned', 'api_rank', 'resolve_workspace_access', 'api_key_list', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'api_key_workspaces', 'insert', 'create_api_key', false
+  UNION ALL
+  SELECT 'api_key_workspaces', 'delete', 'purge_rows', false
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+CALL app.rebuild_definer_policies('api_keys');
+CALL app.rebuild_definer_policies('api_key_workspaces');
 CALL app.rebuild_definer_policies('api_request_log');
 CALL app.rebuild_definer_policies('api_request_log_instance');
 CALL app.rebuild_definer_policies('approval_decisions');

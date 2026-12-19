@@ -62,6 +62,17 @@ export const publicEdge =
     await next();
   };
 
+/** The key's bucket and its creator's, taken after the key is known and before the permission check. */
+export async function spendKey(
+  c: Context<AppEnv>,
+  limiter: RateLimiter,
+  key: { readonly keyId: string; readonly creatorId: string },
+): Promise<void> {
+  const readings = await stamped(c, () => limiter.spendKey(key.keyId, key.creatorId, c.get("limits")));
+  stamp(c, readings);
+  c.set("limits", readings);
+}
+
 /** The signed-in user's bucket, taken after authentication and before the permission check. */
 export async function spendUser(c: Context<AppEnv>, limiter: RateLimiter, userId: string): Promise<void> {
   const readings = await stamped(c, () => limiter.spendUser(userId, c.get("limits")));

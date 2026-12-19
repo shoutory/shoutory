@@ -1,5 +1,6 @@
 import { SECRET_VARIABLES, STORAGE_SECRET_VARIABLES } from "@shoutory/core/config";
 import type { KeyProvider } from "@shoutory/core/keys";
+import { API_KEY_PATTERN } from "../auth/api-key.js";
 
 const KEK_PREFIX = "SHOUTORY_KEK_";
 const OTLP_HEADER_VARIABLES = ["OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS"];
@@ -103,8 +104,20 @@ function registeredForms(secrets: readonly string[]): string[] {
   return [...new Set(forms)].sort((a, b) => b.length - a.length);
 }
 
+// An API key is recognised by its shape, so it stays out of a line wherever it appears; a key with a wrong checksum has
+// the same shape and goes with it. So do a key cut off 20 or more characters after its prefix, and the secret part of a
+// key alone (43 characters, or 49 with the checksum) set apart from other text.
+const KEY_SHAPE = new RegExp(
+  [
+    API_KEY_PATTERN.source.slice(1, -1),
+    "shy_[A-Za-z0-9_-]{20,}",
+    "(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?:[A-Za-z0-9_-]{6})?(?![A-Za-z0-9_-])",
+  ].join("|"),
+  "g",
+);
+
 function maskString(text: string, forms: readonly string[]): string {
-  return forms.reduce((out, form) => out.replaceAll(form, CENSOR), text);
+  return forms.reduce((out, form) => out.replaceAll(form, CENSOR), text).replaceAll(KEY_SHAPE, CENSOR);
 }
 
 // A query builder's error (Drizzle's) puts the SQL and every parameter in its message and stack header; only its

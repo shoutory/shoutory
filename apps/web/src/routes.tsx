@@ -88,6 +88,7 @@ const TITLES = {
   shortener: msg({ id: "links.shortener.title", message: "Link shortener" }),
   notifications: msg({ id: "settings.notifications.title", message: "Notifications" }),
   roles: msg({ id: "roles.title", message: "Roles" }),
+  apiKeys: msg({ id: "api_keys.title", message: "API keys" }),
   orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
@@ -595,6 +596,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/roles",
                 handle: titled(TITLES.roles, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 lazy: lazyPage(() => import("./settings/roles-page"), "RolesPage"),
+              },
+              {
+                path: "w/:ws/settings/api-keys",
+                handle: titled(TITLES.apiKeys, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(() => import("./features/developers/api-keys/api-keys-page"), "ApiKeysPage"),
               },
               {
                 path: "w/:ws/settings/share-links",

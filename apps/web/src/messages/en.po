@@ -13310,3 +13310,263 @@ msgstr "State"
 #. js-lingui-explicit-id
 msgid "admin.workspaces.col_action"
 msgstr "Action"
+
+#. js-lingui-explicit-id
+msgid "api_keys.title"
+msgstr "API keys"
+
+#. js-lingui-explicit-id
+msgid "api_keys.new"
+msgstr "Create key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.empty_title"
+msgstr "No API keys yet"
+
+#. js-lingui-explicit-id
+msgid "api_keys.empty_body"
+msgstr "Create a key, then send your first request with it:"
+
+#. js-lingui-explicit-id
+msgid "api_keys.need_permission"
+msgstr "You need the permission to manage API keys to see them. Ask an owner or admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "api_keys.zone_note"
+msgstr "Times are shown in {zone}."
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.prefix"
+msgstr "Key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.scopes"
+msgstr "Can do"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.expires"
+msgstr "Expires"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.last_used"
+msgstr "Last used"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.creator"
+msgstr "Created by"
+
+#. js-lingui-explicit-id
+msgid "api_keys.col.workspaces"
+msgstr "Workspaces"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.no_expiry"
+msgstr "No expiry"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.revoked"
+msgstr "Revoked"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.expired"
+msgstr "Expired"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.never_used"
+msgstr "Never used"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.creator_gone"
+msgstr "A member who has left"
+
+#. js-lingui-explicit-id
+msgid "api_keys.row.revoke"
+msgstr "Revoke"
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_title"
+msgstr "Revoke <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_confirm"
+msgstr "Revoke key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_impact"
+msgstr "Calls with this key fail from now on. This cannot be undone; make a new key if you need one."
+
+#. js-lingui-explicit-id
+msgid "api_keys.revoke_all"
+msgstr "This key reaches {count} workspaces, and it stops working in all its workspaces."
+
+#. js-lingui-explicit-id
+msgid "api_keys.group.read"
+msgstr "Read"
+
+#. js-lingui-explicit-id
+msgid "api_keys.group.write"
+msgstr "Write posts"
+
+#. js-lingui-explicit-id
+msgid "api_keys.group.manage"
+msgstr "Manage"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_read"
+msgstr "Read posts"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.channels_read"
+msgstr "Read channels"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.inbox_read"
+msgstr "Read the inbox"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.inbox_read_dm"
+msgstr "Read direct messages"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.analytics_read"
+msgstr "Read analytics"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.requests_read"
+msgstr "Read the log of API requests"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.drafts_create"
+msgstr "Create drafts"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_create"
+msgstr "Create posts"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_schedule"
+msgstr "Schedule posts"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.posts_delete"
+msgstr "Delete posts"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.channels_manage"
+msgstr "Connect and disconnect channels"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.webhooks_manage"
+msgstr "Manage webhooks"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.30"
+msgstr "30 days"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.90"
+msgstr "90 days (recommended)"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.year"
+msgstr "1 year"
+
+#. js-lingui-explicit-id
+msgid "api_keys.expiry.never"
+msgstr "No expiry"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.title"
+msgstr "Create an API key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.name_bad"
+msgstr "Enter a name for the key."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.scopes"
+msgstr "What the key may do"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.reach"
+msgstr "Workspaces the key reaches"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.expiry"
+msgstr "Expires"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.reason"
+msgstr "Why this key never expires"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.incomplete"
+msgstr "Choose a name, at least one thing the key may do, and an expiry or a reason for none."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.submit"
+msgstr "Create key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.not_confirmed.what"
+msgstr "Your identity was not confirmed"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.not_confirmed.meaning"
+msgstr "No key was made. Press Create key again and confirm when asked."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.limit.what"
+msgstr "We could not create the key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.limit.meaning"
+msgstr "This organization already has 50 active keys, the most it can hold. Revoke one first. No key was made."
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.refused.what"
+msgstr "We could not create the key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.create.refused.meaning"
+msgstr "Your role may not allow one of the choices, or may have changed. No key was made."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.title"
+msgstr "Your new key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.intro"
+msgstr "Your key is ready. It is shown only now. Copy it and keep it somewhere safe; we cannot show it again."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.copy"
+msgstr "Copy key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.copied"
+msgstr "Copied."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.copy_failed"
+msgstr "It could not be copied. Select the key above and copy it by hand."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.saved"
+msgstr "I have saved this key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.done"
+msgstr "Done"

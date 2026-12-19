@@ -118,6 +118,7 @@ export function ConfirmChange({
           <Button
             busy={action.pending}
             aria-disabled={action.pending || !action.online}
+            data-testid="confirm-run"
             onPress={() => void action.run()}
           >
             {label}

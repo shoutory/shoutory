@@ -3,6 +3,12 @@
 
 SET LOCAL check_function_bodies = false;
 
+CREATE INDEX api_key_workspaces_key_idx ON app.api_key_workspaces USING btree (api_key_id);
+
+CREATE INDEX api_keys_creator_idx ON app.api_keys USING btree (created_by_actor_ref) WHERE (revoked_at IS NULL);
+
+CREATE INDEX api_keys_active_idx ON app.api_keys USING btree (organization_id) WHERE (revoked_at IS NULL);
+
 CREATE INDEX approval_decisions_step_idx ON app.approval_decisions USING btree (workspace_id, request_id, step_no);
 
 CREATE INDEX approval_grants_request_idx ON app.approval_grants USING btree (workspace_id, request_id);

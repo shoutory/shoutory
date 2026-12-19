@@ -810,7 +810,7 @@ CREATE TABLE app.audit_logs (
     metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
     prev_hash bytea NOT NULL,
     hash bytea NOT NULL,
-    CONSTRAINT audit_logs_action_check CHECK (((action ~ '^[a-z]+(\.[a-z_]+)+$'::text) AND (char_length(action) <= 64))),
+    CONSTRAINT audit_logs_action_check CHECK (((action ~ '^[a-z_]+(\.[a-z_]+)+$'::text) AND (char_length(action) <= 64))),
     CONSTRAINT audit_logs_actor_kind_check CHECK (((char_length(actor_kind) >= 1) AND (char_length(actor_kind) <= 32))),
     CONSTRAINT audit_logs_actor_ref_check CHECK (((char_length(actor_ref) >= 1) AND (char_length(actor_ref) <= 128))),
     CONSTRAINT audit_logs_hash_check CHECK ((octet_length(hash) = 32)),

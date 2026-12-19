@@ -17,6 +17,10 @@ const ROLE_ID = ["role_id"] as const;
 const FROM_TO = ["from", "to"] as const;
 const PORTAL_GRANT = ["portal_contact_id", "scope", "expires_at"] as const;
 export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]>> = {
+  // The name of a key is free text and is never listed.
+  "api_key.created": ["scopes", "expires_at"],
+  "api_key.reassigned": FROM_TO,
+  "api_key.revoked": NONE,
   "approval.decided": [...POST, "decision", "step_no", "outcome", "portal_grant_id"],
   "approval.owner_override_changed": NONE,
   "approval.owner_override_used": POST,

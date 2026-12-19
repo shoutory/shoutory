@@ -457,6 +457,23 @@ by mail: opening it shows a page, and only pressing Accept on that page joins th
 organization ends their access to every workspace of it and signs them out of every device; the last Owner cannot be removed.
 An ended invitation is deleted 30 days after it was accepted, revoked or expired.
 
+### API keys
+
+A public API call carries a key as `Authorization: Bearer shy_...`, and nothing else: a key in a URL or a cookie is never read,
+and a route that serves the web app refuses any request that carries an `Authorization` header. A key is shown once, when it is
+created; only a keyed hash of it is stored. A key acts for the person who created it, so it reaches only the workspaces that
+person still belongs to, never holds more than that person's role gives, and is narrowed again by its scopes. When its creator
+leaves a workspace the key stops reaching it, and when the creator leaves the organization or is erased the key is revoked. A
+key with no expiry date needs a written reason; without either, it lasts 90 days. A key that is revoked or expired answers 401
+with the code `api_key_revoked` or `api_key_expired`. A key that is used is limited per key and per creator.
+
+The API keys page in the workspace settings, shown only to members who may manage developers, lists the keys of the workspace
+and shows a new key once, with a box to tick before the window can be closed. A member who may manage developers creates and
+lists keys for a workspace; creating a key and handing it to another member
+ask for a recent identity check, and only a workspace Owner hands a key over. A key can be revoked by its creator or by anyone
+who manages developers in a workspace it reaches, with no identity check, so an emergency revoke is never blocked. A retry after
+a lost answer creates a second key.
+
 ### Team chat
 
 Owners and Admins can add up to ten Slack, Discord or Telegram targets to a workspace in the notification settings. Each kind

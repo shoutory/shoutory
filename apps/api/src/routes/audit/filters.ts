@@ -9,7 +9,7 @@ export const logQuery = pageQuery.extend({
   action: z
     .string()
     .max(64)
-    .regex(/^[a-z]+(\.[a-z_]+)+$/)
+    .regex(/^[a-z_]+(\.[a-z_]+)+$/)
     .optional(),
   resource_kind: searchText(64).optional(),
   resource_id: searchText(128).optional(),

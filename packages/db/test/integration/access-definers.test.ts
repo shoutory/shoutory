@@ -164,7 +164,7 @@ const CALLS: [string, string, unknown[]][] = [
   ["member_directory", "SELECT * FROM app.member_directory($1::uuid, 10, NULL)", [WA1]],
 ];
 const NOT_A_USER: [string, TenantCtx][] = [
-  ["a service principal", { principalKind: "service", serviceKind: "api_key", principalId: U1 }],
+  ["a service principal", { principalKind: "service", serviceKind: "oauth_client", principalId: U1 }],
   ["a job principal", { principalKind: "job", principalId: U1, jobPurpose: "x" }],
   ["a portal principal", { principalKind: "portal", portalGrantId: randomUUID() }],
   ["no principal", {}],

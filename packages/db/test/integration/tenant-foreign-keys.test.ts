@@ -61,7 +61,10 @@ function violations(keys: ForeignKey[]): string[] {
       const orgLogo =
         key.child === "organization_branding" &&
         key.childColumns.join() === "logo_workspace_id,logo_media_id";
-      return !(composite || toTenantRoot || memberRole || avatar || orgLogo);
+      // A key belongs to an organization and reaches workspaces of it: both keys of a reach row run through
+      // organization_id, so a key can never reach a workspace of another organization.
+      const keyReach = key.child === "api_key_workspaces";
+      return !(composite || toTenantRoot || memberRole || avatar || orgLogo || keyReach);
     })
     .map((key) => `${key.child}(${key.childColumns}) -> ${key.parent}(${key.parentColumns})`);
 }

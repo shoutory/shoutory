@@ -118,6 +118,7 @@ BEGIN
     RETURN;
   END IF;
   IF r.subject_kind = 'user' THEN
+    PERFORM app.api_keys_revoke_all(r.subject_id, NULL);
     DELETE FROM app.workspace_members AS m WHERE m.user_id = r.subject_id;
     DELETE FROM app.organization_members AS m WHERE m.user_id = r.subject_id;
     DELETE FROM app.invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
@@ -440,6 +441,11 @@ BEGIN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN 'not_due';
   END IF;
+  -- A key that reached only this workspace has nothing left to reach once its rows are purged.
+  UPDATE app.api_keys AS k SET revoked_at = p_now
+    WHERE k.organization_id = w.organization_id AND k.revoked_at IS NULL
+      AND EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id = p_workspace)
+      AND NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id <> p_workspace);
   -- Ending an operation writes its post and variant, so they are locked first, in rank order.
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_workspace FOR UPDATE;
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_workspace FOR UPDATE;
