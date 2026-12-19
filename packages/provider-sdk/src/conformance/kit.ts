@@ -1,4 +1,31 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import type { Effect, ProviderResult } from "../result.js";
+import { networkUses } from "./network-scan.js";
+
+export interface FolderFinding {
+  readonly file: string;
+  readonly uses: readonly string[];
+}
+
+const SOURCE_FILE = /\.(?:ts|tsx|mts|js|cjs|mjs)$/;
+const TEST_FILE = /\.test\.(?:ts|tsx|mts|js|cjs|mjs)$/;
+
+// A provider folder reaches the network only through the egress client the adapter is handed: every source file
+// that opens a connection by itself is a finding. Test files, test folders and installed or built folders are not
+// checked.
+const SKIPPED_FOLDERS = ["test", "node_modules", "dist"];
+
+export function checkProviderFolder(dir: string): FolderFinding[] {
+  const findings: FolderFinding[] = [];
+  for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()) {
+    const skipped = file.split(sep).some((part) => SKIPPED_FOLDERS.includes(part));
+    if (skipped || !SOURCE_FILE.test(file) || TEST_FILE.test(file)) continue;
+    const uses = networkUses(readFileSync(join(dir, file), "utf8"));
+    if (uses.length > 0) findings.push({ file, uses });
+  }
+  return findings;
+}
 
 export type ErrorMapper = (input: {
   readonly status: number;

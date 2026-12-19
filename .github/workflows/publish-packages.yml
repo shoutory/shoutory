@@ -1,0 +1,114 @@
+name: publish-packages
+
+# Publishes one npm package per run, from its own tag (`<component>-v<version>`, never a `v` tag, which builds the image).
+# The release job starts this workflow on each package tag it creates, core first, because a tag made with the workflow
+# token starts no run by itself. Which tags may publish is the allowlist in scripts/resolve-package-tag.mjs; it is empty
+# until the trusted publishers exist on npmjs.com, so every run stops in the first job.
+#
+# Two jobs: `pack` runs the repository's code with no identity and uploads one tarball; `publish` runs no repository
+# code, checks the tarball's tag, and is the only job that holds the OIDC permission. No npm token exists anywhere.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One package at a time, in dispatch order: core must be on npm before the SDK that depends on it.
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: pack
+    if: ${{ startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the repository
+    outputs:
+      package: ${{ steps.resolve.outputs.package }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: resolve
+        name: the package this tag publishes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/resolve-package-tag.mjs "$TAG" >> "$GITHUB_OUTPUT"
+      - name: install without running any dependency script
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: build, stage and pack
+        env:
+          PACKAGE: ${{ steps.resolve.outputs.package }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsc -b
+          node scripts/stage-package.mjs "$PACKAGE"
+          cd ".artifacts/stage/$PACKAGE"
+          pnpm pack --pack-destination "$RUNNER_TEMP/tarball"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarball
+          path: ${{ runner.temp }}/tarball/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish
+    needs: pack
+    if: ${{ startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      id-token: write # the trusted-publisher identity of this workflow run
+    env:
+      PACKAGE: ${{ needs.pack.outputs.package }}
+      VERSION: ${{ needs.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarball
+          path: ${{ runner.temp }}/tarball
+      - name: the tarball is the one this tag names
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tarball="$RUNNER_TEMP/tarball/shoutory-$PACKAGE-$VERSION.tgz"
+          [ -f "$tarball" ] || { echo "no $tarball" >&2; exit 1; }
+          [ "${TAG##*-v}" = "$VERSION" ] || { echo "the tag $TAG is not version $VERSION" >&2; exit 1; }
+          packed="$(tar -xOzf "$tarball" package/package.json | node -p 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); m.name + "@" + m.version')"
+          [ "$packed" = "@shoutory/$PACKAGE@$VERSION" ] || { echo "the tarball holds $packed" >&2; exit 1; }
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
+      - name: the tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          have="$(npm --version)"
+          [ "$(printf '%s\n' 11.5.1 "$have" | sort -V | head -n1)" = "11.5.1" ] || { echo "npm $have is older than 11.5.1" >&2; exit 1; }
+      - name: the core version the tarball needs is on npm
+        run: |
+          set -euo pipefail
+          core="$(tar -xOzf "$TARBALL" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).dependencies?.["@shoutory/core"] ?? ""')"
+          if [ -n "$core" ]; then npm view "@shoutory/core@$core" version > /dev/null; fi
+      - name: publish the tarball
+        run: |
+          set -euo pipefail
+          npm publish "$TARBALL" --tag latest --provenance --access public

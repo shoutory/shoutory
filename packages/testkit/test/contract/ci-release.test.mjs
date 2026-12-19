@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -13,6 +14,9 @@ const steps = (job) => job.steps ?? [];
 const runs = (job) => steps(job).map((step) => step.run ?? "");
 const usesOf = (job, action) => steps(job).find((step) => (step.uses ?? "").startsWith(`${action}@`));
 const list = (value) => [value ?? []].flat();
+
+// Core is listed first: within one release it is published before the SDK that depends on it.
+const PUBLISHED = ["packages/core", "packages/provider-sdk"];
 
 const PINS = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -39,7 +43,26 @@ test("the release tool runs only by hand, picks its config pair by ref and tags 
   const config = json("release-please-config.json");
   assert.equal(config["release-type"], "node");
   assert.equal(config["include-component-in-tag"], false);
-  assert.deepEqual(json(".release-please-manifest.json"), { ".": json("package.json").version });
+  const manifest = json(".release-please-manifest.json");
+  assert.equal(manifest["."], json("package.json").version);
+  for (const path of PUBLISHED) {
+    assert.equal(manifest[path], json(`${path}/package.json`).version, `${path}: manifest version`);
+  }
+  // The manifest and the config of each channel list the same paths. Packages are released from main only: the beta
+  // channel lists the root alone, because the publish run accepts only a tag on main. A package tag never starts with
+  // `v`, so the image build of release.yml never starts on one.
+  for (const [configFile, manifestFile, paths] of [
+    ["release-please-config.json", ".release-please-manifest.json", [".", ...PUBLISHED]],
+    ["release-please-config.beta.json", ".release-please-manifest.beta.json", ["."]],
+  ]) {
+    const { packages } = json(configFile);
+    assert.deepEqual(Object.keys(packages).sort(), Object.keys(json(manifestFile)).sort(), configFile);
+    assert.deepEqual(Object.keys(packages).sort(), [...paths].sort(), configFile);
+    for (const path of paths.filter((one) => one !== ".")) {
+      assert.equal(packages[path]["include-component-in-tag"], true, `${configFile} ${path}`);
+      assert.match(packages[path].component, /^(?!v)[a-z][a-z0-9-]*$/, `${configFile} ${path}: tag prefix`);
+    }
+  }
 });
 
 test("both configs mark releases as prereleases, only beta changes the version, and the beta manifest exists", () => {
@@ -61,11 +84,27 @@ test("the release-please job runs only on main or beta and starts this workflow 
   assert.match(job.if ?? "", /github\.ref_name == 'main'/, "main is not named");
   assert.match(job.if, /github\.ref_name == 'beta'/, "beta is not named");
   assert.doesNotMatch(job.if, /!=|!startsWith/, "the job is kept off refs by exclusion");
-  const last = steps(job).at(-1);
+  const last = steps(job).find((step) => /gh workflow run release\.yml --ref /.test(step.run ?? ""));
   assert.match(last.if ?? "", /release_created/);
-  assert.match(last.run ?? "", /gh workflow run release\.yml --ref /);
   assert.doesNotMatch(last.run, /\$\{\{/, "the tag is in the script text");
   assert.match(JSON.stringify(last.env ?? {}), /tag_name/, "the tag does not arrive through env");
+
+  // Each released package path gets its own publish run on its own tag, core before the SDK, tags through env.
+  const dispatch = steps(job).find((step) =>
+    /gh workflow run publish-packages\.yml --ref /.test(step.run ?? ""),
+  );
+  assert.ok(dispatch, "no step starts the package publish run");
+  assert.doesNotMatch(dispatch.run, /\$\{\{/, "an output is in the script text");
+  assert.match(
+    JSON.stringify(dispatch.env ?? {}),
+    /steps\.release\.outputs/,
+    "the tags do not arrive through env",
+  );
+  assert.match(dispatch.run, /paths_released/, "the loop is not over the released paths");
+  assert.ok(
+    dispatch.run.indexOf("packages/core") < dispatch.run.indexOf("packages/provider-sdk"),
+    "the SDK is dispatched before core",
+  );
 });
 
 test("only the image job holds id-token: it needs build, runs in release and has exactly four permissions", () => {
@@ -82,7 +121,61 @@ test("only the image job holds id-token: it needs build, runs in release and has
     "id-token": "write",
     attestations: "write",
   });
+  // The package publish keeps the same split: the job that builds holds no identity, the job that publishes
+  // holds nothing else and runs only on the packaged tarball.
+  const { pack, publish } = workflow("publish-packages.yml").jobs;
+  assert.equal(pack.permissions?.["id-token"], undefined, "pack: id-token");
+  assert.deepEqual(pack.permissions, { contents: "read" });
+  assert.ok(
+    runs(pack).some((text) => /pnpm install --frozen-lockfile --ignore-scripts/.test(text)),
+    "pack: scripts run",
+  );
+  assert.ok(!runs(pack).some((text) => /npm publish/.test(text)), "pack publishes");
+  assert.deepEqual(publish.permissions, { "id-token": "write" });
+  assert.equal(publish.environment, "release");
+  assert.deepEqual(list(publish.needs), ["pack"]);
+  assert.ok(
+    usesOf(pack, "actions/upload-artifact") && usesOf(publish, "actions/download-artifact"),
+    "no tarball hand-over",
+  );
+  publishChecksAndSends();
 });
+
+// The publish job checks main, the npm version and core before it publishes the tarball, with provenance and no token.
+function publishChecksAndSends() {
+  const publish = workflow("publish-packages.yml").jobs.publish;
+  const at = (pattern) => runs(publish).findIndex((text) => pattern.test(text));
+  const ancestor = at(/git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
+  const version = at(/npm --version/);
+  const exists = at(/npm view "@shoutory\/core@/);
+  const send = at(/npm publish "\$TARBALL"/);
+  assert.ok(
+    ancestor >= 0 && version > ancestor && exists > version && send > exists,
+    "a check is missing or out of order",
+  );
+  assert.match(runs(publish)[version], /11\.5\.1/);
+  // The tarball must be the one the tag names: the tag's version and the packed name and version are compared.
+  const named = at(/"\$\{TAG##\*-v\}" = "\$VERSION"/);
+  assert.ok(named >= 0 && named < ancestor, "the tarball is not compared with the tag");
+  assert.match(runs(publish)[named], /@shoutory\/\$PACKAGE@\$VERSION/);
+  // The job holds the publish identity, so it runs no repository code and installs nothing.
+  for (const text of runs(publish)) {
+    assert.doesNotMatch(
+      text,
+      /\b(?:pnpm|npx|corepack|yarn)\b|\bnpm (?:install|ci|i|exec|run)\b/,
+      "it runs a package manager",
+    );
+    assert.doesNotMatch(text, /(?:^|\s)\.\/|\bscripts\/|\bnode\s+\S+\.m?js\b/, "it runs a repository script");
+  }
+  assert.match(runs(publish)[send], /--provenance/);
+  // Only stable versions from main publish, so there is one dist-tag and no beta branch.
+  assert.match(runs(publish)[send], /--tag latest/);
+  assert.doesNotMatch(runs(publish).join("\n"), /DIST_TAG|beta/, "a beta path exists");
+  const text = read(".github/workflows/publish-packages.yml");
+  assert.doesNotMatch(text, /secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN|registry-url/, "a token is in the workflow");
+  assert.deepEqual(workflow("publish-packages.yml").on, { workflow_dispatch: null });
+  assert.deepEqual(workflow("publish-packages.yml").permissions, {});
+}
 
 test("the build job pushes each architecture by digest on its native runner, with no emulation and no id-token", () => {
   const build = workflow("release.yml").jobs.build;
@@ -98,7 +191,7 @@ test("the build job pushes each architecture by digest on its native runner, wit
 });
 
 test("every action in release.yml and nightly.yml is the pinned commit; cosign and syft come in as inputs", () => {
-  for (const name of ["release.yml", "nightly.yml"]) {
+  for (const name of ["release.yml", "nightly.yml", "publish-packages.yml"]) {
     for (const job of Object.values(workflow(name).jobs)) {
       for (const step of steps(job).filter((one) => one.uses)) {
         const [action, ref] = step.uses.split("@");
@@ -216,6 +309,19 @@ test("the build job runs only on a refs/tags/v ref, so a push to main or beta pu
     assert.doesNotMatch(condition, /\|\||always\(|cancelled\(|failure\(/, `${id}: the gate can be bypassed`);
   }
   assert.equal(jobs.build.permissions.packages, "write", "the job that pushes is the job that is gated");
+
+  // A package tag is any tag that is not a `v` tag, and it publishes only a package the allowlist names; the
+  // allowlist is empty today, so every tag stops before a tarball exists.
+  for (const [id, job] of Object.entries(workflow("publish-packages.yml").jobs)) {
+    assert.match(job.if ?? "", /startsWith\(github\.ref, 'refs\/tags\/'\)/, `${id}: not gated on a tag`);
+    assert.match(job.if, /!startsWith\(github\.ref, 'refs\/tags\/v'\)/, `${id}: a v tag is accepted`);
+    assert.doesNotMatch(job.if, /\|\||always\(|cancelled\(|failure\(/, `${id}: the gate can be bypassed`);
+  }
+  for (const tag of ["core-v0.1.0", "provider-sdk-v0.1.0", "v0.1.0", "toString-v0.1.0", "x"]) {
+    const run = spawnSync("node", ["scripts/resolve-package-tag.mjs", tag], { cwd: root, encoding: "utf8" });
+    assert.equal(run.status, 1, `${tag}: resolved although the allowlist is empty`);
+    assert.equal(run.stdout, "", `${tag}: wrote an output`);
+  }
 });
 
 test("nightly takes its tags from release-tags.mjs with the run date and pushes nothing else", () => {
@@ -238,7 +344,7 @@ test("nightly takes its tags from release-tags.mjs with the run date and pushes 
 });
 
 test("no run step in release.yml or nightly.yml holds an expression", () => {
-  for (const name of ["release.yml", "nightly.yml"]) {
+  for (const name of ["release.yml", "nightly.yml", "publish-packages.yml"]) {
     for (const [id, job] of Object.entries(workflow(name).jobs)) {
       for (const text of runs(job)) assert.doesNotMatch(text, /\$\{\{/, `${name}: ${id}`);
     }

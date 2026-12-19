@@ -5,7 +5,8 @@ name: release
 # release notes. Nothing runs on a push, so no release pull request opens after a merge. A pull request or tag made with
 # the workflow token starts no workflow, so the release pull request has no checks: a maintainer merges it with the
 # ruleset bypass, or closes and reopens it to start them. For the same reason the new tag does not start the release
-# run by itself: the job that made it starts this workflow on the tag, the one event the workflow token may start.
+# run by itself: the job that made it starts this workflow on the tag, the one event the workflow token may start. A
+# package tag (core, provider-sdk) is not a `v` tag and builds nothing here: it starts publish-packages.yml the same way.
 on:
   workflow_dispatch:
 
@@ -44,6 +45,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.release.outputs.tag_name }}
         run: gh workflow run release.yml --ref "$TAG"
+      # One publish run per released package, on that package's own tag, core before the SDK that depends on it. The
+      # runs queue in this order (publish-packages.yml allows one at a time).
+      - name: start a publish run on each package tag
+        if: ${{ steps.release.outputs.paths_released != '' && steps.release.outputs.paths_released != '[]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+        run: |
+          set -euo pipefail
+          for path in packages/core packages/provider-sdk; do
+            jq -e --arg path "$path" '(.paths_released | fromjson) | index($path)' <<< "$OUTPUTS" > /dev/null || continue
+            tag="$(jq -r --arg key "$path--tag_name" '.[$key]' <<< "$OUTPUTS")"
+            gh workflow run publish-packages.yml --ref "$tag"
+          done
 
   # The tag run: every architecture and both images are built on their own native runner and pushed by digest only. This
   # job holds no OIDC permission and signs nothing; the image job below does that on the merged digests.

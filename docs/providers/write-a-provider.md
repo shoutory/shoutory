@@ -1,0 +1,71 @@
+# Write a provider
+
+A provider is one folder: a manifest that says what the network can do, and an adapter that does it. The core never names a
+provider; everything a network needs lives in its folder. `@shoutory/provider-sdk` is the package you write against, and its
+conformance kit is how you check the result. Both packages are Apache-2.0, while the rest of this repository is AGPL-3.0.
+
+## Install
+
+```sh
+npm install @shoutory/provider-sdk
+```
+
+The package needs Node.js 26 or later and brings `@shoutory/core`, `undici` and `zod` with it. Nothing else of the core is
+published; the SDK only uses the four core entries listed below.
+
+## The entries
+
+Import only these entry points. An entry that is not in the table is not part of the package and may change at any time.
+
+<!-- the entry table: the published-package test reads it -->
+
+| Entry                        | What it gives you                                                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `./adapter`                  | The `ProviderAdapter` interface your adapter implements, and the context it is called with                        |
+| `./manifest`                 | The manifest schema: capabilities, limits, scopes, error maps and the settings a workspace may change             |
+| `./result`                   | `ProviderResult` and `errorResult`: what every adapter call returns, including how sure you are the post went out |
+| `./egress`                   | The egress client, the only way an adapter reaches the network                                                    |
+| `./conformance`              | The conformance rows and `checkProviderFolder`, which rejects a folder that opens a connection itself             |
+| `./conformance/fault-matrix` | The fault matrix: the answers a network can give and what your adapter must report for each                       |
+
+`@shoutory/core` publishes `./net`, `./counting`, `./ledger/client` and `./crypto` for the SDK's own use.
+
+## One folder per provider
+
+```
+packages/providers/<id>/
+  src/manifest.ts     the manifest, parsed with the manifest schema
+  src/adapter.ts      the adapter
+  src/simulator.ts    a simulator built from the network's official documentation
+  src/conformance.ts  the answers your adapter is checked with
+  test/contract/      the fault matrix, run against the simulator
+```
+
+A community provider is a pull request that adds this folder. Adapters are not loaded at run time from a package.
+
+## Rules the kit checks
+
+- **The network only through the egress client.** The adapter receives a `fetch` from its context. A direct `fetch`, a node
+  network module, a `Resolver`, `undici`, an HTTP client package or a websocket in a non-test source file is a finding.
+- **An error never carries an id.** A result built from an error answer has no `externalId` and no link, and never claims an
+  effect it did not confirm. When the outcome is unclear, report a possible effect, never a success.
+- **Every declared capability has a fault row.** The fault matrix reads the manifest, so declaring a capability the matrix
+  cannot test fails the run.
+- **Counts go through `countText`.** Character limits are never counted by hand.
+
+## Check your folder
+
+```ts
+import { checkProviderFolder } from "@shoutory/provider-sdk/conformance";
+
+const findings = checkProviderFolder("packages/providers/<id>");
+// an empty list passes; each finding names the file and the kind of network use
+```
+
+Run the conformance rows and the fault matrix from your test files with your simulator, as the fixture provider does.
+
+## How other tools do it
+
+Postiz adds a provider as a class in a central list plus edits in two core files, and the class calls the global `fetch`:
+there is no package, no kit and no control of where it connects. Mixpost keeps its providers in a hard-coded array with no
+extension point. Neither publishes anything to write against.

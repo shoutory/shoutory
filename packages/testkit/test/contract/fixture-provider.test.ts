@@ -1,3 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkProviderFolder } from "@shoutory/provider-sdk/conformance";
 import {
   type FaultRow,
   faultMatrixRows,
@@ -205,6 +210,29 @@ describe("what the dispatch needs of the fixture provider", () => {
       expect(hooked.effects()).toBe(1);
     } finally {
       await hooked.close();
+    }
+  });
+});
+
+describe("a community adapter folder is checked for direct network use", () => {
+  it("a sample community adapter passes the conformance kit and a sample that imports fetch fails it", () => {
+    // fails first because: the kit has no folder check, so nothing rejects a direct network import
+    const fixtureFolder = fileURLToPath(new URL("../../src/fixture-provider", import.meta.url));
+    expect(checkProviderFolder(fixtureFolder)).toEqual([]);
+
+    const planted = mkdtempSync(join(tmpdir(), "provider-folder-"));
+    try {
+      const direct = 'await fetch("https://example.test");\n';
+      for (const folder of ["src", "node_modules", "dist"]) {
+        mkdirSync(join(planted, folder));
+        writeFileSync(join(planted, folder, "adapter.js"), direct);
+      }
+      // Only the source folder is checked: installed and built files are not the adapter's own code.
+      expect(checkProviderFolder(planted)).toEqual([
+        { file: join("src", "adapter.js"), uses: ["the global fetch"] },
+      ]);
+    } finally {
+      rmSync(planted, { recursive: true, force: true });
     }
   });
 });

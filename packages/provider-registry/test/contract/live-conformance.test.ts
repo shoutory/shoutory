@@ -12,10 +12,9 @@ const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const script = join(root, "scripts/live-conformance.mjs");
 const scratch: string[] = [];
 
-// The script loads the built packages. A checkout that has not been built (the typecheck step builds them) gets the
-// two projects it needs built here, with the compiler of the repository.
+// The script loads the built packages. The two projects it needs are built here, always, with the compiler of the
+// repository: an up-to-date build is a no-op, and another test file's build of one package never stands in for them.
 beforeAll(() => {
-  if (existsSync(join(root, "packages/provider-sdk/dist/conformance/plan.js"))) return;
   const tsc = join(root, "node_modules/typescript/bin/tsc");
   const built = spawnSync(process.execPath, [tsc, "-b", "packages/provider-registry", "packages/testkit"], {
     cwd: root,

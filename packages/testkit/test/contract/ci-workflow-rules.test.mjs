@@ -7,8 +7,9 @@ import { parse } from "yaml";
 
 const dir = join(resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."), ".github/workflows");
 
-// Rules every workflow follows; id-token: write is only for release.yml jobs that run on tags in the
+// Rules every workflow follows; id-token: write is only for the jobs of the two tag workflows that run on tags in the
 // protected release environment.
+const TAG_WORKFLOWS = ["release.yml", "publish-packages.yml"];
 function stepProblems(id, step) {
   const inputs = step.with ?? {};
   const problems = [];
@@ -29,7 +30,7 @@ function ruleProblems(file, workflow) {
     problems.push(...(job.steps ?? []).flatMap((step) => stepProblems(id, step)));
     const oidc = job.permissions?.["id-token"] === "write";
     const gated =
-      file === "release.yml" && job.environment === "release" && /refs\/tags\//.test(job.if ?? "");
+      TAG_WORKFLOWS.includes(file) && job.environment === "release" && /refs\/tags\//.test(job.if ?? "");
     if (oidc && !gated) problems.push(`${id}: id-token: write outside a release tag job`);
   }
   return problems;
@@ -62,6 +63,16 @@ const FIXTURES = [
       permissions: { "id-token": "write" },
       environment: "release",
       if: "startsWith(github.ref, 'refs/tags/v')",
+    }),
+    0,
+  ],
+  [
+    "id-token in a package publish tag job in the release environment passes",
+    "publish-packages.yml",
+    job({
+      permissions: { "id-token": "write" },
+      environment: "release",
+      if: "startsWith(github.ref, 'refs/tags/')",
     }),
     0,
   ],
