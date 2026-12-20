@@ -36,7 +36,8 @@ code never lands in this repository, and this repository never branches on a clo
   2 error); it lists the tables that took no generic row. Same prerequisites as the catalog diff.
 - `node scripts/take-visual-baselines.mjs <run-id> [--screen <screen-name> ...]`: after a CI run started with `update-visual-snapshots`,
   copies each locale's new screenshots from its own artifact into `e2e/specs/rtl-visual.spec.ts-snapshots/`. Never copy
-  the artifacts by hand: each also holds the other locale's stale pictures.
+  the artifacts by hand: each also holds the other locale's stale pictures. With `--dry <folder outside the repo>` it only
+  downloads the new and changed pictures into that folder, so they can be looked at before any baseline is committed.
 
 ## Rules
 

@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import type { Locator, Page } from "@playwright/test";
 
 // The part Playwright's default takes from the project's name is fixed as `-visual` for both language projects, so the
@@ -84,6 +85,150 @@ export async function freezeVolatileValues(page: Page): Promise<void> {
     const system = (body.data as Json | undefined) ?? body;
     system.version = FIXED_VERSION;
   });
+}
+
+interface Raster {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}
+
+function unfilter(raw: Buffer, width: number, height: number, channels: number): Uint8Array {
+  const stride = width * channels;
+  const out = new Uint8Array(stride * height);
+  const known = (i: number, row: number) => (i < 0 || row < 0 ? 0 : (out[row * stride + i] ?? 0));
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)] ?? 0;
+    for (let i = 0; i < stride; i++) {
+      const left = known(i - channels, y);
+      const up = known(i, y - 1);
+      const base = [0, left, up, (left + up) >> 1, paeth(left, up, known(i - channels, y - 1))][filter] ?? 0;
+      out[y * stride + i] = ((raw[y * (stride + 1) + 1 + i] ?? 0) + base) & 255;
+    }
+  }
+  return out;
+}
+
+function paeth(left: number, up: number, corner: number): number {
+  const fromLeft = Math.abs(up - corner);
+  const fromUp = Math.abs(left - corner);
+  const fromCorner = Math.abs(left + up - 2 * corner);
+  if (fromLeft <= fromUp && fromLeft <= fromCorner) return left;
+  return fromUp <= fromCorner ? up : corner;
+}
+
+// Decodes the PNG a Playwright screenshot is: 8 bits, RGB or RGBA, not interlaced.
+function decodePng(png: Buffer): Raster {
+  const parts: Buffer[] = [];
+  let width = 0;
+  let height = 0;
+  let channels = 0;
+  for (let at = 8; at < png.length; ) {
+    const size = png.readUInt32BE(at);
+    const kind = png.toString("latin1", at + 4, at + 8);
+    if (kind === "IHDR") {
+      width = png.readUInt32BE(at + 8);
+      height = png.readUInt32BE(at + 12);
+      channels = { 2: 3, 6: 4 }[png[at + 17] ?? 0] ?? 0;
+      if (png[at + 16] !== 8 || channels === 0 || png[at + 20] !== 0) throw new Error("unsupported PNG");
+    }
+    if (kind === "IDAT") parts.push(png.subarray(at + 8, at + 8 + size));
+    at += 12 + size;
+  }
+  const pixels = unfilter(inflateSync(Buffer.concat(parts)), width, height, channels);
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  for (let i = 0; i < width * height; i++) {
+    for (let c = 0; c < channels; c++) rgba[i * 4 + c] = pixels[i * channels + c] ?? 0;
+  }
+  return { width, height, rgba };
+}
+
+// The squared colour distance of Playwright's baseline compare (pixelmatch's YIQ weights), on colours blended over white.
+function colourDelta(a: Uint8Array, b: Uint8Array, at: number): number {
+  const over = (data: Uint8Array, c: number) =>
+    255 + ((data[at + c] ?? 0) - 255) * ((data[at + 3] ?? 255) / 255);
+  const dr = over(a, 0) - over(b, 0);
+  const dg = over(a, 1) - over(b, 1);
+  const db = over(a, 2) - over(b, 2);
+  const y = dr * 0.29889531 + dg * 0.58662247 + db * 0.11448223;
+  const i = dr * 0.59597799 - dg * 0.2741761 - db * 0.32180189;
+  const q = dr * 0.21147017 - dg * 0.52261711 + db * 0.31114694;
+  return 0.5053 * y * y + 0.299 * i * i + 0.1957 * q * q;
+}
+
+// How many pixels of two screenshots differ by more than the baseline compare tolerates: its default per-pixel threshold
+// of 0.2, with the same colour metric. Playwright's compare also forgives pixels it judges to be anti-aliasing; this one
+// does not, so it is never more lenient than the baseline compare. Pictures of different sizes differ in every pixel.
+export function differingPixels(first: Buffer, second: Buffer): number {
+  const a = decodePng(first);
+  const b = decodePng(second);
+  if (a.width !== b.width || a.height !== b.height) return Math.max(a.width * a.height, b.width * b.height);
+  const limit = 35215 * 0.2 * 0.2;
+  let count = 0;
+  for (let at = 0; at < a.rgba.length; at += 4) {
+    if (colourDelta(a.rgba, b.rgba, at) > limit) count++;
+  }
+  return count;
+}
+
+// Draws the cell twice in the same page state: a difference between the two draws is something that moves on its own
+// (a time, a random value, an animation left running), and a baseline taken of it would fail on the next run. Anti-aliasing
+// noise on rounded corners and glyph edges, which the baseline compare also ignores, is not such a difference.
+export async function expectSameTwice(
+  page: Page,
+  cell: string,
+  masks: Locator[],
+  keep: (first: Buffer, second: Buffer) => Promise<void>,
+): Promise<void> {
+  const options = { animations: "disabled", caret: "hide", mask: masks } as const;
+  const first = await page.screenshot(options);
+  const second = await page.screenshot(options);
+  const differing = differingPixels(first, second);
+  if (differing === 0) return;
+  await keep(first, second);
+  throw new Error(`${cell}: two draws of the same page state differ in ${differing} pixels`);
+}
+
+// At the narrow width nothing may push the page sideways and no word may be wider than the box its text sits in.
+// Masked areas and anything inside an element marked `data-clip` (meant to clip or scroll) are skipped.
+export async function expectNarrowLayoutFits(page: Page, cell: string, masks: Locator[]): Promise<void> {
+  for (const mask of masks) {
+    await mask.evaluateAll((nodes) => {
+      for (const node of nodes) node.setAttribute("data-clip", "");
+    });
+  }
+  const { wide, viewport } = await page.evaluate(() => ({
+    wide: document.documentElement.scrollWidth,
+    viewport: document.documentElement.clientWidth,
+  }));
+  const words = await page.locator("body :not([data-clip]):not([data-clip] *)").evaluateAll((elements) =>
+    elements.flatMap((el) => {
+      // An inline element has no box of its own; its words sit in the nearest block around it.
+      let box = el;
+      while (getComputedStyle(box).display.startsWith("inline") && box.parentElement) box = box.parentElement;
+      const style = getComputedStyle(box);
+      const rect = box.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1 || style.visibility === "hidden") return [];
+      const edges = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"] as const;
+      const content = edges.reduce((width, edge) => width - Number.parseFloat(style[edge]), rect.width);
+      const texts = [...el.childNodes].filter((node): node is Text => node.nodeType === Node.TEXT_NODE);
+      return texts.flatMap((text) =>
+        [...(text.textContent ?? "").matchAll(/\S+/g)]
+          .filter((match) => {
+            const range = document.createRange();
+            range.setStart(text, match.index);
+            range.setEnd(text, match.index + match[0].length);
+            return range.getBoundingClientRect().width > content + 0.5;
+          })
+          .map((match) => `${el.getAttribute("data-testid") ?? el.tagName.toLowerCase()}: "${match[0]}"`),
+      );
+    }),
+  );
+  const problems = [
+    ...(wide > viewport ? [`the page is ${wide} px wide in a ${viewport} px viewport`] : []),
+    ...words.slice(0, 10).map((word) => `a word wider than its box, ${word}`),
+  ];
+  if (problems.length > 0) throw new Error(`${cell}: the narrow layout breaks:\n  ${problems.join("\n  ")}`);
 }
 
 export function masksFor(page: Page, screenId: string, signedIn: boolean): Locator[] {

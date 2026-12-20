@@ -1,6 +1,24 @@
 import { strict as assert } from "node:assert";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { decide, unfound, wanted } from "./take-visual-baselines.mjs";
+import { fileURLToPath } from "node:url";
+import { decide, parseArgs, unfound, wanted } from "./take-visual-baselines.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+test("--dry inside the repository is refused", () => {
+  assert.throws(
+    () => parseArgs(["1", "--dry", join(HERE, "..", "e2e", "pictures")]),
+    /outside the repository/,
+  );
+});
+
+test("--dry outside the repository is accepted with screens", () => {
+  const args = parseArgs(["1", "--screen", "api-keys", "--dry", join(tmpdir(), "looking")]);
+  assert.deepEqual(args.prefixes, ["api-keys"]);
+  assert.ok(args.dry?.endsWith("looking"));
+});
 
 const cases = [
   ["en picture in the en artifact", "org-members-1440-en-dark-visual-linux.png", "en", true],

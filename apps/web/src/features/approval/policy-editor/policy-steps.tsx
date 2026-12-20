@@ -119,7 +119,7 @@ function StepRow({ step, at, count, sentence, onMove, onEdit, onRemove }: RowPro
         >
           <span aria-hidden="true">⋮⋮</span>
         </PlainButton>
-        <p className="min-w-0 flex-1">
+        <p className="min-w-48 flex-1">
           <strong>
             <Trans id="approval.step.label">Step {n}</Trans>
           </strong>{" "}

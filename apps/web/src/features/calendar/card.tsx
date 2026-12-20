@@ -98,7 +98,7 @@ export function CalendarCard({
           {item.excerpt}
         </p>
       </div>
-      <p className="text-xs text-text-muted">
+      <p className="text-xs text-text-muted wrap-anywhere">
         <span aria-hidden="true">{attention ? "! " : ""}</span>
         <TargetLabel word={wordOf(factsOfItem(item))} provider={provider ?? ""} channel={channel ?? ""} />
         {reconnect ? (

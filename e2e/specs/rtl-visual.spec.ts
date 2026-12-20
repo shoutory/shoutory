@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { inPage, openScreen, qualityRun } from "../support/quality";
 import { ERROR_PAGES, FIXED_NOW, LOCALES, openErrorPage, SCREENS, THEMES } from "../support/screens";
-import { freezeVolatileValues, masksFor } from "../support/visual";
+import { expectNarrowLayoutFits, expectSameTwice, freezeVolatileValues, masksFor } from "../support/visual";
 
 // The widths of the three layouts: the bottom bar, the collapsed rail and the full rail.
 const SIZES = [
@@ -14,8 +14,26 @@ async function settle(page: Page): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
 }
 
-const shot = (page: Page, name: string, masks: ReturnType<typeof masksFor>) =>
-  expect(page).toHaveScreenshot(`${name}.png`, { animations: "disabled", caret: "hide", mask: masks });
+// A screen that is meant to look loaded: every read has ended (no placeholder is busy), every image is decoded and the
+// frames the library and the placeholders wait for have run, so nothing is left to change after the first draw.
+async function settleLoaded(page: Page): Promise<void> {
+  await settle(page);
+  await page.waitForLoadState("networkidle");
+  await page.locator('[aria-busy="true"]').first().waitFor({ state: "detached" });
+  await page.evaluate(async () => {
+    await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+}
+
+async function shot(page: Page, name: string, masks: ReturnType<typeof masksFor>): Promise<void> {
+  await expectSameTwice(page, name, masks, async (first, second) => {
+    await test.info().attach(`${name}-draw-1.png`, { body: first, contentType: "image/png" });
+    await test.info().attach(`${name}-draw-2.png`, { body: second, contentType: "image/png" });
+  });
+  if (page.viewportSize()?.width === 390) await expectNarrowLayoutFits(page, name, masks);
+  await expect(page).toHaveScreenshot(`${name}.png`, { animations: "disabled", caret: "hide", mask: masks });
+}
 
 for (const locale of LOCALES) {
   for (const theme of THEMES) {
@@ -28,7 +46,7 @@ for (const locale of LOCALES) {
           await inPage(browser, { audience: screen.audience, locale, theme, viewport }, async (page) => {
             await freezeVolatileValues(page);
             await openScreen(page, screen, browser);
-            await settle(page);
+            await settleLoaded(page);
             await shot(page, name(screen.id), masksFor(page, screen.id, screen.audience === "founder"));
           });
         });
@@ -38,7 +56,7 @@ for (const locale of LOCALES) {
         test(`visual: the ${error.id} page matches its baseline (${cell})`, async ({ browser }) => {
           await inPage(browser, { audience: "signed-out", locale, theme, viewport }, async (page) => {
             await openErrorPage(page, error);
-            await settle(page);
+            await settleLoaded(page);
             await shot(page, name(error.id), []);
           });
         });

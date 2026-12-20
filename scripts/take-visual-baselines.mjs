@@ -3,11 +3,12 @@
 // Every artifact holds the whole folder, so the other locale's pictures in it are stale and are never copied.
 // Only pictures that differ from the committed file (or are new) are taken. Without --screen all of them are copied;
 // with --screen, a changed picture of a screen not named stops the run with nothing copied.
-// Usage: node scripts/take-visual-baselines.mjs <run-id> [--screen <prefix> ...]. It never stages or commits.
+// With --dry <folder>, the changed pictures are only downloaded into that folder (outside the repo) to be looked at.
+// Usage: node scripts/take-visual-baselines.mjs <run-id> [--screen <prefix> ...] [--dry <folder>]. It never stages or commits.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,17 +22,26 @@ export function wanted(file, locale) {
   return NAME.exec(file)?.groups?.locale === locale;
 }
 
-function parseArgs(argv) {
+const USAGE =
+  "usage: take-visual-baselines.mjs <run-id> [--screen <prefix> ...] [--dry <folder outside the repo>]";
+
+export function parseArgs(argv) {
   const [runId, ...rest] = argv;
   const prefixes = [];
+  let dry;
   for (let i = 0; i < rest.length; i += 2) {
-    if (rest[i] !== "--screen" || !rest[i + 1])
-      throw new Error("usage: take-visual-baselines.mjs <run-id> [--screen <prefix> ...]");
-    prefixes.push(rest[i + 1]);
+    if (!rest[i + 1]) throw new Error(USAGE);
+    if (rest[i] === "--screen") prefixes.push(rest[i + 1]);
+    else if (rest[i] === "--dry" && dry === undefined) dry = resolve(rest[i + 1]);
+    else throw new Error(USAGE);
   }
-  if (!/^\d+$/.test(runId ?? ""))
-    throw new Error("usage: take-visual-baselines.mjs <run-id> [--screen <prefix> ...]");
-  return { runId, prefixes };
+  if (!/^\d+$/.test(runId ?? "")) throw new Error(USAGE);
+  const outside =
+    dry === undefined || isAbsolute(relative(root, dry)) || relative(root, dry).startsWith("..");
+  if (!outside) {
+    throw new Error("--dry folder must be outside the repository");
+  }
+  return { runId, prefixes, dry };
 }
 
 function download(runId, locale, tmp) {
@@ -76,7 +86,7 @@ const differs = (source) => {
 };
 
 function main() {
-  const { runId, prefixes } = parseArgs(process.argv.slice(2));
+  const { runId, prefixes, dry } = parseArgs(process.argv.slice(2));
   const tmp = mkdtempSync(join(tmpdir(), "visual-baselines-"));
   try {
     const downloaded = ["en", "ar"].flatMap((locale) => download(runId, locale, tmp));
@@ -87,6 +97,13 @@ function main() {
     if (missing.length > 0) throw new Error(`no picture in any language for: ${missing.join(", ")}`);
     const changed = downloaded.filter(differs);
     if (changed.length === 0) return console.log("no changed screens");
+    if (dry !== undefined) {
+      mkdirSync(dry, { recursive: true });
+      for (const source of changed) copyFileSync(source, join(dry, basename(source)));
+      console.log(`downloaded to ${dry}: ${changed.length}`);
+      for (const source of changed) console.log(`  ${basename(source)}`);
+      return;
+    }
     const { copy, foreign } = decide(
       changed.map((path) => basename(path)),
       prefixes,
