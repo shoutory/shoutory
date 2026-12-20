@@ -16,7 +16,7 @@ import {
   WS_TEMPLATE,
 } from "../../support/public-fixture-routes.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../../support/tenancy.js";
-import { type Fixture, PEPPER, startFixture } from "../auth/harness.js";
+import { type Fixture, ORIGIN, PEPPER, startFixture } from "../auth/harness.js";
 
 const pepper = new SealedSecret(PEPPER);
 const BEARER = `${WS_TEMPLATE}/bearer`;
@@ -237,14 +237,14 @@ describe("a bearer route reads only the Authorization header", () => {
     expect(writes.count).toBe(before + 1);
     const cookieOnly = await call(at(ws, "/write"), { cookie: owner.cookie }, { method: "POST", body: {} });
     expect(cookieOnly.status).toBe(401);
-    expect(cookieOnly.headers.get("www-authenticate")).toBe("Bearer");
+    expect(cookieOnly.headers.get("www-authenticate")).toBe(NO_CREDENTIAL);
     // No cookie is read here, so a cross-site origin is no ground for a CSRF refusal: the missing credential is.
     const bare = await call(
       at(ws, "/write"),
       { "sec-fetch-site": "cross-site" },
       { method: "POST", body: {} },
     );
-    expect([bare.status, bare.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
+    expect([bare.status, bare.headers.get("www-authenticate")]).toEqual([401, NO_CREDENTIAL]);
     expect(writes.count).toBe(before + 1);
   });
 });
@@ -275,7 +275,9 @@ describe("a session route given an Authorization header", () => {
   });
 });
 
-const WWW = 'Bearer error="invalid_token"';
+const METADATA = `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/v1"`;
+const NO_CREDENTIAL = `Bearer ${METADATA}`;
+const WWW = `Bearer error="invalid_token", ${METADATA}`;
 const dead: [string, string, (id: string, creator: User) => Promise<unknown>][] = [
   [
     "revoked",
@@ -343,7 +345,7 @@ describe("a key that is dead answers 401 in one shape", () => {
   it("states Bearer alone for no credential, and invalid_token for a bad token of any shape", async () => {
     const none = await call(item(ws));
     expect(none.status).toBe(401);
-    expect(none.headers.get("www-authenticate")).toBe("Bearer");
+    expect(none.headers.get("www-authenticate")).toBe(NO_CREDENTIAL);
     for (const token of ["not-a-key", `shy_${"A".repeat(16)}_${"b".repeat(49)}`, generateApiKey().key, ""]) {
       const answer = await call(item(ws), { authorization: `Bearer ${token}` });
       expect(answer.status, token).toBe(401);

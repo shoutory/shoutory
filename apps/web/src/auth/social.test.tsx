@@ -147,6 +147,19 @@ describe("where the provider sends the browser back", () => {
   });
 });
 
+describe("a finished provider sign-in that was started by an app's authorization request", () => {
+  it("goes back to the server's authorize address as a browser navigation", async () => {
+    const assign = spyAssign();
+    const authorize =
+      "/api/auth/oauth2/authorize?client_id=app-1&redirect_uri=https%3A%2F%2Fc.example.test%2Fcb&sig=s";
+    stubApi();
+    sessionStorage.setItem(RETURN_KEY, authorize);
+    await openApp("/auth/social/done");
+    await settle();
+    expect(assign).toHaveBeenCalledWith(authorize);
+  });
+});
+
 describe("where a press remembers to come back to", () => {
   it.each([
     ["no return address", "/sign-in", "/"],

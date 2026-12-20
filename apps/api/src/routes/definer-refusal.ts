@@ -119,6 +119,11 @@ const DEFINERS = [
   "reassign_api_key",
   "api_key_list",
   "idempotency",
+  "grant_workspace_consent",
+  "revoke_oauth_grant",
+  "revoke_oauth_client_grants",
+  "oauth_client_display",
+  "connected_apps_list",
 ];
 const isDefinerMessage = (message: unknown): message is string =>
   typeof message === "string" &&

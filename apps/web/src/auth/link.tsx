@@ -4,13 +4,14 @@ import { Form } from "react-aria-components";
 import { Link, useNavigate } from "react-router";
 import { z } from "zod";
 import { request } from "../http/client";
-import { safeReturnTo } from "../session/return-to";
+import { followReturn, safeReturnTo } from "../session/return-to";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, BadLink, SubmitButton, useAction } from "./auth-frame";
 import { useMailedToken } from "./link-token";
+import { rememberReturn, takeReturn } from "./social";
 
 const signedIn = z.union([
   z.object({ user: z.object({ id: z.string() }) }),
@@ -57,7 +58,9 @@ export function LinkPage() {
         body: { token },
         envelope: false,
       });
-      await navigate("twoFactorRedirect" in result ? "/mfa" : safeReturnTo(null));
+      const back = safeReturnTo(takeReturn());
+      if (!("twoFactorRedirect" in result)) return followReturn(navigate, back);
+      await navigate(back === "/" ? "/mfa" : `/mfa?return-to=${encodeURIComponent(back)}`);
     },
     (error) => {
       if (error.code !== "link_unusable") return;
@@ -100,16 +103,18 @@ export function LinkPage() {
 
 interface EmailLinkFormProps {
   email: string;
+  returnTo: string | null;
   onEmail: (value: string) => void;
   onBack: () => void;
 }
 
 // The answer is the same for every address, so it never says whether an account exists.
-export function EmailLinkForm({ email, onEmail, onBack }: EmailLinkFormProps) {
+export function EmailLinkForm({ email, returnTo, onEmail, onBack }: EmailLinkFormProps) {
   const { t } = useLingui();
   const [asked, setAsked] = useState(false);
   const ask = useAction(async () => {
     await request(sent, "/api/auth/sign-in/magic-link", { method: "POST", body: { email }, envelope: false });
+    rememberReturn(safeReturnTo(returnTo));
     setAsked(true);
   });
   return (

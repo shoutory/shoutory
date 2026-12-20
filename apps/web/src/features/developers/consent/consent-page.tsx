@@ -1,0 +1,255 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useState } from "react";
+import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
+import { useLoaderData, useLocation } from "react-router";
+import { useLoad } from "../../../account/use-load";
+import { AuthFrame, useActions } from "../../../auth/auth-frame";
+import { ApiError, request } from "../../../http/client";
+import { changeCopy, Listed } from "../../../settings/member-actions";
+import type { ShellData, Workspace } from "../../../shell/shell-data";
+import { Box } from "../../../ui/box";
+import { Button } from "../../../ui/button";
+import { DirText } from "../../../ui/dir-text";
+import { ErrorPanel } from "../../../ui/error-panel";
+import {
+  type ClientDisplay,
+  CONSENT_PATH,
+  callbackAddress,
+  consentAnswer,
+  displayPath,
+  displaySchema,
+  scopeWords,
+  signedRequestOf,
+} from "./consent-data";
+
+function Invalid() {
+  return (
+    <AuthFrame title={<Trans id="oauth.consent.invalid.title">This request cannot be used</Trans>}>
+      <ErrorPanel
+        what={<Trans id="oauth.consent.invalid.what">The app's request has expired or is not valid</Trans>}
+        meaning={
+          <Trans id="oauth.consent.invalid.meaning">
+            Nothing was shared. Go back to the app and start the connection again.
+          </Trans>
+        }
+      />
+    </AuthFrame>
+  );
+}
+
+function Publisher({ display }: { display: ClientDisplay }) {
+  const host = display.publisher_host;
+  return (
+    <div className="flex flex-col gap-1 text-sm text-text-muted" data-testid="consent-publisher">
+      {host === null ? (
+        <Trans id="oauth.consent.publisher_unknown">The app does not say who publishes it.</Trans>
+      ) : (
+        <Trans id="oauth.consent.publisher">
+          Published by <DirText dir="ltr">{host}</DirText>
+        </Trans>
+      )}
+      {display.verified ? null : (
+        <strong className="text-text" data-testid="consent-unverified">
+          <Trans id="oauth.consent.unverified">
+            Not verified: Shoutory has not checked who made this app.
+          </Trans>
+        </strong>
+      )}
+    </div>
+  );
+}
+
+function ScopeList({ scopes }: { scopes: readonly string[] }) {
+  const { i18n } = useLingui();
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-md font-medium">
+        <Trans id="oauth.consent.can_do">What it will be able to do</Trans>
+      </h2>
+      <ul className="list-disc ps-5" data-testid="consent-scopes">
+        {scopes.map((code) => {
+          const words = scopeWords(code);
+          return <li key={code}>{typeof words === "string" ? words : i18n._(words)}</li>;
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Chooser({
+  workspaces,
+  value,
+  onChange,
+}: {
+  workspaces: readonly Workspace[];
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  if (workspaces.length === 0) {
+    return (
+      <p data-testid="consent-no-workspace">
+        <Trans id="oauth.consent.no_workspace">
+          You are not a member of any workspace, so there is nothing to share. You can deny this request.
+        </Trans>
+      </p>
+    );
+  }
+  if (workspaces.length === 1) {
+    const label = workspaces[0]?.name ?? "";
+    return (
+      <p data-testid="consent-one-workspace">
+        <Trans id="oauth.consent.one_workspace">
+          Workspace: <DirText>{label}</DirText>
+        </Trans>
+      </p>
+    );
+  }
+  return (
+    <CheckboxGroup value={value} onChange={onChange} className="flex flex-col gap-1">
+      <Label className="text-md font-medium">
+        <Trans id="oauth.consent.workspaces">Workspaces it may use</Trans>
+      </Label>
+      {workspaces.map((workspace) => (
+        <Checkbox
+          key={workspace.id}
+          value={workspace.id}
+          data-testid={`consent-workspace-${workspace.id}`}
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
+        >
+          <Box />
+          <span>
+            <bdi>{workspace.name}</bdi>
+            <span className="block text-sm text-text-muted">
+              <bdi>{workspace.role_name}</bdi>
+            </span>
+          </span>
+        </Checkbox>
+      ))}
+    </CheckboxGroup>
+  );
+}
+
+const REFUSED = {
+  what: <Trans id="oauth.consent.failed.what">The connection was not made</Trans>,
+  meaning: (
+    <Trans id="oauth.consent.failed.meaning">
+      Nothing was shared. Go back to the app and start again, or try this page once more.
+    </Trans>
+  ),
+};
+
+function Decision({
+  display,
+  oauthQuery,
+  workspaces,
+}: {
+  display: ClientDisplay;
+  oauthQuery: string;
+  workspaces: readonly Workspace[];
+}) {
+  const only = workspaces.length === 1 ? [workspaces[0]?.id ?? ""] : [];
+  const [chosen, setChosen] = useState<string[]>(only);
+  const [leaving, setLeaving] = useState(false);
+  const actions = useActions();
+  const decide = (name: "allow" | "deny") =>
+    actions.run(name, async () => {
+      const body =
+        name === "allow"
+          ? { accept: true, oauth_query: oauthQuery, workspace_ids: chosen }
+          : { accept: false, oauth_query: oauthQuery };
+      const answer = await request(consentAnswer, CONSENT_PATH, { method: "POST", body, envelope: false });
+      const target = callbackAddress(answer.url);
+      if (target === null) throw new ApiError("invalid_response", 200);
+      setLeaving(true);
+      window.location.assign(target);
+    });
+  const held = actions.busy !== null || leaving;
+  const cannotAllow = chosen.length === 0;
+  const failure = actions.failure;
+  return (
+    <div className="flex flex-col gap-5">
+      <Publisher display={display} />
+      <ScopeList scopes={display.scopes ?? []} />
+      <Chooser workspaces={workspaces} value={chosen} onChange={setChosen} />
+      <p className="text-sm text-text-muted">
+        <Trans id="oauth.consent.ceiling">
+          The app can never do more than your own role allows, and you can remove its access at any time under
+          Connected apps.
+        </Trans>
+      </p>
+      {failure ? (
+        <ErrorPanel
+          focusOnMount
+          error={failure}
+          {...(failure.code === "validation_failed" || failure.code === "not_found"
+            ? REFUSED
+            : changeCopy(failure))}
+        />
+      ) : null}
+      <div className="grid grid-cols-2 gap-3">
+        <Button
+          className="w-full"
+          data-testid="consent-allow"
+          busy={actions.busy === "allow"}
+          aria-disabled={held || cannotAllow || !actions.online}
+          onPress={() => !held && !cannotAllow && void decide("allow")}
+        >
+          <Trans id="oauth.consent.allow">Allow</Trans>
+        </Button>
+        <Button
+          className="w-full"
+          data-testid="consent-deny"
+          busy={actions.busy === "deny"}
+          aria-disabled={held || !actions.online}
+          onPress={() => !held && void decide("deny")}
+        >
+          <Trans id="oauth.consent.deny">Deny</Trans>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Request({ clientId, oauthQuery }: { clientId: string; oauthQuery: string }) {
+  const shell = useLoaderData() as ShellData;
+  const { state, reload } = useLoad(displaySchema, displayPath(clientId, oauthQuery));
+  if (state.status === "failed" && state.error.state === "not_found") return <Invalid />;
+  if (state.status === "done" && state.data.scopes === null) return <Invalid />;
+  const name = state.status === "done" ? (state.data.name ?? state.data.client_id) : "";
+  const title =
+    state.status === "done" ? (
+      <Trans id="oauth.consent.title">
+        Allow <DirText>{name}</DirText> to use Shoutory for you?
+      </Trans>
+    ) : (
+      <Trans id="oauth.consent.title_loading">Connect an app</Trans>
+    );
+  return (
+    <AuthFrame title={title} step={state.status}>
+      <Listed state={state} reload={reload} shape="form" reserve="min-h-56">
+        {(display) =>
+          "error" in shell ? (
+            <ErrorPanel
+              error={shell.error}
+              {...changeCopy(shell.error)}
+              onRetry={() => window.location.reload()}
+            />
+          ) : (
+            <Decision
+              display={display}
+              oauthQuery={oauthQuery}
+              workspaces={shell.workspaces.filter((workspace) => workspace.archived_at === null)}
+            />
+          )
+        }
+      </Listed>
+    </AuthFrame>
+  );
+}
+
+export function ConsentPage() {
+  const { search } = useLocation();
+  const signed = signedRequestOf(search);
+  if (signed === null) return <Invalid />;
+  return <Request clientId={signed.clientId} oauthQuery={signed.oauthQuery} />;
+}

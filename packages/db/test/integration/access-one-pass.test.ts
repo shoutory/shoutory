@@ -265,7 +265,7 @@ describe("resolve_workspace_access_one refusals and grants", () => {
   it.each([
     [
       "a service principal of another kind",
-      { principalKind: "service", serviceKind: "oauth_client", principalId: randomUUID() },
+      { principalKind: "service", serviceKind: "agent_runner", principalId: randomUUID() },
     ],
     ["a job principal", { principalKind: "job", principalId: randomUUID(), jobPurpose: "x" }],
     ["a portal principal", { principalKind: "portal", portalGrantId: randomUUID() }],

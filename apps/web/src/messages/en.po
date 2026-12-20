@@ -13590,3 +13590,183 @@ msgstr "I have saved this key"
 #. js-lingui-explicit-id
 msgid "api_keys.shown.done"
 msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "oauth.scope.offline_access"
+msgstr "Stay connected until you remove it"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.page_title"
+msgstr "Connect an app"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.title_loading"
+msgstr "Connect an app"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.title"
+msgstr "Allow <0>{name}</0> to use Shoutory for you?"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.invalid.title"
+msgstr "This request cannot be used"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.invalid.what"
+msgstr "The app's request has expired or is not valid"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.invalid.meaning"
+msgstr "Nothing was shared. Go back to the app and start the connection again."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.publisher_unknown"
+msgstr "The app does not say who publishes it."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.publisher"
+msgstr "Published by <0>{host}</0>"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.unverified"
+msgstr "Not verified: Shoutory has not checked who made this app."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.can_do"
+msgstr "What it will be able to do"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.no_workspace"
+msgstr "You are not a member of any workspace, so there is nothing to share. You can deny this request."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.one_workspace"
+msgstr "Workspace: <0>{label}</0>"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.workspaces"
+msgstr "Workspaces it may use"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.failed.what"
+msgstr "The connection was not made"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.failed.meaning"
+msgstr "Nothing was shared. Go back to the app and start again, or try this page once more."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.ceiling"
+msgstr "The app can never do more than your own role allows, and you can remove its access at any time under Connected apps."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.allow"
+msgstr "Allow"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.deny"
+msgstr "Deny"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.title"
+msgstr "Connected apps"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.intro"
+msgstr "These apps can act for you in the workspaces shown. They never do more than your role allows."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.unverified"
+msgstr "Not verified"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.member_gone"
+msgstr "A member who has left"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.never_used"
+msgstr "Never used"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke"
+msgstr "Revoke"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_app"
+msgstr "Revoke the whole app"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.table"
+msgstr "Access of an app"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.member"
+msgstr "Member"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.workspace"
+msgstr "Workspace"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.scopes"
+msgstr "Can do"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.granted"
+msgstr "Connected"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.last_used"
+msgstr "Last used"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_app_impact"
+msgstr "<0>{name}</0> loses access to {workspaces} and stops working at once. It needs your approval again before it can connect."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.workspaces_count"
+msgstr "{count, plural, one {1 workspace} other {{shown} workspaces}}"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.region"
+msgstr "Access of {0}"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.mine_title"
+msgstr "Apps you connected"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_grant_impact"
+msgstr "<0>{name}</0> can no longer use <1>{workspace}</1>. If this was its last workspace, it stops working at once and needs your approval again."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_member_impact"
+msgstr "This removes the connection of <0>{member}</0> to <1>{name}</1> in <2>{workspace}</2>. They can connect again later."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_title"
+msgstr "Revoke <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_confirm"
+msgstr "Revoke access"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.empty_title"
+msgstr "No apps are connected"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.empty_body"
+msgstr "When an AI app or tool asks to use Shoutory for you and you allow it, it appears here."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.members_title"
+msgstr "Apps your members connected"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.members_body"
+msgstr "You see these because you manage developer access in a workspace. You can revoke a grant; you cannot change it."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.members_empty"
+msgstr "No member has connected an app."

@@ -19,7 +19,8 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { createKeyResolver, type KeyResolver, type ResolvedKey } from "../auth/api-key.js";
+import type { ResolvedKey } from "../auth/api-key.js";
+import { type BearerResolver, challengesOf, createBearerResolver } from "../auth/oauth-provider/verify.js";
 import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
@@ -105,8 +106,11 @@ export interface RegisteredRoute {
   readonly policy: Policy;
   readonly access: Access;
   readonly looseQuery: boolean;
-  /** `web`: the web-client CSRF check runs; `token`: the path token is the credential (the one-click unsubscribe). */
-  readonly csrf: "web" | "token";
+  /**
+   * `web`: the web-client CSRF check runs; `token`: the path token is the credential (the one-click unsubscribe);
+   * `none`: a program calls the route and no cookie is read (the OAuth token endpoint).
+   */
+  readonly csrf: "web" | "token" | "none";
   /** Part of the public API: documented, with an output allowlist. */
   readonly publicApi: boolean;
   /** The path as the document writes it, with `{name}` parameters. */
@@ -179,7 +183,12 @@ export interface RouteSpec<
    * The one opt-out of the web-client CSRF check, only for a `public` route whose path token is the credential:
    * a mail client's one-click POST carries neither the origin nor the client header, and no ambient credential.
    */
-  readonly csrf?: "token";
+  readonly csrf?: "token" | "none";
+  /**
+   * A form-encoded body the handler reads itself from `c`, bounded by `maxBytes` (the OAuth token endpoint, which a
+   * program calls with a form, RFC 6749 section 3.2). Only a public POST with no cookie, so `csrf` is `none`.
+   */
+  readonly formBody?: { readonly maxBytes: number };
   /**
    * The route is part of the public API: it appears in the generated document and its answer is `output` parsed, so a key
    * the schema does not name is dropped. Every other route is hidden from the document and keeps its `{data}` answer.
@@ -218,7 +227,7 @@ interface RouteState {
   readonly logger: Logger;
   readonly routes: RegisteredRoute[];
   readonly requestLog: RequestLog;
-  readonly resolveKey: KeyResolver;
+  readonly resolveKey: BearerResolver;
   readonly cursors: CursorCodec | undefined;
 }
 const states = new WeakMap<App, RouteState>();
@@ -238,7 +247,7 @@ export function initRoutes(
     logger,
     routes: [],
     requestLog: createRequestLog(pool, logger),
-    resolveKey: createKeyResolver(pool, auth.keyDigest),
+    resolveKey: createBearerResolver(pool, auth.keyDigest, publicOrigin),
     cursors,
   });
 }
@@ -286,14 +295,19 @@ async function authenticate(auth: RouteAuth, c: Context<AppEnv>, policy: Policy)
 async function principalOf(
   state: RouteState,
   c: Context<AppEnv>,
-  policy: Policy,
-  publicApi: boolean,
-  bucket: boolean,
+  spec: AnySpec,
 ): Promise<{ readonly who: Who; readonly cookies: readonly string[] }> {
+  const { policy, access } = spec;
+  const publicApi = spec.publicApi === true;
+  const bucket = spec.bucket !== undefined;
+  const workspaceParam = typeof access === "object" && "workspace" in access ? access.workspace : undefined;
   // An `Authorization` header means the key alone: no cookie is read for the call, so a bad key is a 401 whatever
   // cookie rides along.
   if (policy === "bearer" || (policy === "either" && c.req.header("authorization") !== undefined)) {
-    const key = await state.resolveKey(c.req.raw.headers);
+    const key = await state.resolveKey(c.req.raw.headers, {
+      path: c.req.path,
+      workspaceId: workspaceParam === undefined ? undefined : c.req.param(workspaceParam),
+    });
     c.set("apiKey", key);
     await spendKey(c, state.auth.limiter, key);
     if (bucket) await spendValidate(c, state.auth.limiter, key.keyId);
@@ -314,6 +328,15 @@ const JSON_TYPE = /^application\/json\s*(;|$)/i;
 const requireJson: MiddlewareHandler = async (c, next) => {
   if (!JSON_TYPE.test(c.req.header("content-type") ?? "")) {
     throw new Refusal("unsupported_media_type", "the body is not application/json");
+  }
+  await next();
+};
+
+const FORM_TYPE = /^application\/x-www-form-urlencoded\s*(;|$)/i;
+
+const requireForm: MiddlewareHandler = async (c, next) => {
+  if (!FORM_TYPE.test(c.req.header("content-type") ?? "")) {
+    throw new Refusal("unsupported_media_type", "the body is not application/x-www-form-urlencoded");
   }
   await next();
 };
@@ -392,6 +415,19 @@ function assertKeyed(spec: AnySpec): void {
   }
 }
 
+function assertFormBody(spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>): void {
+  const { access, policy, method } = spec;
+  const form = spec.formBody !== undefined;
+  if (form !== (spec.csrf === "none")) {
+    throw new Error(`defineRoute: ${method} ${spec.path}: a form body and the csrf opt-out come together`);
+  }
+  if (form && (method !== "post" || policy !== "public" || access !== "none" || spec.body || spec.rawBody)) {
+    throw new Error(
+      `defineRoute: ${method} ${spec.path}: a form body is for a public POST with no other body`,
+    );
+  }
+}
+
 function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>): void {
   const { access, policy, method, params } = spec;
   const bodyOwner =
@@ -407,6 +443,7 @@ function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefine
       `defineRoute: ${method} ${spec.path}: the token CSRF opt-out is for a public POST with a token`,
     );
   }
+  assertFormBody(spec);
   assertKeyed(spec);
   if (
     spec.idempotent &&
@@ -785,6 +822,19 @@ const bearerHeaders: MiddlewareHandler = async (c, next) => {
   await next();
 };
 
+// A credential in the address would reach logs and referrers: it is refused, never read, whatever else the request holds.
+const QUERY_CREDENTIALS = ["access_token", "bearer_token", "token"] as const;
+const refuseQueryCredential =
+  (origin: string): MiddlewareHandler =>
+  async (c, next) => {
+    if (QUERY_CREDENTIALS.some((name) => c.req.query(name) !== undefined)) {
+      throw new Refusal("unauthenticated", "a credential in the query string is refused", {
+        challenge: challengesOf(origin, c.req.path).invalid,
+      });
+    }
+    await next();
+  };
+
 const csrfUnlessKey =
   (check: MiddlewareHandler): MiddlewareHandler =>
   (c, next) =>
@@ -793,16 +843,25 @@ const csrfUnlessKey =
 // The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
 function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
   const middleware: MiddlewareHandler[] = [
-    ...(spec.policy === "bearer" || spec.policy === "either" ? [bearerHeaders] : []),
+    ...(spec.policy === "bearer" || spec.policy === "either"
+      ? [bearerHeaders, refuseQueryCredential(state.publicOrigin)]
+      : []),
     ...(spec.publicApi ? [logRequests(state.requestLog, spec.path), publicEdge(state.auth.limiter)] : []),
     ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
     // A bearer route reads no cookie, so there is nothing for a forged request to ride on; an either route reads none
     // either when it carries a key.
-    ...(spec.csrf === "token" || spec.policy === "bearer"
+    ...(spec.csrf !== undefined || spec.policy === "bearer"
       ? []
       : [spec.policy === "either" ? csrfUnlessKey(csrf(state.publicOrigin)) : csrf(state.publicOrigin)]),
   ];
   if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
+  if (spec.formBody) {
+    middleware.push(
+      cancelUnreadBody(state.logger),
+      requireForm,
+      bodyLimit({ maxSize: spec.formBody.maxBytes, onError: tooLarge }),
+    );
+  }
   if (spec.rawBody)
     middleware.push(
       cancelUnreadBody(state.logger),
@@ -839,13 +898,7 @@ export function defineRoute<
   app.openapi(
     route as never,
     (async (c: Context<AppEnv>) => {
-      const { who, cookies } = await principalOf(
-        state,
-        c,
-        spec.policy,
-        spec.publicApi === true,
-        spec.bucket !== undefined,
-      );
+      const { who, cookies } = await principalOf(state, c, spec as never);
       const query = validated(c, "query");
       const params = spec.params ? validated(c, "param") : undefined;
       const base = {

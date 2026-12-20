@@ -234,6 +234,22 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Rejected: Auth.js (maintenance mode), Lucia (deprecated), a self-written session layer (authentication and sessions are
   infrastructure we do not reinvent).
 
+## @better-auth/oauth-provider 1.7.16
+
+- Used for: the authorization server of the public API and the MCP endpoint (`apps/api/src/auth/oauth-provider/`):
+  authorization code with PKCE `S256`, the token endpoint, refresh-token rotation with reuse detection, consent per
+  reference, revocation, and the resource-indicator checks. It runs with `disableJwtPlugin: true`, so access tokens are
+  opaque and stored as hashes; the `jwt` plugin is not installed. Every request to a resource is checked by our own hash
+  lookup, never by a signature. Its routes join our route mount and the closed path list.
+- Licence: MIT (the package's `license` field and `LICENSE.md`, read 2026-12-20). Published 2026-11-03 with
+  `better-auth`, more than 14 days before adoption. Runtime dependencies: `jose` (already pinned above) and `zod`.
+  Peer dependencies: `better-auth`, `@better-auth/core`, `@better-auth/utils`, `better-call` and `@better-fetch/fetch`, all
+  at the versions already in the lockfile.
+- Rejected: a hand-written authorization server (authentication is infrastructure we do not reinvent), and the `jwt`
+  plugin (a signature alone would not show a revocation or a removed member).
+- Advisories: VERIFY at the review: the advisory list of the `better-auth/better-auth` repository for this package at
+  1.7.16 (access date to be written in the review).
+
 ## pg-boss 12.38.0
 
 - Used for: the job queue's wake-ups and schedules in `apps/api/src/jobs/` (the worker role). The operation ledger, not the

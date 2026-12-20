@@ -102,6 +102,14 @@ describe("after a successful sign-in", () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(lands));
   });
 
+  it("a signed authorization request in the address goes back to the server's authorize address, as a browser navigation", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    const query =
+      "response_type=code&client_id=app-1&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcb&sig=abc";
+    await submit(`/sign-in?${query}`);
+    expect(assign).toHaveBeenCalledWith(`/api/auth/oauth2/authorize?${query}`);
+  });
+
   it("a challenge goes to /mfa and keeps return-to", async () => {
     const { router } = await submit("/sign-in?return-to=%2Fw%2Fw2", {
       signIn: () => json({ twoFactorRedirect: true }),

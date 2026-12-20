@@ -12,6 +12,7 @@ import type { ErrorHandler, MiddlewareHandler } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import type { AuthService } from "./auth/auth.js";
 import { registerAuthRoutes } from "./auth/mount.js";
+import { mountOAuthMetadata } from "./auth/oauth-provider/endpoints.js";
 import { type ConnectService, createConnectService } from "./channels/connect.js";
 import { createCredentialService } from "./channels/credentials.js";
 import { createHealthChecker, type HealthProvider } from "./channels/health.js";
@@ -60,6 +61,7 @@ import { registerMembers } from "./routes/members/members.js";
 import { registerNotices } from "./routes/notices/notices.js";
 import { registerNotificationPreferences } from "./routes/notices/preferences.js";
 import { registerNotificationTargets } from "./routes/notices/targets.js";
+import { registerConnectedApps } from "./routes/oauth/connected-apps.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerBranding } from "./routes/organizations/branding.js";
 import { registerOrganizationDeletion } from "./routes/organizations/deletion.js";
@@ -345,6 +347,7 @@ function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
   registerMembers(app, auth.ipHmac);
   registerRoles(app, auth);
   registerApiKeys(app, auth);
+  registerConnectedApps(app, auth);
 }
 
 export function createApp(options: AppOptions): App {
@@ -364,11 +367,12 @@ export function createApp(options: AppOptions): App {
   initRoutes(app, options.publicOrigin, options.auth, options.pool, options.logger, cursorsOf(options));
   app.use("*", requestContext(options.logger));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
-  app.use("*", secureHeaders({ contentSecurityPolicy: cspFor(scriptSources) }));
+  app.use("*", secureHeaders({ contentSecurityPolicy: cspFor(scriptSources), xFrameOptions: "DENY" }));
   app.use("*", clientContext(options.trustedProxies), ...restoreGuards(options));
   app.onError(failureHandler(options.logger));
   registerHealth(app, options.pool, options.keys);
   registerAuthRoutes(app, options.auth);
+  mountOAuthMetadata(app, options.auth);
   registerOrganizations(app, options.auth);
   registerWorkspaces(app, options.auth);
   const channelRoutes = channelServices(options);

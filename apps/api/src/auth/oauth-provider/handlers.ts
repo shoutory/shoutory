@@ -1,0 +1,151 @@
+import { Refusal } from "../../errors/refusal.js";
+import { callDefiner } from "../../routes/definer-refusal.js";
+import { type AuthService, CLIENT_IP_HEADER } from "../auth.js";
+import { authCookies } from "../cookie.js";
+import { answerCode, refusalFromAnswer } from "../error-map.js";
+import { type Ctx, type Handler, libraryHeaders, respond } from "../forward.js";
+import { AUTH_BASE } from "../paths.js";
+import { audiencesOf } from "./provider.js";
+
+const AUTHORIZE = `GET ${AUTH_BASE}/oauth2/authorize`;
+const CONSENT = `POST ${AUTH_BASE}/oauth2/consent`;
+
+const invalid = (why: string): never => {
+  throw new Refusal("validation_failed", `the authorization request is refused: ${why}`);
+};
+
+// Our checks come first: one audience we serve, a PKCE challenge of the S256 method, and no request object. Consent is
+// asked on every request, so a second flow for another workspace shows the page again.
+function checkedQuery(ctx: Ctx): URLSearchParams {
+  const query = new URL(ctx.c.req.url).searchParams;
+  const { api, mcp } = audiencesOf(ctx.auth.publicOrigin);
+  const resources = query.getAll("resource");
+  if (resources.length !== 1 || ![api, mcp].includes(resources[0] ?? "")) invalid("resource");
+  if (query.get("code_challenge_method") !== "S256" || !query.get("code_challenge"))
+    invalid("code_challenge");
+  if (query.has("request") || query.has("request_uri")) invalid("request object");
+  query.set("prompt", "consent");
+  return query;
+}
+
+// The library's redirect, with its own cookies, is the answer: it goes to sign-in, the consent page, or an error page.
+const authorize: Handler = async (ctx) => {
+  const query = checkedQuery(ctx);
+  const answer = await ctx.auth.library.handler(
+    new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/authorize?${query}`, {
+      method: "GET",
+      headers: libraryHeaders(ctx),
+      redirect: "manual",
+    }),
+  );
+  const headers = new Headers({ "cache-control": "no-store" });
+  const location = answer.headers.get("location");
+  if (location !== null) headers.set("location", location);
+  const type = answer.headers.get("content-type");
+  if (type !== null) headers.set("content-type", type);
+  for (const cookie of authCookies(answer.headers)) headers.append("set-cookie", cookie);
+  return new Response(answer.status === 302 ? null : await answer.text(), { status: answer.status, headers });
+};
+
+/** How long a person has to decide on the consent page; the library signs the same span into the request. */
+const AUTHORIZATION_STATE_MAX_AGE_MS = 10 * 60 * 1000;
+
+// The library checks the expiry against the system clock; this check uses the app's clock and runs before any grant.
+function signedQuery(ctx: Ctx): { clientId: string; scopes: string[] } {
+  const query = new URLSearchParams(String(ctx.body.oauth_query));
+  const clientId = query.get("client_id");
+  if (clientId === null) throw new Refusal("validation_failed", "the signed request names no client");
+  const issuedAt = Number(query.get("ba_iat"));
+  if (!Number.isFinite(issuedAt) || ctx.auth.now() - issuedAt > AUTHORIZATION_STATE_MAX_AGE_MS) {
+    throw new Refusal("validation_failed", "the authorization request is too old; start again");
+  }
+  return { clientId, scopes: (query.get("scope") ?? "").split(" ").filter((scope) => scope !== "") };
+}
+
+async function libraryConsent(ctx: Ctx): Promise<string> {
+  const headers = libraryHeaders(ctx);
+  const answer = await ctx.auth.library.handler(
+    new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/consent`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ accept: ctx.body.accept, oauth_query: ctx.body.oauth_query }),
+    }),
+  );
+  if (!answer.ok) throw refusalFromAnswer(answer.status, await answerCode(answer));
+  const { url } = (await answer.json()) as { url?: unknown };
+  if (typeof url !== "string") throw new Refusal("internal_error", "the consent answer names no address");
+  return url;
+}
+
+// The grants and the library's consent are one unit: the grants are written first inside the member's transaction,
+// and the answer leaves only if the library accepted the signed request as well, so any refusal rolls them back.
+const consent: Handler = async (ctx) => {
+  if (ctx.body.accept !== true) return respond(ctx.c, { url: await libraryConsent(ctx) }, []);
+  const ids = ctx.body.workspace_ids;
+  if (!Array.isArray(ids) || ids.length === 0 || !ctx.inUserTx) {
+    throw new Refusal("validation_failed", "an approval names the workspaces it covers");
+  }
+  const { clientId, scopes } = signedQuery(ctx);
+  const url = await ctx.inUserTx(async (tx) => {
+    await callDefiner(tx, "SELECT app.grant_workspace_consent($1, $2, $3, $4, $5)", [
+      clientId,
+      ids,
+      scopes,
+      ctx.c.get("requestId"),
+      ctx.auth.ipHmac(ctx.ip),
+    ]);
+    return libraryConsent(ctx);
+  });
+  return respond(ctx.c, { url }, []);
+};
+
+/** The token endpoint is called by a program with a small form; this bounds it. */
+export const FORM_BODY_BYTES = 8 * 1024;
+
+// No cookie, no CSRF check and its own bucket per address, because a client has no session to meter. Only the
+// answer's status, type and body leave.
+const token: Handler = async (ctx) => {
+  await ctx.auth.throttle.spendIp("oauth_token_ip", ctx.ip);
+  const headers = new Headers({
+    "content-type": "application/x-www-form-urlencoded",
+    [CLIENT_IP_HEADER]: ctx.ip,
+  });
+  const credentials = ctx.c.req.header("authorization");
+  if (credentials !== undefined) headers.set("authorization", credentials);
+  const answer = await ctx.auth.library.handler(
+    new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/token`, {
+      method: "POST",
+      headers,
+      body: await ctx.c.req.text(),
+    }),
+  );
+  return new Response(await answer.text(), {
+    status: answer.status,
+    headers: {
+      "content-type": answer.headers.get("content-type") ?? "application/json",
+      "cache-control": "no-store",
+      pragma: "no-cache",
+    },
+  });
+};
+
+const METADATA_CACHE = "public, max-age=3600";
+const SERVER_METADATA = "/.well-known/oauth-authorization-server";
+
+/** The library's authorization server document (RFC 8414). */
+export async function serverMetadata(auth: AuthService): Promise<Response> {
+  const answer = await auth.library.handler(
+    new Request(`${auth.publicOrigin}${AUTH_BASE}${SERVER_METADATA}`, { method: "GET" }),
+  );
+  return new Response(await answer.text(), {
+    status: answer.status,
+    headers: { "content-type": "application/json", "cache-control": METADATA_CACHE },
+  });
+}
+
+export const OAUTH_HANDLERS: Readonly<Record<string, Handler>> = {
+  [AUTHORIZE]: authorize,
+  [CONSENT]: consent,
+  [`POST ${AUTH_BASE}/oauth2/token`]: token,
+  [`GET ${AUTH_BASE}${SERVER_METADATA}`]: (ctx) => serverMetadata(ctx.auth),
+};

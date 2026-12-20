@@ -89,6 +89,14 @@ describe("static handler", () => {
     },
   );
 
+  it("the consent page cannot be framed: frame-ancestors 'none' and X-Frame-Options DENY, never stored", async () => {
+    const response = await get("/oauth/consent?client_id=c&sig=s");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it.each([
     "/auth/verify",
     "/auth/reset",

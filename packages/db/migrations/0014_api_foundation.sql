@@ -43,7 +43,8 @@ BEGIN
     IF api_log_write.principal_kind = 'user' AND api_log_write.principal_id IS NOT NULL THEN
       live := app.api_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
     ELSIF api_log_write.principal_kind = 'service' AND api_log_write.principal_id IS NOT NULL THEN
-      live := app.api_key_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
+      live := app.api_key_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0
+        OR app.oauth_grant_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
     END IF;
     IF NOT live THEN
       RAISE EXCEPTION 'api_log_write: refused' USING ERRCODE = '42501';
@@ -132,6 +133,7 @@ BEGIN
   held := CASE WHEN who IS NULL THEN 0
     WHEN kind = 'user' THEN app.api_rank(idem_begin.workspace_id, who)
     WHEN kind = 'service' AND app.service_kind() = 'api_key' THEN app.api_key_rank(idem_begin.workspace_id, who)
+    WHEN kind = 'service' AND app.service_kind() = 'oauth_client' THEN app.oauth_grant_rank(idem_begin.workspace_id, who)
     ELSE 0 END;
   IF held = 0 THEN
     RAISE EXCEPTION 'idem_begin: refused' USING ERRCODE = '42501';
@@ -192,6 +194,7 @@ BEGIN
   held := CASE WHEN who IS NULL THEN 0
     WHEN kind = 'user' THEN app.api_rank(idem_finish.workspace_id, who)
     WHEN kind = 'service' AND app.service_kind() = 'api_key' THEN app.api_key_rank(idem_finish.workspace_id, who)
+    WHEN kind = 'service' AND app.service_kind() = 'oauth_client' THEN app.oauth_grant_rank(idem_finish.workspace_id, who)
     ELSE 0 END;
   IF held = 0 THEN
     RAISE EXCEPTION 'idem_finish: refused' USING ERRCODE = '42501';
@@ -224,6 +227,7 @@ BEGIN
   held := CASE WHEN who IS NULL THEN 0
     WHEN kind = 'user' THEN app.api_rank(idem_release.workspace_id, who)
     WHEN kind = 'service' AND app.service_kind() = 'api_key' THEN app.api_key_rank(idem_release.workspace_id, who)
+    WHEN kind = 'service' AND app.service_kind() = 'oauth_client' THEN app.oauth_grant_rank(idem_release.workspace_id, who)
     ELSE 0 END;
   IF held = 0 THEN
     RAISE EXCEPTION 'idem_release: refused' USING ERRCODE = '42501';
@@ -537,6 +541,331 @@ $$;
 
 ALTER FUNCTION app.api_keys_revoke_all(p_user uuid, p_org uuid) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.oauth_grant_access(grant_id uuid, ws uuid DEFAULT NULL) RETURNS TABLE(workspace_id uuid, organization_id uuid, role_key text, role_name text, permissions text[], workspace_state text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT a.workspace_id, a.organization_id, a.role_key, a.role_name, a.permissions, a.workspace_state
+    FROM app.oauth_workspace_grants AS g
+    CROSS JOIN LATERAL app.user_access(g.user_id, g.workspace_id) AS a
+    WHERE g.id = grant_id AND (ws IS NULL OR g.workspace_id = ws) AND g.revoked_at IS NULL
+      AND a.workspace_state = 'active'
+$$;
+
+ALTER FUNCTION app.oauth_grant_access(grant_id uuid, ws uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.oauth_grant_rank(ws uuid, grant_id uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  have integer;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_rank', true);
+  SELECT count(*)::integer INTO have FROM app.oauth_grant_access(oauth_grant_rank.grant_id, oauth_grant_rank.ws);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN have;
+END
+$$;
+
+ALTER FUNCTION app.oauth_grant_rank(ws uuid, grant_id uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.oauth_tokens_end(p_client text, p_user uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'oauth_tokens_end', true);
+  IF NOT EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
+      WHERE g.client_id = p_client AND g.user_id = p_user AND g.revoked_at IS NULL) THEN
+    UPDATE auth.oauth_refresh_token AS t SET revoked = clock_timestamp()
+      WHERE t.client_id = p_client AND t.user_id = p_user AND t.revoked IS NULL;
+    UPDATE auth.oauth_access_token AS t SET revoked = clock_timestamp()
+      WHERE t.client_id = p_client AND t.user_id = p_user AND t.revoked IS NULL;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.oauth_tokens_end(p_client text, p_user uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.grant_workspace_consent(p_client_id text, p_workspace_ids uuid[], p_scopes text[], p_request_id text DEFAULT NULL::text, p_ip_hmac bytea DEFAULT NULL::bytea) RETURNS uuid[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  ws uuid;
+  made uuid;
+  ids uuid[] := ARRAY[]::uuid[];
+  wss uuid[] := ARRAY[]::uuid[];
+  n integer;
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'grant_workspace_consent: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'grant_workspace_consent', true);
+  IF p_workspace_ids IS NULL OR cardinality(p_workspace_ids) NOT BETWEEN 1 AND 50
+     OR cardinality(p_workspace_ids) <> (SELECT count(DISTINCT x) FROM unnest(p_workspace_ids) AS x)
+     OR p_scopes IS NULL OR cardinality(p_scopes) < 1 THEN
+    RAISE EXCEPTION 'grant_workspace_consent: the request is not valid' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM auth.oauth_client AS c
+      WHERE c.client_id = p_client_id AND c.disabled IS NOT TRUE AND p_scopes <@ coalesce(c.scopes, ARRAY[]::text[])) THEN
+    RAISE EXCEPTION 'grant_workspace_consent: the client or its scopes are not known' USING ERRCODE = '42501';
+  END IF;
+  FOR ws IN SELECT x FROM unnest(p_workspace_ids) AS x ORDER BY x LOOP
+    IF NOT EXISTS (SELECT 1 FROM app.user_access(caller, ws) AS a WHERE a.workspace_state = 'active') THEN
+      RAISE EXCEPTION 'grant_workspace_consent: refused' USING ERRCODE = '42501';
+    END IF;
+    INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
+      VALUES (p_client_id, caller, ws, p_scopes)
+      ON CONFLICT (workspace_id, client_id, user_id) WHERE revoked_at IS NULL
+      DO UPDATE SET scopes = EXCLUDED.scopes, granted_at = clock_timestamp()
+      RETURNING id INTO made;
+    ids := ids || made;
+    wss := wss || ws;
+  END LOOP;
+  FOR n IN 1 .. cardinality(ids) LOOP
+    PERFORM app.audit_append(wss[n], (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = wss[n]), 'user',
+      caller::text, 'oauth.grant_created', 'oauth_grant', ids[n]::text, p_request_id, p_ip_hmac,
+      jsonb_build_object('client_id', p_client_id, 'scopes', to_jsonb(p_scopes)));
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN ids;
+END
+$$;
+
+ALTER FUNCTION app.grant_workspace_consent(p_client_id text, p_workspace_ids uuid[], p_scopes text[], p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.revoke_oauth_grant(p_grant uuid, p_request_id text DEFAULT NULL::text, p_ip_hmac bytea DEFAULT NULL::bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  g record;
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'revoke_oauth_grant: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'revoke_oauth_grant', true);
+  SELECT x.client_id, x.user_id, x.workspace_id INTO g
+    FROM app.oauth_workspace_grants AS x WHERE x.id = p_grant AND x.revoked_at IS NULL FOR UPDATE;
+  IF NOT FOUND OR (g.user_id <> caller AND NOT EXISTS (SELECT 1 FROM app.user_access(caller, g.workspace_id) AS a
+      WHERE 'developers.manage' = ANY (a.permissions))) THEN
+    RAISE EXCEPTION 'revoke_oauth_grant: refused' USING ERRCODE = '42501';
+  END IF;
+  UPDATE app.oauth_workspace_grants AS x SET revoked_at = clock_timestamp() WHERE x.id = p_grant;
+  PERFORM app.audit_append(g.workspace_id, (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = g.workspace_id),
+    'user', caller::text, 'oauth.grant_revoked', 'oauth_grant', p_grant::text, p_request_id, p_ip_hmac,
+    jsonb_build_object('client_id', g.client_id));
+  PERFORM app.oauth_tokens_end(g.client_id, g.user_id);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.revoke_oauth_grant(p_grant uuid, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.revoke_oauth_client_grants(p_client_id text, p_request_id text DEFAULT NULL::text, p_ip_hmac bytea DEFAULT NULL::bytea) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  ended integer;
+  gone record;
+  ids uuid[] := ARRAY[]::uuid[];
+  wss uuid[] := ARRAY[]::uuid[];
+  n integer;
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'revoke_oauth_client_grants: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'revoke_oauth_client_grants', true);
+  ended := 0;
+  FOR gone IN
+    SELECT x.id, x.workspace_id FROM app.oauth_workspace_grants AS x
+      WHERE x.client_id = p_client_id AND x.user_id = caller AND x.revoked_at IS NULL
+      ORDER BY x.workspace_id FOR UPDATE
+  LOOP
+    UPDATE app.oauth_workspace_grants AS x SET revoked_at = clock_timestamp() WHERE x.id = gone.id;
+    ended := ended + 1;
+    ids := ids || gone.id;
+    wss := wss || gone.workspace_id;
+  END LOOP;
+  FOR n IN 1 .. ended LOOP
+    PERFORM app.audit_append(wss[n], (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = wss[n]), 'user',
+      caller::text, 'oauth.grant_revoked', 'oauth_grant', ids[n]::text, p_request_id, p_ip_hmac,
+      jsonb_build_object('client_id', p_client_id));
+  END LOOP;
+  PERFORM app.oauth_tokens_end(p_client_id, caller);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN ended;
+END
+$$;
+
+ALTER FUNCTION app.revoke_oauth_client_grants(p_client_id text, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.revoke_member_oauth_grants(p_user uuid, p_ws uuid, p_org uuid) RETURNS TABLE(grant_id uuid, client_id text, workspace_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  gone record;
+  clients text[] := ARRAY[]::text[];
+  one text;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'revoke_member_oauth_grants', true);
+  FOR gone IN
+    UPDATE app.oauth_workspace_grants AS x SET revoked_at = clock_timestamp()
+      WHERE x.user_id = p_user AND x.revoked_at IS NULL AND (p_ws IS NULL OR x.workspace_id = p_ws)
+        AND (p_org IS NULL OR x.workspace_id IN (SELECT w.id FROM app.workspaces AS w WHERE w.organization_id = p_org))
+      RETURNING x.id, x.client_id, x.workspace_id
+  LOOP
+    clients := clients || gone.client_id;
+    grant_id := gone.id;
+    client_id := gone.client_id;
+    workspace_id := gone.workspace_id;
+    RETURN NEXT;
+  END LOOP;
+  FOR one IN SELECT DISTINCT c FROM unnest(clients) AS c LOOP
+    PERFORM app.oauth_tokens_end(one, p_user);
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.revoke_member_oauth_grants(p_user uuid, p_ws uuid, p_org uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.oauth_access(token_hash text, ws uuid) RETURNS TABLE(outcome text, client_id text, user_id uuid, grant_id uuid, scopes text[], resources text[])
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  t record;
+  g record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'oauth_access', true);
+  SELECT a.client_id AS cid, a.user_id AS uid, a.scopes AS asked, a.resources AS aud INTO t
+    FROM auth.oauth_access_token AS a
+    JOIN auth.oauth_client AS c ON c.client_id = a.client_id
+    WHERE a.token = oauth_access.token_hash AND a.revoked IS NULL
+      AND a.expires_at IS NOT NULL AND a.expires_at > clock_timestamp()
+      AND a.user_id IS NOT NULL AND c.disabled IS NOT TRUE;
+  IF NOT FOUND OR app.user_suspended(t.uid) THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN;
+  END IF;
+  SELECT x.id AS gid, x.scopes AS allowed INTO g
+    FROM app.oauth_workspace_grants AS x
+    WHERE x.client_id = t.cid AND x.user_id = t.uid AND x.workspace_id = oauth_access.ws AND x.revoked_at IS NULL;
+  client_id := t.cid;
+  user_id := t.uid;
+  grant_id := g.gid;
+  resources := t.aud;
+  scopes := CASE WHEN g.gid IS NULL THEN ARRAY[]::text[]
+    ELSE ARRAY(SELECT s FROM unnest(t.asked) AS s WHERE s = ANY (g.allowed)) END;
+  outcome := CASE WHEN g.gid IS NULL THEN 'no_grant'
+    WHEN NOT EXISTS (SELECT 1 FROM app.user_access(t.uid, oauth_access.ws)) THEN 'member_gone'
+    ELSE 'ok' END;
+  IF outcome = 'ok' THEN
+    UPDATE app.oauth_workspace_grants AS x SET last_used_at = clock_timestamp()
+      WHERE x.id = g.gid AND (x.last_used_at IS NULL OR x.last_used_at < clock_timestamp() - interval '1 minute');
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NEXT;
+END
+$$;
+
+ALTER FUNCTION app.oauth_access(token_hash text, ws uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.oauth_client_display(p_client_id text) RETURNS TABLE(name text, uri text, icon text, verified boolean)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  IF app.principal_id() IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'oauth_client_display: refused' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    SELECT c.name, c.uri, c.icon, c.registration_kind = 'manual'
+      FROM auth.oauth_client AS c
+      WHERE c.client_id = p_client_id AND c.disabled IS NOT TRUE;
+END
+$$;
+
+ALTER FUNCTION app.oauth_client_display(p_client_id text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) RETURNS TABLE(grant_id uuid, client_id text, client_name text, client_uri text, verified boolean, workspace_id uuid, workspace_name text, user_id uuid, user_name text, scopes text[], granted_at timestamp with time zone, last_used_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'connected_apps_list: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_scope NOT IN ('mine', 'workspace') OR lim IS NULL OR lim NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION 'connected_apps_list: the request is not valid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'connected_apps_list', true);
+  RETURN QUERY
+    WITH visible AS (
+      SELECT g.id, g.client_id AS cid, g.workspace_id AS wid, g.user_id AS uid, g.scopes AS sc, g.granted_at AS at,
+          g.last_used_at AS used
+        FROM app.oauth_workspace_grants AS g
+        WHERE g.revoked_at IS NULL
+          AND CASE WHEN p_scope = 'mine' THEN g.user_id = caller
+            ELSE g.user_id <> caller AND 'developers.manage' = ANY (app.member_permissions(g.workspace_id, caller)) END
+    ), page AS (
+      SELECT DISTINCT v.cid FROM visible AS v
+        WHERE connected_apps_list.after IS NULL OR v.cid > connected_apps_list.after
+        ORDER BY v.cid LIMIT connected_apps_list.lim
+    )
+    SELECT v.id, v.cid, c.name, c.uri, c.registration_kind = 'manual', v.wid, w.name, v.uid, u.name, v.sc, v.at, v.used
+      FROM visible AS v
+      JOIN page AS p ON p.cid = v.cid
+      JOIN auth.oauth_client AS c ON c.client_id = v.cid
+      JOIN app.workspaces AS w ON w.id = v.wid
+      LEFT JOIN auth."user" AS u ON u.id = v.uid
+      ORDER BY v.cid, v.id DESC;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.holds_developers_manage(ws uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  held boolean;
+BEGIN
+  IF app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RETURN false;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'api_rank', true);
+  held := 'developers.manage' = ANY (app.member_permissions(ws, app.principal_id()));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN held;
+END
+$$;
+
+ALTER FUNCTION app.holds_developers_manage(ws uuid) OWNER TO shoutory_definer;
+
 RESET ROLE;
 
 CREATE TABLE app.api_keys (
@@ -573,6 +902,22 @@ CREATE TABLE app.api_key_workspaces (
 ALTER TABLE ONLY app.api_key_workspaces FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.api_key_workspaces OWNER TO shoutory_owner;
+
+CREATE TABLE app.oauth_workspace_grants (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    client_id text NOT NULL,
+    user_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    scopes text[] NOT NULL,
+    granted_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    revoked_at timestamp with time zone,
+    last_used_at timestamp with time zone,
+    CONSTRAINT oauth_workspace_grants_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text, 'offline_access'::text])))
+);
+
+ALTER TABLE ONLY app.oauth_workspace_grants FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.oauth_workspace_grants OWNER TO shoutory_owner;
 
 SET ROLE shoutory_definer;
 
@@ -643,6 +988,20 @@ ALTER TABLE ONLY app.api_keys
 ALTER TABLE ONLY app.api_key_workspaces
     ADD CONSTRAINT api_key_workspaces_pkey PRIMARY KEY (workspace_id, api_key_id);
 
+ALTER TABLE ONLY app.oauth_workspace_grants
+    ADD CONSTRAINT oauth_workspace_grants_pkey PRIMARY KEY (id);
+
+CREATE UNIQUE INDEX oauth_workspace_grants_live_key ON app.oauth_workspace_grants USING btree (workspace_id, client_id, user_id) WHERE (revoked_at IS NULL);
+
+ALTER TABLE ONLY app.oauth_workspace_grants
+    ADD CONSTRAINT oauth_workspace_grants_client_fkey FOREIGN KEY (client_id) REFERENCES auth.oauth_client(client_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.oauth_workspace_grants
+    ADD CONSTRAINT oauth_workspace_grants_user_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY app.oauth_workspace_grants
+    ADD CONSTRAINT oauth_workspace_grants_workspace_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY app.api_key_workspaces
     ADD CONSTRAINT api_key_workspaces_key_fkey FOREIGN KEY (api_key_id, organization_id) REFERENCES app.api_keys(id, organization_id) ON DELETE CASCADE;
 
@@ -662,6 +1021,12 @@ RESET ROLE;
 ALTER TABLE app.api_keys ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.api_key_workspaces ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.oauth_workspace_grants ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.oauth_workspace_grants AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.oauth_workspace_grants FOR SELECT TO shoutory_app, shoutory_worker USING (((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])) AND ((user_id = ( SELECT app.principal_id() AS principal_id)) OR app.holds_developers_manage(workspace_id))));
 
 CREATE POLICY portal_restrictive ON app.api_keys AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
@@ -722,6 +1087,36 @@ REVOKE ALL ON FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) FROM
 
 REVOKE ALL ON FUNCTION app.api_keys_revoke_all(p_user uuid, p_org uuid) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.oauth_grant_access(grant_id uuid, ws uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.oauth_grant_rank(ws uuid, grant_id uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.oauth_tokens_end(p_client text, p_user uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.grant_workspace_consent(p_client_id text, p_workspace_ids uuid[], p_scopes text[], p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.grant_workspace_consent(p_client_id text, p_workspace_ids uuid[], p_scopes text[], p_request_id text, p_ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.revoke_oauth_grant(p_grant uuid, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.revoke_oauth_grant(p_grant uuid, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.revoke_oauth_client_grants(p_client_id text, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.revoke_oauth_client_grants(p_client_id text, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.revoke_member_oauth_grants(p_user uuid, p_ws uuid, p_org uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.oauth_access(token_hash text, ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_access(token_hash text, ws uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.oauth_client_display(p_client_id text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_client_display(p_client_id text) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.holds_developers_manage(ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.holds_developers_manage(ws uuid) TO shoutory_app;
+GRANT ALL ON FUNCTION app.holds_developers_manage(ws uuid) TO shoutory_worker;
+
 GRANT SELECT ON TABLE app.api_request_log TO shoutory_app;
 
 RESET ROLE;
@@ -731,3 +1126,6 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.api_keys TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.api_key_workspaces TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.api_key_workspaces TO shoutory_definer;
+
+GRANT SELECT ON TABLE app.oauth_workspace_grants TO shoutory_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE app.oauth_workspace_grants TO shoutory_definer;

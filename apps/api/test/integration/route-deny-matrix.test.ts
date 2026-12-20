@@ -355,6 +355,11 @@ const PUBLIC = [
   "/api/auth/social/start",
   "/api/auth/sso/discover",
   "/api/auth/sso/start",
+  // An app has no session of its own: the metadata document is public by standard, the authorize address sends a
+  // signed-out person to sign-in, and the token address is guarded by the code, the verifier and the client itself.
+  "/api/auth/.well-known/oauth-authorization-server",
+  "/api/auth/oauth2/authorize",
+  "/api/auth/oauth2/token",
 ];
 
 const STEP_UP = [

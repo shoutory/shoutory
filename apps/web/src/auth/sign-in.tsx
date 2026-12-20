@@ -1,10 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import { Form } from "react-aria-components";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { z } from "zod";
 import { request } from "../http/client";
-import { safeReturnTo } from "../session/return-to";
+import { authorizeReturnOf, followReturn, safeReturnTo } from "../session/return-to";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
@@ -93,7 +93,8 @@ function CredentialFields({ email, onEmail, password, onPassword }: Credentials)
 export function SignInPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const returnTo = params.get("return-to");
+  const { search } = useLocation();
+  const returnTo = params.get("return-to") ?? authorizeReturnOf(search);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [byLink, setByLink] = useState(false);
@@ -101,7 +102,7 @@ export function SignInPage() {
   const company = useActions();
 
   const signIn = useAction(
-    async () => navigate(await credentialsStep(email, password, returnTo)),
+    async () => followReturn(navigate, await credentialsStep(email, password, returnTo)),
     // An unavailable server never saw the password: it stays, and Retry sends it again.
     (error) => error.state !== "maintenance" && setPassword(""),
   );
@@ -111,7 +112,7 @@ export function SignInPage() {
   if (byLink) {
     return (
       <AuthFrame title={title} step="link">
-        <EmailLinkForm email={email} onEmail={setEmail} onBack={() => setByLink(false)} />
+        <EmailLinkForm email={email} returnTo={returnTo} onEmail={setEmail} onBack={() => setByLink(false)} />
       </AuthFrame>
     );
   }

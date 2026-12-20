@@ -141,6 +141,17 @@ describe("the pages the server sends the browser back to", () => {
     expect(host.querySelector('a[href="/sign-in"]')).not.toBeNull();
   });
 
+  it("the done page goes back to the server's authorize address as a browser navigation", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    const authorize =
+      "/api/auth/oauth2/authorize?client_id=app-1&redirect_uri=https%3A%2F%2Fc.example.test%2Fcb&sig=s";
+    stubApi();
+    sessionStorage.setItem(RETURN_KEY, authorize);
+    await openApp("/sso/done");
+    await settle();
+    expect(assign).toHaveBeenCalledWith(authorize);
+  });
+
   it("the done page claims nothing and moves on to the page the person was going to", async () => {
     stubApi();
     sessionStorage.setItem(RETURN_KEY, "/o/o1/members");

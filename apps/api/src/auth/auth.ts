@@ -4,7 +4,19 @@ import type { SealedSecret } from "@shoutory/core/crypto";
 import { pepperDigest } from "@shoutory/core/crypto/digest";
 import type { KeyProvider } from "@shoutory/core/keys";
 import type { AppPool, AuthDb } from "@shoutory/db/pool";
-import { authAccount, authSession, authTwoFactor, authUser, authVerification } from "@shoutory/db/schema";
+import {
+  authAccount,
+  authOauthAccessToken,
+  authOauthClient,
+  authOauthClientResource,
+  authOauthConsent,
+  authOauthRefreshToken,
+  authOauthResource,
+  authSession,
+  authTwoFactor,
+  authUser,
+  authVerification,
+} from "@shoutory/db/schema";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
 import { createOperatorPolicy, type OperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import type { BetterAuthOptions } from "better-auth";
@@ -22,6 +34,7 @@ import { keyDigest } from "./api-key.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
+import { audiencesOf, oauthProviderPlugin, signedScopesOf } from "./oauth-provider/provider.js";
 import { DISABLED_PATHS } from "./paths.js";
 import { readSession } from "./session-check.js";
 import { digestSessionTokens } from "./session-token.js";
@@ -54,6 +67,12 @@ const SCHEMA = {
   account: authAccount,
   verification: authVerification,
   twoFactor: authTwoFactor,
+  oauthClient: authOauthClient,
+  oauthResource: authOauthResource,
+  oauthClientResource: authOauthClientResource,
+  oauthRefreshToken: authOauthRefreshToken,
+  oauthAccessToken: authOauthAccessToken,
+  oauthConsent: authOauthConsent,
 };
 const ISSUER = "Shoutory";
 // The policy counts code points (15 to 128); the library counts UTF-16 units, so its bound stays above ours.
@@ -117,6 +136,8 @@ export interface AuthService extends RouteAuth {
   /** The keyed digest of a person's, workspace's or organization's id that the erasure ledger keeps instead of the id. */
   subjectHmac(subjectId: string): Buffer;
   now(): number;
+  /** The scopes of a signed authorization request, or nothing when its signature or expiry fails. */
+  signedScopes(oauthQuery: string): Promise<string[] | null>;
   bucketKey(scope: string, subject: string): string;
   /** A failed write answers 503: an identity proof is never granted without its record. */
   audit(entry: AuditEntry): Promise<void>;
@@ -321,6 +342,7 @@ function createLibrary(
       twoFactor({ issuer: ISSUER, backupCodeOptions: { storeBackupCodes: "encrypted" } }),
       magicLinkPlugin(options, effects),
       sso,
+      oauthProviderPlugin(audiencesOf(options.publicOrigin)),
     ],
     hooks: { before: secondFactorThrottle(throttle), after: linkSecondFactor },
     verification: { storeIdentifier: "hashed" },
@@ -506,6 +528,7 @@ export function createAuth(options: AuthOptions): AuthService {
     ipHmac,
     subjectHmac: erasureSubjectHmac(options.pepper),
     now,
+    signedScopes: (oauthQuery) => signedScopesOf(oauthQuery, options.secret),
     bucketKey: (scope, subject) => pepperDigest(options.pepper, scope, subject),
     audit: auditWriter(options.pool, ipHmac),
   };

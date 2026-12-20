@@ -214,11 +214,15 @@ export function withScope<T>(
  */
 export function withKeyScope<T>(
   pool: Pool,
-  key: { readonly keyId: string; readonly scopes: readonly Scope[] },
+  key: {
+    readonly kind: "api_key" | "oauth_client";
+    readonly keyId: string;
+    readonly scopes: readonly Scope[];
+  },
   request: ScopeRequest,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
 ): Promise<ScopeResult<T>> {
-  const ctx: TenantCtx = { principalKind: "service", serviceKind: "api_key", principalId: key.keyId };
+  const ctx: TenantCtx = { principalKind: "service", serviceKind: key.kind, principalId: key.keyId };
   const narrow: Narrow = (held) => [...effectivePermissions(key.scopes, held)];
   return enterScope(pool, ctx, narrow, request, run);
 }

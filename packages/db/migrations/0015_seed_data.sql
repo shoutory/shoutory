@@ -180,6 +180,9 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.verification', 'auth.verification', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_workspace_grants', 'app.oauth_workspace_grants', 'window', 'revoked_at', '90 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_access_token', 'auth.oauth_access_token', 'window', 'expires_at', '7 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_refresh_token', 'auth.oauth_refresh_token', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.invitations', 'app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.rate_buckets', 'app.rate_buckets', 'window', 'refilled_at', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.worker_heartbeats', 'app.worker_heartbeats', 'window', 'seen_at', '7 days', NULL);
@@ -339,6 +342,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('import_media', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_keys', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_key_workspaces', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('oauth_workspace_grants', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_request_log', 'workspace', false, false, 'kept: thirty-day retention drops its leaves, never a purge', NULL, NULL);
 
 ALTER TABLE ONLY app.tenant_data_catalog FORCE ROW LEVEL SECURITY;
@@ -2787,6 +2791,33 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'api_key_workspaces', 'delete', 'purge_rows', false
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- OAuth grants: the purposes that read who may do what for a grant, and the ones that write the grant table.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', p.name, false
+    FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
+    CROSS JOIN unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'oauth_access',
+      'connected_apps_list']) AS p (name)
+  UNION ALL
+  SELECT 'workspaces', 'select', p.name, false
+    FROM unnest(ARRAY['revoke_member_oauth_grants', 'revoke_oauth_client_grants']) AS p (name)
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'select', p.name, false
+    FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
+      'revoke_member_oauth_grants', 'oauth_tokens_end', 'oauth_access', 'api_rank',
+      'resolve_workspace_access', 'purge_rows', 'connected_apps_list']) AS p (name)
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'insert', 'grant_workspace_consent', false
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'update', p.name, true
+    FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
+      'revoke_member_oauth_grants', 'oauth_access']) AS p (name)
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'delete', p.name, false
+    FROM unnest(ARRAY['purge_rows', 'purge_expired']) AS p (name)
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'select', 'purge_expired', false
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 -- The person behind an actor: the creator of a key, or the user itself.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
   ('api_keys', 'select', 'acting_user', false)
@@ -2884,6 +2915,7 @@ CALL app.rebuild_definer_policies('notification_preferences');
 CALL app.rebuild_definer_policies('notification_targets');
 CALL app.rebuild_definer_policies('notifications');
 CALL app.rebuild_definer_policies('oauth_flows');
+CALL app.rebuild_definer_policies('oauth_workspace_grants');
 CALL app.rebuild_definer_policies('operation_attempts');
 CALL app.rebuild_definer_policies('operation_evidence');
 CALL app.rebuild_definer_policies('operation_media');

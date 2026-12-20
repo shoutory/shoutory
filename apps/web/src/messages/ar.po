@@ -13588,3 +13588,183 @@ msgstr "لقد حفظت هذا المفتاح"
 #. js-lingui-explicit-id
 msgid "api_keys.shown.done"
 msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "oauth.scope.offline_access"
+msgstr "البقاء متصلًا إلى أن تزيل الاتصال"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.page_title"
+msgstr "ربط تطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.title_loading"
+msgstr "ربط تطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.title"
+msgstr "هل تسمح لـ <0>{name}</0> باستخدام Shoutory نيابةً عنك؟"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.invalid.title"
+msgstr "لا يمكن استخدام هذا الطلب"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.invalid.what"
+msgstr "انتهت صلاحية طلب التطبيق أو أنه غير صالح"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.invalid.meaning"
+msgstr "لم تتم مشاركة أي شيء. ارجع إلى التطبيق وابدأ الربط من جديد."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.publisher_unknown"
+msgstr "لا يذكر التطبيق الجهة التي تنشره."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.publisher"
+msgstr "نشره <0>{host}</0>"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.unverified"
+msgstr "غير موثَّق: لم تتحقق Shoutory من الجهة التي صنعت هذا التطبيق."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.can_do"
+msgstr "ما سيتمكن من فعله"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.no_workspace"
+msgstr "لست عضوًا في أي مساحة عمل، فلا يوجد ما يمكن مشاركته. يمكنك رفض هذا الطلب."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.one_workspace"
+msgstr "مساحة العمل: <0>{label}</0>"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.workspaces"
+msgstr "مساحات العمل التي يمكنه استخدامها"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.failed.what"
+msgstr "لم يتم الربط"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.failed.meaning"
+msgstr "لم تتم مشاركة أي شيء. ارجع إلى التطبيق وابدأ من جديد، أو جرّب هذه الصفحة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.ceiling"
+msgstr "لن يستطيع التطبيق فعل أكثر مما يسمح به دورك، ويمكنك إزالة وصوله في أي وقت من «التطبيقات المتصلة»."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.allow"
+msgstr "السماح"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.deny"
+msgstr "الرفض"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.title"
+msgstr "التطبيقات المتصلة"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.intro"
+msgstr "يمكن لهذه التطبيقات العمل نيابةً عنك في مساحات العمل المعروضة. ولا تفعل أكثر مما يسمح به دورك."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.unverified"
+msgstr "غير موثَّق"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.member_gone"
+msgstr "عضو غادر"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.never_used"
+msgstr "لم يُستخدم قط"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_app"
+msgstr "إلغاء التطبيق بالكامل"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.table"
+msgstr "وصول التطبيق"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.member"
+msgstr "العضو"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.workspace"
+msgstr "مساحة العمل"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.scopes"
+msgstr "يستطيع"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.granted"
+msgstr "تاريخ الربط"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.col.last_used"
+msgstr "آخر استخدام"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_app_impact"
+msgstr "يفقد <0>{name}</0> الوصول إلى {workspaces} ويتوقف عن العمل فورًا. ويحتاج إلى موافقتك من جديد قبل أن يتصل."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.workspaces_count"
+msgstr "{count, plural, zero {{shown} مساحة عمل} one {مساحة عمل واحدة} two {مساحتي عمل} few {{shown} مساحات عمل} many {{shown} مساحة عمل} other {{shown} مساحة عمل}}"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.region"
+msgstr "وصول {0}"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.mine_title"
+msgstr "التطبيقات التي ربطتها"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_grant_impact"
+msgstr "لم يعد بإمكان <0>{name}</0> استخدام <1>{workspace}</1>. وإن كانت هذه آخر مساحة عمل له فسيتوقف عن العمل فورًا ويحتاج إلى موافقتك من جديد."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_member_impact"
+msgstr "يزيل هذا اتصال <0>{member}</0> بـ <1>{name}</1> في <2>{workspace}</2>. ويمكنه الاتصال من جديد لاحقًا."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_title"
+msgstr "إلغاء <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.revoke_confirm"
+msgstr "إلغاء الوصول"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.empty_title"
+msgstr "لا توجد تطبيقات متصلة"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.empty_body"
+msgstr "عندما يطلب تطبيق ذكاء اصطناعي أو أداة استخدام Shoutory نيابةً عنك وتوافق، يظهر هنا."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.members_title"
+msgstr "التطبيقات التي ربطها أعضاؤك"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.members_body"
+msgstr "ترى هذه لأنك تدير وصول المطورين في مساحة عمل. يمكنك إلغاء الوصول الممنوح ولا يمكنك تعديله."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.members_empty"
+msgstr "لم يربط أي عضو تطبيقًا."

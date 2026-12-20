@@ -119,6 +119,7 @@ BEGIN
   END IF;
   IF r.subject_kind = 'user' THEN
     PERFORM app.api_keys_revoke_all(r.subject_id, NULL);
+    PERFORM app.revoke_member_oauth_grants(r.subject_id, NULL, NULL);
     DELETE FROM app.workspace_members AS m WHERE m.user_id = r.subject_id;
     DELETE FROM app.organization_members AS m WHERE m.user_id = r.subject_id;
     DELETE FROM app.invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;

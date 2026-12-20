@@ -48,6 +48,11 @@ export const SAMPLE: Record<string, unknown> = {
   "/api/auth/two-factor/generate-backup-codes": { password: PASSWORD },
   "/api/auth/two-factor/verify-totp": { code: "123456" },
   "/api/auth/two-factor/verify-backup-code": { code: "backup-sample-1" },
+  "/api/auth/oauth2/consent": {
+    accept: true,
+    oauth_query: "client_id=sample-client-1",
+    workspace_ids: ["00000000-0000-7000-8000-000000000001"],
+  },
 };
 export const SECRET = "session-secret-for-tests-0123456789abcdef";
 export const PEPPER = "auth-pepper-for-tests-0123456789abcdef";

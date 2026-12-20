@@ -28,6 +28,8 @@ export interface AuthPath {
   readonly forced?: Readonly<Record<string, unknown>>;
   /** A provider adds its own query parameters to the address it sends the browser back to. */
   readonly looseQuery?: boolean;
+  /** A program calls it with a form body and no cookie (the OAuth token endpoint). */
+  readonly form?: boolean;
 }
 
 const sessionOut = z.object({ user: userOut.extend({ id: z.string() }) });
@@ -196,6 +198,25 @@ export const AUTH_PATHS: readonly AuthPath[] = [
   },
   { method: "GET", path: `${AUTH_BASE}/social/accounts`, policy: "session", ours: true },
   { method: "GET", path: `${AUTH_BASE}/callback/{id}`, policy: "public", ours: true, looseQuery: true },
+  { method: "GET", path: `${AUTH_BASE}/oauth2/authorize`, policy: "public", ours: false, looseQuery: true },
+  { method: "POST", path: `${AUTH_BASE}/oauth2/token`, policy: "public", ours: false, form: true },
+  {
+    method: "GET",
+    path: `${AUTH_BASE}/.well-known/oauth-authorization-server`,
+    policy: "public",
+    ours: false,
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/oauth2/consent`,
+    policy: "session",
+    ours: false,
+    body: z.strictObject({
+      accept: z.boolean(),
+      oauth_query: z.string().min(1).max(4096),
+      workspace_ids: z.array(z.uuid()).min(1).max(50).optional(),
+    }),
+  },
   { method: "GET", path: `${AUTH_BASE}/two-factor/status`, policy: "session", ours: true },
   { method: "GET", path: `${AUTH_BASE}/sessions`, policy: "session", ours: true },
   {
@@ -243,4 +264,30 @@ export const DISABLED_PATHS: readonly string[] = [
   "/account-info",
   "/ok",
   "/error",
+  "/.well-known/openid-configuration",
+  "/oauth2/continue",
+  "/oauth2/register",
+  "/oauth2/introspect",
+  "/oauth2/revoke",
+  "/oauth2/userinfo",
+  "/oauth2/end-session",
+  "/oauth2/end-session/confirm",
+  "/oauth2/client/rotate-keys",
+  "/oauth2/create-client",
+  "/oauth2/update-client",
+  "/oauth2/delete-client",
+  "/oauth2/get-client",
+  "/oauth2/get-clients",
+  "/oauth2/public-client",
+  "/oauth2/public-client-prelogin",
+  "/oauth2/client/rotate-secret",
+  "/oauth2/get-consent",
+  "/oauth2/get-consents",
+  "/oauth2/update-consent",
+  "/oauth2/delete-consent",
+  "/admin/oauth2/create-client",
+  "/admin/oauth2/update-client",
+  "/admin/oauth2/resources",
+  "/admin/oauth2/resources/:identifier",
+  "/admin/oauth2/resources/:identifier/clients/:client_id",
 ];

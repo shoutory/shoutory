@@ -21,7 +21,9 @@ describe("the library's log lines", () => {
     libraryLogger.info("an info line with someone@example.test");
     libraryLogger.warn("a warn line");
     libraryLogger.error("an error line");
-    const levels = lines.map((line) => (JSON.parse(line) as { level: string; msg: string }).level);
+    // The dead pool also fails the OAuth provider's start-up seed, which logs an error of its own.
+    const mine = lines.filter((line) => /"msg":"an? (info|warn|error) line/.test(line));
+    const levels = mine.map((line) => (JSON.parse(line) as { level: string; msg: string }).level);
     expect(levels).toEqual(["warn", "error"]);
     // One level key per line: a forwarded field must not shadow the logger's own.
     for (const line of lines) expect(line.match(/"level":/g)).toHaveLength(1);

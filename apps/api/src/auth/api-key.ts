@@ -61,20 +61,30 @@ export function keyDigest(pepper: SealedSecret, secret: string): Buffer {
   return createHmac("sha256", Buffer.from(pepper.expose())).update(`api_key:${secret}`).digest();
 }
 
-/** A key that matched and is live: who it acts for and what its scopes allow before the creator's access narrows it. */
+/**
+ * A credential that matched and is live: who it acts for and what its scopes allow before the member's access narrows
+ * it. For an API key the id is the key and the creator its owner; for an OAuth client the id is the grant and the
+ * creator the member who gave it.
+ */
 export interface ResolvedKey {
+  readonly kind: "api_key" | "oauth_client";
   readonly keyId: string;
   readonly creatorId: string;
   readonly scopes: readonly Scope[];
 }
 
-export type KeyResolver = (headers: Headers) => Promise<ResolvedKey>;
+/** The `WWW-Authenticate` values of a bearer route's 401 (RFC 6750 section 3, RFC 9728 section 5.1). */
+export interface Challenges {
+  /** A request with no credential. */
+  readonly none: string;
+  /** A request with a credential the server cannot accept. */
+  readonly invalid: string;
+}
 
-const SCHEME = /^Bearer(?:\s+(.*))?$/i;
-// RFC 6750 section 3: a request with no credential gets the bare challenge; one with a credential the server cannot
-// accept says invalid_token.
-const NO_CREDENTIAL = "Bearer";
-const INVALID_TOKEN = 'Bearer error="invalid_token"';
+export type KeyResolver = (headers: Headers, challenges: Challenges) => Promise<ResolvedKey>;
+
+/** The scheme and the credential of an `Authorization` header: absent when the header is not a bearer one. */
+export const SCHEME = /^Bearer(?:\s+(.*))?$/i;
 const DEAD: Readonly<Record<string, { code: "api_key_revoked" | "api_key_expired"; text: string }>> = {
   revoked: { code: "api_key_revoked", text: "the key is revoked" },
   expired: { code: "api_key_expired", text: "the key is expired" },
@@ -93,23 +103,21 @@ interface KeyRow {
  * its secret matched.
  */
 export function createKeyResolver(pool: AppPool, digest: (secret: string) => Buffer): KeyResolver {
-  return async (headers) => {
+  return async (headers, { none, invalid }) => {
     const header = headers.get("authorization");
-    if (header === null) throw new Refusal("unauthenticated", "no credential", { challenge: NO_CREDENTIAL });
+    if (header === null) throw new Refusal("unauthenticated", "no credential", { challenge: none });
     const token = SCHEME.exec(header);
-    if (token === null)
-      throw new Refusal("unauthenticated", "not a bearer credential", { challenge: NO_CREDENTIAL });
+    if (token === null) throw new Refusal("unauthenticated", "not a bearer credential", { challenge: none });
     const parsed = parseApiKey((token[1] ?? "").trim());
-    if (parsed === undefined)
-      throw new Refusal("unauthenticated", "malformed key", { challenge: INVALID_TOKEN });
+    if (parsed === undefined) throw new Refusal("unauthenticated", "malformed key", { challenge: invalid });
     const found = await pool.query<KeyRow>("SELECT * FROM app.lookup_api_key($1, $2)", [
       parsed.publicId,
       digest(parsed.secret),
     ]);
     const row = found.rows[0];
-    if (row === undefined) throw new Refusal("unauthenticated", "unknown key", { challenge: INVALID_TOKEN });
+    if (row === undefined) throw new Refusal("unauthenticated", "unknown key", { challenge: invalid });
     const dead = DEAD[row.status];
-    if (dead !== undefined) throw new Refusal(dead.code, dead.text, { challenge: INVALID_TOKEN });
-    return { keyId: row.key_id, creatorId: row.creator, scopes: row.scopes };
+    if (dead !== undefined) throw new Refusal(dead.code, dead.text, { challenge: invalid });
+    return { kind: "api_key", keyId: row.key_id, creatorId: row.creator, scopes: row.scopes };
   };
 }

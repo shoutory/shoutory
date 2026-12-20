@@ -4,6 +4,8 @@ export const AUDIT_ACTIONS = [
   "api_key.created",
   "api_key.reassigned",
   "api_key.revoked",
+  "oauth.grant_created",
+  "oauth.grant_revoked",
   "approval.decided",
   "approval.owner_override_changed",
   "approval.owner_override_used",

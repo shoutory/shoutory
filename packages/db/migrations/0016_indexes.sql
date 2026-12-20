@@ -239,6 +239,22 @@ CREATE INDEX workspace_members_user_idx ON app.workspace_members USING btree (us
 
 CREATE INDEX account_user_id_idx ON auth.account USING btree (user_id);
 
+CREATE INDEX oauth_access_token_owner_idx ON auth.oauth_access_token USING btree (client_id, user_id);
+
+CREATE INDEX oauth_access_token_refresh_idx ON auth.oauth_access_token USING btree (refresh_id);
+
+CREATE INDEX oauth_access_token_expires_idx ON auth.oauth_access_token USING btree (expires_at);
+
+CREATE INDEX oauth_client_resource_resource_idx ON auth.oauth_client_resource USING btree (resource_id);
+
+CREATE INDEX oauth_client_user_idx ON auth.oauth_client USING btree (user_id);
+
+CREATE INDEX oauth_consent_user_idx ON auth.oauth_consent USING btree (user_id);
+
+CREATE INDEX oauth_refresh_token_owner_idx ON auth.oauth_refresh_token USING btree (client_id, user_id);
+
+CREATE INDEX oauth_refresh_token_expires_idx ON auth.oauth_refresh_token USING btree (expires_at);
+
 CREATE INDEX session_user_id_idx ON auth.session USING btree (user_id);
 
 CREATE INDEX two_factor_user_id_idx ON auth.two_factor USING btree (user_id);

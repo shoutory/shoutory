@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   click,
@@ -12,7 +12,11 @@ import {
   type,
 } from "../../test/support/app";
 
-afterEach(closeApp);
+afterEach(() => {
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  closeApp();
+});
 
 const TOKEN = "link-token-4f9a1c";
 const field = (host: ParentNode, name: string) =>
@@ -146,6 +150,22 @@ describe("the sign-in link page", () => {
       expect(host.textContent).toContain(words);
     },
   );
+
+  it("asking for a link from an app's authorization request remembers its authorize address, and the link goes back to it", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    const query = "client_id=app-1&redirect_uri=https%3A%2F%2Fc.example.test%2Fcb&sig=s";
+    stubApi();
+    const asking = await openApp(`/sign-in?${query}`);
+    click(asking.host.querySelector('[data-testid="sign-in-by-link"]') as HTMLElement);
+    await settle();
+    fill(asking.host, "email", "person@example.test");
+    click(byText(asking.host, "button", "Send the link"));
+    await settle();
+    closeApp();
+    const { host } = await open();
+    await press(host);
+    expect(assign).toHaveBeenCalledWith(`/api/auth/oauth2/authorize?${query}`);
+  });
 
   it("goes to the code step when the account has a second factor", async () => {
     const { host, router } = await open({ magicConfirm: () => json({ twoFactorRedirect: true }) });

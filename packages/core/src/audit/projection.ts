@@ -21,6 +21,8 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "api_key.created": ["scopes", "expires_at"],
   "api_key.reassigned": FROM_TO,
   "api_key.revoked": NONE,
+  "oauth.grant_created": ["client_id", "scopes"],
+  "oauth.grant_revoked": ["client_id"],
   "approval.decided": [...POST, "decision", "step_no", "outcome", "portal_grant_id"],
   "approval.owner_override_changed": NONE,
   "approval.owner_override_used": POST,

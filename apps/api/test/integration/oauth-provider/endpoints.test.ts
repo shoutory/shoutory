@@ -1,0 +1,93 @@
+import { SCOPES } from "@shoutory/core/authz/scopes";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  API,
+  approve,
+  authorize,
+  form,
+  ISSUER,
+  MCP,
+  type OAuthWorld,
+  raw,
+  seedClient,
+  startOAuthWorld,
+} from "../../support/oauth-world.js";
+
+let w: OAuthWorld;
+let clientId: string;
+beforeAll(async () => {
+  w = await startOAuthWorld();
+  clientId = await seedClient(w);
+}, 90_000);
+afterAll(() => w.fx.close());
+
+describe("the metadata documents", () => {
+  it.each([
+    ["the API", "/.well-known/oauth-protected-resource/api/v1", API],
+    ["the MCP server", "/.well-known/oauth-protected-resource/mcp", MCP],
+  ])("%s names itself, the one authorization server and the scopes", async (_name, path, resource) => {
+    const answer = await raw(w, path);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({
+      resource,
+      authorization_servers: [ISSUER],
+      scopes_supported: [...SCOPES],
+      bearer_methods_supported: ["header"],
+    });
+  });
+});
+
+describe("the authorization request and its answer", () => {
+  it.each([
+    ["no resource", null],
+    ["another origin", "https://evil.example.test/api/v1"],
+    ["a trailing slash", `${API}/`],
+    ["a path under the audience", `${API}/workspaces`],
+  ])("%s is refused and shows no consent", async (_name, resource) => {
+    const answer = await authorize(w, w.owner, { clientId, resource });
+    expect(answer.status).toBe(400);
+    expect(answer.headers.get("location")).toBeNull();
+  });
+
+  it("the code comes back with the issuer", async () => {
+    const approved = await approve(w, w.owner, { clientId, workspaceIds: [w.wsA] });
+    expect([approved.code === "", approved.iss]).toEqual([false, ISSUER]);
+  });
+});
+
+describe("the token endpoint", () => {
+  const peer = { incoming: { socket: { remoteAddress: "198.51.100.201" } } };
+  const post = (init: RequestInit) => w.fx.app.request("/api/auth/oauth2/token", init, peer);
+
+  it.each([
+    ["a JSON body", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }, 415],
+    ["a body over the limit", { ...form({ grant_type: "x".repeat(9000) }) }, 413],
+  ])("refuses %s", async (_name, init, status) => {
+    expect((await post(init)).status).toBe(status);
+  });
+
+  it("a cookie sent with the request is not read, and the answer is never cached", async () => {
+    const answer = await post({
+      ...form({ grant_type: "authorization_code", client_id: clientId }),
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: w.owner.cookie },
+    });
+    expect([answer.status, answer.headers.get("cache-control"), answer.headers.get("set-cookie")]).toEqual([
+      400,
+      "no-store",
+      null,
+    ]);
+  });
+
+  it("answers 429 to an address that spends its bucket", async () => {
+    const own = { incoming: { socket: { remoteAddress: "198.51.100.202" } } };
+    const statuses: number[] = [];
+    let last: Response | undefined;
+    for (let i = 0; i < 61; i++) {
+      last = await w.fx.app.request("/api/auth/oauth2/token", form({ grant_type: "bad" }), own);
+      statuses.push(last.status);
+    }
+    expect(statuses.slice(0, 60).every((s) => s === 400)).toBe(true);
+    expect(statuses[60]).toBe(429);
+    expect(Number(last?.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+});

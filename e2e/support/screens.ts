@@ -364,6 +364,33 @@ const API_KEY_ROW = {
   revoked_at: null,
   last_used_at: null,
 };
+const CONNECTED_APPS = [
+  {
+    client_id: "e2e-app",
+    name: "Claude Desktop",
+    publisher_host: "claude.example.test",
+    verified: false,
+    grants: [
+      {
+        id: "0190a000-0000-7000-8000-0000000000a1",
+        workspace_id: "0190a000-0000-7000-8000-0000000000a2",
+        workspace_name: "Acme Page",
+        user_id: "0190a000-0000-7000-8000-0000000000a3",
+        user_name: "Founder",
+        scopes: ["posts:read", "posts:create", "offline_access"],
+        granted_at: "2026-12-01T10:00:00.000Z",
+        last_used_at: "2026-12-05T09:30:00.000Z",
+      },
+    ],
+  },
+];
+const CONSENT_DISPLAY = {
+  client_id: "e2e-app",
+  name: "Claude Desktop",
+  publisher_host: "claude.example.test",
+  verified: false,
+  scopes: ["posts:read", "posts:create", "offline_access"],
+};
 const API_KEYS = [
   {
     ...API_KEY_ROW,
@@ -1037,6 +1064,32 @@ const REQUEST_ANSWER = {
   ],
 };
 
+// The consent screen lists every workspace of the founder, and other specs seed those with random names. The list is
+// answered with two fixed ones built on the first real row, so the picture is the same every run.
+async function fixConsentWorkspaces(page: Page): Promise<void> {
+  await page.route(/\/api\/v1\/workspaces\?/, async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { data: Record<string, unknown>[]; meta?: Record<string, unknown> };
+    const [first] = body.data;
+    if (!first) return route.fulfill({ response: answer, json: body });
+    const named = (n: number, name: string) => ({
+      ...first,
+      id: `0190a000-0000-7000-8000-0000000000c${n}`,
+      slug: `acme-${n}`,
+      name,
+      role: "owner",
+      role_name: "Owner",
+      archived_at: null,
+      avatar: null,
+    });
+    const data = [named(1, "Acme Page"), named(2, "Acme Blog")];
+    return route.fulfill({
+      response: answer,
+      json: { ...body, data, meta: { ...body.meta, next_cursor: null } },
+    });
+  });
+}
+
 // The image's workspace is a personal one, which has no approvals, so its list answer says it is shared.
 async function shareInList(page: Page, workspace: string): Promise<void> {
   await page.route(/\/api\/v1\/workspaces\?/, async (route) => {
@@ -1690,6 +1743,42 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   founder("two-factor-setup", "/account/security/two-factor", () => "/account/security/two-factor"),
+  {
+    id: "connected-apps",
+    pattern: "/account/connected-apps",
+    audience: "founder",
+    scrollRegions: ["connected-apps-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === "/api/me/connected-apps",
+        (route) =>
+          route.fulfill({
+            json: {
+              data:
+                new URL(route.request().url()).searchParams.get("scope") === "workspace"
+                  ? []
+                  : CONNECTED_APPS,
+              meta: { next_cursor: null },
+            },
+          }),
+      );
+      await visit(() => "/account/connected-apps")(page, context);
+    },
+  },
+  {
+    id: "oauth-consent",
+    pattern: "/oauth/consent",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === "/api/oauth/client-display",
+        (route) => route.fulfill({ json: { data: CONSENT_DISPLAY } }),
+      );
+      await fixConsentWorkspaces(page);
+      await visit(() => "/oauth/consent?client_id=e2e-app&scope=posts%3Aread&sig=e2e")(page, context);
+    },
+  },
   founder("workspace", "/w/:ws", (c) => `/w/${c.workspace}`),
   {
     id: "archived-workspace",

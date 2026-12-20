@@ -10,7 +10,16 @@ import {
 const env = readTestEnv();
 
 // The identity tables sit on the row-security allowlist, so the grants are the whole defence.
-const TABLES = ["user", "session", "account", "verification", "two_factor"] as const;
+const IDENTITY_TABLES = ["user", "session", "account", "verification", "two_factor"] as const;
+const OAUTH_TABLES = [
+  "oauth_client",
+  "oauth_resource",
+  "oauth_client_resource",
+  "oauth_access_token",
+  "oauth_refresh_token",
+  "oauth_consent",
+] as const;
+const TABLES = [...IDENTITY_TABLES, ...OAUTH_TABLES] as const;
 const PRIVILEGES = [
   "SELECT",
   "INSERT",
@@ -31,8 +40,8 @@ const MATRIX: Record<string, string[]> = {
   shoutory_owner: [...PRIVILEGES],
 };
 
-// The retention purge (purge_expired) is the one thing that deletes from three identity tables, and only as the definer.
-const DEFINER_DELETES = ["user", "session", "verification"];
+// The retention purge (purge_expired) is the one thing that deletes from these tables, and only as the definer.
+const DEFINER_DELETES = ["user", "session", "verification", "oauth_access_token", "oauth_refresh_token"];
 
 // `user` is a reserved word: it is the one name that must be quoted.
 const qualified = (table: string): string => (table === "user" ? 'auth."user"' : `auth.${table}`);
@@ -68,7 +77,7 @@ async function ownershipViolations(pool: Pool): Promise<string[]> {
   );
   const expected = [...TABLES].sort().map((relname) => ({ relname, owner: "shoutory_owner" }));
   if (JSON.stringify(tables.rows) !== JSON.stringify(expected)) {
-    found.push("auth tables are not the five owned by the owner");
+    found.push("auth tables are not the identity and OAuth tables owned by the owner");
   }
   return found;
 }

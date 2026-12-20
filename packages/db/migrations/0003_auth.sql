@@ -263,6 +263,136 @@ CREATE TABLE auth.verification (
 
 ALTER TABLE auth.verification OWNER TO shoutory_owner;
 
+CREATE TABLE auth.oauth_client (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    client_id text NOT NULL,
+    client_secret text,
+    client_discovery_id text,
+    disabled boolean DEFAULT false,
+    skip_consent boolean,
+    enable_end_session boolean,
+    subject_type text,
+    scopes text[],
+    client_credentials_scopes text[],
+    user_id uuid,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    name text,
+    uri text,
+    icon text,
+    contacts text[],
+    tos text,
+    policy text,
+    software_id text,
+    software_version text,
+    software_statement text,
+    redirect_uris text[] NOT NULL,
+    post_logout_redirect_uris text[],
+    backchannel_logout_uri text,
+    backchannel_logout_session_required boolean,
+    token_endpoint_auth_method text,
+    application_type text,
+    jwks text,
+    jwks_uri text,
+    grant_types text[],
+    response_types text[],
+    require_pkce boolean,
+    dpop_bound_access_tokens boolean DEFAULT false,
+    reference_id text,
+    metadata jsonb,
+    registration_kind text DEFAULT 'manual' NOT NULL,
+    CONSTRAINT oauth_client_registration_kind_check CHECK (registration_kind IN ('cimd', 'dcr', 'manual'))
+);
+
+ALTER TABLE auth.oauth_client OWNER TO shoutory_owner;
+
+CREATE TABLE auth.oauth_resource (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    identifier text NOT NULL,
+    name text NOT NULL,
+    access_token_ttl integer,
+    refresh_token_ttl integer,
+    signing_algorithm text,
+    signing_key_id text,
+    allowed_scopes text[],
+    custom_claims jsonb,
+    dpop_bound_access_tokens_required boolean DEFAULT false,
+    disabled boolean DEFAULT false,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
+    policy_version integer DEFAULT 1,
+    metadata jsonb
+);
+
+ALTER TABLE auth.oauth_resource OWNER TO shoutory_owner;
+
+CREATE TABLE auth.oauth_client_resource (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    client_id text NOT NULL,
+    resource_id text NOT NULL,
+    metadata jsonb,
+    created_at timestamp with time zone DEFAULT now()
+);
+
+ALTER TABLE auth.oauth_client_resource OWNER TO shoutory_owner;
+
+CREATE TABLE auth.oauth_refresh_token (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    token text NOT NULL,
+    client_id text NOT NULL,
+    session_id uuid,
+    user_id uuid NOT NULL,
+    reference_id text,
+    authorization_code_id text,
+    resources text[],
+    requested_user_info_claims text[],
+    expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now(),
+    revoked timestamp with time zone,
+    rotated_at timestamp with time zone,
+    rotation_replay_response text,
+    rotation_replay_expires_at timestamp with time zone,
+    auth_time timestamp with time zone,
+    confirmation jsonb,
+    scopes text[] NOT NULL
+);
+
+ALTER TABLE auth.oauth_refresh_token OWNER TO shoutory_owner;
+
+CREATE TABLE auth.oauth_access_token (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    token text,
+    client_id text NOT NULL,
+    session_id uuid,
+    user_id uuid,
+    reference_id text,
+    authorization_code_id text,
+    resources text[],
+    requested_user_info_claims text[],
+    refresh_id uuid,
+    expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now(),
+    revoked timestamp with time zone,
+    confirmation jsonb,
+    scopes text[] NOT NULL
+);
+
+ALTER TABLE auth.oauth_access_token OWNER TO shoutory_owner;
+
+CREATE TABLE auth.oauth_consent (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    client_id text NOT NULL,
+    user_id uuid,
+    reference_id text,
+    resources text[],
+    requested_user_info_claims text[],
+    scopes text[] NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now()
+);
+
+ALTER TABLE auth.oauth_consent OWNER TO shoutory_owner;
+
 ALTER TABLE ONLY app.user_profiles
     ADD CONSTRAINT user_profiles_pkey PRIMARY KEY (user_id);
 
@@ -289,6 +419,42 @@ ALTER TABLE ONLY auth.verification
 
 CREATE UNIQUE INDEX account_provider_account_key ON auth.account USING btree (provider_id, account_id);
 
+ALTER TABLE ONLY auth.oauth_client
+    ADD CONSTRAINT oauth_client_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.oauth_client
+    ADD CONSTRAINT oauth_client_client_id_key UNIQUE (client_id);
+
+ALTER TABLE ONLY auth.oauth_resource
+    ADD CONSTRAINT oauth_resource_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.oauth_resource
+    ADD CONSTRAINT oauth_resource_identifier_key UNIQUE (identifier);
+
+ALTER TABLE ONLY auth.oauth_client_resource
+    ADD CONSTRAINT oauth_client_resource_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.oauth_client_resource
+    ADD CONSTRAINT oauth_client_resource_pair_key UNIQUE (client_id, resource_id);
+
+ALTER TABLE ONLY auth.oauth_refresh_token
+    ADD CONSTRAINT oauth_refresh_token_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.oauth_refresh_token
+    ADD CONSTRAINT oauth_refresh_token_token_key UNIQUE (token);
+
+ALTER TABLE ONLY auth.oauth_access_token
+    ADD CONSTRAINT oauth_access_token_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.oauth_access_token
+    ADD CONSTRAINT oauth_access_token_token_key UNIQUE (token);
+
+ALTER TABLE ONLY auth.oauth_consent
+    ADD CONSTRAINT oauth_consent_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY auth.oauth_consent
+    ADD CONSTRAINT oauth_consent_client_user_key UNIQUE NULLS NOT DISTINCT (client_id, user_id, reference_id);
+
 ALTER TABLE ONLY app.session_step_ups
     ADD CONSTRAINT session_step_ups_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
 
@@ -303,6 +469,42 @@ ALTER TABLE ONLY auth.session
 
 ALTER TABLE ONLY auth.two_factor
     ADD CONSTRAINT two_factor_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_client
+    ADD CONSTRAINT oauth_client_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY auth.oauth_client_resource
+    ADD CONSTRAINT oauth_client_resource_client_fkey FOREIGN KEY (client_id) REFERENCES auth.oauth_client(client_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_client_resource
+    ADD CONSTRAINT oauth_client_resource_resource_fkey FOREIGN KEY (resource_id) REFERENCES auth.oauth_resource(identifier) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_refresh_token
+    ADD CONSTRAINT oauth_refresh_token_client_fkey FOREIGN KEY (client_id) REFERENCES auth.oauth_client(client_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_refresh_token
+    ADD CONSTRAINT oauth_refresh_token_session_fkey FOREIGN KEY (session_id) REFERENCES auth.session(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY auth.oauth_refresh_token
+    ADD CONSTRAINT oauth_refresh_token_user_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_access_token
+    ADD CONSTRAINT oauth_access_token_client_fkey FOREIGN KEY (client_id) REFERENCES auth.oauth_client(client_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_access_token
+    ADD CONSTRAINT oauth_access_token_session_fkey FOREIGN KEY (session_id) REFERENCES auth.session(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY auth.oauth_access_token
+    ADD CONSTRAINT oauth_access_token_user_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_access_token
+    ADD CONSTRAINT oauth_access_token_refresh_fkey FOREIGN KEY (refresh_id) REFERENCES auth.oauth_refresh_token(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_consent
+    ADD CONSTRAINT oauth_consent_client_fkey FOREIGN KEY (client_id) REFERENCES auth.oauth_client(client_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY auth.oauth_consent
+    ADD CONSTRAINT oauth_consent_user_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
 
 ALTER TABLE app.session_step_ups ENABLE ROW LEVEL SECURITY;
 
@@ -404,3 +606,20 @@ GRANT DELETE ON TABLE auth.verification TO shoutory_definer;
 GRANT SELECT(id) ON TABLE auth.verification TO shoutory_definer;
 
 GRANT SELECT(expires_at) ON TABLE auth.verification TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_client TO shoutory_auth;
+GRANT SELECT(client_id, scopes, disabled, name, uri, icon, registration_kind) ON TABLE auth.oauth_client TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_resource TO shoutory_auth;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_client_resource TO shoutory_auth;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_refresh_token TO shoutory_auth;
+GRANT SELECT(id, client_id, user_id, revoked, expires_at),UPDATE(revoked) ON TABLE auth.oauth_refresh_token TO shoutory_definer;
+GRANT DELETE ON TABLE auth.oauth_refresh_token TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_access_token TO shoutory_auth;
+GRANT SELECT(id, token, client_id, user_id, resources, scopes, expires_at, revoked),UPDATE(revoked) ON TABLE auth.oauth_access_token TO shoutory_definer;
+GRANT DELETE ON TABLE auth.oauth_access_token TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_consent TO shoutory_auth;

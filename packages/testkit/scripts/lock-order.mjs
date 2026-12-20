@@ -15,7 +15,7 @@ export const RANKS = new Map([
   ...["organizations", "workspaces"].map((table) => [table, 1.5]),
   // The claim of a bot is taken before anything else of a connect, and a challenge after the credentials it ends with.
   // A key is created, revoked and reassigned under the workspace rows it reaches; its reach rows follow it.
-  ...["api_keys", "api_key_workspaces"].map((table) => [table, 1.55]),
+  ...["api_keys", "api_key_workspaces", "oauth_workspace_grants"].map((table) => [table, 1.55]),
   ["sso_providers", 1.6],
   ["bot_claims", 1.7],
   ["recurrence_rules", 1.8],

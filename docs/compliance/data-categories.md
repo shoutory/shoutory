@@ -36,6 +36,12 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `auth.session` | `account` |
 | `auth.two_factor` | `account` |
 | `auth.verification` | `account` |
+| `auth.oauth_client` | `account` |
+| `auth.oauth_resource` | `none` |
+| `auth.oauth_client_resource` | `none` |
+| `auth.oauth_access_token` | `account` |
+| `auth.oauth_refresh_token` | `account` |
+| `auth.oauth_consent` | `account` |
 | `app.user_profiles` | `account` |
 | `app.session_step_ups` | `account` |
 | `app.instance_admins` | `account` |
@@ -118,6 +124,7 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.idempotency_keys` | `content` |
 | `app.channel_credentials` | `channel-credentials` |
 | `app.oauth_flows` | `channel-credentials` |
+| `app.oauth_workspace_grants` | `account` |
 | `app.channels` | `platform-data` |
 | `app.operation_evidence` | `platform-data` |
 | `app.audit_logs` | `audit` |

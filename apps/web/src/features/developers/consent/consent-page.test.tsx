@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  click,
+  closeApp,
+  json,
+  openApp,
+  pageOf,
+  refusal,
+  settle,
+  stubApi,
+  WORKSPACES,
+} from "../../../../test/support/app";
+
+// The consent screen: the app is named and labelled, the scopes are in plain words, nothing is sent until a person
+// presses a button, and an invalid or expired request is explained without any redirect.
+const QUERY = "response_type=code&client_id=app-1&scope=posts%3Aread+offline_access&exp=4102444800&sig=abc";
+const CALLBACK = "https://client.example.test/callback?code=code-1&iss=https%3A%2F%2Fapp.example.test";
+const DISPLAY = {
+  client_id: "app-1",
+  name: "Claude Desktop",
+  publisher_host: "claude.example.test",
+  verified: false,
+  scopes: ["posts:read", "offline_access"],
+};
+
+type Call = { path: string; body: unknown };
+interface Setup {
+  display?: () => Response;
+  consent?: () => Response;
+  workspaces?: () => Response;
+}
+
+function stub(setup: Setup = {}) {
+  stubApi({ workspaces: setup.workspaces ?? pageOf(WORKSPACES) });
+  const calls: Call[] = [];
+  const inner = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, init?: RequestInit) => {
+      const { pathname } = new URL(path, "http://same-origin.invalid");
+      if (pathname === "/api/oauth/client-display") {
+        calls.push({ path, body: undefined });
+        return Promise.resolve((setup.display ?? (() => json({ data: DISPLAY })))());
+      }
+      if (pathname === "/api/auth/oauth2/consent") {
+        calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        return Promise.resolve((setup.consent ?? (() => json({ url: CALLBACK })))());
+      }
+      return inner(path, init);
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  closeApp();
+});
+
+const spyAssign = () => vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const open = (query = QUERY, locale: "en" | "ar" = "en") => openApp(`/oauth/consent?${query}`, locale);
+const isHeld = (id: string) => byId(id)?.getAttribute("aria-disabled") === "true";
+
+describe("the consent screen", () => {
+  it("names the app, its publisher and that it is not verified, and lists the scopes in plain words", async () => {
+    stub();
+    const { host } = await open();
+    expect(host.querySelector("h1")?.textContent).toBe("Allow Claude Desktop to use Shoutory for you?");
+    expect(byId("consent-publisher")?.textContent).toContain("Published by claude.example.test");
+    expect(byId("consent-unverified")?.textContent).toContain("Not verified");
+    expect(byId("consent-scopes")?.textContent).toBe("Read postsStay connected until you remove it");
+  });
+
+  it("sends nothing until a button is pressed, then sends the signed request and the chosen workspaces only", async () => {
+    const calls = stub();
+    const assign = spyAssign();
+    await open();
+    expect(calls.filter((call) => call.path.includes("consent"))).toEqual([]);
+    expect(isHeld("consent-allow")).toBe(true);
+    click(byId("consent-workspace-w2") as HTMLElement);
+    await settle();
+    expect(isHeld("consent-allow")).toBe(false);
+    click(byId("consent-allow") as HTMLElement);
+    await settle();
+    const sent = calls.find((call) => call.path === "/api/auth/oauth2/consent");
+    expect(sent?.body).toEqual({ accept: true, oauth_query: QUERY, workspace_ids: ["w2"] });
+    expect(assign).toHaveBeenCalledWith(CALLBACK);
+  });
+
+  it("Deny sends no workspace and follows the answer", async () => {
+    const calls = stub();
+    const assign = spyAssign();
+    await open();
+    expect(isHeld("consent-deny")).toBe(false);
+    click(byId("consent-deny") as HTMLElement);
+    await settle();
+    expect(calls.find((call) => call.path === "/api/auth/oauth2/consent")?.body).toEqual({
+      accept: false,
+      oauth_query: QUERY,
+    });
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the consent screen for different people", () => {
+  it("a person with one workspace sees no chooser and shares that workspace", async () => {
+    const calls = stub({ workspaces: pageOf([WORKSPACES[0]]) });
+    spyAssign();
+    await open();
+    expect(byId("consent-one-workspace")?.textContent).toBe("Workspace: Acme One");
+    click(byId("consent-allow") as HTMLElement);
+    await settle();
+    expect(calls.at(-1)?.body).toMatchObject({ workspace_ids: ["w1"] });
+  });
+
+  it("a person with no workspace can only deny", async () => {
+    stub({ workspaces: pageOf([]) });
+    await open();
+    expect(byId("consent-no-workspace")).not.toBeNull();
+    expect(isHeld("consent-allow")).toBe(true);
+    expect(isHeld("consent-deny")).toBe(false);
+  });
+
+  it("a refused approval stays on the page with the reason, and follows nothing", async () => {
+    stub({ consent: () => refusal("validation_failed", 400) });
+    const assign = spyAssign();
+    const { host } = await open();
+    click(byId("consent-workspace-w1") as HTMLElement);
+    click(byId("consent-allow") as HTMLElement);
+    await settle();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("The connection was not made");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a script address", "javascript:alert(1)"],
+    ["a data address", "data:text/html,x"],
+    ["no address", "not an address"],
+  ])("never follows %s from the answer", async (_name, url) => {
+    stub({ consent: () => json({ url }) });
+    const assign = spyAssign();
+    const { host } = await open();
+    click(byId("consent-workspace-w1") as HTMLElement);
+    click(byId("consent-allow") as HTMLElement);
+    await settle();
+    expect(assign).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe("an invalid request", () => {
+  it.each([
+    ["has no signature", "client_id=app-1&scope=posts%3Aread", undefined, 0],
+    ["names an unknown app", QUERY, () => refusal("not_found", 404), 1],
+    ["fails its signature or has expired", QUERY, () => json({ data: { ...DISPLAY, scopes: null } }), 1],
+  ])("that %s is explained, with no buttons and no address echoed", async (_name, query, display, reads) => {
+    const calls = stub(display ? { display } : {});
+    const { host } = await open(query);
+    expect(host.querySelector("h1")?.textContent).toBe("This request cannot be used");
+    expect(byId("consent-allow")).toBeNull();
+    expect(host.textContent).not.toContain("redirect");
+    expect(calls).toHaveLength(reads);
+  });
+});
+
+describe("in Arabic", () => {
+  it("shows the screen in Arabic with the app name isolated", async () => {
+    stub();
+    const { host } = await open(QUERY, "ar");
+    expect(host.querySelector("h1")?.textContent).toContain("Claude Desktop");
+    expect(host.querySelector("h1")?.textContent).toContain("هل تسمح");
+    expect(byId("consent-allow")?.textContent).toBe("السماح");
+    expect(byId("consent-deny")?.textContent).toBe("الرفض");
+    expect(byId("consent-scopes")?.textContent).toContain("البقاء متصلًا");
+  });
+});

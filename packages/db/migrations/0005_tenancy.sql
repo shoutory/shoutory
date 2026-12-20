@@ -225,6 +225,7 @@ DECLARE
   held text[];
   target record;
   org uuid;
+  grants_ended jsonb;
 BEGIN
   PERFORM set_config('app.job_purpose', 'member_remove', true);
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
@@ -250,8 +251,13 @@ BEGIN
   END IF;
   DELETE FROM app.workspace_members AS m WHERE m.id = target.id;
   PERFORM app.api_keys_revoke_orphaned(member_remove.user_id, member_remove.workspace_id);
+  grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
+    FROM app.revoke_member_oauth_grants(member_remove.user_id, member_remove.workspace_id, NULL) AS r);
   PERFORM app.approval_recheck_deciders(member_remove.workspace_id);
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = member_remove.workspace_id;
+  PERFORM app.audit_append(member_remove.workspace_id, org, 'user', caller::text, 'oauth.grant_revoked', 'oauth_grant',
+      e.grant_id::text, member_remove.request_id, member_remove.ip_hmac, jsonb_build_object('client_id', e.client_id))
+    FROM jsonb_to_recordset(grants_ended) AS e (grant_id uuid, client_id text);
   PERFORM app.audit_append(member_remove.workspace_id, org, 'user', caller::text,
     CASE WHEN leaving THEN 'member.left' ELSE 'member.removed' END, 'member', member_remove.user_id::text,
     member_remove.request_id, member_remove.ip_hmac, jsonb_build_object('role', target.key));
@@ -697,6 +703,7 @@ DECLARE
   spaces uuid[];
   space uuid;
   held_key text;
+  grants_ended jsonb;
 BEGIN
   PERFORM set_config('app.job_purpose', 'organization_member_remove', true);
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
@@ -743,6 +750,8 @@ BEGIN
     END IF;
   END LOOP;
   PERFORM app.api_keys_revoke_all(organization_member_remove.user_id, organization_member_remove.organization_id);
+  grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
+    FROM app.revoke_member_oauth_grants(organization_member_remove.user_id, NULL, organization_member_remove.organization_id) AS r);
   -- In each workspace the person leaves exactly as a workspace removal or a leave does: the row goes, the open
   -- requests ask again whether their step still has someone, and the workspace's own log records it.
   FOREACH space IN ARRAY spaces LOOP
@@ -766,6 +775,10 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'organization_member_remove', true);
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (NULL, 'auth.sessions_revoke', jsonb_build_object('user_id', organization_member_remove.user_id));
+  PERFORM app.audit_append(e.workspace_id, organization_member_remove.organization_id, 'user', caller::text,
+      'oauth.grant_revoked', 'oauth_grant', e.grant_id::text, organization_member_remove.request_id,
+      organization_member_remove.ip_hmac, jsonb_build_object('client_id', e.client_id))
+    FROM jsonb_to_recordset(grants_ended) AS e (grant_id uuid, client_id text, workspace_id uuid);
   PERFORM app.audit_append(NULL, organization_member_remove.organization_id, 'user', caller::text,
     'organization.member_removed', 'member', organization_member_remove.user_id::text,
     organization_member_remove.request_id, organization_member_remove.ip_hmac,
@@ -1024,11 +1037,13 @@ DECLARE
   by_user constant boolean := app.principal_kind() IS NOT DISTINCT FROM 'user';
   by_key constant boolean := app.principal_kind() IS NOT DISTINCT FROM 'service'
     AND app.service_kind() IS NOT DISTINCT FROM 'api_key';
+  by_grant constant boolean := app.principal_kind() IS NOT DISTINCT FROM 'service'
+    AND app.service_kind() IS NOT DISTINCT FROM 'oauth_client';
   reached record;
   seen integer := 0;
 BEGIN
   PERFORM set_config('app.job_purpose', 'resolve_workspace_access', true);
-  IF caller IS NULL OR NOT (by_user OR by_key) THEN
+  IF caller IS NULL OR NOT (by_user OR by_key OR by_grant) THEN
     RAISE EXCEPTION 'resolve_workspace_access refuses this caller' USING ERRCODE = '42501';
   END IF;
   FOR reached IN
@@ -1036,7 +1051,9 @@ BEGIN
            a.permissions AS perms
       FROM (SELECT u.* FROM app.user_access(caller) AS u WHERE by_user
             UNION ALL
-            SELECT k.* FROM app.api_key_access(caller) AS k WHERE by_key) AS a
+            SELECT k.* FROM app.api_key_access(caller) AS k WHERE by_key
+            UNION ALL
+            SELECT o.* FROM app.oauth_grant_access(caller) AS o WHERE by_grant) AS a
       ORDER BY a.workspace_id
       LIMIT 501
   LOOP
@@ -1066,12 +1083,15 @@ DECLARE
   caller constant uuid := app.principal_id();
 BEGIN
   IF caller IS NULL OR NOT (app.principal_kind() IS NOT DISTINCT FROM 'user'
-      OR (app.principal_kind() IS NOT DISTINCT FROM 'service' AND app.service_kind() IS NOT DISTINCT FROM 'api_key')) THEN
+      OR (app.principal_kind() IS NOT DISTINCT FROM 'service'
+        AND coalesce(app.service_kind(), '') = ANY (ARRAY['api_key', 'oauth_client']))) THEN
     RAISE EXCEPTION 'resolve_workspace_access_one refuses this caller' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'resolve_workspace_access', true);
   IF app.principal_kind() = 'user' THEN
     RETURN QUERY SELECT u.* FROM app.user_access(caller, resolve_workspace_access_one.ws) AS u LIMIT 1;
+  ELSIF app.service_kind() = 'oauth_client' THEN
+    RETURN QUERY SELECT o.* FROM app.oauth_grant_access(caller, resolve_workspace_access_one.ws) AS o LIMIT 1;
   ELSE
     RETURN QUERY SELECT k.* FROM app.api_key_access(caller, resolve_workspace_access_one.ws) AS k LIMIT 1;
   END IF;

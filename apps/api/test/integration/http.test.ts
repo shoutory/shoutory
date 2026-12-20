@@ -90,6 +90,9 @@ describe("readiness and health", () => {
       logger,
       auth: testAuth(pool, testKeys, logger, ORIGIN),
     });
+    // The authorization server plugin reads its resource rows once, in the background, at start; that is no probe query.
+    await vi.waitFor(() => expect(query).toHaveBeenCalled());
+    query.mockClear();
     const responses = await Promise.all(Array.from({ length: 20 }, () => get(app, "/readyz")));
     expect(responses.map((response) => response.status)).toEqual(Array(20).fill(200));
     // Migrations applied, key ids held, partition runway, outbox lag, workers, job lag.

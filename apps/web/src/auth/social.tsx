@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { type ZodType, z } from "zod";
 import { useLoad } from "../account/use-load";
 import { ApiError, httpsAddress, request } from "../http/client";
-import { safeReturnTo } from "../session/return-to";
+import { followReturn, safeReturnTo } from "../session/return-to";
 import { Button } from "../ui/button";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
@@ -46,7 +46,7 @@ export function rememberReturn(path: string): void {
   }
 }
 
-function takeReturn(): string | null {
+export function takeReturn(): string | null {
   try {
     const stored = sessionStorage.getItem(RETURN_KEY);
     sessionStorage.removeItem(RETURN_KEY);
@@ -195,7 +195,7 @@ export function SocialDonePage() {
   const [shown, setShown] = useState(false);
   useEffect(() => {
     setShown(true);
-    void navigate(safeReturnTo(takeReturn()), { replace: true });
+    void followReturn((to) => navigate(to, { replace: true }), safeReturnTo(takeReturn()));
   }, [navigate]);
   return (
     <AuthFrame title={<Trans id="auth.social.done.title">Finishing up</Trans>}>

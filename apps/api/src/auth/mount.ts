@@ -19,6 +19,7 @@ import {
   userIdByEmail,
 } from "./forward.js";
 import { LINK_HANDLERS } from "./link-handlers.js";
+import { FORM_BODY_BYTES, OAUTH_HANDLERS } from "./oauth-provider/handlers.js";
 import { AUTH_BASE, AUTH_PATHS } from "./paths.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.js";
 import { allowSignup } from "./signup-gate.js";
@@ -165,6 +166,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   ...LINK_HANDLERS,
   ...SOCIAL_HANDLERS,
   ...SSO_HANDLERS,
+  ...OAUTH_HANDLERS,
   [CALLBACK]: callback,
   [`POST ${AUTH_BASE}/sign-up/email`]: signUp,
   [`POST ${AUTH_BASE}/sign-in/email`]: signIn,
@@ -189,9 +191,9 @@ export function registerAuthRoutes(app: App, auth: AuthService): void {
       policy: row.policy,
       access: row.policy === "public" ? "none" : "user",
       cookieOnly: true,
-      ...(row.looseQuery
-        ? { looseQuery: true, query: z.object({}), params: z.strictObject({ id: z.string().max(32) }) }
-        : {}),
+      ...(row.looseQuery ? { looseQuery: true, query: z.object({}) } : {}),
+      ...(row.form ? { csrf: "none", formBody: { maxBytes: FORM_BODY_BYTES } } : {}),
+      ...(row.path.includes("{id}") ? { params: z.strictObject({ id: z.string().max(32) }) } : {}),
       ...(row.body ? { body: row.body } : {}),
       handler: ({ body, c, clientAddress, inUserTx }) =>
         handler({ auth, row, body: (body ?? {}) as Record<string, unknown>, c, ip: clientAddress, inUserTx }),

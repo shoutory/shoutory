@@ -259,6 +259,20 @@ REGISTRY["app.api_key_workspaces"] = {
   seed: [keyReach(KA, OA, WA), keyReach(KB, OB, WB)],
   insertForB: () => keyReach(KB, OB, WB),
 };
+const grantRow = (workspace: string, client: string) =>
+  `INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
+   VALUES ('${client}', '${UA}', '${workspace}', '{posts:read}')`;
+REGISTRY["app.oauth_workspace_grants"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    `INSERT INTO auth.oauth_client (client_id, redirect_uris) VALUES ('matrix-client-1', '{https://client.example.test/cb}')`,
+    grantRow(WA, "matrix-client-1"),
+    grantRow(WB, "matrix-client-1"),
+  ],
+  insertForB: () => grantRow(WB, "matrix-client-1"),
+};
 const CA = randomUUID();
 const CB = randomUUID();
 const channelRow = (id: string, workspace: string, account: string) =>
@@ -1173,6 +1187,7 @@ const SEED_ORDER = [
   "app.api_request_log",
   "app.api_keys",
   "app.api_key_workspaces",
+  "app.oauth_workspace_grants",
   "app.channels",
   "app.channel_capability_snapshots",
   "app.sync_cursors",

@@ -89,6 +89,8 @@ const TITLES = {
   notifications: msg({ id: "settings.notifications.title", message: "Notifications" }),
   roles: msg({ id: "roles.title", message: "Roles" }),
   apiKeys: msg({ id: "api_keys.title", message: "API keys" }),
+  connectedApps: msg({ id: "connected_apps.title", message: "Connected apps" }),
+  consent: msg({ id: "oauth.consent.page_title", message: "Connect an app" }),
   orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
@@ -357,12 +359,27 @@ export const routes: RouteObject[] = [
         lazy: lazyPage(() => import("./session/session-end"), "SessionLayout"),
         hydrateFallbackElement: <Pending />,
         children: [
+          // The one consent screen stands alone, with none of the app's navigation around it.
+          {
+            path: "oauth/consent",
+            handle: handle(TITLES.consent),
+            loader: shellLoader,
+            lazy: lazyPage(() => import("./features/developers/consent/consent-page"), "ConsentPage"),
+          },
           {
             id: SHELL_ROUTE_ID,
             loader: shellLoader,
             lazy: lazyPage(() => import("./shell/shell"), "Shell"),
             children: [
               { index: true, lazy: lazyPage(() => import("./shell/shell"), "StartPage") },
+              {
+                path: "account/connected-apps",
+                handle: handle(TITLES.connectedApps),
+                lazy: lazyPage(
+                  () => import("./features/developers/connected-apps/connected-apps-page"),
+                  "ConnectedAppsPage",
+                ),
+              },
               {
                 path: "account/profile",
                 handle: handle(TITLES.profile),

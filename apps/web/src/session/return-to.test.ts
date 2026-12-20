@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeReturnTo } from "./return-to";
+import { authorizeReturnOf, safeReturnTo } from "./return-to";
 
 describe("the return-to value", () => {
   it.each([
@@ -19,6 +19,25 @@ describe("the return-to value", () => {
 
   it("keeps a same-origin path with its query and fragment", () => {
     expect(safeReturnTo("/calendar/2026-11?view=week#top")).toBe("/calendar/2026-11?view=week#top");
+  });
+
+  it("keeps the server's authorize address with its encoded callback, and no other path with an encoded slash", () => {
+    const authorize =
+      "/api/auth/oauth2/authorize?client_id=a&redirect_uri=https%3A%2F%2Fc.example.test%2Fcb&sig=s";
+    expect(safeReturnTo(authorize)).toBe(authorize);
+    expect(safeReturnTo("/api/auth/other?redirect_uri=https%3A%2F%2Fc.example.test%2Fcb")).toBe("/");
+  });
+
+  it("keeps the authorize prefix only with a signature, so an unsigned address is no exception", () => {
+    expect(
+      safeReturnTo("/api/auth/oauth2/authorize?client_id=a&redirect_uri=https%3A%2F%2Fc.example.test"),
+    ).toBe("/");
+  });
+
+  it("builds the authorize return only from a request that carries a client and a signature", () => {
+    expect(authorizeReturnOf("?client_id=a&sig=s")).toBe("/api/auth/oauth2/authorize?client_id=a&sig=s");
+    expect(authorizeReturnOf("?client_id=a")).toBeNull();
+    expect(authorizeReturnOf("?sig=s")).toBeNull();
   });
 
   it("treats a missing value as the start page", () => {

@@ -33,6 +33,16 @@ describe("after the challenge succeeds (security floor)", () => {
   });
 });
 
+describe("after the challenge of an app's authorization request", () => {
+  it("goes back to the server's authorize address as a browser navigation", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    const authorize =
+      "/api/auth/oauth2/authorize?client_id=app-1&redirect_uri=https%3A%2F%2Fc.example.test%2Fcb&sig=s";
+    await verify(`/mfa?return-to=${encodeURIComponent(authorize)}`);
+    expect(assign).toHaveBeenCalledWith(authorize);
+  });
+});
+
 describe("the challenge failures", () => {
   it.each([
     ["a wrong code", "invalid_credentials", 401, /code is not right/i],

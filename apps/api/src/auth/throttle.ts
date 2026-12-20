@@ -43,7 +43,8 @@ type Scope =
   | "api_validate"
   | "cimd_fetch_host"
   | "cimd_fetch_global"
-  | "webhook_test";
+  | "webhook_test"
+  | "oauth_token_ip";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;
