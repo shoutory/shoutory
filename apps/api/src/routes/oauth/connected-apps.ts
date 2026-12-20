@@ -21,6 +21,8 @@ type DisplayRow = {
   name: string | null;
   uri: string | null;
   verified: boolean;
+  registration_kind: string;
+  first_redirect: string | null;
 };
 
 type GrantRow = {
@@ -36,17 +38,35 @@ type GrantRow = {
   scopes: string[];
   granted_at: Date;
   last_used_at: Date | null;
+  registration_kind: string;
+  first_redirect: string | null;
 };
 
-// Only the host of the app's own address is shown as its publisher, and only when it is a web address.
-function publisherHost(uri: string | null): string | null {
-  if (uri === null) return null;
+function hostOf(address: string | null, schemes: readonly string[]): string | null {
+  if (address === null) return null;
   try {
-    const url = new URL(uri);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.host : null;
+    const url = new URL(address);
+    return schemes.includes(url.protocol) ? url.hostname : null;
   } catch {
     return null;
   }
+}
+
+// What a person is shown to tell apps apart comes only from what Shoutory itself saw: a document client's host is the
+// address of its document, a registered app's is the host of its callback, and only an operator's client has its own address.
+function identityOf(
+  row: { registration_kind: string; first_redirect: string | null },
+  client: string,
+  uri: string | null,
+) {
+  return {
+    registration_kind: row.registration_kind,
+    publisher_host:
+      row.registration_kind === "cimd"
+        ? hostOf(client, ["https:"])
+        : hostOf(row.registration_kind === "manual" ? uri : null, ["https:", "http:"]),
+    redirect_host: hostOf(row.first_redirect, ["https:", "http:", "cursor:"]),
+  };
 }
 
 // An unknown, disabled and mistyped client answer the same, so the page cannot be used to list clients.
@@ -71,7 +91,7 @@ function registerDisplay(app: App, auth: AuthService): void {
           data: {
             client_id: query.client_id,
             name: row.name,
-            publisher_host: publisherHost(row.uri),
+            ...identityOf(row, query.client_id, row.uri),
             verified: row.verified,
             scopes,
           },
@@ -88,7 +108,7 @@ function groupsOf(rows: readonly GrantRow[]) {
     const group = groups.get(row.client_id) ?? {
       client_id: row.client_id,
       name: row.client_name,
-      publisher_host: publisherHost(row.client_uri),
+      ...identityOf(row, row.client_id, row.client_uri),
       verified: row.verified,
       grants: [],
     };

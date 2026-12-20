@@ -30,6 +30,8 @@ export interface AuthPath {
   readonly looseQuery?: boolean;
   /** A program calls it with a form body and no cookie (the OAuth token endpoint). */
   readonly form?: boolean;
+  /** A program calls it with a JSON body and no cookie (dynamic client registration); the handler reads the body. */
+  readonly json?: boolean;
 }
 
 const sessionOut = z.object({ user: userOut.extend({ id: z.string() }) });
@@ -200,6 +202,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
   { method: "GET", path: `${AUTH_BASE}/callback/{id}`, policy: "public", ours: true, looseQuery: true },
   { method: "GET", path: `${AUTH_BASE}/oauth2/authorize`, policy: "public", ours: false, looseQuery: true },
   { method: "POST", path: `${AUTH_BASE}/oauth2/token`, policy: "public", ours: false, form: true },
+  { method: "POST", path: `${AUTH_BASE}/oauth2/register`, policy: "public", ours: true, json: true },
   {
     method: "GET",
     path: `${AUTH_BASE}/.well-known/oauth-authorization-server`,

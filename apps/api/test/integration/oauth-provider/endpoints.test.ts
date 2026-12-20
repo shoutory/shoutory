@@ -37,6 +37,24 @@ describe("the metadata documents", () => {
   });
 });
 
+describe("the authorization server document", () => {
+  it.each([
+    ["issuer path", "/.well-known/oauth-authorization-server/api/auth"],
+    ["library path", "/api/auth/.well-known/oauth-authorization-server"],
+  ])(
+    "tells a client that registers itself where to register and that documents are read (%s)",
+    async (_n, path) => {
+      const answer = await raw(w, path);
+      expect(answer.status).toBe(200);
+      const metadata = (await answer.json()) as Record<string, unknown>;
+      expect([metadata.registration_endpoint, metadata.client_id_metadata_document_supported]).toEqual([
+        `${ISSUER}/oauth2/register`,
+        true,
+      ]);
+    },
+  );
+});
+
 describe("the authorization request and its answer", () => {
   it.each([
     ["no resource", null],

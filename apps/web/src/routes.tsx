@@ -89,8 +89,10 @@ const TITLES = {
   notifications: msg({ id: "settings.notifications.title", message: "Notifications" }),
   roles: msg({ id: "roles.title", message: "Roles" }),
   apiKeys: msg({ id: "api_keys.title", message: "API keys" }),
+  oauthApps: msg({ id: "oauth_apps.title", message: "OAuth apps" }),
   connectedApps: msg({ id: "connected_apps.title", message: "Connected apps" }),
   consent: msg({ id: "oauth.consent.page_title", message: "Connect an app" }),
+  appExpired: msg({ id: "oauth.expired.page_title", message: "App link expired" }),
   orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
@@ -348,6 +350,11 @@ export const routes: RouteObject[] = [
         lazy: lazyPage(() => import("./auth/invite"), "OrganizationInvitePage"),
       },
       { path: "session-expired", handle: handle(TITLES.sessionExpired), element: <SessionExpiredPage /> },
+      {
+        path: "oauth/expired",
+        handle: handle(TITLES.appExpired),
+        lazy: lazyPage(() => import("./features/developers/consent/expired-page"), "ExpiredRegistrationPage"),
+      },
       {
         path: "about",
         handle: handle(TITLES.about),
@@ -618,6 +625,14 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/api-keys",
                 handle: titled(TITLES.apiKeys, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 lazy: lazyPage(() => import("./features/developers/api-keys/api-keys-page"), "ApiKeysPage"),
+              },
+              {
+                path: "w/:ws/settings/oauth-apps",
+                handle: titled(TITLES.oauthApps, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(
+                  () => import("./features/developers/oauth-apps/oauth-apps-page"),
+                  "OAuthAppsPage",
+                ),
               },
               {
                 path: "w/:ws/settings/share-links",

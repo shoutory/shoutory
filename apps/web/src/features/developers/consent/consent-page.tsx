@@ -6,6 +6,7 @@ import { useLoad } from "../../../account/use-load";
 import { AuthFrame, useActions } from "../../../auth/auth-frame";
 import { ApiError, request } from "../../../http/client";
 import { changeCopy, Listed } from "../../../settings/member-actions";
+import { roleLabel } from "../../../settings/roles";
 import type { ShellData, Workspace } from "../../../shell/shell-data";
 import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
@@ -18,6 +19,7 @@ import {
   consentAnswer,
   displayPath,
   displaySchema,
+  runsOnOwnComputer,
   scopeWords,
   signedRequestOf,
 } from "./consent-data";
@@ -37,6 +39,22 @@ function Invalid() {
   );
 }
 
+// Where the app will be sent back to: the one place a stranger's app cannot choose its own words.
+function Callback({ host }: { host: string | null }) {
+  if (host === null) return null;
+  return (
+    <span data-testid="consent-callback">
+      {runsOnOwnComputer(host) ? (
+        <Trans id="oauth.consent.own_computer">It runs on your own computer.</Trans>
+      ) : (
+        <Trans id="oauth.consent.callback">
+          It sends you back to <DirText dir="ltr">{host}</DirText>
+        </Trans>
+      )}
+    </span>
+  );
+}
+
 function Publisher({ display }: { display: ClientDisplay }) {
   const host = display.publisher_host;
   return (
@@ -48,6 +66,7 @@ function Publisher({ display }: { display: ClientDisplay }) {
           Published by <DirText dir="ltr">{host}</DirText>
         </Trans>
       )}
+      <Callback host={display.redirect_host} />
       {display.verified ? null : (
         <strong className="text-text" data-testid="consent-unverified">
           <Trans id="oauth.consent.unverified">
@@ -85,6 +104,7 @@ function Chooser({
   value: string[];
   onChange: (next: string[]) => void;
 }) {
+  const { i18n } = useLingui();
   if (workspaces.length === 0) {
     return (
       <p data-testid="consent-no-workspace">
@@ -120,7 +140,7 @@ function Chooser({
           <span>
             <bdi>{workspace.name}</bdi>
             <span className="block text-sm text-text-muted">
-              <bdi>{workspace.role_name}</bdi>
+              <bdi>{roleLabel(i18n, workspace.role, workspace.role_name)}</bdi>
             </span>
           </span>
         </Checkbox>

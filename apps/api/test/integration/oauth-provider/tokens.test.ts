@@ -73,6 +73,20 @@ const setRole = (user: User, key: string) =>
     [w.wsA, user.id, key],
   );
 
+describe("a token request from a client that expired or never existed", () => {
+  it.each([
+    ["a purged client_id", true],
+    ["a client_id that never existed", false],
+  ])("answers invalid_client with 401 and says the registration expired for %s", async (_name, purge) => {
+    const clientId = purge ? await fresh() : "never-registered-client-canary-2";
+    if (purge) await sql("DELETE FROM auth.oauth_client WHERE client_id = $1", [clientId]);
+    const answer = await exchange(w, { clientId, code: "code-canary-1", verifier: "verifier-canary-1" });
+    expect([answer.status, answer.body.error]).toEqual([401, "invalid_client"]);
+    expect(String(answer.body.error_description)).toMatch(/registration.*expired.*register again/i);
+    expect(JSON.stringify(answer.body)).not.toContain(clientId);
+  });
+});
+
 describe("what a grant reaches by role", () => {
   it.each([
     ["a viewer asking for a write scope reads and cannot write", "viewer", async () => undefined, [200, 403]],

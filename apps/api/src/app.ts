@@ -62,6 +62,7 @@ import { registerNotices } from "./routes/notices/notices.js";
 import { registerNotificationPreferences } from "./routes/notices/preferences.js";
 import { registerNotificationTargets } from "./routes/notices/targets.js";
 import { registerConnectedApps } from "./routes/oauth/connected-apps.js";
+import { registerOAuthApps } from "./routes/oauth-apps/oauth-apps.js";
 import { registerOperations } from "./routes/operations/operations.js";
 import { registerBranding } from "./routes/organizations/branding.js";
 import { registerOrganizationDeletion } from "./routes/organizations/deletion.js";
@@ -348,6 +349,7 @@ function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
   registerRoles(app, auth);
   registerApiKeys(app, auth);
   registerConnectedApps(app, auth);
+  registerOAuthApps(app, auth);
 }
 
 export function createApp(options: AppOptions): App {

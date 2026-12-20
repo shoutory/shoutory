@@ -21,6 +21,11 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "api_key.created": ["scopes", "expires_at"],
   "api_key.reassigned": FROM_TO,
   "api_key.revoked": NONE,
+  // `kind` is one of the three registration kinds and `reason` one of two fixed error names: neither holds free text.
+  "oauth.client_refused": ["kind", "reason"],
+  "oauth.client_deleted": NONE,
+  "oauth.client_registered": ["kind"],
+  "oauth.client_updated": NONE,
   "oauth.grant_created": ["client_id", "scopes"],
   "oauth.grant_revoked": ["client_id"],
   "approval.decided": [...POST, "decision", "step_no", "outcome", "portal_grant_id"],

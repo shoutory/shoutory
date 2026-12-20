@@ -56,6 +56,52 @@ describe("the authorization request", () => {
   });
 });
 
+describe("an authorization request from a client that expired or never existed", () => {
+  const gone = async () => {
+    const id = await seedClient(w);
+    await w.fx.admin((a) => a.query("DELETE FROM auth.oauth_client WHERE client_id = $1", [id]));
+    return id;
+  };
+
+  it.each([
+    ["a purged client_id", gone],
+    ["a client_id that never existed", async () => "never-registered-client-canary-1"],
+  ])(
+    "lands on the expired-registration page of this origin for %s, with no redirect to the asker and nothing echoed",
+    async (_name, make) => {
+      const id = await make();
+      const uri = "https://evil-echo-canary.example.test/callback";
+      const answer = await authorize(w, w.owner, { clientId: id, redirectUri: uri });
+      const target = new URL(answer.headers.get("location") ?? "/", BASE);
+      const text = `${await answer.clone().text()}\n${answer.headers.get("location") ?? ""}`;
+      expect([answer.status, target.origin, target.pathname, target.search]).toEqual([
+        302,
+        BASE,
+        "/oauth/expired",
+        "",
+      ]);
+      for (const secret of [id, "evil-echo-canary", encodeURIComponent(uri)])
+        expect(text).not.toContain(secret);
+    },
+  );
+});
+
+describe("an authorization request from a client that is disabled", () => {
+  it("gets the standard error, not the expired-registration page", async () => {
+    const id = await seedClient(w);
+    await w.fx.admin((a) =>
+      a.query("UPDATE auth.oauth_client SET disabled = true WHERE client_id = $1", [id]),
+    );
+    const answer = await authorize(w, w.owner, { clientId: id });
+    const target = new URL(answer.headers.get("location") ?? "/", BASE);
+    expect([answer.status, target.pathname, target.searchParams.get("error")]).toEqual([
+      302,
+      "/api/auth/error",
+      "client_disabled",
+    ]);
+  });
+});
+
 describe("sign-in and PKCE on the authorization request", () => {
   it("an unauthenticated authorize goes to sign-in, with no open redirect", async () => {
     const answer = await authorize(w, undefined, { clientId });

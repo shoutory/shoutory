@@ -8,11 +8,16 @@ export const displaySchema = z.object({
   client_id: z.string(),
   name: z.string().nullable(),
   publisher_host: z.string().nullable(),
+  redirect_host: z.string().nullable(),
   verified: z.boolean(),
   // Nothing when the request's signature or expiry does not hold.
   scopes: z.array(z.string()).nullable(),
 });
 export type ClientDisplay = z.infer<typeof displaySchema>;
+
+// The three loopback names a callback on the person's own computer can use.
+const OWN_COMPUTER = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+export const runsOnOwnComputer = (host: string | null): boolean => host !== null && OWN_COMPUTER.has(host);
 
 export const consentAnswer = z.object({ url: z.string() });
 

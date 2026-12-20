@@ -192,7 +192,19 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
     AND NOT EXISTS (SELECT 1 FROM app.invitations AS i
       WHERE i.invited_by = auth."user".id OR i.accepted_by = auth."user".id)
     THEN created_at END', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_flows', 'app.oauth_flows', 'window', 'expires_at', '1 day', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_client_never_granted', 'auth.oauth_client', 'window', 'CASE WHEN registration_kind IN (''cimd'', ''dcr'')
+    AND NOT EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
+      WHERE g.client_id = oauth_client.client_id)
+    THEN created_at END', '7 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_client_ended', 'auth.oauth_client', 'window', 'CASE WHEN registration_kind IN (''cimd'', ''dcr'')
+    AND EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
+      WHERE g.client_id = oauth_client.client_id)
+    AND NOT EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
+      WHERE g.client_id = oauth_client.client_id AND g.revoked_at IS NULL)
+    THEN GREATEST(created_at, (SELECT max(g.last_used_at) FROM app.oauth_workspace_grants AS g
+      WHERE g.client_id = oauth_client.client_id), (SELECT max(g.revoked_at) FROM app.oauth_workspace_grants AS g
+      WHERE g.client_id = oauth_client.client_id)) END', '30 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_flows','app.oauth_flows', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.connect_challenges', 'app.connect_challenges', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.media_uploads', 'app.media_uploads', 'window', 'GREATEST(completed_at, expires_at)', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.idempotency_keys', 'app.idempotency_keys', 'window', 'expires_at', '01:00:00', NULL);
@@ -2816,6 +2828,24 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
     FROM unnest(ARRAY['purge_rows', 'purge_expired']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'select', 'purge_expired', false
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- Third-party apps: who may manage them in a workspace, the workspace lock, and the grants an app's removal ends.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', p.name, false
+    FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
+    CROSS JOIN unnest(ARRAY['oauth_app_reserve', 'oauth_app_claim', 'oauth_app_list', 'oauth_app_rename',
+      'oauth_app_delete']) AS p (name)
+  UNION ALL
+  SELECT t.name, c.name, p.name, false
+    FROM unnest(ARRAY['organizations', 'workspaces']) AS t (name)
+    CROSS JOIN unnest(ARRAY['select', 'update']) AS c (name)
+    CROSS JOIN unnest(ARRAY['oauth_app_reserve', 'oauth_app_claim', 'oauth_app_rename', 'oauth_app_delete']) AS p (name)
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'select', p.name, false
+    FROM unnest(ARRAY['oauth_app_list', 'oauth_app_delete']) AS p (name)
+  UNION ALL
+  SELECT 'oauth_workspace_grants', 'update', 'oauth_app_delete', true
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- The person behind an actor: the creator of a key, or the user itself.

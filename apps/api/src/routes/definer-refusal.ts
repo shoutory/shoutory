@@ -124,6 +124,7 @@ const DEFINERS = [
   "revoke_oauth_client_grants",
   "oauth_client_display",
   "connected_apps_list",
+  "oauth_app",
 ];
 const isDefinerMessage = (message: unknown): message is string =>
   typeof message === "string" &&
@@ -272,6 +273,7 @@ const CAP_REASONS: ReadonlySet<string> = new Set([
   "comment_cap",
   "role_cap",
   "workspace_cap",
+  "oauth_app_cap",
 ]);
 
 // A definer that explains its refusal in a sentence instead of a code; the sentence becomes the code a client reads.

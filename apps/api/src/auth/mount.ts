@@ -19,8 +19,9 @@ import {
   userIdByEmail,
 } from "./forward.js";
 import { LINK_HANDLERS } from "./link-handlers.js";
+import { REGISTRATION_BODY_BYTES } from "./oauth-provider/dcr.js";
 import { FORM_BODY_BYTES, OAUTH_HANDLERS } from "./oauth-provider/handlers.js";
-import { AUTH_BASE, AUTH_PATHS } from "./paths.js";
+import { AUTH_BASE, AUTH_PATHS, type AuthPath } from "./paths.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.js";
 import { allowSignup } from "./signup-gate.js";
 import { SOCIAL_HANDLERS } from "./social-handlers.js";
@@ -181,6 +182,13 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [`POST ${AUTH_BASE}/sessions/revoke-others`]: revokeOthers,
 };
 
+// A program's call carries no cookie, so it has no CSRF check: a form for the token endpoint, JSON for registration.
+const programBodyOf = (row: AuthPath) => {
+  if (row.form) return { csrf: "none", formBody: { maxBytes: FORM_BODY_BYTES } } as const;
+  if (row.json) return { csrf: "none", jsonBody: { maxBytes: REGISTRATION_BODY_BYTES } } as const;
+  return {};
+};
+
 export function registerAuthRoutes(app: App, auth: AuthService): void {
   for (const row of AUTH_PATHS) {
     const handler = HANDLERS[`${row.method} ${row.path}`];
@@ -192,7 +200,7 @@ export function registerAuthRoutes(app: App, auth: AuthService): void {
       access: row.policy === "public" ? "none" : "user",
       cookieOnly: true,
       ...(row.looseQuery ? { looseQuery: true, query: z.object({}) } : {}),
-      ...(row.form ? { csrf: "none", formBody: { maxBytes: FORM_BODY_BYTES } } : {}),
+      ...programBodyOf(row),
       ...(row.path.includes("{id}") ? { params: z.strictObject({ id: z.string().max(32) }) } : {}),
       ...(row.body ? { body: row.body } : {}),
       handler: ({ body, c, clientAddress, inUserTx }) =>

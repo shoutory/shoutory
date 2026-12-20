@@ -190,6 +190,23 @@ const DEFINERS: Definer[] = [
   },
   { name: "oauth_access", args: "token_hash text, ws uuid", callers: ["shoutory_app"] },
   { name: "oauth_client_display", args: "p_client_id text", callers: ["shoutory_app"] },
+  { name: "oauth_app_reserve", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "oauth_app_claim",
+    args: "p_ws uuid, p_client_id text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "oauth_app_list", args: "p_ws uuid", callers: ["shoutory_app"] },
+  {
+    name: "oauth_app_rename",
+    args: "p_client_id text, p_name text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "oauth_app_delete",
+    args: "p_client_id text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
   {
     name: "connected_apps_list",
     args: "p_scope text, lim integer, after text",

@@ -250,6 +250,18 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Advisories: VERIFY at the review: the advisory list of the `better-auth/better-auth` repository for this package at
   1.7.16 (access date to be written in the review).
 
+## @better-auth/cimd 1.7.16
+
+- Used for: resolving a client whose `client_id` is an HTTPS address (`apps/api/src/auth/oauth-provider/cimd.ts`): it asks
+  our fetch for the client's metadata document and registers the client from it. Every outbound call runs through our
+  `egressFetch`, never the package's own fetch, and our checks on the document run before the client is stored.
+- Licence: MIT (the package's `license` field, read 2026-12-20). Published 2026-11-03 with `better-auth`, more than 14
+  days before adoption. Peer dependencies: the `better-auth` packages already in the lockfile.
+- Rejected: a hand-written metadata-document client (the document rules and the cache belong to the library), and leaving
+  the package's default fetch in place (it would bypass the egress policy).
+- Advisories: VERIFY at the review: the advisory list of the `better-auth/better-auth` repository for this package at
+  1.7.16 (access date to be written in the review).
+
 ## pg-boss 12.38.0
 
 - Used for: the job queue's wake-ups and schedules in `apps/api/src/jobs/` (the worker role). The operation ledger, not the

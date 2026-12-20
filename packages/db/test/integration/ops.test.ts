@@ -87,6 +87,8 @@ const RETAINED = [
   ["app.oauth_workspace_grants", "app.oauth_workspace_grants"],
   ["auth.oauth_access_token", "auth.oauth_access_token"],
   ["auth.oauth_refresh_token", "auth.oauth_refresh_token"],
+  ["auth.oauth_client", "auth.oauth_client_never_granted"],
+  ["auth.oauth_client", "auth.oauth_client_ended"],
   ["app.provider_instance_apps", "app.provider_instance_apps"],
   ["app.connect_challenges", "app.connect_challenges"],
   ["app.rate_buckets", "app.rate_buckets"],

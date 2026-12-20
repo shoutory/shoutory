@@ -226,6 +226,7 @@ function createServerAuth(
     fetch: boundEgress(config),
     githubFetch: githubEgress(config),
     ssoFetch: ssoEgress(config),
+    clientMetadataFetch: importFetch(config),
     ssoOperator: operatorOf(config),
     ssoResolveTxt: domainTxt(config),
     logger,

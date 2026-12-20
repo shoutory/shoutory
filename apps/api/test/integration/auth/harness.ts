@@ -305,6 +305,8 @@ export interface FixtureOptions {
   readonly now?: () => number;
   /** The fetch a company sign-in reaches its provider with (the simulator's); absent, none is configured. */
   readonly ssoFetch?: typeof fetch;
+  /** The egress fetch a client metadata document is read with; absent, no document can be fetched. */
+  readonly clientMetadataFetch?: (request: EgressRequest) => Promise<EgressResponse>;
   /** The TXT lookup the company sign-in domain check and the sender check use; absent, they cannot check. */
   readonly ssoResolveTxt?: (name: string) => Promise<string[]>;
   /** The instance's sender and DKIM selector the sender check reads; absent, none is configured. */
@@ -444,6 +446,7 @@ function ssoOptions(options: FixtureOptions) {
   return {
     ...(options.ssoFetch ? { ssoFetch: options.ssoFetch } : {}),
     ...(options.ssoResolveTxt ? { ssoResolveTxt: options.ssoResolveTxt } : {}),
+    ...(options.clientMetadataFetch ? { clientMetadataFetch: options.clientMetadataFetch } : {}),
   };
 }
 

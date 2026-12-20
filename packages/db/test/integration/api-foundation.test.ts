@@ -224,8 +224,11 @@ const NEW_LIMITS: [string, number, number][] = [
   ["api_user", 1200, 60],
   ["ip", 300, 60],
   ["api_validate", 60, 60],
+  ["cimd_fetch_ip", 5, 60],
   ["cimd_fetch_host", 10, 60],
   ["cimd_fetch_global", 100, 60],
+  ["oauth_register_ip", 10, 3600],
+  ["oauth_register_global", 200, 3600],
   ["webhook_test", 10, 300],
 ];
 

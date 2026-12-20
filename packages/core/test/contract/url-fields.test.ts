@@ -18,6 +18,7 @@ const FIELD_IDS = [
   "rss-feed-url",
   "link-shortener-endpoint",
   "sso-issuer",
+  "cimd-document",
   "s3-endpoint",
   "s3-public-endpoint",
   "clamav-host",
@@ -72,8 +73,9 @@ describe("every URL field names a guard route", () => {
         "rss-feed-url",
         "link-shortener-endpoint",
         "sso-issuer",
+        "cimd-document",
       ].map(route),
-    ).toEqual(Array(6).fill("egress"));
+    ).toEqual(Array(7).fill("egress"));
     expect(
       ["s3-endpoint", "s3-public-endpoint", "clamav-host", "smtp-url", "otlp-endpoint", "mail-check-dns"].map(
         route,

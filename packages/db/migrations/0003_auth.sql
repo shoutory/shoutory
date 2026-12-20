@@ -300,8 +300,8 @@ CREATE TABLE auth.oauth_client (
     dpop_bound_access_tokens boolean DEFAULT false,
     reference_id text,
     metadata jsonb,
-    registration_kind text DEFAULT 'manual' NOT NULL,
-    CONSTRAINT oauth_client_registration_kind_check CHECK (registration_kind IN ('cimd', 'dcr', 'manual'))
+    registration_kind text DEFAULT 'dcr' NOT NULL,
+    CONSTRAINT oauth_client_registration_kind_check CHECK (registration_kind IN ('cimd', 'dcr', 'k08', 'manual'))
 );
 
 ALTER TABLE auth.oauth_client OWNER TO shoutory_owner;
@@ -608,7 +608,9 @@ GRANT SELECT(id) ON TABLE auth.verification TO shoutory_definer;
 GRANT SELECT(expires_at) ON TABLE auth.verification TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_client TO shoutory_auth;
-GRANT SELECT(client_id, scopes, disabled, name, uri, icon, registration_kind) ON TABLE auth.oauth_client TO shoutory_definer;
+GRANT SELECT(id, client_id, scopes, disabled, name, uri, icon, registration_kind, created_at, reference_id, redirect_uris, application_type) ON TABLE auth.oauth_client TO shoutory_definer;
+GRANT UPDATE(name, reference_id, registration_kind, updated_at) ON TABLE auth.oauth_client TO shoutory_definer;
+GRANT DELETE ON TABLE auth.oauth_client TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_resource TO shoutory_auth;
 

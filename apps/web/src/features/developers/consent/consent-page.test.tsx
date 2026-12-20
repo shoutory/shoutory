@@ -19,6 +19,7 @@ const DISPLAY = {
   client_id: "app-1",
   name: "Claude Desktop",
   publisher_host: "claude.example.test",
+  redirect_host: "client.example.test",
   verified: false,
   scopes: ["posts:read", "offline_access"],
 };
@@ -71,6 +72,22 @@ describe("the consent screen", () => {
     expect(byId("consent-publisher")?.textContent).toContain("Published by claude.example.test");
     expect(byId("consent-unverified")?.textContent).toContain("Not verified");
     expect(byId("consent-scopes")?.textContent).toBe("Read postsStay connected until you remove it");
+  });
+
+  it.each([
+    ["en", "client.example.test", "It sends you back to client.example.test"],
+    ["en", "127.0.0.1", "It runs on your own computer."],
+    ["ar", "localhost", "يعمل على جهازك"],
+  ] as const)("says in %s where the app is sent back to: %s", async (locale, redirectHost, words) => {
+    stub({ display: () => json({ data: { ...DISPLAY, redirect_host: redirectHost } }) });
+    await open(QUERY, locale);
+    expect(byId("consent-callback")?.textContent).toContain(words);
+  });
+
+  it("says nothing of a callback host when the answer has none", async () => {
+    stub({ display: () => json({ data: { ...DISPLAY, redirect_host: null } }) });
+    await open();
+    expect(byId("consent-callback")).toBeNull();
   });
 
   it("sends nothing until a button is pressed, then sends the signed request and the chosen workspaces only", async () => {
@@ -174,5 +191,17 @@ describe("in Arabic", () => {
     expect(byId("consent-allow")?.textContent).toBe("السماح");
     expect(byId("consent-deny")?.textContent).toBe("الرفض");
     expect(byId("consent-scopes")?.textContent).toContain("البقاء متصلًا");
+  });
+
+  it.each([
+    ["en", "owner", "Owner", "Owner"],
+    ["ar", "owner", "Owner", "مالك"],
+    ["ar", "role-custom-1", "Reviewer", "Reviewer"],
+  ] as const)("shows the role in %s for key %s as %s", async (locale, role, roleName, shown) => {
+    stub({
+      workspaces: pageOf(WORKSPACES.map((workspace) => ({ ...workspace, role, role_name: roleName }))),
+    });
+    await open(QUERY, locale);
+    expect(byId("consent-workspace-w1")?.textContent).toContain(shown);
   });
 });

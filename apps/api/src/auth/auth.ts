@@ -1,3 +1,4 @@
+import { cimd } from "@better-auth/cimd";
 import { queueAfterTransactionHook } from "@better-auth/core/context";
 import type { AuditAction } from "@shoutory/core/audit/actions";
 import type { SealedSecret } from "@shoutory/core/crypto";
@@ -34,7 +35,9 @@ import { keyDigest } from "./api-key.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
+import { cimdOptions } from "./oauth-provider/cimd.js";
 import { audiencesOf, oauthProviderPlugin, signedScopesOf } from "./oauth-provider/provider.js";
+import { type RegistrationAudit, registrationAudit } from "./oauth-provider/registration-audit.js";
 import { DISABLED_PATHS } from "./paths.js";
 import { readSession } from "./session-check.js";
 import { digestSessionTokens } from "./session-token.js";
@@ -93,6 +96,8 @@ export interface AuthOptions {
   readonly githubFetch: (request: EgressRequest) => Promise<EgressResponse>;
   /** The egress fetch of a company sign-in: discovery, keys, token and user-info calls, redirects refused. */
   readonly ssoFetch?: typeof fetch;
+  /** The egress client that fetches the client document of an AI app named by an address; absent, none is fetched. */
+  readonly clientMetadataFetch?: (request: EgressRequest) => Promise<EgressResponse>;
   /** The operator's egress policy; absent, the one with no private range allowed. */
   readonly ssoOperator?: OperatorPolicy;
   /** Reads the TXT records of a name through the egress client; absent, a domain cannot be checked. */
@@ -107,6 +112,8 @@ export interface AuthService extends RouteAuth {
   readonly library: BetterAuthInstance;
   readonly publicOrigin: string;
   readonly throttle: Throttle;
+  /** The audit rows of a client that registers itself with no session. */
+  readonly registrationAudit: RegistrationAudit;
   readonly mail: MailDeps;
   readonly stepUp: StepUp;
   readonly passwords: PasswordGuard;
@@ -154,6 +161,8 @@ interface SsoRuntime {
 }
 
 const noEgress: typeof fetch = () => Promise.reject(new TypeError("no egress is configured"));
+const noMetadataFetch = (): Promise<EgressResponse> =>
+  Promise.reject(new TypeError("no egress is configured"));
 
 export interface AuditEntry {
   readonly action: Extract<AuditAction, `auth.${string}`>;
@@ -328,6 +337,7 @@ function createLibrary(
   throttle: Throttle,
   social: SocialDeps,
   sso: ReturnType<typeof ssoPlugin>["plugin"],
+  audit: RegistrationAudit,
 ) {
   return betterAuth({
     baseURL: options.publicOrigin,
@@ -343,6 +353,14 @@ function createLibrary(
       magicLinkPlugin(options, effects),
       sso,
       oauthProviderPlugin(audiencesOf(options.publicOrigin)),
+      cimd(
+        cimdOptions({
+          fetch: options.clientMetadataFetch ?? noMetadataFetch,
+          throttle,
+          pool: options.pool,
+          audit,
+        }),
+      ),
     ],
     hooks: { before: secondFactorThrottle(throttle), after: linkSecondFactor },
     verification: { storeIdentifier: "hashed" },
@@ -431,7 +449,13 @@ const effectsOf = (options: AuthOptions, deps: MailDeps): Effects => ({
 // The library with the company sign-in plugin in it, and what the routes need to reach the same provider.
 function libraryWithSso(
   options: AuthOptions,
-  parts: { effects: Effects; throttle: Throttle; social: SocialCredentials; now: () => number },
+  parts: {
+    effects: Effects;
+    throttle: Throttle;
+    social: SocialCredentials;
+    now: () => number;
+    audit: RegistrationAudit;
+  },
   signupGate: (email: string) => Promise<boolean>,
 ) {
   const operator = options.ssoOperator ?? createOperatorPolicy({ allowCidrs: [] });
@@ -455,6 +479,7 @@ function libraryWithSso(
       publicOrigin: options.publicOrigin,
     },
     company.plugin,
+    parts.audit,
   );
   const sso: SsoRuntime = {
     operator,
@@ -493,9 +518,10 @@ export function createAuth(options: AuthOptions): AuthService {
   const now = options.now ?? Date.now;
   const social = createSocialCredentials(options.pool, options.keys, options.logger, now);
   const signupGate = signupGateOf(options.pool);
-  const { library, sso } = libraryWithSso(options, { effects, throttle, social, now }, signupGate);
-  const stepUp = createStepUp(options.pool);
   const ipHmac = auditIpHmac(options.pepper);
+  const audit = registrationAudit(options.pool, ipHmac);
+  const { library, sso } = libraryWithSso(options, { effects, throttle, social, now, audit }, signupGate);
+  const stepUp = createStepUp(options.pool);
   return {
     library,
     publicOrigin: options.publicOrigin,
@@ -506,6 +532,7 @@ export function createAuth(options: AuthOptions): AuthService {
     social,
     logger: options.logger,
     socialAccounts: createSocialAccounts(options.pool),
+    registrationAudit: audit,
     sso,
     resolveSession: (headers) =>
       readSession(library, headers, now, async (sessionId) => {

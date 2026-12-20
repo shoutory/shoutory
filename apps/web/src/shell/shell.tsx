@@ -171,7 +171,14 @@ function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
   if (!ws) return [];
   return [
     ...(canDevelop
-      ? [own(`/w/${ws}/settings/api-keys`, "api-keys", t({ id: "api_keys.title", message: "API keys" }))]
+      ? [
+          own(`/w/${ws}/settings/api-keys`, "api-keys", t({ id: "api_keys.title", message: "API keys" })),
+          own(
+            `/w/${ws}/settings/oauth-apps`,
+            "oauth-apps",
+            t({ id: "oauth_apps.title", message: "OAuth apps" }),
+          ),
+        ]
       : []),
     ...(canExport
       ? [own(`/w/${ws}/settings/data`, "data", t({ id: "data_export.title", message: "Data export" }))]

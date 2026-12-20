@@ -13600,6 +13600,22 @@ msgid "oauth.consent.page_title"
 msgstr "Connect an app"
 
 #. js-lingui-explicit-id
+msgid "oauth.expired.page_title"
+msgstr "App link expired"
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.title"
+msgstr "This app's link to Shoutory has expired"
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.meaning"
+msgstr "Nothing was shared. In the app, remove Shoutory and add it again."
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.connected_apps"
+msgstr "See the apps connected to your account"
+
+#. js-lingui-explicit-id
 msgid "oauth.consent.title_loading"
 msgstr "Connect an app"
 
@@ -13770,3 +13786,127 @@ msgstr "You see these because you manage developer access in a workspace. You ca
 #. js-lingui-explicit-id
 msgid "connected_apps.members_empty"
 msgstr "No member has connected an app."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.title"
+msgstr "OAuth apps"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.new"
+msgstr "Register an app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.intro"
+msgstr "Register an app of your own that people sign in to with their Shoutory account. Each person says what it may reach."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.need_permission"
+msgstr "You need the permission to manage developer tools to see apps. Ask an owner or admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.empty_title"
+msgstr "No apps yet"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.empty_body"
+msgstr "Register your first app to get its client ID."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.row.client_id"
+msgstr "Client ID"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.row.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.row.connections"
+msgstr "{count, plural, =0 {No one has connected it} one {1 connection} other {{shown} connections}}"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_title"
+msgstr "Delete <0>{name}</0>?"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_confirm"
+msgstr "Delete app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_impact"
+msgstr "People who connected this app lose access now. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_connections"
+msgstr "{connections, plural, one {1 connection ends now.} other {{shown} connections end now.}}"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.title"
+msgstr "Register an app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.addresses"
+msgstr "Callback addresses, one on each line"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.kind"
+msgstr "Where the app runs"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.kind.web"
+msgstr "On a server (a web app)"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.kind.native"
+msgstr "On a person's own computer"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.no_secret"
+msgstr "The app gets no secret. It signs in with PKCE, and people see it as not verified."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.incomplete"
+msgstr "Enter a name and one to ten callback addresses, one on each line."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.submit"
+msgstr "Register app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.limit.what"
+msgstr "We could not register the app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.limit.meaning"
+msgstr "This workspace already has 20 apps, the most it can hold. Delete one first. No app was registered."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.invalid.what"
+msgstr "We could not register the app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.invalid.meaning"
+msgstr "A web address must start with https:// and have no # part. An address on your own computer (http://127.0.0.1 or http://localhost) is only for an app that runs there. No app was registered."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.refused.what"
+msgstr "We could not register the app"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.refused.meaning"
+msgstr "Your role may have changed. No app was registered."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.own_computer"
+msgstr "It runs on your own computer."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.callback"
+msgstr "It sends you back to <0>{host}</0>"

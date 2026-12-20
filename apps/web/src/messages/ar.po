@@ -13598,6 +13598,22 @@ msgid "oauth.consent.page_title"
 msgstr "ربط تطبيق"
 
 #. js-lingui-explicit-id
+msgid "oauth.expired.page_title"
+msgstr "انتهت صلاحية ارتباط التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.title"
+msgstr "انتهت صلاحية ارتباط هذا التطبيق بـ Shoutory"
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.meaning"
+msgstr "لم تتم مشاركة أي شيء. في التطبيق، أزل Shoutory ثم أضفه من جديد."
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.connected_apps"
+msgstr "عرض التطبيقات المرتبطة بحسابك"
+
+#. js-lingui-explicit-id
 msgid "oauth.consent.title_loading"
 msgstr "ربط تطبيق"
 
@@ -13768,3 +13784,127 @@ msgstr "ترى هذه لأنك تدير وصول المطورين في مساح�
 #. js-lingui-explicit-id
 msgid "connected_apps.members_empty"
 msgstr "لم يربط أي عضو تطبيقًا."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.title"
+msgstr "تطبيقات OAuth"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.new"
+msgstr "تسجيل تطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.intro"
+msgstr "سجّل تطبيقًا خاصًا بك يسجّل الناس الدخول إليه بحساباتهم في Shoutory. يحدد كل شخص ما يمكن للتطبيق الوصول إليه."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.need_permission"
+msgstr "تحتاج إلى صلاحية إدارة أدوات المطورين لترى التطبيقات. اطلب ذلك من مالك مساحة العمل هذه أو مديرها."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.empty_title"
+msgstr "لا توجد تطبيقات بعد"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.empty_body"
+msgstr "سجّل أول تطبيق لتحصل على معرّف العميل الخاص به."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.row.client_id"
+msgstr "معرّف العميل"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.row.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.row.connections"
+msgstr "{count, plural, =0 {لم يربطه أحد} zero {لم يربطه أحد} one {اتصال واحد} two {اتصالان} few {{shown} اتصالات} many {{shown} اتصالًا} other {{shown} اتصال}}"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_title"
+msgstr "حذف <0>{name}</0>؟"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_confirm"
+msgstr "حذف التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_impact"
+msgstr "يفقد من ربطوا هذا التطبيق وصولهم الآن. لا يمكن التراجع عن ذلك."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.delete_connections"
+msgstr "{connections, plural, zero {لا تنتهي أي اتصالات الآن.} one {ينتهي اتصال واحد الآن.} two {ينتهي اتصالان الآن.} few {تنتهي {shown} اتصالات الآن.} many {تنتهي {shown} اتصالًا الآن.} other {تنتهي {shown} اتصال الآن.}}"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.title"
+msgstr "تسجيل تطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.addresses"
+msgstr "عناوين الرجوع، عنوان في كل سطر"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.kind"
+msgstr "أين يعمل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.kind.web"
+msgstr "على خادم (تطبيق ويب)"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.kind.native"
+msgstr "على جهاز الشخص نفسه"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.no_secret"
+msgstr "لا يحصل التطبيق على سر. يسجّل الدخول عبر PKCE، ويراه الناس غير موثَّق."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.incomplete"
+msgstr "أدخل اسمًا وعنوان رجوع واحدًا إلى عشرة عناوين، عنوان في كل سطر."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.submit"
+msgstr "تسجيل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.limit.what"
+msgstr "تعذّر تسجيل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.limit.meaning"
+msgstr "في مساحة العمل هذه 20 تطبيقًا، وهو الحد الأقصى. احذف أحدها أولًا. لم يُسجَّل أي تطبيق."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.invalid.what"
+msgstr "تعذّر تسجيل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.invalid.meaning"
+msgstr "يجب أن يبدأ عنوان الويب بـ https:// وألا يحتوي على جزء #. أما عنوان على جهازك (http://127.0.0.1 أو http://localhost) فهو لتطبيق يعمل هناك فقط. لم يُسجَّل أي تطبيق."
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.refused.what"
+msgstr "تعذّر تسجيل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "oauth_apps.create.refused.meaning"
+msgstr "ربما تغيّر دورك. لم يُسجَّل أي تطبيق."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.own_computer"
+msgstr "يعمل على جهازك الخاص."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.callback"
+msgstr "يعيدك إلى <0>{host}</0>"

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { RouteRegister } from "../../src/routes/define-route.js";
-import { type Fixture, ORIGIN, startFixture } from "../integration/auth/harness.js";
+import { type Fixture, type FixtureOptions, ORIGIN, startFixture } from "../integration/auth/harness.js";
 import { TABLE_SQL as EFFECTS_SQL } from "./idempotent-fixture-routes.js";
 import { WS_TEMPLATE } from "./public-fixture-routes.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "./tenancy.js";
@@ -81,8 +81,11 @@ export interface OAuthWorld {
 
 // An organization with two workspaces: the Owner is in both, the Editor in A, the Viewer in A as a viewer; a foreign
 // organization has a workspace of its own.
-export async function startOAuthWorld(now?: () => number): Promise<OAuthWorld> {
-  const fx = await startFixture({ routes: oauthRoutes, ...(now ? { now } : {}) });
+export async function startOAuthWorld(
+  now?: () => number,
+  extra: Pick<FixtureOptions, "clientMetadataFetch"> = {},
+): Promise<OAuthWorld> {
+  const fx = await startFixture({ routes: oauthRoutes, ...(now ? { now } : {}), ...extra });
   await fx.admin((a) => a.query(EFFECTS_SQL));
   const [owner, editor, viewer, foreign] = (await Promise.all(
     ["oauth-owner", "oauth-editor", "oauth-viewer", "oauth-foreign"].map((label) => signedUser(fx, label)),
@@ -124,6 +127,10 @@ export async function seedClient(w: OAuthWorld, o: ClientOptions = {}): Promise<
       updatedAt: new Date(),
     },
   });
+  // The administrator's command is the one writer of a manual client; the adapter leaves the column default.
+  await w.fx.admin((a) =>
+    a.query("UPDATE auth.oauth_client SET registration_kind = 'manual' WHERE client_id = $1", [clientId]),
+  );
   for (const identifier of [API, MCP]) {
     const known = await adapter.findOne({
       model: "oauthResource",

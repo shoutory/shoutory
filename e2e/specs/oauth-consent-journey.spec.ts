@@ -12,13 +12,14 @@ const DISPLAY = {
   client_id: "e2e-app",
   name: "Claude Desktop",
   publisher_host: "claude.example.test",
+  redirect_host: "client.example.test",
   verified: false,
   scopes: ["posts:read", "posts:create"],
 };
 
-async function stubConsent(page: Page): Promise<Request[]> {
+async function stubConsent(page: Page, display: Record<string, unknown> = DISPLAY): Promise<Request[]> {
   const posts: Request[] = [];
-  await page.route("**/api/oauth/client-display*", (route) => route.fulfill({ json: { data: DISPLAY } }));
+  await page.route("**/api/oauth/client-display*", (route) => route.fulfill({ json: { data: display } }));
   await page.route("**/api/auth/oauth2/consent", (route) => {
     posts.push(route.request());
     return route.fulfill({ json: { url: CALLBACK } });
@@ -41,6 +42,33 @@ test("K-04 names the app, labels it not verified and Deny leaves the app with no
   expect(posts).toHaveLength(1);
   expect(posts[0]?.postDataJSON()).toEqual({ accept: false, oauth_query: SIGNED });
 });
+
+for (const [locale, words] of [
+  ["en", ["Published by docs.example.test", "It sends you back to client.example.test", "Not verified"]],
+  ["ar", ["نشره docs.example.test", "يعيدك إلى client.example.test", "غير موثَّق"]],
+] as const) {
+  test(`K-04 shows the document host, the callback host and the not verified label in ${locale}`, async ({
+    page,
+  }) => {
+    await setPreferences(page, locale, "light");
+    await stubConsent(page, { ...DISPLAY, publisher_host: "docs.example.test" });
+    await page.goto(`/oauth/consent?${SIGNED}`);
+    const text = (await page.getByTestId("consent-publisher").textContent()) ?? "";
+    for (const word of words) expect(text).toContain(word);
+  });
+
+  test(`K-04 says in ${locale} that an app on a loopback callback runs on the person's own computer`, async ({
+    page,
+  }) => {
+    await setPreferences(page, locale, "light");
+    await stubConsent(page, { ...DISPLAY, publisher_host: null, redirect_host: "127.0.0.1" });
+    await page.goto(`/oauth/consent?${SIGNED}`);
+    await expect(page.getByTestId("consent-callback")).toContainText(
+      locale === "en" ? "runs on your own computer" : "يعمل على جهازك",
+    );
+    await expect(page.getByTestId("consent-unverified")).toBeVisible();
+  });
+}
 
 test("K-04 reads right to left in Arabic with Allow and Deny side by side", async ({ page }) => {
   await setPreferences(page, "ar", "light");

@@ -7,7 +7,7 @@ import {
   REFRESH_PREFIX,
 } from "./tokens.js";
 
-const OAUTH_SCOPES: readonly string[] = [...SCOPES, "offline_access"];
+export const OAUTH_SCOPES: readonly string[] = [...SCOPES, "offline_access"];
 const SIGN_IN_PAGE = "/sign-in";
 const CONSENT_PAGE = "/oauth/consent";
 const CODE_SECONDS = 600;
@@ -27,27 +27,6 @@ export async function signedScopesOf(oauthQuery: string, secret: string): Promis
   return (new URLSearchParams(oauthQuery).get("scope") ?? "").split(" ").filter((scope) => scope !== "");
 }
 
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "[::1]"]);
-
-// The library's own match is exact, except that a registered native loopback address may come back on another port.
-// Of that exception only the two numeric loopback addresses stay: a name that resolves there is not one.
-export function redirectAllowed(
-  redirectUri: string,
-  registered: readonly string[],
-  builtIn: boolean,
-): boolean {
-  if (!builtIn || redirectUri.includes("#")) return false;
-  return registered.includes(redirectUri) || LOOPBACK_HOSTS.has(hostOf(redirectUri));
-}
-
-function hostOf(text: string): string {
-  try {
-    return new URL(text).hostname;
-  } catch {
-    return "";
-  }
-}
-
 /** The authorization server: opaque tokens in our format, one plugin consent per client and user, no JWT plugin. */
 export function oauthProviderPlugin(audiences: Audiences) {
   const plugin = oauthProvider({
@@ -61,7 +40,11 @@ export function oauthProviderPlugin(audiences: Audiences) {
     disableJwtPlugin: true,
     scopes: [...OAUTH_SCOPES],
     resources: [audiences.api, audiences.mcp],
+    // Only our own registration route calls the library's, in process, with metadata that has already been vetted.
+    allowDynamicClientRegistration: true,
+    allowUnauthenticatedClientRegistration: true,
     enforcePerClientResources: true,
+    clientRegistrationDefaultResources: [audiences.api, audiences.mcp],
     grantTypes: ["authorization_code", "refresh_token"],
     codeExpiresIn: CODE_SECONDS,
     accessTokenExpiresIn: ACCESS_SECONDS,
@@ -69,7 +52,6 @@ export function oauthProviderPlugin(audiences: Audiences) {
     prefix: { opaqueAccessToken: ACCESS_PREFIX, refreshToken: REFRESH_PREFIX },
     generateOpaqueAccessToken: generateAccessTokenBody,
     generateRefreshToken: generateRefreshTokenBody,
-    validateRedirectUri: redirectAllowed,
   });
   // Only private_key_jwt clients use the assertion table and none is accepted, so the startup schema check skips it.
   const schema = plugin.schema as Record<string, { disableMigration?: boolean } | undefined>;

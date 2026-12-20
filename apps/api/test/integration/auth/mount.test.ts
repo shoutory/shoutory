@@ -17,8 +17,9 @@ const errorOf = async (answer: Response) =>
   ((await answer.json()) as { error: { code: string; requestId: string } }).error;
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
-// The token endpoint is a program's form POST with no cookie: it has no browser check to refuse, and its own tests.
-const nonGet = AUTH_PATHS.filter((row) => row.method !== "GET" && !row.form);
+// The token endpoint and client registration are a program's POST with no cookie: they have no browser check to
+// refuse, and their own tests.
+const nonGet = AUTH_PATHS.filter((row) => row.method !== "GET" && !row.form && !row.json);
 
 describe("the Better-Auth mount guards", () => {
   it("has non-GET rows to guard", () => {

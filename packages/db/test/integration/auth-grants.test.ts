@@ -40,8 +40,15 @@ const MATRIX: Record<string, string[]> = {
   shoutory_owner: [...PRIVILEGES],
 };
 
-// The retention purge (purge_expired) is the one thing that deletes from these tables, and only as the definer.
-const DEFINER_DELETES = ["user", "session", "verification", "oauth_access_token", "oauth_refresh_token"];
+// The retention purge (purge_expired) and the third-party app delete delete from these tables, only as the definer.
+const DEFINER_DELETES = [
+  "user",
+  "session",
+  "verification",
+  "oauth_client",
+  "oauth_access_token",
+  "oauth_refresh_token",
+];
 
 // `user` is a reserved word: it is the one name that must be quoted.
 const qualified = (table: string): string => (table === "user" ? 'auth."user"' : `auth.${table}`);

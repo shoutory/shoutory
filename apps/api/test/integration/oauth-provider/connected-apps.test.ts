@@ -115,7 +115,15 @@ describe("the client display", () => {
     expect(signed.status).toBe(200);
     const body = ((await signed.json()) as { data: Record<string, unknown> }).data;
     expect(body).toMatchObject({ client_id: client, verified: true, scopes: ["posts:read"] });
-    expect(Object.keys(body).sort()).toEqual(["client_id", "name", "publisher_host", "scopes", "verified"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "client_id",
+      "name",
+      "publisher_host",
+      "redirect_host",
+      "registration_kind",
+      "scopes",
+      "verified",
+    ]);
     const forged = await display(w.owner, client, query.replace("posts%3Aread", "posts%3Adelete"));
     expect(((await forged.json()) as { data: { scopes: unknown } }).data.scopes).toBeNull();
   });

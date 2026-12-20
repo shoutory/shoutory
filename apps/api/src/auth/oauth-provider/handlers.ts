@@ -5,10 +5,16 @@ import { authCookies } from "../cookie.js";
 import { answerCode, refusalFromAnswer } from "../error-map.js";
 import { type Ctx, type Handler, libraryHeaders, respond } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
+import { register } from "./dcr.js";
 import { audiencesOf } from "./provider.js";
+import { withCaller } from "./registration-audit.js";
 
 const AUTHORIZE = `GET ${AUTH_BASE}/oauth2/authorize`;
 const CONSENT = `POST ${AUTH_BASE}/oauth2/consent`;
+
+// The library runs as this caller, so a client document it fetches on their behalf is metered and audited against them.
+const asLibrary = (ctx: Ctx, request: Request): Promise<Response> =>
+  withCaller({ address: ctx.ip, requestId: ctx.c.get("requestId") }, () => ctx.auth.library.handler(request));
 
 const invalid = (why: string): never => {
   throw new Refusal("validation_failed", `the authorization request is refused: ${why}`);
@@ -28,10 +34,25 @@ function checkedQuery(ctx: Ctx): URLSearchParams {
   return query;
 }
 
+const EXPIRED_PAGE = "/oauth/expired";
+const CLIENT_NOT_FOUND = "client not found";
+
+// A client that was purged, or never existed, gets a page that tells the person to add the app again. It carries no
+// query, so nothing the asker sent is echoed.
+const unknownClient = (location: string): boolean => {
+  const target = new URL(location, "https://placeholder.invalid");
+  return (
+    target.pathname === `${AUTH_BASE}/error` &&
+    target.searchParams.get("error") === "invalid_client" &&
+    target.searchParams.get("error_description") === CLIENT_NOT_FOUND
+  );
+};
+
 // The library's redirect, with its own cookies, is the answer: it goes to sign-in, the consent page, or an error page.
 const authorize: Handler = async (ctx) => {
   const query = checkedQuery(ctx);
-  const answer = await ctx.auth.library.handler(
+  const answer = await asLibrary(
+    ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/authorize?${query}`, {
       method: "GET",
       headers: libraryHeaders(ctx),
@@ -40,7 +61,7 @@ const authorize: Handler = async (ctx) => {
   );
   const headers = new Headers({ "cache-control": "no-store" });
   const location = answer.headers.get("location");
-  if (location !== null) headers.set("location", location);
+  if (location !== null) headers.set("location", unknownClient(location) ? EXPIRED_PAGE : location);
   const type = answer.headers.get("content-type");
   if (type !== null) headers.set("content-type", type);
   for (const cookie of authCookies(answer.headers)) headers.append("set-cookie", cookie);
@@ -64,7 +85,8 @@ function signedQuery(ctx: Ctx): { clientId: string; scopes: string[] } {
 
 async function libraryConsent(ctx: Ctx): Promise<string> {
   const headers = libraryHeaders(ctx);
-  const answer = await ctx.auth.library.handler(
+  const answer = await asLibrary(
+    ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/consent`, {
       method: "POST",
       headers,
@@ -99,6 +121,21 @@ const consent: Handler = async (ctx) => {
   return respond(ctx.c, { url }, []);
 };
 
+const EXPIRED_TOKEN_ANSWER = JSON.stringify({
+  error: "invalid_client",
+  error_description: "this app's registration expired; register again",
+});
+
+// A wrong secret is also invalid_client, so only the library's "client not found" is rewritten.
+const isUnknownClientAnswer = (text: string): boolean => {
+  try {
+    const body = JSON.parse(text) as { error?: unknown; error_description?: unknown };
+    return body.error === "invalid_client" && body.error_description === CLIENT_NOT_FOUND;
+  } catch {
+    return false;
+  }
+};
+
 /** The token endpoint is called by a program with a small form; this bounds it. */
 export const FORM_BODY_BYTES = 8 * 1024;
 
@@ -112,15 +149,18 @@ const token: Handler = async (ctx) => {
   });
   const credentials = ctx.c.req.header("authorization");
   if (credentials !== undefined) headers.set("authorization", credentials);
-  const answer = await ctx.auth.library.handler(
+  const answer = await asLibrary(
+    ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/token`, {
       method: "POST",
       headers,
       body: await ctx.c.req.text(),
     }),
   );
-  return new Response(await answer.text(), {
-    status: answer.status,
+  const text = await answer.text();
+  const expired = isUnknownClientAnswer(text);
+  return new Response(expired ? EXPIRED_TOKEN_ANSWER : text, {
+    status: expired ? 401 : answer.status,
     headers: {
       "content-type": answer.headers.get("content-type") ?? "application/json",
       "cache-control": "no-store",
@@ -144,6 +184,7 @@ export async function serverMetadata(auth: AuthService): Promise<Response> {
 }
 
 export const OAUTH_HANDLERS: Readonly<Record<string, Handler>> = {
+  [`POST ${AUTH_BASE}/oauth2/register`]: register,
   [AUTHORIZE]: authorize,
   [CONSENT]: consent,
   [`POST ${AUTH_BASE}/oauth2/token`]: token,

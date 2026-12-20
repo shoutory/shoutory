@@ -41,8 +41,11 @@ type Scope =
   | "api_user"
   | "ip"
   | "api_validate"
+  | "cimd_fetch_ip"
   | "cimd_fetch_host"
   | "cimd_fetch_global"
+  | "oauth_register_ip"
+  | "oauth_register_global"
   | "webhook_test"
   | "oauth_token_ip";
 

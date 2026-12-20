@@ -105,12 +105,15 @@ async function world(): Promise<World> {
 
 const sha = (text: string) => createHash("sha256").update(text).digest("base64url");
 let planted = 0;
-async function plantClientRow(scopes = ["posts:read", "posts:create", "offline_access"]): Promise<string> {
+async function plantClientRow(
+  scopes = ["posts:read", "posts:create", "offline_access"],
+  kind = "dcr",
+): Promise<string> {
   const id = `definer-client-${++planted}-${randomUUID()}`;
   await t.rows(
-    `INSERT INTO auth.oauth_client (client_id, redirect_uris, scopes, token_endpoint_auth_method)
-     VALUES ($1, '{https://client.example.test/callback}', $2, 'none')`,
-    [id, scopes],
+    `INSERT INTO auth.oauth_client (client_id, redirect_uris, scopes, token_endpoint_auth_method, registration_kind)
+     VALUES ($1, '{https://client.example.test/callback}', $2, 'none', $3)`,
+    [id, scopes, kind],
   );
   return id;
 }
@@ -645,6 +648,77 @@ describe("the retention purge of grants and tokens", () => {
       expect(await left(table, client)).toBe(2);
     },
   );
+});
+
+const purgeClients = async () => {
+  for (const cls of ["auth.oauth_client_never_granted", "auth.oauth_client_ended"])
+    await t.pool("worker").query("SELECT * FROM app.purge_expired($1)", [cls]);
+};
+const exists = async (client: string) =>
+  (await t.rows("SELECT 1 FROM auth.oauth_client WHERE client_id = $1", [client])).length === 1;
+const aged = async (kind: string, days: number) => {
+  const client = await plantClientRow(undefined, kind);
+  await t.rows(
+    "UPDATE auth.oauth_client SET created_at = now() - make_interval(days => $2) WHERE client_id = $1",
+    [client, days],
+  );
+  return client;
+};
+// A client that received a grant, then lost it `days` ago.
+const endedAgo = async (w: Awaited<ReturnType<typeof world>>, kind: string, days: number) => {
+  const client = await aged(kind, days + 40);
+  await t.exec(asUser(w.member), CONSENT, [client, [w.wsA], ["posts:read"]]);
+  await t.rows(
+    "UPDATE app.oauth_workspace_grants SET revoked_at = now() - make_interval(days => $2) WHERE client_id = $1",
+    [client, days],
+  );
+  return client;
+};
+
+describe("the retention purge of clients that registered themselves", () => {
+  it.each([
+    ["dcr", 8, false],
+    ["cimd", 8, false],
+    ["dcr", 6, true],
+    ["cimd", 6, true],
+    ["manual", 90, true],
+    ["k08", 90, true],
+  ])("a %s client that never received a grant and is %s days old is kept: %s", async (kind, days, kept) => {
+    const client = await aged(kind, days);
+    await purgeClients();
+    expect(await exists(client)).toBe(kept);
+  });
+
+  it.each([
+    ["dcr", 31, false],
+    ["cimd", 31, false],
+    ["dcr", 29, true],
+    ["cimd", 29, true],
+  ])("a %s client whose grants ended %s days ago is kept: %s", async (kind, days, kept) => {
+    const w = await world();
+    const client = await endedAgo(w, kind, days);
+    await purgeClients();
+    expect(await exists(client)).toBe(kept);
+  });
+
+  it("never removes a client with a live grant, however old, and never a K-08 app that held a grant", async () => {
+    const w = await world();
+    const live = await aged("cimd", 400);
+    const withRevokedThirdParty = await endedAgo(w, "k08", 90);
+    await t.exec(asUser(w.member), CONSENT, [live, [w.wsA], ["posts:read"]]);
+    await purgeClients();
+    expect([await exists(live), await exists(withRevokedThirdParty)]).toEqual([true, true]);
+    expect(await liveGrants(live)).toHaveLength(1);
+  });
+
+  it("removes the revoked grants of a client it removes", async () => {
+    const w = await world();
+    const client = await endedAgo(w, "dcr", 31);
+    await purgeClients();
+    expect(
+      (await t.rows("SELECT 1 FROM app.oauth_workspace_grants WHERE client_id = $1", [client])).length,
+    ).toBe(0);
+  });
 });
 
 describe("the last-used stamp of a grant", () => {

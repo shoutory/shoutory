@@ -388,9 +388,28 @@ const CONSENT_DISPLAY = {
   client_id: "e2e-app",
   name: "Claude Desktop",
   publisher_host: "claude.example.test",
+  redirect_host: "claude.example.test",
   verified: false,
   scopes: ["posts:read", "posts:create", "offline_access"],
 };
+const OAUTH_APPS = [
+  {
+    client_id: "k08-fixture-billing-bridge",
+    name: "Billing bridge",
+    redirect_uris: ["https://billing.customer.example.test/oauth/callback"],
+    application_type: "web",
+    created_at: "2026-12-01T10:00:00.000Z",
+    connections: 2,
+  },
+  {
+    client_id: "k08-fixture-desktop-helper",
+    name: "Desktop helper",
+    redirect_uris: ["http://127.0.0.1:8080/callback", "https://helper.customer.example.test/callback"],
+    application_type: "native",
+    created_at: "2026-12-02T10:00:00.000Z",
+    connections: 0,
+  },
+];
 const API_KEYS = [
   {
     ...API_KEY_ROW,
@@ -1711,6 +1730,7 @@ export const SCREENS: readonly Screen[] = [
   signedOut("invite", "/invite/:token", `/invite/${LINK_PART}`),
   signedOut("org-invite", "/org-invite/:token", `/org-invite/${LINK_PART}`),
   signedOut("session-expired", "/session-expired"),
+  signedOut("oauth-expired", "/oauth/expired"),
   signedOut("about", "/about"),
   signedOut("not-found", "*", "/no-such-screen"),
   // The start page opens All clients for a person who reaches several clients: its table scrolls inside its own region.
@@ -1839,6 +1859,18 @@ export const SCREENS: readonly Screen[] = [
         (route) => route.fulfill({ json: { data: API_KEYS, meta: { next_cursor: null } } }),
       );
       await visit((c) => `/w/${c.workspace}/settings/api-keys`)(page, context);
+    },
+  },
+  {
+    id: "oauth-apps",
+    pattern: "/w/:ws/settings/oauth-apps",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/oauth-apps`,
+        (route) => route.fulfill({ json: { data: OAUTH_APPS, meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/oauth-apps`)(page, context);
     },
   },
   {

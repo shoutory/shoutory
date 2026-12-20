@@ -96,8 +96,9 @@ describe("purge limits", () => {
   });
 
   // purge_expired ends retention, erase_subject deletes the person an erasure names, and instance_user_suspend ends that
-  // person's sessions; no other definer-owned function may delete from an auth table.
-  it("only purge_expired, erase_subject and instance_user_suspend are definer-owned functions that delete from an auth table", async () => {
+  // person's sessions, and oauth_app_delete removes a third-party app a workspace registered; no other definer-owned
+  // function may delete from an auth table.
+  it("only purge_expired, erase_subject, instance_user_suspend and oauth_app_delete are definer-owned functions that delete from an auth table", async () => {
     const found = await rows(
       `SELECT proname FROM pg_proc WHERE pronamespace = 'app'::regnamespace
          AND pg_get_userbyid(proowner) = 'shoutory_definer' AND prosrc ~* 'delete\\s+from\\s+(auth\\.|%)'
@@ -106,6 +107,7 @@ describe("purge limits", () => {
     expect(found).toEqual([
       { proname: "erase_subject" },
       { proname: "instance_user_suspend" },
+      { proname: "oauth_app_delete" },
       { proname: "purge_expired" },
     ]);
   });

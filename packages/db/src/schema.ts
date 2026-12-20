@@ -132,7 +132,7 @@ export const authOauthClient = auth.table("oauth_client", {
   dpopBoundAccessTokens: boolean("dpop_bound_access_tokens").default(false),
   referenceId: text("reference_id"),
   metadata: jsonb("metadata"),
-  registrationKind: text("registration_kind").notNull().default("manual"),
+  registrationKind: text("registration_kind").notNull().default("dcr"),
 });
 
 export const authOauthResource = auth.table("oauth_resource", {
