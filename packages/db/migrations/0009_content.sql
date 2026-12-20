@@ -2196,8 +2196,10 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_create', true);
   PERFORM app.media_caller(post_create.workspace_id, 3, false);
-  INSERT INTO app.posts (id, workspace_id, author_kind, author_id)
-    VALUES (new_post, post_create.workspace_id, app.principal_kind(), app.principal_id());
+  INSERT INTO app.posts (id, workspace_id, author_kind, author_id, origin, origin_principal)
+    VALUES (new_post, post_create.workspace_id, app.principal_kind(), app.principal_id(),
+      CASE WHEN app.principal_kind() = 'service' THEN 'api' ELSE 'ui' END,
+      CASE WHEN app.principal_kind() = 'service' THEN app.principal_id() END);
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
     VALUES (new_version, post_create.workspace_id, new_post, 1, 'save', post_create.snapshot,
       post_create.snapshot_hash, app.principal_id());
@@ -2310,6 +2312,58 @@ END
 $$;
 
 ALTER FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  current_id uuid;
+  gone timestamp with time zone;
+  locked uuid[];
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_discard', true);
+  PERFORM app.media_caller(post_discard.workspace_id, 3, false);
+  locked := app.approval_lock_open(post_discard.workspace_id, post_discard.post_id);
+  SELECT p.current_version_id, p.deleted_at INTO current_id, gone FROM app.posts AS p
+    WHERE p.workspace_id = post_discard.workspace_id AND p.id = post_discard.post_id
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  IF gone IS NOT NULL THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'already_discarded';
+  END IF;
+  IF current_id IS DISTINCT FROM post_discard.expected_version THEN
+    RAISE EXCEPTION 'post: version_changed' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = post_discard.workspace_id
+    AND v.post_id = post_discard.post_id ORDER BY v.id FOR NO KEY UPDATE;
+  IF EXISTS (SELECT 1 FROM app.operations AS o JOIN app.post_variants AS v
+      ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+      WHERE v.workspace_id = post_discard.workspace_id AND v.post_id = post_discard.post_id) THEN
+    RAISE EXCEPTION 'post: has_operations' USING ERRCODE = 'SH409';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.recurrence_rules AS r WHERE r.workspace_id = post_discard.workspace_id
+      AND r.template_post_id = post_discard.post_id) THEN
+    RAISE EXCEPTION 'post: recurrence_template' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM app.release_queue_slot(post_discard.workspace_id, post_discard.post_id,
+    (SELECT coalesce(array_agg(v.id), '{}') FROM app.post_variants AS v
+      WHERE v.workspace_id = post_discard.workspace_id AND v.post_id = post_discard.post_id));
+  PERFORM app.approval_supersede(post_discard.workspace_id, post_discard.post_id, locked, 'post_removed');
+  UPDATE app.posts AS p SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+    WHERE p.workspace_id = post_discard.workspace_id AND p.id = post_discard.post_id;
+  PERFORM app.audit_insert('post.discarded', 'post', post_discard.post_id::text, NULL, NULL,
+    jsonb_build_object('post_id', post_discard.post_id, 'version_id', current_id));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN 'discarded';
+END
+$$;
+
+ALTER FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea) RETURNS TABLE(outcome text, version_id uuid, operation_ids uuid[], approval_request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -4429,7 +4483,9 @@ CREATE TABLE app.post_variants (
     admit_skip_until timestamp with time zone,
     publish_now boolean DEFAULT false NOT NULL,
     due_disambiguation text,
+    resume_count integer DEFAULT 0 NOT NULL,
     search_text text GENERATED ALWAYS AS (app.variant_search_text(text, parts)) STORED,
+    CONSTRAINT post_variants_resume_count_check CHECK (((resume_count >= 0) AND (resume_count <= 5))),
     CONSTRAINT post_variants_due_disambiguation_check CHECK ((due_disambiguation = ANY (ARRAY['earlier'::text, 'later'::text]))),
     CONSTRAINT post_variants_due_tz_check CHECK (((char_length(due_tz) >= 1) AND (char_length(due_tz) <= 64))),
     CONSTRAINT post_variants_external_id_check CHECK ((char_length(external_id) <= 512)),
@@ -4490,8 +4546,9 @@ CREATE TABLE app.posts (
     occurrence_local timestamp without time zone,
     campaign_id uuid,
     evergreen_item_id uuid,
+    origin_principal uuid,
     CONSTRAINT posts_author_kind_check CHECK ((author_kind = ANY (ARRAY['user'::text, 'service'::text]))),
-    CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text]))),
+    CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text]))),
     CONSTRAINT posts_queue_slot_check CHECK (((queue_slot_at IS NULL) OR (queue_id IS NOT NULL))),
     CONSTRAINT posts_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'in_review'::text, 'changes_requested'::text, 'approved'::text, 'scheduled'::text, 'publishing'::text, 'published'::text, 'partially_published'::text, 'needs_attention'::text, 'failed'::text, 'missed'::text, 'archived'::text]))),
     CONSTRAINT posts_targets_published_check CHECK ((targets_published >= 0)),
@@ -5790,6 +5847,9 @@ GRANT ALL ON FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapsho
 REVOKE ALL ON FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea) TO shoutory_app;
 
@@ -5976,6 +6036,8 @@ GRANT UPDATE(local_due) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(due_tz) ON TABLE app.post_variants TO shoutory_definer;
 
+GRANT UPDATE(resume_count) ON TABLE app.post_variants TO shoutory_definer;
+
 GRANT UPDATE(due_at) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(frozen_version_id) ON TABLE app.post_variants TO shoutory_definer;
@@ -6029,6 +6091,8 @@ GRANT UPDATE(queue_slot_at) ON TABLE app.posts TO shoutory_definer;
 GRANT UPDATE(recurrence_rule_id) ON TABLE app.posts TO shoutory_definer;
 
 GRANT UPDATE(campaign_id) ON TABLE app.posts TO shoutory_definer;
+
+GRANT UPDATE(deleted_at) ON TABLE app.posts TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.queues TO shoutory_app;
 GRANT SELECT ON TABLE app.queues TO shoutory_worker;

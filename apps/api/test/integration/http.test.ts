@@ -228,7 +228,16 @@ describe("failures and unknown routes", () => {
 
 describe("strict input", () => {
   it("strict input on every route: each registered route refuses an unknown query key", async () => {
-    const app = appFor(db.url("app"));
+    // A public route spends its address bucket first, and only the auth role may read the bucket limits.
+    const authPool = createAppPool(db.url("auth"), () => undefined);
+    const app = createApp({
+      publicOrigin: ORIGIN,
+      trustedProxies: [],
+      pool: createAppPool(db.url("app"), () => undefined),
+      keys: testKeys,
+      logger,
+      auth: testAuth(authPool, testKeys, logger, ORIGIN),
+    });
     registerStatic(app, ".");
     const routes = registeredRoutes(app).filter((route) => route.method === "GET");
     expect(routes.length).toBeGreaterThanOrEqual(1);

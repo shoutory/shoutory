@@ -1,8 +1,11 @@
+import { POST_STATUSES } from "@shoutory/core/board";
 import { draftSchema } from "@shoutory/core/content";
 import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
+import { Refusal } from "../../errors/refusal.js";
+import { Answered } from "../../public/v1/envelope.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
@@ -103,55 +106,116 @@ function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/schedule`,
-    policy: "session",
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    idempotent: "store",
+    output: scheduledOutput,
     access: EDIT_SPLIT,
     params: postParams,
     body: scheduleBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       const precheck = (tx: TenantTx, scope: { workspaceId: string }) =>
         refusePastDue(tx, scope.workspaceId, body);
       const input = { postId: params.post_id, variantIds: body.variant_ids, precheck, ...deps };
-      const { result, warnings } = await withShortLinks(
+      const { result } = await withShortLinks(
         scoped,
         deps.links,
         input,
-        async (tx, scope, version) => {
-          const { chosen, ...due } = await workspaceDue(
-            tx,
-            scope.workspaceId,
-            body.local_due,
-            body.fold,
-            body.due_tz,
-          );
-          const done = await callSchedule(tx, [
-            scope.workspaceId,
-            params.post_id,
-            body.variant_ids ?? null,
-            due.local_due,
-            due.due_tz,
-            due.due_at,
-            version,
-            chosen,
-          ]);
-          await auditScheduled(tx, "post.scheduled", done, {
+        (tx, scope, version, warnings) =>
+          writeSchedule(tx, scope.workspaceId, {
             postId: params.post_id,
-            requestId: c.get("requestId"),
-            ip: ipHmac(clientAddress),
-          });
-          return {
-            post_id: params.post_id,
-            variant_ids: done.ids,
-            outcome: done.outcome,
-            request_id: done.request_id,
-            ...due,
-            due_disambiguation: chosen,
-          };
-        },
+            body,
+            version,
+            warnings,
+            audit: { postId: params.post_id, requestId: c.get("requestId"), ip: ipHmac(clientAddress) },
+          }),
+        { answer: true },
       );
-      return withWarnings(result, warnings);
+      return result;
     },
   });
+}
+
+async function writeSchedule(
+  tx: TenantTx,
+  workspaceId: string,
+  call: {
+    postId: string;
+    body: z.infer<typeof scheduleBody>;
+    version: string;
+    warnings: LinkWarning[];
+    audit: { postId: string; requestId: string; ip: Buffer };
+  },
+) {
+  const { body, postId } = call;
+  const { chosen, ...due } = await workspaceDue(tx, workspaceId, body.local_due, body.fold, body.due_tz);
+  const done = await callSchedule(tx, [
+    workspaceId,
+    postId,
+    body.variant_ids ?? null,
+    due.local_due,
+    due.due_tz,
+    due.due_at,
+    call.version,
+    chosen,
+  ]);
+  await auditScheduled(tx, "post.scheduled", done, call.audit);
+  return withWarnings(
+    {
+      post_id: postId,
+      variant_ids: done.ids,
+      outcome: done.outcome,
+      request_id: done.request_id,
+      state: await statusOf(tx, workspaceId, postId),
+      ...due,
+      due_disambiguation: chosen,
+    },
+    call.warnings,
+  );
+}
+
+const postState = z.enum(POST_STATUSES);
+const outcome = z.enum(["scheduled", "needs_approval"]);
+const warningsOutput = z
+  .array(z.object({ reason: z.literal("shortener_failed"), variant: z.string(), count: z.number() }))
+  .optional();
+const scheduledOutput = z.object({
+  post_id: z.string(),
+  variant_ids: z.array(z.string()),
+  outcome,
+  request_id: z.string().nullable(),
+  state: postState,
+  local_due: z.string(),
+  due_tz: z.string(),
+  due_at: z.string(),
+  due_disambiguation: z.enum(["earlier", "later"]).nullable(),
+  warnings: warningsOutput,
+});
+const publishedOutput = z.object({
+  post_id: z.string(),
+  variant_ids: z.array(z.string()),
+  outcome,
+  request_id: z.string().nullable(),
+  state: postState,
+  warnings: warningsOutput,
+});
+const unscheduledOutput = z.object({
+  post_id: z.string(),
+  variant_ids: z.array(z.string()),
+  state: postState,
+});
+
+async function statusOf(
+  tx: TenantTx,
+  workspace: string,
+  post: string,
+): Promise<(typeof POST_STATUSES)[number]> {
+  const found = await tx.query<{ status: (typeof POST_STATUSES)[number] }>(
+    "SELECT status FROM app.posts WHERE workspace_id = $1 AND id = $2",
+    [workspace, post],
+  );
+  return found.rows[0]?.status ?? "draft";
 }
 
 const EDIT_SPLIT = { ...EDIT, split: true } as const;
@@ -162,18 +226,21 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/publish`,
-    policy: "session",
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    idempotent: "store",
+    output: publishedOutput,
     access: EDIT_SPLIT,
     params: postParams,
     body: targetsBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       const input = { postId: params.post_id, variantIds: body.variant_ids, ...deps };
-      const { result, warnings } = await withShortLinks(
+      const { result } = await withShortLinks(
         scoped,
         deps.links,
         input,
-        async (tx, scope, version) => {
+        async (tx, scope, version, warnings) => {
           const done = await tx
             .query<Scheduled>(
               `SELECT ${SCHEDULED_COLUMNS} FROM app.post_publish_now($1, $2, $3::uuid[], $4)`,
@@ -188,15 +255,20 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
             requestId: c.get("requestId"),
             ip: ipHmac(clientAddress),
           });
-          return {
-            post_id: params.post_id,
-            variant_ids: row.ids,
-            outcome: row.outcome,
-            request_id: row.request_id,
-          };
+          return withWarnings(
+            {
+              post_id: params.post_id,
+              variant_ids: row.ids,
+              outcome: row.outcome,
+              request_id: row.request_id,
+              state: await statusOf(tx, scope.workspaceId, params.post_id),
+            },
+            warnings,
+          );
         },
+        { answer: true },
       );
-      return withWarnings(result, warnings);
+      return result;
     },
   });
 }
@@ -205,12 +277,15 @@ function registerUnschedule(app: App, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/unschedule`,
-    policy: "session",
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    idempotent: "store",
+    output: unscheduledOutput,
     access: EDIT,
     params: postParams,
     body: targetsBody,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       const done = await tx
         .query<{ ids: string[] }>("SELECT app.post_unschedule($1, $2, $3::uuid[]) AS ids", [
           scope.workspaceId,
@@ -227,7 +302,90 @@ function registerUnschedule(app: App, ipHmac: IpHmac): void {
         ipHmac(clientAddress),
         JSON.stringify({ variants: ids }),
       ]);
-      return { post_id: params.post_id, variant_ids: ids };
+      return {
+        post_id: params.post_id,
+        variant_ids: ids,
+        state: await statusOf(tx, scope.workspaceId, params.post_id),
+      };
+    },
+  });
+}
+
+// The content fields a resume names only to refuse them with their own reason.
+const content = z.unknown().optional();
+const resumeBody = z.strictObject({
+  channel_id: uuid,
+  text: content,
+  parts: content,
+  media: content,
+  settings: content,
+  schedule: content,
+  post_type: content,
+  draft: content,
+  variants: content,
+  local_due: content,
+  due_tz: content,
+});
+const resumedOutput = z.object({
+  post_id: z.string(),
+  outcome: z.enum(["resumed", "needs_approval"]),
+  variants: z.array(
+    z.object({ variant_id: z.string(), locale: z.string().nullable(), next_part_index: z.number() }),
+  ),
+  state: postState,
+  reason: z.literal("needs_approval").nullable(),
+});
+interface Resumed {
+  outcome: "resumed" | "needs_approval";
+  variant_id: string;
+  locale: string | null;
+  next_part_index: number;
+}
+
+// A resume continues what the first publish started: it takes the channel and nothing else, and a body that carries
+// content is refused before the ledger is asked.
+function registerResume(app: App): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/resume`,
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    idempotent: "store",
+    output: resumedOutput,
+    status: 202,
+    responses: { 200: "An approval no longer matches: nothing was sent, the state is in_review" },
+    access: EDIT,
+    params: postParams,
+    body: resumeBody,
+    handler: async ({ tx, scope, params, body }) => {
+      if (Object.values({ ...body, channel_id: undefined }).some((value) => value !== undefined)) {
+        throw new Refusal("unprocessable_content", "resume takes no content", {
+          details: { reason: "resume_cannot_edit" },
+        });
+      }
+      const done = await tx
+        .query<Resumed>("SELECT * FROM app.resume_target_parts($1, $2, $3)", [
+          scope.workspaceId,
+          params.post_id,
+          body.channel_id,
+        ])
+        .catch((error: unknown) => {
+          throw definerRefusal(error) ?? error;
+        });
+      const variants = done.rows.map((row) => ({
+        variant_id: row.variant_id,
+        locale: row.locale,
+        next_part_index: row.next_part_index,
+      }));
+      const held = done.rows[0]?.outcome === "needs_approval";
+      return new Answered(held ? 200 : 202, {
+        post_id: params.post_id,
+        outcome: done.rows[0]?.outcome ?? "resumed",
+        variants,
+        state: held ? "in_review" : await statusOf(tx, scope.workspaceId, params.post_id),
+        reason: held ? "needs_approval" : null,
+      });
     },
   });
 }
@@ -303,14 +461,24 @@ function registerDelete(app: App, deps: Deps, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "delete",
     path: BASE,
-    policy: "session",
+    policy: "either",
+    scope: "posts:delete",
+    publicApi: true,
+    idempotent: "store",
+    output: deletedOutput,
+    status: 202,
+    ifMatch: true,
+    responses: { 204: "The post was never published and is removed, or was already removed" },
     access: EDIT,
     params: postParams,
     body: targetsBody,
     optionalBody: true,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       const expected = expectedVersion(c);
+      if (body.variant_ids === undefined) {
+        const removed = await removeUnpublished(tx, scope.workspaceId, params.post_id, expected);
+        if (removed) return removed;
+      }
       const done = await tx
         .query<EditOrDelete>("SELECT * FROM app.post_delete($1, $2, $3, $4::uuid[], $5::jsonb, $6, $7)", [
           scope.workspaceId,
@@ -331,20 +499,74 @@ function registerDelete(app: App, deps: Deps, ipHmac: IpHmac): void {
         requestId: c.get("requestId"),
         ip: ipHmac(clientAddress),
       });
-      return {
+      const status = await tx.query<{ status: (typeof POST_STATUSES)[number] }>(
+        "SELECT status FROM app.posts WHERE workspace_id = $1 AND id = $2",
+        [scope.workspaceId, params.post_id],
+      );
+      return new Answered(202, {
         post_id: params.post_id,
         operation_ids: row.operation_ids,
         outcome: row.outcome,
         request_id: row.approval_request_id,
-      };
+        state: status.rows[0]?.status ?? "published",
+      });
     },
   });
+}
+
+const deletedOutput = z.object({
+  post_id: z.string(),
+  operation_ids: z.array(z.string()),
+  outcome: z.enum(["ok", "needs_approval"]),
+  request_id: z.string().nullable(),
+  state: z.enum(POST_STATUSES),
+});
+
+// A post that is not published, or never was, has no provider to ask: it is removed from the workspace, and removing
+// it again answers the same. An id that does not exist in the workspace is not found, as for every read.
+interface Standing {
+  readonly deleted: boolean;
+  readonly version: string;
+  readonly published: boolean;
+}
+async function standingOf(tx: TenantTx, workspace: string, post: string): Promise<Standing> {
+  const found = await tx.query<Standing>(
+    `SELECT p.deleted_at IS NOT NULL AS deleted, p.current_version_id AS version,
+         EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p.workspace_id AND v.post_id = p.id
+           AND (v.published_at IS NOT NULL OR v.schedule_state IN ('held', 'in_progress'))) AS published
+       FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2`,
+    [workspace, post],
+  );
+  const row = found.rows[0];
+  if (!row) throw new Refusal("not_found", "post row not visible");
+  return row;
+}
+
+// The version is compared here so a stale one answers 412 with the current version; the definer checks it again under
+// its lock, which only a write racing this call can trip.
+async function removeUnpublished(
+  tx: TenantTx,
+  workspace: string,
+  post: string,
+  expected: string,
+): Promise<Answered | undefined> {
+  const standing = await standingOf(tx, workspace, post);
+  if (standing.deleted) return new Answered(204);
+  if (standing.version !== expected) throw staleRefusal(standing.version);
+  if (standing.published) return undefined;
+  await tx
+    .query("SELECT app.post_discard($1, $2, $3)", [workspace, post, expected])
+    .catch((error: unknown) => {
+      throw definerRefusal(error) ?? error;
+    });
+  return new Answered(204);
 }
 
 export function registerPublish(app: App, ipHmac: IpHmac, deps: Deps): void {
   registerSchedule(app, deps, ipHmac);
   registerPublishNow(app, deps, ipHmac);
   registerUnschedule(app, ipHmac);
+  registerResume(app);
   registerEdit(app, deps, ipHmac);
   registerDelete(app, deps, ipHmac);
 }

@@ -166,7 +166,13 @@ const variantOf = (text: string) => ({
   media: [],
 });
 async function plantPost(text = `Read ${LONG_URL} now`) {
-  const made = await send(user("editor"), "POST", POSTS(ws), { draft: { variants: [variantOf(text)] } });
+  const made = await send(
+    user("editor"),
+    "POST",
+    POSTS(ws),
+    { draft: { variants: [variantOf(text)] } },
+    key(),
+  );
   const created = await dataOf(made);
   const [variant] = (
     await fx.admin((client) =>
@@ -817,14 +823,20 @@ describe("two schedules of disjoint variant sets of one post", () => {
   it("two racing schedules of disjoint variant sets of one post take the locks in one order: no deadlock, one winner", async () => {
     await configure();
     const second = await seedChannel(fx, ws, "connected", "links-c2", "fixture_oauth");
-    const made = await send(user("editor"), "POST", POSTS(ws), {
-      draft: {
-        variants: [
-          variantOf(`One ${LONG_URL}/one`),
-          { ...variantOf(`Two ${LONG_URL}/two`), channel_id: second },
-        ],
+    const made = await send(
+      user("editor"),
+      "POST",
+      POSTS(ws),
+      {
+        draft: {
+          variants: [
+            variantOf(`One ${LONG_URL}/one`),
+            { ...variantOf(`Two ${LONG_URL}/two`), channel_id: second },
+          ],
+        },
       },
-    });
+      key(),
+    );
     const post = (await dataOf(made)).id as string;
     const ids = (
       await fx.admin((client) => client.query("SELECT id FROM app.post_variants WHERE post_id = $1", [post]))

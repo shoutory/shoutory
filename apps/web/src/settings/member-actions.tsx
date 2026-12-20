@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useRevalidator } from "react-router";
 import type { Loaded } from "../account/use-load";
 import { authCopy } from "../auth/auth-copy";
@@ -30,16 +30,19 @@ export function useChange(run: () => Promise<void>, onFailure?: (error: ApiError
  */
 export function useSubmissionKey() {
   const held = useRef<{ body: string; key: string } | null>(null);
-  return {
-    keyFor(body: unknown): string {
-      const text = JSON.stringify(body);
-      if (held.current?.body !== text) held.current = { body: text, key: uuidv7() };
-      return held.current.key;
-    },
-    done() {
-      held.current = null;
-    },
-  };
+  return useMemo(
+    () => ({
+      keyFor(body: unknown): string {
+        const text = JSON.stringify(body);
+        if (held.current?.body !== text) held.current = { body: text, key: uuidv7() };
+        return held.current.key;
+      },
+      done() {
+        held.current = null;
+      },
+    }),
+    [],
+  );
 }
 
 export function useHeadingFocus() {

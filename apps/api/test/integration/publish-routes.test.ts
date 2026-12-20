@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ahead } from "../support/ahead.js";
 import { leaks } from "../support/canary.js";
 import { probeWhileHeld, rowLock } from "../support/lock-probe.js";
+import { mintKey, type World } from "../support/public-posts-world.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -26,6 +27,7 @@ const manifest = manifestSchema.parse({
   actionWindows: { edit: 3600, delete: 3600 },
 });
 let fx: Fixture;
+let org: string;
 let ws: string;
 let other: string;
 let channel: string;
@@ -65,7 +67,8 @@ beforeAll(async () => {
     },
   });
   const founder = await signedUser(fx, "pub-org");
-  ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  org = await seedOrganization(fx, founder.id);
+  ws = await seedWorkspace(fx, org);
   for (const [name, role] of SEATS) {
     users[name] = await signedUser(fx, `pub-${name}`);
     await addWorkspaceMember(fx, ws, user(name).id, role);
@@ -240,7 +243,10 @@ interface Route {
   headers?: (p: Planted) => Record<string, string>;
   /** True when the route's own effect is stored. */
   effect: (p: Planted) => Promise<boolean>;
+  /** The status of a call that works; a delete of a published post is accepted, not done. */
+  ok?: number;
 }
+const okOf = (route: Route): number => route.ok ?? 200;
 const ifMatch = (p: Planted) => ({ "if-match": `"${p.version}"` });
 const ROUTES: Route[] = [
   {
@@ -286,6 +292,7 @@ const ROUTES: Route[] = [
     path: (p) => `${base(p.workspace)}/${p.post}`,
     headers: ifMatch,
     effect: async (p) => (await operationsOf(p, "delete")).length === 1,
+    ok: 202,
   },
 ];
 const routeNamed = (name: string): Route => {
@@ -317,7 +324,7 @@ describe("who may call the write routes (posts.edit)", () => {
       const p = await plant(route.stage);
       const before = await stateOf(p);
       const answered = await call(user(seat), route, p);
-      expect(answered.status).toBe(status);
+      expect(answered.status).toBe(status === 200 ? okOf(route) : status);
       if (status === 200) {
         expect(await route.effect(p)).toBe(true);
         return;
@@ -325,7 +332,7 @@ describe("who may call the write routes (posts.edit)", () => {
       expect((await errorOf(answered))?.code).toBe("forbidden");
       expect(await stateOf(p)).toEqual(before);
       // The route exists and the target was valid: the Owner uses it, so the refusal was the role's.
-      expect((await call(user("owner"), route, p)).status).toBe(200);
+      expect((await call(user("owner"), route, p)).status).toBe(okOf(route));
     },
   );
 });
@@ -404,6 +411,65 @@ describe("the post detail shows evidence and attempts by role", () => {
   );
 });
 
+// The routes a key may call are the same routes the web calls, so the tables above run once more under a bearer key
+// minted for an Owner: the status, the answer's fields, the effect and the 404 for a foreign id match the session's.
+const PUBLIC_ROUTES = ["schedule", "unschedule", "publish now", "delete"];
+const callWithKey = async (route: Route, p: Planted, token: string) =>
+  fx.request(route.path(p), {
+    method: route.method,
+    headers: { authorization: `Bearer ${token}`, "idempotency-key": key(), ...route.headers?.(p) },
+    keyless: true,
+    ...(route.body ? { body: route.body(p) } : {}),
+  });
+const keyFor = async () =>
+  (
+    await mintKey({ fx, org, ws, owner: user("owner") } as World, [
+      "posts:read",
+      "drafts:create",
+      "posts:create",
+      "posts:schedule",
+      "posts:delete",
+    ])
+  ).key;
+
+describe("a session and a key on the same route", () => {
+  it.each(PUBLIC_ROUTES)(
+    "%s: both get the same status and the same answer fields, and both leave the effect",
+    async (name) => {
+      const route = routeNamed(name);
+      const token = await keyFor();
+      const [bySession, byKey] = [await plant(route.stage), await plant(route.stage)];
+      const sessionAnswer = await call(user("owner"), route, bySession);
+      const keyAnswer = await callWithKey(route, byKey, token);
+      expect([keyAnswer.status, Object.keys(await dataOf(keyAnswer)).sort()]).toEqual([
+        sessionAnswer.status,
+        Object.keys(await dataOf(sessionAnswer)).sort(),
+      ]);
+      expect(keyAnswer.status).toBe(okOf(route));
+      expect([await route.effect(bySession), await route.effect(byKey)]).toEqual([true, true]);
+    },
+  );
+
+  it.each(PUBLIC_ROUTES)(
+    "%s: a foreign post id answers the same 404 to both and changes nothing",
+    async (name) => {
+      const route = routeNamed(name);
+      const token = await keyFor();
+      const foreign = await plant(route.stage, { workspace: other, channel: otherChannel });
+      const before = await stateOf(foreign);
+      const through = { ...foreign, workspace: ws };
+      const bySession = await call(user("owner"), route, through);
+      const byKey = await callWithKey(route, through, token);
+      expect([byKey.status, (await errorOf(byKey))?.code]).toEqual([
+        bySession.status,
+        (await errorOf(bySession))?.code,
+      ]);
+      expect(byKey.status).toBe(404);
+      expect(await stateOf(foreign)).toEqual(before);
+    },
+  );
+});
+
 describe("a foreign post, variant or operation id", () => {
   it.each(ROUTES)(
     "$name: answers 404 like a missing id, and nothing changes in either workspace",
@@ -421,7 +487,7 @@ describe("a foreign post, variant or operation id", () => {
       expect(await stateOf(foreign)).toEqual(foreignBefore);
       expect(await stateOf(mine)).toEqual(mineBefore);
       // The route exists: the same call on a post of its own workspace is not a 404.
-      expect((await call(user("admin"), route, mine)).status).toBe(200);
+      expect((await call(user("admin"), route, mine)).status).toBe(okOf(route));
     },
   );
 });
@@ -519,8 +585,10 @@ describe("the Idempotency-Key check", () => {
 
   it.each(ROUTES)("$name: a key of 255 printable characters is accepted", async (route) => {
     const p = await plant(route.stage);
-    const answered = await call(user("owner"), route, p, { "idempotency-key": "k".repeat(255) });
-    expect(answered.status).toBe(200);
+    // Kept answers are per key, so each route's long key differs in its first characters.
+    const long = `${route.name.replaceAll(/\W/g, "_")}-`.padEnd(255, "k");
+    const answered = await call(user("owner"), route, p, { "idempotency-key": long });
+    expect(answered.status).toBe(okOf(route));
   });
 
   it("delete also needs If-Match: a key without it is 428", async () => {
@@ -542,7 +610,7 @@ describe("one click admits one operation", () => {
     async (route) => {
       const p = await plant(route.stage);
       const answers = await twice(route, p);
-      expect(answers.some((answered) => answered.status === 200)).toBe(true);
+      expect(answers.some((answered) => answered.status === okOf(route))).toBe(true);
       expect(answers.every((answered) => answered.status < 500)).toBe(true);
       const kind = route.name === "publish now" ? "publish" : route.name;
       if (kind === "publish") {
@@ -641,7 +709,7 @@ describe("lock order: the post is locked before the variant, the channel or the 
         [rowLock("post_variants", p.variant), rowLock("channels", p.channel)],
       );
       expect(outcome.free).toEqual([true, true]);
-      expect(outcome.response.status).toBe(200);
+      expect(outcome.response.status).toBe(okOf(route));
     },
   );
 });
@@ -781,7 +849,7 @@ describe("a delete of a published post", () => {
   it("delete takes one operation per published target and marks the target as removal pending", async () => {
     const p = await plant("published");
     const answered = await call(user("owner"), routeNamed("delete"), p);
-    expect(answered.status).toBe(200);
+    expect(answered.status).toBe(202);
     const [row] = await rowsOf(
       `SELECT o.state, o.lease_seconds, o.part_index, o.priority, v.presence
          FROM app.operations o JOIN app.post_variants v ON v.id = o.variant_id
@@ -811,7 +879,7 @@ describe("a delete of a published post", () => {
     expect(foreign.status).toBe(404);
     expect((await operationsOf(theirs, "delete")).length).toBe(0);
     const own = await send(user("owner"), "DELETE", route.path(mine), ...withBody(mine));
-    expect(own.status).toBe(200);
+    expect(own.status).toBe(202);
     expect((await operationsOf(mine, "delete")).length).toBe(1);
   });
 
@@ -819,7 +887,7 @@ describe("a delete of a published post", () => {
     const p = await plant("published");
     await fx.admin((client) => plantOperation(client, p, "published", "confirmed", "publish", 1));
     await fx.admin((client) => plantOperation(client, p, "published", "confirmed", "publish", 2));
-    expect((await call(user("owner"), routeNamed("delete"), p)).status).toBe(200);
+    expect((await call(user("owner"), routeNamed("delete"), p)).status).toBe(202);
     const parts = await rowsOf(
       "SELECT part_index FROM app.operations WHERE variant_id = $1 AND kind = 'delete'",
       [p.variant],

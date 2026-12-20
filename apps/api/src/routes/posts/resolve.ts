@@ -9,9 +9,10 @@ import {
 import { renderMentions } from "@shoutory/core/content/mentions";
 import { buildSnapshot, type Resolved, snapshotHash } from "@shoutory/core/content/snapshot";
 import { unresolvedVariables } from "@shoutory/core/content/variables";
-import { countText, findUrls } from "@shoutory/core/counting";
+import { findUrls } from "@shoutory/core/counting";
 import { shortenText } from "@shoutory/core/links";
 import { mediaFits, type RejectReason } from "@shoutory/core/media";
+import { validatePostRequest } from "@shoutory/core/posts/validate";
 import type { TenantTx } from "@shoutory/db/context";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import type { HealthProvider } from "../../channels/health.js";
@@ -36,13 +37,14 @@ async function providersOfChannels(
   workspaceId: string,
   draft: Draft,
   providers: Providers,
+  unknown: () => Refusal = () => unprocessable("unknown_channel"),
 ): Promise<Map<string, HealthProvider>> {
   const ids = [...new Set(draft.variants.map((variant) => variant.channel_id.toLowerCase()))];
   const found = await tx.query<{ id: string; provider_id: string }>(
     "SELECT id, provider_id FROM app.channels WHERE workspace_id = $1 AND id = ANY ($2::uuid[])",
     [workspaceId, ids],
   );
-  if (found.rows.length !== ids.length) throw unprocessable("unknown_channel");
+  if (found.rows.length !== ids.length) throw unknown();
   const byChannel = new Map<string, HealthProvider>();
   for (const { id, provider_id: providerId } of found.rows) {
     const provider = providerOf(providers, providerId);
@@ -95,6 +97,24 @@ async function readyMedia(
   const found = await readyMediaOf(tx, workspaceId, ids);
   if (found.size !== ids.length) throw unprocessable("media_unavailable");
   return found;
+}
+
+/**
+ * The verdict of a request on a draft, for the validate call: nothing is written. A channel of another workspace is
+ * as absent as an unknown one, and a medium that is not ready is reported, not refused.
+ */
+export async function verdictOf(tx: TenantTx, workspaceId: string, draft: Draft, providers: Providers) {
+  const channels = await providersOfChannels(
+    tx,
+    workspaceId,
+    draft,
+    providers,
+    () => new Refusal("not_found", "channel row not visible"),
+  );
+  const ids = [...new Set(draft.variants.flatMap((v) => v.media.map((m) => m.media_id.toLowerCase())))];
+  const ready = ids.length === 0 ? new Map() : await readyMediaOf(tx, workspaceId, ids);
+  const rules = new Map([...channels].map(([id, provider]) => [id, provider.manifest]));
+  return validatePostRequest(draft.variants, rules, ready);
 }
 
 export type ChannelFit = { ok: true } | { ok: false; reason: string };
@@ -182,31 +202,23 @@ function variantIssues(
   index: number,
   manifest: HealthProvider["manifest"],
 ): VariantIssue[] {
-  const issues: VariantIssue[] = [];
-  const limit = manifest.limits.textLength?.value;
-  const long = (text: string) =>
-    limit !== undefined && countText(manifest.counting, renderMentions(text, manifest.mentionSyntax)) > limit;
-  if (!supportsVariant(variant, manifest))
-    issues.push({ variant: index, key: "post_type", reason: "unsupported" });
-  if (long(variant.text)) issues.push({ variant: index, key: "text", reason: "too_long" });
-  variant.parts.forEach((part, at) => {
-    if (long(part.text)) issues.push({ variant: index, key: `parts.${at}`, reason: "too_long" });
-  });
-  if (variant.text.trim() === "" && variant.media.length === 0) {
-    issues.push({ variant: index, key: "text", reason: "empty" });
-  }
-  issues.push(...variableIssues(variant, index));
-  const most = manifest.limits.mediaMaxCount?.value;
-  if (most !== undefined && variant.media.length > most) {
-    issues.push({
-      variant: index,
-      key: "media",
-      reason: "too_many",
-      channel_id: variant.channel_id.toLowerCase(),
-      limit: most,
+  const id = variant.channel_id.toLowerCase();
+  // The same function the validate route answers with; a medium that is still in the pipeline is accepted here, so its
+  // availability is left to the media check that follows.
+  const verdict = validatePostRequest([variant], new Map([[id, manifest]]), new Map());
+  return (verdict.channels[0]?.issues ?? [])
+    .filter((found) => found.code !== "media_unavailable")
+    .map((found): VariantIssue => {
+      const key = found.part_index === undefined ? found.field : `parts.${found.part_index}`;
+      const base = { variant: index, key, reason: found.code === "unsupported" ? "unsupported" : found.code };
+      if (found.code === "variable_unresolved") {
+        const text = found.part_index === undefined ? variant.text : variant.parts[found.part_index]?.text;
+        return { ...base, names: unresolvedVariables(text ?? "") };
+      }
+      return found.code === "too_many"
+        ? { ...base, channel_id: id, ...(found.limit === undefined ? {} : { limit: found.limit }) }
+        : base;
     });
-  }
-  return issues;
 }
 
 // A medium still in the pipeline is accepted: admission holds the target until it is ready. One that is rejected,

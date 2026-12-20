@@ -1,3 +1,4 @@
+import { APPROVAL_ORIGINS } from "@shoutory/core/approval/policy";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
 import {
@@ -81,6 +82,25 @@ describe("the approval policy tables", () => {
                WHERE conrelid = 'app.approval_policies'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%evergreen%') AS policy`,
     );
     expect(quoted(found?.policy)).toEqual(quoted(found?.posts));
+  });
+
+  it("the origin list of save_approval_policy, the covered_origins CHECK and APPROVAL_ORIGINS agree and name api; a policy may cover api alone and a null list covers it", async () => {
+    const [found] = await rows(
+      `SELECT (SELECT pg_get_functiondef('app.save_approval_policy(uuid, integer, boolean, boolean, text[], jsonb)'::regprocedure)) AS body,
+              (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+               WHERE conrelid = 'app.approval_policies'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%evergreen%') AS policy`,
+    );
+    const listed = /<@ ARRAY\[([^\]]*)\]/.exec(found?.body as string)?.[1] ?? "";
+    expect(quoted(listed)).toEqual([...APPROVAL_ORIGINS].sort());
+    expect(quoted(found?.policy)).toEqual([...APPROVAL_ORIGINS].sort());
+    expect(APPROVAL_ORIGINS).toContain("api");
+    expect((await save([members([U.approver])], null, ["api"])).error).toBeUndefined();
+    expect(await rows("SELECT covered_origins FROM app.approval_policies")).toEqual([
+      { covered_origins: ["api"] },
+    ]);
+    await rows("UPDATE app.approval_policies SET covered_origins = NULL");
+    const covers = await exec("SELECT app.approval_covers($1, 'api') AS covered", [WA]);
+    expect(covers.rows).toEqual([{ covered: true }]);
   });
 
   it("a second active policy is refused by the unique index; an inactive one is not", async () => {

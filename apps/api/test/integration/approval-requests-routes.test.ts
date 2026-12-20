@@ -137,6 +137,7 @@ async function plant(state: "needs_approval" | "scheduled"): Promise<Planted> {
       )
     ).rows[0].id as string;
     const version = await seedFrozenVersion(client, ws, post, channel);
+    await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post, version]);
     const variant = (
       await client.query(
         `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, local_due, due_tz,
@@ -319,6 +320,7 @@ async function live(o: {
       )
     ).rows[0].id as string;
     const version = await seedFrozenVersion(client, ws, post, channel);
+    await client.query("UPDATE app.posts SET current_version_id = $2 WHERE id = $1", [post, version]);
     const variant = (
       await client.query(
         `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state, due_at, local_due, due_tz,

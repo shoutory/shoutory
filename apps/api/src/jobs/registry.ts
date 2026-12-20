@@ -65,6 +65,7 @@ export const RETENTION_CLASSES = [
   "app.idempotency_keys",
   "app.api_keys",
   "app.post_versions_autosave",
+  "app.posts_discarded",
   "app.operation_attempts",
   "app.usage_reservations",
   "app.provider_quota_ledger",

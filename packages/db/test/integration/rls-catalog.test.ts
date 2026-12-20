@@ -165,6 +165,8 @@ const DEFINERS: Definer[] = [
   { name: "api_log_instance_read", args: "max_rows integer", callers: ["shoutory_app"] },
   { name: "api_rank", args: "ws uuid, who uuid", callers: [] },
   { name: "api_key_rank", args: "ws uuid, key uuid", callers: [] },
+  { name: "api_key_tier", args: "ws uuid, key uuid", callers: [] },
+  { name: "acting_user", args: "actor uuid", callers: [] },
   { name: "api_keys_revoke_orphaned", args: "p_user uuid, p_ws uuid", callers: [] },
   { name: "api_keys_revoke_all", args: "p_user uuid, p_org uuid", callers: [] },
   { name: "user_access", args: "who uuid, ws uuid", callers: [], helper: true },
@@ -999,6 +1001,11 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea",
     callers: ["shoutory_app"],
   },
+  {
+    name: "channel_rename",
+    args: "workspace_id uuid, channel_id uuid, nickname text",
+    callers: ["shoutory_app"],
+  },
   { name: "credential_destroy", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
   {
     name: "post_schedule",
@@ -1262,6 +1269,11 @@ const DEFINERS: Definer[] = [
   {
     name: "post_delete",
     args: "workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_discard",
+    args: "workspace_id uuid, post_id uuid, expected_version uuid",
     callers: ["shoutory_app"],
   },
   { name: "credential_open_revoking", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
@@ -1594,6 +1606,11 @@ const DEFINERS: Definer[] = [
   {
     name: "resolve_operation",
     args: "p_ws uuid, p_op uuid, p_kind text, p_args jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "resume_target_parts",
+    args: "p_ws uuid, p_post uuid, p_channel uuid",
     callers: ["shoutory_app"],
   },
   { name: "ledger_state_counts", args: "", callers: ["shoutory_app"] },

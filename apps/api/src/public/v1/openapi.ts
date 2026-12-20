@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { App } from "../../routes/define-route.js";
+import { type App, registeredRoutes } from "../../routes/define-route.js";
 import { errorEnvelope } from "./envelope.js";
 
 type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -15,6 +15,29 @@ function errorSchema(): Json {
   return schema as Json;
 }
 
+interface Operation {
+  parameters?: Json[];
+  security?: Json[];
+}
+
+// What the route types know and the generated schema does not: how a caller proves itself and the headers a route reads.
+function describeCalls(app: App, document: Document & { paths?: Record<string, Record<string, Operation>> }) {
+  for (const route of registeredRoutes(app)) {
+    const operation = route.publicApi
+      ? document.paths?.[route.documentPath]?.[route.method.toLowerCase()]
+      : undefined;
+    if (!operation) continue;
+    const headers = route.headers.map((name) => ({
+      name,
+      in: "header",
+      required: true,
+      schema: { type: "string" },
+    }));
+    operation.parameters = [...(operation.parameters ?? []), ...headers];
+    if (route.policy === "bearer" || route.policy === "either") operation.security = [{ bearer: [] }];
+  }
+}
+
 /** The document of every route flagged publicApi; a route that is not flagged is hidden and never appears. */
 export function openApiDocument(app: App): Json {
   const document = JSON.parse(
@@ -22,8 +45,10 @@ export function openApiDocument(app: App): Json {
       app.getOpenAPI31Document({ openapi: "3.1.0", info: { title: "Shoutory API", version: "1.0.0" } }),
     ),
   ) as Document;
+  describeCalls(app, document);
   const schemas = { ...document.components?.schemas, Error: errorSchema() };
-  return { ...document, components: { ...document.components, schemas } } as Json;
+  const securitySchemes = { bearer: { type: "http", scheme: "bearer" } };
+  return { ...document, components: { ...document.components, schemas, securitySchemes } } as Json;
 }
 
 function sorted(value: Json): Json {

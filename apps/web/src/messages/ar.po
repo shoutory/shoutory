@@ -8659,6 +8659,10 @@ msgid "approval.origin.evergreen"
 msgstr "المنشورات التي تنشئها مجموعة دائمة"
 
 #. js-lingui-explicit-id
+msgid "approval.origin.api"
+msgstr "المنشورات التي تُنشأ عبر واجهة البرمجة"
+
+#. js-lingui-explicit-id
 msgid "approval.origins"
 msgstr "أي المنشورات تحتاج إلى موافقة"
 

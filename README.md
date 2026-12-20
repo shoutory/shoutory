@@ -459,8 +459,19 @@ An ended invitation is deleted 30 days after it was accepted, revoked or expired
 
 ### API keys
 
-A public API call carries a key as `Authorization: Bearer shy_...`, and nothing else: a key in a URL or a cookie is never read,
-and a route that serves the web app refuses any request that carries an `Authorization` header. A key is shown once, when it is
+A public API call carries a key as `Authorization: Bearer shy_...`, and nothing else: a key in a URL or a cookie is never read.
+The routes for posts, channels, media and scheduling serve both callers: a request with an `Authorization` header is the key
+alone (no cookie, no CSRF check), and a request without one is the signed-in session, with its CSRF check; every answer carries
+`Cache-Control: no-store` and `Vary: Authorization`. These eight calls need an `Idempotency-Key`: create a post, schedule,
+publish now, unschedule, resume, delete, register an upload and complete an upload. A retry of the first six with the same key
+answers the first result. A register answers with a one-time upload address, so none is kept: the same key sent again
+answers 409. When the storage call of a large-file register fails after the upload was recorded, the key stays held until its
+lease ends, so the same key answers 409 with `Retry-After`; send the register again after that wait, or with a new key. The
+raw upload `PUT`s and the validation call take no key. The scopes of a key are `posts:read`, `posts:create`, `posts:schedule`,
+`posts:delete`, `drafts:create`, `channels:read`, `channels:manage`, `webhooks:manage`, `requests:read`, `inbox:read`,
+`inbox:read_dm` and `analytics:read`. `posts:create` holds `drafts:create` and `channels:read`, and `posts:schedule` holds
+`channels:read`; a draft and an upload need `drafts:create`, schedule, publish now, unschedule and resume need `posts:schedule`,
+and delete needs `posts:delete`. A key is shown once, when it is
 created; only a keyed hash of it is stored. A key acts for the person who created it, so it reaches only the workspaces that
 person still belongs to, never holds more than that person's role gives, and is narrowed again by its scopes. When its creator
 leaves a workspace the key stops reaching it, and when the creator leaves the organization or is erased the key is revoked. A
@@ -473,6 +484,15 @@ lists keys for a workspace; creating a key and handing it to another member
 ask for a recent identity check, and only a workspace Owner hands a key over. A key can be revoked by its creator or by anyone
 who manages developers in a workspace it reaches, with no identity check, so an emergency revoke is never blocked. A retry after
 a lost answer creates a second key.
+
+A post whose first parts were published and whose next part stopped before it reached the network is continued with
+`POST /api/v1/workspaces/{workspace_id}/posts/{post_id}/resume` and a body of `{ "channel_id": "..." }` and nothing else (a
+body with text, parts, media, settings or a schedule answers 422 with the reason `resume_cannot_edit`). It sends only the parts
+that were never published, takes no budget, and answers 202 with each variant and the part it continues from. It answers
+409 `conflict` with one reason: `not_partial`, `part_unresolved` (a part whose outcome is unknown needs a person),
+`operation_in_flight`, `channel_not_connected` or `resume_cap_reached` (five resumes for a variant). When the approval a
+variant was published under no longer matches it, the answer is 200 with the state `in_review` and the reason
+`needs_approval`, and nothing is sent.
 
 ### Team chat
 

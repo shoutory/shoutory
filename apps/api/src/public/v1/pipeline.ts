@@ -73,6 +73,17 @@ export async function spendKey(
   c.set("limits", readings);
 }
 
+/** The validate bucket of a principal (a key id or a user id), taken right after that principal's own buckets. */
+export async function spendValidate(
+  c: Context<AppEnv>,
+  limiter: RateLimiter,
+  subject: string,
+): Promise<void> {
+  const readings = await stamped(c, () => limiter.spendValidate(subject, c.get("limits")));
+  stamp(c, readings);
+  c.set("limits", readings);
+}
+
 /** The signed-in user's bucket, taken after authentication and before the permission check. */
 export async function spendUser(c: Context<AppEnv>, limiter: RateLimiter, userId: string): Promise<void> {
   const readings = await stamped(c, () => limiter.spendUser(userId, c.get("limits")));

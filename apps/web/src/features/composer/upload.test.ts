@@ -54,7 +54,37 @@ describe("uploading one file", () => {
     });
     expect(callsOf(seen, "PUT", `${base}/original`)).toHaveLength(1);
   });
+});
 
+describe("the keys of an upload", () => {
+  it("sends a key with register and with complete, a different key for each, and new keys for the next upload", async () => {
+    const seen = stub((call) => {
+      if (call.method === "POST" && call.path === "media") {
+        return json(
+          { data: { id: MEDIA, duplicate: false, url: `/api/v1/workspaces/w1/${base}/original` } },
+          201,
+        );
+      }
+      if (call.method === "PUT") return json({ data: { id: MEDIA } });
+      if (call.path === `${base}/complete`) return done();
+      return undefined;
+    });
+    await uploadFile("w1", file([1]), hooks());
+    await uploadFile("w1", file([2]), hooks());
+    const keys = [...callsOf(seen, "POST", "/media"), ...callsOf(seen, "POST", `${base}/complete`)].map(
+      (call) => call.headers["Idempotency-Key"],
+    );
+    expect(
+      keys.every(
+        (key) => key && /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(key),
+      ),
+    ).toBe(true);
+    expect(new Set(keys).size).toBe(4);
+    expect(callsOf(seen, "PUT", `${base}/original`)[0]?.headers["Idempotency-Key"]).toBeUndefined();
+  });
+});
+
+describe("a file already in the workspace", () => {
   it("a file the workspace already has is not sent again", async () => {
     const seen = stub((call) =>
       call.method === "POST" && call.path === "media"

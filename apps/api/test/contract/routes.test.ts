@@ -8,7 +8,7 @@ import { registerStatic } from "../../src/static/static.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { testAuth } from "../support/auth.js";
 
-const POLICIES = ["public", "session", "step_up", "portal"];
+const POLICIES = ["public", "session", "step_up", "portal", "bearer", "either"];
 
 function buildApp(extra: Partial<AppOptions> = {}) {
   const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
@@ -50,7 +50,7 @@ describe("route registration", () => {
 });
 
 describe("media route registration", () => {
-  it("the media routes are session routes with a library permission; the PUT exists only without a presigner", () => {
+  it("the upload routes take a key or a session, the library routes a session, all with a library permission; the PUT exists only without a presigner", () => {
     const storage = createFsDriver(".");
     const signed = async () => ({ url: "", headers: {} });
     const presigner = { presignPut: signed, presignPart: signed };
@@ -63,31 +63,33 @@ describe("media route registration", () => {
         );
     const read = "GET session library.view";
     const edit = "session library.edit";
+    // The upload routes are open to a key as well as a session.
+    const keyed = "either library.edit";
     // The library: list, one medium, a derivative, metadata, delete and the fit per channel.
     const library = [read, read, read, `PATCH ${edit}`, `DELETE ${edit}`, read];
     expect(mediaOf(buildApp({ storage }))).toEqual([
-      `POST ${edit}`,
-      `POST ${edit}`,
-      `POST ${edit}`,
-      `GET ${edit}`,
-      `PUT ${edit}`,
-      `PUT ${edit}`,
+      `POST ${keyed}`,
+      `POST ${keyed}`,
+      `POST ${keyed}`,
+      `GET ${keyed}`,
+      `PUT ${keyed}`,
+      `PUT ${keyed}`,
       read,
       ...library,
     ]);
     expect(mediaOf(buildApp({ storage, presigner }))).toEqual([
-      `POST ${edit}`,
-      `POST ${edit}`,
+      `POST ${keyed}`,
+      `POST ${keyed}`,
       read,
       ...library,
     ]);
     // The part-signing route exists only where storage can run multipart uploads.
     const multipart = {} as never;
     expect(mediaOf(buildApp({ storage, presigner, multipart }))).toEqual([
-      `POST ${edit}`,
-      `POST ${edit}`,
-      `POST ${edit}`,
-      `GET ${edit}`,
+      `POST ${keyed}`,
+      `POST ${keyed}`,
+      `POST ${keyed}`,
+      `GET ${keyed}`,
       read,
       ...library,
     ]);

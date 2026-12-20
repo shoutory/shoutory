@@ -45,6 +45,13 @@ describe("the signed list cursor", () => {
     expect(codec.open(codec.seal(bound, POSITION), bound)).toEqual(POSITION);
   });
 
+  it("opens a position that has only an id, as the list of an id-ordered table gives", () => {
+    clock = START;
+    const codec = codecOn(ring("k1", { k1: KEY_ONE }));
+    const idOnly = { id: POSITION.id };
+    expect(codec.open(codec.seal(bound, idOnly), bound)).toEqual(idOnly);
+  });
+
   it("refuses a cursor with any one character changed, wherever it is (tamper)", () => {
     clock = START;
     const codec = codecOn(ring("k1", { k1: KEY_ONE }));

@@ -272,6 +272,16 @@ describe("which posts the policy covers", () => {
     await press("approval-save");
     expect(sent(stub).covered_origins).toEqual(["ui", "evergreen"]);
   });
+
+  it("offers posts made through the API, ticked on a policy with no list and unticked on a narrowed one", async () => {
+    await open({});
+    const apiBox = () => allById("approval-origin").find((box) => box.getAttribute("data-origin") === "api");
+    expect(apiBox()?.textContent).toContain("Posts made through the API");
+    expect(apiBox()?.querySelector("input")?.checked).toBe(true);
+    closeApp();
+    await open({ held: policy({ covered_origins: ["ui"] }) });
+    expect(apiBox()?.querySelector("input")?.checked).toBe(false);
+  });
 });
 
 describe("saving", () => {

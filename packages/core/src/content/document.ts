@@ -100,6 +100,8 @@ const json: z.ZodType<Json> = z.lazy(() =>
   ]),
 );
 const jsonObject = z.record(cleanText, json);
+/** The free-form settings of a variant, bounded; an answer may name it as a field. */
+export const settingsSchema = withinBytes(jsonObject, 65536);
 
 // Stored in the case RFC 5646 section 2.1.1 gives, so one channel cannot hold "en-us" and "en-US" as two targets.
 const languageTag = cleanText
@@ -126,7 +128,7 @@ const variantSchema = z.strictObject({
   post_type: z.enum(POST_TYPES),
   text: chars(0, 100000),
   parts: withinBytes(z.array(partSchema), 262144),
-  settings: withinBytes(jsonObject, 65536),
+  settings: settingsSchema,
   media: z.array(mediumSchema).max(32),
 });
 

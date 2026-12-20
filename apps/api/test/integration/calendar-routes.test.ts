@@ -228,6 +228,22 @@ describe("what an item is and carries", () => {
   });
 });
 
+describe("what the calendar screens read", () => {
+  it("carries every field of an item the screens read, and says whether the answer was cut", async () => {
+    const planted = await plantTarget(fx, ws, channel, user("owner").id);
+    const answer = (await (await read(user("viewer"))).json()) as {
+      data: { items: Record<string, unknown>[]; truncated?: boolean };
+    };
+    const item = answer.data.items.find((one) => one.variant_id === planted.variant);
+    const wanted =
+      "variant_id post_id channel_id locale due_at local_due due_tz state hold_reason author_kind excerpt labels actions move_reason approval_covers";
+    expect([
+      wanted.split(" ").filter((key) => !Object.hasOwn(item ?? {}, key)),
+      typeof answer.data.truncated,
+    ]).toEqual([[], "boolean"]);
+  });
+});
+
 describe("the language of a target", () => {
   it("carries the language of the target, null when it has none", async () => {
     const [arabic, plain] = [

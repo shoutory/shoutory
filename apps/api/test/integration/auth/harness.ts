@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { AuditKeys } from "@shoutory/core/audit/signing";
 import { open, SealedSecret, type StoredSecret } from "@shoutory/core/crypto";
 import type { Entitlements } from "@shoutory/core/entitlements";
@@ -95,6 +95,8 @@ export interface Fixture {
       headers?: Record<string, string>;
       peer?: string;
       signal?: AbortSignal;
+      /** Sends no automatic Idempotency-Key on a write that takes one. */
+      keyless?: boolean;
     },
     app?: ReturnType<typeof createApp>,
   ): Promise<Response>;
@@ -222,13 +224,24 @@ export function tokenOf(mail: Mail | undefined): string {
 
 type RequestInitLike = Parameters<Fixture["request"]>[1];
 
+// A web write that the server runs once per key carries one, as the web client does; a test of the public API names
+// `keyless` and sends its own keys, or none.
+const KEYED_WRITES = /\/workspaces\/[^/]+\/(posts|media|media\/[^/]+\/complete)$/;
+const keyOf = (path: string, init: NonNullable<RequestInitLike>): Record<string, string> =>
+  !init.keyless &&
+  !Object.keys(init.headers ?? {}).some((name) => name.toLowerCase() === "idempotency-key") &&
+  (init.method ?? (init.body === undefined ? "GET" : "POST")) === "POST" &&
+  KEYED_WRITES.test(path.split("?")[0] ?? path)
+    ? { "Idempotency-Key": `test-${randomUUID()}` }
+    : {};
+
 const send = (app: ReturnType<typeof createApp>, path: string, init: RequestInitLike = {}) =>
   Promise.resolve(
     app.request(
       path,
       {
         method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-        headers: { ...WEB, ...init.headers },
+        headers: { ...WEB, ...keyOf(path, init), ...init.headers },
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
         ...(init.signal === undefined ? {} : { signal: init.signal }),
       },

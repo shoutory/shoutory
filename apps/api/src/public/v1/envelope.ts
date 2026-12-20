@@ -34,6 +34,48 @@ export const errorEnvelope = z.object({
 
 export const dataEnvelope = <T extends z.ZodType>(output: T) => z.object({ data: output });
 
+/** The rows of one page of a list, how to position each, and anything the page says besides its rows. */
+export class PageResult {
+  constructor(
+    readonly rows: readonly Record<string, unknown>[],
+    readonly limit: number,
+    readonly positionOf: (row: Record<string, unknown>) => { createdAt?: string; id: string },
+    readonly meta: Record<string, unknown> = {},
+  ) {}
+}
+
+/** The list envelope: each row parsed with the item schema, and the cursor of the last row when the page is full. */
+export function pageBody<T extends Record<string, unknown>>(
+  item: z.ZodType,
+  rows: readonly T[],
+  limit: number,
+  positionOf: (row: T) => { createdAt?: string; id: string },
+  seal: (position: { createdAt?: string; id: string }) => string,
+  meta: Record<string, unknown> = {},
+) {
+  const data = rows.map((found) => {
+    const parsed = item.safeParse(found);
+    if (!parsed.success) {
+      throw new Refusal(
+        "internal_error",
+        `a list row answered outside its output schema (${issuesOf(parsed.error)})`,
+      );
+    }
+    return parsed.data;
+  });
+  const last = rows[rows.length - 1];
+  const next = rows.length === limit && last ? seal(positionOf(last)) : null;
+  return { data, meta: { ...meta, next_cursor: next } };
+}
+
+/** A handler's answer when its status depends on what it did: 204 carries no body, any other status carries the data. */
+export class Answered {
+  constructor(
+    readonly status: 200 | 201 | 202 | 204,
+    readonly data?: unknown,
+  ) {}
+}
+
 // Only the schema's own keys and the issue kinds reach the log; a value never does, so a row that fails its schema
 // leaks nothing through its own error.
 function issuesOf(error: z.ZodError): string {

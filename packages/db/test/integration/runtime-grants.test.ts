@@ -122,9 +122,6 @@ const COLUMN_GRANTS = [
   "shoutory_app workspaces.week_start UPDATE",
   "shoutory_app workspaces.weekend_days UPDATE",
   "shoutory_app workspaces.portal_default_locale UPDATE",
-  // A channel's nickname is the one column the app role writes; connection_state and state_reason have
-  // no runtime UPDATE grant, so a state can only come from a definer that checks the move.
-  "shoutory_app channels.nickname UPDATE",
   // The worker reads the seven columns of a channel it needs to act on an operation: no secret and no display column.
   ...[
     "id",

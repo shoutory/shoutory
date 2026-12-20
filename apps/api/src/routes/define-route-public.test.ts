@@ -1,4 +1,5 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { settingsSchema } from "@shoutory/core/content";
 import type { AppPool } from "@shoutory/db/pool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -30,6 +31,12 @@ const WS = z.strictObject({ workspace_id: z.uuid() });
 let counter = 0;
 const path = (workspace = true): string =>
   `${workspace ? "/api/v1/workspaces/{workspace_id}" : "/api/v1"}/registration-${++counter}`;
+
+// The only two routes that take a raw body for a key: the original of an upload and a part of a filesystem upload.
+const RAW_BODY_PATHS = [
+  "/api/v1/workspaces/{workspace_id}/media/{media_id}/original",
+  "/api/v1/workspaces/{workspace_id}/media/{media_id}/parts/{number}",
+];
 
 // One row per pair of the publicApi flag and the policy (and the options that cannot meet it); an illegal pair throws
 // when the route is registered, so a mistake never reaches a running server.
@@ -75,6 +82,35 @@ const PAIRS: [string, (p: string) => Parameters<typeof defineRoute>[1], boolean]
       handler: () => ({ id: "x", title: "y" }),
     }),
     true,
+  ],
+  [
+    "publicApi with the either policy, a scope and a workspace access",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "either",
+      access: { workspace: "workspace_id", permission: "posts.view" },
+      scope: "posts:read",
+      params: WS,
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    true,
+  ],
+  [
+    "publicApi with the either policy and no scope, which no key could be checked against",
+    (p) => ({
+      method: "get",
+      path: p,
+      policy: "either",
+      access: { workspace: "workspace_id", permission: "posts.view" },
+      params: WS,
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    false,
   ],
   [
     "publicApi with the bearer policy and no scope, which no key could be checked against (publicApi)",
@@ -205,6 +241,22 @@ const PAIRS: [string, (p: string) => Parameters<typeof defineRoute>[1], boolean]
     }),
     false,
   ],
+  ...RAW_BODY_PATHS.map((named): [string, (p: string) => Parameters<typeof defineRoute>[1], boolean] => [
+    `publicApi on the named raw body route ${named}`,
+    () => ({
+      method: "put",
+      path: named,
+      policy: "either",
+      access: { workspace: "workspace_id", permission: "library.edit", split: true },
+      scope: "drafts:create",
+      params: z.strictObject({ workspace_id: z.uuid(), media_id: z.uuid(), number: z.string().optional() }),
+      rawBody: { maxBytes: 1024 },
+      publicApi: true,
+      output: ITEM,
+      handler: () => ({ id: "x", title: "y" }),
+    }),
+    true,
+  ]),
   [
     "publicApi on a raw body route",
     (p) => ({
@@ -265,6 +317,12 @@ const OUTPUTS: [string, unknown, boolean][] = [
   ["an any leaf", z.object({ a: z.any() }), false],
   ["an unknown leaf", z.object({ a: z.unknown() }), false],
   ["an open record leaf", z.object({ a: z.record(z.string(), z.string()) }), false],
+  ["the named bounded settings object", z.object({ a: settingsSchema, b: settingsSchema.optional() }), true],
+  [
+    "a record of JSON-like values the schema does not bound",
+    z.object({ a: z.record(z.string(), z.json()) }),
+    false,
+  ],
   ["a tuple of plain objects", z.object({ a: z.tuple([ITEM, ITEM]) }), true],
   ["a tuple with an open rest", z.object({ a: z.tuple([z.string()], z.unknown()) }), false],
   ["a tuple whose rest is a loose object", z.object({ a: z.tuple([z.string()], z.looseObject({})) }), false],

@@ -264,7 +264,14 @@ function registerPartsRead(app: App, partsStorage: PartsStorage): void {
   defineRoute(app, {
     method: "get",
     path: `${BASE}/{media_id}/parts`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    output: z.object({
+      part_size: z.number(),
+      part_count: z.number(),
+      parts: z.array(z.object({ number: z.number(), size: z.number() })),
+    }),
     access: EDIT_SPLIT,
     params: mediaParams,
     handler: async ({ scoped, params }) => {
@@ -288,7 +295,23 @@ export function registerParts(app: App, partsStorage: PartsStorage): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/{media_id}/parts`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    // Signing a link changes nothing, so no key is kept.
+    effect: false,
+    output: z.object({
+      parts: z.array(
+        z.object({
+          number: z.number(),
+          url: z.string(),
+          headers: z.object({
+            "content-type": z.string().optional(),
+            "x-amz-checksum-sha256": z.string().optional(),
+          }),
+        }),
+      ),
+    }),
     access: EDIT_SPLIT,
     params: mediaParams,
     body: partsBody,

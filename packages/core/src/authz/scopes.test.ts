@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { PERMISSIONS, ROLE_PERMISSIONS } from "./matrix.js";
-import { effectivePermissions, permissionsOfScopes, SCOPES, scopesAddableBy } from "./scopes.js";
+import {
+  effectivePermissions,
+  expandScopes,
+  permissionsOfScopes,
+  SCOPES,
+  scopesAddableBy,
+} from "./scopes.js";
 
 describe("the scope catalog", () => {
   it("is the closed list the rulings name, and every scope expands to known permission codes", () => {
@@ -30,9 +36,17 @@ describe("what a scope list expands to", () => {
   it.each([
     ["posts:read never covers channels", ["posts:read"], ["posts.view"]],
     ["channels:read", ["channels:read"], ["channels.view"]],
-    ["posts:create implies channels:read", ["posts:create"], ["channels.view", "posts.edit"]],
+    [
+      "posts:create implies channels:read and drafts:create, which reaches the library",
+      ["posts:create"],
+      ["channels.view", "library.edit", "posts.edit"],
+    ],
     ["posts:schedule implies channels:read", ["posts:schedule"], ["channels.view", "posts.edit"]],
-    ["drafts:create alone does not imply channels:read", ["drafts:create"], ["posts.edit"]],
+    [
+      "drafts:create alone does not imply channels:read, and asks the library code for uploads",
+      ["drafts:create"],
+      ["library.edit", "posts.edit"],
+    ],
     ["posts:delete", ["posts:delete"], ["posts.edit"]],
     ["channels:manage", ["channels:manage"], ["channels.manage"]],
     ["webhooks:manage and requests:read", ["webhooks:manage", "requests:read"], ["developers.manage"]],
@@ -43,13 +57,27 @@ describe("what a scope list expands to", () => {
   });
 });
 
+describe("the scopes a scope list holds", () => {
+  it.each([
+    [
+      "posts:create holds drafts:create and channels:read",
+      ["posts:create"],
+      ["channels:read", "drafts:create", "posts:create"],
+    ],
+    ["posts:schedule holds channels:read only", ["posts:schedule"], ["channels:read", "posts:schedule"]],
+    ["drafts:create holds nothing more", ["drafts:create"], ["drafts:create"]],
+  ] as const)("%s", (_name, scopes, expected) => {
+    expect([...expandScopes(scopes)].sort()).toEqual([...expected].sort());
+  });
+});
+
 describe("a key's effective permission", () => {
   it.each([
     [
       "an Admin creator keeps the scope's codes",
       ["posts:create"],
       ROLE_PERMISSIONS.admin,
-      ["channels.view", "posts.edit"],
+      ["channels.view", "library.edit", "posts.edit"],
     ],
     ["a demoted viewer creator loses the edit code", ["posts:create"], ROLE_PERMISSIONS.viewer, []],
     [

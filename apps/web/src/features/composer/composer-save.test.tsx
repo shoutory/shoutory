@@ -69,6 +69,7 @@ describe("saving as the person writes", () => {
     await after(1);
     const [made] = callsOf(stub, "POST", "/posts");
     expect(made?.body).toEqual({ draft: { variants: [variantRow(CH.short, "Draft one")] } });
+    expect(made?.headers["Idempotency-Key"]).toMatch(/^[\x21-\x7e]{1,255}$/);
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}/edit`);
     await write("Draft two");
     await after(2000);
@@ -107,6 +108,48 @@ describe("a save that has to wait", () => {
     expect(byId("save-indicator")).toBeNull();
     await after(10_000);
     expect(callsOf(stub, "PATCH", `/posts/${POST}`)).toHaveLength(1);
+  });
+});
+
+describe("the key of the create", () => {
+  // The first create is lost on the network; what the second one carries tells a retry from a new document.
+  async function afterLostCreate(next: string[]) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { stub } = await open((call) => {
+      if (call.method === "POST" && call.path === "posts") return created();
+      if (call.method === "PATCH") return patched();
+      if (call.method === "GET" && call.path === `posts/${POST}`) return detailOf(SAVED);
+      return undefined;
+    });
+    const inner = globalThis.fetch;
+    let lost = true;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      if (lost && init?.method === "POST" && path.endsWith("/posts")) {
+        lost = false;
+        stub(path, init);
+        return Promise.reject(new TypeError("network"));
+      }
+      return inner(path, init);
+    });
+    await pickShort();
+    await write("Draft one");
+    await after(2000);
+    for (const text of next) await write(text);
+    await after(2000);
+    await settle();
+    return callsOf(stub, "POST", "/posts").map((call) => call.headers["Idempotency-Key"]);
+  }
+
+  it("is the same on a retry after a network failure", async () => {
+    const keys = await afterLostCreate(["Draft one, edited", "Draft one"]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("is new once the document has changed", async () => {
+    const keys = await afterLostCreate(["Draft one, changed"]);
+    expect(keys.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });
 

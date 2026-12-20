@@ -113,11 +113,34 @@ async function registered(
   return made.id;
 }
 
+// The headers a client sends with the bytes are the ones the link signs, so the answer lists them by name.
+const registerOutput = z.object({
+  id: z.string(),
+  duplicate: z.boolean(),
+  url: z.string().optional(),
+  headers: z
+    .object({
+      "content-type": z.string().optional(),
+      "if-none-match": z.string().optional(),
+      "x-amz-checksum-sha256": z.string().optional(),
+    })
+    .optional(),
+  part_size: z.number().optional(),
+});
+
+// The answer carries a signed link, so none is stored: a repeat of the key is refused and the client registers again.
+// A small file is registered and its link signed in the one call that finishes the key. A large file is registered,
+// then storage starts its upload, then that is recorded; a failure of storage retires the asset and leaves the key to
+// end with its lease.
 function registerUpload(app: App, { presigner, multipart, logger, parts, cap }: S3Side): void {
   defineRoute(app, {
     method: "post",
     path: BASE,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    idempotent: "no_answer",
+    output: registerOutput,
     access: EDIT_SPLIT,
     params: workspaceParams,
     body: registerBody,
@@ -126,16 +149,27 @@ function registerUpload(app: App, { presigner, multipart, logger, parts, cap }: 
       const large = body.byte_size > MAX_UPLOAD_BYTES;
       if (body.byte_size > MAX_MULTIPART_BYTES || (large && !parts)) throw tooLarge();
       if (large && isImageType(claimedType(body.mime))) throw tooLarge();
-      const made = await scoped(true, async (tx, scope) => {
-        const ready = await readyWithHash(tx, scope.workspaceId, body.sha256);
-        const id = ready ?? (await registered(tx, scope.workspaceId, body, large ? PART_SIZE : null, cap));
-        return { workspaceId: scope.workspaceId, id, duplicate: ready !== undefined };
-      });
-      if (made.duplicate) return { id: made.id, duplicate: true };
-      if (large)
-        return { ...(await startMultipart({ multipart, logger }, scoped, made, body)), duplicate: false };
-      const target = await uploadTarget(presigner, made.workspaceId, made.id, body);
-      return { id: made.id, duplicate: false, url: target.url, headers: target.headers };
+      const ready = await scoped(false, (tx, scope) => readyWithHash(tx, scope.workspaceId, body.sha256));
+      if (ready !== undefined)
+        return scoped(true, async () => ({ id: ready, duplicate: true }), { answer: true });
+      if (!large)
+        return scoped(
+          true,
+          async (tx, scope) => {
+            const id = await registered(tx, scope.workspaceId, body, null, cap);
+            return { id, duplicate: false, ...(await uploadTarget(presigner, scope.workspaceId, id, body)) };
+          },
+          { answer: true },
+        );
+      const made = await scoped(true, async (tx, scope) => ({
+        workspaceId: scope.workspaceId,
+        id: await registered(tx, scope.workspaceId, body, PART_SIZE, cap),
+      }));
+      const started = {
+        ...(await startMultipart({ multipart, logger }, scoped, made, body)),
+        duplicate: false,
+      };
+      return scoped(true, async () => started, { answer: true });
     },
   });
 }
@@ -158,11 +192,19 @@ async function finish(
   return markUploaded(storage, workspaceId, asset, scoped, { sha256: head.sha256, size: head.size });
 }
 
+const settledOutput = z.object({ id: z.string(), duplicate: z.boolean() });
+
+// The call that finishes the key comes last, after the write that marked the upload, so a failure before any write
+// frees the key and a retry runs fresh.
 function registerComplete(app: App, storage: StorageDriver, s3: Pick<S3Side, "multipart" | "logger">): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/{media_id}/complete`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    idempotent: "store",
+    output: settledOutput,
     access: EDIT_SPLIT,
     params: mediaParams,
     handler: async ({ scoped, params }) => {
@@ -171,12 +213,15 @@ function registerComplete(app: App, storage: StorageDriver, s3: Pick<S3Side, "mu
         asset: await assetOf(tx, scope.workspaceId, params.media_id),
         upload: await uploadOf(tx, scope.workspaceId, params.media_id),
       }));
-      if (asset.state !== "pending_upload") return settled(storage, workspaceId, asset, scoped);
-      if (upload?.multipart_upload_id)
-        return s3.multipart
-          ? finishMultipart({ storage, ...s3 }, workspaceId, asset, upload, scoped)
-          : finishFsParts({ storage, logger: s3.logger }, workspaceId, asset, upload, scoped);
-      return finish(storage, workspaceId, asset, scoped);
+      const done = await (async (): Promise<Settled> => {
+        if (asset.state !== "pending_upload") return settled(storage, workspaceId, asset, scoped);
+        if (upload?.multipart_upload_id)
+          return s3.multipart
+            ? finishMultipart({ storage, ...s3 }, workspaceId, asset, upload, scoped)
+            : finishFsParts({ storage, logger: s3.logger }, workspaceId, asset, upload, scoped);
+        return finish(storage, workspaceId, asset, scoped);
+      })();
+      return scoped(true, async () => done, { answer: true });
     },
   });
 }
@@ -321,7 +366,10 @@ function registerPut(app: App, storage: StorageDriver, now: () => Date): void {
   defineRoute(app, {
     method: "put",
     path: `${BASE}/{media_id}/original`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    output: z.object({ id: z.string() }),
     access: EDIT_SPLIT,
     params: mediaParams,
     rawBody: { maxBytes: MAX_UPLOAD_BYTES },

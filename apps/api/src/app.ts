@@ -22,6 +22,7 @@ import { registerHealth } from "./health/health.js";
 import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
+import { createCursorCodec } from "./public/v1/pagination.js";
 import type { EventHub } from "./realtime/hub.js";
 import { restoreGuard } from "./restore/guard.js";
 import { registerAdmin } from "./routes/admin/admin.js";
@@ -158,6 +159,9 @@ interface ChannelServices {
   readonly connect: ConnectService;
   readonly secrets: SecretConnect;
 }
+
+const cursorsOf = (options: AppOptions) =>
+  createCursorCodec({ keys: options.keys, now: options.now ?? Date.now });
 
 function channelServices(options: AppOptions): ChannelServices | undefined {
   const { channels } = options;
@@ -357,7 +361,7 @@ export function createApp(options: AppOptions): App {
       }
     },
   });
-  initRoutes(app, options.publicOrigin, options.auth, options.pool, options.logger);
+  initRoutes(app, options.publicOrigin, options.auth, options.pool, options.logger, cursorsOf(options));
   app.use("*", requestContext(options.logger));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
   app.use("*", secureHeaders({ contentSecurityPolicy: cspFor(scriptSources) }));

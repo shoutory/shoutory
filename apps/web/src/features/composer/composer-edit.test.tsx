@@ -154,6 +154,7 @@ describe("the send button and the result of an edit", () => {
     });
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}/edit`);
     await click(byId("edit-open") as HTMLElement);
+    await settle();
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${POST}`);
   });
 

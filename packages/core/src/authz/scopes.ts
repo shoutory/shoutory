@@ -23,7 +23,7 @@ const CODES: Readonly<Record<Scope, readonly Permission[]>> = {
   "posts:create": ["posts.edit"],
   "posts:schedule": ["posts.edit"],
   "posts:delete": ["posts.edit"],
-  "drafts:create": ["posts.edit"],
+  "drafts:create": ["posts.edit", "library.edit"],
   "channels:read": ["channels.view"],
   "channels:manage": ["channels.manage"],
   "webhooks:manage": ["developers.manage"],
@@ -33,9 +33,10 @@ const CODES: Readonly<Record<Scope, readonly Permission[]>> = {
   "analytics:read": ["analytics.view"],
 };
 
-// A poster can always see the channels it posts to; reading posts never covers channels.
+// A poster can always see the channels it posts to; reading posts never covers channels. A key that may create and
+// schedule may also make a draft. Both scopes ask for the same permission code, so the database list needs no row.
 const IMPLIED: Readonly<Partial<Record<Scope, readonly Scope[]>>> = {
-  "posts:create": ["channels:read"],
+  "posts:create": ["channels:read", "drafts:create"],
   "posts:schedule": ["channels:read"],
 };
 

@@ -102,6 +102,23 @@ $$;
 
 ALTER FUNCTION app.apply_suggestion(p_ws uuid, p_comment uuid, p_expected uuid, p_snapshot jsonb, p_hash bytea) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.acting_user(actor uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  person uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'acting_user', true);
+  SELECT k.created_by_actor_ref INTO person FROM app.api_keys AS k WHERE k.id = acting_user.actor;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN coalesce(person, acting_user.actor);
+END
+$$;
+
+ALTER FUNCTION app.acting_user(actor uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.approval_admission_check(p_ws uuid, p_variant uuid, p_kind text) RETURNS TABLE(blocked boolean, grant_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -315,7 +332,8 @@ BEGIN
   )
   SELECT count(*)::integer INTO decidable
     FROM open AS o JOIN asked AS a ON a.step IS NOT DISTINCT FROM o.step
-    WHERE o.author_id IS DISTINCT FROM caller AND o.created_by IS DISTINCT FROM caller AND caller = ANY (a.candidates)
+    WHERE app.acting_user(o.author_id) IS DISTINCT FROM caller AND app.acting_user(o.created_by) IS DISTINCT FROM caller
+      AND caller = ANY (a.candidates)
       AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
         AND d.request_id = o.id AND d.step_no = o.current_step AND d.cycle = o.cycle
         AND d.decider_kind = 'member' AND d.decider_id = caller
@@ -354,9 +372,9 @@ BEGIN
   ELSIF req.state <> 'open' THEN
     RAISE EXCEPTION 'approval: request_not_open' USING ERRCODE = 'SH409';
   END IF;
-  IF p_kind = 'member' AND (p_decider IS NOT DISTINCT FROM (SELECT p.author_id FROM app.posts AS p
+  IF p_kind = 'member' AND (p_decider IS NOT DISTINCT FROM (SELECT app.acting_user(p.author_id) FROM app.posts AS p
        WHERE p.workspace_id = p_ws AND p.id = req.post_id)
-     OR p_decider IS NOT DISTINCT FROM (SELECT f.created_by FROM app.post_versions AS f
+     OR p_decider IS NOT DISTINCT FROM (SELECT app.acting_user(f.created_by) FROM app.post_versions AS f
        WHERE f.workspace_id = p_ws AND f.id = req.version_id)) THEN
     RAISE EXCEPTION 'approval: self_approval_forbidden' USING ERRCODE = 'SH403';
   END IF;
@@ -605,7 +623,8 @@ BEGIN
           JOIN app.posts AS p ON p.workspace_id = x.workspace_id AND p.id = x.post_id
           JOIN app.post_versions AS own ON own.workspace_id = x.workspace_id AND own.id = x.version_id
           WHERE x.workspace_id = p_ws AND x.state = 'open'
-            AND p.author_id IS DISTINCT FROM caller AND own.created_by IS DISTINCT FROM caller
+            AND app.acting_user(p.author_id) IS DISTINCT FROM caller
+            AND app.acting_user(own.created_by) IS DISTINCT FROM caller
             AND caller = ANY (app.approval_step_candidates(p_ws, (SELECT e FROM jsonb_array_elements(x.step_plan) AS e
               WHERE (e ->> 'step_no')::integer = x.current_step)))
             AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
@@ -775,7 +794,8 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   SELECT x.state = 'open'
-      AND p.author_id IS DISTINCT FROM p_caller AND own.created_by IS DISTINCT FROM p_caller
+      AND app.acting_user(p.author_id) IS DISTINCT FROM p_caller
+      AND app.acting_user(own.created_by) IS DISTINCT FROM p_caller
       AND p_caller = ANY (app.approval_step_candidates(p_ws, (SELECT e FROM jsonb_array_elements(x.step_plan) AS e
         WHERE (e ->> 'step_no')::integer = x.current_step)))
       AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
@@ -828,8 +848,9 @@ DECLARE
   stuck integer;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT p.author_id INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post;
-  SELECT f.created_by INTO editor FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.id = p_version;
+  SELECT app.acting_user(p.author_id) INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post;
+  SELECT app.acting_user(f.created_by) INTO editor FROM app.post_versions AS f
+    WHERE f.workspace_id = p_ws AND f.id = p_version;
   FOR step IN SELECT e FROM jsonb_array_elements(p_plan) AS e LOOP
     IF NOT EXISTS (SELECT 1 FROM unnest(app.approval_step_candidates(p_ws, step)) AS c
         WHERE c IS DISTINCT FROM author AND c IS DISTINCT FROM editor) THEN
@@ -940,8 +961,8 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT p.author_id INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id;
-  SELECT f.created_by, f.version_no INTO editor, vno FROM app.post_versions AS f
+  SELECT app.acting_user(p.author_id) INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id;
+  SELECT app.acting_user(f.created_by), f.version_no INTO editor, vno FROM app.post_versions AS f
     WHERE f.workspace_id = p_ws AND f.id = req.version_id;
   SELECT ro.key INTO my_role FROM app.workspace_members AS wm JOIN app.roles AS ro ON ro.id = wm.role_id
     WHERE wm.workspace_id = p_ws AND wm.user_id = caller AND wm.status = 'active';
@@ -2471,7 +2492,7 @@ BEGIN
   END IF;
   IF save_approval_policy.covered_origins IS NOT NULL THEN
     origins := ARRAY(SELECT DISTINCT o FROM unnest(save_approval_policy.covered_origins) AS o ORDER BY o);
-    IF cardinality(origins) = 0 OR NOT origins <@ ARRAY['ui', 'csv', 'rss', 'recurrence', 'evergreen']::text[] THEN
+    IF cardinality(origins) = 0 OR NOT origins <@ ARRAY['ui', 'csv', 'rss', 'recurrence', 'evergreen', 'api']::text[] THEN
       RAISE EXCEPTION 'approval_policy: the covered origins are out of bounds' USING ERRCODE = '22023';
     END IF;
   END IF;
@@ -3044,7 +3065,7 @@ CREATE TABLE app.approval_policies (
     version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT approval_policies_covered_origins_check CHECK (((covered_origins IS NULL) OR ((cardinality(covered_origins) BETWEEN 1 AND 5) AND (covered_origins <@ ARRAY['ui'::text, 'csv'::text, 'rss'::text, 'recurrence'::text, 'evergreen'::text])))),
+    CONSTRAINT approval_policies_covered_origins_check CHECK (((covered_origins IS NULL) OR ((cardinality(covered_origins) BETWEEN 1 AND 6) AND (covered_origins <@ ARRAY['ui'::text, 'csv'::text, 'rss'::text, 'recurrence'::text, 'evergreen'::text, 'api'::text])))),
     CONSTRAINT approval_policies_version_check CHECK ((version > 0))
 );
 
@@ -3685,6 +3706,8 @@ CREATE POLICY w_update ON app.share_link_items FOR UPDATE TO shoutory_app, shout
 CREATE POLICY w_update ON app.share_links FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 SET ROLE shoutory_definer;
+REVOKE ALL ON FUNCTION app.acting_user(actor uuid) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.add_portal_contact(p_ws uuid, p_email text, p_name text, p_locale text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.add_portal_contact(p_ws uuid, p_email text, p_name text, p_locale text) TO shoutory_app;
 

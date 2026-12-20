@@ -24,9 +24,17 @@ import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, resolvePortal } from "../portal/session.js";
-import { dataEnvelope, errorEnvelope, publicAnswer } from "../public/v1/envelope.js";
+import {
+  Answered,
+  dataEnvelope,
+  errorEnvelope,
+  PageResult,
+  pageBody,
+  publicAnswer,
+} from "../public/v1/envelope.js";
 import { type Enter, type Mode, runIdempotent } from "../public/v1/idempotency.js";
-import { publicEdge, spendKey, spendUser } from "../public/v1/pipeline.js";
+import type { CursorCodec } from "../public/v1/pagination.js";
+import { publicEdge, spendKey, spendUser, spendValidate } from "../public/v1/pipeline.js";
 import type { RateLimiter, Reading } from "../public/v1/rate-limit.js";
 import { createRequestLog, logRequests, type RequestLog } from "../public/v1/request-log.js";
 import { assertPublicApi } from "../public/v1/route-rules.js";
@@ -53,7 +61,7 @@ export type App = OpenAPIHono<AppEnv>;
 // A `portal` route is for a reviewer with no seat: it answers without any member session and never reads one, and the
 // device cookie is looked up only when the handler asks for it. Like a session route it is cookie-only and `no-store`.
 // A `bearer` route is for an API key: it reads the `Authorization` header and no cookie, and reaches one workspace.
-const POLICIES = ["public", "session", "step_up", "portal", "bearer"] as const;
+const POLICIES = ["public", "session", "step_up", "portal", "bearer", "either"] as const;
 type Policy = (typeof POLICIES)[number];
 
 export interface RouteAuth {
@@ -101,6 +109,10 @@ export interface RegisteredRoute {
   readonly csrf: "web" | "token";
   /** Part of the public API: documented, with an output allowlist. */
   readonly publicApi: boolean;
+  /** The path as the document writes it, with `{name}` parameters. */
+  readonly documentPath: string;
+  /** The route reads these headers, which the document lists as parameters. */
+  readonly headers: readonly ("Idempotency-Key" | "If-Match")[];
 }
 
 /** What the generated OpenAPI document says about a public route. */
@@ -123,6 +135,8 @@ interface Input<B, Q, P, A extends Access> {
   readonly params: P extends Shape ? z.infer<P> : undefined;
   readonly clientAddress: string;
   readonly c: Context<AppEnv>;
+  /** On a `page` route, where the request's cursor says the page starts; absent on the first page. */
+  readonly position: { readonly createdAt?: string; readonly id: string } | undefined;
   /** The live grant behind the request's device cookie; for `portal` routes. */
   readonly portal: () => Promise<PortalSession | undefined>;
   readonly tx: A extends "none" | "user" | { split: true } ? undefined : TenantTx;
@@ -173,14 +187,27 @@ export interface RouteSpec<
   readonly publicApi?: true;
   readonly output?: z.ZodType;
   /**
+   * A list: `output` is the schema of one item, the query carries `cursor` and `limit`, and the handler answers a
+   * `PageResult`, which is wrapped in the one page envelope with a signed cursor. `pageMeta` names what a page says
+   * besides its rows.
+   */
+  readonly page?: true;
+  readonly pageMeta?: z.ZodObject;
+  /**
    * The request's `Idempotency-Key` is required and kept. `store`: a repeat of a committed request is answered with the
    * stored answer. `no_answer`: the answer carries a one-time secret, so none is stored and a repeat is refused.
    */
   readonly idempotent?: "store" | "no_answer";
   /** A public POST or DELETE that changes nothing (a validation call) says so; any other one must be `idempotent`. */
   readonly effect?: false;
+  /** The route requires `If-Match`, which the document lists as a header parameter. */
+  readonly ifMatch?: true;
+  /** The success answers besides `status`, which the document describes: `204` has no body, `200` has the output. */
+  readonly responses?: Readonly<Partial<Record<200 | 204, string>>>;
+  /** A call with a bucket of its own, spent after the principal's: it is the one thing that spends it. */
+  readonly bucket?: "api_validate";
   readonly meta?: RouteMeta;
-  readonly status?: 200 | 201;
+  readonly status?: 200 | 201 | 202;
   readonly handler: (input: Input<B, Q, P, A>) => unknown;
 }
 
@@ -192,6 +219,7 @@ interface RouteState {
   readonly routes: RegisteredRoute[];
   readonly requestLog: RequestLog;
   readonly resolveKey: KeyResolver;
+  readonly cursors: CursorCodec | undefined;
 }
 const states = new WeakMap<App, RouteState>();
 
@@ -201,6 +229,7 @@ export function initRoutes(
   auth: RouteAuth,
   pool: AppPool,
   logger: Logger,
+  cursors?: CursorCodec,
 ): void {
   states.set(app, {
     publicOrigin,
@@ -210,6 +239,7 @@ export function initRoutes(
     routes: [],
     requestLog: createRequestLog(pool, logger),
     resolveKey: createKeyResolver(pool, auth.keyDigest),
+    cursors,
   });
 }
 
@@ -258,15 +288,20 @@ async function principalOf(
   c: Context<AppEnv>,
   policy: Policy,
   publicApi: boolean,
+  bucket: boolean,
 ): Promise<{ readonly who: Who; readonly cookies: readonly string[] }> {
-  if (policy === "bearer") {
+  // An `Authorization` header means the key alone: no cookie is read for the call, so a bad key is a 401 whatever
+  // cookie rides along.
+  if (policy === "bearer" || (policy === "either" && c.req.header("authorization") !== undefined)) {
     const key = await state.resolveKey(c.req.raw.headers);
     c.set("apiKey", key);
     await spendKey(c, state.auth.limiter, key);
+    if (bucket) await spendValidate(c, state.auth.limiter, key.keyId);
     return { who: { key }, cookies: [] };
   }
   const cookies = isMemberless(policy) ? [] : await authenticate(state.auth, c, policy);
   if (publicApi && !isMemberless(policy)) await spendUser(c, state.auth.limiter, c.get("session").userId);
+  if (bucket && !isMemberless(policy)) await spendValidate(c, state.auth.limiter, c.get("session").userId);
   return { who: { session: c.get("session") }, cookies };
 }
 
@@ -343,6 +378,20 @@ function assertStrict(where: string, schema: Shape | undefined): void {
   }
 }
 
+function assertKeyed(spec: AnySpec): void {
+  const keyed = spec.policy === "bearer" || spec.policy === "either";
+  if (keyed && !spec.publicApi) {
+    throw new Error(
+      `defineRoute: ${spec.method} ${spec.path}: a bearer or either route needs publicApi, which spends its buckets`,
+    );
+  }
+  if (keyed !== (spec.scope !== undefined)) {
+    throw new Error(
+      `defineRoute: ${spec.method} ${spec.path}: only a publicApi bearer or either route names the scope a key needs, and it must`,
+    );
+  }
+}
+
 function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>): void {
   const { access, policy, method, params } = spec;
   const bodyOwner =
@@ -358,16 +407,7 @@ function assertAccess(spec: RouteSpec<Shape | undefined, Shape, Shape | undefine
       `defineRoute: ${method} ${spec.path}: the token CSRF opt-out is for a public POST with a token`,
     );
   }
-  if (policy === "bearer" && !spec.publicApi) {
-    throw new Error(
-      `defineRoute: ${method} ${spec.path}: a bearer route needs publicApi, which spends its buckets`,
-    );
-  }
-  if ((policy === "bearer") !== (spec.scope !== undefined)) {
-    throw new Error(
-      `defineRoute: ${method} ${spec.path}: only a publicApi bearer route names the scope a key needs, and it must`,
-    );
-  }
+  assertKeyed(spec);
   if (
     spec.idempotent &&
     (method === "get" || isMemberless(policy) || typeof access !== "object" || !("workspace" in access))
@@ -393,8 +433,11 @@ function accessProblem(
   if (access === "none")
     return isMemberless(policy) ? undefined : "access none is only for a public or portal route";
   if (isMemberless(policy)) return `a ${policy} route has no member principal, so its access is none`;
-  if (policy === "bearer" && (typeof access !== "object" || !("workspace" in access))) {
-    return "a bearer route reaches one workspace, so its access names a workspace";
+  if (
+    (policy === "bearer" || policy === "either") &&
+    (typeof access !== "object" || !("workspace" in access))
+  ) {
+    return "a bearer or either route reaches one workspace, so its access names a workspace";
   }
   if (access === "user") return undefined;
   const shape = (params?._zod.def as z.core.$ZodObjectDef | undefined)?.shape ?? {};
@@ -580,7 +623,7 @@ function runKeyed(
 ): Promise<Response> {
   const params = (base.params ?? {}) as Record<string, string>;
   const split = access.split === true;
-  const answer = (result: unknown) => answerOf(base.c, spec, result);
+  const answer = (result: unknown) => answerOf(state, base.c, spec, result);
   return runIdempotent({
     mode: spec.idempotent as Mode,
     key: requireIdempotencyKey(base.c),
@@ -655,6 +698,30 @@ const jsonBodyOf = (schema: Shape, optional: boolean) => ({
 
 type AnySpec = RouteSpec<Shape | undefined, Shape, Shape | undefined, Access>;
 
+function pageEnvelope(spec: AnySpec): z.ZodType {
+  const meta = z.object({ next_cursor: z.string().nullable() });
+  return z.object({
+    data: z.array(spec.output as z.ZodType),
+    meta: spec.pageMeta ? meta.extend(spec.pageMeta.shape) : meta,
+  });
+}
+
+function headersOf(spec: AnySpec): RegisteredRoute["headers"] {
+  return [
+    ...(spec.idempotent ? (["Idempotency-Key"] as const) : []),
+    ...(spec.ifMatch ? (["If-Match"] as const) : []),
+  ];
+}
+
+function extraAnswers(spec: AnySpec, json: (schema: z.ZodType) => object): Record<number, object> {
+  const answers: Record<number, object> = {};
+  for (const [status, description] of Object.entries(spec.responses ?? {})) {
+    answers[Number(status)] =
+      status === "204" ? { description } : { description, ...json(dataEnvelope(spec.output as z.ZodType)) };
+  }
+  return answers;
+}
+
 // Only a publicApi route is listed in the generated document; every other route is hidden from it and still served.
 function documentOf(spec: AnySpec) {
   const ok = spec.status ?? 200;
@@ -665,13 +732,45 @@ function documentOf(spec: AnySpec) {
     ...(spec.meta ? { summary: spec.meta.summary, description: spec.meta.description } : {}),
     ...(spec.meta?.tags ? { tags: [...spec.meta.tags] } : {}),
     responses: {
-      [ok]: { description: "OK", ...json(dataEnvelope(spec.output)) },
+      ...extraAnswers(spec, json),
+      [ok]: { description: "OK", ...json(spec.page ? pageEnvelope(spec) : dataEnvelope(spec.output)) },
       default: { description: "The error answer", ...json(errorEnvelope) },
     },
   };
 }
 
-function answerOf(c: Context<AppEnv>, spec: AnySpec, result: unknown): Response {
+// The cursor of a list is signed for its workspace and route, so one from another list or workspace is one refusal.
+function positionOf(state: RouteState, spec: AnySpec, query: unknown, params: unknown) {
+  const cursor = (query as { cursor?: string }).cursor;
+  if (cursor === undefined) return undefined;
+  const access = spec.access as { readonly workspace: string };
+  const workspaceId = String((params as Record<string, unknown>)[access.workspace]);
+  if (!state.cursors) throw new Error(`defineRoute: ${spec.path} reads a cursor without a codec`);
+  return state.cursors.open(cursor, { workspaceId, route: spec.path });
+}
+
+function pageAnswerOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec, page: PageResult): Response {
+  if (!spec.output || !state.cursors)
+    throw new Error(`defineRoute: ${spec.path} answered a page without a codec`);
+  const binding = { workspaceId: c.get("workspaceId") as string, route: spec.path };
+  const { cursors } = state;
+  const body = pageBody(
+    spec.output,
+    page.rows,
+    page.limit,
+    page.positionOf,
+    (position) => cursors.seal(binding, position),
+    spec.pageMeta ? (spec.pageMeta.parse(page.meta) as Record<string, unknown>) : {},
+  );
+  return c.json(body, 200);
+}
+
+function answerOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec, result: unknown): Response {
+  if (result instanceof PageResult) return pageAnswerOf(state, c, spec, result);
+  if (result instanceof Answered) {
+    if (result.status === 204) return c.body(null, 204);
+    return answerOf(state, c, { ...spec, status: result.status }, result.data);
+  }
   const status = spec.status ?? 200;
   if (spec.publicApi && spec.output)
     return publicAnswer(c, `${spec.method} ${spec.path}`, spec.output, status, result);
@@ -686,14 +785,22 @@ const bearerHeaders: MiddlewareHandler = async (c, next) => {
   await next();
 };
 
+const csrfUnlessKey =
+  (check: MiddlewareHandler): MiddlewareHandler =>
+  (c, next) =>
+    c.req.header("authorization") !== undefined ? next() : check(c, next);
+
 // The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
 function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
   const middleware: MiddlewareHandler[] = [
-    ...(spec.policy === "bearer" ? [bearerHeaders] : []),
+    ...(spec.policy === "bearer" || spec.policy === "either" ? [bearerHeaders] : []),
     ...(spec.publicApi ? [logRequests(state.requestLog, spec.path), publicEdge(state.auth.limiter)] : []),
     ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
-    // A bearer route reads no cookie, so there is nothing for a forged request to ride on.
-    ...(spec.csrf === "token" || spec.policy === "bearer" ? [] : [csrf(state.publicOrigin)]),
+    // A bearer route reads no cookie, so there is nothing for a forged request to ride on; an either route reads none
+    // either when it carries a key.
+    ...(spec.csrf === "token" || spec.policy === "bearer"
+      ? []
+      : [spec.policy === "either" ? csrfUnlessKey(csrf(state.publicOrigin)) : csrf(state.publicOrigin)]),
   ];
   if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
   if (spec.rawBody)
@@ -732,17 +839,26 @@ export function defineRoute<
   app.openapi(
     route as never,
     (async (c: Context<AppEnv>) => {
-      const { who, cookies } = await principalOf(state, c, spec.policy, spec.publicApi === true);
+      const { who, cookies } = await principalOf(
+        state,
+        c,
+        spec.policy,
+        spec.publicApi === true,
+        spec.bucket !== undefined,
+      );
+      const query = validated(c, "query");
+      const params = spec.params ? validated(c, "param") : undefined;
       const base = {
         portal: portalOf(state, c),
         body: spec.body ? (validated(c, "json") ?? (spec.optionalBody ? {} : undefined)) : undefined,
-        query: validated(c, "query"),
-        params: spec.params ? validated(c, "param") : undefined,
+        query,
+        params,
         clientAddress: c.get("clientAddress"),
         c,
+        position: spec.page ? positionOf(state, spec as never, query, params) : undefined,
       };
       const result = await runScoped(state, spec as never, base as Base, who);
-      const answer = spec.idempotent ? (result as Response) : answerOf(c, spec, result);
+      const answer = spec.idempotent ? (result as Response) : answerOf(state, c, spec as never, result);
       return withPolicyHeaders(answer, spec.policy, cookies);
     }) as never,
   );
@@ -754,6 +870,8 @@ export function defineRoute<
     looseQuery: spec.looseQuery === true,
     csrf: spec.csrf ?? "web",
     publicApi: spec.publicApi === true,
+    documentPath: spec.path,
+    headers: headersOf(spec as never),
   });
 }
 

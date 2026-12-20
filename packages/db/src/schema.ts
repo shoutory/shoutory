@@ -671,6 +671,7 @@ export const posts = app.table("posts", {
   occurrenceLocal: localStamp("occurrence_local"),
   campaignId: uuid("campaign_id"),
   evergreenItemId: uuid("evergreen_item_id"),
+  originPrincipal: uuid("origin_principal"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -702,6 +703,7 @@ export const postVariants = app.table("post_variants", {
   dueTz: text("due_tz"),
   dueAt: stamp("due_at"),
   dueDisambiguation: text("due_disambiguation"),
+  resumeCount: integer("resume_count").notNull().default(0),
   admitSkipUntil: stamp("admit_skip_until"),
   publishNow: boolean("publish_now").notNull().default(false),
   frozenVersionId: uuid("frozen_version_id"),

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { type APIRequestContext, expect, test } from "@playwright/test";
 import { BRANDING_SENDER_DOMAIN, founderClient } from "../support/journey";
 import { expectNoPolicyViolation } from "../support/screens";
@@ -40,7 +40,7 @@ test("O-08 preview shows the portal in Arabic with the brand tokens", async ({ p
 async function uploadLogo(request: APIRequestContext, workspace: string): Promise<void> {
   const base = `/api/v1/workspaces/${workspace}/media`;
   const registered = await request.post(base, {
-    headers: WEB_CLIENT,
+    headers: { ...WEB_CLIENT, "idempotency-key": randomUUID() },
     data: {
       file_name: "agency-logo.png",
       mime: "image/png",
@@ -55,7 +55,10 @@ async function uploadLogo(request: APIRequestContext, workspace: string): Promis
     data: PNG,
   });
   expect(stored.ok()).toBe(true);
-  expect((await request.post(`${base}/${media}/complete`, { headers: WEB_CLIENT })).ok()).toBe(true);
+  const completed = await request.post(`${base}/${media}/complete`, {
+    headers: { ...WEB_CLIENT, "idempotency-key": randomUUID() },
+  });
+  expect(completed.ok()).toBe(true);
   // The library lists its rows once, so the logo must be ready, with its stripped copy, before the dialog opens.
   await expect
     .poll(

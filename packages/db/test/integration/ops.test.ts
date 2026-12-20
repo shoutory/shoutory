@@ -79,6 +79,7 @@ const RETAINED = [
   ["app.idempotency_keys", "app.idempotency_keys"],
   ["app.api_keys", "app.api_keys"],
   ["app.post_versions", "app.post_versions_autosave"],
+  ["app.posts", "app.posts_discarded"],
   ["app.operation_attempts", "app.operation_attempts"],
   ["app.usage_reservations", "app.usage_reservations"],
   ["app.provider_quota_ledger", "app.provider_quota_ledger"],

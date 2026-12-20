@@ -1,3 +1,4 @@
+import { settingsSchema } from "@shoutory/core/content";
 import type { z } from "zod";
 
 // One row per policy: whether a route of that policy may be part of the public API; a policy missing from the table is
@@ -5,6 +6,7 @@ import type { z } from "zod";
 const PUBLIC_POLICIES: Readonly<Record<string, boolean>> = {
   session: true,
   bearer: true,
+  either: true,
   public: true,
   step_up: false,
   portal: false,
@@ -24,11 +26,18 @@ export interface PublicSpecView {
 
 // What a public route may not combine with, and why: each option exists for a cookie or a mail link, which a key or
 // token client cannot use.
+// The only routes that take a raw body from a key: the original of an upload and a part of a filesystem upload.
+const RAW_BODY_PATHS: ReadonlySet<string> = new Set([
+  "/api/v1/workspaces/{workspace_id}/media/{media_id}/original",
+  "/api/v1/workspaces/{workspace_id}/media/{media_id}/parts/{number}",
+]);
+
 function pairProblem(spec: PublicSpecView): string | undefined {
   if (PUBLIC_POLICIES[spec.policy] !== true) return `publicApi is not for the ${spec.policy} policy`;
   if (spec.cookieOnly) return "publicApi cannot be cookieOnly";
   if (spec.csrf !== undefined) return "publicApi cannot use the token CSRF opt-out";
-  if (spec.rawBody) return "publicApi cannot take a raw body";
+  if (spec.rawBody && !(spec.method === "put" && RAW_BODY_PATHS.has(spec.path)))
+    return "publicApi cannot take a raw body";
   return undefined;
 }
 
@@ -54,6 +63,10 @@ const LEAVES: ReadonlySet<string> = new Set([
   "date",
 ]);
 
+// The one free-form leaf is the bounded settings object, and only that schema itself: a record written inline is refused.
+const isLeaf = (schema: z.core.$ZodType, def: Def): boolean =>
+  LEAVES.has(def.type) || schema === settingsSchema;
+
 // An output is an allowlist: a plain object strips what the handler left in, so every object reached is a plain
 // `z.object`. A strict object would fail on an extra column instead of dropping it, and a loose object, a catchall, an
 // any, an unknown or an open record would pass it through.
@@ -72,7 +85,7 @@ function shapeProblem(schema: z.core.$ZodType, at: string): string | undefined {
     const children = def.rest ? [...def.items, def.rest] : def.items;
     return firstProblem(children.map((child) => [at, child]));
   }
-  return LEAVES.has(def.type) ? undefined : `${at} is a ${def.type}, which lets unlisted data through`;
+  return isLeaf(schema, def) ? undefined : `${at} is a ${def.type}, which lets unlisted data through`;
 }
 
 function firstProblem(children: readonly (readonly [string, z.core.$ZodType])[]): string | undefined {

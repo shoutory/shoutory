@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, request } from "../../http/client";
+import { useSubmissionKey } from "../../settings/member-actions";
 import { useOnline } from "../../shell/offline-banner";
 import { useSignIn } from "../channels/channels-hub";
 import { type Doc, substitute, toDraft } from "./composer-data";
@@ -16,6 +17,7 @@ const answerSchema = z.object({
   pending_changes: z.array(z.string()).default([]),
 });
 type Answer = z.infer<typeof answerSchema>;
+type Submission = ReturnType<typeof useSubmissionKey>;
 
 interface Baseline {
   json: string;
@@ -94,9 +96,15 @@ function useCore(args: Args) {
 }
 type Core = ReturnType<typeof useCore>;
 
-function send(base: string, now: Baseline, doc: Doc): Promise<Answer> {
+function send(base: string, now: Baseline, doc: Doc, submission: Submission): Promise<Answer> {
   const body = { draft: toDraft(doc) };
-  if (now.postId === undefined) return request(answerSchema, `${base}/posts`, { method: "POST", body });
+  if (now.postId === undefined) {
+    return request(answerSchema, `${base}/posts`, {
+      method: "POST",
+      body,
+      idempotencyKey: submission.keyFor(body),
+    });
+  }
   return request(answerSchema, `${base}/posts/${now.postId}`, {
     method: "PATCH",
     body,
@@ -156,6 +164,7 @@ function useSend(args: Args, core: Core) {
   const again = useRef<() => void>(() => undefined);
   const created = useCallback(() => latest.current.args.onCreated, []);
   const settle = useSettle(workspace, core, created);
+  const submission = useSubmissionKey();
 
   const signInNow = useCallback(() => latest.current.signIn(), []);
   const retryNow = useCallback(() => again.current(), []);
@@ -176,7 +185,8 @@ function useSend(args: Args, core: Core) {
       }
       patch({ state: "saving", failure: null });
       try {
-        settle(await send(`/api/v1/workspaces/${workspace}`, now, sending), json);
+        settle(await send(`/api/v1/workspaces/${workspace}`, now, sending, submission), json);
+        submission.done();
         return true;
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
@@ -184,7 +194,7 @@ function useSend(args: Args, core: Core) {
         return false;
       }
     },
-    [workspace, baseline, docRef, held, patch, settle, refuse],
+    [workspace, baseline, docRef, held, patch, settle, refuse, submission],
   );
 
   return useCallback(

@@ -72,6 +72,13 @@ BEGIN
       AND app.tenancy_rank(media_caller.workspace_id, app.principal_id()) >= media_caller.min_rank;
   ELSIF kind = 'job' THEN
     ok := media_caller.job_ok AND media_caller.workspace_id = ANY (app.ws_ids());
+  ELSIF kind = 'service' THEN
+    ok := app.service_kind() IS NOT DISTINCT FROM 'api_key'
+      AND current_setting('app.job_purpose', true) = ANY (ARRAY['post_create', 'post_discard', 'post_delete',
+        'first_post_confirmed', 'confirming_operations', 'post_schedule', 'post_unschedule', 'post_publish_now',
+        'post_autosave', 'media_register', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts'])
+      AND media_caller.workspace_id = ANY (app.ws_ids())
+      AND app.api_key_tier(media_caller.workspace_id, app.principal_id()) >= media_caller.min_rank;
   END IF;
   IF NOT coalesce(ok, false) THEN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';

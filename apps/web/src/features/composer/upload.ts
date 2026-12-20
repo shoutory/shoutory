@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, request } from "../../http/client";
+import { ApiError, request, uuidv7 } from "../../http/client";
 
 const registered = z.object({
   id: z.string(),
@@ -61,6 +61,7 @@ async function put(url: string, headers: Record<string, string>, body: Blob): Pr
 async function register(base: string, file: File, sha256: string) {
   return request(registered, base, {
     method: "POST",
+    idempotencyKey: uuidv7(),
     body: {
       file_name: file.name,
       mime: file.type || "application/octet-stream",
@@ -133,5 +134,8 @@ export async function uploadFile(
     await sendParts(base, file, { ...session, partSize: session.partSize }, hooks);
   else if (session.url) await put(session.url, session.headers ?? {}, file);
   hooks.onProgress(PERCENT);
-  return request(settled, `${base}/${session.id}/complete`, { method: "POST" });
+  return request(settled, `${base}/${session.id}/complete`, {
+    method: "POST",
+    idempotencyKey: uuidv7(),
+  });
 }

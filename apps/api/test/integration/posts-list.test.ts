@@ -187,12 +187,10 @@ describe("the posts list", () => {
     expect(page.meta.next_cursor).toBeNull();
   });
 
-  it("answers a cursor that is unknown or another workspace's post with an empty page", async () => {
+  it("refuses a cursor that is not a signed one, a bare id of another workspace's post included", async () => {
     const foreign = await plant({ workspace: other });
     for (const cursor of [randomUUID(), foreign.post]) {
-      const answer = await list(user("viewer"), `?cursor=${cursor}`);
-      expect(answer.status).toBe(200);
-      expect(await pageOf(answer)).toMatchObject({ data: [], meta: { next_cursor: null } });
+      expect((await list(user("viewer"), `?cursor=${cursor}`)).status).toBe(400);
     }
   });
 
@@ -243,9 +241,17 @@ describe("the order of the posts list under a rollup that changes nothing", () =
       return found as { variant: string; operation: string };
     });
     expect(variant).toBeDefined();
+    // One row a page, so the cursor that follows the post is the one its page answers.
+    const pageAfter = async (post: string) => {
+      let page = await pageOf(await list(user("viewer"), "?limit=1"));
+      while (page.data[0]?.id !== post && page.meta.next_cursor !== null) {
+        page = await pageOf(await list(user("viewer"), `?limit=1&cursor=${page.meta.next_cursor}`));
+      }
+      return pageOf(await list(user("viewer"), `?limit=1&cursor=${page.meta.next_cursor}`));
+    };
     const shown = async () => {
       const full = (await pageOf(await list(user("viewer"), "?limit=100"))).data;
-      const cursorPage = await pageOf(await list(user("viewer"), `?limit=1&cursor=${newer.post}`));
+      const cursorPage = await pageAfter(newer.post);
       const ids = full.map((row) => row.id).filter((id) => [older.post, newer.post].includes(id));
       return {
         ids,
@@ -310,6 +316,7 @@ describe("the targets of a posts list row", () => {
       "id",
       "labels",
       "published_count",
+      "state",
       "status",
       "target_count",
       "targets",

@@ -1090,6 +1090,13 @@ BEGIN
   IF NEW.kind <> 'publish' OR NEW.supersedes_operation_id IS NOT NULL THEN
     RETURN NEW;
   END IF;
+  IF prior = 'resume_target_parts' AND NEW.part_index > 0
+     AND EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = NEW.workspace_id
+       AND o.variant_id = NEW.variant_id AND o.kind = 'publish' AND o.part_index = 0 AND o.state = 'published')
+     AND NEW.part_index = (SELECT max(o.part_index) + 1 FROM app.operations AS o WHERE o.workspace_id = NEW.workspace_id
+       AND o.variant_id = NEW.variant_id AND o.kind = 'publish' AND o.state = 'published') THEN
+    RETURN NEW;
+  END IF;
   PERFORM set_config('app.job_purpose', 'ledger_guard', true);
   IF EXISTS (SELECT 1 FROM app.post_variants AS v
       WHERE v.workspace_id = NEW.workspace_id AND v.id = NEW.variant_id AND v.schedule_state = 'settled') THEN
@@ -1338,7 +1345,7 @@ DECLARE
   new_id constant uuid := uuidv7();
   first_publish boolean;
 BEGIN
-  PERFORM set_config('app.job_purpose', 'operation_insert', true);
+  PERFORM set_config('app.job_purpose', CASE WHEN prior = 'resume_target_parts' THEN prior ELSE 'operation_insert' END, true);
   IF operation_insert.actor IS NULL OR operation_insert.actor NOT IN ('S', 'U') THEN
     RAISE EXCEPTION 'operation_insert: the actor is S or U' USING ERRCODE = '22023';
   END IF;
@@ -2003,6 +2010,120 @@ END
 $$;
 
 ALTER FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) RETURNS TABLE(outcome text, variant_id uuid, locale text, next_part_index integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  pstatus text;
+  cstate text;
+  tolerance interval;
+  actor uuid;
+  r record;
+  root record;
+  last record;
+  held record;
+  top integer;
+  plan jsonb := '[]'::jsonb;
+  stale jsonb := '[]'::jsonb;
+  item jsonb;
+  new_op uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'resume_target_parts', true);
+  PERFORM app.media_caller(p_ws, 3, false);
+  SELECT p.status INTO pstatus FROM app.posts AS p
+    WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'resume_target_parts: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel ORDER BY v.id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'resume_target_parts: refused' USING ERRCODE = '42501';
+  END IF;
+  IF pstatus = 'archived' THEN
+    RAISE EXCEPTION 'resume_target_parts: post_archived' USING ERRCODE = 'SH409';
+  END IF;
+  FOR r IN SELECT v.id, v.locale, v.resume_count FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel ORDER BY v.id
+  LOOP
+    SELECT o.id, o.frozen_version_id, o.provider_id, o.queue, o.lease_seconds, o.frozen_snapshot_hash INTO root
+      FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.part_index = 0
+        AND o.state = 'published' ORDER BY o.settled_at DESC, o.id DESC LIMIT 1;
+    CONTINUE WHEN NOT FOUND;
+    SELECT max(o.part_index) INTO top FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.state = 'published';
+    CONTINUE WHEN top >= jsonb_array_length(app.ledger_thread_parts(p_ws, root.frozen_version_id, p_channel, r.locale));
+    SELECT o.state, o.effect INTO last FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.part_index = top + 1
+      ORDER BY o.created_at DESC, o.id DESC LIMIT 1;
+    CONTINUE WHEN NOT FOUND;
+    IF last.state IN ('pending', 'claimed', 'processing', 'dispatching', 'provider_accepted', 'retry_wait', 'paused',
+        'blocked_reconnect') THEN
+      RAISE EXCEPTION 'resume_target_parts: operation_in_flight' USING ERRCODE = 'SH409';
+    ELSIF NOT (last.state = 'failed' AND last.effect = 'none') THEN
+      RAISE EXCEPTION 'resume_target_parts: part_unresolved' USING ERRCODE = 'SH409';
+    ELSIF r.resume_count >= 5 THEN
+      RAISE EXCEPTION 'resume_target_parts: resume_cap_reached' USING ERRCODE = 'SH409';
+    END IF;
+    SELECT g.id, g.fingerprint INTO held FROM app.approval_grants AS g
+      WHERE g.workspace_id = p_ws AND g.variant_id = r.id AND g.kind = 'publish' AND g.consumed_by_operation_id = root.id
+        AND g.revoked_at IS NULL FOR UPDATE;
+    item := jsonb_build_object('variant', r.id, 'locale', r.locale, 'part', top + 1,
+      'parent', (SELECT o.id FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = r.id
+        AND o.kind = 'publish' AND o.part_index = top AND o.state = 'published' ORDER BY o.settled_at DESC, o.id DESC LIMIT 1),
+      'provider', root.provider_id, 'queue', root.queue, 'lease', root.lease_seconds,
+      'version', root.frozen_version_id, 'hash', encode(root.frozen_snapshot_hash, 'hex'));
+    IF FOUND AND held.fingerprint IS DISTINCT FROM app.approval_fingerprint_for(p_ws, r.id, 'publish', NULL) THEN
+      stale := stale || item;
+    ELSE
+      plan := plan || item;
+    END IF;
+  END LOOP;
+  IF jsonb_array_length(plan) + jsonb_array_length(stale) = 0 THEN
+    RAISE EXCEPTION 'resume_target_parts: not_partial' USING ERRCODE = 'SH409';
+  END IF;
+  SELECT c.connection_state INTO cstate FROM app.channels AS c
+    WHERE c.workspace_id = p_ws AND c.id = p_channel FOR SHARE;
+  IF cstate IS DISTINCT FROM 'connected' THEN
+    RAISE EXCEPTION 'resume_target_parts: channel_not_connected' USING ERRCODE = 'SH409';
+  END IF;
+  IF jsonb_array_length(stale) > 0 THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN QUERY SELECT 'needs_approval', (s.item ->> 'variant')::uuid, s.item ->> 'locale', (s.item ->> 'part')::integer
+      FROM jsonb_array_elements(stale) AS s (item);
+    RETURN;
+  END IF;
+  SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = p_ws;
+  actor := app.acting_user(app.principal_id());
+  FOR item IN SELECT s.item FROM jsonb_array_elements(plan) AS s (item) LOOP
+    new_op := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
+      'variant_id', item ->> 'variant', 'channel_id', p_channel, 'provider_id', item ->> 'provider',
+      'queue', item ->> 'queue', 'kind', 'publish', 'part_index', (item ->> 'part')::integer,
+      'depends_on_operation_id', item ->> 'parent', 'state', 'pending', 'due_at', clock_timestamp(),
+      'lateness_deadline', clock_timestamp() + tolerance, 'next_attempt_at', clock_timestamp(),
+      'idempotency_marker', 'resume-' || gen_random_uuid(), 'requested_by', actor,
+      'lease_seconds', (item ->> 'lease')::integer, 'frozen_version_id', item ->> 'version',
+      'frozen_snapshot_hash', item ->> 'hash')), 'U');
+    UPDATE app.post_variants AS v SET resume_count = v.resume_count + 1, updated_at = clock_timestamp()
+      WHERE v.workspace_id = p_ws AND v.id = (item ->> 'variant')::uuid;
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (p_ws, 'operation.admitted', jsonb_build_object('operation_id', new_op, 'state', 'pending'));
+    PERFORM app.ledger_rollup(p_ws, (item ->> 'variant')::uuid, NULL);
+    PERFORM app.audit_insert('post.resumed', 'post', p_post::text, NULL, NULL,
+      jsonb_build_object('channel', p_channel, 'variant_id', item ->> 'variant', 'part', (item ->> 'part')::integer));
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN QUERY SELECT 'resumed', (s.item ->> 'variant')::uuid, s.item ->> 'locale', (s.item ->> 'part')::integer
+    FROM jsonb_array_elements(plan) AS s (item);
+END
+$$;
+
+ALTER FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.sweep_blocked_moves() RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2802,6 +2923,9 @@ REVOKE ALL ON FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, 
 GRANT ALL ON FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.sweep_blocked_moves() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sweep_blocked_moves() TO shoutory_worker;

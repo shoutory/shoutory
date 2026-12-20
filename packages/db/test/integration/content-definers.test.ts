@@ -773,6 +773,41 @@ describe("autosave retention", () => {
   });
 });
 
+describe("discarded post retention", () => {
+  const purge = async () =>
+    Number(
+      (await db.pool("worker").query("SELECT removed FROM app.purge_expired('app.posts_discarded')")).rows[0]
+        ?.removed,
+    );
+  const age = (post: string, days: number) =>
+    rows("UPDATE app.posts SET deleted_at = now() - $2::int * interval '1 day' WHERE id = $1", [post, days]);
+  const present = async (post: string) =>
+    (
+      await rows(
+        "SELECT (SELECT count(*) FROM app.posts WHERE id = $1)::int AS posts, (SELECT count(*) FROM app.post_versions WHERE post_id = $1)::int AS versions, (SELECT count(*) FROM app.post_variants WHERE post_id = $1)::int AS variants",
+        [post],
+      )
+    )[0];
+
+  it("removes a post discarded over 30 days ago with its versions and variants, and keeps a younger one, a live one and one that ever had an operation", async () => {
+    const old = await createPost([variant(CH1)], "discard-old");
+    const young = await createPost([variant(CH1)], "discard-young");
+    const live = await createPost([variant(CH1)], "discard-live");
+    const operated = await createPost([variant(CH1)], "discard-operated");
+    await age(old.post, 31);
+    await age(young.post, 10);
+    await age(operated.post, 31);
+    const [target] = await variantsOf(operated.post);
+    await plantOperation(WA, target?.id as string, CH1, "published");
+    expect(await purge()).toBe(1);
+    expect(await present(old.post)).toEqual({ posts: 0, versions: 0, variants: 0 });
+    for (const kept of [young, live, operated]) {
+      expect(await present(kept.post)).toMatchObject({ posts: 1 });
+    }
+    expect(await purge()).toBe(0);
+  });
+});
+
 describe("the language of a variant with a record", () => {
   it("a save that changes it answers variant_has_history and the target keeps its id and language", async () => {
     const one = await createPost([variant(CH1, { locale: "en" })], "language");

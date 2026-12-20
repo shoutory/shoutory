@@ -132,18 +132,37 @@ describe("channel_enable and who may call the definers", () => {
   });
 });
 
-describe("what the app role may write to a channel", () => {
-  const ctx = () => ({ ...asUser(U.admin), workspaceIds: [WA], writeWorkspaceId: WA });
-
-  // Every other column, the insert and the delete are guarded by the runtime-grants rows and the isolation matrix.
-  it("sets the nickname of its own workspace's channel", async () => {
-    const id = await plant(WA, "connected");
-    const run = await attempt(
-      db.pool("app"),
-      ctx(),
-      "UPDATE app.channels SET nickname = 'Main' WHERE id = $1",
-      [id],
+describe("channel_rename", () => {
+  const RENAME = "SELECT app.channel_rename($1, $2, 'Main')";
+  const nicknameOf = (id: string) =>
+    admin(
+      async (client) => (await client.query("SELECT nickname FROM app.channels WHERE id = $1", [id])).rows[0],
     );
-    expect(run.error).toBeUndefined();
+
+  it.each([
+    ["owner", U.owner],
+    ["admin", U.admin],
+  ])("sets the nickname of its own workspace's channel for the %s", async (_role, user) => {
+    const id = await plant(WA, "connected");
+    await commitAs(db.pool("app"), user, RENAME, [WA, id]);
+    expect(await nicknameOf(id)).toEqual({ nickname: "Main" });
+  });
+
+  it.each([
+    ["an editor", U.editor, "SH403"],
+    ["a viewer", U.viewer, "SH403"],
+    ["an outsider", U.outsider, "42501"],
+  ])("refuses %s and leaves the nickname unset", async (_who, user, code) => {
+    const id = await plant(WA, "connected");
+    const run = await attempt(db.pool("app"), asUser(user), RENAME, [WA, id]);
+    expect(run.error).toMatchObject({ code });
+    expect(await nicknameOf(id)).toEqual({ nickname: null });
+  });
+
+  it("refuses a channel of another workspace even for an admin of this one", async () => {
+    const foreign = await plant(WB, "connected");
+    const run = await attempt(db.pool("app"), asUser(U.admin), RENAME, [WA, foreign]);
+    expect(run.error).toMatchObject({ code: "42501" });
+    expect(await nicknameOf(foreign)).toEqual({ nickname: null });
   });
 });

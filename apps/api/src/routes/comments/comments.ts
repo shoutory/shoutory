@@ -229,7 +229,7 @@ function registerApply(app: App, providers: Providers, now: () => Date): void {
         "SELECT version_no FROM app.post_versions WHERE workspace_id = $1 AND id = $2",
         [scope.workspaceId, outcome.version_id],
       );
-      return settled(outcome, c, 200, row.post, { version_no: written.rows[0]?.version_no });
+      return settled(outcome, c, row.post, { version_no: written.rows[0]?.version_no });
     },
   });
 }

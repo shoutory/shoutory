@@ -24,6 +24,9 @@ export const pageQuery = z.strictObject({
     .default(DEFAULT_LIMIT),
 });
 
+/** The query of a list answered in the page envelope: its cursor is the signed one the previous page carried. */
+export const signedPageQuery = pageQuery.extend({ cursor: z.string().max(512).optional() });
+
 /** Visible text of 1 to `max` characters: no control character, so a NUL never reaches the database. */
 export const printable = (max: number) =>
   z

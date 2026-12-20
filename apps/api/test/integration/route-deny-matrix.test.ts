@@ -245,7 +245,7 @@ describe("posts route table", () => {
     for (const [method, path, permission] of WANTED) {
       const found = routes.find((r) => r.method === method && r.path === path);
       expect(found?.access, `${method} ${path}`).toEqual({ workspace: "workspace_id", permission });
-      expect(found?.policy).toBe("session");
+      expect(["session", "either"]).toContain(found?.policy);
     }
   });
 });

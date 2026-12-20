@@ -1,7 +1,7 @@
 import { type ReviewerSteps, reviewerSteps } from "@shoutory/core/approval/view-model";
 import type { Permission } from "@shoutory/core/authz";
 import { POST_STATUSES } from "@shoutory/core/board";
-import { draftSchema } from "@shoutory/core/content";
+import { draftSchema, settingsSchema } from "@shoutory/core/content";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
@@ -9,9 +9,10 @@ import { z } from "zod";
 import type { Throttle } from "../../auth/throttle.js";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
+import { PageResult } from "../../public/v1/envelope.js";
 import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
-import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText } from "../input.js";
+import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText, signedPageQuery } from "../input.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
   confirmingOperations,
@@ -24,7 +25,7 @@ import {
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
 import { registerReschedule } from "./reschedule.js";
-import { recordedDraft, resolveDraft } from "./resolve.js";
+import { recordedDraft, resolveDraft, verdictOf } from "./resolve.js";
 import type { LinkDeps } from "./short-links.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -37,14 +38,17 @@ type Providers = Readonly<Record<string, HealthProvider>>;
 const BASE = "/api/v1/workspaces/{workspace_id}/posts";
 const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
 
-const answer = (c: Context<AppEnv>, status: 200 | 201, data: unknown, version: string): Response =>
-  c.json({ data }, status, { ETag: `"${version}"` });
+const createdOutput = z.object({ id: z.string(), version_id: z.string(), state: z.enum(POST_STATUSES) });
 
 function registerCreate(app: App, providers: Providers, now: () => Date): void {
   defineRoute(app, {
     method: "post",
     path: BASE,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    idempotent: "store",
+    output: createdOutput,
     access: EDIT,
     params: workspaceParams,
     body: draftBody,
@@ -56,8 +60,56 @@ function registerCreate(app: App, providers: Providers, now: () => Date): void {
         JSON.stringify(snapshot),
         hash,
       ]);
-      return answer(c, 201, { id: made.post_id, version_id: made.version_id }, made.version_id as string);
+      c.header("ETag", `"${made.version_id}"`);
+      c.header("Location", `${BASE.replace("{workspace_id}", scope.workspaceId)}/${made.post_id}`);
+      return { id: made.post_id, version_id: made.version_id, state: "draft" };
     },
+  });
+}
+
+const verdictOutput = z.object({
+  valid: z.boolean(),
+  channels: z.array(
+    z.object({
+      channel_id: z.string(),
+      valid: z.boolean(),
+      issues: z.array(
+        z.object({
+          code: z.string(),
+          field: z.string(),
+          part_index: z.number().optional(),
+          limit: z.number().optional(),
+          actual: z.number().optional(),
+          fix_hint: z.string(),
+        }),
+      ),
+      counts: z.array(
+        z.object({
+          field: z.string(),
+          part_index: z.number().optional(),
+          counted_length: z.number(),
+          limit: z.number().optional(),
+        }),
+      ),
+    }),
+  ),
+});
+
+// A check that changes nothing: no key is kept, no row is written, and it asks no provider and no shortener.
+function registerValidate(app: App, providers: Providers): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/validate`,
+    policy: "either",
+    scope: "posts:read",
+    publicApi: true,
+    effect: false,
+    bucket: "api_validate",
+    output: verdictOutput,
+    access: VIEW,
+    params: workspaceParams,
+    body: draftBody,
+    handler: ({ tx, scope, body }) => verdictOf(tx, scope.workspaceId, body.draft, providers),
   });
 }
 
@@ -89,7 +141,7 @@ export const idList = z
   .transform((text) => text.split(",").map((id) => id.toLowerCase()))
   .pipe(z.array(z.uuid()).min(1).max(LABEL_LIMITS.filterIds))
   .optional();
-const listQuery = pageQuery.extend({
+const listQuery = signedPageQuery.extend({
   status: z.enum(POST_STATUSES).optional(),
   labels: idList,
   campaigns: idList,
@@ -150,21 +202,59 @@ export async function readPostsPage(tx: TenantTx, workspace: string, page: Posts
   return found.rows;
 }
 
+const status = z.enum(POST_STATUSES);
+const labelOutput = z.object({ id: z.string(), name: z.string(), colour: z.string() });
+const nullableText = z.string().nullable();
+const listedTarget = z.object({
+  variant_id: z.string(),
+  channel_id: z.string(),
+  locale: nullableText,
+  schedule_state: z.string(),
+  due_at: nullableText,
+  due_tz: nullableText,
+  local_due: nullableText,
+  due_disambiguation: nullableText,
+  published_at: nullableText,
+  presence: z.string(),
+  hold_reason: nullableText,
+  operation_state: nullableText,
+});
+const listedPost = z.object({
+  id: z.string(),
+  status,
+  state: status,
+  author_kind: z.string(),
+  author_id: nullableText,
+  updated_at: z.date(),
+  current_version_id: z.string(),
+  excerpt: nullableText,
+  targets: z.array(listedTarget),
+  published_count: z.number(),
+  target_count: z.number(),
+  labels: z.array(labelOutput),
+});
+
 function registerList(app: App): void {
   defineRoute(app, {
     method: "get",
     path: BASE,
-    policy: "session",
+    policy: "either",
+    scope: "posts:read",
+    publicApi: true,
+    page: true,
+    output: listedPost,
     access: VIEW,
     params: workspaceParams,
     query: listQuery,
-    handler: async ({ c, tx, scope, query }) => {
+    handler: async ({ tx, scope, query, position }) => {
       await boundSearch(tx, query.q);
-      const rows = await readPostsPage(tx, scope.workspaceId, {
+      const found = await readPostsPage(tx, scope.workspaceId, {
         ...query,
+        cursor: position?.id,
         statuses: query.status === undefined ? undefined : [query.status],
       });
-      return pageAnswer(c, rows, query.limit);
+      const rows = found.map((row) => ({ ...row, state: row.status }));
+      return new PageResult(rows, query.limit, (row) => ({ createdAt: "", id: String(row.id) }));
     },
   });
 }
@@ -199,11 +289,123 @@ async function reviewersOf(tx: TenantTx, workspace: string): Promise<ReviewerSte
   return reviewers === null ? null : reviewerSteps.parse(reviewers);
 }
 
+const scalar = z.union([z.string(), z.number(), z.boolean()]).nullable();
+const operationOutput = z.object({
+  id: z.string(),
+  kind: z.string(),
+  state: z.string(),
+  effect: z.string(),
+  reason_code: nullableText,
+  part_index: z.number(),
+  resolutions: z.array(z.object({ kind: z.string(), step_up: z.boolean() })),
+});
+const TARGET_ACTION = z.enum([
+  "schedule",
+  "publish_now",
+  "unschedule",
+  "cancel",
+  "resolve",
+  "edit",
+  "delete",
+  "duplicate",
+]);
+const targetOutput = z.object({
+  variant_id: z.string(),
+  channel_id: z.string(),
+  locale: nullableText,
+  schedule_state: z.string(),
+  presence: z.string(),
+  published_at: nullableText,
+  due_at: nullableText,
+  due_tz: nullableText,
+  settings: settingsSchema,
+  local_due: nullableText,
+  due_disambiguation: nullableText,
+  hold_reason: nullableText,
+  operation: operationOutput.nullable(),
+  evidence: z
+    .array(
+      z.object({
+        kind: scalar,
+        level: scalar,
+        outcome_kind: scalar,
+        permalink: scalar,
+        observed_at: scalar,
+      }),
+    )
+    .optional(),
+  attempts: z
+    .array(
+      z.object({
+        attempt_no: scalar,
+        step: scalar,
+        effect: scalar,
+        http_status: scalar,
+        error_class: scalar,
+        started_at: scalar,
+        finished_at: scalar,
+      }),
+    )
+    .optional(),
+  actions: z.array(TARGET_ACTION),
+  confirms: z.boolean(),
+  confirming: z.boolean(),
+});
+const variantOutput = z.object({
+  id: z.string(),
+  channel_id: z.string(),
+  locale: nullableText,
+  post_type: z.string(),
+  text: z.string(),
+  parts: z.array(z.object({ kind: z.string(), text: z.string() })),
+  settings: settingsSchema,
+  media: z.array(
+    z.object({
+      position: z.number(),
+      media_id: z.string(),
+      alt_text: nullableText,
+      crop: settingsSchema.nullable(),
+    }),
+  ),
+});
+const postOutput = z.object({
+  id: z.string(),
+  status,
+  state: status,
+  current_version_id: z.string(),
+  author_kind: z.string(),
+  author_id: nullableText,
+  created_at: z.date(),
+  updated_at: z.date(),
+  variants: z.array(variantOutput),
+  targets: z.array(targetOutput),
+  labels: z.array(labelOutput),
+  campaign: z
+    .object({ id: z.string(), name: z.string(), colour: z.string(), archived: z.boolean() })
+    .nullable(),
+  first_confirmed: z.boolean(),
+  approval_covers: z.boolean(),
+  approval_reviewers: z
+    .array(
+      z.object({
+        step_no: z.number(),
+        kind: z.enum(["members", "role", "portal"]),
+        min_approvals: z.number(),
+        role_label: nullableText,
+        names: z.array(z.string()),
+      }),
+    )
+    .optional(),
+});
+
 function registerGet(app: App, providers: Providers, now: () => Date): void {
   defineRoute(app, {
     method: "get",
     path: `${BASE}/{post_id}`,
-    policy: "session",
+    policy: "either",
+    scope: "posts:read",
+    publicApi: true,
+    output: postOutput,
     access: VIEW,
     params: postParams,
     handler: async ({ c, tx, scope, params }) => {
@@ -234,19 +436,19 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         confirming: target.confirms && target.operation !== null && waiting.has(target.operation.id),
       }));
       const approval_covers = covers.rows[0]?.covered === true;
-      const approval_reviewers = approval_covers ? await reviewersOf(tx, scope.workspaceId) : undefined;
-      return answer(
-        c,
-        200,
-        {
-          ...post,
-          targets: shown,
-          first_confirmed,
-          approval_covers,
-          ...(approval_reviewers ? { approval_reviewers } : {}),
-        },
-        post.current_version_id,
-      );
+      // The reviewers are named for the composer's submit button, which only a person's session shows.
+      const bySession = c.get("apiKey") === undefined;
+      const approval_reviewers =
+        approval_covers && bySession ? await reviewersOf(tx, scope.workspaceId) : undefined;
+      c.header("ETag", `"${post.current_version_id}"`);
+      return {
+        ...post,
+        state: post.status,
+        targets: shown,
+        first_confirmed,
+        approval_covers,
+        ...(approval_reviewers ? { approval_reviewers } : {}),
+      };
     },
   });
 }
@@ -280,15 +482,20 @@ function registerVersions(app: App): void {
 export function settled(
   outcome: Record<string, unknown>,
   c: Context<AppEnv>,
-  status: 200 | 201,
   postId: string,
   extra: Record<string, unknown> = {},
 ) {
   const version = outcome.version_id as string;
   if (outcome.outcome === "stale") throw staleRefusal(version);
-  const data = { id: postId, version_id: version, ...extra, pending_changes: outcome.pending_changes };
-  return answer(c, status, data, version);
+  c.header("ETag", `"${version}"`);
+  return { id: postId, version_id: version, ...extra, pending_changes: outcome.pending_changes };
 }
+
+const changedOutput = z.object({
+  id: z.string(),
+  version_id: z.string(),
+  pending_changes: z.array(z.string()),
+});
 
 // The two definers, by fixed text: the path decides which one runs, never a value the client sent.
 const CHANGES = {
@@ -306,13 +513,23 @@ function registerChange(
   defineRoute(app, {
     method: kind === "autosave" ? "patch" : "post",
     path: kind === "autosave" ? `${BASE}/{post_id}` : `${BASE}/{post_id}/save`,
-    policy: "session",
+    ...(kind === "autosave"
+      ? ({
+          policy: "either",
+          scope: "drafts:create",
+          publicApi: true,
+          output: changedOutput,
+          ifMatch: true,
+        } as const)
+      : ({ policy: "session" } as const)),
     access: EDIT,
     params: postParams,
     body: draftBody,
     handler: async ({ c, tx, scope, params, body }) => {
       const expected = expectedVersion(c);
-      if (kind === "autosave") await throttle.spend("post_autosave", c.get("session").userId);
+      // A key is held to its own request budget; the autosave bucket is a person's.
+      if (kind === "autosave" && !c.get("apiKey"))
+        await throttle.spend("post_autosave", c.get("session").userId);
       const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, body.draft, providers, now());
       const outcome = await callDefiner(tx, CHANGES[kind], [
         scope.workspaceId,
@@ -321,7 +538,7 @@ function registerChange(
         JSON.stringify(snapshot),
         hash,
       ]);
-      return settled(outcome, c, 200, params.post_id);
+      return settled(outcome, c, params.post_id);
     },
   });
 }
@@ -346,7 +563,7 @@ function registerRestore(app: App, providers: Providers, now: () => Date): void 
         expected,
         params.version_id,
       ]);
-      return settled(outcome, c, 201, params.post_id);
+      return settled(outcome, c, params.post_id);
     },
   });
 }
@@ -363,6 +580,7 @@ export function registerPosts(
   const now = () => new Date(options.now?.() ?? Date.now());
   const { throttle } = options.auth;
   registerCreate(app, providers, now);
+  registerValidate(app, providers);
   registerList(app);
   registerGet(app, providers, now);
   registerVersions(app);

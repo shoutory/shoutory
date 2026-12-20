@@ -219,6 +219,9 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
       AND n.post_id = post_versions.post_id AND n.kind = ''autosave'' AND n.version_no > post_versions.version_no
       ORDER BY n.version_no OFFSET 49 LIMIT 1)
       THEN ''-infinity''::timestamptz ELSE created_at END END', '30 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.posts_discarded', 'app.posts', 'window', 'CASE WHEN NOT EXISTS (SELECT 1 FROM app.post_variants AS v
+      JOIN app.operations AS o ON o.workspace_id = v.workspace_id AND o.variant_id = v.id
+      WHERE v.workspace_id = posts.workspace_id AND v.post_id = posts.id) THEN deleted_at END', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.portal_decision_ips', 'app.portal_decision_ips', 'window', 'created_at', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.share_links', 'app.share_links', 'window', 'expires_at', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.digest_runs', 'app.digest_runs', 'window', 'created_at', '90 days', NULL);
@@ -515,6 +518,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'select', 'channel_disable', false),
   ('channels', 'select', 'channel_disconnect', false),
   ('channels', 'select', 'channel_enable', false),
+  ('channels', 'select', 'channel_rename', false),
   ('channels', 'select', 'channel_health_record', false),
   ('channels', 'select', 'channel_quota_used', false),
   ('channels', 'select', 'channel_revoke_confirmed', false),
@@ -569,6 +573,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'update', 'channel_disable', true),
   ('channels', 'update', 'channel_disconnect', true),
   ('channels', 'update', 'channel_enable', true),
+  ('channels', 'update', 'channel_rename', true),
   ('channels', 'update', 'channel_health_record', true),
   ('channels', 'update', 'channel_revoke_confirmed', true),
   ('channels', 'update', 'channels_expire_tokens', true),
@@ -1229,6 +1234,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_members', 'select', 'channel_disable', false),
   ('organization_members', 'select', 'channel_disconnect', false),
   ('organization_members', 'select', 'channel_enable', false),
+  ('organization_members', 'select', 'channel_rename', false),
   ('organization_members', 'select', 'channel_health_record', false),
   ('organization_members', 'select', 'comment_create', false),
   ('organization_members', 'select', 'comment_resolve', false),
@@ -1429,6 +1435,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'select', 'channel_disable', false),
   ('organizations', 'select', 'channel_disconnect', false),
   ('organizations', 'select', 'channel_enable', false),
+  ('organizations', 'select', 'channel_rename', false),
   ('organizations', 'select', 'deletion_request', false),
   ('organizations', 'select', 'erasure_apply', false),
   ('organizations', 'select', 'erasure_request', false),
@@ -1872,6 +1879,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('posts', 'update', 'resolve_operation', true),
   ('posts', 'update', 'sweep_blocked_moves', true),
   ('posts', 'update', 'zone_recompute_apply', true),
+  ('posts', 'delete', 'purge_expired', false),
   ('posts', 'delete', 'purge_rows', false),
   ('posts', 'delete', 'recurrence_delete', false),
   ('posts', 'delete', 'recurrence_pause', false),
@@ -2014,6 +2022,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('roles', 'select', 'channel_disable', false),
   ('roles', 'select', 'channel_disconnect', false),
   ('roles', 'select', 'channel_enable', false),
+  ('roles', 'select', 'channel_rename', false),
   ('roles', 'select', 'channel_health_record', false),
   ('roles', 'select', 'channels_expiring_unrefreshable', false),
   ('roles', 'select', 'comment_create', false),
@@ -2377,6 +2386,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspace_members', 'select', 'channel_disable', false),
   ('workspace_members', 'select', 'channel_disconnect', false),
   ('workspace_members', 'select', 'channel_enable', false),
+  ('workspace_members', 'select', 'channel_rename', false),
   ('workspace_members', 'select', 'channel_health_record', false),
   ('workspace_members', 'select', 'comment_create', false),
   ('workspace_members', 'select', 'comment_resolve', false),
@@ -2545,6 +2555,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'channel_disable', false),
   ('workspaces', 'select', 'channel_disconnect', false),
   ('workspaces', 'select', 'channel_enable', false),
+  ('workspaces', 'select', 'channel_rename', false),
   ('workspaces', 'select', 'channel_health_record', false),
   ('workspaces', 'select', 'channel_revoke_confirmed', false),
   ('workspaces', 'select', 'channels_expire_tokens', false),
@@ -2774,6 +2785,48 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'api_key_workspaces', 'insert', 'create_api_key', false
   UNION ALL
   SELECT 'api_key_workspaces', 'delete', 'purge_rows', false
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- The person behind an actor: the creator of a key, or the user itself.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('api_keys', 'select', 'acting_user', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- Discarding a never-published post: who may call, which rows are read, and the soft delete itself.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('operations', 'select', 'post_discard', false),
+  ('queue_slot_claims', 'select', 'post_discard', false),
+  ('queue_slot_claims', 'delete', 'post_discard', false),
+  ('recurrence_rules', 'select', 'post_discard', false),
+  ('organization_members', 'select', 'post_discard', false),
+  ('post_variants', 'select', 'post_discard', false),
+  ('post_variants', 'update', 'post_discard', true),
+  ('posts', 'select', 'post_discard', false),
+  ('posts', 'update', 'post_discard', true),
+  ('roles', 'select', 'post_discard', false),
+  ('workspace_members', 'select', 'post_discard', false),
+  ('workspaces', 'select', 'post_discard', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- Resuming the unpublished parts of a partially published target: who may call, which rows are read and locked, the
+-- grant that a changed fingerprint revokes, and the one operation inserted for each partial variant.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('approval_grants', 'select', 'resume_target_parts', false),
+  ('approval_grants', 'update', 'resume_target_parts', true),
+  ('channels', 'select', 'resume_target_parts', false),
+  ('channels', 'update', 'resume_target_parts', true),
+  ('operations', 'select', 'resume_target_parts', false),
+  ('operations', 'insert', 'resume_target_parts', false),
+  ('organization_members', 'select', 'resume_target_parts', false),
+  ('outbox', 'insert', 'resume_target_parts', false),
+  ('post_variants', 'select', 'resume_target_parts', false),
+  ('post_variants', 'update', 'resume_target_parts', true),
+  ('post_versions', 'select', 'resume_target_parts', false),
+  ('posts', 'select', 'resume_target_parts', false),
+  ('posts', 'update', 'resume_target_parts', true),
+  ('roles', 'select', 'resume_target_parts', false),
+  ('workspace_members', 'select', 'resume_target_parts', false),
+  ('workspaces', 'select', 'resume_target_parts', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 CALL app.rebuild_definer_policies('api_keys');

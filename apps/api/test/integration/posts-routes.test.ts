@@ -1087,3 +1087,30 @@ describe("the autosave limit", () => {
     }
   });
 });
+
+const WEB_READS = {
+  post: "id status current_version_id first_confirmed variants targets labels campaign approval_covers",
+  variant: "id channel_id locale post_type text parts settings media",
+  medium: "position media_id alt_text crop",
+  target:
+    "variant_id channel_id locale schedule_state presence published_at due_at due_tz settings local_due due_disambiguation hold_reason operation actions confirms confirming",
+};
+const missingFrom = (found: object | undefined, keys: string) =>
+  keys.split(" ").filter((key) => !Object.hasOwn(found ?? {}, key));
+
+describe("what the web reads from the post detail", () => {
+  it("answers every field the composer and the post page read, on the post and on each variant, medium and target", async () => {
+    const made = await call(user("editor"), "POST", base(ws), attach(media.ready));
+    const answer = await call(user("viewer"), "GET", `${base(ws)}/${(await dataOf(made)).id}`);
+    const detail = await dataOf(answer);
+    const [variant0] = detail.variants as { media: object[] }[];
+    const [target0] = detail.targets as object[];
+    expect([
+      answer.headers.get("etag"),
+      missingFrom(detail, WEB_READS.post),
+      missingFrom(variant0, WEB_READS.variant),
+      missingFrom(variant0?.media[0], WEB_READS.medium),
+      missingFrom(target0, WEB_READS.target),
+    ]).toEqual([`"${detail.current_version_id}"`, [], [], [], []]);
+  });
+});

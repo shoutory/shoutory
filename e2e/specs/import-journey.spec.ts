@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { crc32 } from "node:zlib";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
@@ -35,7 +35,7 @@ const PNG = ownPng();
 async function uploadImage(request: APIRequestContext, workspace: string): Promise<void> {
   const base = `/api/v1/workspaces/${workspace}/media`;
   const registered = await request.post(base, {
-    headers: WEB_CLIENT,
+    headers: { ...WEB_CLIENT, "idempotency-key": randomUUID() },
     data: {
       file_name: `import-image-${STAMP}.png`,
       mime: "image/png",
@@ -50,7 +50,10 @@ async function uploadImage(request: APIRequestContext, workspace: string): Promi
     data: PNG,
   });
   expect(stored.ok()).toBe(true);
-  expect((await request.post(`${base}/${media}/complete`, { headers: WEB_CLIENT })).ok()).toBe(true);
+  const completed = await request.post(`${base}/${media}/complete`, {
+    headers: { ...WEB_CLIENT, "idempotency-key": randomUUID() },
+  });
+  expect(completed.ok()).toBe(true);
   await expect
     .poll(
       async () => {

@@ -133,8 +133,8 @@ describe("the reach the handler sees", () => {
     // Sequential: the transaction has one connection.
     const rename = async (tx: TenantTx) => {
       const counts: (number | null)[] = [];
-      for (const id of found.channels) {
-        const done = await tx.query("UPDATE app.channels SET nickname = 'reach-row' WHERE id = $1", [id]);
+      for (const id of [found.ws, found.sibling]) {
+        const done = await tx.query("UPDATE app.workspaces SET colour = colour WHERE id = $1", [id]);
         counts.push(done.rowCount);
       }
       return counts;

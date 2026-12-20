@@ -94,6 +94,26 @@ $$;
 
 ALTER FUNCTION app.api_key_rank(ws uuid, key uuid) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.api_key_tier(ws uuid, key uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  have integer := 0;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_rank', true);
+  IF EXISTS (SELECT 1 FROM app.api_key_access(api_key_tier.key, api_key_tier.ws)) THEN
+    SELECT app.tenancy_rank(api_key_tier.ws, k.created_by_actor_ref) INTO have
+      FROM app.api_keys AS k WHERE k.id = api_key_tier.key;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN coalesce(have, 0);
+END
+$$;
+
+ALTER FUNCTION app.api_key_tier(ws uuid, key uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) RETURNS TABLE(outcome text, holder uuid, response_status integer, response_body jsonb, response_headers jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -225,10 +245,10 @@ CREATE FUNCTION app.api_key_scope_permissions(scopes text[]) RETURNS text[]
     FROM unnest(api_key_scope_permissions.scopes) AS s (scope)
     JOIN (VALUES
       ('posts:read', 'posts.view'),
-      ('posts:create', 'posts.edit'), ('posts:create', 'channels.view'),
+      ('posts:create', 'posts.edit'), ('posts:create', 'channels.view'), ('posts:create', 'library.edit'),
       ('posts:schedule', 'posts.edit'), ('posts:schedule', 'channels.view'),
       ('posts:delete', 'posts.edit'),
-      ('drafts:create', 'posts.edit'),
+      ('drafts:create', 'posts.edit'), ('drafts:create', 'library.edit'),
       ('channels:read', 'channels.view'),
       ('channels:manage', 'channels.manage'),
       ('webhooks:manage', 'developers.manage'),
@@ -670,6 +690,8 @@ GRANT ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, 
 REVOKE ALL ON FUNCTION app.api_rank(ws uuid, who uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.api_key_rank(ws uuid, key uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.api_key_tier(ws uuid, key uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) TO shoutory_app;

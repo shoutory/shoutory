@@ -4,7 +4,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import { ipSubject } from "../../auth/throttle.js";
 import { Refusal } from "../../errors/refusal.js";
 
-type LimiterScope = "ip" | "api_key" | "api_user";
+type LimiterScope = "ip" | "api_key" | "api_user" | "api_validate";
 
 /** One bucket as the response headers state it. */
 export interface Reading {
@@ -51,6 +51,8 @@ export interface RateLimiter {
    * refuses, the key's token is given back: the call did no work.
    */
   spendKey(keyId: string, creatorId: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
+  /** One token from the bucket of a call that has its own, taken after the principal's: the write buckets are untouched. */
+  spendValidate(subject: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
 }
 
 interface Buckets {
@@ -132,6 +134,11 @@ export function createRateLimiter(deps: { pool: AppPool; pepper: SealedSecret })
     async spendUser(userId, prior) {
       const readings = [...prior];
       await guarded(["ip", "api_user"], () => spendOne("api_user", userId, readings));
+      return readings;
+    },
+    async spendValidate(subject, prior) {
+      const readings = [...prior];
+      await guarded(["ip", "api_validate"], () => spendOne("api_validate", subject, readings));
       return readings;
     },
     async spendKey(keyId, creatorId, prior) {

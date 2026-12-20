@@ -6,9 +6,10 @@ import type { CredentialService } from "../../channels/credentials.js";
 import type { HealthChecker, HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { nameOf } from "../../names.js";
+import { PageResult } from "../../public/v1/envelope.js";
 import { type App, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
-import { pageAnswer, pageQuery } from "../input.js";
+import { signedPageQuery } from "../input.js";
 import { registerChannelDetail } from "./detail.js";
 import { registerDisconnectRoutes } from "./disconnect.js";
 
@@ -35,6 +36,24 @@ const ACTION = z.enum([
 ]);
 type Action = z.infer<typeof ACTION>;
 const connectionState = z.enum(CONNECTION_STATES);
+const channelOutput = z.object({
+  id: z.string(),
+  provider_id: z.string(),
+  account_kind: z.string(),
+  display_name: z.string(),
+  handle: z.string().nullable(),
+  nickname: z.string().nullable(),
+  avatar: z.string().nullable(),
+  connection_state: connectionState,
+  state_reason: z.string().nullable(),
+  health: z.string().nullable(),
+  health_checked_at: z.date().nullable(),
+  token_expires_at: z.date().nullable(),
+  disconnected_at: z.date().nullable(),
+  reconnect_deadline: z.date().nullable(),
+  capability_epoch: z.number(),
+  actions: z.array(ACTION),
+});
 // What can be done to a channel in each state; `check` also needs a provider the registry holds and `reconnect` one with
 // a connect side.
 const BY_STATE: Readonly<Record<ConnectionState, readonly Action[]>> = {
@@ -96,25 +115,35 @@ function registerReads(app: App, check?: ChannelCheck): void {
   defineRoute(app, {
     method: "get",
     path: "/api/v1/workspaces/{workspace_id}/channels",
-    policy: "session",
+    policy: "either",
+    scope: "channels:read",
+    publicApi: true,
+    page: true,
+    output: channelOutput,
+    pageMeta: z.object({ actions: z.array(ACTION) }),
     access: { workspace: "workspace_id", permission: "channels.view" },
     params: workspaceParams,
-    query: pageQuery,
-    handler: async ({ c, tx, scope, query }) => {
+    query: signedPageQuery,
+    handler: async ({ tx, scope, query, position }) => {
       const found = await tx.query(
         `SELECT ${ANSWER} FROM app.channels WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id > $2::uuid)
          ORDER BY id LIMIT $3`,
-        [scope.workspaceId, query.cursor ?? null, query.limit],
+        [scope.workspaceId, position?.id ?? null, query.limit],
       );
       const viewer = viewerOf(scope, check);
       const rows = found.rows.map((row) => ({ ...row, actions: actionsOf(row, viewer) }));
-      return pageAnswer(c, rows, query.limit, "id", { actions: pageActionsOf(viewer) });
+      return new PageResult(rows, query.limit, (row) => ({ createdAt: "", id: String(row.id) }), {
+        actions: pageActionsOf(viewer),
+      });
     },
   });
   defineRoute(app, {
     method: "get",
     path: "/api/v1/workspaces/{workspace_id}/channels/{channel_id}",
-    policy: "session",
+    policy: "either",
+    scope: "channels:read",
+    publicApi: true,
+    output: channelOutput,
     access: { workspace: "workspace_id", permission: "channels.view" },
     params: channelParams,
     handler: ({ tx, scope, params }) => read(tx, scope, params.channel_id, check),
@@ -125,16 +154,23 @@ function registerRename(app: App, check?: ChannelCheck): void {
   defineRoute(app, {
     method: "patch",
     path: "/api/v1/workspaces/{workspace_id}/channels/{channel_id}",
-    policy: "session",
+    policy: "either",
+    scope: "channels:manage",
+    publicApi: true,
+    output: channelOutput,
     access: { workspace: "workspace_id", permission: "channels.manage" },
     params: channelParams,
     body: rename,
     handler: async ({ tx, scope, params, body }) => {
-      const found = await tx.query(
-        "UPDATE app.channels SET nickname = $3 WHERE workspace_id = $1 AND id = $2 RETURNING id",
-        [scope.workspaceId, params.channel_id, body.nickname],
-      );
-      if (!found.rows[0]) throw new Refusal("not_found", "channel row not updated");
+      try {
+        await tx.query("SELECT app.channel_rename($1, $2, $3)", [
+          scope.workspaceId,
+          params.channel_id,
+          body.nickname,
+        ]);
+      } catch (error) {
+        throw definerRefusal(error) ?? error;
+      }
       return read(tx, scope, params.channel_id, check);
     },
   });

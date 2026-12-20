@@ -270,7 +270,7 @@ REGISTRY["app.channels"] = {
   b: WB,
   seed: [channelRow(CA, WA, "acct-a"), channelRow(CB, WB, "acct-b")],
   insertForB: () => channelRow(randomUUID(), WB, "acct-new"),
-  // The app role writes only the nickname column; the planted grants let the policies alone be tried. The snapshot and
+  // The app role writes no channel column; the planted grants let the policies alone be tried. The snapshot and
   // cursor rows of a channel go with it (ON DELETE CASCADE), so deleting A's channels works.
   write: {
     update: "UPDATE app.channels SET nickname = nickname",

@@ -8,8 +8,8 @@ const MAX_CURSOR_LENGTH = 512;
 const SUBKEY_INFO = "shoutory:cursor";
 const SUBKEY_BYTES = 32;
 
-/** The sort key of a list: equal timestamps never skip or repeat a row because the id breaks the tie. */
-const positionSchema = z.strictObject({ createdAt: z.string().max(40), id: z.uuid() });
+/** The sort key of a list: equal timestamps never skip or repeat a row because the id breaks the tie; a list ordered by id alone has no timestamp. */
+const positionSchema = z.strictObject({ createdAt: z.string().max(40).optional(), id: z.uuid() });
 type Position = z.infer<typeof positionSchema>;
 
 interface CursorBinding {

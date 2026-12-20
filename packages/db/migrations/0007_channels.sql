@@ -452,6 +452,36 @@ $$;
 
 ALTER FUNCTION app.channel_quota_used(p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.channel_rename(workspace_id uuid, channel_id uuid, nickname text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  kind constant text := app.principal_kind();
+  caller constant uuid := app.principal_id();
+BEGIN
+  PERFORM set_config('app.job_purpose', 'channel_rename', true);
+  IF kind = 'user' AND caller IS NOT NULL THEN
+    PERFORM app.permission_enter('channel_rename', channel_rename.workspace_id, caller, 'channels.manage');
+  ELSIF kind = 'service' AND app.service_kind() IS NOT DISTINCT FROM 'api_key'
+      AND channel_rename.workspace_id = ANY (app.ws_ids())
+      AND app.api_key_tier(channel_rename.workspace_id, caller) >= 4 THEN
+    NULL;
+  ELSE
+    RAISE EXCEPTION 'channel_rename: refused' USING ERRCODE = '42501';
+  END IF;
+  UPDATE app.channels AS c SET nickname = channel_rename.nickname
+    WHERE c.workspace_id = channel_rename.workspace_id AND c.id = channel_rename.channel_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'channel_rename: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.channel_rename(workspace_id uuid, channel_id uuid, nickname text) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.channel_revoke_confirmed(workspace_id uuid, channel_id uuid) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -2278,6 +2308,9 @@ GRANT ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uu
 REVOKE ALL ON FUNCTION app.channel_quota_used(p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.channel_quota_used(p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.channel_rename(workspace_id uuid, channel_id uuid, nickname text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.channel_rename(workspace_id uuid, channel_id uuid, nickname text) TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.channel_revoke_confirmed(workspace_id uuid, channel_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.channel_revoke_confirmed(workspace_id uuid, channel_id uuid) TO shoutory_worker;
 
@@ -2426,7 +2459,7 @@ GRANT UPDATE(display_name) ON TABLE app.channels TO shoutory_definer;
 
 GRANT UPDATE(handle) ON TABLE app.channels TO shoutory_definer;
 
-GRANT UPDATE(nickname) ON TABLE app.channels TO shoutory_app;
+GRANT UPDATE(nickname) ON TABLE app.channels TO shoutory_definer;
 
 GRANT UPDATE(avatar) ON TABLE app.channels TO shoutory_definer;
 

@@ -222,6 +222,7 @@ describe.each(["en", "ar"] as const)("a challenge that cannot be read on (%s)", 
     const { stub, router } = await wait({ challengeStatus: () => refusal("unauthenticated", 401) });
     await submit("secret-field", "secret-continue", "123456:bot-token-value");
     await tick();
+    await settle();
     expect(router.state.location.pathname).toBe("/sign-in");
     await tick();
     expect(callsTo(stub, "GET", `/challenge/${CHALLENGE_ID}`)).toHaveLength(1);

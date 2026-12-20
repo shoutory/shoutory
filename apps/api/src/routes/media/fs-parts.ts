@@ -37,7 +37,10 @@ export function registerFsParts(app: App, storage: StorageDriver): void {
   defineRoute(app, {
     method: "put",
     path: `${BASE}/{media_id}/parts/{number}`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    output: z.object({ number: z.number() }),
     access: EDIT_SPLIT,
     params: partParams,
     rawBody: { maxBytes: PART_SIZE },

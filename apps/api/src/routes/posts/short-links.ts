@@ -267,43 +267,53 @@ export async function withShortLinks<T>(
   scoped: Scoped,
   deps: LinkDeps | undefined,
   input: Input,
-  write: (tx: TenantTx, scope: AuthorizedScope, version: string) => Promise<T>,
+  write: (tx: TenantTx, scope: AuthorizedScope, version: string, warnings: LinkWarning[]) => Promise<T>,
+  options?: { readonly answer: true },
 ): Promise<{ result: T; warnings: LinkWarning[] }> {
   const plan = deps ? await scoped(false, (tx, scope) => planOf(tx, scope, input, deps)) : null;
   if (plan === null || !deps) {
-    const result = await scoped(true, async (tx, scope) => {
-      await livePost(tx, scope, input.postId);
-      const version = await checkForSchedule(
-        tx,
-        scope.workspaceId,
-        input.postId,
-        input.variantIds,
-        input.providers,
-      );
-      return write(tx, scope, version);
-    });
+    const result = await scoped(
+      true,
+      async (tx, scope) => {
+        await livePost(tx, scope, input.postId);
+        const version = await checkForSchedule(
+          tx,
+          scope.workspaceId,
+          input.postId,
+          input.variantIds,
+          input.providers,
+        );
+        return write(tx, scope, version, []);
+      },
+      options,
+    );
     return { result, warnings: [] };
   }
   const outcome =
     plan.wanted.length === 0
       ? { shorts: new Map(), failed: new Map() }
       : await callShortener(plan, deps, input.now);
-  const result = await scoped(true, async (tx, scope) => {
-    const current = await checkForSchedule(
-      tx,
-      scope.workspaceId,
-      input.postId,
-      input.variantIds,
-      input.providers,
-    );
-    if (current !== plan.version) throw versionChanged();
-    // The post row lock comes first, with the version write, then the link rows, then the schedule.
-    const version = await shortenedVersion(tx, scope, input, plan, outcome);
-    await recordLinks(tx, scope, plan, outcome, input.postId);
-    return write(tx, scope, version);
-  });
+  // Known before the write, so the answer a retried request replays names them too.
   const warnings = [...outcome.failed]
     .filter(([, count]) => count > 0)
     .map(([variant, count]): LinkWarning => ({ reason: "shortener_failed", variant, count }));
+  const result = await scoped(
+    true,
+    async (tx, scope) => {
+      const current = await checkForSchedule(
+        tx,
+        scope.workspaceId,
+        input.postId,
+        input.variantIds,
+        input.providers,
+      );
+      if (current !== plan.version) throw versionChanged();
+      // The post row lock comes first, with the version write, then the link rows, then the schedule.
+      const version = await shortenedVersion(tx, scope, input, plan, outcome);
+      await recordLinks(tx, scope, plan, outcome, input.postId);
+      return write(tx, scope, version, warnings);
+    },
+    options,
+  );
   return { result, warnings };
 }

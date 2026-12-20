@@ -8659,6 +8659,10 @@ msgid "approval.origin.evergreen"
 msgstr "Posts made by an evergreen pool"
 
 #. js-lingui-explicit-id
+msgid "approval.origin.api"
+msgstr "Posts made through the API"
+
+#. js-lingui-explicit-id
 msgid "approval.origins"
 msgstr "Which posts need approval"
 

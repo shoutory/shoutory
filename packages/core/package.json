@@ -233,6 +233,10 @@
       "source": "./src/storage/storage.ts",
       "default": "./dist/storage/storage.js"
     },
+    "./posts/validate": {
+      "source": "./src/posts/validate.ts",
+      "default": "./dist/posts/validate.js"
+    },
     "./media": {
       "source": "./src/media/media.ts",
       "default": "./dist/media/media.js"
