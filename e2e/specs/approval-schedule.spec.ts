@@ -77,7 +77,8 @@ test("scheduling a covered post asks for approval, and turning approval off puts
   await page.goto(`/w/${workspace.id}/posts/new`);
   await pickerRow(page, channel).click();
   await page.getByTestId("composer-base").fill(TEXT);
-  await page.getByTestId("schedule-when").fill(localWhen(600));
+  const when = localWhen(600);
+  await page.getByTestId("schedule-when").fill(when);
   await expect(page.getByTestId("schedule-submit")).toHaveText("Submit for approval");
   await page.getByTestId("schedule-submit").click();
   await expect(page.getByTestId("approval-submitted")).toContainText("Submitted for approval");
@@ -89,7 +90,8 @@ test("scheduling a covered post asks for approval, and turning approval off puts
   await page.getByTestId("approval-off-confirm").click();
   await expect(page.getByTestId("approval-start")).toBeVisible();
 
-  await page.goto(`/w/${workspace.id}/calendar`);
+  // Ten minutes ahead can fall on the next day, even in the next week, so the calendar opens on the post's own day.
+  await page.goto(`/w/${workspace.id}/calendar?view=week&date=${when.slice(0, 10)}`);
   await expect(page.getByTestId("calendar-card").filter({ hasText: TEXT })).toBeVisible();
   expect(await stateOf(request, workspace.id, TEXT)).toBe("scheduled");
 });
