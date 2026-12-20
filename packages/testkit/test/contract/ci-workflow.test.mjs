@@ -125,6 +125,11 @@ test("the integration job starts the S3 simulator by digest, waits for it and gi
   assert.equal(job.env.SHOUTORY_TEST_S3_URL, undefined);
 });
 
+test("a screenshot update run rewrites only the pictures that no longer match", () => {
+  const config = readFileSync(join(root, "e2e/playwright.config.ts"), "utf8");
+  assert.match(config, /SHOUTORY_E2E_UPDATE_VISUAL === "true" \? "changed" : "missing"/);
+});
+
 test("the screenshot update input reaches Playwright only through env, and the artifact holds screenshots only", () => {
   const ci = parse(read("ci.yml"));
   assert.equal(ci.on.workflow_dispatch.inputs["update-visual-snapshots"].type, "boolean");

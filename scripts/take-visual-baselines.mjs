@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Copies the screenshot baselines a CI run made into the committed folder, each locale from its own artifact.
 // Every artifact holds the whole folder, so the other locale's pictures in it are stale and are never copied.
+// Only pictures that differ from the committed file (or are new) are taken. Without --screen all of them are copied;
+// with --screen, a changed picture of a screen not named stops the run with nothing copied.
 // Usage: node scripts/take-visual-baselines.mjs <run-id> [--screen <prefix> ...]. It never stages or commits.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -15,10 +17,8 @@ const REPO = "shoutory/shoutory";
 // <screen>-<width>-<en|ar>-<light|dark>-visual-linux.png
 const NAME = /^(?<screen>.+)-\d+-(?<locale>en|ar)-(?:light|dark)-visual-linux\.png$/;
 
-export function wanted(file, locale, screens) {
-  const match = NAME.exec(file)?.groups;
-  if (match?.locale !== locale) return false;
-  return screens.length === 0 || screens.some((screen) => match.screen === screen);
+export function wanted(file, locale) {
+  return NAME.exec(file)?.groups?.locale === locale;
 }
 
 function parseArgs(argv) {
@@ -34,7 +34,7 @@ function parseArgs(argv) {
   return { runId, prefixes };
 }
 
-function download(runId, locale, prefixes, tmp) {
+function download(runId, locale, tmp) {
   const dir = join(tmp, locale);
   try {
     execFileSync(
@@ -50,7 +50,7 @@ function download(runId, locale, prefixes, tmp) {
     });
   }
   return readdirSync(dir)
-    .filter((file) => wanted(file, locale, prefixes))
+    .filter((file) => wanted(file, locale))
     .map((file) => join(dir, file));
 }
 
@@ -61,43 +61,47 @@ export function unfound(files, prefixes) {
   return prefixes.filter((screen) => !screens.has(screen));
 }
 
-function copyAll(paths, report) {
-  for (const source of paths) {
-    const file = basename(source);
-    const target = join(SNAPSHOTS, file);
-    const isNew = !existsSync(target);
-    if (!isNew && readFileSync(target).equals(readFileSync(source))) {
-      report.unchanged += 1;
-      continue;
-    }
-    copyFileSync(source, target);
-    report[isNew ? "added" : "changed"].push(file);
-  }
+// Splits the changed pictures: the ones to copy, and the screens that changed without being named. A named run that
+// finds an unnamed screen changed copies nothing, because that screen's baseline is stale and would fail main.
+export function decide(changed, prefixes) {
+  if (prefixes.length === 0) return { copy: changed, foreign: [] };
+  const screenOf = (file) => NAME.exec(file)?.groups?.screen;
+  const foreign = [...new Set(changed.map(screenOf).filter((screen) => !prefixes.includes(screen)))];
+  return foreign.length > 0 ? { copy: [], foreign } : { copy: changed, foreign };
 }
+
+const differs = (source) => {
+  const target = join(SNAPSHOTS, basename(source));
+  return !existsSync(target) || !readFileSync(target).equals(readFileSync(source));
+};
 
 function main() {
   const { runId, prefixes } = parseArgs(process.argv.slice(2));
   const tmp = mkdtempSync(join(tmpdir(), "visual-baselines-"));
-  const report = { added: [], changed: [], unchanged: 0 };
   try {
-    const downloaded = ["en", "ar"].flatMap((locale) => download(runId, locale, prefixes, tmp));
+    const downloaded = ["en", "ar"].flatMap((locale) => download(runId, locale, tmp));
     const missing = unfound(
       downloaded.map((path) => basename(path)),
       prefixes,
     );
     if (missing.length > 0) throw new Error(`no picture in any language for: ${missing.join(", ")}`);
-    copyAll(downloaded, report);
+    const changed = downloaded.filter(differs);
+    if (changed.length === 0) return console.log("no changed screens");
+    const { copy, foreign } = decide(
+      changed.map((path) => basename(path)),
+      prefixes,
+    );
+    if (foreign.length > 0) {
+      console.error(`screens changed that were not named, nothing copied: ${foreign.join(", ")}`);
+      process.exitCode = 1;
+      return;
+    }
+    for (const source of changed) copyFileSync(source, join(SNAPSHOTS, basename(source)));
+    console.log(`copied: ${copy.length}`);
+    for (const file of copy) console.log(`  ${file}`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  for (const [title, list] of [
-    ["new", report.added],
-    ["changed", report.changed],
-  ]) {
-    console.log(`${title}: ${list.length}`);
-    for (const file of list) console.log(`  ${file}`);
-  }
-  console.log(`unchanged: ${report.unchanged}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

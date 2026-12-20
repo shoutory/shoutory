@@ -164,7 +164,7 @@ export default defineConfig({
   // On CI a shard stops after ten failures: enough to show the pattern, and a red run ends in minutes.
   maxFailures: process.env.CI ? 10 : 0,
   reporter: [["list"]],
-  updateSnapshots: process.env.SHOUTORY_E2E_UPDATE_VISUAL === "true" ? "all" : "missing",
+  updateSnapshots: process.env.SHOUTORY_E2E_UPDATE_VISUAL === "true" ? "changed" : "missing",
   use: {
     baseURL: APP_ORIGIN,
     // The stack's certificate comes from a run-local test CA that Node does not trust, and Node makes the runner's own
