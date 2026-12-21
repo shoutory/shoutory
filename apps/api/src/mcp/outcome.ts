@@ -1,0 +1,62 @@
+import type { Outcome } from "./result.js";
+
+export interface OutcomeTarget {
+  readonly state: string;
+  /** The ledger holds a read-back of the send; a receipt alone is not enough. */
+  readonly verified: boolean;
+}
+
+const STATUS_OUTCOME: Readonly<Record<string, readonly [Outcome, string]>> = {
+  draft: ["drafted", "It is a draft. Use schedule_post to give it a time."],
+  changes_requested: ["drafted", "Changes were requested. Edit it with update_post, then schedule it again."],
+  in_review: ["waiting_for_approval", "It waits for an approver in Shoutory. Nothing more to do here."],
+  approved: ["scheduled", "It is approved and will go out at its time."],
+  scheduled: ["scheduled", "It will go out at its time. Use unschedule_post to take it back."],
+  publishing: ["scheduled", "It is being sent now. Check again in a minute."],
+  failed: [
+    "needs_a_person",
+    "It did not go out. Ask the person to open it in Shoutory and choose what to do.",
+  ],
+  missed: ["needs_a_person", "Its time passed without a send. Ask the person to reschedule it in Shoutory."],
+  needs_attention: ["needs_a_person", "It needs a person to look at it in Shoutory."],
+  partially_published: [
+    "needs_a_person",
+    "Some parts went out and some did not. resume_post_parts sends only the parts that did not.",
+  ],
+  archived: ["refused", "It is archived and takes no changes."],
+};
+
+/** The first line of a post as a title: white space folded, cut at `max` code points. */
+export const titleOf = (text: unknown, max: number): string =>
+  typeof text === "string" && text.trim() !== ""
+    ? Array.from(text.trim().replaceAll(/\s+/g, " ")).slice(0, max).join("")
+    : "(no text)";
+
+/** What a post's state and its sends mean for an agent; "published" only when every send has a read-back. */
+export function outcomeOfPost(
+  status: string,
+  targets: readonly OutcomeTarget[],
+): { outcome: Outcome; next_step: string } {
+  if (targets.some((target) => target.state === "needs_human"))
+    return {
+      outcome: "needs_a_person",
+      next_step: "A send needs a person to decide. Ask them to open the post in Shoutory.",
+    };
+  if (targets.some((target) => target.state === "unknown_external_state"))
+    return {
+      outcome: "unknown",
+      next_step:
+        "Shoutory could not confirm whether it went out. Do not send it again; ask the person to check the network.",
+    };
+  if (status === "published") {
+    if (targets.length > 0 && targets.every((target) => target.verified))
+      return { outcome: "published", next_step: "It is live and confirmed. Nothing more to do." };
+    return {
+      outcome: "unknown",
+      next_step: "The network accepted it but Shoutory has not confirmed it is live yet. Check again later.",
+    };
+  }
+  const [outcome, next_step] =
+    STATUS_OUTCOME[status] ?? (["unknown", "Check the post in Shoutory."] as const);
+  return { outcome, next_step };
+}

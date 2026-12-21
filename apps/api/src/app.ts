@@ -44,6 +44,7 @@ import { registerCalendar } from "./routes/calendar/calendar.js";
 import { type ChannelCheck, registerChannels } from "./routes/channels/channels.js";
 import { registerComments } from "./routes/comments/comments.js";
 import { registerConnect } from "./routes/connect/connect.js";
+import { registerWorkspaceContext } from "./routes/context/context.js";
 import { type App, type AppEnv, initRoutes, type RouteRegister, registerFor } from "./routes/define-route.js";
 import { registerEvergreen } from "./routes/evergreen/evergreen.js";
 import { registerHelpers } from "./routes/helpers/helpers.js";
@@ -292,6 +293,7 @@ function registerPlanningRoutes(
     now: () => new Date(options.now?.() ?? Date.now()),
   });
   registerQueues(app, providers, options);
+  registerWorkspaceContext(app, providers, options);
   registerQueuePost(app, providers, { ...options, links });
   registerRecurrence(app, providers, options);
   registerLabelling(app, options);

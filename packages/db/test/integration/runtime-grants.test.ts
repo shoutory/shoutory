@@ -64,6 +64,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   queue_channels: { shoutory_app: READ, shoutory_worker: READ },
   queue_slots: { shoutory_app: READ, shoutory_worker: READ },
   queue_slot_claims: { shoutory_app: READ, shoutory_worker: READ },
+  workspace_notes: { shoutory_app: READ },
   recurrence_rules: { shoutory_app: READ, shoutory_worker: READ },
   labels: { shoutory_app: READ, shoutory_worker: READ },
   campaigns: { shoutory_app: READ, shoutory_worker: READ },

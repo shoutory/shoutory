@@ -1057,6 +1057,15 @@ REGISTRY["app.workspace_branding"] = {
   seed: [`INSERT INTO app.workspace_branding (workspace_id) VALUES ('${WA}'), ('${WB}')`],
   insertForB: () => `INSERT INTO app.workspace_branding (workspace_id) VALUES ('${WB}')`,
 };
+REGISTRY["app.workspace_notes"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [
+    `INSERT INTO app.workspace_notes (workspace_id, body) VALUES ('${WA}', 'notes-a'), ('${WB}', 'notes-b')`,
+  ],
+  insertForB: () => `INSERT INTO app.workspace_notes (workspace_id, body) VALUES ('${WB}', 'notes-b2')`,
+};
 REGISTRY["app.utm_presets"] = {
   key: "workspace_id",
   a: WA,
@@ -1197,6 +1206,7 @@ const SEED_ORDER = [
   "app.workspaces",
   "app.organization_branding",
   "app.workspace_branding",
+  "app.workspace_notes",
   "app.roles",
   "app.workspace_members",
   "app.invitations",

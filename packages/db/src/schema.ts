@@ -921,6 +921,14 @@ export const labels = app.table("labels", {
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
 });
 
+// One plain-text record per workspace that steers connected agents. Written only through the notes definer.
+export const workspaceNotes = app.table("workspace_notes", {
+  workspaceId: uuid("workspace_id").primaryKey(),
+  body: text("body").notNull().default(""),
+  version: integer("version").notNull().default(1),
+  updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+});
+
 export const campaigns = app.table("campaigns", {
   id: id(),
   workspaceId: uuid("workspace_id").notNull(),

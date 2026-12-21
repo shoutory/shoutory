@@ -106,6 +106,7 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.organization_key_salts` | `none` |
 | `app.organization_branding` | `tenancy` |
 | `app.workspace_branding` | `tenancy` |
+| `app.workspace_notes` | `content` |
 | `app.organization_sso_domains` | `tenancy` |
 | `app.sso_group_mappings` | `tenancy` |
 | `app.sso_identity` | `account` |

@@ -20,6 +20,7 @@ import { NotificationSettingsLink } from "./notifications";
 import { SWATCHES } from "./swatches";
 import { type WeekDraft, WeekFields } from "./week-fields";
 import { AvatarPicker } from "./workspace-avatar";
+import { WorkspaceNotes } from "./workspace-notes";
 
 const MAX_NAME = 128;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -389,6 +390,9 @@ function General({ workspace }: { workspace: Workspace }) {
         <ErrorPanel focusOnMount error={state.error} onRetry={reload} {...authCopy("link", state.error)} />
       ) : null}
       {state.status === "done" ? <GeneralForm profile={state.data} canEdit={canEdit} /> : null}
+      {workspace.permissions.includes("posts.view") ? (
+        <WorkspaceNotes workspace={workspace.id} canEdit={canEdit} />
+      ) : null}
       {workspace.archived_at ? null : <ArchiveControl workspace={workspace} />}
     </>
   );

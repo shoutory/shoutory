@@ -76,7 +76,7 @@ BEGIN
     ok := app.service_kind() = ANY (ARRAY['api_key', 'oauth_client'])
       AND current_setting('app.job_purpose', true) = ANY (ARRAY['post_create', 'post_discard', 'post_delete',
         'first_post_confirmed', 'confirming_operations', 'post_schedule', 'post_unschedule', 'post_publish_now',
-        'post_autosave', 'media_register', 'media_upload_link_set', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts', 'post_labels_set', 'post_campaign_set', 'allocate_queue_slot', 'post_save', 'short_link_record', 'link_shortener_key_open'])
+        'post_autosave', 'media_register', 'media_upload_link_set', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts', 'post_labels_set', 'post_campaign_set', 'allocate_queue_slot', 'post_save', 'short_link_record', 'link_shortener_key_open', 'workspace_channels_expiring'])
       AND media_caller.workspace_id = ANY (app.ws_ids())
       AND CASE app.service_kind()
         WHEN 'api_key' THEN app.api_key_tier(media_caller.workspace_id, app.principal_id())

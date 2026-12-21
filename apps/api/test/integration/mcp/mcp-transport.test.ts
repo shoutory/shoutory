@@ -175,7 +175,7 @@ describe("the protocol surface", () => {
 });
 
 describe("the tool registry", () => {
-  it("lists exactly fourteen tools and none that deletes or disconnects", async () => {
+  it("lists exactly fifteen tools and none that deletes or disconnects", async () => {
     const listed = names(await tools()).sort();
     expect(listed).toEqual([...TOOLS].sort());
     expect(listed.filter((name) => /delete|disconnect|remove/.test(name))).toEqual([]);
@@ -204,7 +204,15 @@ describe("the tool registry", () => {
   it("marks the read tools read-only and only the tools that can publish, overwrite or cancel destructive", async () => {
     const listed = await tools();
     const hint = (name: string, key: string) => listed.find((tool) => tool.name === name)?.annotations?.[key];
-    const reads = ["list_channels", "get_post_status", "list_posts", "validate_post", "find_media", "search"];
+    const reads = [
+      "list_channels",
+      "get_post_status",
+      "list_posts",
+      "validate_post",
+      "find_media",
+      "search",
+      "get_workspace_context",
+    ];
     const destructive = [
       "schedule_post",
       "update_post",
@@ -214,7 +222,7 @@ describe("the tool registry", () => {
     ];
     const creating = ["create_draft", "create_upload_link"];
     expect(listed).toHaveLength(TOOLS.length);
-    expect([...reads, "fetch"].map((name) => hint(name, "readOnlyHint"))).toEqual(Array(7).fill(true));
+    expect([...reads, "fetch"].map((name) => hint(name, "readOnlyHint"))).toEqual(Array(8).fill(true));
     expect(destructive.map((name) => hint(name, "destructiveHint"))).toEqual(Array(5).fill(true));
     expect(creating.map((name) => [hint(name, "readOnlyHint"), hint(name, "destructiveHint")])).toEqual([
       [false, false],

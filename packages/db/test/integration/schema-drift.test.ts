@@ -131,6 +131,7 @@ const MIGRATED_TABLES = [
   "app.worker_heartbeats",
   "app.workspace_key_salts",
   "app.workspace_members",
+  "app.workspace_notes",
   "app.workspaces",
   "app.zone_rule_state",
   "auth.account",

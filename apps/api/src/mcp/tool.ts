@@ -19,6 +19,7 @@ const TOOL_NAMES = [
   "fetch",
   "create_upload_link",
   "create_posts",
+  "get_workspace_context",
 ] as const;
 type ToolName = (typeof TOOL_NAMES)[number];
 

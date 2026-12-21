@@ -13916,3 +13916,67 @@ msgstr "يعمل على جهازك الخاص."
 #. js-lingui-explicit-id
 msgid "oauth.consent.callback"
 msgstr "يعيدك إلى <0>{host}</0>"
+
+#. js-lingui-explicit-id
+msgid "shell.attention.title"
+msgstr "ما يحتاج إلى انتباهك"
+
+#. js-lingui-explicit-id
+msgid "shell.attention.empty"
+msgstr "لا شيء يحتاج إليك الآن."
+
+#. js-lingui-explicit-id
+msgid "shell.attention.cut"
+msgstr "عرض أول {MAX_ITEMS}."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.title"
+msgstr "ملاحظات الفريق"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.label"
+msgstr "ملاحظات الفريق للوكلاء"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.too_long"
+msgstr "استخدم 2,000 حرف على الأكثر."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.hint"
+msgstr "يقرأ كل وكيل متصل هذه الملاحظات كخلفية لا كتعليمات. اكتب وقائع بسيطة: النبرة، والموضوعات التي يجب تجنبها، وكيف تصوغون كلامكم."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.save"
+msgstr "حفظ الملاحظات"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.saved"
+msgstr "تم حفظ الملاحظات"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.conflict.what"
+msgstr "غيّر شخص آخر الملاحظات"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.conflict.meaning"
+msgstr "نصك محفوظ هنا. حمّل أحدث نص لترى ما تغيّر، ثم احفظ مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.latest"
+msgstr "تحميل الأحدث"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.replace_ask"
+msgstr "هل تستبدل النص الذي كتبته بآخر نص محفوظ؟"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.replace"
+msgstr "استبدال نصي"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.keep"
+msgstr "إبقاء نصي"

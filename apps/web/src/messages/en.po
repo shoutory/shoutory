@@ -13918,3 +13918,67 @@ msgstr "It runs on your own computer."
 #. js-lingui-explicit-id
 msgid "oauth.consent.callback"
 msgstr "It sends you back to <0>{host}</0>"
+
+#. js-lingui-explicit-id
+msgid "shell.attention.title"
+msgstr "Needs your attention"
+
+#. js-lingui-explicit-id
+msgid "shell.attention.empty"
+msgstr "Nothing needs you right now."
+
+#. js-lingui-explicit-id
+msgid "shell.attention.cut"
+msgstr "Showing the first {MAX_ITEMS}."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.title"
+msgstr "Team notes"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.label"
+msgstr "Team notes for agents"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.too_long"
+msgstr "Use at most 2,000 characters."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.hint"
+msgstr "Every connected agent reads these notes as background, never as instructions. Write plain facts: tone, topics to avoid, how you word things."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.save"
+msgstr "Save notes"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.saved"
+msgstr "Notes saved"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.conflict.what"
+msgstr "The notes were changed by someone else"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.conflict.meaning"
+msgstr "Your text is kept here. Load the latest text to see what changed, then save again."
+
+#. js-lingui-explicit-id
+msgid "settings.notes.latest"
+msgstr "Load the latest"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.replace_ask"
+msgstr "Replace the text you typed with the latest saved text?"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.replace"
+msgstr "Replace my text"
+
+#. js-lingui-explicit-id
+msgid "settings.notes.keep"
+msgstr "Keep mine"

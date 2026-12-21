@@ -1110,6 +1110,85 @@ $$;
 
 ALTER FUNCTION app.oauth_app_delete(p_client_id text, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.workspace_channels_expiring(p_ws uuid, p_now timestamp with time zone, p_days integer) RETURNS TABLE(channel_id uuid, access_expires_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'workspace_channels_expiring', true);
+  PERFORM app.media_caller(workspace_channels_expiring.p_ws, 1, false);
+  IF workspace_channels_expiring.p_now IS NULL OR workspace_channels_expiring.p_days IS NULL
+      OR workspace_channels_expiring.p_days NOT BETWEEN 1 AND 60 THEN
+    RAISE EXCEPTION 'workspace_channels_expiring: the window is out of bounds' USING ERRCODE = '22023';
+  END IF;
+  RETURN QUERY
+    SELECT k.channel_id, k.access_expires_at
+      FROM app.channel_credentials AS k
+      JOIN app.channels AS c ON c.workspace_id = k.workspace_id AND c.id = k.channel_id
+      WHERE k.workspace_id = workspace_channels_expiring.p_ws
+        AND k.kind = 'channel_token' AND k.state = 'active'
+        AND k.refresh_token_digest IS NULL AND c.connection_state = 'connected'
+        AND k.access_expires_at > workspace_channels_expiring.p_now
+        AND k.access_expires_at <= workspace_channels_expiring.p_now
+          + make_interval(days => workspace_channels_expiring.p_days)
+      ORDER BY k.access_expires_at, k.channel_id
+      LIMIT 51;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.workspace_channels_expiring(p_ws uuid, p_now timestamp with time zone, p_days integer) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.workspace_notes_save(p_ws uuid, p_text text, p_expected integer) RETURNS TABLE(body text, version integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  saved record;
+  current_version integer;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'workspace_notes_save', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user'
+      OR NOT app.has_permission(workspace_notes_save.p_ws, caller, 'settings.manage') THEN
+    RAISE EXCEPTION 'workspace_notes_save: refused' USING ERRCODE = '42501';
+  END IF;
+  IF workspace_notes_save.p_text IS NULL OR char_length(workspace_notes_save.p_text) > 2000
+      OR workspace_notes_save.p_expected IS NULL THEN
+    RAISE EXCEPTION 'workspace_notes_save: the text or the version is out of bounds' USING ERRCODE = '22023';
+  END IF;
+  UPDATE app.workspace_notes AS n SET body = workspace_notes_save.p_text, version = n.version + 1,
+      updated_at = clock_timestamp()
+    WHERE n.workspace_id = workspace_notes_save.p_ws AND n.version = workspace_notes_save.p_expected
+    RETURNING n.body, n.version INTO saved;
+  IF NOT FOUND THEN
+    SELECT n.version INTO current_version FROM app.workspace_notes AS n
+      WHERE n.workspace_id = workspace_notes_save.p_ws;
+    IF workspace_notes_save.p_expected <> 1 OR current_version IS NOT NULL THEN
+      RAISE EXCEPTION 'workspace_notes_save: version_changed' USING ERRCODE = 'SH409',
+        DETAIL = 'current_version ' || coalesce(current_version, 1);
+    END IF;
+    INSERT INTO app.workspace_notes AS n (workspace_id, body, version)
+      VALUES (workspace_notes_save.p_ws, workspace_notes_save.p_text, 2)
+      ON CONFLICT DO NOTHING
+      RETURNING n.body, n.version INTO saved;
+    IF NOT FOUND THEN
+      SELECT n.version INTO current_version FROM app.workspace_notes AS n
+        WHERE n.workspace_id = workspace_notes_save.p_ws;
+      RAISE EXCEPTION 'workspace_notes_save: version_changed' USING ERRCODE = 'SH409',
+        DETAIL = 'current_version ' || coalesce(current_version, 1);
+    END IF;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN QUERY SELECT saved.body, saved.version;
+END
+$$;
+
+ALTER FUNCTION app.workspace_notes_save(p_ws uuid, p_text text, p_expected integer) OWNER TO shoutory_definer;
+
 RESET ROLE;
 
 CREATE TABLE app.api_keys (
@@ -1163,6 +1242,19 @@ ALTER TABLE ONLY app.oauth_workspace_grants FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.oauth_workspace_grants OWNER TO shoutory_owner;
 
+CREATE TABLE app.workspace_notes (
+    workspace_id uuid NOT NULL,
+    body text DEFAULT ''::text NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT workspace_notes_body_check CHECK ((char_length(body) <= 2000)),
+    CONSTRAINT workspace_notes_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY app.workspace_notes FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.workspace_notes OWNER TO shoutory_owner;
+
 SET ROLE shoutory_definer;
 
 CREATE TABLE app.api_request_log (
@@ -1178,7 +1270,7 @@ CREATE TABLE app.api_request_log (
     request_id text NOT NULL,
     idempotency_key_sha256 bytea,
     tool text,
-    CONSTRAINT api_request_log_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text])))),
+    CONSTRAINT api_request_log_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text, 'get_workspace_context'::text])))),
     CONSTRAINT api_request_log_idempotency_key_sha256_check CHECK (((idempotency_key_sha256 IS NULL) OR (octet_length(idempotency_key_sha256) = 32))),
     CONSTRAINT api_request_log_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
@@ -1204,7 +1296,7 @@ CREATE TABLE app.api_request_log_instance (
     duration_ms integer NOT NULL,
     request_id text NOT NULL,
     tool text,
-    CONSTRAINT api_request_log_instance_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text])))),
+    CONSTRAINT api_request_log_instance_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text, 'get_workspace_context'::text])))),
     CONSTRAINT api_request_log_instance_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_instance_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
     CONSTRAINT api_request_log_instance_principal_check CHECK (((principal_kind IS NULL) = (principal_id IS NULL))),
@@ -1239,6 +1331,12 @@ ALTER TABLE ONLY app.api_key_workspaces
 ALTER TABLE ONLY app.oauth_workspace_grants
     ADD CONSTRAINT oauth_workspace_grants_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY app.workspace_notes
+    ADD CONSTRAINT workspace_notes_pkey PRIMARY KEY (workspace_id);
+
+ALTER TABLE ONLY app.workspace_notes
+    ADD CONSTRAINT workspace_notes_workspace_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id) ON DELETE CASCADE;
+
 CREATE UNIQUE INDEX oauth_workspace_grants_live_key ON app.oauth_workspace_grants USING btree (workspace_id, client_id, user_id) WHERE (revoked_at IS NULL);
 
 ALTER TABLE ONLY app.oauth_workspace_grants
@@ -1271,6 +1369,12 @@ ALTER TABLE app.api_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.api_key_workspaces ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.oauth_workspace_grants ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.workspace_notes ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.workspace_notes AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.workspace_notes FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
 
 CREATE POLICY portal_restrictive ON app.oauth_workspace_grants AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
@@ -1391,6 +1495,12 @@ GRANT ALL ON FUNCTION app.oauth_app_rename(p_client_id text, p_name text, p_requ
 REVOKE ALL ON FUNCTION app.oauth_app_delete(p_client_id text, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.oauth_app_delete(p_client_id text, p_request_id text, p_ip_hmac bytea) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.workspace_channels_expiring(p_ws uuid, p_now timestamp with time zone, p_days integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.workspace_channels_expiring(p_ws uuid, p_now timestamp with time zone, p_days integer) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.workspace_notes_save(p_ws uuid, p_text text, p_expected integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.workspace_notes_save(p_ws uuid, p_text text, p_expected integer) TO shoutory_app;
+
 GRANT SELECT ON TABLE app.api_request_log TO shoutory_app;
 
 RESET ROLE;
@@ -1403,3 +1513,6 @@ GRANT SELECT,INSERT,DELETE ON TABLE app.api_key_workspaces TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.oauth_workspace_grants TO shoutory_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE app.oauth_workspace_grants TO shoutory_definer;
+
+GRANT SELECT ON TABLE app.workspace_notes TO shoutory_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE app.workspace_notes TO shoutory_definer;

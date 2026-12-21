@@ -5,6 +5,7 @@ import { list as listMedia } from "../routes/media/library.js";
 import { linkDigest } from "../routes/media/upload-link.js";
 import { readPostsPage } from "../routes/posts/posts.js";
 import type { Call } from "./call.js";
+import { titleOf } from "./outcome.js";
 import { asRecord, dataOf, notFound, pageOf, ToolFailure } from "./result.js";
 import { type ToolDef, tool, workspaceId } from "./tool.js";
 
@@ -22,10 +23,7 @@ const pageUrl = (call: Call, workspace: string, rest: string) =>
   `${call.endpoint.publicOrigin}/w/${workspace}/${rest}`;
 const connectUrl = (call: Call, workspace: string, provider: string) =>
   pageUrl(call, workspace, `channels?connect=${encodeURIComponent(provider)}`);
-const titleOf = (text: unknown): string =>
-  typeof text === "string" && text.trim() !== ""
-    ? Array.from(text.trim().replaceAll(/\s+/g, " ")).slice(0, TITLE_CHARS).join("")
-    : "(no text)";
+const titleOfPost = (text: unknown): string => titleOf(text, TITLE_CHARS);
 
 const channelItem = z.object({
   id: z.string(),
@@ -187,7 +185,7 @@ const search = tool({
       for (const row of rows) {
         found.push({
           id: String(row.id),
-          title: titleOf(row.excerpt),
+          title: titleOfPost(row.excerpt),
           url: pageUrl(call, grant.workspaceId, `posts/${String(row.id)}`),
           at: new Date(row.updated_at as string | Date).getTime(),
         });
@@ -226,7 +224,7 @@ const fetchPost = tool({
       const variants = Array.isArray(post.variants) ? post.variants.map(asRecord) : [];
       return {
         id: String(post.id),
-        title: titleOf(variants[0]?.text),
+        title: titleOfPost(variants[0]?.text),
         text: variants.map((variant) => String(variant.text ?? "")).join("\n\n"),
         url: pageUrl(call, grant.workspaceId, `posts/${String(post.id)}`),
         metadata: {

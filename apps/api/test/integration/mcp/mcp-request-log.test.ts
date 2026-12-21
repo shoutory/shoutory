@@ -30,12 +30,15 @@ async function clear() {
 }
 
 describe("the request log of an MCP call", () => {
-  it("names the registry tool on the workspace row of a tools/call that names a workspace", async () => {
-    await clear();
-    await call(w, key, "list_channels", { workspace_id: w.ws });
-    const { workspace, instance } = await lastRows();
-    expect([workspace?.tool, instance]).toEqual(["list_channels", undefined]);
-  });
+  it.each(["list_channels", "get_workspace_context"])(
+    "names the registry tool %s on the workspace row of a tools/call that names a workspace",
+    async (tool) => {
+      await clear();
+      await call(w, key, tool, { workspace_id: w.ws });
+      const { workspace, instance } = await lastRows();
+      expect([workspace?.tool, instance]).toEqual([tool, undefined]);
+    },
+  );
 
   it("writes one instance row for search and fetch, which name no workspace", async () => {
     await clear();

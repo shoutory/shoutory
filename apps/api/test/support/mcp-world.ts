@@ -53,6 +53,7 @@ export const TOOLS = [
   "fetch",
   "create_upload_link",
   "create_posts",
+  "get_workspace_context",
 ] as const;
 export type ToolName = (typeof TOOLS)[number];
 
@@ -72,6 +73,7 @@ export const SCOPE_OF: Record<ToolName, Scope> = {
   fetch: "posts:read",
   create_upload_link: "drafts:create",
   create_posts: "drafts:create",
+  get_workspace_context: "posts:read",
 };
 // The tools that name no workspace: the two OpenAI shapes.
 export const WORKSPACELESS: readonly ToolName[] = ["search", "fetch"];
@@ -99,6 +101,7 @@ export const argsFor = (tool: ToolName, workspace: string, channel: string): Rec
     fetch: { id: UNKNOWN_ID },
     create_upload_link: { ...ws, filename: "a.png", content_type: "image/png", size_bytes: 10 },
     create_posts: { ...ws, ...key, rows: [{ channel_ids: [channel], text, at: "2099-01-05T09:00:00" }] },
+    get_workspace_context: ws,
   };
   return table[tool];
 };

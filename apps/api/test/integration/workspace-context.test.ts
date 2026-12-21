@@ -1,0 +1,241 @@
+import { randomUUID } from "node:crypto";
+import { withScope } from "@shoutory/db/context/scope";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type ContextPart, readWorkspaceContext } from "../../src/context/workspace-context.js";
+import { plantOperation, plantPost, startWorld, type World } from "../support/public-posts-world.js";
+import { addWorkspaceMember, seedChannel, seedWorkspace } from "../support/tenancy.js";
+
+const NOW = new Date("2026-03-04T10:00:00Z");
+const ALL: ReadonlySet<ContextPart> = new Set([
+  "channels",
+  "queues",
+  "approvals",
+  "needs_a_person",
+  "labels",
+  "campaigns",
+  "outcomes",
+  "notes",
+  "attention",
+]);
+const manifest = manifestSchema.parse(fixtureOAuthManifest);
+const providers = { fixture_oauth: { manifest } };
+
+let w: World;
+beforeAll(async () => {
+  w = await startWorld();
+}, 120_000);
+afterAll(() => w.fx.close());
+
+// A workspace of its own, so a case sees only what it seeds.
+async function fresh() {
+  const workspace = await seedWorkspace(w.fx, w.org);
+  await addWorkspaceMember(w.fx, workspace, w.owner.id, "owner");
+  await addWorkspaceMember(w.fx, workspace, w.editor.id, "editor");
+  const channel = await seedChannel(w.fx, workspace, "connected", `channel-${randomUUID()}`, "fixture_oauth");
+  return { workspace, channel };
+}
+
+async function read(workspace: string, parts: ReadonlySet<ContextPart> = ALL) {
+  const answer = await withScope(
+    w.fx.db.pool("app"),
+    w.owner.id,
+    { target: workspace, write: false, permission: "posts.view" },
+    (tx, scope) => readWorkspaceContext(tx, scope, NOW, parts, providers),
+  );
+  if (!answer.ok) throw new Error(`the context was refused: ${answer.denial}`);
+  return answer.value;
+}
+
+describe("posts that need a person: the post state and an operation are each enough", () => {
+  it.each([
+    ["a failed post", "failed", null, true],
+    ["a post held as needs attention", "needs_attention", null, true],
+    ["a scheduled post whose send needs_human", "scheduled", "needs_human", true],
+    ["a published post whose send is unknown_external_state", "published", "unknown_external_state", true],
+    ["a scheduled post with a send in flight", "scheduled", "processing", false],
+    ["a published post with a settled send", "published", "published", false],
+  ])("%s", async (_name, status, operation, listed) => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await w.fx.admin((client) =>
+      client.query("UPDATE app.posts SET status = $2 WHERE id = $1", [planted.post, status]),
+    );
+    if (operation !== null) await plantOperation(w, planted, channel, operation);
+    const context = await read(workspace);
+    expect((context.needs_a_person ?? []).some((post) => post.post_id === planted.post)).toBe(listed);
+    expect((context.attention ?? []).some((entry) => entry.subject.id === planted.post)).toBe(listed);
+  });
+
+  it("looks at the latest send of a target only: an older needs_human one does not count", async () => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await plantOperation(w, planted, channel, "needs_human");
+    await plantOperation(w, planted, channel, "published");
+    const context = await read(workspace);
+    expect((context.needs_a_person ?? []).map((post) => post.post_id)).not.toContain(planted.post);
+  });
+});
+
+describe("outcomes never say published without a read-back", () => {
+  it.each([
+    ["with a read-back on its send", true, "published"],
+    ["with a receipt only", false, "unknown"],
+  ])("a published post %s is %s", async (_name, readBack, outcome) => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await w.fx.admin((client) =>
+      client.query("UPDATE app.posts SET status = 'published' WHERE id = $1", [planted.post]),
+    );
+    const operation = await plantOperation(w, planted, channel, "published");
+    if (readBack) {
+      await w.fx.admin((client) =>
+        client.query(
+          `INSERT INTO app.operation_evidence (workspace_id, operation_id, kind, level, outcome_kind, external_id, source)
+           VALUES ($1, $2, 'verified', 'read_back', 'post', 'remote-ctx', 'adapter')`,
+          [workspace, operation],
+        ),
+      );
+    }
+    const [entry] = (await read(workspace)).outcomes ?? [];
+    expect([entry?.post_id, entry?.outcome, entry?.published, entry?.targets]).toEqual([
+      planted.post,
+      outcome,
+      readBack ? 1 : 0,
+      1,
+    ]);
+  });
+});
+
+describe("the last outcomes are ordered by when a post was published", () => {
+  it("puts the post published later first, whatever was edited last, and times it by its publish", async () => {
+    const { workspace, channel } = await fresh();
+    const plant = async (settled: string, edited: string) => {
+      const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+      const operation = await plantOperation(w, planted, channel, "published");
+      await w.fx.admin(async (client) => {
+        await client.query("UPDATE app.operations SET settled_at = $2 WHERE id = $1", [operation, settled]);
+        await client.query("UPDATE app.posts SET status = 'published', updated_at = $2 WHERE id = $1", [
+          planted.post,
+          edited,
+        ]);
+      });
+      return planted.post;
+    };
+    const earlier = await plant("2026-03-01T08:00:00Z", "2026-03-04T08:00:00Z");
+    const later = await plant("2026-03-03T08:00:00Z", "2026-03-02T08:00:00Z");
+    const outcomes = (await read(workspace)).outcomes ?? [];
+    expect(outcomes.map((entry) => [entry.post_id, entry.at])).toEqual([
+      [later, "2026-03-03T08:00:00.000Z"],
+      [earlier, "2026-03-01T08:00:00.000Z"],
+    ]);
+  });
+});
+
+describe("every list is bounded and a post title is cut at 140 characters", () => {
+  it("cuts a long first line at 140 code points and keeps an emoji whole", async () => {
+    const { workspace, channel } = await fresh();
+    const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    const long = `${"😀".repeat(100)}${"x".repeat(100)}`;
+    await w.fx.admin(async (client) => {
+      await client.query(
+        "UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,text}', to_jsonb($2::text)) WHERE id = $1",
+        [planted.version, long],
+      );
+      await client.query("UPDATE app.posts SET status = 'failed' WHERE id = $1", [planted.post]);
+    });
+    const [entry] = (await read(workspace)).needs_a_person ?? [];
+    expect(Array.from(entry?.title ?? "")).toHaveLength(140);
+    expect(entry?.title).toBe(Array.from(long).slice(0, 140).join(""));
+  });
+
+  it("keeps 50 labels, 20 outcomes and 20 people-needed posts and says which lists were cut", async () => {
+    const { workspace, channel } = await fresh();
+    await w.fx.admin(async (client) => {
+      await client.query(
+        "INSERT INTO app.labels (workspace_id, name, colour) SELECT $1, 'label-' || n, 'blue' FROM generate_series(1, 55) n",
+        [workspace],
+      );
+    });
+    for (let index = 0; index < 22; index++) {
+      const planted = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+      await w.fx.admin((client) =>
+        client.query("UPDATE app.posts SET status = 'failed' WHERE id = $1", [planted.post]),
+      );
+    }
+    const context = await read(workspace);
+    expect([context.labels?.length, context.outcomes?.length, context.needs_a_person?.length]).toEqual([
+      50, 20, 20,
+    ]);
+    expect([...(context.truncated ?? [])].sort()).toEqual(["labels", "needs_a_person", "outcomes"]);
+  });
+});
+
+describe("channels carry the limits their manifest declares", () => {
+  it("answers each limit by name from the manifest of the channel's network", async () => {
+    const { workspace } = await fresh();
+    const [entry] = (await read(workspace)).channels ?? [];
+    const declared = Object.fromEntries(
+      Object.entries(manifest.limits).map(([name, limit]) => [name, limit.value]),
+    );
+    expect(entry?.network).toBe("fixture_oauth");
+    expect(entry?.limits).toEqual(declared);
+    expect(Object.keys(declared).length).toBeGreaterThan(0);
+  });
+
+  it("answers an empty limits list for a network the registry no longer holds", async () => {
+    const { workspace } = await fresh();
+    await seedChannel(w.fx, workspace, "connected", "gone-network", "retired_network");
+    const entry = ((await read(workspace)).channels ?? []).find(
+      (channel) => channel.network === "retired_network",
+    );
+    expect(entry?.limits).toEqual({});
+  });
+});
+
+describe("queue claims are read per queue, so a busy workspace never invents an empty day", () => {
+  it("finds the claim of a listed queue although 2,100 other queues hold claims in the same week", async () => {
+    const { workspace, channel } = await fresh();
+    const mine = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    const other = await plantPost(w, "draft", { workspace, channel, author: w.editor });
+    await w.fx.admin((client) =>
+      client.query(
+        `WITH crowd AS (INSERT INTO app.queues (workspace_id, name, tz)
+           SELECT $1, 'zzz-queue', 'UTC' FROM generate_series(1, 2100) RETURNING id)
+         INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+         SELECT $1, id, '2026-03-05T09:00:00Z', $2 FROM crowd`,
+        [workspace, other.post],
+      ),
+    );
+    await w.fx.admin((client) =>
+      client.query(
+        `WITH listed AS (INSERT INTO app.queues (workspace_id, name, tz, created_at)
+           VALUES ($1, 'aaa-queue', 'UTC', '2000-01-01') RETURNING id),
+         slot AS (INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
+           SELECT $1, id, 4, '09:00' FROM listed)
+         INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+         SELECT $1, id, '2026-03-05T09:00:00Z', $2 FROM listed`,
+        [workspace, mine.post],
+      ),
+    );
+    const context = await read(workspace);
+    const empty = (context.attention ?? []).filter((item) => item.event === "queue.day_empty");
+    expect(empty.map((item) => item.subject.name)).not.toContain("aaa-queue");
+  });
+});
+
+describe("only the parts asked for are read", () => {
+  it("leaves out a part that was not asked for, including the channel rules of the attention list", async () => {
+    const { workspace } = await fresh();
+    await w.fx.admin((client) =>
+      client.query("UPDATE app.channels SET connection_state = 'needs_reconnect' WHERE workspace_id = $1", [
+        workspace,
+      ]),
+    );
+    const withChannels = await read(workspace, new Set<ContextPart>(["channels", "attention"]));
+    const without = await read(workspace, new Set<ContextPart>(["attention"]));
+    expect([withChannels.channels !== undefined, (withChannels.attention ?? []).length]).toEqual([true, 1]);
+    expect([without.channels, without.attention]).toEqual([undefined, []]);
+  });
+});

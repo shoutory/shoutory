@@ -293,6 +293,10 @@ export interface Api {
   archive?: (action: string, workspace: string) => Response | Promise<Response>;
   /** The answers of the export, deletion and operator screens; each key replaces the default for its call. */
   lifecycle?: Partial<Record<LifecycleKey, Answer>>;
+  /** The attention list of a workspace; absent, nothing needs a person. */
+  attention?: Answer;
+  /** The workspace notes: a read answers the saved text, a save answers what was saved. */
+  notes?: (method: string, body: unknown, ifMatch: string | null) => Response | Promise<Response>;
 }
 type MediumAnswer = (id: string, body: unknown) => Response | Promise<Response>;
 
@@ -513,6 +517,26 @@ function archiveAnswers(api: Api, pathname: string, method: string): Answer | un
   const [, workspace = "", action = ""] =
     /^\/api\/v1\/workspaces\/([^/]+)\/(archive|unarchive)$/.exec(pathname) ?? [];
   return method === "POST" && action !== "" ? () => (api.archive ?? archived)(action, workspace) : undefined;
+}
+
+function contextAnswers(
+  api: Api,
+  request: { url: URL; method: string; init?: RequestInit | undefined },
+): Answer | undefined {
+  const [, , rest = ""] = /^\/api\/v1\/workspaces\/([^/]+)\/(.*)$/.exec(request.url.pathname) ?? [];
+  if (request.method === "GET" && rest === "attention") {
+    return api.attention ?? (() => json({ data: { items: [] } }));
+  }
+  if (rest !== "notes") return undefined;
+  const body = request.init?.body;
+  const sent: unknown = typeof body === "string" ? JSON.parse(body) : undefined;
+  const ifMatch = new Headers(request.init?.headers).get("if-match");
+  return () =>
+    api.notes
+      ? api.notes(request.method, sent, ifMatch)
+      : json({
+          data: { text: request.method === "PUT" ? (sent as { text: string }).text : "", version: 1 },
+        });
 }
 
 function hubAnswers(api: Api, url: URL, method: string, body?: BodyInit | null): Answer | undefined {
@@ -1018,6 +1042,7 @@ export function stubApi(api: Api = {}) {
       channelAnswers(api, pathname, method) ??
       archiveAnswers(api, pathname, method) ??
       lifecycleAnswers(api, pathname, method) ??
+      contextAnswers(api, { url, method, init }) ??
       hubAnswers(api, url, method, init?.body) ??
       adminAnswers(api, pathname, method) ??
       (method === "GET" && ALL_CLIENTS_READ.test(pathname) ? () => page([]) : undefined);

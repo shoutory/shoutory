@@ -1107,6 +1107,16 @@ const DEFINERS: Definer[] = [
   { name: "approval_decidable_count", args: "p_ws uuid", callers: ["shoutory_app"] },
   { name: "channels_expiring_unrefreshable", args: "", callers: ["shoutory_app"] },
   {
+    name: "workspace_channels_expiring",
+    args: "p_ws uuid, p_now timestamp with time zone, p_days integer",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "workspace_notes_save",
+    args: "p_ws uuid, p_text text, p_expected integer",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "channel_quota_used",
     args: "p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer",
     callers: ["shoutory_app"],

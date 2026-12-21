@@ -23,6 +23,7 @@ import { DirText } from "../ui/dir-text";
 import { EmptyState } from "../ui/empty-state";
 import { ErrorPanel } from "../ui/error-panel";
 import { AccountMenu } from "./account-menu";
+import { AttentionList } from "./attention-list";
 import { lastWorkspace, rememberWorkspace } from "./last-workspace";
 import { type MoreLink, MoreMenu } from "./more-menu";
 import { OfflineBanner } from "./offline-banner";
@@ -442,6 +443,7 @@ export function WorkspaceHome() {
         <DirText>{current.name}</DirText>
       </h1>
       <UnfinishedSteps ws={current.id} permissions={current.permissions} />
+      {current.permissions.includes("posts.view") ? <AttentionList ws={current.id} /> : null}
       <EmptyState kind="first-use" title={<Trans id="shell.workspace.empty_title">Nothing here yet</Trans>}>
         <Trans id="shell.workspace.empty_body">
           The screens for this workspace are not available in this version yet.

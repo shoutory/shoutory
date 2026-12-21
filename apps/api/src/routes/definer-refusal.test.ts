@@ -8,7 +8,7 @@ const EXPIRES = "2026-11-20T10:00:00.000Z";
 const ACCEPT = "invitation_accept";
 const UNUSABLE = "invitation_unusable";
 
-const MAPPED: [string, string, string | undefined, string, Record<string, string> | undefined][] = [
+const MAPPED: [string, string, string | undefined, string, Record<string, string | number> | undefined][] = [
   ["SH403", `${ACCEPT}: email_mismatch`, undefined, "forbidden", { reason: "email_mismatch" }],
   ["SH403", "member_role_set: rank too low", undefined, "forbidden", undefined],
   ["SH409", "member_remove: last_owner", undefined, "conflict", { reason: "last_owner" }],
@@ -150,6 +150,20 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
     undefined,
     "conflict",
     { reason: "channel_not_connected" },
+  ],
+  [
+    "SH409",
+    "workspace_notes_save: version_changed",
+    "current_version 7",
+    "conflict",
+    { reason: "version_changed", current_version: 7 },
+  ],
+  [
+    "SH409",
+    "workspace_notes_save: version_changed",
+    "current_version soon",
+    "conflict",
+    { reason: "version_changed" },
   ],
   ["SH410", `${ACCEPT}: used`, DETAIL, UNUSABLE, { reason: "used" }],
   // The expiry only, and never the inviter's name.

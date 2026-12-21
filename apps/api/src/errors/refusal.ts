@@ -49,7 +49,10 @@ interface Blocking {
   readonly state: string;
 }
 export type RefusalDetails = Readonly<
-  Record<string, string | boolean | readonly SettingIssue[] | readonly string[] | readonly Blocking[]>
+  Record<
+    string,
+    string | number | boolean | readonly SettingIssue[] | readonly string[] | readonly Blocking[]
+  >
 >;
 
 interface RefusalOptions extends ErrorOptions {

@@ -158,8 +158,13 @@ describe("a creator removed, suspended or demoted", () => {
 });
 
 describe("a confirm argument", () => {
+  // One key for every tool: a key is minted per call otherwise, and a creator may hold only 50 active keys.
+  let key: Awaited<ReturnType<typeof keyFor>>;
+  beforeAll(async () => {
+    key = await keyFor(w, BASE);
+  });
+
   it.each(TOOLS)("is refused on %s with confirmation_not_supported and nothing is written", async (tool) => {
-    const key = await keyFor(w, BASE);
     const rows = () =>
       w.fx.admin(
         async (client) =>

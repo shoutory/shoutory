@@ -151,6 +151,7 @@ export const AUDIT_ACTIONS = [
   "workspace.created",
   "workspace.deletion_requested",
   "workspace.deletion_restored",
+  "workspace.notes_saved",
   "workspace.owner_transferred",
   "workspace.purged",
   "workspace.restored",

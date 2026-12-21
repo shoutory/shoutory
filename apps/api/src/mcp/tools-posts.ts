@@ -7,6 +7,7 @@ import { checkCells } from "../routes/imports/check.js";
 import { zoneOf } from "../routes/operations/operations.js";
 import type { LinkWarning } from "../routes/posts/short-links.js";
 import type { Call } from "./call.js";
+import { type OutcomeTarget, outcomeOfPost } from "./outcome.js";
 import {
   asRecord,
   dataOf,
@@ -110,29 +111,7 @@ const TO_OUTCOME: Readonly<Record<string, Outcome>> = {
 const outcomeOfRoute = (answer: Record<string, unknown>): Outcome =>
   TO_OUTCOME[String(answer.outcome)] ?? "scheduled";
 
-const STATUS_OUTCOME: Readonly<Record<string, readonly [Outcome, string]>> = {
-  draft: ["drafted", "It is a draft. Use schedule_post to give it a time."],
-  changes_requested: ["drafted", "Changes were requested. Edit it with update_post, then schedule it again."],
-  in_review: ["waiting_for_approval", "It waits for an approver in Shoutory. Nothing more to do here."],
-  approved: ["scheduled", "It is approved and will go out at its time."],
-  scheduled: ["scheduled", "It will go out at its time. Use unschedule_post to take it back."],
-  publishing: ["scheduled", "It is being sent now. Check again in a minute."],
-  failed: [
-    "needs_a_person",
-    "It did not go out. Ask the person to open it in Shoutory and choose what to do.",
-  ],
-  missed: ["needs_a_person", "Its time passed without a send. Ask the person to reschedule it in Shoutory."],
-  needs_attention: ["needs_a_person", "It needs a person to look at it in Shoutory."],
-  partially_published: [
-    "needs_a_person",
-    "Some parts went out and some did not. resume_post_parts sends only the parts that did not.",
-  ],
-  archived: ["refused", "It is archived and takes no changes."],
-};
-
-interface Target {
-  state: string;
-  verified: boolean;
+interface Target extends OutcomeTarget {
   record: Record<string, unknown>;
 }
 
@@ -151,32 +130,7 @@ function targetsOf(post: Record<string, unknown>): Target[] {
   });
 }
 
-function statusOutcome(post: Record<string, unknown>): { outcome: Outcome; next_step: string } {
-  const targets = targetsOf(post);
-  if (targets.some((target) => target.state === "needs_human"))
-    return {
-      outcome: "needs_a_person",
-      next_step: "A send needs a person to decide. Ask them to open the post in Shoutory.",
-    };
-  if (targets.some((target) => target.state === "unknown_external_state"))
-    return {
-      outcome: "unknown",
-      next_step:
-        "Shoutory could not confirm whether it went out. Do not send it again; ask the person to check the network.",
-    };
-  const status = String(post.status);
-  if (status === "published") {
-    if (targets.length > 0 && targets.every((target) => target.verified))
-      return { outcome: "published", next_step: "It is live and confirmed. Nothing more to do." };
-    return {
-      outcome: "unknown",
-      next_step: "The network accepted it but Shoutory has not confirmed it is live yet. Check again later.",
-    };
-  }
-  const [outcome, next_step] =
-    STATUS_OUTCOME[status] ?? (["unknown", "Check the post in Shoutory."] as const);
-  return { outcome, next_step };
-}
+const statusOutcome = (post: Record<string, unknown>) => outcomeOfPost(String(post.status), targetsOf(post));
 
 async function labelsAndCampaign(
   call: Call,

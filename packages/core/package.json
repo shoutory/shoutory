@@ -41,6 +41,14 @@
       "source": "./src/audit/export.ts",
       "default": "./dist/audit/export.js"
     },
+    "./events/catalog": {
+      "source": "./src/events/catalog.ts",
+      "default": "./dist/events/catalog.js"
+    },
+    "./reasons/catalog": {
+      "source": "./src/reasons/catalog.ts",
+      "default": "./dist/reasons/catalog.js"
+    },
     "./audit/projection": {
       "source": "./src/audit/projection.ts",
       "default": "./dist/audit/projection.js"

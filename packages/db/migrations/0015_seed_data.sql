@@ -357,6 +357,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_keys', 'organization', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_key_workspaces', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('oauth_workspace_grants', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_notes', 'workspace', true, true, NULL, '{workspace_id,body,version,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_request_log', 'workspace', false, false, 'kept: thirty-day retention drops its leaves, never a purge', NULL, NULL);
 
 ALTER TABLE ONLY app.tenant_data_catalog FORCE ROW LEVEL SECURITY;
@@ -2903,6 +2904,25 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'resume_target_parts', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- The workspace notes and the workspace expiry check: the rows each reads and writes.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', p.name, false
+    FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
+    CROSS JOIN unnest(ARRAY['workspace_notes_save', 'workspace_channels_expiring']) AS p (name)
+  UNION ALL
+  SELECT t.name, 'select', 'workspace_channels_expiring', false
+    FROM unnest(ARRAY['channels', 'channel_credentials']) AS t (name)
+  UNION ALL
+  SELECT 'workspace_notes', 'select', p.name, false
+    FROM unnest(ARRAY['workspace_notes_save', 'export_run', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'workspace_notes', 'insert', 'workspace_notes_save', false
+  UNION ALL
+  SELECT 'workspace_notes', 'update', 'workspace_notes_save', true
+  UNION ALL
+  SELECT 'workspace_notes', 'delete', 'purge_rows', false
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 CALL app.rebuild_definer_policies('api_keys');
 CALL app.rebuild_definer_policies('api_key_workspaces');
 CALL app.rebuild_definer_policies('api_request_log');
@@ -3017,6 +3037,7 @@ CALL app.rebuild_definer_policies('worker_heartbeats');
 CALL app.rebuild_definer_policies('workspace_branding');
 CALL app.rebuild_definer_policies('workspace_key_salts');
 CALL app.rebuild_definer_policies('workspace_members');
+CALL app.rebuild_definer_policies('workspace_notes');
 CALL app.rebuild_definer_policies('workspaces');
 CALL app.rebuild_definer_policies('zone_rule_state');
 

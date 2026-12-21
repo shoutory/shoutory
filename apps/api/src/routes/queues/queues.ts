@@ -41,6 +41,7 @@ const QUEUES = `SELECT q.id, q.name, q.tz, q.paused_at, q.paused_at IS NOT NULL 
 
 export interface QueueRow {
   id: string;
+  name: string;
   tz: string;
   paused: boolean;
   slots: { weekday: number; local_time: string }[];
