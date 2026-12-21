@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { approvalDb, IP, requestId } from "../support/approval-db.js";
+import { plantPost } from "../support/approval-seed.js";
 import {
   plantClient,
   plantMember,
@@ -577,6 +578,33 @@ describe("the audit rows of a removed member's grants", () => {
   });
 });
 
+describe("revoking a grant closes what its agent still has open", () => {
+  it("withdraws the open request of the grant's policy and keeps the history", async () => {
+    const w = await world();
+    const client = await plantClientRow();
+    await t.exec(asUser(w.member), CONSENT, [client, [w.wsA], ["posts:read"]]);
+    const grant = await liveGrantOf(client, w.member, w.wsA);
+    const request = await t.admin(async (c) => {
+      const policy = (await c.query("SELECT id FROM app.agent_policies WHERE oauth_grant_id = $1", [grant]))
+        .rows[0].id as string;
+      const { post, version } = await plantPost(c, w.wsA, { author: w.member });
+      return (
+        await c.query(
+          `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
+             policy_version, step_plan, variant_fingerprints, requested_by)
+           VALUES ($1, $2, $3, 'budget', NULL, $4, 1,
+             '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb, '{}'::jsonb, $5) RETURNING id`,
+          [w.wsA, post, version, policy, grant],
+        )
+      ).rows[0].id as string;
+    });
+    expect((await t.exec(asUser(w.member), REVOKE_AUDITED, [grant, requestId(), IP])).error).toBeUndefined();
+    expect(
+      await t.rows("SELECT state, closed_reason FROM app.approval_requests WHERE id = $1", [request]),
+    ).toEqual([{ state: "withdrawn", closed_reason: "agent_revoked" }]);
+  });
+});
+
 describe("who reads the grant rows directly", () => {
   it("a viewer reads only their own grants and a holder of the developers code reads the workspace's", async () => {
     const w = await world();
@@ -740,5 +768,33 @@ describe("the last-used stamp of a grant", () => {
     await t.exec(null, ACCESS, [sha(token), w.wsA]);
     const moved = await stamp();
     expect((moved as Date).getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+});
+
+describe("the policy a new grant starts with", () => {
+  const policyOf = (grant: string) =>
+    t.rows("SELECT mode, daily_post_cap, allowed_kinds FROM app.agent_policies WHERE oauth_grant_id = $1", [
+      grant,
+    ]);
+
+  it("writes one bounded policy per grant, and a second consent keeps a changed policy as it is", async () => {
+    const w = await world();
+    const client = await plantClientRow();
+    const first = await t.exec(asUser(w.member), CONSENT, [client, [w.wsA, w.wsB], ["posts:read"]]);
+    const [grant = ""] = (first.rows[0]?.ids ?? []) as string[];
+    expect(await policyOf(grant)).toEqual([
+      { mode: "bounded", daily_post_cap: 3, allowed_kinds: ["create_draft", "schedule"] },
+    ]);
+    await t.rows(
+      "UPDATE app.agent_policies SET mode = 'supervised', daily_post_cap = 9 WHERE oauth_grant_id = $1",
+      [grant],
+    );
+    const again = await t.exec(asUser(w.member), CONSENT, [
+      client,
+      [w.wsA, w.wsB],
+      ["posts:read", "posts:create"],
+    ]);
+    expect(again.error).toBeUndefined();
+    expect(await policyOf(grant)).toMatchObject([{ mode: "supervised", daily_post_cap: 9 }]);
   });
 });

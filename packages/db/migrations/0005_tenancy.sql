@@ -253,6 +253,7 @@ BEGIN
   PERFORM app.api_keys_revoke_orphaned(member_remove.user_id, member_remove.workspace_id);
   grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
     FROM app.revoke_member_oauth_grants(member_remove.user_id, member_remove.workspace_id, NULL) AS r);
+  PERFORM app.agent_close_open_requests(ARRAY[member_remove.workspace_id], member_remove.user_id);
   PERFORM app.approval_recheck_deciders(member_remove.workspace_id);
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = member_remove.workspace_id;
   PERFORM app.audit_append(member_remove.workspace_id, org, 'user', caller::text, 'oauth.grant_revoked', 'oauth_grant',
@@ -752,6 +753,7 @@ BEGIN
   PERFORM app.api_keys_revoke_all(organization_member_remove.user_id, organization_member_remove.organization_id);
   grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
     FROM app.revoke_member_oauth_grants(organization_member_remove.user_id, NULL, organization_member_remove.organization_id) AS r);
+  PERFORM app.agent_close_open_requests(spaces, organization_member_remove.user_id);
   -- In each workspace the person leaves exactly as a workspace removal or a leave does: the row goes, the open
   -- requests ask again whether their step still has someone, and the workspace's own log records it.
   FOREACH space IN ARRAY spaces LOOP

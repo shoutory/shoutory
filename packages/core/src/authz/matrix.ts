@@ -13,7 +13,6 @@ export const PERMISSIONS = [
   "inbox.act",
   "analytics.view",
   "developers.manage",
-  "keys.auto_approve",
   "settings.manage",
   "audit.read",
   "portal.manage",
@@ -29,12 +28,7 @@ export const WORKSPACE_ROLES = ["owner", "admin", "editor", "approver", "viewer"
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
 /** The codes only the Owner holds: no custom role and no Admin may hold one. */
-export const ADMIN_LACKS: readonly Permission[] = [
-  "publish.override",
-  "keys.auto_approve",
-  "sso.manage",
-  "workspace.danger",
-];
+export const ADMIN_LACKS: readonly Permission[] = ["publish.override", "sso.manage", "workspace.danger"];
 
 export const ROLE_PERMISSIONS: Readonly<Record<WorkspaceRole, readonly Permission[]>> = {
   owner: PERMISSIONS,

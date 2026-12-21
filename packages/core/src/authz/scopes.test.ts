@@ -13,6 +13,7 @@ describe("the scope catalog", () => {
     expect([...SCOPES].sort()).toEqual(
       [
         "analytics:read",
+        "approvals:decide",
         "channels:manage",
         "channels:read",
         "drafts:create",
@@ -96,6 +97,27 @@ describe("a key's effective permission", () => {
     ["an Editor holds no developers code", ["webhooks:manage"], ROLE_PERMISSIONS.editor, []],
   ] as const)("%s", (_name, scopes, held, expected) => {
     expect([...effectivePermissions(scopes, held)].sort()).toEqual([...expected].sort());
+  });
+});
+
+describe("approvals:decide", () => {
+  const scope = "approvals:decide";
+
+  it("is in the catalog and asks for the permission to decide approvals and nothing else", () => {
+    expect(SCOPES as readonly string[]).toContain(scope);
+    expect(permissionsOfScopes([scope] as never)).toEqual(["approval.decide"]);
+  });
+
+  it.each([
+    [["posts.edit"], []],
+    [["approval.decide"], ["approval.decide"]],
+  ])("reaches what a creator holding %j holds of it: %j", (held, reaches) => {
+    expect([...effectivePermissions([scope] as never, held)]).toEqual(reaches);
+  });
+
+  it("is addable by an Owner and an Admin", () => {
+    expect(scopesAddableBy("owner") as readonly string[]).toContain(scope);
+    expect(scopesAddableBy("admin") as readonly string[]).toContain(scope);
   });
 });
 

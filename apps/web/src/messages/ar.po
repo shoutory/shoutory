@@ -5191,6 +5191,10 @@ msgid "queues.editor.failed.stale"
 msgstr "تغيّرت هذه القائمة منذ فتحتها. أغلق هذه النافذة وافتحها من جديد لترى التغيير."
 
 #. js-lingui-explicit-id
+msgid "posts.hold.over_budget"
+msgstr "تجاوز الحد اليومي للوكيل الذي كتبه. على مالك أو مشرف أن يسمح به قبل أن يُنشر."
+
+#. js-lingui-explicit-id
 msgid "posts.hold.queue_paused"
 msgstr "القائمة متوقفة مؤقتًا. يبقى هذا المنشور «مجدولًا» ولن يُنشر حتى تُستأنف القائمة."
 
@@ -10819,6 +10823,10 @@ msgid "notices.approval_requested"
 msgstr "منشور ينتظر موافقتك."
 
 #. js-lingui-explicit-id
+msgid "notices.agent_budget_request"
+msgstr "لدى وكيل منشور تجاوز حده اليومي. افتح الطلب للسماح به أو رفضه."
+
+#. js-lingui-explicit-id
 msgid "notices.approval_progress"
 msgstr "منشور ما زال ينتظر موافقتك."
 
@@ -13490,6 +13498,10 @@ msgid "api_keys.scope.webhooks_manage"
 msgstr "إدارة خطافات الويب"
 
 #. js-lingui-explicit-id
+msgid "api_keys.scope.approvals_decide"
+msgstr "الموافقة على المنشورات التي تنتظر الموافقة أو رفضها"
+
+#. js-lingui-explicit-id
 msgid "api_keys.expiry.30"
 msgstr "30 يومًا"
 
@@ -13980,3 +13992,139 @@ msgstr "استبدال نصي"
 #. js-lingui-explicit-id
 msgid "settings.notes.keep"
 msgstr "إبقاء نصي"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.title"
+msgstr "الوكلاء"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.intro"
+msgstr "لكل مفتاح API وتطبيق متصل يكتب نيابةً عنك حدٌّ يومي. وما زاد عليه ينتظر مالكًا أو مشرفًا. يبدأ المفتاح الجديد، أو التطبيق الذي يُربط من جديد، بالوضع الافتراضي: ينشر مباشرة حتى 3 منشورات في اليوم."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.supervised.title"
+msgstr "يمكن لهذا الوكيل كتابة المسودات فقط"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.supervised.body"
+msgstr "يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shownCap} منشورات في اليوم."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.bounded.title"
+msgstr "ينشر هذا الوكيل مباشرة ضمن حده اليومي"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.cap.help"
+msgstr "عند تجاوز الحد تنتظر المنشورات موافقة شخص بدلًا من أن تفشل."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.empty_title"
+msgstr "لا وكلاء بعد"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.empty_body"
+msgstr "يظهر هنا كل مفتاح API أو تطبيق متصل بمجرد إنشائه لمساحة العمل هذه."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.need_permission"
+msgstr "تحتاج إلى صلاحية إدارة إعدادات المطورين لرؤية هذه الصفحة. اطلب ذلك من مالك مساحة العمل أو مشرفها."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind_key"
+msgstr "مفتاح API"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind_app"
+msgstr "تطبيق متصل"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.used"
+msgstr "استُخدم {used} من {cap} منشورات اليوم"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.within"
+msgstr "ضمن الحد اليومي."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.at_cap"
+msgstr "بلغ الحد اليومي. المنشور التالي ينتظر أن يسمح به مالك أو مشرف."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.over"
+msgstr "تجاوز الحد اليومي. المنشورات التي يسمح بها مالك أو مشرف تُحتسب هنا أيضًا."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.needsapproval.label"
+msgstr "يحتاج هذا الوكيل إلى موافقة"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.cap.label"
+msgstr "الحد اليومي للمنشورات"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.cap_bad"
+msgstr "أدخل عددًا صحيحًا من 0 إلى 1000."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kinds"
+msgstr "ما يستطيع فعله"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.create_draft"
+msgstr "كتابة المسودات"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.schedule"
+msgstr "جدولة المنشورات"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.publish_now"
+msgstr "النشر فورًا"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.delete"
+msgstr "حذف المنشورات"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.save"
+msgstr "حفظ التغييرات"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.confirm"
+msgstr "تأكيد وحفظ"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.confirm_title"
+msgstr "تغيير ما يستطيع <0>{name}</0> فعله؟"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.narrow"
+msgstr "من الآن يبقى كل منشور من <0>{name}</0> في صفحة الموافقات حتى يسمح به شخص. المنشورات المجدولة سابقًا تحتفظ بموعدها."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.widen"
+msgstr "يستطيع <0>{name}</0> النشر مباشرةً من جديد، حتى {shown} منشورات في اليوم. الطلبات المنتظرة تبقى منتظرة."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.other"
+msgstr "ينطبق الحد والأنواع الجديدة على ما يفعله <0>{name}</0> من الآن. لا يتغير شيء مما سبقت جدولته."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.consent_limit"
+msgstr "يبدأ بحد قدره 3 منشورات في اليوم. يستطيع مالك أو مشرف تغيير ذلك من صفحة الوكلاء."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.consent_decide"
+msgstr "يستطيع اعتماد المنشورات التي تنتظر الموافقة أو رفضها، لكن فقط حيث يسمح دورك أنت بالبتّ فيها."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.key_limit"
+msgstr "يستطيع المفتاح الجديد نشر 3 منشورات في اليوم من تلقاء نفسه. يستطيع مالك أو مشرف تغيير ذلك من صفحة الوكلاء."
+
+#. js-lingui-explicit-id
+msgid "approval.kind.budget"
+msgstr "وكيل تجاوز حده اليومي"
+
+#. js-lingui-explicit-id
+msgid "approval.step.owner_or_admin"
+msgstr "مالك أو مشرف"

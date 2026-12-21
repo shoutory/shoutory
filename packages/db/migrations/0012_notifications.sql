@@ -648,6 +648,7 @@ DECLARE
   to_author boolean := true;
   to_admins boolean := false;
   to_candidates boolean := false;
+  to_owners boolean := false;
   subject uuid;
   made_kind text;
   made_level text;
@@ -689,7 +690,7 @@ BEGIN
       made_vars := jsonb_build_object('post_id', post, 'variant_id', variant_id);
     END IF;
   ELSE
-    SELECT x.id, x.post_id, x.version_id, x.state, x.current_step, x.cycle, x.step_plan INTO req
+    SELECT x.id, x.post_id, x.version_id, x.state, x.current_step, x.cycle, x.step_plan, x.kind INTO req
       FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = request_id;
     IF FOUND THEN
       subject := req.id;
@@ -702,6 +703,11 @@ BEGIN
         to_candidates := req.state = 'open';
         made_kind := CASE p_type WHEN 'approval.requested' THEN 'approval_requested' ELSE 'approval_progress' END;
         made_level := CASE p_type WHEN 'approval.requested' THEN 'requested' ELSE 'recorded' END;
+        IF req.kind = 'budget' THEN
+          to_candidates := false;
+          to_owners := req.state = 'open';
+          made_kind := 'agent_budget_request';
+        END IF;
       ELSIF p_type = 'approval.decided' AND p_payload ->> 'outcome' IN ('approved', 'rejected', 'changes_requested') THEN
         made_kind := 'approval_' || (p_payload ->> 'outcome');
         made_level := CASE WHEN p_payload ->> 'outcome' = 'changes_requested' THEN 'changes' ELSE p_payload ->> 'outcome' END;
@@ -743,6 +749,9 @@ BEGIN
       WHERE m.workspace_id = p_ws AND m.status = 'active'
         AND (CASE WHEN grouped.event_group = 'channel_access' THEN 'channels.manage' ELSE 'settings.manage' END)
           = ANY (r.permissions));
+  ELSIF to_owners THEN
+    recipients := ARRAY(SELECT m.user_id FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
+      WHERE m.workspace_id = p_ws AND m.status = 'active' AND 'publish.override' = ANY (r.permissions));
   ELSIF to_candidates THEN
     SELECT e INTO step FROM jsonb_array_elements(req.step_plan) AS e WHERE (e ->> 'step_no')::integer = req.current_step;
     recipients := ARRAY(SELECT c FROM unnest(CASE WHEN step IS NULL THEN '{}'::uuid[]
@@ -1198,7 +1207,7 @@ CREATE TABLE app.notifications (
     source_outbox_id uuid,
     xid xid8,
     in_app boolean DEFAULT true NOT NULL,
-    CONSTRAINT notifications_kind_check CHECK ((kind = ANY (ARRAY['token_expiry'::text, 'reconnect_deadline'::text, 'needs_human'::text, 'unverified'::text, 'held_media'::text, 'drafts_day_30'::text, 'feed_failing'::text, 'approval_requested'::text, 'approval_progress'::text, 'approval_approved'::text, 'approval_rejected'::text, 'approval_changes_requested'::text, 'approval_undone'::text, 'approval_blocked'::text, 'approval_grant_revoked'::text, 'approval_invalidated'::text, 'approval_manifest_changed'::text, 'approval_withdrawn'::text, 'approval_no_approver'::text, 'operation_failed'::text, 'operation_late_evidence'::text, 'operation_missed'::text, 'target_failing'::text]))),
+    CONSTRAINT notifications_kind_check CHECK ((kind = ANY (ARRAY['token_expiry'::text, 'reconnect_deadline'::text, 'needs_human'::text, 'unverified'::text, 'held_media'::text, 'drafts_day_30'::text, 'feed_failing'::text, 'approval_requested'::text, 'agent_budget_request'::text, 'approval_progress'::text, 'approval_approved'::text, 'approval_rejected'::text, 'approval_changes_requested'::text, 'approval_undone'::text, 'approval_blocked'::text, 'approval_grant_revoked'::text, 'approval_invalidated'::text, 'approval_manifest_changed'::text, 'approval_withdrawn'::text, 'approval_no_approver'::text, 'operation_failed'::text, 'operation_late_evidence'::text, 'operation_missed'::text, 'target_failing'::text]))),
     CONSTRAINT notifications_level_check CHECK (((char_length(level) >= 1) AND (char_length(level) <= 16))),
     CONSTRAINT notifications_vars_check CHECK (((jsonb_typeof(vars) = 'object'::text) AND (octet_length((vars)::text) <= 2048)))
 );

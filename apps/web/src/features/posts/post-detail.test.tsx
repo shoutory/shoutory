@@ -130,6 +130,15 @@ describe("the media hold", () => {
     expect(text(arabic.host, "target-hold")).toContain("القائمة متوقفة مؤقتًا");
   });
 
+  it("shows the over-the-limit hold of an agent's post, in both languages", async () => {
+    const held = target(1, { ...waiting, schedule_state: "needs_approval", hold_reason: "over_budget" });
+    const english = await visit(showing(held));
+    expect(text(english.host, "target-hold")).toContain("Over the daily limit");
+    closeApp();
+    const arabic = await visit(showing(held), "ar");
+    expect(text(arabic.host, "target-hold")).toContain("تجاوز الحد اليومي");
+  });
+
   it("says nothing when the answer has no hold reason", async () => {
     const { host } = await visit(showing(target(1, waiting)));
     expect(byId(host, "target-hold")).toBeNull();

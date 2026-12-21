@@ -135,6 +135,384 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/workspaces/{workspace_id}/agent-budget": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "daily_post_cap": {
+                          "type": "integer"
+                        },
+                        "posts_left_today": {
+                          "type": "integer"
+                        },
+                        "posts_used_today": {
+                          "type": "integer"
+                        },
+                        "resets_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["daily_post_cap", "posts_used_today", "posts_left_today", "resets_at"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/approval-requests/{request_id}/decide": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "decision": {
+                    "enum": ["approve", "request_changes", "reject"],
+                    "type": "string"
+                  },
+                  "note": {
+                    "maxLength": 2000,
+                    "type": "string"
+                  }
+                },
+                "required": ["decision"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "outcome": {
+                          "enum": ["recorded", "approved", "rejected", "changes_requested", "stale_version"],
+                          "type": "string"
+                        },
+                        "request_state": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["outcome", "request_state"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/channels": {
       "get": {
         "parameters": [

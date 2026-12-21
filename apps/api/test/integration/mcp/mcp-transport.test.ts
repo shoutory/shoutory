@@ -175,7 +175,7 @@ describe("the protocol surface", () => {
 });
 
 describe("the tool registry", () => {
-  it("lists exactly fifteen tools and none that deletes or disconnects", async () => {
+  it("lists exactly sixteen tools and none that deletes or disconnects", async () => {
     const listed = names(await tools()).sort();
     expect(listed).toEqual([...TOOLS].sort());
     expect(listed.filter((name) => /delete|disconnect|remove/.test(name))).toEqual([]);
@@ -266,6 +266,6 @@ describe("the tool descriptions and shapes", () => {
       .map((tool) => tool.name)
       .sort();
     const writes = ["create_draft", "schedule_post", "resume_post_parts", "update_post", "unschedule_post"];
-    expect(keyed).toEqual([...writes, "create_posts"].sort());
+    expect(keyed).toEqual([...writes, "create_posts", "decide_approval"].sort());
   });
 });

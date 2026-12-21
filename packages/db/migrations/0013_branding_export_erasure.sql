@@ -120,11 +120,6 @@ BEGIN
   IF r.subject_kind = 'user' THEN
     PERFORM app.api_keys_revoke_all(r.subject_id, NULL);
     PERFORM app.revoke_member_oauth_grants(r.subject_id, NULL, NULL);
-    DELETE FROM app.workspace_members AS m WHERE m.user_id = r.subject_id;
-    DELETE FROM app.organization_members AS m WHERE m.user_id = r.subject_id;
-    DELETE FROM app.invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
-    DELETE FROM app.organization_invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
-    DELETE FROM auth."user" AS u WHERE u.id = r.subject_id;
   ELSE
     DELETE FROM app.portal_decision_ips AS p WHERE p.workspace_id = r.workspace_id AND p.decision_id IN (
       SELECT d.id FROM app.approval_decisions AS d WHERE d.workspace_id = r.workspace_id AND d.decider_kind = 'portal'
@@ -133,6 +128,14 @@ BEGIN
           WHERE i.workspace_id = r.workspace_id AND i.portal_contact_id = r.subject_id)));
     DELETE FROM app.portal_contacts AS c WHERE c.workspace_id = r.workspace_id AND c.id = r.subject_id;
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = r.workspace_id;
+  END IF;
+  IF r.subject_kind = 'user' THEN
+    PERFORM app.agent_close_open_requests(NULL, r.subject_id);
+    DELETE FROM app.workspace_members AS m WHERE m.user_id = r.subject_id;
+    DELETE FROM app.organization_members AS m WHERE m.user_id = r.subject_id;
+    DELETE FROM app.invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
+    DELETE FROM app.organization_invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
+    DELETE FROM auth."user" AS u WHERE u.id = r.subject_id;
   END IF;
   IF p_replayed_ledger IS NULL THEN
     INSERT INTO app.erasure_ledger (kind, subject_hmac) VALUES ('person', r.subject_hmac) RETURNING id INTO ledger_id;
@@ -447,6 +450,7 @@ BEGIN
     WHERE k.organization_id = w.organization_id AND k.revoked_at IS NULL
       AND EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id = p_workspace)
       AND NOT EXISTS (SELECT 1 FROM app.api_key_workspaces AS x WHERE x.api_key_id = k.id AND x.workspace_id <> p_workspace);
+  PERFORM app.agent_close_open_requests(ARRAY[p_workspace], NULL);
   -- Ending an operation writes its post and variant, so they are locked first, in rank order.
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_workspace FOR UPDATE;
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_workspace FOR UPDATE;

@@ -59,7 +59,7 @@ export const SCOPE_GROUPS: readonly { id: string; title: MessageDescriptor; scop
   {
     id: "manage",
     title: msg({ id: "api_keys.group.manage", message: "Manage" }),
-    scopes: ["channels:manage", "webhooks:manage"],
+    scopes: ["channels:manage", "webhooks:manage", "approvals:decide"],
   },
 ];
 
@@ -80,6 +80,10 @@ export const SCOPE_NAMES: Record<Scope, MessageDescriptor> = {
     message: "Connect and disconnect channels",
   }),
   "webhooks:manage": msg({ id: "api_keys.scope.webhooks_manage", message: "Manage webhooks" }),
+  "approvals:decide": msg({
+    id: "api_keys.scope.approvals_decide",
+    message: "Approve or reject posts that wait for approval",
+  }),
 };
 
 export const EXPIRIES = ["30", "90", "364", "never"] as const;

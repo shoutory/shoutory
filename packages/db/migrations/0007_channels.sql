@@ -467,7 +467,7 @@ BEGIN
   ELSIF kind = 'service' AND app.service_kind() IS NOT DISTINCT FROM 'api_key'
       AND channel_rename.workspace_id = ANY (app.ws_ids())
       AND app.api_key_tier(channel_rename.workspace_id, caller) >= 4 THEN
-    NULL;
+    PERFORM app.agent_gate(channel_rename.workspace_id, 'any');
   ELSE
     RAISE EXCEPTION 'channel_rename: refused' USING ERRCODE = '42501';
   END IF;

@@ -5,6 +5,14 @@ SET LOCAL check_function_bodies = false;
 
 CREATE INDEX api_key_workspaces_key_idx ON app.api_key_workspaces USING btree (api_key_id);
 
+CREATE INDEX agent_policies_api_key_idx ON app.agent_policies USING btree (api_key_id) WHERE (api_key_id IS NOT NULL);
+
+CREATE INDEX agent_policies_oauth_grant_idx ON app.agent_policies USING btree (oauth_grant_id) WHERE (oauth_grant_id IS NOT NULL);
+
+CREATE INDEX posts_budget_policy_idx ON app.posts USING btree (workspace_id, budget_policy_id) WHERE (budget_policy_id IS NOT NULL);
+
+CREATE INDEX approval_requests_agent_policy_idx ON app.approval_requests USING btree (workspace_id, agent_policy_id) WHERE (agent_policy_id IS NOT NULL);
+
 CREATE INDEX api_keys_creator_idx ON app.api_keys USING btree (created_by_actor_ref) WHERE (revoked_at IS NULL);
 
 CREATE INDEX api_keys_active_idx ON app.api_keys USING btree (organization_id) WHERE (revoked_at IS NULL);

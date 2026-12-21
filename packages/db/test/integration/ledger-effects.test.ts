@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { plantAgent, plantCounter } from "../support/agent-seed.js";
 import { asUser, OA, seedMembers, U, WA } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -291,6 +292,106 @@ describe("usage and quota", () => {
     expect(await quotaOf(next)).toEqual(["reserved"]);
   });
 });
+
+const UNIT_DAY = "2099-08-30";
+// Gives the planted post to an agent that holds one unit of its daily cap for UNIT_DAY.
+async function holdUnit(p: Planted): Promise<string> {
+  return admin(async (client) => {
+    const { key, policy } = await plantAgent(client, {
+      ws: WA,
+      createdBy: U.editor,
+      policy: { mode: "bounded" },
+    });
+    await plantCounter(client, WA, policy as string, UNIT_DAY, 1);
+    await client.query(
+      `UPDATE app.posts SET author_kind = 'service', origin_principal = $2, budget_policy_id = $3, budget_day = $4
+       WHERE id = $1`,
+      [p.post, key, policy, UNIT_DAY],
+    );
+    return policy as string;
+  });
+}
+
+const UNIT_ENDINGS: [string, Plant, Move, number][] = [
+  ["missed", { state: "pending", extra: LATE }, () => sweepDue(), 0],
+  [
+    "failed with no effect",
+    { state: "retry_wait", extra: { attempt_count: 5 } },
+    () => sweepDue({ fixture: { max_attempts: 5 } }),
+    0,
+  ],
+  ["cancelled", { state: "pending" }, cancel, 0],
+  ["published", { state: "dispatching", effect: "possible" }, receipt, 1],
+  [
+    "superseded after an unknown outcome",
+    { state: "needs_human", effect: "possible" },
+    (op) =>
+      exec(OWNER, "SELECT * FROM app.resolve_operation($1::uuid, $2::uuid, 'supersede', $3::jsonb)", [
+        WA,
+        op,
+        JSON.stringify({ ack_text: "this may send the post a second time" }),
+      ]),
+    1,
+  ],
+];
+describe("the daily unit of an agent post at an ending", () => {
+  it.each(UNIT_ENDINGS)(
+    "a post that ends %s leaves the units its ending allows on its day",
+    async (_name, planted, move, left) => {
+      const made = await plant(planted);
+      const policy = await holdUnit(made);
+      expect((await move(made.id)).error).toBeUndefined();
+      expect(await usedOn(policy)).toBe(left);
+    },
+  );
+});
+describe("a late publish of a missed agent post", () => {
+  it("takes its unit again on the day it publishes, even past the cap", async () => {
+    const missed = await plant({ state: "missed" });
+    const policy = await holdUnit(missed);
+    const [today] = await rows(
+      "SELECT (clock_timestamp() AT TIME ZONE w.default_tz)::date::text AS day FROM app.workspaces AS w WHERE w.id = $1",
+      [WA],
+    );
+    await admin(async (client) => {
+      await client.query("UPDATE app.agent_policies SET daily_post_cap = 1 WHERE id = $1", [policy]);
+      await client.query("UPDATE app.posts SET budget_policy_id = NULL, budget_day = NULL WHERE id = $1", [
+        missed.post,
+      ]);
+      await plantCounter(client, WA, policy, String(today?.day), 1);
+    });
+    const late = await exec(
+      OWNER,
+      "SELECT * FROM app.resolve_operation($1::uuid, $2::uuid, 'publish_late', $3::jsonb)",
+      [WA, missed.id, JSON.stringify({ ack_text: "this may send the post a second time" })],
+    );
+    const made = String(late.rows?.[0]?.new_operation_id);
+    await admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `UPDATE app.operations SET state = 'dispatching', effect = 'possible', fencing_token = 1,
+           lease_owner = 'worker-a', lease_expires_at = now() + interval '1 minute', heartbeat_at = now() WHERE id = $1`,
+        [made],
+      );
+      await client.query("COMMIT");
+    });
+    expect((await receipt(made)).error).toBeUndefined();
+    const [counter] = await rows(
+      "SELECT posts_used FROM app.agent_budget_counters WHERE policy_id = $1 AND day = $2",
+      [policy, today?.day],
+    );
+    expect(counter?.posts_used).toBe(2);
+  });
+});
+
+const usedOn = async (policy: string) =>
+  (
+    await rows("SELECT posts_used FROM app.agent_budget_counters WHERE policy_id = $1 AND day = $2", [
+      policy,
+      UNIT_DAY,
+    ])
+  )[0]?.posts_used as number;
 
 const ROLLUPS: [string, Plant, Move, string, string][] = [
   ["published", { state: "dispatching", effect: "possible" }, receipt, "settled", "published"],

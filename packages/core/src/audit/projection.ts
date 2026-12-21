@@ -17,6 +17,7 @@ const ROLE_ID = ["role_id"] as const;
 const FROM_TO = ["from", "to"] as const;
 const PORTAL_GRANT = ["portal_contact_id", "scope", "expires_at"] as const;
 export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]>> = {
+  "agent_policy.saved": ["mode", "daily_post_cap", "allowed_kinds"],
   // The name of a key is free text and is never listed.
   "api_key.created": ["scopes", "expires_at"],
   "api_key.reassigned": FROM_TO,

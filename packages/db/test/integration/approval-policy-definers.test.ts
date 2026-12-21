@@ -99,7 +99,11 @@ describe("the approval policy tables", () => {
       { covered_origins: ["api"] },
     ]);
     await rows("UPDATE app.approval_policies SET covered_origins = NULL");
-    const covers = await exec("SELECT app.approval_covers($1, 'api') AS covered", [WA]);
+    const [made] = await rows(
+      "INSERT INTO app.posts (workspace_id, author_kind, author_id, status, origin) VALUES ($1, 'user', $2, 'draft', 'api') RETURNING id",
+      [WA, U.editor],
+    );
+    const covers = await exec("SELECT app.approval_covers($1, $2) AS covered", [WA, made?.id]);
     expect(covers.rows).toEqual([{ covered: true }]);
   });
 

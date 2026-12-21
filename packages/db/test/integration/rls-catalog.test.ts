@@ -220,6 +220,37 @@ const DEFINERS: Definer[] = [
   { name: "user_access", args: "who uuid, ws uuid", callers: [], helper: true },
   { name: "api_key_access", args: "key uuid, ws uuid", callers: [], helper: true },
   { name: "api_key_scope_permissions", args: "scopes text[]", callers: [], helper: true },
+  { name: "agent_gate", args: "p_ws uuid, p_kind text", callers: [] },
+  { name: "agent_decider", args: "p_ws uuid, p_scope text", callers: [] },
+  { name: "agent_budget_sync", args: "p_ws uuid, p_post uuid, p_force boolean", callers: [] },
+  { name: "agent_close_open_requests", args: "p_ws uuid[], p_user uuid", callers: [] },
+  { name: "agent_budget_take", args: "p_ws uuid, p_post uuid", callers: [] },
+  { name: "post_needs_approval", args: "p_ws uuid, p_post uuid", callers: [] },
+  {
+    name: "create_default_agent_policy",
+    args: "p_ws uuid, p_key uuid, p_grant uuid, p_mode text",
+    callers: [],
+  },
+  {
+    name: "save_agent_policy",
+    args: "p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "agent_budget_status",
+    args: "p_ws uuid, p_now timestamp with time zone",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "agent_policy_list",
+    args: "p_ws uuid, p_limit integer, p_after uuid, p_now timestamp with time zone",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "decide_budget_request",
+    args: "p_ws uuid, p_request uuid, p_decision text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
   {
     name: "create_api_key",
     args: "organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea",
@@ -737,7 +768,7 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, expected_version integer, confirm boolean",
     callers: ["shoutory_app"],
   },
-  { name: "approval_covers", args: "p_ws uuid, p_origin text", callers: APP_WORKER },
+  { name: "approval_covers", args: "p_ws uuid, p_post uuid, p_kind text", callers: APP_WORKER },
   {
     name: "approval_fingerprint_for",
     args: "p_ws uuid, p_variant uuid, p_kind text, p_version uuid",
@@ -1124,6 +1155,7 @@ const DEFINERS: Definer[] = [
   { name: "approval_deactivate_apply", args: "p_ws uuid", callers: [] },
   { name: "approval_recheck_deciders", args: "p_ws uuid", callers: [] },
   { name: "approval_finalize", args: "p_ws uuid, p_request uuid, p_providers jsonb", callers: [] },
+  { name: "approval_finalize_publish", args: "p_ws uuid, p_request uuid", callers: [] },
   { name: "post_edit_apply_variant", args: "p_ws uuid, p_variant uuid, p_element jsonb", callers: [] },
   {
     name: "undo_approval_decision",
@@ -1301,7 +1333,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "approval_submit",
-    args: "p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean",
     callers: [],
   },
   {
@@ -1652,6 +1684,7 @@ const DEFINERS: Definer[] = [
   { name: "operations_priority", args: "", callers: [], helper: true },
   { name: "operations_rollup", args: "", callers: [] },
   { name: "operations_usage", args: "", callers: [] },
+  { name: "operations_budget", args: "", callers: [] },
   {
     name: "operation_attempt_start",
     args: "p_ws uuid, p_op uuid, p_token bigint, p_owner text, p_step text, p_quotas jsonb",

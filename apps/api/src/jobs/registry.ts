@@ -70,6 +70,7 @@ export const RETENTION_CLASSES = [
   "app.media_upload_links",
   "app.idempotency_keys",
   "app.api_keys",
+  "app.agent_budget_counters",
   "app.post_versions_autosave",
   "app.posts_discarded",
   "app.operation_attempts",

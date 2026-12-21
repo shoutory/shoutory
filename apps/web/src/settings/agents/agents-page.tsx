@@ -1,0 +1,381 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
+import { type ReactNode, useState } from "react";
+import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
+import { useParams } from "react-router";
+import { z } from "zod";
+import { useLoad } from "../../account/use-load";
+import { useStepUp } from "../../auth/step-up";
+import { request, requestPages } from "../../http/client";
+import { formatNumber } from "../../i18n/i18n";
+import { NotFoundPage } from "../../pages/system-pages";
+import { useShellData, type Workspace } from "../../shell/shell-data";
+import { Box } from "../../ui/box";
+import { Button } from "../../ui/button";
+import { DirText } from "../../ui/dir-text";
+import { EmptyState } from "../../ui/empty-state";
+import { useFormatPrefs } from "../../ui/localized";
+import { Switch } from "../../ui/switch";
+import { TextField } from "../../ui/text-field";
+import { ConfirmChange, Listed, useHeadingFocus } from "../member-actions";
+import {
+  KIND_NAMES,
+  KINDS,
+  type Kind,
+  type Meter,
+  meterOf,
+  type Policy,
+  parseCap,
+  policiesPath,
+  policyPath,
+  policySchema,
+  sameKinds,
+  savedSchema,
+} from "./agents-data";
+
+const listSchema = z.array(policySchema);
+
+// What each agent key and connected app may do, and how many posts it has used today. A change is shown in words
+// first, then confirmed with a fresh step-up, and the screen shows it only after the server answered.
+function MeterLine({ policy }: { policy: Policy }) {
+  const prefs = useFormatPrefs();
+  const used = formatNumber(policy.posts_used_today, prefs);
+  const cap = formatNumber(policy.daily_post_cap, prefs);
+  const state: Meter = meterOf(policy);
+  const words: Record<Meter, ReactNode> = {
+    within: <Trans id="agents.policy.meter.within">Within the daily limit.</Trans>,
+    at_cap: (
+      <Trans id="agents.policy.meter.at_cap">
+        The daily limit is reached. The next post waits for an Owner or an Admin to allow it.
+      </Trans>
+    ),
+    over: (
+      <Trans id="agents.policy.meter.over">
+        Over the daily limit. Posts allowed by an Owner or an Admin count here too.
+      </Trans>
+    ),
+  };
+  return (
+    <div className="flex flex-col gap-1" data-testid="agent-meter" data-state={state}>
+      <p>
+        <Trans id="agents.policy.meter.used">
+          {used} of {cap} posts used today
+        </Trans>
+      </p>
+      {policy.daily_post_cap > 0 ? (
+        <meter
+          className="h-2 w-full max-w-xs"
+          min={0}
+          max={policy.daily_post_cap}
+          value={Math.min(policy.posts_used_today, policy.daily_post_cap)}
+          aria-hidden="true"
+        />
+      ) : null}
+      <p className="text-sm text-text-muted">{words[state]}</p>
+    </div>
+  );
+}
+
+interface Draft {
+  supervised: boolean;
+  cap: string;
+  kinds: string[];
+}
+const draftOf = (policy: Policy): Draft => ({
+  supervised: policy.mode === "supervised",
+  cap: String(policy.daily_post_cap),
+  kinds: [...policy.allowed_kinds],
+});
+
+function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: number }) {
+  const name = policy.name;
+  const prefs = useFormatPrefs();
+  const shown = formatNumber(cap, prefs);
+  if (draft.supervised && policy.mode !== "supervised")
+    return (
+      <Trans id="agents.policy.impact.narrow">
+        From now on every post from <DirText>{name}</DirText> waits in Approvals until a person allows it.
+        Posts already scheduled keep their time.
+      </Trans>
+    );
+  if (!draft.supervised && policy.mode === "supervised")
+    return (
+      <Trans id="agents.policy.impact.widen">
+        <DirText>{name}</DirText> may publish directly again, up to {shown} posts a day. Requests already
+        waiting stay waiting.
+      </Trans>
+    );
+  return (
+    <Trans id="agents.policy.impact.other">
+      The new limit and kinds apply to what <DirText>{name}</DirText> does from now on. Nothing already
+      scheduled changes.
+    </Trans>
+  );
+}
+
+function ModeLine({ policy }: { policy: Policy }) {
+  const shownCap = formatNumber(policy.daily_post_cap, useFormatPrefs());
+  return (
+    <p data-testid="agent-mode" data-mode={policy.mode}>
+      {policy.mode === "supervised" ? (
+        <>
+          <strong>
+            <Trans id="agents.policy.supervised.title">This agent can only write drafts</Trans>
+          </strong>{" "}
+          <Trans id="agents.policy.supervised.body">
+            It can create drafts and schedule posts, but nothing is published until a person approves it. Up
+            to {shownCap} posts a day.
+          </Trans>
+        </>
+      ) : (
+        <strong>
+          <Trans id="agents.policy.bounded.title">
+            This agent publishes directly, within its daily limit
+          </Trans>
+        </strong>
+      )}
+    </p>
+  );
+}
+
+function KindChoices(props: { value: string[]; onChange: (kinds: string[]) => void; readOnly: boolean }) {
+  const { i18n } = useLingui();
+  return (
+    <CheckboxGroup
+      value={props.value}
+      onChange={props.onChange}
+      isReadOnly={props.readOnly}
+      className="flex flex-col gap-1"
+    >
+      <Label className="text-sm font-medium">
+        <Trans id="agents.policy.kinds">What it may do</Trans>
+      </Label>
+      {KINDS.map((kind: Kind) => (
+        <Checkbox
+          key={kind}
+          value={kind}
+          data-testid={`agent-kind-${kind}`}
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
+        >
+          <Box />
+          <span>{i18n._(KIND_NAMES[kind])}</span>
+        </Checkbox>
+      ))}
+    </CheckboxGroup>
+  );
+}
+
+const differs = (draft: Draft, policy: Policy, cap: number | null) =>
+  draft.supervised !== (policy.mode === "supervised") ||
+  cap !== policy.daily_post_cap ||
+  !sameKinds(draft.kinds, policy.allowed_kinds);
+
+function CardTitle({ policy }: { policy: Policy }) {
+  return (
+    <h2 className="font-heading text-lg">
+      <DirText>{policy.name}</DirText>
+      <span className="ms-2 text-sm text-text-muted">
+        {policy.kind === "key" ? (
+          <Trans id="agents.policy.kind_key">API key</Trans>
+        ) : (
+          <Trans id="agents.policy.kind_app">Connected app</Trans>
+        )}
+      </span>
+    </h2>
+  );
+}
+
+function CapField(props: {
+  value: string;
+  invalid: boolean;
+  readOnly: boolean;
+  onChange: (v: string) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <TextField
+        label={t({ id: "agents.policy.cap.label", message: "Daily post cap" })}
+        testId="agent-cap"
+        inputMode="numeric"
+        isReadOnly={props.readOnly}
+        value={props.value}
+        onChange={props.onChange}
+        {...(props.invalid
+          ? {
+              errorMessage: t({
+                id: "agents.policy.cap_bad",
+                message: "Enter a whole number from 0 to 1000.",
+              }),
+            }
+          : {})}
+      />
+      <p className="text-sm text-text-muted">
+        <Trans id="agents.policy.cap.help">Over the cap, posts wait for a person instead of failing.</Trans>
+      </p>
+    </>
+  );
+}
+
+function PolicyCard({
+  workspace,
+  policy,
+  canEdit,
+  onSaved,
+}: {
+  workspace: string;
+  policy: Policy;
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const stepUp = useStepUp();
+  const [draft, setDraft] = useState<Draft>(() => draftOf(policy));
+  const [confirming, setConfirming] = useState(false);
+  const cap = parseCap(draft.cap);
+  const name = policy.name;
+  const changed = differs(draft, policy, cap);
+  const set = (change: Partial<Draft>) => setDraft((now) => ({ ...now, ...change }));
+  return (
+    <section
+      aria-label={policy.name}
+      data-testid="agent-policy"
+      className="flex flex-col gap-4 rounded-lg border border-border p-4"
+    >
+      <CardTitle policy={policy} />
+      <ModeLine policy={policy} />
+      <MeterLine policy={policy} />
+      <Switch
+        label={<Trans id="agents.policy.needsapproval.label">This agent needs approval</Trans>}
+        isSelected={draft.supervised}
+        onChange={(supervised) => {
+          if (canEdit) set({ supervised });
+        }}
+        unavailable={!canEdit}
+      />
+      <CapField
+        value={draft.cap}
+        invalid={cap === null}
+        readOnly={!canEdit}
+        onChange={(value) => set({ cap: value })}
+      />
+      <KindChoices value={draft.kinds} onChange={(kinds) => set({ kinds })} readOnly={!canEdit} />
+      {canEdit ? (
+        <div>
+          <Button
+            data-testid="agent-save"
+            aria-disabled={!changed || cap === null}
+            onPress={() => {
+              if (changed && cap !== null) setConfirming(true);
+            }}
+          >
+            <Trans id="agents.policy.save">Save changes</Trans>
+          </Button>
+        </div>
+      ) : null}
+      <ConfirmChange
+        title={
+          <Trans id="agents.policy.confirm_title">
+            Change what <DirText>{name}</DirText> may do?
+          </Trans>
+        }
+        label={<Trans id="agents.policy.confirm">Confirm and save</Trans>}
+        isOpen={confirming}
+        onClose={() => setConfirming(false)}
+        run={async () => {
+          await stepUp(() =>
+            request(savedSchema, policyPath(workspace, policy.id), {
+              method: "PUT",
+              body: {
+                mode: draft.supervised ? "supervised" : "bounded",
+                daily_post_cap: cap ?? policy.daily_post_cap,
+                allowed_kinds: draft.kinds,
+              },
+            }),
+          );
+        }}
+        onDone={onSaved}
+      >
+        <Impact policy={policy} draft={draft} cap={cap ?? policy.daily_post_cap} />
+      </ConfirmChange>
+    </section>
+  );
+}
+
+function Agents({ workspace }: { workspace: Workspace }) {
+  const heading = useHeadingFocus();
+  const { state, reload, refresh } = useLoad(
+    listSchema,
+    `${policiesPath(workspace.id)}?limit=100`,
+    0,
+    requestPages,
+  );
+  const canEdit = ROLE_PERMISSIONS.admin.every((code) => workspace.permissions.includes(code));
+  return (
+    <>
+      <h1 ref={heading.ref} tabIndex={-1} className="font-heading text-2xl outline-none">
+        <Trans id="agents.policy.title">Agents</Trans>
+      </h1>
+      <p className="text-text-muted">
+        <Trans id="agents.policy.intro">
+          Each API key and connected app that writes for you has a daily limit. Past it, a post waits for an
+          Owner or an Admin. A new key, or an app connected again, starts with the default: it publishes
+          directly, up to 3 posts a day.
+        </Trans>
+      </p>
+      <Listed state={state} reload={reload} shape="cards" reserve="min-h-56">
+        {(policies) =>
+          policies.length === 0 ? (
+            <EmptyState kind="first-use" title={<Trans id="agents.policy.empty_title">No agents yet</Trans>}>
+              <Trans id="agents.policy.empty_body">
+                An API key or a connected app appears here as soon as it is made for this workspace.
+              </Trans>
+            </EmptyState>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {policies.map((policy) => (
+                <PolicyCard
+                  key={`${policy.id}:${policy.version}`}
+                  workspace={workspace.id}
+                  policy={policy}
+                  canEdit={canEdit}
+                  onSaved={() => {
+                    refresh();
+                    heading.move();
+                  }}
+                />
+              ))}
+            </div>
+          )
+        }
+      </Listed>
+    </>
+  );
+}
+
+export function AgentsPage() {
+  const { ws } = useParams();
+  const data = useShellData();
+  if ("error" in data)
+    return (
+      <h1 className="font-heading text-2xl">
+        <Trans id="agents.policy.title">Agents</Trans>
+      </h1>
+    );
+  const workspace = data.workspaces.find((candidate) => candidate.id === ws);
+  if (!workspace) return <NotFoundPage />;
+  if (!workspace.permissions.includes("developers.manage"))
+    return (
+      <>
+        <h1 className="font-heading text-2xl">
+          <Trans id="agents.policy.title">Agents</Trans>
+        </h1>
+        <p>
+          <Trans id="agents.policy.need_permission">
+            You need the permission to manage developer settings to see this. Ask an owner or admin of this
+            workspace.
+          </Trans>
+        </p>
+      </>
+    );
+  return <Agents workspace={workspace} />;
+}

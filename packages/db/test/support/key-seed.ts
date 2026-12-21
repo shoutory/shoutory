@@ -10,6 +10,8 @@ export interface PlantKey {
   workspaces: string[];
   revoked?: boolean;
   expired?: boolean;
+  scopes?: string[];
+  noPolicy?: boolean;
 }
 
 export async function plantKey(admin: Client, o: PlantKey): Promise<string> {
@@ -18,7 +20,7 @@ export async function plantKey(admin: Client, o: PlantKey): Promise<string> {
     await admin.query(
       `INSERT INTO app.api_keys (organization_id, public_id, secret_hmac, name, scopes, expires_at,
          never_expires_reason, revoked_at, created_by_actor_ref)
-       VALUES ($1, $2, $3, 'definer test key', '{posts:create}', $4, $5, $6, $7) RETURNING id`,
+       VALUES ($1, $2, $3, 'definer test key', $8::text[], $4, $5, $6, $7) RETURNING id`,
       [
         OA,
         publicId,
@@ -27,6 +29,7 @@ export async function plantKey(admin: Client, o: PlantKey): Promise<string> {
         o.expired ? null : "a key planted for a definer test",
         o.revoked ? new Date() : null,
         o.createdBy,
+        o.scopes ?? ["posts:create"],
       ],
     )
   ).rows[0].id as string;
@@ -35,6 +38,13 @@ export async function plantKey(admin: Client, o: PlantKey): Promise<string> {
       "INSERT INTO app.api_key_workspaces (api_key_id, organization_id, workspace_id) VALUES ($1, $2, $3)",
       [id, OA, workspace],
     );
+    if (!o.noPolicy) {
+      await admin.query(
+        `INSERT INTO app.agent_policies (workspace_id, api_key_id, mode, daily_post_cap, allowed_kinds)
+         VALUES ($1, $2, 'bounded', 1000, ARRAY['create_draft', 'schedule', 'publish_now', 'delete'])`,
+        [workspace, id],
+      );
+    }
   }
   return id;
 }

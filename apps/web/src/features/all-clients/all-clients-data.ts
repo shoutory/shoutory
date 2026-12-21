@@ -31,7 +31,7 @@ export const approvalRow = z.object({
   workspace_name: z.string(),
   workspace_colour: z.string().nullable(),
   request_id: z.string(),
-  kind: z.enum(["publish", "edit", "delete"]),
+  kind: z.enum(["publish", "edit", "delete", "budget"]),
   version_no: z.number().int(),
   created_at: z.string(),
   may_decide: z.boolean(),

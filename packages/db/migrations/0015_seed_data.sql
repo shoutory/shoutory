@@ -119,6 +119,7 @@ ALTER TABLE ONLY app.ledger_transitions FORCE ROW LEVEL SECURITY;
 ALTER TABLE ONLY app.notification_kind_groups NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_requested', 'approval_requests', true, true, false);
+INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('agent_budget_request', 'approval_requests', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_progress', 'approval_requests', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_no_approver', 'approval_requests', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_approved', 'approval_results', true, true, false);
@@ -159,7 +160,6 @@ INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('inbox.view', 
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('inbox.act', 3, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('analytics.view', 1, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('developers.manage', 1, false);
-INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('keys.auto_approve', 5, true);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('settings.manage', 4, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('audit.read', 1, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('portal.manage', 1, false);
@@ -181,6 +181,7 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_workspace_grants', 'app.oauth_workspace_grants', 'window', 'revoked_at', '90 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.agent_budget_counters', 'app.agent_budget_counters', 'window', 'day', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_access_token', 'auth.oauth_access_token', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_refresh_token', 'auth.oauth_refresh_token', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.invitations', 'app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
@@ -255,7 +256,7 @@ INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES
 INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'approver', 'Approver', '{posts.view,approval.decide,library.view,analytics.view}', NULL);
 INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'viewer', 'Viewer', '{posts.view,library.view,inbox.view,analytics.view}', NULL);
 INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'admin', 'Admin', '{posts.view,posts.edit,approval.decide,publish.resolve,channels.view,channels.manage,library.view,library.edit,inbox.view,inbox.act,analytics.view,developers.manage,settings.manage,audit.read,portal.manage,share.manage,branding.manage,data.export}', NULL);
-INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'owner', 'Owner', '{posts.view,posts.edit,approval.decide,publish.override,publish.resolve,channels.view,channels.manage,library.view,library.edit,inbox.view,inbox.act,analytics.view,developers.manage,keys.auto_approve,settings.manage,workspace.danger,audit.read,portal.manage,share.manage,sso.manage,branding.manage,data.export}', NULL);
+INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'owner', 'Owner', '{posts.view,posts.edit,approval.decide,publish.override,publish.resolve,channels.view,channels.manage,library.view,library.edit,inbox.view,inbox.act,analytics.view,developers.manage,settings.manage,workspace.danger,audit.read,portal.manage,share.manage,sso.manage,branding.manage,data.export}', NULL);
 
 ALTER TABLE ONLY app.roles ENABLE TRIGGER roles_guard;
 ALTER TABLE ONLY app.roles FORCE ROW LEVEL SECURITY;
@@ -358,6 +359,8 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_key_workspaces', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('oauth_workspace_grants', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_notes', 'workspace', true, true, NULL, '{workspace_id,body,version,updated_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_policies', 'workspace', true, true, NULL, '{id,workspace_id,api_key_id,oauth_grant_id,mode,daily_post_cap,allowed_kinds,version,created_at,updated_at}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('agent_budget_counters', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('api_request_log', 'workspace', false, false, 'kept: thirty-day retention drops its leaves, never a purge', NULL, NULL);
 
 ALTER TABLE ONLY app.tenant_data_catalog FORCE ROW LEVEL SECURITY;
@@ -2797,7 +2800,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'api_keys', 'select', p.name, false
     FROM unnest(ARRAY['create_api_key', 'revoke_api_key', 'reassign_api_key', 'lookup_api_key',
       'api_keys_revoke_orphaned', 'api_keys_revoke_all', 'api_rank', 'resolve_workspace_access',
-      'api_key_list', 'purge_expired', 'purge_rows']) AS p (name)
+      'api_key_list', 'purge_expired', 'purge_rows', 'approval_core']) AS p (name)
   UNION ALL
   SELECT 'api_keys', 'update', p.name, true
     FROM unnest(ARRAY['revoke_api_key', 'reassign_api_key', 'lookup_api_key', 'api_keys_revoke_orphaned',
@@ -2829,7 +2832,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'oauth_workspace_grants', 'select', p.name, false
     FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
       'revoke_member_oauth_grants', 'oauth_tokens_end', 'oauth_access', 'oauth_grant_workspaces', 'api_rank',
-      'resolve_workspace_access', 'purge_rows', 'connected_apps_list']) AS p (name)
+      'resolve_workspace_access', 'purge_rows', 'connected_apps_list', 'approval_core']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'insert', 'grant_workspace_consent', false
   UNION ALL
@@ -2923,6 +2926,33 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'workspace_notes', 'delete', 'purge_rows', false
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- Agent policies and the daily budget counters: read by the approval core and the gate, written by the policy purpose.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT 'agent_policies', 'select', p.name, false
+    FROM unnest(ARRAY['approval_core', 'agent_policy', 'export_run', 'purge_rows']) AS p (name)
+  UNION ALL
+  SELECT 'agent_policies', 'insert', 'agent_policy', false
+  UNION ALL
+  SELECT 'agent_policies', 'update', p.name, true FROM unnest(ARRAY['approval_core', 'agent_policy']) AS p (name)
+  UNION ALL
+  SELECT 'agent_policies', 'delete', 'purge_rows', false
+  UNION ALL
+  SELECT 'agent_budget_counters', 'select', p.name, false
+    FROM unnest(ARRAY['approval_core', 'purge_rows', 'purge_expired']) AS p (name)
+  UNION ALL
+  SELECT 'agent_budget_counters', 'insert', 'approval_core', false
+  UNION ALL
+  SELECT 'agent_budget_counters', 'update', 'approval_core', true
+  UNION ALL
+  SELECT 'agent_budget_counters', 'delete', p.name, false FROM unnest(ARRAY['purge_rows', 'purge_expired']) AS p (name)
+  UNION ALL
+  SELECT t.name, 'select', 'agent_policy', false
+    FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members', 'api_keys',
+      'oauth_workspace_grants', 'agent_budget_counters']) AS t (name)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+CALL app.rebuild_definer_policies('agent_policies');
+CALL app.rebuild_definer_policies('agent_budget_counters');
 CALL app.rebuild_definer_policies('api_keys');
 CALL app.rebuild_definer_policies('api_key_workspaces');
 CALL app.rebuild_definer_policies('api_request_log');

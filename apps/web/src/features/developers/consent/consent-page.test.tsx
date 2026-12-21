@@ -121,6 +121,18 @@ describe("the consent screen", () => {
   });
 });
 
+describe("what the scopes of an agent mean", () => {
+  it.each([
+    [["posts:read"], false, false],
+    [["posts:read", "posts:schedule"], true, false],
+    [["posts:read", "approvals:decide"], false, true],
+  ])("says what a daily limit and the right to decide mean only for %j", async (scopes, limit, decide) => {
+    stub({ display: () => json({ data: { ...DISPLAY, scopes } }) });
+    await open();
+    expect([byId("consent-limit") !== null, byId("consent-decide") !== null]).toEqual([limit, decide]);
+  });
+});
+
 describe("the consent screen for different people", () => {
   it("a person with one workspace sees no chooser and shares that workspace", async () => {
     const calls = stub({ workspaces: pageOf([WORKSPACES[0]]) });

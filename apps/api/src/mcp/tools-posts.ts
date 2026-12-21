@@ -314,6 +314,27 @@ async function standing(call: Call, key: ResolvedKey, workspace: string, post: s
   return { post_id: lower(post), ...statusOutcome(current) };
 }
 
+// What is left of the agent's daily limit, so it can plan the rest of its day; a key that cannot read it gets none.
+async function dailyCap(call: Call, key: ResolvedKey, workspace: string) {
+  const answer = await call.rest(key, {
+    method: "GET",
+    path: `/api/v1/workspaces/${workspace}/agent-budget`,
+  });
+  if (answer.status !== 200) return {};
+  const data = dataOf(answer);
+  return {
+    daily_post_cap: Number(data.daily_post_cap),
+    posts_left_today: Number(data.posts_left_today),
+    daily_cap_resets_at: String(data.resets_at),
+  };
+}
+
+const capOutput = {
+  daily_post_cap: z.number().optional(),
+  posts_left_today: z.number().optional(),
+  daily_cap_resets_at: z.string().optional(),
+};
+
 // The slot is claimed once for a call key: a repeat of the key answers the first answer and claims nothing.
 async function scheduleInSlot(call: Call, key: ResolvedKey, workspace: string, args: SlotCall) {
   const input = JSON.stringify(["next_free", lower(args.post_id)]);
@@ -356,15 +377,20 @@ const schedulePost = tool({
     next_step: z.string(),
     due_tz: z.string().optional(),
     warnings: warningsOutput,
+    ...capOutput,
   }),
   run: async (args, call) => {
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
     call.need(key, "posts:schedule");
-    if (args.at === undefined) return scheduleInSlot(call, key, workspace, args);
+    if (args.at === undefined) {
+      const placed = await scheduleInSlot(call, key, workspace, args);
+      return { ...placed, ...(await dailyCap(call, key, workspace)) };
+    }
     const when = { local_due: args.at, due_tz: args.timezone };
     const { warnings } = await scheduleVia(call, key, workspace, args.post_id, when, args.idempotency_key);
-    return withWarnings(await standing(call, key, workspace, args.post_id), warnings);
+    const standingNow = withWarnings(await standing(call, key, workspace, args.post_id), warnings);
+    return { ...standingNow, ...(await dailyCap(call, key, workspace)) };
   },
 });
 
@@ -404,6 +430,7 @@ const getPostStatus = tool({
         due_at: target.record.due_at,
         due_tz: target.record.due_tz,
         local_due: target.record.local_due,
+        hold_reason: target.record.hold_reason ?? null,
       })),
     };
   },
@@ -567,6 +594,7 @@ const updatePost = tool({
     version_id: z.string(),
     outcome: outcomes,
     next_step: z.string(),
+    ...capOutput,
   }),
   run: async (args, call) => {
     const workspace = lower(args.workspace_id);
@@ -598,7 +626,11 @@ const updatePost = tool({
         idempotencyKey: args.idempotency_key,
       }),
     );
-    return { ...(await standing(call, key, workspace, args.post_id)), version_id: String(saved.version_id) };
+    return {
+      ...(await standing(call, key, workspace, args.post_id)),
+      version_id: String(saved.version_id),
+      ...(await dailyCap(call, key, workspace)),
+    };
   },
 });
 

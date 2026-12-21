@@ -20,6 +20,7 @@ const TOOL_NAMES = [
   "create_upload_link",
   "create_posts",
   "get_workspace_context",
+  "decide_approval",
 ] as const;
 type ToolName = (typeof TOOL_NAMES)[number];
 

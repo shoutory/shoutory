@@ -42,13 +42,12 @@ const calendarQuery = z
     message: "the range is from before to, and at most 62 days",
   });
 
-// Coverage is asked once for each distinct origin of the page, not once for each row.
+// Coverage is asked once for each distinct post of the page, not once for each row.
 const ITEMS = `
   WITH page AS MATERIALIZED (
     SELECT v.variant_id, v.post_id, v.channel_id, v.provider_id, v.due_at, v.local_due, v.due_tz, v.state,
       v.hold_reason, v.author_kind, v.author_id, v.excerpt, v.labels, v.schedule_state, v.presence, v.published_at,
       v.operation_state, v.operation_effect, v.locale,
-      (SELECT p.origin FROM app.posts AS p WHERE p.workspace_id = v.workspace_id AND p.id = v.post_id) AS origin,
       coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x
         WHERE x.workspace_id = v.workspace_id AND x.post_id = v.post_id AND x.state IN ('open', 'changes_requested')),
         '{}') AS requesters
@@ -63,13 +62,13 @@ const ITEMS = `
     ORDER BY v.due_at, v.variant_id
     LIMIT ${MAX_ITEMS + 1}),
   covers AS MATERIALIZED (
-    SELECT d.origin, app.approval_covers($1, d.origin) AS covered
-    FROM (SELECT DISTINCT page.origin FROM page) AS d)
+    SELECT d.post_id, app.approval_covers($1, d.post_id) AS covered
+    FROM (SELECT DISTINCT page.post_id FROM page) AS d)
   SELECT page.variant_id, page.post_id, page.channel_id, page.provider_id, page.due_at, page.local_due, page.due_tz,
     page.state, page.hold_reason, page.author_kind, page.author_id, page.excerpt, page.labels, page.schedule_state,
     page.presence, page.published_at, page.operation_state, page.operation_effect, page.locale,
     page.requesters, covers.covered AS approval_covers
-  FROM page JOIN covers ON covers.origin IS NOT DISTINCT FROM page.origin
+  FROM page JOIN covers ON covers.post_id = page.post_id
   ORDER BY page.due_at, page.variant_id`;
 
 interface Row {

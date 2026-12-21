@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { plantAgent } from "../support/agent-seed.js";
 import { approvalDb } from "../support/approval-db.js";
 import {
   freshWorkspace,
@@ -9,14 +10,21 @@ import {
   plantVersion,
   seat,
 } from "../support/approval-seed.js";
+import { keySeat } from "../support/key-seed.js";
 import { U } from "../support/members-seed.js";
 
 const t = approvalDb();
 
 describe("the coverage function", () => {
   const COVERS = "SELECT app.approval_covers($1, $2) AS covered";
+  const postOf = (ws: string, origin: string) =>
+    t.admin(async (client) => {
+      const { post } = await plantPost(client, ws, { state: "draft" });
+      await client.query("UPDATE app.posts SET origin = $2 WHERE id = $1", [post, origin]);
+      return post;
+    });
   const covered = async (ws: string, origin: string) =>
-    (await t.exec(seat(U.editor, ws), COVERS, [ws, origin])).rows[0]?.covered;
+    (await t.exec(seat(U.editor, ws), COVERS, [ws, await postOf(ws, origin)])).rows[0]?.covered;
 
   it.each([
     { title: "no policy", policy: false, active: true, origins: null, expected: [false, false, false] },
@@ -62,8 +70,51 @@ describe("the coverage function", () => {
   it("refuses a caller who is not in the workspace", async () => {
     const ws = await t.admin((client) => freshWorkspace(client));
     const other = await t.admin((client) => freshWorkspace(client));
-    const answer = await t.exec(seat(U.editor, other), COVERS, [ws, "ui"]);
+    const answer = await t.exec(seat(U.editor, other), COVERS, [ws, await postOf(ws, "ui")]);
     expect(answer.error?.code).toBe("42501");
+  });
+});
+
+describe("the coverage function for a key of another workspace", () => {
+  it("is refused, as a person of another workspace is", async () => {
+    const { ws, post, foreign } = await t.admin(async (client) => {
+      const home = await freshWorkspace(client);
+      const other = await freshWorkspace(client);
+      const { key } = await plantAgent(client, { ws: other, createdBy: U.editor });
+      const planted = await plantPost(client, home, { state: "draft" });
+      return { ws: home, post: planted.post, foreign: keySeat(key, other) };
+    });
+    const answer = await t.exec(foreign, "SELECT app.approval_covers($1, $2) AS covered", [ws, post]);
+    expect(answer.error?.code).toBe("42501");
+  });
+});
+
+describe("the coverage function by who wrote the post", () => {
+  it.each([
+    ["a bounded agent's post", "bounded", false],
+    ["a supervised agent's post", "supervised", true],
+    ["a member's post", null, true],
+  ] as const)("under an active policy covers %s: %s", async (_title, mode, expected) => {
+    const { ws, post } = await t.admin(async (client) => {
+      const home = await freshWorkspace(client);
+      await plantPolicy(client, home);
+      const author = mode
+        ? (await plantAgent(client, { ws: home, createdBy: U.editor, policy: { mode } })).key
+        : U.editor;
+      const planted = await plantPost(client, home, { state: "draft", author });
+      if (mode) {
+        await client.query(
+          "UPDATE app.posts SET author_kind = 'service', origin_principal = $2 WHERE id = $1",
+          [planted.post, author],
+        );
+      }
+      return { ws: home, post: planted.post };
+    });
+    const asked = await t.exec(seat(U.editor, ws), "SELECT app.approval_covers($1, $2) AS covered", [
+      ws,
+      post,
+    ]);
+    expect(asked.rows[0]?.covered).toBe(expected);
   });
 });
 

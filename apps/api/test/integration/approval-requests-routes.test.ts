@@ -152,7 +152,15 @@ async function plant(state: "needs_approval" | "scheduled"): Promise<Planted> {
 }
 
 const send = (who: User, path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
-  fx.request(path, { method: "POST", headers: { cookie: who.cookie, ...headers }, body });
+  fx.request(path, {
+    method: "POST",
+    headers: {
+      cookie: who.cookie,
+      ...(path.endsWith("/decide") ? { "idempotency-key": crypto.randomUUID() } : {}),
+      ...headers,
+    },
+    body,
+  });
 const reasonOf = async (response: Response) => {
   const found = (await response.json()) as { error?: { code: string; details?: { reason?: string } } };
   return [response.status, found.error?.code, found.error?.details?.reason] as const;
@@ -200,6 +208,34 @@ describe("the Owner override and withdraw routes", () => {
   });
 });
 
+// Makes the planted post one a key wrote, with a policy of the mode given, by one statement.
+const giveToAgent = (p: Planted, mode: string) =>
+  fx.admin((client) =>
+    client.query(
+      `WITH k AS (
+         INSERT INTO app.api_keys (organization_id, public_id, secret_hmac, name, scopes, never_expires_reason,
+           created_by_actor_ref)
+         VALUES ($1, $2, decode(repeat('01', 32), 'hex'), 'coverage key', ARRAY['posts:read'], 'a key planted for a test', $3)
+         RETURNING id),
+       kw AS (
+         INSERT INTO app.api_key_workspaces (api_key_id, organization_id, workspace_id)
+         SELECT id, $1, $4 FROM k RETURNING api_key_id),
+       ap AS (
+         INSERT INTO app.agent_policies (workspace_id, api_key_id, mode, daily_post_cap, allowed_kinds)
+         SELECT $4, api_key_id, $5, 3, ARRAY['create_draft', 'schedule'] FROM kw RETURNING api_key_id)
+       UPDATE app.posts SET author_kind = 'service', origin_principal = (SELECT api_key_id FROM ap)
+         WHERE id = $6`,
+      [
+        orgId,
+        randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase(),
+        user("editor").id,
+        p.ws,
+        mode,
+        p.post,
+      ],
+    ),
+  );
+
 describe("the post detail and the calendar tell a screen whether a policy covers the post", () => {
   const read = async (path: string) =>
     (await (await fx.request(path, { headers: { cookie: user("editor").cookie } })).json()) as {
@@ -223,6 +259,16 @@ describe("the post detail and the calendar tell a screen whether a policy covers
       client.query("UPDATE app.approval_policies SET active = false WHERE workspace_id = $1", [p.ws]),
     );
     expect(await covers(p)).toEqual([false, false]);
+  });
+
+  it.each([
+    ["a bounded agent's post", "bounded", [false, false]],
+    ["a supervised agent's post", "supervised", [true, true]],
+    ["a member's post", null, [true, true]],
+  ] as const)("under an active policy, %s is covered: %j", async (_title, mode, expected) => {
+    const p = await plant("needs_approval");
+    if (mode) await giveToAgent(p, mode);
+    expect(await covers(p)).toEqual(expected);
   });
 
   it.each([

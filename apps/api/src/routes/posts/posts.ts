@@ -430,10 +430,10 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         requesters,
         now: now(),
       });
-      const covers = await tx.query<{ covered: boolean }>(
-        "SELECT app.approval_covers($1, p.origin) AS covered FROM app.posts AS p WHERE p.workspace_id = $1 AND p.id = $2",
-        [scope.workspaceId, params.post_id],
-      );
+      const covers = await tx.query<{ covered: boolean }>("SELECT app.approval_covers($1, $2) AS covered", [
+        scope.workspaceId,
+        params.post_id,
+      ]);
       const first_confirmed = (await firstConfirmedPost(tx, scope.workspaceId)) === params.post_id;
       const waiting = await confirmingOperations(tx, scope.workspaceId);
       const shown = targets.map((target) => ({

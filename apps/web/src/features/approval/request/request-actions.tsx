@@ -22,6 +22,7 @@ import { useReasonWord, useRefusalWord } from "../approval-words";
 // What a person does to one request. Every action waits for the server's answer before the screen changes; a decision
 // that lost a race (someone decided first, the request closed) is told as such and the screen reads the request again.
 const anyAnswer = z.unknown();
+const budgetAnswer = z.object({ outcome: z.enum(["approved", "rejected"]) });
 type Act = "approve" | "request_changes" | "reject" | "undo" | "withdraw" | "override";
 
 interface Props {
@@ -39,10 +40,26 @@ async function send(
   base: string,
   note: string | undefined,
   stepUp: ReturnType<typeof useStepUp>,
+  budget: string | null,
 ): Promise<Done> {
+  if (budget !== null && (act === "approve" || act === "reject")) {
+    const answer = await stepUp(() =>
+      request(budgetAnswer, budget, {
+        method: "POST",
+        body: { decision: act },
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    return answer.outcome;
+  }
   if (act === "approve" || act === "request_changes" || act === "reject") {
     const body = decideInput.parse({ decision: act, note: note || undefined });
-    return (await request(decideAnswer, `${base}/decide`, { method: "POST", body })).outcome;
+    const answer = await request(decideAnswer, `${base}/decide`, {
+      method: "POST",
+      body,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    return answer.outcome;
   }
   if (act === "override") {
     const body = { reason: note ?? "" };
@@ -93,11 +110,13 @@ function useAct({ ws, view, onDone }: Props) {
   const [busy, setBusy] = useState<Act | null>(null);
   const [failed, setFailed] = useState<ApiError | null>(null);
   const base = `/api/v1/workspaces/${ws}/approval-requests/${view.request_id}`;
+  const budget =
+    view.kind === "budget" ? `/api/v1/workspaces/${ws}/budget-requests/${view.request_id}/decide` : null;
   const run = async (act: Act, note?: string): Promise<boolean> => {
     setBusy(act);
     setFailed(null);
     try {
-      onDone(said(await send(act, base, note, stepUp)), true);
+      onDone(said(await send(act, base, note, stepUp, budget)), true);
       return true;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
@@ -279,13 +298,15 @@ export function ActionBar(props: Props) {
         >
           <Trans id="approval.approve">Approve</Trans>
         </Button>
-        <Button
-          data-testid="approval-request-changes"
-          onPress={() => setOpen("request_changes")}
-          {...gate(decide)}
-        >
-          <Trans id="approval.changes.button">Request changes</Trans>
-        </Button>
+        {view.kind === "budget" ? null : (
+          <Button
+            data-testid="approval-request-changes"
+            onPress={() => setOpen("request_changes")}
+            {...gate(decide)}
+          >
+            <Trans id="approval.changes.button">Request changes</Trans>
+          </Button>
+        )}
         <Button data-testid="approval-reject" onPress={() => setOpen("reject")} {...gate(decide)}>
           <Trans id="approval.reject.button">Reject</Trans>
         </Button>

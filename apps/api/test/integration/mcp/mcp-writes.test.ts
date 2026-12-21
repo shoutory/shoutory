@@ -93,6 +93,18 @@ describe("what a write answer says happened", () => {
     });
     expect([made.data?.outcome, scheduled.data?.outcome]).toEqual(["drafted", "scheduled"]);
   });
+
+  it("tells a scheduling agent how much of its daily limit is left and when the count starts again", async () => {
+    const made = await call(w, writer, "create_draft", draft("cap fields draft"));
+    const scheduled = await call(w, writer, "schedule_post", {
+      ...argsFor("schedule_post", w.ws, w.channel),
+      post_id: made.data?.post_id,
+    });
+    const cap = Number(scheduled.data?.daily_post_cap);
+    expect(cap).toBeGreaterThan(0);
+    expect(Number(scheduled.data?.posts_left_today)).toBeLessThanOrEqual(cap);
+    expect(Date.parse(String(scheduled.data?.daily_cap_resets_at))).toBeGreaterThan(Date.now());
+  });
 });
 
 describe("a repeated write", () => {
@@ -226,7 +238,7 @@ describe("a client key that starts with fb:", () => {
 });
 
 describe("a post under a policy", () => {
-  it("waits for approval when the policy covers the MCP origin, and not when it covers another", async () => {
+  it("never holds a bounded agent's post, even when the policy covers the MCP origin", async () => {
     const policy = (covered: string[]) =>
       w.fx.admin(async (c) => {
         const held = await c.query(
@@ -260,7 +272,7 @@ describe("a post under a policy", () => {
       rows: [{ channel_ids: [w.channel], text: "other origin", at: "2099-01-06T09:00:00" }],
     });
     expect([covered.data?.rows?.[0]?.outcome, free.data?.rows?.[0]?.outcome]).toEqual([
-      "waiting_for_approval",
+      "scheduled",
       "scheduled",
     ]);
   });

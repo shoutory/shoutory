@@ -11,6 +11,7 @@ export function useKindWord(): (kind: Kind) => string {
       publish: t({ id: "approval.kind.publish", message: "Publish" }),
       edit: t({ id: "approval.kind.edit", message: "Edit of a published post" }),
       delete: t({ id: "approval.kind.delete", message: "Delete of a published post" }),
+      budget: t({ id: "approval.kind.budget", message: "Agent over its daily limit" }),
     })[kind];
 }
 

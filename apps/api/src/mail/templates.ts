@@ -258,6 +258,13 @@ const EVENT_TEMPLATES = {
     ["A post needs your approval", "A post is waiting for your decision. Open Approvals to review it."],
     ["منشور ينتظر اعتمادك", "ينتظر منشور قرارك. افتح صفحة الموافقات لمراجعته."],
   ),
+  agent_budget_request: event(
+    [
+      "An agent went over its daily limit",
+      "An agent has a post that would go over its daily limit. Open Approvals to allow or refuse it.",
+    ],
+    ["تجاوز وكيل حده اليومي", "لدى وكيل منشور سيتجاوز حده اليومي. افتح صفحة الموافقات للسماح به أو رفضه."],
+  ),
   approval_progress: event(
     [
       "A post is still waiting for your approval",

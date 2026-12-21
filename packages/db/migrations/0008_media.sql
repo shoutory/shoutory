@@ -75,7 +75,7 @@ BEGIN
   ELSIF kind = 'service' THEN
     ok := app.service_kind() = ANY (ARRAY['api_key', 'oauth_client'])
       AND current_setting('app.job_purpose', true) = ANY (ARRAY['post_create', 'post_discard', 'post_delete',
-        'first_post_confirmed', 'confirming_operations', 'post_schedule', 'post_unschedule', 'post_publish_now',
+        'first_post_confirmed', 'confirming_operations', 'post_schedule', 'post_unschedule', 'post_reschedule',
         'post_autosave', 'media_register', 'media_upload_link_set', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts', 'post_labels_set', 'post_campaign_set', 'allocate_queue_slot', 'post_save', 'short_link_record', 'link_shortener_key_open', 'workspace_channels_expiring'])
       AND media_caller.workspace_id = ANY (app.ws_ids())
       AND CASE app.service_kind()
@@ -85,6 +85,17 @@ BEGIN
   END IF;
   IF NOT coalesce(ok, false) THEN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
+  END IF;
+  IF kind = 'service' AND current_setting('app.job_purpose', true) <> ALL (ARRAY['first_post_confirmed',
+      'confirming_operations', 'workspace_channels_expiring']) THEN
+    PERFORM app.agent_gate(media_caller.workspace_id, CASE current_setting('app.job_purpose', true)
+      WHEN 'post_schedule' THEN 'schedule' WHEN 'post_unschedule' THEN 'schedule' WHEN 'post_reschedule' THEN 'schedule'
+      WHEN 'allocate_queue_slot' THEN 'schedule' WHEN 'resume_target_parts' THEN 'schedule'
+      WHEN 'post_delete' THEN 'delete' WHEN 'post_discard' THEN 'delete'
+      WHEN 'post_create' THEN 'create_draft' WHEN 'post_autosave' THEN 'create_draft'
+      WHEN 'post_save' THEN 'create_draft' WHEN 'post_labels_set' THEN 'create_draft'
+      WHEN 'post_campaign_set' THEN 'create_draft'
+      ELSE 'any' END);
   END IF;
 END
 $$;

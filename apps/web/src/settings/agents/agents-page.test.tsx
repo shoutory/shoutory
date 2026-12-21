@@ -1,0 +1,183 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  click,
+  closeApp,
+  confirmPassword,
+  json,
+  openApp,
+  pageOf,
+  refusal,
+  roleOf,
+  settle,
+  stubApi,
+  type,
+  WORKSPACES,
+} from "../../../test/support/app";
+import type { Policy } from "./agents-data";
+import { meterOf, parseCap } from "./agents-data";
+
+// The agent settings: each key and app with its mode, cap and meter; a change is described first, confirmed with a
+// step-up, and shown only after the server answered. An Editor sees nothing and asks the server for nothing.
+const policy = (change: Partial<Policy> = {}): Policy => ({
+  id: "policy-1",
+  kind: "key",
+  name: "Zapier",
+  mode: "bounded",
+  daily_post_cap: 3,
+  allowed_kinds: ["create_draft", "schedule"],
+  version: 1,
+  posts_used_today: 1,
+  ...change,
+});
+
+type Call = { method: string; path: string; body: unknown };
+const onlyPermissions = (permissions: string[]) =>
+  pageOf(
+    WORKSPACES.map((workspace) =>
+      workspace.id === "w1" ? { ...workspace, role: "editor", role_name: "Editor", permissions } : workspace,
+    ),
+  );
+
+interface Setup {
+  rows?: () => Policy[];
+  role?: string;
+  permissions?: string[];
+  save?: () => Response;
+}
+
+function stubAgents(setup: Setup = {}) {
+  let verified = false;
+  const calls: Call[] = [];
+  stubApi({
+    workspaces: setup.permissions ? onlyPermissions(setup.permissions) : roleOf(setup.role ?? "owner"),
+    verifyPassword: () => {
+      verified = true;
+      return json({ status: true });
+    },
+  });
+  const inner = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, init?: RequestInit) => {
+      const { pathname } = new URL(path, "http://same-origin.invalid");
+      const method = init?.method ?? "GET";
+      if (!pathname.includes("/agent-policies")) return inner(path, init);
+      calls.push({ method, path: pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (method === "GET") {
+        return Promise.resolve(json({ data: (setup.rows ?? (() => []))(), meta: { next_cursor: null } }));
+      }
+      if (!verified) return Promise.resolve(refusal("step_up_required", 403, { method: "password" }));
+      return Promise.resolve((setup.save ?? (() => json({ data: { version: 2 } })))());
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  closeApp();
+});
+
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`) as HTMLElement;
+const open = (locale: "en" | "ar" = "en") => openApp("/w/w1/settings/agents", locale);
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+
+describe("the list of agents", () => {
+  it.each([
+    [1, "within"],
+    [3, "at_cap"],
+    [4, "over"],
+  ])("shows %s used of three as the state %s, with its value in words", async (used, state) => {
+    stubAgents({ rows: () => [policy({ posts_used_today: used })] });
+    await open();
+    expect(byId("agent-meter").getAttribute("data-state")).toBe(state);
+    expect(byId("agent-meter").textContent).toContain(`${used} of 3 posts used today`);
+  });
+
+  it("says there are no agents yet", async () => {
+    stubAgents();
+    const { host } = await open();
+    expect(host.textContent).toContain("No agents yet");
+  });
+
+  it("tells a role without the permission to ask an owner, and reads nothing", async () => {
+    const calls = stubAgents({ role: "editor" });
+    const { host } = await open();
+    expect(host.textContent).toContain("You need the permission");
+    expect(calls).toEqual([]);
+  });
+
+  it("shows a holder of developers.manage alone the policy to read, with nothing to change", async () => {
+    stubAgents({ rows: () => [policy()], permissions: ["developers.manage"] });
+    const { host } = await open();
+    expect(host.textContent).toContain("Zapier");
+    expect(byId("agent-save")).toBeNull();
+    expect((byId("agent-cap") as HTMLInputElement).readOnly).toBe(true);
+  });
+
+  it("offers no control that approves everything automatically", async () => {
+    stubAgents({ rows: () => [policy()] });
+    const { host } = await open();
+    expect(host.textContent?.toLowerCase()).not.toContain("auto");
+  });
+});
+
+describe("changing a policy", () => {
+  it("describes the effect first, asks for a step-up and sends the change once the person confirms", async () => {
+    const calls = stubAgents({ rows: () => [policy()] });
+    await open();
+    click(byId("agent-save"));
+    await settle();
+    expect(dialog()).toBeNull();
+    const toggle = document.querySelector<HTMLInputElement>(
+      '[data-testid="agent-policy"] input[type="checkbox"]',
+    );
+    click(toggle as HTMLInputElement);
+    click(byId("agent-save"));
+    await settle();
+    expect(dialog()?.textContent).toContain("waits in Approvals until a person allows it");
+    expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+    click(byId("confirm-run"));
+    await confirmPassword();
+    await settle();
+    expect(calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([
+      { mode: "supervised", daily_post_cap: 3, allowed_kinds: ["create_draft", "schedule"] },
+    ]);
+  });
+
+  it("refuses a cap that is not a whole number from 0 to 1000 and sends nothing", async () => {
+    const calls = stubAgents({ rows: () => [policy()] });
+    await open();
+    type(byId("agent-cap") as HTMLInputElement, "1001");
+    click(byId("agent-save"));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+});
+
+describe("the arithmetic of the meter and the cap field", () => {
+  it.each([
+    [{ daily_post_cap: 3, posts_used_today: 2 }, "within"],
+    [{ daily_post_cap: 3, posts_used_today: 3 }, "at_cap"],
+    [{ daily_post_cap: 3, posts_used_today: 4 }, "over"],
+    [{ daily_post_cap: 0, posts_used_today: 0 }, "at_cap"],
+  ])("reads %j as %s", (counts, state) => {
+    expect(meterOf(counts)).toBe(state);
+  });
+
+  it.each([
+    ["3", 3],
+    [" 12 ", 12],
+    ["1000", 1000],
+    ["1001", null],
+    ["-1", null],
+    ["2.5", null],
+    ["", null],
+    ["0x10", null],
+  ])("reads the typed cap %j as %j", (text, cap) => {
+    expect(parseCap(text)).toBe(cap);
+  });
+});

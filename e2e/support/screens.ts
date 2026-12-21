@@ -410,6 +410,28 @@ const OAUTH_APPS = [
     connections: 0,
   },
 ];
+const AGENT_POLICIES = [
+  {
+    id: "0190a000-0000-7000-8000-0000000000e1",
+    kind: "key",
+    name: "Nightly import",
+    mode: "bounded",
+    daily_post_cap: 3,
+    allowed_kinds: ["create_draft", "schedule"],
+    version: 1,
+    posts_used_today: 1,
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000000e2",
+    kind: "app",
+    name: "Billing bridge",
+    mode: "supervised",
+    daily_post_cap: 3,
+    allowed_kinds: ["create_draft"],
+    version: 2,
+    posts_used_today: 3,
+  },
+];
 const API_KEYS = [
   {
     ...API_KEY_ROW,
@@ -1859,6 +1881,18 @@ export const SCREENS: readonly Screen[] = [
         (route) => route.fulfill({ json: { data: API_KEYS, meta: { next_cursor: null } } }),
       );
       await visit((c) => `/w/${c.workspace}/settings/api-keys`)(page, context);
+    },
+  },
+  {
+    id: "agents",
+    pattern: "/w/:ws/settings/agents",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/agent-policies`,
+        (route) => route.fulfill({ json: { data: AGENT_POLICIES, meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/agents`)(page, context);
     },
   },
   {

@@ -132,6 +132,8 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.audit_logs` | `audit` |
 | `app.api_keys` | `account` |
 | `app.api_key_workspaces` | `none` |
+| `app.agent_policies` | `none` |
+| `app.agent_budget_counters` | `none` |
 | `app.api_request_log` | `account` |
 | `app.api_request_log_instance` | `account` |
 | `app.audit_heads` | `audit` |

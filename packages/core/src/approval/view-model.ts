@@ -154,7 +154,7 @@ export function buildVariantViews(
 const member = z.object({ name: z.string().nullable(), former_member: z.boolean() });
 const step = z.object({
   step_no: z.number().int(),
-  kind: z.enum(["members", "role", "portal"]),
+  kind: z.enum(["members", "role", "portal", "owner_or_admin"]),
   role_key: z.string().nullable(),
   role_label: z.string().nullable(),
   min_approvals: z.number().int(),
@@ -175,7 +175,7 @@ const decisionRow = z.object({
 export const requestAnswer = z.object({
   request_id: z.uuid(),
   post_id: z.uuid(),
-  kind: z.enum(["publish", "edit", "delete"]),
+  kind: z.enum(["publish", "edit", "delete", "budget"]),
   state: z.enum([
     "open",
     "approved",
@@ -208,7 +208,7 @@ export type RequestAnswer = z.infer<typeof requestAnswer>;
 export const inboxItem = z.object({
   request_id: z.uuid(),
   post_id: z.uuid(),
-  kind: z.enum(["publish", "edit", "delete"]),
+  kind: z.enum(["publish", "edit", "delete", "budget"]),
   version_no: z.number().int(),
   current_step: z.number().int(),
   step_count: z.number().int(),

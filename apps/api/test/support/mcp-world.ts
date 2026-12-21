@@ -54,6 +54,7 @@ export const TOOLS = [
   "create_upload_link",
   "create_posts",
   "get_workspace_context",
+  "decide_approval",
 ] as const;
 export type ToolName = (typeof TOOLS)[number];
 
@@ -74,6 +75,7 @@ export const SCOPE_OF: Record<ToolName, Scope> = {
   create_upload_link: "drafts:create",
   create_posts: "drafts:create",
   get_workspace_context: "posts:read",
+  decide_approval: "approvals:decide",
 };
 // The tools that name no workspace: the two OpenAI shapes.
 export const WORKSPACELESS: readonly ToolName[] = ["search", "fetch"];
@@ -102,6 +104,7 @@ export const argsFor = (tool: ToolName, workspace: string, channel: string): Rec
     create_upload_link: { ...ws, filename: "a.png", content_type: "image/png", size_bytes: 10 },
     create_posts: { ...ws, ...key, rows: [{ channel_ids: [channel], text, at: "2099-01-05T09:00:00" }] },
     get_workspace_context: ws,
+    decide_approval: { ...ws, ...key, request_id: UNKNOWN_ID, decision: "approve" },
   };
   return table[tool];
 };
@@ -174,6 +177,9 @@ export interface Data {
   outcome?: string;
   version_id?: string;
   due_tz?: string;
+  daily_post_cap?: number;
+  posts_left_today?: number;
+  daily_cap_resets_at?: string;
   warnings?: unknown;
   next_step?: string;
   count?: number;

@@ -71,6 +71,8 @@ function Steps({ view }: { view: RequestAnswer }) {
           {": "}
           {step.kind === "role" ? (
             <DirText>{step.role_label ?? step.role_key ?? ""}</DirText>
+          ) : step.kind === "owner_or_admin" ? (
+            t({ id: "approval.step.owner_or_admin", message: "An Owner or an Admin" })
           ) : (
             <DirText>
               {step.approvers

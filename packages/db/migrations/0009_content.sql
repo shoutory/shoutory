@@ -2359,6 +2359,7 @@ BEGIN
   PERFORM app.approval_supersede(post_discard.workspace_id, post_discard.post_id, locked, 'post_removed');
   UPDATE app.posts AS p SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
     WHERE p.workspace_id = post_discard.workspace_id AND p.id = post_discard.post_id;
+  PERFORM app.agent_budget_sync(post_discard.workspace_id, post_discard.post_id);
   PERFORM app.audit_insert('post.discarded', 'post', post_discard.post_id::text, NULL, NULL,
     jsonb_build_object('post_id', post_discard.post_id, 'version_id', current_id));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -2376,7 +2377,6 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   current_id uuid;
   post_status text;
-  post_origin text;
   new_version constant uuid := uuidv7();
   who constant uuid := app.principal_id();
   r record;
@@ -2395,7 +2395,7 @@ BEGIN
     RAISE EXCEPTION 'post: the edit needs a draft with variants and the provider facts' USING ERRCODE = '22023';
   END IF;
   locked := app.approval_lock_open(post_edit.workspace_id, post_edit.post_id);
-  SELECT p.current_version_id, p.status, p.origin INTO current_id, post_status, post_origin FROM app.posts AS p
+  SELECT p.current_version_id, p.status INTO current_id, post_status FROM app.posts AS p
     WHERE p.workspace_id = post_edit.workspace_id AND p.id = post_edit.post_id AND p.deleted_at IS NULL
     FOR NO KEY UPDATE;
   IF NOT FOUND THEN
@@ -2410,7 +2410,7 @@ BEGIN
   IF post_status = 'archived' THEN
     RAISE EXCEPTION 'post: post_archived' USING ERRCODE = 'SH409';
   END IF;
-  covered := app.approval_covers(post_edit.workspace_id, post_origin);
+  covered := app.post_needs_approval(post_edit.workspace_id, post_edit.post_id);
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = post_edit.workspace_id AND v.post_id = post_edit.post_id
     ORDER BY v.id FOR NO KEY UPDATE;
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
@@ -2632,7 +2632,6 @@ CREATE FUNCTION app.post_reschedule(p_ws uuid, p_variant uuid, p_args jsonb) RET
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   pid uuid;
-  origin text;
   locked uuid[];
   made uuid;
 BEGIN
@@ -2641,14 +2640,13 @@ BEGIN
   IF jsonb_typeof(p_args) = 'object' AND jsonb_exists(p_args, 'operation_id') THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '22023';
   END IF;
-  SELECT v.post_id, p.origin INTO pid, origin FROM app.post_variants AS v
-    JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+  SELECT v.post_id INTO pid FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.id = p_variant;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
   locked := app.approval_lock_open(p_ws, pid);
-  IF app.approval_covers(p_ws, origin) AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
+  IF app.post_needs_approval(p_ws, pid) AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
   END IF;
   PERFORM app.reschedule_target(p_ws, p_variant,
@@ -2720,6 +2718,9 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_schedule', true);
   PERFORM app.media_caller(post_schedule.workspace_id, 3, false);
+  IF post_schedule.publish_now THEN
+    PERFORM app.agent_gate(post_schedule.workspace_id, 'publish_now');
+  END IF;
   locked := app.approval_lock_open(post_schedule.workspace_id, post_schedule.post_id);
   picked := app.post_schedule_apply(post_schedule.workspace_id, post_schedule.post_id,
     post_schedule.chosen_variants, post_schedule.local_due, post_schedule.due_tz, post_schedule.due_at,
@@ -2818,6 +2819,7 @@ BEGIN
     WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked);
   UPDATE app.posts AS p SET status = 'scheduled', updated_at = clock_timestamp()
     WHERE p.workspace_id = post_schedule_apply.workspace_id AND p.id = post_schedule_apply.post_id;
+  PERFORM app.agent_budget_sync(post_schedule_apply.workspace_id, post_schedule_apply.post_id);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN picked;
 END
@@ -2869,6 +2871,7 @@ BEGIN
   FOR r IN SELECT x AS id FROM unnest(picked) AS x ORDER BY x LOOP
     PERFORM app.ledger_rollup(post_unschedule.workspace_id, r.id, NULL);
   END LOOP;
+  PERFORM app.agent_budget_sync(post_unschedule.workspace_id, post_unschedule.post_id);
   PERFORM app.approval_resubmit(post_unschedule.workspace_id, post_unschedule.post_id, locked, '{}', 'unscheduled');
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN picked;
@@ -2900,7 +2903,6 @@ DECLARE
   why constant text := CASE WHEN OLD.local_due IS DISTINCT FROM NEW.local_due
     OR OLD.due_tz IS DISTINCT FROM NEW.due_tz THEN 'schedule_changed' ELSE 'bound_field_changed' END;
   revoked integer;
-  origin text;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   UPDATE app.approval_grants AS g SET revoked_at = clock_timestamp(), revoke_reason = why
@@ -2910,8 +2912,7 @@ BEGIN
   IF revoked > 0 THEN
     INSERT INTO app.outbox (workspace_id, type, payload)
       VALUES (NEW.workspace_id, 'approval.grant_revoked', jsonb_build_object('variant_id', NEW.id, 'reason', why));
-    SELECT p.origin INTO origin FROM app.posts AS p WHERE p.workspace_id = NEW.workspace_id AND p.id = NEW.post_id;
-    IF NEW.schedule_state = 'scheduled' AND app.approval_covers(NEW.workspace_id, origin) THEN
+    IF NEW.schedule_state = 'scheduled' AND app.post_needs_approval(NEW.workspace_id, NEW.post_id) THEN
       NEW.schedule_state := 'needs_approval';
     END IF;
   END IF;
@@ -3787,6 +3788,7 @@ BEGIN
     ELSE 'scheduled' END;
   UPDATE app.posts AS p SET status = shown, updated_at = clock_timestamp()
     WHERE p.workspace_id = p_ws AND p.id = pid AND p.status <> 'archived' AND p.status IS DISTINCT FROM shown;
+  PERFORM app.agent_budget_sync(p_ws, pid);
   INSERT INTO app.outbox (workspace_id, type, payload)
     VALUES (p_ws, 'post.rescheduled', jsonb_build_object('variant_id', p_variant));
 END
@@ -4550,6 +4552,8 @@ CREATE TABLE app.posts (
     campaign_id uuid,
     evergreen_item_id uuid,
     origin_principal uuid,
+    budget_policy_id uuid,
+    budget_day date,
     CONSTRAINT posts_author_kind_check CHECK ((author_kind = ANY (ARRAY['user'::text, 'service'::text]))),
     CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text, 'mcp'::text]))),
     CONSTRAINT posts_queue_slot_check CHECK (((queue_slot_at IS NULL) OR (queue_id IS NOT NULL))),
@@ -6096,6 +6100,10 @@ GRANT UPDATE(recurrence_rule_id) ON TABLE app.posts TO shoutory_definer;
 GRANT UPDATE(campaign_id) ON TABLE app.posts TO shoutory_definer;
 
 GRANT UPDATE(deleted_at) ON TABLE app.posts TO shoutory_definer;
+
+GRANT UPDATE(budget_policy_id) ON TABLE app.posts TO shoutory_definer;
+
+GRANT UPDATE(budget_day) ON TABLE app.posts TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.queues TO shoutory_app;
 GRANT SELECT ON TABLE app.queues TO shoutory_worker;

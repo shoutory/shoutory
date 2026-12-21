@@ -21,7 +21,11 @@ export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.med
           WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
               JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id
             WHERE hp.workspace_id = s.workspace_id AND hp.id = s.post_id AND hq.paused_at IS NOT NULL)
-            THEN 'held_queue_paused' END`;
+            THEN 'held_queue_paused'
+          WHEN s.schedule_state = 'needs_approval' AND EXISTS (SELECT 1 FROM app.approval_requests AS bx
+            WHERE bx.workspace_id = s.workspace_id AND bx.post_id = s.post_id AND bx.kind = 'budget'
+              AND bx.state = 'open')
+            THEN 'over_budget' END`;
 
 // Who asked for each approval request of the post that is open or waits for changes (`p` is the post row).
 export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FROM app.approval_requests AS x

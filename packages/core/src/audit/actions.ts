@@ -1,6 +1,7 @@
 // The closed list of audit action codes. The audit helpers take `AuditAction`, so a code outside the list does not
 // compile: it would write a row no reader of the audit log knows how to describe.
 export const AUDIT_ACTIONS = [
+  "agent_policy.saved",
   "api_key.created",
   "api_key.reassigned",
   "api_key.revoked",

@@ -179,6 +179,7 @@ function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
             "oauth-apps",
             t({ id: "oauth_apps.title", message: "OAuth apps" }),
           ),
+          own(`/w/${ws}/settings/agents`, "agents", t({ id: "agents.policy.title", message: "Agents" })),
         ]
       : []),
     ...(canExport

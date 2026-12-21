@@ -100,6 +100,24 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     }),
   ],
   [
+    "an agent policy is saved",
+    () => ({
+      method: "PUT",
+      path: `/api/v1/workspaces/${ws}/agent-policies/${OVERRIDE_REQUEST}`,
+      body: { mode: "bounded", daily_post_cap: 5, allowed_kinds: ["create_draft", "schedule"] },
+      as: () => wsOwner,
+    }),
+  ],
+  [
+    "a request over an agent's daily limit is decided",
+    () => ({
+      method: "POST",
+      path: `/api/v1/workspaces/${ws}/budget-requests/${OVERRIDE_REQUEST}/decide`,
+      body: { decision: "approve" },
+      as: () => wsOwner,
+    }),
+  ],
+  [
     "an instance flag override is set",
     () => ({
       method: "PUT",

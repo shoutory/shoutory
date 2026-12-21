@@ -112,7 +112,15 @@ export async function mintKey(
       ],
     ),
   );
-  return { id: found.rows[0]?.id as string, key: made.key };
+  const id = found.rows[0]?.id as string;
+  // A new key may write drafts and schedule up to three posts a day; the tests of other behaviour must meet neither limit.
+  await w.fx.admin((a) =>
+    a.query(
+      "UPDATE app.agent_policies SET daily_post_cap = 1000, allowed_kinds = ARRAY['create_draft', 'schedule', 'publish_now', 'delete'] WHERE api_key_id = $1",
+      [id],
+    ),
+  );
+  return { id, key: made.key };
 }
 
 export const bearer = (key: string) => ({ authorization: `Bearer ${key}` });

@@ -154,6 +154,22 @@ describe("creating a key", () => {
     expect(byId("key-done").getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("starts with the right to decide approvals unticked, and names the daily limit once a writing scope is ticked", async () => {
+    stubKeys();
+    await open();
+    click(byId("key-new"));
+    await settle();
+    const box = (scope: string) =>
+      document.querySelector<HTMLInputElement>(
+        `[data-testid="key-scope-${scope}"] input`,
+      ) as HTMLInputElement;
+    expect(box("approvals:decide").checked).toBe(false);
+    expect(document.querySelector('[data-testid="key-limit"]')).toBeNull();
+    click(box("posts:schedule"));
+    await settle();
+    expect(byId("key-limit").textContent).toContain("up to 3 posts a day");
+  });
+
   it("answers a failed create in words, with no key shown and the form still open", async () => {
     stubKeys({ create: () => refusal("server_error", 500) });
     await open();

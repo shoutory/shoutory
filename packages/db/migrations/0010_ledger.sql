@@ -136,9 +136,7 @@ BEGIN
       SELECT coalesce(array_agg(u.id ORDER BY u.ord), '{}') INTO need_ids
         FROM unnest(work) WITH ORDINALITY AS u (id, ord)
           JOIN app.post_variants AS v ON v.id = u.id
-          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-        WHERE EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = v.workspace_id AND x.active
-          AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins)));
+        WHERE app.post_needs_approval(v.workspace_id, v.post_id);
       FOR r IN
         SELECT v.id AS vid, v.workspace_id AS ws, v.frozen_version_id FROM unnest(need_ids) WITH ORDINALITY AS u (id, ord)
           JOIN app.post_variants AS v ON v.id = u.id ORDER BY u.ord
@@ -207,10 +205,8 @@ BEGIN
       SELECT coalesce(array_agg(i.id), '{}') INTO new_ops FROM ins AS i;
       IF EXISTS (SELECT 1 FROM app.operations AS o
           JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
           WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL
-            AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = v.workspace_id AND x.active
-              AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins)))) THEN
+            AND app.post_needs_approval(v.workspace_id, v.post_id)) THEN
         RAISE EXCEPTION 'approval: grant_required' USING ERRCODE = 'SH409';
       END IF;
       FOR r IN
@@ -1726,6 +1722,34 @@ $$;
 
 ALTER FUNCTION app.operations_usage() OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.operations_budget() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  pid uuid;
+BEGIN
+  IF NEW.variant_id IS NULL OR NEW.kind <> 'publish' THEN
+    RETURN NULL;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'operation_rollup', true);
+  SELECT v.post_id INTO pid FROM app.post_variants AS v WHERE v.workspace_id = NEW.workspace_id AND v.id = NEW.variant_id;
+  IF pid IS NOT NULL AND NEW.state = 'published' THEN
+    PERFORM app.agent_budget_take(NEW.workspace_id, pid);
+  ELSIF pid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = NEW.workspace_id AND v.post_id = pid
+        AND (v.schedule_state IN ('held', 'scheduled', 'in_progress', 'approved', 'needs_approval')
+          OR (v.schedule_state = 'settled' AND v.published_at IS NOT NULL))) THEN
+    PERFORM app.agent_budget_sync(NEW.workspace_id, pid);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.operations_budget() OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1838,19 +1862,17 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   pid uuid;
   vid uuid;
-  origin text;
   locked uuid[];
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF p_kind IS NOT DISTINCT FROM 'reschedule' AND jsonb_typeof(p_args) IS NOT DISTINCT FROM 'object'
      AND p_ws = ANY (app.ws_ids()) AND app.tenancy_rank(p_ws, app.principal_id()) >= 3 THEN
-    SELECT v.post_id, v.id, p.origin INTO pid, vid, origin FROM app.operations AS o
+    SELECT v.post_id, v.id INTO pid, vid FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-      JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       WHERE o.workspace_id = p_ws AND o.id = p_op;
     IF FOUND THEN
       locked := app.approval_lock_open(p_ws, pid);
-      IF app.approval_covers(p_ws, origin) AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
+      IF app.post_needs_approval(p_ws, pid) AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
         RAISE EXCEPTION 'resolve_operation: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
       END IF;
     END IF;
@@ -2730,6 +2752,10 @@ CREATE TRIGGER operations_c_rollup_update AFTER UPDATE ON app.operations FOR EAC
 
 CREATE TRIGGER operations_d_usage AFTER UPDATE ON app.operations FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((new.state = ANY (ARRAY['provider_accepted'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])) OR ((old.effect <> 'none'::text) AND (new.effect = 'none'::text))))) EXECUTE FUNCTION app.operations_usage();
 
+CREATE TRIGGER operations_e_budget_insert AFTER INSERT ON app.operations FOR EACH ROW WHEN ((new.state = 'missed'::text)) EXECUTE FUNCTION app.operations_budget();
+
+CREATE TRIGGER operations_e_budget_update AFTER UPDATE ON app.operations FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((new.state = ANY (ARRAY['published'::text, 'cancelled'::text, 'missed'::text])) OR ((new.state = 'failed'::text) AND (new.effect = 'none'::text))))) EXECUTE FUNCTION app.operations_budget();
+
 ALTER TABLE ONLY app.operation_attempts
     ADD CONSTRAINT operation_attempts_workspace_id_operation_id_fkey FOREIGN KEY (workspace_id, operation_id) REFERENCES app.operations(workspace_id, id) ON DELETE CASCADE;
 
@@ -2912,6 +2938,8 @@ REVOKE ALL ON FUNCTION app.operations_priority() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.operations_rollup() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.operations_usage() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.operations_budget() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) TO shoutory_app;

@@ -16,6 +16,8 @@ const ERROR_CODES = [
   "unknown_label",
   "unknown_campaign",
   "no_queue_slots",
+  "agent_policy_required",
+  "agent_kind_not_allowed",
   "too_large",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -114,6 +116,15 @@ export function failureOf(answer: RouteAnswer): ToolFailure | undefined {
   const error = asRecord(asRecord(answer.body).error);
   const details = asRecord(error.details);
   const reason = typeof details.reason === "string" ? details.reason : undefined;
+  if (reason === "agent_policy_required" || reason === "agent_kind_not_allowed") {
+    return new ToolFailure(
+      reason,
+      reason === "agent_policy_required"
+        ? "This connection has no agent policy in the workspace."
+        : "This connection's agent policy does not allow that kind of action.",
+      "Ask a workspace admin to change the agent policy of this connection.",
+    );
+  }
   const code = CODE_OF[answer.status] ?? "unavailable";
   if (code === "not_found") return notFound();
   const said = typeof error.message === "string" ? error.message : "The request was refused.";

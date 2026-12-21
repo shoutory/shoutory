@@ -78,6 +78,13 @@ function Publisher({ display }: { display: ClientDisplay }) {
   );
 }
 
+const WRITES: ReadonlySet<string> = new Set([
+  "drafts:create",
+  "posts:create",
+  "posts:schedule",
+  "posts:delete",
+]);
+
 function ScopeList({ scopes }: { scopes: readonly string[] }) {
   const { i18n } = useLingui();
   return (
@@ -91,6 +98,21 @@ function ScopeList({ scopes }: { scopes: readonly string[] }) {
           return <li key={code}>{typeof words === "string" ? words : i18n._(words)}</li>;
         })}
       </ul>
+      {scopes.some((code) => WRITES.has(code)) ? (
+        <p className="text-sm text-text-muted" data-testid="consent-limit">
+          <Trans id="agents.policy.consent_limit">
+            It starts with a limit of 3 posts a day. An Owner or an Admin can change that under Agents.
+          </Trans>
+        </p>
+      ) : null}
+      {scopes.includes("approvals:decide") ? (
+        <p className="text-sm text-text-muted" data-testid="consent-decide">
+          <Trans id="agents.policy.consent_decide">
+            It can approve or reject posts that wait for approval, but only where your own role may decide
+            them.
+          </Trans>
+        </p>
+      ) : null}
     </section>
   );
 }

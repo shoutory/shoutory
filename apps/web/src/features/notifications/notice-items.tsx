@@ -117,6 +117,11 @@ function useRequestSentence() {
     switch (notice.kind) {
       case "approval_requested":
         return t({ id: "notices.approval_requested", message: "A post needs your approval." });
+      case "agent_budget_request":
+        return t({
+          id: "notices.agent_budget_request",
+          message: "An agent has a post over its daily limit. Open the request to allow or refuse it.",
+        });
       case "approval_progress":
         return t({ id: "notices.approval_progress", message: "A post is still waiting for your approval." });
       case "approval_approved":
@@ -253,6 +258,7 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
     case "target_failing":
       return { to: `/w/${ws}/settings/notifications`, label: "chat" };
     case "approval_requested":
+    case "agent_budget_request":
     case "approval_progress":
       return { to: `/w/${ws}/approvals/${notice.subject_id}`, label: "request" };
     case "approval_no_approver":

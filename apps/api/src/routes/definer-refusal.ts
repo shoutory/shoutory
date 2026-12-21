@@ -348,8 +348,17 @@ const retryAfterOf = (state: string, detail: unknown): number | undefined => {
   return found ? Number(found[1]) : undefined;
 };
 
+// The agent gate answers with the reason alone, so a client reads which policy rule refused the write.
+const GATE_REASONS: ReadonlySet<unknown> = new Set(["agent_policy_required", "agent_kind_not_allowed"]);
+
 export function definerRefusal(error: unknown): Refusal | undefined {
   const { code: state, message, detail } = error as { code?: unknown; message?: unknown; detail?: unknown };
+  if (state === "SH403" && GATE_REASONS.has(message)) {
+    return new Refusal("forbidden", `definer refused: ${state}`, {
+      cause: error,
+      details: { reason: message as string },
+    });
+  }
   const code = typeof state === "string" && isDefinerMessage(message) ? DEFINER_STATES[state] : undefined;
   if (!code || typeof state !== "string" || typeof message !== "string") return undefined;
   if (state.startsWith("SH") && !SH_DEFINERS.test(message)) return undefined;

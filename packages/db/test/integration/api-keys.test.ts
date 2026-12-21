@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { approvalDb, IP, requestId } from "../support/approval-db.js";
+import { plantPost } from "../support/approval-seed.js";
 import {
   plantClient,
   plantMember,
@@ -673,5 +674,120 @@ describe("retention", () => {
       (await t.rows("SELECT 1 FROM app.api_key_workspaces WHERE api_key_id = ANY($1)", [[old.id, stale.id]]))
         .length,
     ).toBe(0);
+  });
+});
+
+describe("what a key leaves behind in the approval history", () => {
+  // A request the key's policy raised, with one decision on it, written as the superuser.
+  async function raised(w: World, key: string, state: string): Promise<string> {
+    return t.admin(async (client) => {
+      const policy = (
+        await client.query("SELECT id FROM app.agent_policies WHERE api_key_id = $1 AND workspace_id = $2", [
+          key,
+          w.wsA,
+        ])
+      ).rows[0].id as string;
+      const { post, version } = await plantPost(client, w.wsA, { author: w.admin });
+      const request = (
+        await client.query(
+          `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
+             policy_version, step_plan, variant_fingerprints, requested_by, state)
+           VALUES ($1, $2, $3, 'budget', NULL, $4, 1,
+             '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb, '{}'::jsonb, $5, $6) RETURNING id`,
+          [w.wsA, post, version, policy, key, state],
+        )
+      ).rows[0].id as string;
+      await client.query(
+        `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+         VALUES ($1, $2, 1, 'member', $3, 'approve', 0)`,
+        [w.wsA, request, w.admin],
+      );
+      return request;
+    });
+  }
+
+  it("keeps a closed request and its decisions when the key is purged", async () => {
+    const w = await world();
+    const { id } = await mint(w);
+    const request = await raised(w, id, "approved");
+    await t.rows("UPDATE app.api_keys SET revoked_at = now() - interval '91 days' WHERE id = $1", [id]);
+    const klass = (
+      await t.rows("SELECT class FROM app.retention_classes WHERE table_name = 'app.api_keys'")
+    )[0]?.class;
+    await t.pool("worker").query("SELECT * FROM app.purge_expired($1)", [klass]);
+    expect(await t.rows("SELECT id FROM app.api_keys WHERE id = $1", [id])).toEqual([]);
+    expect(
+      await t.rows("SELECT state, agent_policy_id FROM app.approval_requests WHERE id = $1", [request]),
+    ).toEqual([{ state: "approved", agent_policy_id: null }]);
+    expect(
+      (await t.rows("SELECT 1 FROM app.approval_decisions WHERE request_id = $1", [request])).length,
+    ).toBe(1);
+  });
+
+  it("closes the open requests of a key when it is revoked", async () => {
+    const w = await world();
+    const { id } = await mint(w);
+    const open = await raised(w, id, "open");
+    expect((await t.exec(asUser(w.admin), REVOKE, [id, requestId(), IP])).error).toBeUndefined();
+    expect(
+      await t.rows("SELECT state, closed_reason FROM app.approval_requests WHERE id = $1", [open]),
+    ).toEqual([{ state: "withdrawn", closed_reason: "agent_revoked" }]);
+  });
+});
+
+describe("the policy a new key starts with", () => {
+  const policiesOf = (key: string) =>
+    t.rows(
+      "SELECT workspace_id, mode, daily_post_cap, allowed_kinds FROM app.agent_policies WHERE api_key_id = $1 ORDER BY workspace_id",
+      [key],
+    );
+
+  it("writes one bounded policy per reached workspace, with the low cap and publish-now off", async () => {
+    const w = await world();
+    const { id } = await mint(w);
+    const rows = await policiesOf(id);
+    expect(rows.map((row) => row.workspace_id)).toEqual([w.wsA, w.wsB].sort());
+    for (const row of rows) {
+      expect(row).toMatchObject({ mode: "bounded", daily_post_cap: 3 });
+      expect([...(row.allowed_kinds as string[])].sort()).toEqual(["create_draft", "schedule"]);
+    }
+  });
+
+  it("writes none for a key the definer refuses", async () => {
+    const w = await world();
+    const count = async () =>
+      (await t.rows("SELECT count(*)::int AS n FROM app.agent_policies"))[0]?.n as number;
+    const before = await count();
+    const refused = await create(
+      w,
+      minted(w, { by: w.editor, scopes: ["channels:manage"], permissions: ["channels.manage"] }),
+    );
+    expect(refused.error).toBeDefined();
+    expect(await count()).toBe(before);
+  });
+});
+
+describe("the approvals:decide scope on a key", () => {
+  const withScope = (w: World, by: string) =>
+    create(
+      w,
+      minted(w, { by, scopes: ["approvals:decide"], permissions: ["approval.decide"], workspaces: [w.wsA] }),
+    );
+
+  it("is refused to a creator who does not hold approval.decide and given to one who does", async () => {
+    const w = await world();
+    const low = await withScope(w, w.editor);
+    expect(low.error?.code).toBe("42501");
+    const high = await withScope(w, w.admin);
+    expect(high.error).toBeUndefined();
+  });
+
+  it("is refused when the permission list does not match what the scope asks for", async () => {
+    const w = await world();
+    const answer = await create(
+      w,
+      minted(w, { scopes: ["approvals:decide"], permissions: ["posts.view"], workspaces: [w.wsA] }),
+    );
+    expect(answer.error?.code).toBeDefined();
   });
 });

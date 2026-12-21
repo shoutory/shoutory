@@ -403,6 +403,15 @@ test("the lock-order check permits idem_finish as the only write to a lower tabl
   assert.equal(lockOrderViolations([AUDIT, define("idem_finish_again", AFTER_AUDIT)]).length, 1);
 });
 
+test("the policy row of an agent ranks after the key rows and before the approval policy and the counters", () => {
+  const POLICY_THEN_KEY = `${LOCK("agent_policies", "FOR SHARE")} ${LOCK("api_keys")}`;
+  const KEY_POLICY_APPROVAL = `${LOCK("api_keys")} ${LOCK("agent_policies", "FOR SHARE")} ${LOCK("approval_policies", "FOR SHARE")}`;
+  const COUNTER_THEN_POLICY = `UPDATE app.agent_budget_counters AS c SET posts_used = 1 WHERE c.policy_id = 1; ${LOCK("agent_policies", "FOR SHARE")}`;
+  assert.equal(lockOrderViolations([define("policy_then_key", POLICY_THEN_KEY)]).length, 1);
+  assert.deepEqual(lockOrderViolations([define("key_policy_approval", KEY_POLICY_APPROVAL)]), []);
+  assert.equal(lockOrderViolations([define("counter_then_policy", COUNTER_THEN_POLICY)]).length, 1);
+});
+
 const ASSETS_THEN_OPERATIONS = `${LOCK("media_assets", "FOR SHARE")} UPDATE app.operations AS o SET state = 'x' WHERE o.id = 1;`;
 test("the lock-order check permits admit_due_targets alone to lock media before it inserts operations", () => {
   assert.deepEqual(lockOrderViolations([define("admit_due_targets", ASSETS_THEN_OPERATIONS)]), []);

@@ -5191,6 +5191,10 @@ msgid "queues.editor.failed.stale"
 msgstr "This queue changed since you opened it. Close this and open it again to see the change."
 
 #. js-lingui-explicit-id
+msgid "posts.hold.over_budget"
+msgstr "Over the daily limit of the agent that wrote it. An Owner or an Admin has to allow it before it publishes."
+
+#. js-lingui-explicit-id
 msgid "posts.hold.queue_paused"
 msgstr "Queue paused. This post stays Scheduled and will not publish until the queue is resumed."
 
@@ -10819,6 +10823,10 @@ msgid "notices.approval_requested"
 msgstr "A post needs your approval."
 
 #. js-lingui-explicit-id
+msgid "notices.agent_budget_request"
+msgstr "An agent has a post over its daily limit. Open the request to allow or refuse it."
+
+#. js-lingui-explicit-id
 msgid "notices.approval_progress"
 msgstr "A post is still waiting for your approval."
 
@@ -13492,6 +13500,10 @@ msgid "api_keys.scope.webhooks_manage"
 msgstr "Manage webhooks"
 
 #. js-lingui-explicit-id
+msgid "api_keys.scope.approvals_decide"
+msgstr "Approve or reject posts that wait for approval"
+
+#. js-lingui-explicit-id
 msgid "api_keys.expiry.30"
 msgstr "30 days"
 
@@ -13982,3 +13994,139 @@ msgstr "Replace my text"
 #. js-lingui-explicit-id
 msgid "settings.notes.keep"
 msgstr "Keep mine"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.title"
+msgstr "Agents"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.intro"
+msgstr "Each API key and connected app that writes for you has a daily limit. Past it, a post waits for an Owner or an Admin. A new key, or an app connected again, starts with the default: it publishes directly, up to 3 posts a day."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.supervised.title"
+msgstr "This agent can only write drafts"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.supervised.body"
+msgstr "It can create drafts and schedule posts, but nothing is published until a person approves it. Up to {shownCap} posts a day."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.bounded.title"
+msgstr "This agent publishes directly, within its daily limit"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.cap.help"
+msgstr "Over the cap, posts wait for a person instead of failing."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.empty_title"
+msgstr "No agents yet"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.empty_body"
+msgstr "An API key or a connected app appears here as soon as it is made for this workspace."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.need_permission"
+msgstr "You need the permission to manage developer settings to see this. Ask an owner or admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind_key"
+msgstr "API key"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind_app"
+msgstr "Connected app"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.used"
+msgstr "{used} of {cap} posts used today"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.within"
+msgstr "Within the daily limit."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.at_cap"
+msgstr "The daily limit is reached. The next post waits for an Owner or an Admin to allow it."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.meter.over"
+msgstr "Over the daily limit. Posts allowed by an Owner or an Admin count here too."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.needsapproval.label"
+msgstr "This agent needs approval"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.cap.label"
+msgstr "Daily post cap"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.cap_bad"
+msgstr "Enter a whole number from 0 to 1000."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kinds"
+msgstr "What it may do"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.create_draft"
+msgstr "Write drafts"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.schedule"
+msgstr "Schedule posts"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.publish_now"
+msgstr "Publish at once"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.kind.delete"
+msgstr "Delete posts"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.save"
+msgstr "Save changes"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.confirm"
+msgstr "Confirm and save"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.confirm_title"
+msgstr "Change what <0>{name}</0> may do?"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.narrow"
+msgstr "From now on every post from <0>{name}</0> waits in Approvals until a person allows it. Posts already scheduled keep their time."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.widen"
+msgstr "<0>{name}</0> may publish directly again, up to {shown} posts a day. Requests already waiting stay waiting."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.impact.other"
+msgstr "The new limit and kinds apply to what <0>{name}</0> does from now on. Nothing already scheduled changes."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.consent_limit"
+msgstr "It starts with a limit of 3 posts a day. An Owner or an Admin can change that under Agents."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.consent_decide"
+msgstr "It can approve or reject posts that wait for approval, but only where your own role may decide them."
+
+#. js-lingui-explicit-id
+msgid "agents.policy.key_limit"
+msgstr "A new key may publish up to 3 posts a day on its own. An Owner or an Admin can change that under Agents."
+
+#. js-lingui-explicit-id
+msgid "approval.kind.budget"
+msgstr "Agent over its daily limit"
+
+#. js-lingui-explicit-id
+msgid "approval.step.owner_or_admin"
+msgstr "An Owner or an Admin"

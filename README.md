@@ -469,7 +469,7 @@ answers 409. When the storage call of a large-file register fails after the uplo
 lease ends, so the same key answers 409 with `Retry-After`; send the register again after that wait, or with a new key. The
 raw upload `PUT`s and the validation call take no key. The scopes of a key are `posts:read`, `posts:create`, `posts:schedule`,
 `posts:delete`, `drafts:create`, `channels:read`, `channels:manage`, `webhooks:manage`, `requests:read`, `inbox:read`,
-`inbox:read_dm` and `analytics:read`. `posts:create` holds `drafts:create` and `channels:read`, and `posts:schedule` holds
+`inbox:read_dm`, `analytics:read` and `approvals:decide`. `posts:create` holds `drafts:create` and `channels:read`, and `posts:schedule` holds
 `channels:read`; a draft and an upload need `drafts:create`, schedule, publish now, unschedule and resume need `posts:schedule`,
 and delete needs `posts:delete`. A key is shown once, when it is
 created; only a keyed hash of it is stored. A key acts for the person who created it, so it reaches only the workspaces that

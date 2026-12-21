@@ -274,6 +274,26 @@ describe("loading and failing", () => {
   });
 });
 
+describe("deciding a request over an agent's daily limit", () => {
+  it("asks for the password, uses its own route and offers no request for changes", async () => {
+    let tries = 0;
+    const { stub } = await open(requestView({ kind: "budget" }), (call) => {
+      if (!(call.method === "POST" && call.path.includes("budget-requests/"))) return undefined;
+      tries += 1;
+      return tries === 1
+        ? refusal("step_up_required", 403, { method: "password" })
+        : json({ data: { outcome: "approved" } });
+    });
+    expect(byId("approval-request-changes")).toBeNull();
+    await click(byId("approval-approve") as HTMLElement);
+    await settle();
+    await confirmPassword();
+    expect(callsOf(stub, "POST", "/budget-requests/")).toHaveLength(2);
+    expect(callsOf(stub, "POST", "/budget-requests/")[1]?.body).toEqual({ decision: "approve" });
+    expect(callsOf(stub, "POST", "approval-requests/")).toHaveLength(0);
+  });
+});
+
 describe("deciding", () => {
   it("approves with the version it names and tells which version was approved", async () => {
     const { stub } = await open(requestView(), (call) =>

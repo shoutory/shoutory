@@ -16,6 +16,7 @@ export const SCOPES = [
   "inbox:read_dm",
   "analytics:read",
   "media:read",
+  "approvals:decide",
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -33,6 +34,7 @@ const CODES: Readonly<Record<Scope, readonly Permission[]>> = {
   "inbox:read_dm": ["inbox.view"],
   "analytics:read": ["analytics.view"],
   "media:read": ["library.view"],
+  "approvals:decide": ["approval.decide"],
 };
 
 // A poster can always see the channels it posts to; reading posts never covers channels. A key that may create and

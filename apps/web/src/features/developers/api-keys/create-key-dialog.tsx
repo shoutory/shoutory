@@ -25,6 +25,12 @@ import {
   SCOPE_NAMES,
 } from "./api-keys-data";
 
+const WRITES: ReadonlySet<string> = new Set([
+  "drafts:create",
+  "posts:create",
+  "posts:schedule",
+  "posts:delete",
+]);
 const MAX_NAME = 100;
 const MAX_REASON = 500;
 
@@ -61,6 +67,18 @@ function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
     };
   }
   return changeCopy(error);
+}
+
+function DailyLimitNote({ scopes }: { scopes: readonly string[] }) {
+  if (!scopes.some((scope) => WRITES.has(scope))) return null;
+  return (
+    <p className="text-sm text-text-muted" data-testid="key-limit">
+      <Trans id="agents.policy.key_limit">
+        A new key may publish up to 3 posts a day on its own. An Owner or an Admin can change that under
+        Agents.
+      </Trans>
+    </p>
+  );
 }
 
 function ScopeChoices({
@@ -299,6 +317,7 @@ function KeyForm({
           : {})}
       />
       <ScopeChoices role={role} value={choices.scopes} onChange={(scopes) => set({ scopes })} />
+      <DailyLimitNote scopes={choices.scopes} />
       <ReachChoices workspaces={workspaces} value={choices.reach} onChange={(reach) => set({ reach })} />
       <ExpiryFields choices={choices} set={set} />
       {invalid ? (

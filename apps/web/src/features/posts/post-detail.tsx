@@ -38,6 +38,7 @@ import {
   HeldMediaWords,
   HeldQueueWords,
   LocaleTag,
+  OverBudgetWords,
   PostLink,
   Summary,
   TargetLabel,
@@ -316,9 +317,17 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
           effect={facts.effect}
         />
       </p>
-      {target.hold_reason === "held_media" || target.hold_reason === "held_queue_paused" ? (
+      {target.hold_reason === "held_media" ||
+      target.hold_reason === "held_queue_paused" ||
+      target.hold_reason === "over_budget" ? (
         <p data-testid="target-hold" data-reason={target.hold_reason} className="text-sm">
-          {target.hold_reason === "held_media" ? <HeldMediaWords /> : <HeldQueueWords />}
+          {target.hold_reason === "held_media" ? (
+            <HeldMediaWords />
+          ) : target.hold_reason === "over_budget" ? (
+            <OverBudgetWords />
+          ) : (
+            <HeldQueueWords />
+          )}
         </p>
       ) : null}
       <p className="text-sm text-text-muted">

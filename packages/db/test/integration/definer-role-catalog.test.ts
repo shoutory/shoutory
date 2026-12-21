@@ -139,7 +139,7 @@ describe("the code table", () => {
         (await client.query("SELECT code, tier, owner_only FROM app.permission_codes ORDER BY code")).rows,
     );
     const ownerOnly = codes.filter((row) => row.owner_only).map((row) => row.code);
-    expect(ownerOnly).toEqual(["keys.auto_approve", "publish.override", "sso.manage", "workspace.danger"]);
+    expect(ownerOnly).toEqual(["publish.override", "sso.manage", "workspace.danger"]);
     expect(codes.map((row) => row.code)).toEqual(
       expect.arrayContaining(["portal.manage", "share.manage", "audit.read", "settings.manage"]),
     );

@@ -615,6 +615,12 @@ export const HeldQueueWords = () => (
   </Trans>
 );
 
+export const OverBudgetWords = () => (
+  <Trans id="posts.hold.over_budget">
+    Over the daily limit of the agent that wrote it. An Owner or an Admin has to allow it before it publishes.
+  </Trans>
+);
+
 export const HeldMediaWords = () => (
   <Trans id="posts.hold.media">
     Waiting for its media. A file is still being prepared or was not accepted; check the files of this post.

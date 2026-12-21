@@ -251,7 +251,7 @@ $$;
 
 ALTER FUNCTION app.approval_consume_grant(p_ws uuid, p_grant uuid, p_operation uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.approval_covers(p_ws uuid, p_origin text) RETURNS boolean
+CREATE FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text DEFAULT 'publish') RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -259,18 +259,24 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   found boolean;
 BEGIN
-  IF app.principal_kind() = 'user' AND NOT (p_ws = ANY (app.ws_ids())) THEN
+  IF app.principal_kind() IN ('user', 'service') AND NOT (p_ws = ANY (app.ws_ids())) THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active
-    AND (x.covered_origins IS NULL OR p_origin = ANY (x.covered_origins))) INTO found;
+  SELECT EXISTS (SELECT 1 FROM app.posts AS p
+    JOIN app.approval_policies AS x ON x.workspace_id = p.workspace_id AND x.active
+      AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins))
+    WHERE p.workspace_id = p_ws AND p.id = p_post
+      AND NOT (p_kind = 'delete' AND NOT x.deletes_need_approval)
+      AND NOT (p.author_kind = 'service' AND EXISTS (SELECT 1 FROM app.agent_policies AS b
+        WHERE b.workspace_id = p.workspace_id AND b.mode = 'bounded'
+          AND (b.api_key_id = p.origin_principal OR b.oauth_grant_id = p.origin_principal)))) INTO found;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN found;
 END
 $$;
 
-ALTER FUNCTION app.approval_covers(p_ws uuid, p_origin text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.approval_deactivate_apply(p_ws uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -335,7 +341,7 @@ BEGIN
   )
   SELECT count(*)::integer INTO decidable
     FROM open AS o JOIN asked AS a ON a.step IS NOT DISTINCT FROM o.step
-    WHERE app.acting_user(o.author_id) IS DISTINCT FROM caller AND app.acting_user(o.created_by) IS DISTINCT FROM caller
+    WHERE o.author_id IS DISTINCT FROM caller AND o.created_by IS DISTINCT FROM caller
       AND caller = ANY (a.candidates)
       AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
         AND d.request_id = o.id AND d.step_no = o.current_step AND d.cycle = o.cycle
@@ -363,6 +369,7 @@ DECLARE
   closing text;
   ended text;
   upcoming integer;
+  eff constant uuid := CASE WHEN p_kind = 'agent' THEN app.acting_user(p_decider) ELSE p_decider END;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active FOR SHARE;
@@ -372,26 +379,35 @@ BEGIN
   END IF;
   IF req.state IN ('approved', 'changes_requested') THEN
     RAISE EXCEPTION 'approval: already_decided' USING ERRCODE = 'SH409';
-  ELSIF req.state <> 'open' THEN
+  ELSIF req.state <> 'open' OR req.kind = 'budget' THEN
     RAISE EXCEPTION 'approval: request_not_open' USING ERRCODE = 'SH409';
   END IF;
-  IF p_kind = 'member' AND (p_decider IS NOT DISTINCT FROM (SELECT app.acting_user(p.author_id) FROM app.posts AS p
+  IF p_kind = 'member' AND (p_decider IS NOT DISTINCT FROM (SELECT p.author_id FROM app.posts AS p
        WHERE p.workspace_id = p_ws AND p.id = req.post_id)
-     OR p_decider IS NOT DISTINCT FROM (SELECT app.acting_user(f.created_by) FROM app.post_versions AS f
+     OR p_decider IS NOT DISTINCT FROM (SELECT f.created_by FROM app.post_versions AS f
        WHERE f.workspace_id = p_ws AND f.id = req.version_id)) THEN
     RAISE EXCEPTION 'approval: self_approval_forbidden' USING ERRCODE = 'SH403';
+  END IF;
+  IF p_kind IN ('member', 'agent') AND EXISTS (SELECT 1 FROM app.approval_decisions AS d
+      WHERE d.workspace_id = p_ws AND d.request_id = p_request AND d.cycle = req.cycle
+        AND d.decision IN ('approve', 'request_changes', 'reject') AND d.decider_kind IN ('member', 'agent')
+        AND (d.decider_kind = 'agent' OR p_kind = 'agent')
+        AND CASE d.decider_kind WHEN 'agent' THEN app.acting_user(d.decider_id) ELSE d.decider_id END = eff
+        AND NOT (d.decider_kind = p_kind AND d.decider_id = p_decider)) THEN
+    RAISE EXCEPTION 'approval: one_decider' USING ERRCODE = 'SH403';
   END IF;
   SELECT e INTO step FROM jsonb_array_elements(req.step_plan) AS e WHERE (e ->> 'step_no')::integer = req.current_step;
   in_step := CASE
     WHEN p_kind = 'portal' THEN step ->> 'kind' = 'portal' AND step -> 'contacts' @> to_jsonb(p_decider::text)
-    WHEN step ->> 'kind' = 'members' THEN step -> 'approvers' @> to_jsonb(p_decider::text)
+    WHEN step ->> 'kind' = 'members' THEN step -> 'approvers' @> to_jsonb(eff::text)
+    WHEN step ->> 'kind' = 'owner_or_admin' THEN true
     WHEN step ->> 'kind' = 'role' THEN EXISTS (SELECT 1 FROM app.workspace_members AS m
       JOIN app.roles AS ro ON ro.id = m.role_id
-      WHERE m.workspace_id = p_ws AND m.user_id = p_decider AND m.status = 'active' AND ro.id = (SELECT w.id FROM app.role_by_key(p_ws, step ->> 'role_key') AS w))
+      WHERE m.workspace_id = p_ws AND m.user_id = eff AND m.status = 'active' AND ro.id = (SELECT w.id FROM app.role_by_key(p_ws, step ->> 'role_key') AS w))
     ELSE false END;
   IF NOT in_step THEN
     RAISE EXCEPTION 'approval: not_in_step' USING ERRCODE = 'SH403';
-  ELSIF NOT (p_decider = ANY (app.approval_step_candidates(p_ws, step))) THEN
+  ELSIF NOT (eff = ANY (app.approval_step_candidates(p_ws, step))) THEN
     RAISE EXCEPTION 'approval: role_lost' USING ERRCODE = 'SH403';
   END IF;
   IF EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws AND d.request_id = p_request
@@ -427,7 +443,8 @@ BEGIN
     UPDATE app.posts AS p SET status = 'changes_requested', updated_at = clock_timestamp()
       WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.status = 'in_review';
     result := closing;
-  ELSIF (SELECT count(*) FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws AND d.request_id = p_request
+  ELSIF (SELECT count(DISTINCT CASE d.decider_kind WHEN 'agent' THEN app.acting_user(d.decider_id) ELSE d.decider_id END)
+      FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws AND d.request_id = p_request
       AND d.step_no = req.current_step AND d.cycle = req.cycle AND d.decision = 'approve')
       < (step ->> 'min_approvals')::integer THEN
     result := 'recorded';
@@ -480,12 +497,20 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   -- The caller holds these locks; taking them again in rank order keeps the order checkable from this function alone.
   SELECT x.* INTO req FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request FOR UPDATE;
+  IF req.kind = 'budget' THEN
+    req.kind := 'publish';
+  END IF;
   IF req.kind <> 'publish' AND jsonb_typeof(p_providers) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '22023';
   END IF;
   PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id FOR NO KEY UPDATE;
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws
     AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k) ORDER BY v.id FOR NO KEY UPDATE;
+  IF req.kind = 'publish' THEN
+    PERFORM app.approval_finalize_publish(p_ws, p_request);
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN;
+  END IF;
   FOR r IN
     SELECT v.id, v.channel_id, v.locale, v.published_at, v.schedule_state, v.presence, c.provider_id,
         EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
@@ -531,43 +556,35 @@ BEGIN
       JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = f.key::uuid
       JOIN app.post_versions AS pv ON pv.workspace_id = p_ws
         AND pv.id = CASE WHEN req.kind = 'edit' THEN req.version_id ELSE v.frozen_version_id END;
-  IF req.kind = 'publish' THEN
-    UPDATE app.post_variants AS v SET schedule_state = 'scheduled', updated_at = clock_timestamp()
-      WHERE v.workspace_id = p_ws AND v.schedule_state = 'needs_approval'
-        AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k);
-    UPDATE app.posts AS p SET status = 'scheduled', updated_at = clock_timestamp()
-      WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.status IN ('in_review', 'changes_requested');
-  ELSE
-    FOR r IN
-      SELECT v.id, v.channel_id, c.provider_id FROM jsonb_object_keys(req.variant_fingerprints) AS k
-        JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = k::uuid
-        JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id ORDER BY v.id
-    LOOP
-      secs := (p_providers -> r.provider_id -> 'lease_seconds' ->> req.kind)::integer;
-      SELECT g.id INTO held FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.request_id = p_request
-        AND g.variant_id = r.id AND g.kind = req.kind AND g.consumed_at IS NULL AND g.revoked_at IS NULL;
-      IF req.kind = 'edit' THEN
-        PERFORM app.ledger_admit_target(p_ws, r.id, r.channel_id, r.provider_id, 'edit', 0, NULL, clock_timestamp(),
-          false, req.requested_by, secs, req.version_id, 'edit-' || uuidv7()::text, true, false, NULL, NULL, NULL,
-          held);
-      ELSE
-        SELECT o.part_index, o.frozen_version_id INTO top FROM app.operations AS o
-          WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.state = 'published'
-          ORDER BY o.part_index DESC LIMIT 1;
-        IF NOT FOUND THEN
-          RAISE EXCEPTION 'post: not_published' USING ERRCODE = 'SH409';
-        END IF;
-        PERFORM app.ledger_admit_target(p_ws, r.id, r.channel_id, r.provider_id, 'delete', top.part_index, NULL,
-          clock_timestamp(), false, req.requested_by, secs, top.frozen_version_id,
-          'delete-' || uuidv7()::text || '-' || top.part_index, false, false, NULL, NULL, NULL, held);
-      END IF;
-    END LOOP;
+  FOR r IN
+    SELECT v.id, v.channel_id, c.provider_id FROM jsonb_object_keys(req.variant_fingerprints) AS k
+      JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = k::uuid
+      JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id ORDER BY v.id
+  LOOP
+    secs := (p_providers -> r.provider_id -> 'lease_seconds' ->> req.kind)::integer;
+    SELECT g.id INTO held FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.request_id = p_request
+      AND g.variant_id = r.id AND g.kind = req.kind AND g.consumed_at IS NULL AND g.revoked_at IS NULL;
     IF req.kind = 'edit' THEN
-      UPDATE app.posts AS p SET current_version_id = req.version_id, updated_at = clock_timestamp()
-        WHERE p.workspace_id = p_ws AND p.id = req.post_id AND (SELECT cv.version_no FROM app.post_versions AS cv
-          WHERE cv.workspace_id = p_ws AND cv.id = p.current_version_id) < (SELECT nv.version_no
-          FROM app.post_versions AS nv WHERE nv.workspace_id = p_ws AND nv.id = req.version_id);
+      PERFORM app.ledger_admit_target(p_ws, r.id, r.channel_id, r.provider_id, 'edit', 0, NULL, clock_timestamp(),
+        false, req.requested_by, secs, req.version_id, 'edit-' || uuidv7()::text, true, false, NULL, NULL, NULL,
+        held);
+    ELSE
+      SELECT o.part_index, o.frozen_version_id INTO top FROM app.operations AS o
+        WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.state = 'published'
+        ORDER BY o.part_index DESC LIMIT 1;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'post: not_published' USING ERRCODE = 'SH409';
+      END IF;
+      PERFORM app.ledger_admit_target(p_ws, r.id, r.channel_id, r.provider_id, 'delete', top.part_index, NULL,
+        clock_timestamp(), false, req.requested_by, secs, top.frozen_version_id,
+        'delete-' || uuidv7()::text || '-' || top.part_index, false, false, NULL, NULL, NULL, held);
     END IF;
+  END LOOP;
+  IF req.kind = 'edit' THEN
+    UPDATE app.posts AS p SET current_version_id = req.version_id, updated_at = clock_timestamp()
+      WHERE p.workspace_id = p_ws AND p.id = req.post_id AND (SELECT cv.version_no FROM app.post_versions AS cv
+        WHERE cv.workspace_id = p_ws AND cv.id = p.current_version_id) < (SELECT nv.version_no
+        FROM app.post_versions AS nv WHERE nv.workspace_id = p_ws AND nv.id = req.version_id);
   END IF;
   UPDATE app.approval_requests AS x SET state = 'approved', updated_at = clock_timestamp()
     WHERE x.workspace_id = p_ws AND x.id = p_request;
@@ -576,6 +593,41 @@ END
 $$;
 
 ALTER FUNCTION app.approval_finalize(p_ws uuid, p_request uuid, p_providers jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.approval_finalize_publish(p_ws uuid, p_request uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  req record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  SELECT x.* INTO req FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request FOR UPDATE;
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws
+    AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k) ORDER BY v.id FOR NO KEY UPDATE;
+  UPDATE app.approval_grants AS g SET revoked_at = clock_timestamp(), revoke_reason = 'superseded'
+    WHERE g.workspace_id = p_ws AND g.kind = 'publish' AND g.consumed_at IS NULL AND g.revoked_at IS NULL
+      AND g.variant_id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k);
+  INSERT INTO app.approval_grants (workspace_id, variant_id, request_id, kind, fingerprint, manifest_digest)
+    SELECT p_ws, v.id, p_request, 'publish', f.value,
+        coalesce(pv.snapshot -> 'resolved' -> 'manifestDigest' ->> v.channel_id::text, 'unrecorded')
+      FROM jsonb_each_text(req.variant_fingerprints) AS f
+      JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = f.key::uuid
+      JOIN app.post_versions AS pv ON pv.workspace_id = p_ws AND pv.id = v.frozen_version_id;
+  UPDATE app.post_variants AS v SET schedule_state = 'scheduled', updated_at = clock_timestamp()
+    WHERE v.workspace_id = p_ws AND v.schedule_state = 'needs_approval'
+      AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k);
+  UPDATE app.posts AS p SET status = 'scheduled', updated_at = clock_timestamp()
+    WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.status IN ('in_review', 'changes_requested');
+  UPDATE app.approval_requests AS x SET state = 'approved', updated_at = clock_timestamp()
+    WHERE x.workspace_id = p_ws AND x.id = p_request;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.approval_finalize_publish(p_ws uuid, p_request uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.approval_fingerprint_for(p_ws uuid, p_variant uuid, p_kind text, p_version uuid) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
@@ -626,8 +678,8 @@ BEGIN
           JOIN app.posts AS p ON p.workspace_id = x.workspace_id AND p.id = x.post_id
           JOIN app.post_versions AS own ON own.workspace_id = x.workspace_id AND own.id = x.version_id
           WHERE x.workspace_id = p_ws AND x.state = 'open'
-            AND app.acting_user(p.author_id) IS DISTINCT FROM caller
-            AND app.acting_user(own.created_by) IS DISTINCT FROM caller
+            AND p.author_id IS DISTINCT FROM caller
+            AND own.created_by IS DISTINCT FROM caller
             AND caller = ANY (app.approval_step_candidates(p_ws, (SELECT e FROM jsonb_array_elements(x.step_plan) AS e
               WHERE (e ->> 'step_no')::integer = x.current_step)))
             AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
@@ -797,8 +849,8 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   SELECT x.state = 'open'
-      AND app.acting_user(p.author_id) IS DISTINCT FROM p_caller
-      AND app.acting_user(own.created_by) IS DISTINCT FROM p_caller
+      AND p.author_id IS DISTINCT FROM p_caller
+      AND own.created_by IS DISTINCT FROM p_caller
       AND p_caller = ANY (app.approval_step_candidates(p_ws, (SELECT e FROM jsonb_array_elements(x.step_plan) AS e
         WHERE (e ->> 'step_no')::integer = x.current_step)))
       AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
@@ -828,9 +880,11 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   SELECT EXISTS (SELECT 1 FROM app.post_variants AS v
       JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
-      JOIN app.approval_policies AS x ON x.workspace_id = v.workspace_id AND x.active
-        AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins))
-      WHERE v.workspace_id = p_ws AND v.id = p_variant AND (p_kind <> 'delete' OR x.deletes_need_approval))
+      WHERE v.workspace_id = p_ws AND v.id = p_variant AND CASE WHEN p_kind = 'publish'
+        THEN app.post_needs_approval(p_ws, p.id)
+        ELSE EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = v.workspace_id AND x.active
+          AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins))
+          AND (p_kind <> 'delete' OR x.deletes_need_approval)) END)
     INTO needed;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN needed;
@@ -851,8 +905,8 @@ DECLARE
   stuck integer;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT app.acting_user(p.author_id) INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post;
-  SELECT app.acting_user(f.created_by) INTO editor FROM app.post_versions AS f
+  SELECT p.author_id INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post;
+  SELECT f.created_by INTO editor FROM app.post_versions AS f
     WHERE f.workspace_id = p_ws AND f.id = p_version;
   FOR step IN SELECT e FROM jsonb_array_elements(p_plan) AS e LOOP
     IF NOT EXISTS (SELECT 1 FROM unnest(app.approval_step_candidates(p_ws, step)) AS c
@@ -964,8 +1018,8 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT app.acting_user(p.author_id) INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id;
-  SELECT app.acting_user(f.created_by), f.version_no INTO editor, vno FROM app.post_versions AS f
+  SELECT p.author_id INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id;
+  SELECT f.created_by, f.version_no INTO editor, vno FROM app.post_versions AS f
     WHERE f.workspace_id = p_ws AND f.id = req.version_id;
   SELECT ro.key INTO my_role FROM app.workspace_members AS wm JOIN app.roles AS ro ON ro.id = wm.role_id
     WHERE wm.workspace_id = p_ws AND wm.user_id = caller AND wm.status = 'active';
@@ -977,6 +1031,7 @@ BEGIN
 
   SELECT e INTO step FROM jsonb_array_elements(req.step_plan) AS e WHERE (e ->> 'step_no')::integer = req.current_step;
   in_step := CASE WHEN step ->> 'kind' = 'members' THEN step -> 'approvers' @> to_jsonb(caller::text)
+    WHEN step ->> 'kind' = 'owner_or_admin' THEN true
     ELSE my_role IS NOT DISTINCT FROM step ->> 'role_key' END;
   decided := EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws AND d.request_id = req.id
     AND d.step_no = req.current_step AND d.cycle = req.cycle AND d.decider_kind = 'member' AND d.decider_id = caller
@@ -1070,6 +1125,7 @@ BEGIN
   PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post ORDER BY v.id
     FOR NO KEY UPDATE;
   PERFORM app.approval_supersede(p_ws, p_post, p_locked, p_reason, 'publish');
+  PERFORM app.approval_supersede(p_ws, p_post, p_locked, p_reason, 'budget');
   SELECT v.frozen_version_id INTO version FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.frozen_version_id IS NOT NULL
       AND (v.id = ANY (p_moved) OR v.schedule_state = 'needs_approval')
@@ -1079,6 +1135,9 @@ BEGIN
       WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.frozen_version_id = version
         AND (v.id = ANY (p_moved) OR v.schedule_state = 'needs_approval') ORDER BY v.id);
     PERFORM app.approval_revoke_live(p_ws, everyone, 'publish', 'resubmitted');
+    PERFORM 1 FROM app.approval_grants AS g WHERE g.workspace_id = p_ws AND g.variant_id = ANY (everyone)
+      ORDER BY g.id FOR UPDATE;
+    PERFORM app.agent_budget_sync(p_ws, p_post);
     made := app.approval_submit(p_ws, p_post, version, 'publish', everyone, app.principal_id());
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -1175,6 +1234,7 @@ BEGIN
       WHERE m.workspace_id = p_ws AND m.status = 'active' AND app.approval_eligible(r.permissions)
         AND CASE p_step ->> 'kind'
           WHEN 'members' THEN m.user_id::text IN (SELECT jsonb_array_elements_text(p_step -> 'approvers'))
+          WHEN 'owner_or_admin' THEN app.admin_codes() <@ r.permissions
           ELSE r.id = (SELECT w.id FROM app.role_by_key(p_ws, p_step ->> 'role_key') AS w) END;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -1184,28 +1244,50 @@ $$;
 
 ALTER FUNCTION app.approval_step_candidates(p_ws uuid, p_step jsonb) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid) RETURNS uuid
+CREATE FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
-  origin text;
+  post record;
   pol record;
+  agent_id uuid;
+  agent_mode text;
+  covered boolean;
+  over_cap boolean;
+  req_kind text := p_kind;
+  pol_id uuid;
+  pol_ver integer := 1;
   plan jsonb;
   prints jsonb;
   made uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT p.origin INTO origin FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post;
+  SELECT p.origin, p.author_kind, p.origin_principal, p.budget_policy_id INTO post FROM app.posts AS p
+    WHERE p.workspace_id = p_ws AND p.id = p_post;
+  IF post.author_kind = 'service' AND post.origin_principal IS NOT NULL THEN
+    SELECT a.id, a.mode INTO agent_id, agent_mode FROM app.agent_policies AS a
+      WHERE a.workspace_id = p_ws AND (a.api_key_id = post.origin_principal OR a.oauth_grant_id = post.origin_principal);
+  END IF;
   SELECT x.id, x.version, x.deletes_need_approval INTO pol FROM app.approval_policies AS x
-    WHERE x.workspace_id = p_ws AND x.active AND (x.covered_origins IS NULL OR origin = ANY (x.covered_origins))
+    WHERE x.workspace_id = p_ws AND x.active AND (x.covered_origins IS NULL OR post.origin = ANY (x.covered_origins))
     FOR SHARE;
-  IF NOT FOUND OR (p_kind = 'delete' AND NOT pol.deletes_need_approval) THEN
+  covered := FOUND AND app.approval_covers(p_ws, p_post, p_kind);
+  over_cap := p_kind = 'publish' AND agent_id IS NOT NULL AND post.budget_policy_id IS NULL AND NOT p_budgeted
+    AND EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (p_variants)
+      AND v.schedule_state IN ('scheduled', 'needs_approval'));
+  IF NOT covered AND NOT over_cap AND NOT (coalesce(agent_mode = 'supervised', false) AND p_kind = 'publish') THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN NULL;
   END IF;
-  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('step_no', s.step_no, 'kind', s.kind,
+  IF over_cap OR NOT covered THEN
+    plan := jsonb_build_array(jsonb_build_object('step_no', 1, 'kind', 'owner_or_admin', 'min_approvals', 1));
+    req_kind := CASE WHEN over_cap THEN 'budget' ELSE p_kind END;
+  ELSE
+    pol_id := pol.id;
+    pol_ver := pol.version;
+    SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('step_no', s.step_no, 'kind', s.kind,
       'min_approvals', s.min_approvals, 'role_key', s.role_key)) || CASE WHEN s.kind = 'portal'
       THEN jsonb_build_object('contacts', coalesce((SELECT jsonb_agg(c.portal_contact_id ORDER BY c.portal_contact_id)
         FROM app.approval_step_portal_contacts AS c WHERE c.workspace_id = s.workspace_id AND c.step_id = s.id),
@@ -1214,6 +1296,7 @@ BEGIN
         FROM app.approval_step_approvers AS a WHERE a.workspace_id = s.workspace_id AND a.step_id = s.id),
         '[]'::jsonb)) END ORDER BY s.step_no) INTO plan
     FROM app.approval_policy_steps AS s WHERE s.workspace_id = p_ws AND s.policy_id = pol.id;
+  END IF;
   IF app.approval_no_eligible(p_ws, plan, p_post, p_version) IS NOT NULL THEN
     RAISE EXCEPTION 'approval: no_eligible_approver' USING ERRCODE = 'SH409';
   END IF;
@@ -1229,21 +1312,21 @@ BEGIN
       CASE WHEN p_kind = 'edit' THEN p_version END)) INTO prints FROM unnest(p_variants) AS v;
   BEGIN
     INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version, step_plan,
-        variant_fingerprints, requested_by)
-      VALUES (p_ws, p_post, p_version, p_kind, pol.id, pol.version, plan, prints, p_requested_by)
+        variant_fingerprints, requested_by, agent_policy_id)
+      VALUES (p_ws, p_post, p_version, req_kind, pol_id, pol_ver, plan, prints, p_requested_by, agent_id)
       RETURNING id INTO made;
   EXCEPTION WHEN unique_violation THEN
     RAISE EXCEPTION 'approval: request_already_open' USING ERRCODE = 'SH409';
   END;
   INSERT INTO app.outbox (workspace_id, type, payload)
-    VALUES (p_ws, 'approval.requested', jsonb_build_object('request_id', made, 'post_id', p_post, 'kind', p_kind));
+    VALUES (p_ws, 'approval.requested', jsonb_build_object('request_id', made, 'post_id', p_post, 'kind', req_kind));
   PERFORM app.approval_scope_rows(p_ws, p_post, p_version, plan -> 0);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN made;
 END
 $$;
 
-ALTER FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid) OWNER TO shoutory_definer;
+ALTER FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.approval_supersede(p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text DEFAULT NULL::text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1620,17 +1703,28 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.principal_id();
   note constant text := nullif(btrim(p_comment), '');
+  deciding text := 'member';
   done record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
+  IF NOT (p_ws = ANY (app.ws_ids())) THEN
+    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
+  END IF;
+  IF app.principal_kind() = 'service' THEN
+    PERFORM app.agent_gate(p_ws);
+    PERFORM app.agent_decider(p_ws, 'approvals:decide');
+    deciding := 'agent';
+  ELSIF app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
+  END IF;
+  IF caller IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
   END IF;
   IF p_decision IS NULL OR p_decision NOT IN ('approve', 'request_changes', 'reject')
      OR (p_decision = 'request_changes' AND note IS NULL) THEN
     RAISE EXCEPTION 'approval: refused' USING ERRCODE = '22023';
   END IF;
-  SELECT d.* INTO done FROM app.approval_decide(p_ws, p_request, 'member', caller, NULL, NULL, NULL, p_decision, note,
+  SELECT d.* INTO done FROM app.approval_decide(p_ws, p_request, deciding, caller, NULL, NULL, NULL, p_decision, note,
     p_providers) AS d;
   IF done.outcome <> 'stale_version' THEN
     PERFORM app.audit_insert('approval.decided', 'approval_request', p_request::text, p_request_id, p_ip,
@@ -3024,7 +3118,7 @@ CREATE TABLE app.approval_decisions (
     override boolean DEFAULT false NOT NULL,
     CONSTRAINT approval_decisions_comment_check CHECK ((char_length(comment) <= 2000)),
     CONSTRAINT approval_decisions_cycle_check CHECK ((cycle >= 0)),
-    CONSTRAINT approval_decisions_decider_kind_check CHECK ((decider_kind = ANY (ARRAY['member'::text, 'portal'::text]))),
+    CONSTRAINT approval_decisions_decider_kind_check CHECK ((decider_kind = ANY (ARRAY['member'::text, 'portal'::text, 'agent'::text, 'owner_budget_override'::text]))),
     CONSTRAINT approval_decisions_decision_check CHECK ((decision = ANY (ARRAY['approve'::text, 'request_changes'::text, 'reject'::text, 'comment'::text, 'undone'::text]))),
     CONSTRAINT approval_decisions_fingerprint_check CHECK ((char_length(fingerprint) <= 128)),
     CONSTRAINT approval_decisions_step_no_check CHECK (((step_no >= 1) AND (step_no <= 5)))
@@ -3100,7 +3194,7 @@ CREATE TABLE app.approval_requests (
     post_id uuid NOT NULL,
     version_id uuid NOT NULL,
     kind text NOT NULL,
-    policy_id uuid NOT NULL,
+    policy_id uuid,
     policy_version integer NOT NULL,
     step_plan jsonb NOT NULL,
     state text DEFAULT 'open'::text NOT NULL,
@@ -3111,10 +3205,12 @@ CREATE TABLE app.approval_requests (
     requested_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    agent_policy_id uuid,
+    CONSTRAINT approval_requests_policy_origin_check CHECK (((state <> 'open'::text) OR (policy_id IS NOT NULL) OR (kind = 'budget'::text) OR (agent_policy_id IS NOT NULL))),
     CONSTRAINT approval_requests_closed_reason_check CHECK ((char_length(closed_reason) <= 64)),
     CONSTRAINT approval_requests_current_step_check CHECK (((current_step >= 1) AND (current_step <= 5))),
     CONSTRAINT approval_requests_cycle_check CHECK ((cycle >= 0)),
-    CONSTRAINT approval_requests_kind_check CHECK ((kind = ANY (ARRAY['publish'::text, 'edit'::text, 'delete'::text]))),
+    CONSTRAINT approval_requests_kind_check CHECK ((kind = ANY (ARRAY['publish'::text, 'edit'::text, 'delete'::text, 'budget'::text]))),
     CONSTRAINT approval_requests_policy_version_check CHECK ((policy_version > 0)),
     CONSTRAINT approval_requests_state_check CHECK ((state = ANY (ARRAY['open'::text, 'approved'::text, 'changes_requested'::text, 'withdrawn'::text, 'invalidated'::text, 'no_eligible_approver'::text]))),
     CONSTRAINT approval_requests_step_plan_check CHECK (((jsonb_typeof(step_plan) = 'array'::text) AND (octet_length((step_plan)::text) <= 65536))),
@@ -3724,9 +3820,9 @@ GRANT ALL ON FUNCTION app.approval_bulk_decide(p_ws uuid, p_requests uuid[], p_r
 
 REVOKE ALL ON FUNCTION app.approval_consume_grant(p_ws uuid, p_grant uuid, p_operation uuid) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.approval_covers(p_ws uuid, p_origin text) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_origin text) TO shoutory_app;
-GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_origin text) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) TO shoutory_app;
+GRANT ALL ON FUNCTION app.approval_covers(p_ws uuid, p_post uuid, p_kind text) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.approval_deactivate_apply(p_ws uuid) FROM PUBLIC;
 
@@ -3738,6 +3834,8 @@ REVOKE ALL ON FUNCTION app.approval_decide(p_ws uuid, p_request uuid, p_kind tex
 REVOKE ALL ON FUNCTION app.approval_eligible(perms text[]) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_finalize(p_ws uuid, p_request uuid, p_providers jsonb) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.approval_finalize_publish(p_ws uuid, p_request uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_fingerprint_for(p_ws uuid, p_variant uuid, p_kind text, p_version uuid) FROM PUBLIC;
 
@@ -3782,7 +3880,7 @@ REVOKE ALL ON FUNCTION app.approval_scope_rows(p_ws uuid, p_post uuid, p_version
 
 REVOKE ALL ON FUNCTION app.approval_step_candidates(p_ws uuid, p_step jsonb) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_supersede(p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text) FROM PUBLIC;
 

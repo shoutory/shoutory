@@ -36,6 +36,7 @@ import { registerQueue } from "./routes/admin/queue.js";
 import { registerStorageCheck } from "./routes/admin/storage-check.js";
 import { registerSystem } from "./routes/admin/system.js";
 import { registerAllClients } from "./routes/all-clients/all-clients.js";
+import { registerAgentPolicies } from "./routes/api-keys/agent-policies.js";
 import { registerApiKeys } from "./routes/api-keys/api-keys.js";
 import { registerApprovalPolicy } from "./routes/approval/policy.js";
 import { registerApprovalRequests } from "./routes/approval/requests.js";
@@ -302,6 +303,7 @@ function registerPlanningRoutes(
   registerEvergreen(app, providers, options);
   registerApprovalPolicy(app, options.auth);
   registerApprovalRequests(app, options.auth, providers);
+  registerAgentPolicies(app, options.auth, options.now ?? Date.now);
   registerPortalOpen(app, options.auth, options.pool);
   registerShareOpen(app, options.auth, options.pool);
   registerShareView(app, options.pool);

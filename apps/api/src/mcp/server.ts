@@ -13,6 +13,7 @@ import { Call, failureOfRefusal, type McpDeps } from "./call.js";
 import { registerPrompts } from "./prompts.js";
 import { failure, ok, ToolFailure } from "./result.js";
 import type { ToolDef } from "./tool.js";
+import { APPROVAL_TOOLS } from "./tools-approvals.js";
 import { CONTEXT_TOOLS } from "./tools-context.js";
 import { FIND_TOOLS } from "./tools-find.js";
 import { POST_TOOLS } from "./tools-posts.js";
@@ -39,7 +40,7 @@ const ICON = {
   mimeType: "image/svg+xml",
 };
 
-const TOOLS: readonly ToolDef[] = [...FIND_TOOLS, ...POST_TOOLS, ...CONTEXT_TOOLS];
+const TOOLS: readonly ToolDef[] = [...FIND_TOOLS, ...POST_TOOLS, ...CONTEXT_TOOLS, ...APPROVAL_TOOLS];
 
 // The SDK only advertises the shape: each tool checks its own input, so a refusal is one of the closed codes.
 function advertised(schema: z.ZodObject, io: "input" | "output"): StandardSchemaWithJSON {

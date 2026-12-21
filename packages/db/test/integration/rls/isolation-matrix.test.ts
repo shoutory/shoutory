@@ -273,6 +273,28 @@ REGISTRY["app.oauth_workspace_grants"] = {
   ],
   insertForB: () => grantRow(WB, "matrix-client-1"),
 };
+const AGENT_POLICY_A = randomUUID();
+const AGENT_POLICY_B = randomUUID();
+const agentPolicyRow = (id: string, workspace: string, key: string) =>
+  `INSERT INTO app.agent_policies (id, workspace_id, api_key_id, mode, daily_post_cap, allowed_kinds)
+   VALUES ('${id}', '${workspace}', '${key}', 'bounded', 3, '{create_draft}')`;
+REGISTRY["app.agent_policies"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [agentPolicyRow(AGENT_POLICY_A, WA, KA), agentPolicyRow(AGENT_POLICY_B, WB, KB)],
+  insertForB: () => agentPolicyRow(randomUUID(), WB, KB),
+};
+const counterRow = (workspace: string, policy: string, day: string) =>
+  `INSERT INTO app.agent_budget_counters (workspace_id, policy_id, day, posts_used)
+   VALUES ('${workspace}', '${policy}', '${day}', 1)`;
+REGISTRY["app.agent_budget_counters"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [counterRow(WA, AGENT_POLICY_A, "2026-01-01"), counterRow(WB, AGENT_POLICY_B, "2026-01-01")],
+  insertForB: () => counterRow(WB, AGENT_POLICY_B, "2026-01-02"),
+};
 const CA = randomUUID();
 const CB = randomUUID();
 const channelRow = (id: string, workspace: string, account: string) =>
@@ -1215,6 +1237,8 @@ const SEED_ORDER = [
   "app.api_keys",
   "app.api_key_workspaces",
   "app.oauth_workspace_grants",
+  "app.agent_policies",
+  "app.agent_budget_counters",
   "app.channels",
   "app.channel_capability_snapshots",
   "app.sync_cursors",

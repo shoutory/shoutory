@@ -207,7 +207,11 @@ function registerDecide(
   defineRoute(app, {
     method: "post",
     path: `${BASE}/decide`,
-    policy: "session",
+    policy: "either",
+    scope: "approvals:decide",
+    publicApi: true,
+    idempotent: "store",
+    output: z.object(decideAnswer.shape),
     access: VIEW,
     params,
     body: decideInput,

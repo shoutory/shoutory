@@ -790,6 +790,8 @@ export const posts = app.table("posts", {
   campaignId: uuid("campaign_id"),
   evergreenItemId: uuid("evergreen_item_id"),
   originPrincipal: uuid("origin_principal"),
+  budgetPolicyId: uuid("budget_policy_id"),
+  budgetDay: date("budget_day"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -1124,7 +1126,7 @@ export const approvalRequests = app.table("approval_requests", {
   postId: uuid("post_id").notNull(),
   versionId: uuid("version_id").notNull(),
   kind: text("kind").notNull(),
-  policyId: uuid("policy_id").notNull(),
+  policyId: uuid("policy_id"),
   policyVersion: integer("policy_version").notNull(),
   stepPlan: jsonb("step_plan").notNull(),
   state: text("state").notNull().default("open"),
@@ -1135,6 +1137,7 @@ export const approvalRequests = app.table("approval_requests", {
   requestedBy: uuid("requested_by").notNull(),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+  agentPolicyId: uuid("agent_policy_id"),
 });
 
 export const approvalDecisions = app.table("approval_decisions", {
