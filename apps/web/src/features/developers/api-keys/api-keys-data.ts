@@ -41,7 +41,15 @@ export const SCOPE_GROUPS: readonly { id: string; title: MessageDescriptor; scop
   {
     id: "read",
     title: msg({ id: "api_keys.group.read", message: "Read" }),
-    scopes: ["posts:read", "channels:read", "inbox:read", "inbox:read_dm", "analytics:read", "requests:read"],
+    scopes: [
+      "posts:read",
+      "channels:read",
+      "media:read",
+      "inbox:read",
+      "inbox:read_dm",
+      "analytics:read",
+      "requests:read",
+    ],
   },
   {
     id: "write",
@@ -58,6 +66,7 @@ export const SCOPE_GROUPS: readonly { id: string; title: MessageDescriptor; scop
 export const SCOPE_NAMES: Record<Scope, MessageDescriptor> = {
   "posts:read": msg({ id: "api_keys.scope.posts_read", message: "Read posts" }),
   "channels:read": msg({ id: "api_keys.scope.channels_read", message: "Read channels" }),
+  "media:read": msg({ id: "api_keys.scope.media_read", message: "Read the media library" }),
   "inbox:read": msg({ id: "api_keys.scope.inbox_read", message: "Read the inbox" }),
   "inbox:read_dm": msg({ id: "api_keys.scope.inbox_read_dm", message: "Read direct messages" }),
   "analytics:read": msg({ id: "api_keys.scope.analytics_read", message: "Read analytics" }),

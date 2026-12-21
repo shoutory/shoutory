@@ -118,6 +118,7 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |
+| `app.media_upload_links` | `content` |
 | `app.operations` | `content` |
 | `app.operation_attempts` | `content` |
 | `app.operation_media` | `content` |

@@ -26,7 +26,7 @@ $$;
 
 ALTER FUNCTION app.api_log_instance_read(max_rows integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea DEFAULT NULL) RETURNS void
+CREATE FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea DEFAULT NULL, tool text DEFAULT NULL) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -36,9 +36,9 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'api_log_write', true);
   IF api_log_write.workspace_id IS NULL THEN
-    INSERT INTO app.api_request_log_instance (principal_kind, principal_id, route, method, status, duration_ms, request_id)
+    INSERT INTO app.api_request_log_instance (principal_kind, principal_id, route, method, status, duration_ms, request_id, tool)
       VALUES (api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route, api_log_write.method,
-        api_log_write.status, api_log_write.duration_ms, api_log_write.request_id);
+        api_log_write.status, api_log_write.duration_ms, api_log_write.request_id, api_log_write.tool);
   ELSE
     IF api_log_write.principal_kind = 'user' AND api_log_write.principal_id IS NOT NULL THEN
       live := app.api_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
@@ -50,16 +50,16 @@ BEGIN
       RAISE EXCEPTION 'api_log_write: refused' USING ERRCODE = '42501';
     END IF;
     INSERT INTO app.api_request_log (workspace_id, principal_kind, principal_id, route, method, status, duration_ms,
-        request_id, idempotency_key_sha256)
+        request_id, idempotency_key_sha256, tool)
       VALUES (api_log_write.workspace_id, api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route,
         api_log_write.method, api_log_write.status, api_log_write.duration_ms, api_log_write.request_id,
-        api_log_write.idempotency_key_sha256);
+        api_log_write.idempotency_key_sha256, api_log_write.tool);
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea, tool text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.api_rank(ws uuid, who uuid) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -115,6 +115,25 @@ $$;
 
 ALTER FUNCTION app.api_key_tier(ws uuid, key uuid) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.api_key_workspaces_of(key uuid) RETURNS TABLE(workspace_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_rank', true);
+  RETURN QUERY
+    SELECT kw.workspace_id FROM app.api_key_workspaces AS kw
+      WHERE kw.api_key_id = api_key_workspaces_of.key
+        AND EXISTS (SELECT 1 FROM app.api_key_access(api_key_workspaces_of.key, kw.workspace_id))
+      ORDER BY kw.workspace_id;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.api_key_workspaces_of(key uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) RETURNS TABLE(outcome text, holder uuid, response_status integer, response_body jsonb, response_headers jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -138,8 +157,9 @@ BEGIN
   IF held = 0 THEN
     RAISE EXCEPTION 'idem_begin: refused' USING ERRCODE = '42501';
   END IF;
-  INSERT INTO app.idempotency_keys (workspace_id, principal_kind, principal_id, key, request_hash, holder)
-    VALUES (idem_begin.workspace_id, kind, who, idem_begin.key, idem_begin.request_hash, token)
+  INSERT INTO app.idempotency_keys (workspace_id, principal_kind, principal_id, key, request_hash, holder, expires_at)
+    VALUES (idem_begin.workspace_id, kind, who, idem_begin.key, idem_begin.request_hash, token,
+      stamp + CASE WHEN idem_begin.key LIKE 'fb:%' THEN interval '10 minutes' ELSE interval '24 hours' END)
     ON CONFLICT ON CONSTRAINT idempotency_keys_pkey DO NOTHING;
   GET DIAGNOSTICS made = ROW_COUNT;
   IF made = 1 THEN
@@ -157,7 +177,8 @@ BEGIN
     ELSIF seen.expires_at <= stamp OR (seen.state = 'in_flight' AND seen.in_flight_until <= stamp) THEN
       UPDATE app.idempotency_keys AS k SET request_hash = idem_begin.request_hash, state = 'in_flight',
           holder = token, in_flight_until = stamp + interval '120 seconds', response_status = NULL,
-          response_body = NULL, response_headers = '{}'::jsonb, expires_at = stamp + interval '24 hours'
+          response_body = NULL, response_headers = '{}'::jsonb,
+          expires_at = stamp + CASE WHEN idem_begin.key LIKE 'fb:%' THEN interval '10 minutes' ELSE interval '24 hours' END
         WHERE k.workspace_id = idem_begin.workspace_id AND k.principal_kind = kind AND k.principal_id = who
           AND k.key = idem_begin.key;
       outcome := 'started';
@@ -254,6 +275,7 @@ CREATE FUNCTION app.api_key_scope_permissions(scopes text[]) RETURNS text[]
       ('posts:delete', 'posts.edit'),
       ('drafts:create', 'posts.edit'), ('drafts:create', 'library.edit'),
       ('channels:read', 'channels.view'),
+      ('media:read', 'library.view'),
       ('channels:manage', 'channels.manage'),
       ('webhooks:manage', 'developers.manage'),
       ('requests:read', 'developers.manage'),
@@ -571,6 +593,26 @@ $$;
 
 ALTER FUNCTION app.oauth_grant_rank(ws uuid, grant_id uuid) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.oauth_grant_tier(ws uuid, grant_id uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  have integer := 0;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'api_rank', true);
+  IF EXISTS (SELECT 1 FROM app.oauth_grant_access(oauth_grant_tier.grant_id, oauth_grant_tier.ws)) THEN
+    SELECT app.tenancy_rank(oauth_grant_tier.ws, g.user_id) INTO have
+      FROM app.oauth_workspace_grants AS g WHERE g.id = oauth_grant_tier.grant_id;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN coalesce(have, 0);
+END
+$$;
+
+ALTER FUNCTION app.oauth_grant_tier(ws uuid, grant_id uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.oauth_tokens_end(p_client text, p_user uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -787,6 +829,52 @@ END
 $$;
 
 ALTER FUNCTION app.oauth_access(token_hash text, ws uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.oauth_token_live(token_hash text) RETURNS TABLE(client_id text, user_id uuid, scopes text[], resources text[])
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'oauth_token_live', true);
+  RETURN QUERY
+    SELECT a.client_id, a.user_id, a.scopes, a.resources
+      FROM auth.oauth_access_token AS a
+      JOIN auth.oauth_client AS c ON c.client_id = a.client_id
+      WHERE a.token = oauth_token_live.token_hash AND a.revoked IS NULL
+        AND a.expires_at IS NOT NULL AND a.expires_at > clock_timestamp()
+        AND a.user_id IS NOT NULL AND c.disabled IS NOT TRUE AND NOT app.user_suspended(a.user_id);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.oauth_token_live(token_hash text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.oauth_grant_workspaces(token_hash text) RETURNS TABLE(workspace_id uuid, grant_id uuid, scopes text[])
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'oauth_grant_workspaces', true);
+  RETURN QUERY
+    SELECT g.workspace_id, g.id, ARRAY(SELECT s FROM unnest(t.scopes) AS s WHERE s = ANY (g.scopes))
+      FROM auth.oauth_access_token AS t
+      JOIN auth.oauth_client AS c ON c.client_id = t.client_id
+      JOIN app.oauth_workspace_grants AS g ON g.client_id = t.client_id AND g.user_id = t.user_id
+      WHERE t.token = oauth_grant_workspaces.token_hash AND t.revoked IS NULL
+        AND t.expires_at IS NOT NULL AND t.expires_at > clock_timestamp()
+        AND t.user_id IS NOT NULL AND c.disabled IS NOT TRUE AND NOT app.user_suspended(t.user_id)
+        AND g.revoked_at IS NULL
+        AND EXISTS (SELECT 1 FROM app.oauth_grant_access(g.id, g.workspace_id))
+      ORDER BY g.workspace_id;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.oauth_grant_workspaces(token_hash text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.oauth_client_display(p_client_id text) RETURNS TABLE(name text, uri text, icon text, verified boolean, registration_kind text, first_redirect text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1041,7 +1129,7 @@ CREATE TABLE app.api_keys (
     CONSTRAINT api_keys_never_expires_reason_check CHECK (((never_expires_reason IS NULL) OR ((char_length(never_expires_reason) >= 1) AND (char_length(never_expires_reason) <= 500)))),
     CONSTRAINT api_keys_public_id_check CHECK ((public_id ~ '^[A-Z0-9]{16}$'::text)),
     CONSTRAINT api_keys_secret_hmac_check CHECK ((octet_length(secret_hmac) = 32)),
-    CONSTRAINT api_keys_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text]))),
+    CONSTRAINT api_keys_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text, 'media:read'::text]))),
     CONSTRAINT api_keys_expiry_or_reason CHECK (((expires_at IS NOT NULL) OR (never_expires_reason IS NOT NULL)))
 );
 
@@ -1068,7 +1156,7 @@ CREATE TABLE app.oauth_workspace_grants (
     granted_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
-    CONSTRAINT oauth_workspace_grants_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text, 'offline_access'::text])))
+    CONSTRAINT oauth_workspace_grants_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text, 'media:read'::text, 'offline_access'::text])))
 );
 
 ALTER TABLE ONLY app.oauth_workspace_grants FORCE ROW LEVEL SECURITY;
@@ -1089,6 +1177,8 @@ CREATE TABLE app.api_request_log (
     duration_ms integer NOT NULL,
     request_id text NOT NULL,
     idempotency_key_sha256 bytea,
+    tool text,
+    CONSTRAINT api_request_log_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text])))),
     CONSTRAINT api_request_log_idempotency_key_sha256_check CHECK (((idempotency_key_sha256 IS NULL) OR (octet_length(idempotency_key_sha256) = 32))),
     CONSTRAINT api_request_log_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
@@ -1113,6 +1203,8 @@ CREATE TABLE app.api_request_log_instance (
     status integer NOT NULL,
     duration_ms integer NOT NULL,
     request_id text NOT NULL,
+    tool text,
+    CONSTRAINT api_request_log_instance_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text])))),
     CONSTRAINT api_request_log_instance_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_instance_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
     CONSTRAINT api_request_log_instance_principal_check CHECK (((principal_kind IS NULL) = (principal_id IS NULL))),
@@ -1205,14 +1297,17 @@ CREATE POLICY w_select ON app.api_request_log FOR SELECT TO shoutory_app, shouto
 REVOKE ALL ON FUNCTION app.api_log_instance_read(max_rows integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.api_log_instance_read(max_rows integer) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea, tool text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.api_log_write(principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea, tool text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.api_rank(ws uuid, who uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.api_key_rank(ws uuid, key uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.api_key_tier(ws uuid, key uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.api_key_workspaces_of(key uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.api_key_workspaces_of(key uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.idem_begin(workspace_id uuid, key text, request_hash bytea) TO shoutory_app;
@@ -1247,6 +1342,8 @@ REVOKE ALL ON FUNCTION app.oauth_grant_access(grant_id uuid, ws uuid) FROM PUBLI
 
 REVOKE ALL ON FUNCTION app.oauth_grant_rank(ws uuid, grant_id uuid) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.oauth_grant_tier(ws uuid, grant_id uuid) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.oauth_tokens_end(p_client text, p_user uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.grant_workspace_consent(p_client_id text, p_workspace_ids uuid[], p_scopes text[], p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
@@ -1262,6 +1359,12 @@ REVOKE ALL ON FUNCTION app.revoke_member_oauth_grants(p_user uuid, p_ws uuid, p_
 
 REVOKE ALL ON FUNCTION app.oauth_access(token_hash text, ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.oauth_access(token_hash text, ws uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.oauth_token_live(token_hash text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_token_live(token_hash text) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.oauth_grant_workspaces(token_hash text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_grant_workspaces(token_hash text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.oauth_client_display(p_client_id text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.oauth_client_display(p_client_id text) TO shoutory_app;

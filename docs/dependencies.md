@@ -688,6 +688,17 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
   defined with, such as the hidden-page and back-forward-cache cases); Lighthouse (a second tool for a lab score with its own
   throttling model).
 
+## @modelcontextprotocol/server 2.4.0
+
+- Used for: the `/mcp` endpoint of the API: the per-request Streamable HTTP handler (`createMcpHandler`), the tool registry and
+  the protocol envelope of the 2026-07-28 revision with the 2025-11-25 stateless leg. Server only; it holds no state between
+  requests and opens no stream.
+- Licence: Apache-2.0, on the allowlist. Published 2026-10-23, more than 14 days before adoption. Its dependencies are `zod`
+  (already pinned) and `@modelcontextprotocol/core` of the same version.
+- Advisories: none read at adoption (to be re-read at each upgrade).
+- Rejected: `@modelcontextprotocol/sdk` 1.x (no 2026-07-28 envelope and no per-request handler); a hand-written JSON-RPC and
+  Streamable HTTP layer (protocol code is infrastructure we do not reinvent).
+
 ## k6 2.4.0 (a container image, not an npm package)
 
 - Used for: the breakpoint scenarios of the measurement run. It runs as the image `grafana/k6` pinned by digest in the

@@ -159,18 +159,20 @@ const DEFINERS: Definer[] = [
   { name: "bucket_policy", args: "scope text", callers: ["shoutory_auth"] },
   {
     name: "api_log_write",
-    args: "principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea",
+    args: "principal_kind text, principal_id uuid, workspace_id uuid, route text, method text, status integer, duration_ms integer, request_id text, idempotency_key_sha256 bytea, tool text",
     callers: ["shoutory_app"],
   },
   { name: "api_log_instance_read", args: "max_rows integer", callers: ["shoutory_app"] },
   { name: "api_rank", args: "ws uuid, who uuid", callers: [] },
   { name: "api_key_rank", args: "ws uuid, key uuid", callers: [] },
   { name: "api_key_tier", args: "ws uuid, key uuid", callers: [] },
+  { name: "api_key_workspaces_of", args: "key uuid", callers: ["shoutory_app"] },
   { name: "acting_user", args: "actor uuid", callers: [] },
   { name: "api_keys_revoke_orphaned", args: "p_user uuid, p_ws uuid", callers: [] },
   { name: "api_keys_revoke_all", args: "p_user uuid, p_org uuid", callers: [] },
   { name: "oauth_grant_access", args: "grant_id uuid, ws uuid", callers: [], helper: true },
   { name: "oauth_grant_rank", args: "ws uuid, grant_id uuid", callers: [] },
+  { name: "oauth_grant_tier", args: "ws uuid, grant_id uuid", callers: [] },
   { name: "oauth_tokens_end", args: "p_client text, p_user uuid", callers: [] },
   { name: "revoke_member_oauth_grants", args: "p_user uuid, p_ws uuid, p_org uuid", callers: [] },
   {
@@ -189,6 +191,8 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "oauth_access", args: "token_hash text, ws uuid", callers: ["shoutory_app"] },
+  { name: "oauth_token_live", args: "token_hash text", callers: ["shoutory_app"] },
+  { name: "oauth_grant_workspaces", args: "token_hash text", callers: ["shoutory_app"] },
   { name: "oauth_client_display", args: "p_client_id text", callers: ["shoutory_app"] },
   { name: "oauth_app_reserve", args: "p_ws uuid", callers: ["shoutory_app"] },
   {
@@ -1537,6 +1541,12 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, asset_id uuid, upload_id text, digest bytea, byte_size bigint",
     callers: ["shoutory_app"],
   },
+  {
+    name: "media_upload_link_set",
+    args: "workspace_id uuid, asset_id uuid, link_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "media_upload_link_take", args: "link_hmac bytea", callers: ["shoutory_app"] },
   { name: "media_object_removed", args: "workspace_id uuid, asset_id uuid", callers: ["shoutory_worker"] },
   {
     name: "media_gc_candidates",
@@ -1707,7 +1717,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "post_create",
-    args: "workspace_id uuid, snapshot jsonb, snapshot_hash bytea",
+    args: "workspace_id uuid, snapshot jsonb, snapshot_hash bytea, origin_hint text",
     callers: ["shoutory_app"],
   },
   {

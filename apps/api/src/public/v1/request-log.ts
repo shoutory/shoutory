@@ -23,6 +23,8 @@ interface Entry {
   readonly durationMs: number;
   /** The `Idempotency-Key` the request sent; only its SHA-256 is written. */
   readonly idempotencyKey?: string | undefined;
+  /** The registry name of the MCP tool a `tools/call` ran; the database refuses any other value. */
+  readonly tool?: string | undefined;
 }
 
 export interface RequestLog {
@@ -52,7 +54,7 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
       }
       const principal = entry.keyId ?? entry.userId;
       const kind = entry.keyId === undefined ? "user" : "service";
-      const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
+      const write = pool.query("SELECT app.api_log_write($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", [
         principal === undefined ? null : kind,
         principal ?? null,
         entry.workspaceId ?? null,
@@ -64,6 +66,7 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
         entry.idempotencyKey === undefined
           ? null
           : createHash("sha256").update(entry.idempotencyKey).digest(),
+        entry.tool ?? null,
       ]);
       const ended: Promise<void> = write
         .then(
@@ -101,5 +104,6 @@ export const logRequests =
       status: c.res.status,
       durationMs: Math.round(performance.now() - started),
       idempotencyKey: c.req.header("idempotency-key"),
+      tool: c.get("tool"),
     });
   };

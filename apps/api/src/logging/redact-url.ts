@@ -10,6 +10,7 @@ const PATH_PREFIXES: ReadonlySet<string> = new Set([
   "invite",
   "unsubscribe",
   "signed",
+  "uploads",
 ]);
 // Also the names a public API route refuses in a URL.
 export const QUERY_KEYS: ReadonlySet<string> = new Set([

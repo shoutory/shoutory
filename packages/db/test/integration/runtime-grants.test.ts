@@ -55,6 +55,7 @@ const EXACT: Record<string, Record<string, string[]>> = {
   media_assets: { shoutory_app: READ, shoutory_worker: READ },
   media_uploads: { shoutory_app: READ, shoutory_worker: READ },
   media_derivatives: { shoutory_app: READ, shoutory_worker: READ },
+  media_upload_links: {},
   posts: { shoutory_app: READ, shoutory_worker: READ },
   post_versions: { shoutory_app: READ, shoutory_worker: READ },
   post_variants: { shoutory_app: READ, shoutory_worker: READ },

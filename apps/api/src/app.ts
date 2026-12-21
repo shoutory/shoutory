@@ -22,6 +22,7 @@ import type { FeedFetch } from "./feeds/read.js";
 import { registerHealth } from "./health/health.js";
 import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
+import { registerMcp } from "./mcp/server.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
 import { createCursorCodec } from "./public/v1/pagination.js";
 import type { EventHub } from "./realtime/hub.js";
@@ -283,6 +284,13 @@ function registerPlanningRoutes(
     ? { fetch: options.shortenerFetch, keys: options.keys, logger: options.logger }
     : undefined;
   registerPosts(app, providers, { ...options, links });
+  registerMcp(app, {
+    providers,
+    mediaCap: options.mediaWorkspaceMaxBytes ?? null,
+    links,
+    ipHmac: options.auth.ipHmac,
+    now: () => new Date(options.now?.() ?? Date.now()),
+  });
   registerQueues(app, providers, options);
   registerQueuePost(app, providers, { ...options, links });
   registerRecurrence(app, providers, options);

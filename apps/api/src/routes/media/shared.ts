@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
-import type { StorageDriver } from "@shoutory/core/storage";
+import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
@@ -138,4 +139,57 @@ export async function markUploaded(
     if (now.state === "pending_upload") throw error;
     return settled(storage, workspaceId, now, scoped);
   }
+}
+
+function hashing(source: ReadableStream<Uint8Array>) {
+  const hash = createHash("sha256");
+  let size = 0;
+  let done: string | undefined;
+  const stream = source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        hash.update(chunk);
+        size += chunk.length;
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { stream, size: () => size, digest: () => (done ??= hash.digest("hex")) };
+}
+
+/**
+ * A put that found the object, or whose outcome is unknown (the answer was lost), counts when storage holds exactly the
+ * bytes that were streamed: the same size and sha256, which the client never supplies. Anything else is a conflict, and
+ * an unknown outcome with no object stays the storage failure it was.
+ */
+async function settleWrite(
+  storage: StorageDriver,
+  key: string,
+  bytes: ReturnType<typeof hashing>,
+  cause: StorageError,
+): Promise<void> {
+  const head = await storage.head(key);
+  if (head === null) throw cause;
+  if (head.size === bytes.size() && head.sha256 === bytes.digest()) return;
+  throw conflict("different_bytes");
+}
+
+/** Stores the bytes of an original and answers the size and sha256 of what was streamed. */
+export async function storeOriginal(
+  storage: StorageDriver,
+  key: string,
+  body: ReadableStream<Uint8Array>,
+  declared: number,
+): Promise<{ sha256: string; size: number }> {
+  const bytes = hashing(body);
+  try {
+    await storage.put(key, bytes.stream, declared, { ifAbsent: true });
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error;
+    if (error.kind === "too_large")
+      throw new Refusal("payload_too_large", "the body is longer than it declares", { cause: error });
+    if (error.kind !== "exists" && error.kind !== "failed") throw error;
+    await settleWrite(storage, key, bytes, error);
+  }
+  return { sha256: bytes.digest(), size: bytes.size() };
 }

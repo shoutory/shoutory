@@ -47,7 +47,7 @@ interface Plan {
 }
 
 // The instants the definer may take from: the member's date, the one slot named, or the free slots in order.
-async function planOf(
+export async function planOf(
   tx: TenantTx,
   args: { workspaceId: string; postId: string; given: Given; at: Date; from: Date },
 ): Promise<Plan> {
@@ -72,7 +72,7 @@ interface Allocation {
   picked: string[];
 }
 
-async function allocate(
+export async function allocate(
   tx: TenantTx,
   args: { workspaceId: string; given: Given; postId: string; plan: Plan; lead: number; version: string },
 ): Promise<Allocation> {

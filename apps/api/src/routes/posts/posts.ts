@@ -10,7 +10,7 @@ import type { Throttle } from "../../auth/throttle.js";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { PageResult } from "../../public/v1/envelope.js";
-import { type App, type AppEnv, defineRoute, EDIT } from "../define-route.js";
+import { type App, type AppEnv, callOrigin, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText, signedPageQuery } from "../input.js";
 import { registerDuplicate } from "./duplicate.js";
@@ -55,10 +55,11 @@ function registerCreate(app: App, providers: Providers, now: () => Date): void {
     status: 201,
     handler: async ({ c, tx, scope, body }) => {
       const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, body.draft, providers, now());
-      const made = await callDefiner(tx, "SELECT * FROM app.post_create($1, $2::jsonb, $3)", [
+      const made = await callDefiner(tx, "SELECT * FROM app.post_create($1, $2::jsonb, $3, $4)", [
         scope.workspaceId,
         JSON.stringify(snapshot),
         hash,
+        callOrigin() ?? null,
       ]);
       c.header("ETag", `"${made.version_id}"`);
       c.header("Location", `${BASE.replace("{workspace_id}", scope.workspaceId)}/${made.post_id}`);
@@ -146,6 +147,7 @@ const listQuery = signedPageQuery.extend({
   labels: idList,
   campaigns: idList,
   q: searchText().optional(),
+  changed_since: z.iso.datetime({ offset: true }).optional(),
 });
 
 // One row per post: the excerpt comes from the current version's draft, and a target carries only its schedule facts,
@@ -176,6 +178,7 @@ const LIST_POSTS = `
     AND ($6::uuid[] IS NULL OR p.campaign_id = ANY ($6))
     AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM app.post_variants AS m
       WHERE m.workspace_id = p.workspace_id AND m.post_id = p.id AND ${foldedMatch("$7", "m.search_text")}))
+    AND ($8::timestamptz IS NULL OR p.updated_at > $8)
   ORDER BY p.updated_at DESC, p.id DESC
   LIMIT $2`;
 
@@ -187,6 +190,7 @@ interface PostsPage {
   readonly labels?: string[] | undefined;
   readonly campaigns?: string[] | undefined;
   readonly q?: string | undefined;
+  readonly changed_since?: string | undefined;
 }
 
 export async function readPostsPage(tx: TenantTx, workspace: string, page: PostsPage) {
@@ -198,6 +202,7 @@ export async function readPostsPage(tx: TenantTx, workspace: string, page: Posts
     page.labels ?? null,
     page.campaigns ?? null,
     page.q ?? null,
+    page.changed_since ?? null,
   ]);
   return found.rows;
 }

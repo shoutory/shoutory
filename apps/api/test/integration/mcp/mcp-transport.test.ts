@@ -1,0 +1,263 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  call,
+  keyFor,
+  type McpWorld,
+  rpc,
+  SCOPE_OF,
+  startMcpWorld,
+  TOOLS,
+  WORKSPACELESS,
+} from "../../support/mcp-world.js";
+
+interface Descriptor {
+  name: string;
+  title?: string;
+  description: string;
+  annotations?: Record<string, unknown>;
+  inputSchema: { properties?: Record<string, unknown>; required?: string[]; additionalProperties?: boolean };
+  outputSchema?: { properties?: Record<string, unknown> };
+  _meta?: { securitySchemes?: { type: string; scopes: string[] }[] };
+}
+interface Result {
+  tools?: Descriptor[];
+  ttlMs?: number;
+  cacheScope?: string;
+  capabilities?: { tools?: { listChanged?: boolean }; subscriptions?: unknown };
+  instructions?: string;
+  _meta?: { "io.modelcontextprotocol/serverInfo"?: { icons?: unknown[] } };
+}
+
+let w: McpWorld;
+let reader: string;
+beforeAll(async () => {
+  w = await startMcpWorld();
+  reader = (await keyFor(w, ["posts:read", "channels:read"])).key;
+}, 120_000);
+afterAll(() => w.fx.close());
+
+const resultOf = async (answer: Response): Promise<Result | undefined> =>
+  ((await answer.json().catch(() => ({}))) as { result?: Result }).result;
+const discover = async () => resultOf(await rpc(w, "server/discover", {}, { auth: reader }));
+const tools = async (): Promise<Descriptor[]> =>
+  (await resultOf(await rpc(w, "tools/list", {}, { auth: reader })))?.tools ?? [];
+const names = (list: Descriptor[]) => list.map((tool) => tool.name);
+const on = (path: string) => `https://app.example.test${path}`;
+
+describe("the credential at the door of /mcp", () => {
+  it.each([
+    ["no credential", undefined],
+    ["a malformed credential", "not-a-credential"],
+  ])("answers 401 with resource_metadata for %s, never a 200", async (_name, auth) => {
+    const answer = await rpc(w, "tools/list", {}, auth === undefined ? {} : { auth });
+    expect(answer.status).toBe(401);
+    expect(answer.headers.get("www-authenticate")).toContain(
+      'resource_metadata="https://app.example.test/.well-known/oauth-protected-resource/mcp"',
+    );
+  });
+
+  it("refuses a session cookie alone, and a cookie beside a Bearer credential acts as the credential alone", async () => {
+    const cookie = { headers: { cookie: w.owner.cookie } };
+    const cookieOnly = await rpc(w, "tools/list", {}, cookie);
+    const withKey = await call(w, reader, "list_channels", { workspace_id: w.ws });
+    const both = await call(w, reader, "list_channels", { workspace_id: w.ws }, cookie);
+    expect(cookieOnly.status).toBe(401);
+    expect([withKey.status, both.status]).toEqual([200, 200]);
+    expect(both.data).toEqual(withKey.data);
+  });
+
+  it("refuses a credential in the URL and writes it to no log", async () => {
+    const byQuery = await rpc(w, "tools/list", {}, { url: on(`/mcp?access_token=${reader}`) });
+    const byPath = await rpc(w, "tools/list", {}, { url: on(`/mcp/${reader}`) });
+    const alongside = await rpc(w, "tools/list", {}, { auth: reader, url: on(`/mcp?api_key=${reader}`) });
+    expect([byQuery.status, byPath.status, alongside.status]).toEqual([401, 404, 400]);
+    const rows = await w.fx.admin((client) =>
+      client.query(
+        `SELECT row_to_json(l)::text AS line FROM app.api_request_log AS l
+         UNION ALL SELECT row_to_json(i)::text FROM app.api_request_log_instance AS i`,
+      ),
+    );
+    const text = w.fx.logged.join("\n") + rows.rows.map((row) => row.line).join("\n");
+    expect(text).not.toContain(reader.slice(-20));
+  });
+});
+
+describe("the transport guards of /mcp", () => {
+  it.each([["GET"], ["DELETE"]])("answers 405 to %s and offers no stream", async (method) => {
+    const answer = await rpc(w, "tools/list", {}, { auth: reader, method });
+    const stream = answer.headers.get("content-type")?.includes("event-stream");
+    expect([answer.status, stream]).toEqual([405, false]);
+  });
+
+  it("refuses a foreign Origin and an unknown Host, and never sends a wildcard CORS header", async () => {
+    const asked = (headers: Record<string, string>) => rpc(w, "tools/list", {}, { auth: reader, headers });
+    const foreign = await asked({ origin: "https://evil.example.test" });
+    const host = await asked({ host: "evil.example.test" });
+    const fine = await asked({ origin: "https://app.example.test" });
+    expect([foreign.status, host.status, fine.status]).toEqual([403, 403, 200]);
+    for (const answer of [foreign, host, fine]) {
+      expect(answer.headers.get("access-control-allow-origin")).not.toBe("*");
+    }
+  });
+
+  it("refuses a body of 1 MiB + 1 byte before it is parsed, and keeps one of 1 MiB to the parser", async () => {
+    const over = await rpc(w, "tools/list", {}, { auth: reader, raw: "x".repeat(1024 * 1024 + 1) });
+    const under = await rpc(w, "tools/list", {}, { auth: reader, raw: "x".repeat(1024 * 1024) });
+    expect([over.status, under.status]).toEqual([413, 400]);
+  });
+
+  it.each([[""], [" ".repeat(200_000)]])(
+    "refuses a JSON-RPC batch with one error, since no current revision of the protocol batches (%#)",
+    async (padding) => {
+      const batch = `${padding}${JSON.stringify([
+        { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      ])}`;
+      const answer = await rpc(w, "tools/list", {}, { auth: reader, raw: batch });
+      const body = (await answer.json()) as { error?: { code?: number }; length?: number };
+      expect([answer.status, Array.isArray(body), body.error?.code]).toEqual([400, false, -32600]);
+    },
+  );
+});
+
+describe("the protocol surface", () => {
+  it("refuses subscriptions/listen and declares no list-changed capability, instructions and one server icon", async () => {
+    const listen = await rpc(
+      w,
+      "subscriptions/listen",
+      { notifications: { toolsListChanged: true } },
+      { auth: reader },
+    );
+    const found = await discover();
+    expect(JSON.stringify(await listen.json())).toContain("error");
+    expect(found?.capabilities?.tools?.listChanged).toBeFalsy();
+    expect(found?.capabilities?.subscriptions).toBeUndefined();
+    expect(String(found?.instructions)).toMatch(/approval/i);
+    expect(found?._meta?.["io.modelcontextprotocol/serverInfo"]?.icons?.length).toBeGreaterThan(0);
+  });
+
+  it("answers a mismatched Mcp-Method with HeaderMismatch, and ignores Mcp-Session-Id and Last-Event-ID", async () => {
+    const mismatch = await rpc(
+      w,
+      "tools/list",
+      {},
+      { auth: reader, headers: { "mcp-method": "tools/call" } },
+    );
+    const ignored = await rpc(
+      w,
+      "tools/list",
+      {},
+      { auth: reader, headers: { "mcp-session-id": "session-1", "last-event-id": "1" } },
+    );
+    const session = ignored.headers.get("mcp-session-id");
+    expect([mismatch.status, ignored.status, session]).toEqual([400, 200, null]);
+  });
+
+  it("serves a client on 2025-11-25 through the stateless legacy leg", async () => {
+    const raw = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    const headers = { "mcp-protocol-version": "2025-11-25" };
+    const answer = await rpc(w, "tools/list", {}, { auth: reader, headers, raw });
+    expect([answer.status, answer.headers.get("mcp-session-id")]).toEqual([200, null]);
+  });
+
+  it("answers structuredContent and also one text block of the same JSON", async () => {
+    const answer = await call(w, reader, "list_channels", { workspace_id: w.ws });
+    expect(answer.data).toBeDefined();
+    expect(JSON.parse(answer.text ?? "null")).toEqual(answer.data);
+  });
+
+  it("lists the tools with a cache hint and in one stable order", async () => {
+    const found = await resultOf(await rpc(w, "tools/list", {}, { auth: reader }));
+    expect(typeof found?.ttlMs).toBe("number");
+    expect(found?.cacheScope).toBeDefined();
+    expect(names(await tools())).toEqual(names(found?.tools ?? []));
+  });
+});
+
+describe("the tool registry", () => {
+  it("lists exactly fourteen tools and none that deletes or disconnects", async () => {
+    const listed = names(await tools()).sort();
+    expect(listed).toEqual([...TOOLS].sort());
+    expect(listed.filter((name) => /delete|disconnect|remove/.test(name))).toEqual([]);
+  });
+
+  it("gives every tool a title, four annotation booleans, an outputSchema, a short name and securitySchemes", async () => {
+    const listed = await tools();
+    expect(listed).toHaveLength(TOOLS.length);
+    for (const tool of listed) {
+      const hints = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
+      expect(typeof tool.title, tool.name).toBe("string");
+      expect(
+        hints.map((hint) => typeof tool.annotations?.[hint]),
+        tool.name,
+      ).toEqual(["boolean", "boolean", "boolean", "boolean"]);
+      expect(tool.name.length).toBeLessThanOrEqual(63);
+      expect(tool.outputSchema, tool.name).toBeDefined();
+      const scheme = tool._meta?.securitySchemes?.[0];
+      expect([scheme?.type, scheme?.scopes], tool.name).toEqual([
+        "oauth2",
+        [SCOPE_OF[tool.name as (typeof TOOLS)[number]]],
+      ]);
+    }
+  });
+
+  it("marks the read tools read-only and only the tools that can publish, overwrite or cancel destructive", async () => {
+    const listed = await tools();
+    const hint = (name: string, key: string) => listed.find((tool) => tool.name === name)?.annotations?.[key];
+    const reads = ["list_channels", "get_post_status", "list_posts", "validate_post", "find_media", "search"];
+    const destructive = [
+      "schedule_post",
+      "update_post",
+      "unschedule_post",
+      "resume_post_parts",
+      "create_posts",
+    ];
+    const creating = ["create_draft", "create_upload_link"];
+    expect(listed).toHaveLength(TOOLS.length);
+    expect([...reads, "fetch"].map((name) => hint(name, "readOnlyHint"))).toEqual(Array(7).fill(true));
+    expect(destructive.map((name) => hint(name, "destructiveHint"))).toEqual(Array(5).fill(true));
+    expect(creating.map((name) => [hint(name, "readOnlyHint"), hint(name, "destructiveHint")])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  });
+});
+
+describe("the tool descriptions and shapes", () => {
+  it("names a required workspace_id and a not-for clause, takes no confirm, and refuses an extra property", async () => {
+    const listed = await tools();
+    expect(listed).toHaveLength(TOOLS.length);
+    for (const tool of listed) {
+      const { inputSchema: schema, description } = tool;
+      expect(schema.properties?.confirm, tool.name).toBeUndefined();
+      expect(schema.additionalProperties, tool.name).toBe(false);
+      expect(description.length, tool.name).toBeLessThanOrEqual(1024);
+      expect(description, tool.name).not.toMatch(/[\u200b-\u200f\u2060\ufeff]/u);
+      expect(description, tool.name).toMatch(/\bnot for\b/i);
+      const workspaceless = (WORKSPACELESS as readonly string[]).includes(tool.name);
+      if (!workspaceless) expect(schema.required, tool.name).toContain("workspace_id");
+    }
+  });
+
+  it("gives search exactly {query}, fetch exactly {id} and create_upload_link exactly its four fields", async () => {
+    const listed = await tools();
+    const of = (name: string) => listed.find((tool) => tool.name === name);
+    const inputs = (name: string) => Object.keys(of(name)?.inputSchema.properties ?? {}).sort();
+    const outputs = (name: string) => Object.keys(of(name)?.outputSchema?.properties ?? {}).sort();
+    expect(inputs("search")).toEqual(["query"]);
+    expect(inputs("fetch")).toEqual(["id"]);
+    expect(inputs("create_upload_link")).toEqual(["content_type", "filename", "size_bytes", "workspace_id"]);
+    expect(outputs("create_upload_link")).toEqual(["expires_at", "media_id", "method", "upload_url"]);
+    expect(outputs("search")).toEqual(["results"]);
+    expect(outputs("fetch")).toEqual(["id", "metadata", "text", "title", "url"]);
+  });
+
+  it("gives every write tool a required idempotency_key and the read tools none", async () => {
+    const keyed = (await tools())
+      .filter((tool) => tool.inputSchema.required?.includes("idempotency_key"))
+      .map((tool) => tool.name)
+      .sort();
+    const writes = ["create_draft", "schedule_post", "resume_post_parts", "update_post", "unschedule_post"];
+    expect(keyed).toEqual([...writes, "create_posts"].sort());
+  });
+});

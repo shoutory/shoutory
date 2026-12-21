@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { PERMISSIONS, type Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
@@ -20,7 +21,13 @@ import type { Context, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { ResolvedKey } from "../auth/api-key.js";
-import { type BearerResolver, challengesOf, createBearerResolver } from "../auth/oauth-provider/verify.js";
+import {
+  type BearerResolver,
+  challengesOf,
+  createBearerResolver,
+  createDoorResolver,
+  type DoorResolver,
+} from "../auth/oauth-provider/verify.js";
 import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
@@ -55,6 +62,8 @@ export interface AppEnv {
     addressRefused: boolean | undefined;
     /** Set once a request has been let into a workspace the caller belongs to; the request log files it there. */
     workspaceId: string | undefined;
+    /** Set by the MCP endpoint to the registry name of the tool a `tools/call` ran; the request log files it. */
+    tool: string | undefined;
   };
 }
 export type App = OpenAPIHono<AppEnv>;
@@ -237,6 +246,28 @@ interface RouteState {
 }
 const states = new WeakMap<App, RouteState>();
 
+// A request the MCP endpoint makes of a route of this server on behalf of a credential it already resolved. The mark is
+// in the async context of the call that makes it, so no header or address a client sends can state it.
+interface InternalCall {
+  readonly key: ResolvedKey;
+  readonly origin: "mcp";
+}
+const internalCalls = new AsyncLocalStorage<InternalCall>();
+const internalOf = (): InternalCall | undefined => internalCalls.getStore();
+
+/** The origin an MCP call stamps on what it creates; a call from outside this server has none. */
+export const callOrigin = (): "mcp" | undefined => internalOf()?.origin;
+
+// The address bucket, the request log and the CSRF check belong to the request the client made, not to the one the
+// MCP endpoint makes of a route on its behalf.
+const unlessInternal =
+  (guard: MiddlewareHandler): MiddlewareHandler =>
+  (c, next) => {
+    if (internalOf() === undefined) return guard(c, next);
+    c.set("limits", []);
+    return next();
+  };
+
 export function initRoutes(
   app: App,
   publicOrigin: string,
@@ -296,25 +327,35 @@ async function authenticate(auth: RouteAuth, c: Context<AppEnv>, policy: Policy)
   return found.cookies;
 }
 
+// An `Authorization` header means the key alone: no cookie is read for the call, so a bad key is a 401 whatever
+// cookie rides along. A call the MCP endpoint makes carries the key it already resolved.
+async function keyOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec): Promise<ResolvedKey | undefined> {
+  const { policy, access } = spec;
+  const internal = internalOf();
+  if (internal !== undefined) return internal.key;
+  if (policy !== "bearer" && !(policy === "either" && c.req.header("authorization") !== undefined))
+    return undefined;
+  const workspaceParam = typeof access === "object" && "workspace" in access ? access.workspace : undefined;
+  return state.resolveKey(c.req.raw.headers, {
+    path: c.req.path,
+    workspaceId: workspaceParam === undefined ? undefined : c.req.param(workspaceParam),
+  });
+}
+
 // A bearer route reads the key from `Authorization` alone, then takes the key's bucket and its creator's.
 async function principalOf(
   state: RouteState,
   c: Context<AppEnv>,
   spec: AnySpec,
 ): Promise<{ readonly who: Who; readonly cookies: readonly string[] }> {
-  const { policy, access } = spec;
+  const { policy } = spec;
   const publicApi = spec.publicApi === true;
   const bucket = spec.bucket !== undefined;
-  const workspaceParam = typeof access === "object" && "workspace" in access ? access.workspace : undefined;
-  // An `Authorization` header means the key alone: no cookie is read for the call, so a bad key is a 401 whatever
-  // cookie rides along.
-  if (policy === "bearer" || (policy === "either" && c.req.header("authorization") !== undefined)) {
-    const key = await state.resolveKey(c.req.raw.headers, {
-      path: c.req.path,
-      workspaceId: workspaceParam === undefined ? undefined : c.req.param(workspaceParam),
-    });
+  const key = await keyOf(state, c, spec);
+  if (key !== undefined) {
     c.set("apiKey", key);
-    await spendKey(c, state.auth.limiter, key);
+    // The MCP call took the key's bucket once for the tool call, so the routes it runs do not take it again.
+    if (internalOf() === undefined) await spendKey(c, state.auth.limiter, key);
     if (bucket) await spendValidate(c, state.auth.limiter, key.keyId);
     return { who: { key }, cookies: [] };
   }
@@ -856,13 +897,22 @@ function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
     ...(spec.policy === "bearer" || spec.policy === "either"
       ? [bearerHeaders, refuseQueryCredential(state.publicOrigin)]
       : []),
-    ...(spec.publicApi ? [logRequests(state.requestLog, spec.path), publicEdge(state.auth.limiter)] : []),
+    ...(spec.publicApi
+      ? [
+          unlessInternal(logRequests(state.requestLog, spec.path) as MiddlewareHandler),
+          unlessInternal(publicEdge(state.auth.limiter) as MiddlewareHandler),
+        ]
+      : []),
     ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
     // A bearer route reads no cookie, so there is nothing for a forged request to ride on; an either route reads none
     // either when it carries a key.
     ...(spec.csrf !== undefined || spec.policy === "bearer"
       ? []
-      : [spec.policy === "either" ? csrfUnlessKey(csrf(state.publicOrigin)) : csrf(state.publicOrigin)]),
+      : [
+          unlessInternal(
+            spec.policy === "either" ? csrfUnlessKey(csrf(state.publicOrigin)) : csrf(state.publicOrigin),
+          ),
+        ]),
   ];
   if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
   if (spec.formBody) {
@@ -943,6 +993,86 @@ export function defineRoute<
     documentPath: spec.path,
     headers: headersOf(spec as never),
   });
+}
+
+/** A request the endpoint makes of one of this server's routes. */
+export interface RouteCall {
+  readonly method: "GET" | "POST" | "PATCH";
+  readonly path: string;
+  readonly query?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
+  readonly idempotencyKey?: string;
+  readonly ifMatch?: string;
+}
+
+export interface RouteAnswer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers: Headers;
+}
+
+/** What a bearer endpoint outside the route table (the MCP endpoint) gets of the server's shared parts. */
+export interface Endpoint {
+  readonly publicOrigin: string;
+  readonly pool: AppPool;
+  readonly logger: Logger;
+  /** The keyed digest a stored credential is kept as. */
+  readonly digest: (secret: string) => Buffer;
+  readonly door: DoorResolver;
+  /** Takes the key's buckets, as a route that serves the key would; without `creator` the creator's is left alone. */
+  spend(c: Context<AppEnv>, key: ResolvedKey, creator: boolean): Promise<void>;
+  /** Runs a route of this server as the key, through all of its checks; the answer is the route's own. */
+  call(c: Context<AppEnv>, key: ResolvedKey, request: RouteCall): Promise<RouteAnswer>;
+}
+
+/**
+ * Mounts one bearer endpoint at `path` behind the guards of a public route: no credential in the address, the address
+ * bucket, and one request-log row. The handler decides the rest from the endpoint it is given.
+ */
+export function defineEndpoint(
+  app: App,
+  path: string,
+  serve: (endpoint: Endpoint) => MiddlewareHandler<AppEnv>,
+  template: string = path,
+): void {
+  const state = states.get(app);
+  if (!state) throw new Error("createApp must run before defineEndpoint");
+  const endpoint: Endpoint = {
+    publicOrigin: state.publicOrigin,
+    pool: state.pool,
+    logger: state.logger,
+    digest: state.auth.keyDigest,
+    door: createDoorResolver(state.pool, state.auth.keyDigest, state.publicOrigin),
+    spend: (c, key, creator) =>
+      spendKey(c, state.auth.limiter, { keyId: key.keyId, creatorId: creator ? key.creatorId : null }),
+    call: async (c, key, request) => {
+      const query = new URLSearchParams(request.query).toString();
+      const headers = new Headers({ accept: "application/json" });
+      if (request.body !== undefined) headers.set("content-type", "application/json");
+      if (request.idempotencyKey !== undefined) headers.set("idempotency-key", request.idempotencyKey);
+      if (request.ifMatch !== undefined) headers.set("if-match", request.ifMatch);
+      const made = new Request(`${state.publicOrigin}${request.path}${query === "" ? "" : `?${query}`}`, {
+        method: request.method,
+        headers,
+        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+      });
+      const answer = await internalCalls.run({ key, origin: "mcp" }, () => app.fetch(made, c.env));
+      const text = await answer.text();
+      return {
+        status: answer.status,
+        body: text === "" ? undefined : JSON.parse(text),
+        headers: answer.headers,
+      };
+    },
+  };
+  app.all(
+    path,
+    bearerHeaders,
+    refuseQueryCredential(state.publicOrigin),
+    logRequests(state.requestLog, template),
+    publicEdge(state.auth.limiter),
+    serve(endpoint),
+  );
 }
 
 /** What a plug-in build gets to add routes: `defineRoute` bound to the app it extends, and no way to reach the app. */

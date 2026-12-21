@@ -111,7 +111,10 @@ DECLARE
   person uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'acting_user', true);
-  SELECT k.created_by_actor_ref INTO person FROM app.api_keys AS k WHERE k.id = acting_user.actor;
+  SELECT coalesce(
+      (SELECT k.created_by_actor_ref FROM app.api_keys AS k WHERE k.id = acting_user.actor),
+      (SELECT g.user_id FROM app.oauth_workspace_grants AS g WHERE g.id = acting_user.actor))
+    INTO person;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN coalesce(person, acting_user.actor);
 END
@@ -2492,7 +2495,7 @@ BEGIN
   END IF;
   IF save_approval_policy.covered_origins IS NOT NULL THEN
     origins := ARRAY(SELECT DISTINCT o FROM unnest(save_approval_policy.covered_origins) AS o ORDER BY o);
-    IF cardinality(origins) = 0 OR NOT origins <@ ARRAY['ui', 'csv', 'rss', 'recurrence', 'evergreen', 'api']::text[] THEN
+    IF cardinality(origins) = 0 OR NOT origins <@ ARRAY['ui', 'csv', 'rss', 'recurrence', 'evergreen', 'api', 'mcp']::text[] THEN
       RAISE EXCEPTION 'approval_policy: the covered origins are out of bounds' USING ERRCODE = '22023';
     END IF;
   END IF;
@@ -3065,7 +3068,7 @@ CREATE TABLE app.approval_policies (
     version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    CONSTRAINT approval_policies_covered_origins_check CHECK (((covered_origins IS NULL) OR ((cardinality(covered_origins) BETWEEN 1 AND 6) AND (covered_origins <@ ARRAY['ui'::text, 'csv'::text, 'rss'::text, 'recurrence'::text, 'evergreen'::text, 'api'::text])))),
+    CONSTRAINT approval_policies_covered_origins_check CHECK (((covered_origins IS NULL) OR ((cardinality(covered_origins) BETWEEN 1 AND 7) AND (covered_origins <@ ARRAY['ui'::text, 'csv'::text, 'rss'::text, 'recurrence'::text, 'evergreen'::text, 'api'::text, 'mcp'::text])))),
     CONSTRAINT approval_policies_version_check CHECK ((version > 0))
 );
 

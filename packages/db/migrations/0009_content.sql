@@ -2185,7 +2185,7 @@ $$;
 
 ALTER FUNCTION app.post_campaign_set(workspace_id uuid, post_id uuid, campaign_id uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea) RETURNS TABLE(post_id uuid, version_id uuid)
+CREATE FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea, origin_hint text DEFAULT NULL) RETURNS TABLE(post_id uuid, version_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -2196,9 +2196,12 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_create', true);
   PERFORM app.media_caller(post_create.workspace_id, 3, false);
+  IF post_create.origin_hint IS NOT NULL AND (post_create.origin_hint <> 'mcp' OR app.principal_kind() <> 'service') THEN
+    RAISE EXCEPTION 'post_create: the origin is not one this caller may state' USING ERRCODE = '22023';
+  END IF;
   INSERT INTO app.posts (id, workspace_id, author_kind, author_id, origin, origin_principal)
     VALUES (new_post, post_create.workspace_id, app.principal_kind(), app.principal_id(),
-      CASE WHEN app.principal_kind() = 'service' THEN 'api' ELSE 'ui' END,
+      CASE WHEN app.principal_kind() = 'service' THEN coalesce(post_create.origin_hint, 'api') ELSE 'ui' END,
       CASE WHEN app.principal_kind() = 'service' THEN app.principal_id() END);
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
     VALUES (new_version, post_create.workspace_id, new_post, 1, 'save', post_create.snapshot,
@@ -2212,7 +2215,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea, origin_hint text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea) RETURNS TABLE(outcome text, version_id uuid, operation_ids uuid[], approval_request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -4548,7 +4551,7 @@ CREATE TABLE app.posts (
     evergreen_item_id uuid,
     origin_principal uuid,
     CONSTRAINT posts_author_kind_check CHECK ((author_kind = ANY (ARRAY['user'::text, 'service'::text]))),
-    CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text]))),
+    CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text, 'mcp'::text]))),
     CONSTRAINT posts_queue_slot_check CHECK (((queue_slot_at IS NULL) OR (queue_id IS NOT NULL))),
     CONSTRAINT posts_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'in_review'::text, 'changes_requested'::text, 'approved'::text, 'scheduled'::text, 'publishing'::text, 'published'::text, 'partially_published'::text, 'needs_attention'::text, 'failed'::text, 'missed'::text, 'archived'::text]))),
     CONSTRAINT posts_targets_published_check CHECK ((targets_published >= 0)),
@@ -5841,8 +5844,8 @@ GRANT ALL ON FUNCTION app.post_autosave(workspace_id uuid, post_id uuid, expecte
 REVOKE ALL ON FUNCTION app.post_campaign_set(workspace_id uuid, post_id uuid, campaign_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_campaign_set(workspace_id uuid, post_id uuid, campaign_id uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea, origin_hint text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_create(workspace_id uuid, snapshot jsonb, snapshot_hash bytea, origin_hint text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_version uuid, variant_ids uuid[], providers jsonb, request_id text, ip_hmac bytea) TO shoutory_app;

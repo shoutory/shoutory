@@ -17,8 +17,8 @@ import {
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import { type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
-import { fileTypeFromBuffer } from "file-type";
 import type { Logger } from "../../logging/logger.js";
+import { sniffStored } from "../../storage/sniff.js";
 import { FAMILY_OF, runProbe, runRemux } from "./probe-run.js";
 import type { Scan } from "./scan.js";
 import { scratchFor } from "./scratch.js";
@@ -38,8 +38,6 @@ export interface PipelineDeps {
   readonly scratchDir: string;
 }
 
-// `fileTypeFromBuffer` needs no more than this to name any type it knows.
-const SAMPLE_BYTES = 4100;
 const PROFILES = ["stripped", "thumb"] as const;
 type Profile = (typeof PROFILES)[number];
 
@@ -87,13 +85,6 @@ const advance = (
     why,
     facts && JSON.stringify(facts),
   ]);
-
-// The type comes from the bytes, never from what the sender claimed.
-async function sniff(storage: StorageDriver, key: string): Promise<string | undefined> {
-  const sample = await storage.get(key, { start: 0, end: SAMPLE_BYTES - 1 });
-  if (sample === null) throw new Error("the original of an uploaded asset is missing");
-  return (await fileTypeFromBuffer(new Uint8Array(await new Response(sample).arrayBuffer())))?.mime;
-}
 
 async function hashStored(storage: StorageDriver, key: string): Promise<{ digest: string; size: number }> {
   const body = await storage.get(key);
@@ -307,7 +298,7 @@ async function judge(
   scanned: Scanned,
   signal?: AbortSignal,
 ): Promise<Verdict> {
-  const sniffed = await sniff(deps.storage, asset.object_key);
+  const sniffed = await sniffStored(deps.storage, asset.object_key);
   if (sniffed !== undefined && isVideoType(sniffed))
     return judgeVideo(deps, job, ws, id, asset, sniffed, scanned, signal);
   if (sniffed === undefined || !isImageType(sniffed)) return { ok: false, reason: "unsupported_type" };

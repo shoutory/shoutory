@@ -18,6 +18,7 @@ describe("the scope catalog", () => {
         "drafts:create",
         "inbox:read",
         "inbox:read_dm",
+        "media:read",
         "posts:create",
         "posts:delete",
         "posts:read",

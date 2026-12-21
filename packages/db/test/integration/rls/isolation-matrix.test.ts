@@ -383,6 +383,23 @@ REGISTRY["app.media_uploads"] = {
     changeKey: WA,
   },
 };
+const linkRow = (asset: string, workspace: string) =>
+  `INSERT INTO app.media_upload_links (workspace_id, media_id, token_hmac, caller_kind, caller_id, expires_at)
+   VALUES ('${workspace}', '${asset}', sha256(convert_to('${randomUUID()}', 'UTF8')), 'api_key', '${randomUUID()}', now())`;
+REGISTRY["app.media_upload_links"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [linkRow(MA, WA), linkRow(MB, WB)],
+  insertForB: () => linkRow(MB, WB),
+  write: {
+    update: "UPDATE app.media_upload_links SET consumed_at = consumed_at",
+    insertOwn: () => linkRow(MA, WA),
+    insertWs: WA,
+    changeWs: WA,
+    changeKey: WA,
+  },
+};
 const PA = randomUUID();
 const PB = randomUUID();
 const postRow = (id: string, workspace: string) =>
@@ -1194,6 +1211,7 @@ const SEED_ORDER = [
   "app.media_assets",
   "app.media_derivatives",
   "app.media_uploads",
+  "app.media_upload_links",
   "app.posts",
   "app.post_versions",
   "app.post_variants",
@@ -1271,11 +1289,12 @@ beforeAll(async () => {
     const db = await cloneTemplate(env, inject("shoutoryTemplate"));
     await withAdminClient(env, db.name, async (admin) => {
       await seed(admin);
-      // The idempotency keys, decision addresses, company identities and group mappings carry no runtime read grant
-      // (runtime-grants.test.ts, sso-isolation.test.ts); the matrix plants the read so its policies are the thing under test.
+      // The idempotency keys, decision addresses, company identities, group mappings and upload links carry no runtime
+      // read grant (runtime-grants.test.ts, sso-isolation.test.ts); the matrix plants the read so its policies are the
+      // thing under test.
       await admin.query(
         `GRANT SELECT ON app.idempotency_keys, app.portal_decision_ips, app.share_link_devices,
-           app.sso_identity, app.sso_group_mappings TO shoutory_app`,
+           app.sso_identity, app.sso_group_mappings, app.media_upload_links TO shoutory_app`,
       );
       if (withGrants)
         await admin.query(`GRANT INSERT, UPDATE, DELETE ON ${TABLES.join(", ")} TO shoutory_app`);

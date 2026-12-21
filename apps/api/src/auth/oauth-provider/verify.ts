@@ -65,6 +65,78 @@ async function resolveToken(
   return { kind: "oauth_client", keyId: row.grant_id, creatorId: row.user_id, scopes: granted(row.scopes) };
 }
 
+/** A credential that is live whatever workspace a request names: the first check of the MCP endpoint. */
+export type Door =
+  | { readonly kind: "api_key"; readonly key: ResolvedKey }
+  | { readonly kind: "oauth_client"; readonly tokenHash: string };
+
+interface LiveRow {
+  readonly resources: string[] | null;
+}
+
+/** What the grants of a token reach: one entry per workspace of a live grant. */
+export interface GrantedWorkspace {
+  readonly workspaceId: string;
+  readonly key: ResolvedKey;
+}
+
+export interface DoorResolver {
+  (headers: Headers): Promise<Door>;
+  /** The workspaces a live credential reaches, each with the key that acts there. */
+  workspacesOf(door: Door): Promise<GrantedWorkspace[]>;
+}
+
+interface GrantRow {
+  readonly workspace_id: string;
+  readonly grant_id: string;
+  readonly scopes: string[];
+}
+
+/** The door of `/mcp`: a live API key, or a live access token of the `/mcp` audience, with no workspace named. */
+export function createDoorResolver(
+  pool: AppPool,
+  digest: (secret: string) => Buffer,
+  origin: string,
+): DoorResolver {
+  const apiKey = createKeyResolver(pool, digest);
+  const challenges = challengesOf(origin, "/mcp");
+  const audience = audiencesOf(origin).mcp;
+  const dead = () =>
+    new Refusal("unauthenticated", "the token is not live", { challenge: challenges.invalid });
+  const door = async (headers: Headers): Promise<Door> => {
+    const credential = SCHEME.exec(headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
+    if (!credential.startsWith(ACCESS_PREFIX))
+      return { kind: "api_key", key: await apiKey(headers, challenges) };
+    const tokenHash = accessTokenHash(credential);
+    if (tokenHash === undefined) throw dead();
+    const found = await pool.query<LiveRow>("SELECT * FROM app.oauth_token_live($1)", [tokenHash]);
+    if (!found.rows[0]?.resources?.includes(audience)) throw dead();
+    return { kind: "oauth_client", tokenHash };
+  };
+  door.workspacesOf = async (live: Door): Promise<GrantedWorkspace[]> => {
+    if (live.kind === "api_key") {
+      const spaces = await pool.query<{ workspace_id: string }>(
+        "SELECT * FROM app.api_key_workspaces_of($1)",
+        [live.key.keyId],
+      );
+      return spaces.rows.map((row) => ({ workspaceId: row.workspace_id, key: live.key }));
+    }
+    const grants = await pool.query<GrantRow>("SELECT * FROM app.oauth_grant_workspaces($1)", [
+      live.tokenHash,
+    ]);
+    const user = await pool.query<{ user_id: string }>("SELECT user_id FROM app.oauth_token_live($1)", [
+      live.tokenHash,
+    ]);
+    const creatorId = user.rows[0]?.user_id;
+    if (creatorId === undefined) return [];
+    return grants.rows.map((row) => ({
+      workspaceId: row.workspace_id,
+      key: { kind: "oauth_client", keyId: row.grant_id, creatorId, scopes: granted(row.scopes) },
+    }));
+  };
+  return door;
+}
+
 /** The one place a bearer credential is read: an OAuth access token by its prefix, anything else as an API key. */
 export function createBearerResolver(
   pool: AppPool,

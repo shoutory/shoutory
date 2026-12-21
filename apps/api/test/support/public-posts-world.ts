@@ -8,7 +8,7 @@ import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { generateApiKey, keyDigest } from "../../src/auth/api-key.js";
 import type { S3Multipart } from "../../src/storage/s3-driver.js";
-import { type Fixture, PEPPER, startFixture } from "../integration/auth/harness.js";
+import { type Fixture, type FixtureOptions, PEPPER, startFixture } from "../integration/auth/harness.js";
 import { addWorkspaceMember, seedChannel, seedOrganization, seedWorkspace, signedUser } from "./tenancy.js";
 
 // The world of the public post route tests: an organization with a workspace, its Owner and Editor, a connected
@@ -35,16 +35,29 @@ export interface World {
 }
 
 export async function startWorld(
-  o: { storage?: StorageDriver; multipart?: S3Multipart } = {},
+  o: {
+    storage?: StorageDriver;
+    multipart?: S3Multipart;
+    shortenerFetch?: FixtureOptions["shortenerFetch"];
+    /** Counts a link by its own length, so a shortened link changes the text a post is frozen with. */
+    plainLinkCounting?: boolean;
+    /** The clock the app reads; absent, the real one. */
+    now?: () => number;
+  } = {},
 ): Promise<World> {
+  const channelManifest = o.plainLinkCounting
+    ? manifestSchema.parse({ ...manifest, counting: { unit: "graphemes" } })
+    : manifest;
   const fx = await startFixture({
+    ...(o.now ? { now: o.now } : {}),
+    ...(o.shortenerFetch ? { shortenerFetch: o.shortenerFetch } : {}),
     ...(o.storage ? { storage: o.storage } : {}),
     ...(o.multipart ? { multipart: o.multipart } : {}),
     channels: {
       providers: {
         fixture_oauth: {
           adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
-          manifest,
+          manifest: channelManifest,
         },
       },
       fetch,

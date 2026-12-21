@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
@@ -579,7 +579,74 @@ function useAddDialog() {
   return { adding, setAdding, addRef };
 }
 
+// A link with `?connect=<network>` opens the connect dialog once, at that network, when the person may connect and
+// the network is one this install has; any other value leaves the plain hub. The parameter is removed as it is used,
+// so a reload or a later open shows every network.
+function useConnectParam(
+  canConnect: boolean,
+  names: ReadonlyMap<string, unknown>,
+  open: (open: boolean) => void,
+) {
+  const [params, setParams] = useSearchParams();
+  const [only, setOnly] = useState<string | undefined>(undefined);
+  const asked = params.get("connect") ?? "";
+  const known = canConnect && names.has(asked);
+  useEffect(() => {
+    if (!known) return;
+    setOnly(asked);
+    open(true);
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now);
+        next.delete("connect");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [known, asked, open, setParams]);
+  return {
+    only,
+    onOpenChange: (isOpen: boolean) => {
+      open(isOpen);
+      if (!isOpen) setOnly(undefined);
+    },
+  };
+}
+
 const LOADING = <Trans id="channels.hub.loading">Loading your channels</Trans>;
+
+const AttentionFilter = (props: { on: boolean; onChange: (on: boolean) => void }) => (
+  <Switch
+    label={<Trans id="channels.hub.filter_attention">Needs attention</Trans>}
+    isSelected={props.on}
+    onChange={props.onChange}
+  />
+);
+
+const RemovedNotice = () => (
+  <p data-testid="hub-notice" data-reason="not_found" role="status">
+    {CHECK_WORDS.not_found}
+  </p>
+);
+
+function HubHeading(props: {
+  canConnect: boolean;
+  addRef: React.RefObject<HTMLButtonElement | null>;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h1 data-testid="hub-heading" className="font-heading text-2xl">
+        <Trans id="channels.hub.title">Channels</Trans>
+      </h1>
+      {props.canConnect ? (
+        <Button ref={props.addRef} data-testid="hub-add" onPress={props.onAdd}>
+          <Trans id="channels.hub.add">Add channel</Trans>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 // Keyed by the workspace (see the page), so nothing of the old workspace can reach the new one.
 function ChannelsHub({ ws }: { ws: string }) {
@@ -588,8 +655,10 @@ function ChannelsHub({ ws }: { ws: string }) {
   const [attention, setAttention] = useState(false);
   const { adding, setAdding, addRef } = useAddDialog();
   const canConnect = state.status === "ready" && state.canConnect;
+  const { names } = useProviders(ws);
+  const { only, onOpenChange } = useConnectParam(canConnect, names, setAdding);
   const context = {
-    names: useProviders(ws).names,
+    names,
     words: useWords(),
     zone: readZone(),
     ws,
@@ -610,34 +679,23 @@ function ChannelsHub({ ws }: { ws: string }) {
   };
   return (
     <div data-testid="hub-state" data-state={stateName(state)} className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 data-testid="hub-heading" className="font-heading text-2xl">
-          <Trans id="channels.hub.title">Channels</Trans>
-        </h1>
-        {canConnect ? (
-          <Button ref={addRef} data-testid="hub-add" onPress={() => setAdding(true)}>
-            <Trans id="channels.hub.add">Add channel</Trans>
-          </Button>
-        ) : null}
-      </div>
+      <HubHeading canConnect={canConnect} addRef={addRef} onAdd={() => setAdding(true)} />
       {canConnect ? (
-        <ConnectWizard ws={ws} isOpen={adding} onOpenChange={setAdding} onConnected={connected} />
+        <ConnectWizard
+          ws={ws}
+          only={only}
+          isOpen={adding}
+          onOpenChange={onOpenChange}
+          onConnected={connected}
+        />
       ) : null}
-      {removed ? (
-        <p data-testid="hub-notice" data-reason="not_found" role="status">
-          {CHECK_WORDS.not_found}
-        </p>
-      ) : null}
+      {removed ? <RemovedNotice /> : null}
       {state.status === "loading" ? (
         <LoadingStatus shape="rows" label={LOADING} retry={tryAgain} reserve="min-h-64" />
       ) : null}
       {state.status === "failed" ? <Failed error={state.error} retry={tryAgain} /> : null}
       {state.status === "ready" && state.rows.length > 0 ? (
-        <Switch
-          label={<Trans id="channels.hub.filter_attention">Needs attention</Trans>}
-          isSelected={attention}
-          onChange={setAttention}
-        />
+        <AttentionFilter on={attention} onChange={setAttention} />
       ) : null}
       {state.status === "ready" ? (
         <Loaded

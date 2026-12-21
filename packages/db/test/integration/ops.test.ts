@@ -76,6 +76,7 @@ const RETAINED = [
   ["app.invitations", "app.invitations"],
   ["app.organization_invitations", "app.organization_invitations"],
   ["app.media_uploads", "app.media_uploads"],
+  ["app.media_upload_links", "app.media_upload_links"],
   ["app.idempotency_keys", "app.idempotency_keys"],
   ["app.api_keys", "app.api_keys"],
   ["app.post_versions", "app.post_versions_autosave"],

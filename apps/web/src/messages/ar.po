@@ -8663,6 +8663,10 @@ msgid "approval.origin.api"
 msgstr "المنشورات التي تُنشأ عبر واجهة البرمجة"
 
 #. js-lingui-explicit-id
+msgid "approval.origin.mcp"
+msgstr "المنشورات التي ينشئها مساعد ذكاء اصطناعي"
+
+#. js-lingui-explicit-id
 msgid "approval.origins"
 msgstr "أي المنشورات تحتاج إلى موافقة"
 
@@ -13452,6 +13456,10 @@ msgstr "قراءة الرسائل المباشرة"
 #. js-lingui-explicit-id
 msgid "api_keys.scope.analytics_read"
 msgstr "قراءة التحليلات"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.media_read"
+msgstr "قراءة مكتبة الوسائط"
 
 #. js-lingui-explicit-id
 msgid "api_keys.scope.requests_read"

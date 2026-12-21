@@ -73,12 +73,15 @@ BEGIN
   ELSIF kind = 'job' THEN
     ok := media_caller.job_ok AND media_caller.workspace_id = ANY (app.ws_ids());
   ELSIF kind = 'service' THEN
-    ok := app.service_kind() IS NOT DISTINCT FROM 'api_key'
+    ok := app.service_kind() = ANY (ARRAY['api_key', 'oauth_client'])
       AND current_setting('app.job_purpose', true) = ANY (ARRAY['post_create', 'post_discard', 'post_delete',
         'first_post_confirmed', 'confirming_operations', 'post_schedule', 'post_unschedule', 'post_publish_now',
-        'post_autosave', 'media_register', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts'])
+        'post_autosave', 'media_register', 'media_upload_link_set', 'media_set_multipart', 'media_mark_uploaded', 'media_advance', 'resume_target_parts', 'post_labels_set', 'post_campaign_set', 'allocate_queue_slot', 'post_save', 'short_link_record', 'link_shortener_key_open'])
       AND media_caller.workspace_id = ANY (app.ws_ids())
-      AND app.api_key_tier(media_caller.workspace_id, app.principal_id()) >= media_caller.min_rank;
+      AND CASE app.service_kind()
+        WHEN 'api_key' THEN app.api_key_tier(media_caller.workspace_id, app.principal_id())
+        ELSE app.oauth_grant_tier(media_caller.workspace_id, app.principal_id())
+      END >= media_caller.min_rank;
   END IF;
   IF NOT coalesce(ok, false) THEN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
@@ -463,6 +466,55 @@ $$;
 
 ALTER FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) RETURNS timestamp with time zone
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  until timestamptz := clock_timestamp() + interval '15 minutes';
+BEGIN
+  PERFORM set_config('app.job_purpose', 'media_upload_link_set', true);
+  PERFORM app.media_caller(media_upload_link_set.workspace_id, 3, false);
+  IF media_upload_link_set.link_hmac IS NULL OR octet_length(media_upload_link_set.link_hmac) <> 32 THEN
+    RAISE EXCEPTION 'media_upload_link_set: a 32-byte digest is required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM app.media_assets AS a
+      WHERE a.workspace_id = media_upload_link_set.workspace_id AND a.id = media_upload_link_set.asset_id
+        AND a.state = 'pending_upload') THEN
+    RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO app.media_upload_links (workspace_id, media_id, token_hmac, caller_kind, caller_id, expires_at)
+    VALUES (media_upload_link_set.workspace_id, media_upload_link_set.asset_id, media_upload_link_set.link_hmac,
+      app.service_kind(), app.principal_id(), until);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN until;
+END
+$$;
+
+ALTER FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.media_upload_link_take(link_hmac bytea) RETURNS TABLE(workspace_id uuid, media_id uuid, caller_kind text, caller_id uuid, mime text, declared_size bigint)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'media_upload_link_take', true);
+  RETURN QUERY
+    UPDATE app.media_upload_links AS l SET consumed_at = clock_timestamp()
+      FROM app.media_assets AS a, app.media_uploads AS u
+      WHERE l.token_hmac = media_upload_link_take.link_hmac AND l.consumed_at IS NULL
+        AND l.expires_at > clock_timestamp() AND a.workspace_id = l.workspace_id AND a.id = l.media_id
+        AND a.state = 'pending_upload' AND u.workspace_id = l.workspace_id AND u.media_id = l.media_id
+      RETURNING l.workspace_id, l.media_id, l.caller_kind, l.caller_id, a.mime, u.declared_size;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.media_upload_link_take(link_hmac bytea) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -655,6 +707,23 @@ ALTER TABLE ONLY app.media_uploads FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.media_uploads OWNER TO shoutory_owner;
 
+CREATE TABLE app.media_upload_links (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    workspace_id uuid NOT NULL,
+    media_id uuid NOT NULL,
+    token_hmac bytea NOT NULL,
+    caller_kind text NOT NULL,
+    caller_id uuid NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    consumed_at timestamp with time zone,
+    CONSTRAINT media_upload_links_caller_kind_check CHECK ((caller_kind = ANY (ARRAY['api_key'::text, 'oauth_client'::text]))),
+    CONSTRAINT media_upload_links_token_hmac_check CHECK ((octet_length(token_hmac) = 32))
+);
+
+ALTER TABLE ONLY app.media_upload_links FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.media_upload_links OWNER TO shoutory_owner;
+
 ALTER TABLE ONLY app.media_assets
     ADD CONSTRAINT media_assets_object_key_key UNIQUE (workspace_id, object_key);
 
@@ -679,6 +748,15 @@ ALTER TABLE ONLY app.media_derivatives
 ALTER TABLE ONLY app.media_uploads
     ADD CONSTRAINT media_uploads_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY app.media_upload_links
+    ADD CONSTRAINT media_upload_links_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY app.media_upload_links
+    ADD CONSTRAINT media_upload_links_token_hmac_key UNIQUE (token_hmac);
+
+ALTER TABLE ONLY app.media_upload_links
+    ADD CONSTRAINT media_upload_links_workspace_id_media_id_fkey FOREIGN KEY (workspace_id, media_id) REFERENCES app.media_assets(workspace_id, id) ON DELETE CASCADE;
+
 CREATE UNIQUE INDEX media_assets_live_hash_key ON app.media_assets USING btree (workspace_id, sha256) WHERE (state = ANY (ARRAY['uploaded'::text, 'scanning'::text, 'processing'::text, 'ready'::text]));
 
 CREATE TRIGGER media_assets_guard BEFORE UPDATE OF sha256, object_key ON app.media_assets FOR EACH ROW EXECUTE FUNCTION app.media_guard();
@@ -702,6 +780,18 @@ ALTER TABLE app.media_assets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.media_derivatives ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.media_uploads ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.media_upload_links ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.media_upload_links AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_delete ON app.media_upload_links FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
+
+CREATE POLICY w_insert ON app.media_upload_links FOR INSERT TO shoutory_app, shoutory_worker WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
+
+CREATE POLICY w_select ON app.media_upload_links FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
+
+CREATE POLICY w_update ON app.media_upload_links FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 CREATE POLICY portal_restrictive ON app.media_assets AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
 
@@ -774,6 +864,12 @@ GRANT ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime
 
 REVOKE ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.media_upload_link_take(link_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.media_upload_link_take(link_hmac bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.media_set_multipart(workspace_id uuid, asset_id uuid, upload_id text, digest bytea, byte_size bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_set_multipart(workspace_id uuid, asset_id uuid, upload_id text, digest bytea, byte_size bigint) TO shoutory_app;
@@ -856,3 +952,7 @@ GRANT UPDATE(completed_at) ON TABLE app.media_uploads TO shoutory_definer;
 GRANT UPDATE(declared_sha256) ON TABLE app.media_uploads TO shoutory_definer;
 
 GRANT UPDATE(declared_size) ON TABLE app.media_uploads TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE ON TABLE app.media_upload_links TO shoutory_definer;
+
+GRANT UPDATE(consumed_at) ON TABLE app.media_upload_links TO shoutory_definer;

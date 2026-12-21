@@ -50,7 +50,8 @@ export interface RateLimiter {
    * One token from the key's bucket, then one from its creator's, which the creator's own calls share. When the second
    * refuses, the key's token is given back: the call did no work.
    */
-  spendKey(keyId: string, creatorId: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
+  /** A null creator spends the key's bucket alone, for a call that already took the creator's. */
+  spendKey(keyId: string, creatorId: string | null, prior: readonly Reading[]): Promise<readonly Reading[]>;
   /** One token from the bucket of a call that has its own, taken after the principal's: the write buckets are untouched. */
   spendValidate(subject: string, prior: readonly Reading[]): Promise<readonly Reading[]>;
 }
@@ -145,6 +146,7 @@ export function createRateLimiter(deps: { pool: AppPool; pepper: SealedSecret })
       const readings = [...prior];
       await guarded(["ip", "api_key", "api_user"], async () => {
         await spendOne("api_key", keyId, readings);
+        if (creatorId === null) return;
         try {
           await spendOne("api_user", creatorId, readings);
         } catch (error) {

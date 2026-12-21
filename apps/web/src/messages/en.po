@@ -8663,6 +8663,10 @@ msgid "approval.origin.api"
 msgstr "Posts made through the API"
 
 #. js-lingui-explicit-id
+msgid "approval.origin.mcp"
+msgstr "Posts made by an AI assistant"
+
+#. js-lingui-explicit-id
 msgid "approval.origins"
 msgstr "Which posts need approval"
 
@@ -13454,6 +13458,10 @@ msgstr "Read direct messages"
 #. js-lingui-explicit-id
 msgid "api_keys.scope.analytics_read"
 msgstr "Read analytics"
+
+#. js-lingui-explicit-id
+msgid "api_keys.scope.media_read"
+msgstr "Read the media library"
 
 #. js-lingui-explicit-id
 msgid "api_keys.scope.requests_read"

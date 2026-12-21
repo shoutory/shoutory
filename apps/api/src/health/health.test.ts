@@ -11,6 +11,28 @@ vi.mock("@shoutory/db/migrate", () => ({ loadMigrations }));
 
 const REMOTE = { incoming: { socket: { remoteAddress: "192.0.2.1" } } };
 
+describe("/healthz", () => {
+  it("answers 200 with no credential and a body of the status field alone", async () => {
+    const pool = { query: async () => ({ rows: [] }) } as unknown as AppPool;
+    const keys = new EnvKeyProvider({
+      SHOUTORY_ACTIVE_KEY_ID: "k1",
+      SHOUTORY_KEK_K1: Buffer.alloc(32, 1).toString("base64"),
+    });
+    const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
+    const publicOrigin = "https://app.example.test";
+    const app = createApp({
+      publicOrigin,
+      trustedProxies: [],
+      pool,
+      keys,
+      logger,
+      auth: testAuth(pool, keys, logger, publicOrigin),
+    });
+    const answer = await Promise.resolve(app.request("/healthz", {}, REMOTE));
+    expect([answer.status, await answer.json()]).toEqual([200, { data: { status: "ok" } }]);
+  });
+});
+
 describe("/readyz and a failed read of the shipped migration list", () => {
   it("answers an error for the failed probe and is ready on the next one", async () => {
     loadMigrations.mockRejectedValueOnce(new Error("folder unreadable")).mockResolvedValue([]);

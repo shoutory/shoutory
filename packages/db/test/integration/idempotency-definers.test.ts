@@ -270,6 +270,36 @@ describe("what ran out", () => {
     expect((await begin(user(UA), WA, key, other ? OTHER_HASH : HASH)).outcome).toBe(outcome);
   });
 
+  it.each([
+    ["a content name", "fb:window-1", 10],
+    ["a client key", "idem-window-1", 24 * 60],
+  ])("keeps %s for its window", async (_name, key, minutes) => {
+    await begin(user(UA), WA, key);
+    const [kept] = await admin(
+      async (a) =>
+        (
+          await a.query(
+            "SELECT round(extract(epoch FROM expires_at - clock_timestamp()) / 60)::int AS left FROM app.idempotency_keys WHERE key = $1",
+            [key],
+          )
+        ).rows,
+    );
+    expect(kept.left).toBe(minutes);
+  });
+
+  it("gives one principal's content name no hold on another's, and starts it again once it has ended", async () => {
+    const key = "fb:apart-1";
+    expect((await begin(user(UA), WA, key)).outcome).toBe("started");
+    expect((await begin(apiKey(keyA), WA, key)).outcome).toBe("started");
+    await admin((a) =>
+      a.query(
+        "UPDATE app.idempotency_keys SET expires_at = clock_timestamp() - interval '1 second' WHERE key = $1",
+        [key],
+      ),
+    );
+    expect((await begin(user(UA), WA, key, OTHER_HASH)).outcome).toBe("started");
+  });
+
   it("answers a repeat of a started key in flight, and another request mismatch", async () => {
     const key = "idem-flight-1";
     await begin(user(UA), WA, key);

@@ -44,7 +44,7 @@ const metadataBody = z
 
 const derivativeParams = z.strictObject({ ...mediaParams.shape, profile: z.enum(["thumb", "stripped"]) });
 
-async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof listQuery>) {
+export async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof listQuery>) {
   await boundSearch(tx, query.q);
   const found = await tx.query(
     `SELECT ${ANSWER} FROM app.media_assets AS a

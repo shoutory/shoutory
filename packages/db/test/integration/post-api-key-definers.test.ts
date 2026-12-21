@@ -205,19 +205,32 @@ describe("the version writers under a key", () => {
     expect(after.at(-1)).toMatchObject({ id: answer.rows[0]?.version_id, kind: "autosave" });
   });
 
-  it.each([
-    ["post_save", "SELECT * FROM app.post_save($1, $2, $3, $4::jsonb, $5)", "save"],
-    ["post_restore", "SELECT * FROM app.post_restore($1, $2, $3, $3)", "restore"],
-  ])("%s stays closed to a key, since no public route calls it", async (_name, sql, label) => {
+  it("post_restore stays closed to a key, since no public route calls it", async () => {
     const s = await scene();
     const key = await t.admin((client) => plantKey(client, { createdBy: U.admin, workspaces: [s.ws] }));
-    const params =
-      label === "save"
-        ? [s.ws, s.post, s.version, EMPTY_SNAPSHOT, snapshotHash(`closed-${s.ws}`)]
-        : [s.ws, s.post, s.version];
-    const answer = await t.exec(keySeat(key, s.ws), sql, params);
+    const answer = await t.exec(keySeat(key, s.ws), "SELECT * FROM app.post_restore($1, $2, $3, $3)", [
+      s.ws,
+      s.post,
+      s.version,
+    ]);
     expect(answer.error?.code).toBe("42501");
     expect(await versions(s.post)).toHaveLength(1);
+  });
+
+  // The schedule route saves the version with its short links through post_save, so a key may call it when its
+  // creator may edit (rank 3 and above) and not below.
+  it.each([
+    ["editor", U.editor, undefined, 2],
+    ["viewer", U.viewer, "42501", 1],
+  ])("post_save under a key made by a %s answers %s", async (_role, creator, code, count) => {
+    const s = await scene();
+    const key = await t.admin((client) => plantKey(client, { createdBy: creator, workspaces: [s.ws] }));
+    const answer = await t.exec(
+      keySeat(key, s.ws),
+      "SELECT * FROM app.post_save($1, $2, $3, $4::jsonb, $5)",
+      [s.ws, s.post, s.version, EMPTY_SNAPSHOT, snapshotHash(`save-${creator}-${s.ws}`)],
+    );
+    expect([answer.error?.code, (await versions(s.post)).length]).toEqual([code, count]);
   });
 });
 

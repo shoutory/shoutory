@@ -308,10 +308,16 @@ function StepOf({ platform, busy, onBack, begin, ws, onDone }: Step) {
   );
 }
 
-function Tiles({ ws, platforms, onDone }: { ws: string; platforms: Platform[]; onDone: () => void }) {
+function Tiles(props: { ws: string; all: Platform[]; only: string | undefined; onDone: () => void }) {
+  const { ws, onDone } = props;
+  // A named network that can be connected here skips the picker; any other name leaves the plain list.
+  const named = props.all.find((one) => one.id === props.only);
+  const platforms = named === undefined ? props.all : [named];
   const { start, busy, failure, clear } = useStart(ws);
   const [pressed, setPressed] = useState<string | null>(null);
-  const [asking, setAsking] = useState<Platform | null>(null);
+  const [asking, setAsking] = useState<Platform | null>(() =>
+    named !== undefined && asksFirst(named) ? named : null,
+  );
   const back = () => {
     clear();
     setPressed(asking?.id ?? null);
@@ -349,7 +355,7 @@ function Tiles({ ws, platforms, onDone }: { ws: string; platforms: Platform[]; o
   );
 }
 
-function Body({ ws, onDone }: { ws: string; onDone: () => void }) {
+function Body({ ws, only, onDone }: { ws: string; only: string | undefined; onDone: () => void }) {
   const { state, retry } = usePlatforms(ws);
   if (state.status === "loading") {
     return (
@@ -393,18 +399,20 @@ function Body({ ws, onDone }: { ws: string; onDone: () => void }) {
   }
   return (
     <div data-testid="wizard-state" data-state="tiles" className="flex flex-col gap-3">
-      <Tiles ws={ws} platforms={ready} onDone={onDone} />
+      <Tiles ws={ws} all={ready} only={only} onDone={onDone} />
     </div>
   );
 }
 
 export function ConnectWizard({
   ws,
+  only,
   isOpen,
   onOpenChange,
   onConnected,
 }: {
   ws: string;
+  only?: string | undefined;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onConnected: () => void;
@@ -418,7 +426,7 @@ export function ConnectWizard({
       <p>
         <Trans id="connect.wizard.intro">Pick where you publish.</Trans>
       </p>
-      <Body ws={ws} onDone={onConnected} />
+      <Body ws={ws} only={only} onDone={onConnected} />
       <div>
         <Button data-testid="wizard-cancel" onPress={() => onOpenChange(false)}>
           <Trans id="auth.step_up.cancel">Cancel</Trans>

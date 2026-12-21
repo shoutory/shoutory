@@ -1,0 +1,317 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { pepperDigest } from "@shoutory/core/crypto/digest";
+import { MAX_UPLOAD_BYTES } from "@shoutory/core/media";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { ipSubject } from "../../../src/auth/throttle.js";
+import { createFsDriver } from "../../../src/storage/fs-driver.js";
+import { png } from "../../support/images.js";
+import { call, keyFor, type McpWorld, startMcpWorld, tokenFor } from "../../support/mcp-world.js";
+import { PEPPER } from "../auth/harness.js";
+
+let w: McpWorld;
+let dir: string;
+let writer: string;
+let stored = 0;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "shoutory-mcp-upload-"));
+  const fs = createFsDriver(dir);
+  // The same driver, counting the objects it was asked to write.
+  const counting = Object.create(fs) as typeof fs;
+  counting.put = (...args: Parameters<typeof fs.put>) => {
+    stored += 1;
+    return fs.put(...args);
+  };
+  w = await startMcpWorld({ storage: counting });
+  writer = (await keyFor(w, ["drafts:create"])).key;
+}, 120_000);
+afterAll(async () => {
+  await w.fx.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const NOT_FOUND = { status: 404, code: "not_found" };
+interface Link {
+  media_id: string;
+  upload_url: string;
+  expires_at: string;
+  method: string;
+}
+async function link(size: number, type = "image/png", auth = writer, workspace = w.ws): Promise<Link> {
+  const answer = await call(w, auth, "create_upload_link", {
+    workspace_id: workspace,
+    filename: "photo.png",
+    content_type: type,
+    size_bytes: size,
+  });
+  expect(
+    answer.data,
+    `create_upload_link answered ${answer.status} ${answer.body.slice(0, 120)}`,
+  ).toBeDefined();
+  return answer.data as unknown as Link;
+}
+const put = (url: string, body: Buffer | string, type = "image/png", peer = "198.51.100.200") =>
+  Promise.resolve(
+    w.fx.app.request(
+      url,
+      {
+        method: "PUT",
+        headers: { "content-type": type, "content-length": String(Buffer.byteLength(body)) },
+        body,
+      },
+      { incoming: { socket: { remoteAddress: peer } } },
+    ),
+  );
+const asset = async (id: string) =>
+  (
+    await w.fx.admin((c) =>
+      c.query("SELECT state, byte_size, encode(sha256, 'hex') AS sha FROM app.media_assets WHERE id = $1", [
+        id,
+      ]),
+    )
+  ).rows[0] as { state: string; byte_size: number | null; sha: string | null } | undefined;
+const outcome = async (answer: Response) => ({
+  status: answer.status,
+  code: ((await answer.clone().json()) as { error?: { code?: string } }).error?.code,
+});
+
+describe("create_upload_link", () => {
+  it("answers {media_id, upload_url, expires_at, method} with a PUT link of 15 minutes under this server", async () => {
+    const made = await link(10);
+    expect(Object.keys(made).sort()).toEqual(["expires_at", "media_id", "method", "upload_url"]);
+    expect(made.method).toBe("PUT");
+    expect(made.upload_url).toMatch(/^https:\/\/app\.example\.test\/api\/v1\/uploads\/[A-Za-z0-9_-]{32,}$/);
+    const minutes = (Date.parse(made.expires_at) - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(14);
+    expect(minutes).toBeLessThanOrEqual(15.1);
+  });
+
+  it("refuses a declared size over the media limit with too_large and the CLI as the next step", async () => {
+    const answer = await call(w, writer, "create_upload_link", {
+      workspace_id: w.ws,
+      filename: "big.mp4",
+      content_type: "video/mp4",
+      size_bytes: MAX_UPLOAD_BYTES + 1,
+    });
+    expect([answer.error?.code, answer.error?.next_step]).toEqual([
+      "too_large",
+      expect.stringMatching(/cli/i),
+    ]);
+  });
+});
+
+describe("the link, with no credential", () => {
+  it("registers the file with the server-computed digest and answers the finished item", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const sent = await put(made.upload_url, bytes);
+    const row = await asset(made.media_id);
+    expect(sent.status).toBe(200);
+    expect(row?.sha).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(Number(row?.byte_size)).toBe(bytes.length);
+    expect(row?.state).not.toBe("pending_upload");
+  });
+
+  it("works for a link made with an OAuth token", async () => {
+    const token = await tokenFor(w, w.owner, [w.ws], ["drafts:create"]);
+    const bytes = await png();
+    const made = await link(bytes.length, "image/png", token);
+    expect((await put(made.upload_url, bytes)).status).toBe(200);
+  });
+});
+
+describe("a link that no longer opens", () => {
+  it("answers a second PUT, an unknown token and a lapsed one with the same 404, and writes nothing", async () => {
+    const bytes = await png();
+    const used = await link(bytes.length);
+    await put(used.upload_url, bytes);
+    const lapsed = await link(bytes.length);
+    await w.fx.admin((c) =>
+      c.query("UPDATE app.media_upload_links SET expires_at = clock_timestamp() - interval '1 minute'"),
+    );
+    const fresh = await link(bytes.length);
+    const answers = [
+      await put(used.upload_url, bytes),
+      await put(`${fresh.upload_url.slice(0, -4)}AAAA`, bytes),
+      await put(lapsed.upload_url, bytes),
+    ];
+    const seen = await Promise.all(answers.map(outcome));
+    expect(seen).toEqual([NOT_FOUND, NOT_FOUND, NOT_FOUND]);
+    expect((await asset(lapsed.media_id))?.sha).toBeNull();
+  });
+
+  it("answers the same 404 for a link whose caller lost access, and for a link of another workspace's caller", async () => {
+    const bytes = await png();
+    const key = await keyFor(w, ["drafts:create"], { creator: w.admin });
+    const made = await link(bytes.length, "image/png", key.key);
+    await w.fx.admin((c) =>
+      c.query(
+        "UPDATE app.workspace_members SET status = 'suspended' WHERE workspace_id = $1 AND user_id = $2",
+        [w.ws, w.admin.id],
+      ),
+    );
+    const refused = await put(made.upload_url, bytes);
+    const foreign = await call(w, writer, "create_upload_link", {
+      workspace_id: w.other,
+      filename: "x.png",
+      content_type: "image/png",
+      size_bytes: 10,
+    });
+    expect([await outcome(refused), foreign.error?.code]).toEqual([NOT_FOUND, "not_found"]);
+    expect((await asset(made.media_id))?.sha).toBeNull();
+  });
+});
+
+describe("the bytes of the link", () => {
+  it("cuts a body over the declared size and refuses it, leaving the item unfinished", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const sent = await put(made.upload_url, Buffer.concat([bytes, Buffer.alloc(64)]));
+    expect(sent.status).toBe(413);
+    expect((await asset(made.media_id))?.sha).toBeNull();
+  });
+
+  it("refuses bytes that are not the declared type, and a link spent on them is spent", async () => {
+    const bytes = Buffer.from("this is plain text, not a picture at all");
+    const made = await link(bytes.length);
+    const sent = await put(made.upload_url, bytes);
+    const retry = await put(made.upload_url, await png());
+    expect(sent.status).toBe(415);
+    expect((await asset(made.media_id))?.sha).toBeNull();
+    expect(retry.status).toBe(404);
+  });
+
+  it("looks at the first bytes before it stores anything, so a wrong type is never written", async () => {
+    const bytes = Buffer.from("this is plain text, not a picture at all");
+    const made = await link(bytes.length);
+    const before = stored;
+    const sent = await put(made.upload_url, bytes);
+    expect([sent.status, stored - before]).toEqual([415, 0]);
+  });
+});
+
+describe("a sender that stops sending", () => {
+  it.each([
+    ["ends the stream", () => undefined],
+    ["never settles", () => new Promise<void>(() => undefined)],
+  ])(
+    "is given up on, its body is cancelled and nothing is kept, when the cancel %s",
+    async (_how, ending) => {
+      const bytes = await png();
+      const made = await link(bytes.length + 100);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let stalled: () => void = () => undefined;
+        const reached = new Promise<void>((resolve) => {
+          stalled = resolve;
+        });
+        let cancelled = false;
+        const kept = stored;
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => controller.enqueue(new Uint8Array(bytes)),
+          pull: () => {
+            stalled();
+            return new Promise<void>(() => undefined);
+          },
+          cancel: () => {
+            cancelled = true;
+            return ending();
+          },
+        });
+        const sending = Promise.resolve(
+          w.fx.app.request(
+            made.upload_url,
+            {
+              method: "PUT",
+              headers: { "content-type": "image/png", "content-length": String(bytes.length + 100) },
+              body,
+              duplex: "half",
+            } as RequestInit,
+            { incoming: { socket: { remoteAddress: "198.51.100.203" } } },
+          ),
+        );
+        await reached;
+        await vi.advanceTimersByTimeAsync(60_000);
+        const answer = await sending;
+        expect([answer.status, (await asset(made.media_id))?.sha, cancelled, stored - kept]).toEqual([
+          400,
+          null,
+          true,
+          0,
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe("the unauthenticated route", () => {
+  it("is never consumed by a GET or a HEAD", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const read = await Promise.resolve(
+      w.fx.app.request(
+        made.upload_url,
+        { method: "GET" },
+        { incoming: { socket: { remoteAddress: "198.51.100.201" } } },
+      ),
+    );
+    const head = await Promise.resolve(
+      w.fx.app.request(
+        made.upload_url,
+        { method: "HEAD" },
+        { incoming: { socket: { remoteAddress: "198.51.100.201" } } },
+      ),
+    );
+    expect([405, 404]).toContain(read.status);
+    expect([405, 404]).toContain(head.status);
+    expect((await put(made.upload_url, bytes)).status).toBe(200);
+  });
+
+  it("spends the ip bucket of the sender, with no cookie, no CSRF header and no credential needed", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const peer = "198.51.100.202";
+    await w.fx.admin((c) =>
+      c.query(
+        `INSERT INTO app.rate_buckets (scope, key, tokens, refilled_at) VALUES ('ip', $1, 0, clock_timestamp() + interval '1 hour')
+         ON CONFLICT ON CONSTRAINT rate_buckets_pkey DO UPDATE SET tokens = 0, refilled_at = EXCLUDED.refilled_at`,
+        [pepperDigest(new SealedSecret(PEPPER), "ip", ipSubject(peer))],
+      ),
+    );
+    const limited = await put(made.upload_url, bytes, "image/png", peer);
+    expect(limited.status).toBe(429);
+  });
+});
+
+describe("what the link leaves behind", () => {
+  it("never writes the link token to a log, and the access log names the route template", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    await put(made.upload_url, bytes);
+    const token = made.upload_url.split("/").pop() as string;
+    const rows = await w.fx.admin((c) =>
+      c.query(
+        `SELECT row_to_json(l)::text AS line FROM app.api_request_log AS l
+         UNION ALL SELECT row_to_json(i)::text FROM app.api_request_log_instance AS i`,
+      ),
+    );
+    const text = w.fx.logged.join("\n") + rows.rows.map((row) => row.line).join("\n");
+    expect(text).not.toContain(token);
+    expect(text).toContain("/api/v1/uploads/{token}");
+  });
+
+  it("keeps only the HMAC of the token", async () => {
+    const made = await link(10);
+    const token = made.upload_url.split("/").pop() as string;
+    const stored = await w.fx.admin((c) =>
+      c.query("SELECT row_to_json(l)::text AS line FROM app.media_upload_links AS l"),
+    );
+    expect(stored.rows.length).toBeGreaterThan(0);
+    expect(stored.rows.map((row) => row.line).join("\n")).not.toContain(token);
+  });
+});

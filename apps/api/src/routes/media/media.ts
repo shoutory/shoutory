@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { claimedType, isImageType, MAX_UPLOAD_BYTES } from "@shoutory/core/media";
-import { type StorageDriver, StorageError } from "@shoutory/core/storage";
+import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context, Next } from "hono";
 import { z } from "zod";
@@ -34,10 +33,12 @@ import {
   type Scope,
   type Settled,
   settled,
+  storeOriginal,
   uploadOf,
   VIEW_SPLIT,
   workspaceParams,
 } from "./shared.js";
+import { registerUploadLink } from "./upload-link.js";
 
 // The digest of an upload is the one storage holds for the object (the URL signs the declared sha256, so storage
 // refuses other bytes); the client's claim is never read back as the digest.
@@ -312,56 +313,6 @@ export function sandboxDownloads(app: App): void {
 // An upload may be started this long after it was registered, as long as an S3 upload URL lives.
 const UPLOAD_WINDOW_MS = 15 * 60 * 1000;
 
-function hashing(source: ReadableStream<Uint8Array>) {
-  const hash = createHash("sha256");
-  let size = 0;
-  const stream = source.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        hash.update(chunk);
-        size += chunk.length;
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  return { stream, size: () => size, digest: () => hash.digest("hex") };
-}
-
-/**
- * A put that found the object, or whose outcome is unknown (the answer was lost), counts when storage holds exactly the
- * bytes that were streamed: the same size and sha256, which the client never supplies. Anything else is a conflict, and
- * an unknown outcome with no object stays the storage failure it was.
- */
-async function settleWrite(
-  storage: StorageDriver,
-  key: string,
-  bytes: ReturnType<typeof hashing>,
-  cause: StorageError,
-): Promise<void> {
-  const head = await storage.head(key);
-  if (head === null) throw cause;
-  if (head.size === bytes.size() && head.sha256 === bytes.digest()) return;
-  throw conflict("different_bytes");
-}
-
-async function storeOriginal(
-  storage: StorageDriver,
-  key: string,
-  body: ReadableStream<Uint8Array>,
-  declared: number,
-): Promise<void> {
-  const bytes = hashing(body);
-  try {
-    await storage.put(key, bytes.stream, declared, { ifAbsent: true });
-  } catch (error) {
-    if (!(error instanceof StorageError)) throw error;
-    if (error.kind === "too_large")
-      throw new Refusal("payload_too_large", "the body is longer than it declares", { cause: error });
-    if (error.kind !== "exists" && error.kind !== "failed") throw error;
-    await settleWrite(storage, key, bytes, error);
-  }
-}
-
 function registerPut(app: App, storage: StorageDriver, now: () => Date): void {
   defineRoute(app, {
     method: "put",
@@ -420,4 +371,5 @@ export function registerMedia(
   if (s3.mediaImportFetch) registerImport(app, storage, { getFile: s3.mediaImportFetch, logger, cap });
   registerRead(app, storage);
   registerLibrary(app, storage, providers);
+  registerUploadLink(app, storage);
 }

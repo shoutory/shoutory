@@ -207,6 +207,7 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_flows','app.oauth_flows', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.connect_challenges', 'app.connect_challenges', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.media_uploads', 'app.media_uploads', 'window', 'GREATEST(completed_at, expires_at)', '7 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.media_upload_links', 'app.media_upload_links', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.idempotency_keys', 'app.idempotency_keys', 'window', 'expires_at', '01:00:00', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.operation_attempts', 'app.operation_attempts', 'window', '(SELECT o.settled_at FROM app.operations AS o WHERE o.workspace_id = operation_attempts.workspace_id AND o.id = operation_attempts.operation_id)', '1 year', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.usage_reservations', 'app.usage_reservations', 'window', 'created_at', '1 year 1 mon', NULL);
@@ -290,6 +291,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('labels', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,version,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('link_shortener_configs', 'workspace', true, true, NULL, '{id,workspace_id,kind,endpoint,url_field,auth_header,response_path,generation,created_by,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_uploads', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_upload_links', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('mention_cache', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('notification_deliveries', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('notification_preferences', 'workspace', true, true, NULL, '{workspace_id,member_id,event_type,channel,enabled,digest_frequency,digest_local_time,digest_tz,updated_at}', 0);
@@ -943,6 +945,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_assets', 'select', 'media_register', false),
   ('media_assets', 'select', 'media_set_metadata', false),
   ('media_assets', 'select', 'media_set_multipart', false),
+  ('media_assets', 'select', 'media_upload_link_set', false),
+  ('media_assets', 'select', 'media_upload_link_take', false),
   ('media_assets', 'select', 'notice_candidates', false),
   ('media_assets', 'select', 'operation_media_lock', false),
   ('media_assets', 'select', 'operation_media_pin', false),
@@ -997,6 +1001,14 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_uploads', 'select', 'media_mark_uploaded', false),
   ('media_uploads', 'select', 'media_register', false),
   ('media_uploads', 'select', 'media_set_multipart', false),
+  ('media_uploads', 'select', 'media_upload_link_take', false),
+  ('media_upload_links', 'insert', 'media_upload_link_set', false),
+  ('media_upload_links', 'select', 'media_upload_link_take', false),
+  ('media_upload_links', 'update', 'media_upload_link_take', true),
+  ('media_upload_links', 'delete', 'purge_expired', false),
+  ('media_upload_links', 'delete', 'purge_rows', false),
+  ('media_upload_links', 'select', 'purge_expired', false),
+  ('media_upload_links', 'select', 'purge_rows', false),
   ('media_uploads', 'select', 'purge_expired', false),
   ('media_uploads', 'select', 'purge_rows', false),
   ('media_uploads', 'insert', 'import_media_register', false),
@@ -2808,14 +2820,14 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT t.name, 'select', p.name, false
     FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
     CROSS JOIN unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'oauth_access',
-      'connected_apps_list']) AS p (name)
+      'oauth_grant_workspaces', 'connected_apps_list']) AS p (name)
   UNION ALL
   SELECT 'workspaces', 'select', p.name, false
     FROM unnest(ARRAY['revoke_member_oauth_grants', 'revoke_oauth_client_grants']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'select', p.name, false
     FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
-      'revoke_member_oauth_grants', 'oauth_tokens_end', 'oauth_access', 'api_rank',
+      'revoke_member_oauth_grants', 'oauth_tokens_end', 'oauth_access', 'oauth_grant_workspaces', 'api_rank',
       'resolve_workspace_access', 'purge_rows', 'connected_apps_list']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'insert', 'grant_workspace_consent', false
@@ -2850,7 +2862,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
 
 -- The person behind an actor: the creator of a key, or the user itself.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
-  ('api_keys', 'select', 'acting_user', false)
+  ('api_keys', 'select', 'acting_user', false),
+  ('oauth_workspace_grants', 'select', 'acting_user', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- Discarding a never-published post: who may call, which rows are read, and the soft delete itself.
@@ -2938,6 +2951,7 @@ CALL app.rebuild_definer_policies('link_shortener_configs');
 CALL app.rebuild_definer_policies('media_assets');
 CALL app.rebuild_definer_policies('media_derivatives');
 CALL app.rebuild_definer_policies('media_uploads');
+CALL app.rebuild_definer_policies('media_upload_links');
 CALL app.rebuild_definer_policies('mention_cache');
 CALL app.rebuild_definer_policies('notification_deliveries');
 CALL app.rebuild_definer_policies('notification_kind_groups');

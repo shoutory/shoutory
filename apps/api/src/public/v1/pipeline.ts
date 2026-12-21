@@ -66,7 +66,7 @@ export const publicEdge =
 export async function spendKey(
   c: Context<AppEnv>,
   limiter: RateLimiter,
-  key: { readonly keyId: string; readonly creatorId: string },
+  key: { readonly keyId: string; readonly creatorId: string | null },
 ): Promise<void> {
   const readings = await stamped(c, () => limiter.spendKey(key.keyId, key.creatorId, c.get("limits")));
   stamp(c, readings);
