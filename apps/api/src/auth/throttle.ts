@@ -48,7 +48,11 @@ type Scope =
   | "oauth_register_global"
   | "webhook_test"
   | "webhook_workspace"
-  | "oauth_token_ip";
+  | "oauth_token_ip"
+  | "device_code_ip"
+  | "device_guess_user"
+  | "device_guess_ip"
+  | "oauth_revoke_ip";
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;

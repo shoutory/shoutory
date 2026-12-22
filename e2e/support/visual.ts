@@ -33,6 +33,8 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   releases: ['[data-testid="release-migrations"]'],
   // The page shows the version the web build was made from, which moves with every release.
   about: ['[data-testid="about-version"]'],
+  // The signed-in account's name and address carry a run's random tag.
+  "device-review": ['[data-testid="device-account"]'],
 };
 
 // The server's own values that change from run to run keep the same shape every run: a time is shown at its length, a

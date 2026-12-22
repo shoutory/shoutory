@@ -363,6 +363,8 @@ const PUBLIC = [
   "/api/auth/oauth2/authorize",
   "/api/auth/oauth2/register",
   "/api/auth/oauth2/token",
+  "/api/auth/device/code",
+  "/api/auth/oauth2/revoke",
 ];
 
 const STEP_UP = [

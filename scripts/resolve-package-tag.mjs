@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Tag component -> package directory under packages/.
-const ALLOWED = { core: "core", "provider-sdk": "provider-sdk" };
+const ALLOWED = { core: "core", "provider-sdk": "provider-sdk", cli: "cli" };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Stable versions only: packages are released from main, and a prerelease version has no publish path.

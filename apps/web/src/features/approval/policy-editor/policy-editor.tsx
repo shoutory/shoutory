@@ -42,6 +42,7 @@ function useOriginWords(): Record<(typeof APPROVAL_ORIGINS)[number], string> {
     evergreen: t({ id: "approval.origin.evergreen", message: "Posts made by an evergreen pool" }),
     api: t({ id: "approval.origin.api", message: "Posts made through the API" }),
     mcp: t({ id: "approval.origin.mcp", message: "Posts made by an AI assistant" }),
+    cli: t({ id: "approval.origin.cli", message: "Posts made from the command line" }),
   };
 }
 

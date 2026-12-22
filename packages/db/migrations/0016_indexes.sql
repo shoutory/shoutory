@@ -247,6 +247,10 @@ CREATE INDEX workspace_members_user_idx ON app.workspace_members USING btree (us
 
 CREATE INDEX account_user_id_idx ON auth.account USING btree (user_id);
 
+CREATE INDEX device_code_user_idx ON auth.device_code USING btree (user_id);
+
+CREATE INDEX device_code_expires_idx ON auth.device_code USING btree (expires_at);
+
 CREATE INDEX oauth_access_token_owner_idx ON auth.oauth_access_token USING btree (client_id, user_id);
 
 CREATE INDEX oauth_access_token_refresh_idx ON auth.oauth_access_token USING btree (refresh_id);

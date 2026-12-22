@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export const APPROVAL_LIMITS = { steps: 5, approversPerStep: 25 } as const;
 /** The origins a policy can cover. A policy that names none covers every origin, including later ones. */
-export const APPROVAL_ORIGINS = ["ui", "csv", "rss", "recurrence", "evergreen", "api", "mcp"] as const;
+export const APPROVAL_ORIGINS = ["ui", "csv", "rss", "recurrence", "evergreen", "api", "mcp", "cli"] as const;
 export type ApprovalOrigin = (typeof APPROVAL_ORIGINS)[number];
 // A role key: one of the built-in roles that can decide, or the key of a custom role (`custom_` and 25 hex digits).
 // Whether that role exists in the workspace and may decide is the database's check.

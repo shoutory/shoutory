@@ -26,6 +26,7 @@ const FOUNDER_JOURNEYS = [
   "composer-languages-journey.spec.ts",
   "custom-roles-journey.spec.ts",
   "data-lifecycle-journey.spec.ts",
+  "device-journey.spec.ts",
   "links-journey.spec.ts",
   "magic-link-journey.spec.ts",
   "notification-settings-journey.spec.ts",

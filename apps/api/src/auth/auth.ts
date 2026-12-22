@@ -7,6 +7,7 @@ import type { KeyProvider } from "@shoutory/core/keys";
 import type { AppPool, AuthDb } from "@shoutory/db/pool";
 import {
   authAccount,
+  authDeviceCode,
   authOauthAccessToken,
   authOauthClient,
   authOauthClientResource,
@@ -36,6 +37,8 @@ import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
 import { cimdOptions } from "./oauth-provider/cimd.js";
+import { digestDeviceCodes } from "./oauth-provider/device-code-store.js";
+import { devicePlugin } from "./oauth-provider/device-plugin.js";
 import { audiencesOf, oauthProviderPlugin, signedScopesOf } from "./oauth-provider/provider.js";
 import { type RegistrationAudit, registrationAudit } from "./oauth-provider/registration-audit.js";
 import { DISABLED_PATHS } from "./paths.js";
@@ -76,6 +79,7 @@ const SCHEMA = {
   oauthRefreshToken: authOauthRefreshToken,
   oauthAccessToken: authOauthAccessToken,
   oauthConsent: authOauthConsent,
+  deviceCode: authDeviceCode,
 };
 const ISSUER = "Shoutory";
 // The policy counts code points (15 to 128); the library counts UTF-16 units, so its bound stays above ours.
@@ -331,6 +335,13 @@ function sessionHooks(options: AuthOptions, effects: Effects) {
   };
 }
 
+// Neither a session token nor a device code is stored as it was presented.
+const databaseOf = (options: AuthOptions) =>
+  digestDeviceCodes(
+    digestSessionTokens(drizzleAdapter(options.db, { provider: "pg", schema: SCHEMA, transaction: true })),
+    options.pepper,
+  );
+
 function createLibrary(
   options: AuthOptions,
   effects: Effects,
@@ -343,9 +354,7 @@ function createLibrary(
     baseURL: options.publicOrigin,
     secret: options.secret,
     trustedOrigins: [options.publicOrigin],
-    database: digestSessionTokens(
-      drizzleAdapter(options.db, { provider: "pg", schema: SCHEMA, transaction: true }),
-    ),
+    database: databaseOf(options),
     disabledPaths: [...DISABLED_PATHS],
     ...mailOptions(effects, options.publicOrigin),
     plugins: [
@@ -353,6 +362,7 @@ function createLibrary(
       magicLinkPlugin(options, effects),
       sso,
       oauthProviderPlugin(audiencesOf(options.publicOrigin)),
+      devicePlugin(options.publicOrigin),
       cimd(
         cimdOptions({
           fetch: options.clientMetadataFetch ?? noMetadataFetch,

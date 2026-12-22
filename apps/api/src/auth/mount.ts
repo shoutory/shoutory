@@ -20,6 +20,8 @@ import {
 } from "./forward.js";
 import { LINK_HANDLERS } from "./link-handlers.js";
 import { REGISTRATION_BODY_BYTES } from "./oauth-provider/dcr.js";
+import { DEVICE_DECISION_HANDLERS } from "./oauth-provider/device-decision.js";
+import { DEVICE_HANDLERS } from "./oauth-provider/device-handlers.js";
 import { FORM_BODY_BYTES, OAUTH_HANDLERS } from "./oauth-provider/handlers.js";
 import { AUTH_BASE, AUTH_PATHS, type AuthPath } from "./paths.js";
 import { listSessions, revokeOtherSessions, revokeSession } from "./sessions.js";
@@ -168,6 +170,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   ...SOCIAL_HANDLERS,
   ...SSO_HANDLERS,
   ...OAUTH_HANDLERS,
+  ...DEVICE_HANDLERS,
+  ...DEVICE_DECISION_HANDLERS,
   [CALLBACK]: callback,
   [`POST ${AUTH_BASE}/sign-up/email`]: signUp,
   [`POST ${AUTH_BASE}/sign-in/email`]: signIn,

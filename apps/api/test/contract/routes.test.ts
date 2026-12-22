@@ -65,8 +65,8 @@ describe("media route registration", () => {
     const edit = "session library.edit";
     // The upload routes are open to a key as well as a session.
     const keyed = "either library.edit";
-    // The library: list, one medium, a derivative, metadata, delete and the fit per channel.
-    const library = [read, read, read, `PATCH ${edit}`, `DELETE ${edit}`, read];
+    // The library: list, one medium (a key may read it too), a derivative, metadata, delete and the fit per channel.
+    const library = [read, "GET either library.view", read, `PATCH ${edit}`, `DELETE ${edit}`, read];
     expect(mediaOf(buildApp({ storage }))).toEqual([
       `POST ${keyed}`,
       `POST ${keyed}`,

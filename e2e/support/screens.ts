@@ -392,6 +392,20 @@ const CONSENT_DISPLAY = {
   verified: false,
   scopes: ["posts:read", "posts:create", "offline_access"],
 };
+const DEVICE_REQUEST = {
+  app_name: "Shoutory CLI",
+  requested_at: "2026-12-20T10:00:00.000Z",
+  address: "203.0.113.7",
+  scopes: ["posts:read", "posts:delete", "offline_access"],
+  reached: [
+    {
+      workspace_id: "0190a000-0000-7000-8000-0000000000c1",
+      name: "Acme Page",
+      mode: "supervised",
+      daily_post_cap: 7,
+    },
+  ],
+};
 const OAUTH_APPS = [
   {
     client_id: "k08-fixture-billing-bridge",
@@ -1900,6 +1914,24 @@ export const SCREENS: readonly Screen[] = [
       );
       await fixConsentWorkspaces(page);
       await visit(() => "/oauth/consent?client_id=e2e-app&scope=posts%3Aread&sig=e2e")(page, context);
+    },
+  },
+  founder("device", "/device", () => "/device"),
+  // What the page shows once a code is found, from a fixed answer: no code is made or spent.
+  {
+    id: "device-review",
+    pattern: "/device",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === "/api/auth/device/lookup",
+        (route) => route.fulfill({ json: { data: DEVICE_REQUEST } }),
+      );
+      await fixConsentWorkspaces(page);
+      await visit(() => "/device")(page, context);
+      await page.getByTestId("device-code").fill("BCDF-GHJK");
+      await page.getByTestId("device-continue").click();
+      await page.getByTestId("device-user-code").waitFor();
     },
   },
   founder("workspace", "/w/:ws", (c) => `/w/${c.workspace}`),

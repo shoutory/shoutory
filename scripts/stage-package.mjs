@@ -1,9 +1,9 @@
-// Stages one publishable package under .artifacts/stage/<package>: the built files of its public entries and the files
-// they import, a manifest made for publishing, the Apache-2.0 text and a README. The repository's own manifests stay as
-// they are; `pnpm pack` and `npm publish` run on the staged directory.
+// Stages one publishable package under .artifacts/stage/<package>: the built files of its public entries or programs and
+// the files they import, a manifest made for publishing, the Apache-2.0 text and a README. The repository's own
+// manifests stay as they are; `pnpm pack` and `npm publish` run on the staged directory.
 //
-//   node scripts/stage-package.mjs <provider-sdk|core>
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+//   node scripts/stage-package.mjs <provider-sdk|core|cli>
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,11 @@ const PACKAGES = {
     entries: ["./net", "./counting", "./ledger/client", "./crypto"],
     // Core ships only the folders of its entries: a module an import reaches outside them is a mistake, not a file to ship.
     folders: ["counting", "crypto", "ledger", "net"],
+  },
+  // The command line has no entry to import: it ships the programs its manifest names and the agent skill.
+  cli: {
+    description: "Drive a Shoutory server from the terminal or an AI agent",
+    assets: ["skills"],
   },
 };
 
@@ -94,6 +99,52 @@ function dependenciesFor(source, bare, coreEntries) {
   );
 }
 
+// What a package is entered through: its public entries, or the programs its manifest names.
+function surfaceOf(name, source, entries) {
+  if (entries === undefined) return { files: Object.values(source.bin), fields: { bin: source.bin } };
+  const exportsMap = {};
+  for (const entry of entries) {
+    const built = source.exports?.[entry]?.default;
+    if (!built) throw new Error(`${name} has no export ${entry}`);
+    exportsMap[entry] = { types: built.replace(/\.js$/, ".d.ts"), default: built };
+  }
+  return { files: Object.values(exportsMap).map((entry) => entry.default), fields: { exports: exportsMap } };
+}
+
+function checkFolders(name, modules, folders) {
+  if (!folders) return;
+  for (const module of modules) {
+    if (!folders.some((folder) => module.startsWith(`dist/${folder}/`))) {
+      throw new Error(`${module} is outside the published folders of ${name}: ${folders.join(", ")}`);
+    }
+  }
+}
+
+function manifestOf(name, source, description, fields, dependencies) {
+  return {
+    name: source.name,
+    version: source.version,
+    description,
+    license: "Apache-2.0",
+    repository: { type: "git", url: REPOSITORY, directory: `packages/${name}` },
+    type: "module",
+    engines: source.engines ?? { node: ">=26" },
+    ...fields,
+    dependencies,
+    publishConfig: { access: "public" },
+  };
+}
+
+function copyBuilt(packageDir, out, modules, assets) {
+  for (const module of modules) {
+    for (const extension of [".js", ".d.ts"]) {
+      mkdirSync(dirname(join(out, module)), { recursive: true });
+      copyFileSync(join(packageDir, module + extension), join(out, module + extension));
+    }
+  }
+  for (const folder of assets) cpSync(join(packageDir, folder), join(out, folder), { recursive: true });
+}
+
 function stage(name) {
   const settings = PACKAGES[name];
   if (!settings) throw new Error(`unknown package "${name}"; use ${Object.keys(PACKAGES).join(" or ")}`);
@@ -101,44 +152,17 @@ function stage(name) {
   const source = readJson(join(packageDir, "package.json"));
   const out = join(root, ".artifacts/stage", name);
 
-  const exportsMap = {};
-  for (const entry of settings.entries) {
-    const built = source.exports?.[entry]?.default;
-    if (!built) throw new Error(`${name} has no export ${entry}`);
-    exportsMap[entry] = { types: built.replace(/\.js$/, ".d.ts"), default: built };
-  }
+  const { files: roots, fields } = surfaceOf(name, source, settings.entries);
   const { modules, bare } = closure(
     packageDir,
-    Object.values(exportsMap).map((entry) => entry.default.slice(2)),
+    roots.map((file) => file.slice(2)),
   );
-  for (const module of modules) {
-    if (settings.folders && !settings.folders.some((folder) => module.startsWith(`dist/${folder}/`))) {
-      throw new Error(
-        `${module} is outside the published folders of ${name}: ${settings.folders.join(", ")}`,
-      );
-    }
-  }
+  checkFolders(name, modules, settings.folders);
   const dependencies = dependenciesFor(source, bare, PACKAGES.core.entries);
 
   rmSync(out, { recursive: true, force: true });
-  for (const module of modules) {
-    for (const extension of [".js", ".d.ts"]) {
-      mkdirSync(dirname(join(out, module)), { recursive: true });
-      copyFileSync(join(packageDir, module + extension), join(out, module + extension));
-    }
-  }
-  const manifest = {
-    name: source.name,
-    version: source.version,
-    description: settings.description,
-    license: "Apache-2.0",
-    repository: { type: "git", url: REPOSITORY, directory: `packages/${name}` },
-    type: "module",
-    engines: { node: ">=26" },
-    exports: exportsMap,
-    dependencies,
-    publishConfig: { access: "public" },
-  };
+  copyBuilt(packageDir, out, modules, settings.assets ?? []);
+  const manifest = manifestOf(name, source, settings.description, fields, dependencies);
   writeFileSync(join(out, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   copyFileSync(join(files, "LICENSE-APACHE"), join(out, "LICENSE"));
   copyFileSync(join(files, `README-${name}.md`), join(out, "README.md"));

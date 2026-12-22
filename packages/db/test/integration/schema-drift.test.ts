@@ -135,6 +135,7 @@ const MIGRATED_TABLES = [
   "app.workspaces",
   "app.zone_rule_state",
   "auth.account",
+  "auth.device_code",
   "auth.oauth_access_token",
   "auth.oauth_client",
   "auth.oauth_client_resource",

@@ -9,6 +9,7 @@
   "packages": {
     ".": {},
     "packages/core": { "component": "core", "include-component-in-tag": true },
-    "packages/provider-sdk": { "component": "provider-sdk", "include-component-in-tag": true }
+    "packages/provider-sdk": { "component": "provider-sdk", "include-component-in-tag": true },
+    "packages/cli": { "component": "cli", "include-component-in-tag": true }
   }
 }

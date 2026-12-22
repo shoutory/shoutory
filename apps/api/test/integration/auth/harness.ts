@@ -33,6 +33,12 @@ export const SAMPLE: Record<string, unknown> = {
   "/api/auth/social/unlink": { accountId: "00000000-0000-7000-8000-000000000001" },
   "/api/auth/magic-link/confirm": { token: "token-sample-1" },
   "/api/auth/sign-out": {},
+  "/api/auth/device/lookup": { user_code: "BCDF-GHJK" },
+  "/api/auth/device/approve": {
+    user_code: "BCDF-GHJK",
+    workspace_ids: ["00000000-0000-7000-8000-000000000001"],
+  },
+  "/api/auth/device/deny": { user_code: "BCDF-GHJK" },
   "/api/auth/send-verification-email": { email: "table-1@example.test" },
   "/api/auth/verify-email": { token: "token-sample-1" },
   "/api/auth/sessions/revoke": { id: "00000000-0000-7000-8000-000000000001" },
@@ -241,13 +247,13 @@ const keyOf = (path: string, init: NonNullable<RequestInitLike>): Record<string,
     ? { "Idempotency-Key": `test-${randomUUID()}` }
     : {};
 
-const send = (app: ReturnType<typeof createApp>, path: string, init: RequestInitLike = {}) =>
+const send = (app: ReturnType<typeof createApp>, path: string, init: RequestInitLike = {}, origin = ORIGIN) =>
   Promise.resolve(
     app.request(
       path,
       {
         method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-        headers: { ...WEB, ...keyOf(path, init), ...init.headers },
+        headers: { ...WEB, origin, ...keyOf(path, init), ...init.headers },
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
         ...(init.signal === undefined ? {} : { signal: init.signal }),
       },
@@ -299,6 +305,8 @@ async function verifiedSession(
 }
 
 export interface FixtureOptions {
+  /** The server's own address, for a test that serves the app on a port; absent, `ORIGIN`. */
+  readonly publicOrigin?: string;
   readonly pepper?: SealedSecret;
   readonly secrets?: readonly string[];
   /** Sign-up is open to anyone unless a test says `false`: the first verified user closes it by becoming the owner. */
@@ -435,6 +443,8 @@ interface Parts {
   readonly hub: EventHub | undefined;
 }
 
+const originOf = (options: FixtureOptions): string => options.publicOrigin ?? ORIGIN;
+
 // The egress clients a test hands the app: the link shortener's, and the team-chat targets' one bound for each kind;
 // and the instance's mail settings; and the routes a test registers in its own app.
 function egressOptions(options: FixtureOptions) {
@@ -465,7 +475,7 @@ function buildOn(
   const clock = options.now ? { now: options.now } : {};
   const auth = createAuth({
     ...clock,
-    publicOrigin: ORIGIN,
+    publicOrigin: originOf(options),
     secret: SECRET,
     pepper: options.pepper ?? new SealedSecret(PEPPER),
     keys,
@@ -491,7 +501,7 @@ function buildOn(
     : {};
   const scratch = options.scratchDir ? { scratchDir: options.scratchDir } : {};
   const app = createApp({
-    publicOrigin: ORIGIN,
+    publicOrigin: originOf(options),
     trustedProxies: options.trustedProxies ?? [],
     pool: appPool,
     keys,
@@ -545,7 +555,7 @@ export async function startFixture(options: FixtureOptions = {}): Promise<Fixtur
     return buildOn({ logger, hibp, social, authPool, appPool, options, hub }, libraryPool);
   };
   const { app, auth } = make(undefined);
-  const request: Fixture["request"] = (path, init, on = app) => send(on, path, init);
+  const request: Fixture["request"] = (path, init, on = app) => send(on, path, init, options.publicOrigin);
   const admin: Fixture["admin"] = (run) => withAdminClient(env, db.name, run);
   const mails = mailsOf(admin);
   const signedIn: Fixture["signedIn"] = (email, peer = freshPeer()) =>

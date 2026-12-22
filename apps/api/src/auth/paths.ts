@@ -13,6 +13,8 @@ const status = z.object({ status: z.boolean() });
 const personName = nameOf(100);
 const code = z.string().regex(/^\d{6}$/);
 const socialProvider = z.enum(SOCIAL_PROVIDERS);
+// A device code as a person types it: the set of letters, any case, with or without a hyphen.
+const typedCode = z.string().min(1).max(32);
 
 type AuthPolicy = "public" | "session" | "step_up";
 
@@ -202,6 +204,29 @@ export const AUTH_PATHS: readonly AuthPath[] = [
   { method: "GET", path: `${AUTH_BASE}/callback/{id}`, policy: "public", ours: true, looseQuery: true },
   { method: "GET", path: `${AUTH_BASE}/oauth2/authorize`, policy: "public", ours: false, looseQuery: true },
   { method: "POST", path: `${AUTH_BASE}/oauth2/token`, policy: "public", ours: false, form: true },
+  { method: "POST", path: `${AUTH_BASE}/device/code`, policy: "public", ours: true, form: true },
+  { method: "POST", path: `${AUTH_BASE}/oauth2/revoke`, policy: "public", ours: true, form: true },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/device/lookup`,
+    policy: "session",
+    ours: true,
+    body: z.strictObject({ user_code: typedCode }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/device/approve`,
+    policy: "session",
+    ours: true,
+    body: z.strictObject({ user_code: typedCode, workspace_ids: z.array(z.uuid()).min(1).max(50) }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/device/deny`,
+    policy: "session",
+    ours: true,
+    body: z.strictObject({ user_code: typedCode }),
+  },
   { method: "POST", path: `${AUTH_BASE}/oauth2/register`, policy: "public", ours: true, json: true },
   {
     method: "GET",
@@ -293,4 +318,10 @@ export const DISABLED_PATHS: readonly string[] = [
   "/admin/oauth2/resources",
   "/admin/oauth2/resources/:identifier",
   "/admin/oauth2/resources/:identifier/clients/:client_id",
+  // The device grant: `/device/token` would mint a session token, so none of these is served by the library.
+  "/device",
+  "/device/approve",
+  "/device/code",
+  "/device/deny",
+  "/device/token",
 ];

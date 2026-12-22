@@ -27,7 +27,9 @@ import {
   challengesOf,
   createBearerResolver,
   createDoorResolver,
+  type Door,
   type DoorResolver,
+  type GrantedWorkspace,
 } from "../auth/oauth-provider/verify.js";
 import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
@@ -88,10 +90,12 @@ export interface RouteAuth {
 }
 
 // A workspace access without a permission lets any member in. The handler never sees a workspace id that did not come
-// through this declaration.
+// through this declaration. A `credential` route is for a key or token alone and names no workspace: it is told whose
+// the credential is and where it reaches.
 export type Access =
   | "none"
   | "user"
+  | "credential"
   | { readonly workspace: string; readonly permission?: Permission; readonly split?: true }
   | { readonly organization: string };
 
@@ -143,6 +147,12 @@ const noInput = z.strictObject({});
 // `run` calls only definers and makes no outbound call.
 export type InUserTx = <T>(run: (tx: TenantTx) => Promise<T>) => Promise<T>;
 
+/** The live credential of a `credential` route and the workspaces it reaches, each with the key that acts there. */
+export interface Reached {
+  readonly door: Door;
+  readonly workspaces: readonly GrantedWorkspace[];
+}
+
 interface Input<B, Q, P, A extends Access> {
   readonly body: B extends Shape ? z.infer<B> : undefined;
   readonly query: z.infer<Q & Shape>;
@@ -153,7 +163,8 @@ interface Input<B, Q, P, A extends Access> {
   readonly position: { readonly createdAt?: string; readonly id: string } | undefined;
   /** The live grant behind the request's device cookie; for `portal` routes. */
   readonly portal: () => Promise<PortalSession | undefined>;
-  readonly tx: A extends "none" | "user" | { split: true } ? undefined : TenantTx;
+  readonly reached: A extends "credential" ? Reached : undefined;
+  readonly tx: A extends "none" | "user" | "credential" | { split: true } ? undefined : TenantTx;
   readonly scope: A extends { split: true }
     ? undefined
     : A extends { workspace: string }
@@ -244,6 +255,8 @@ interface RouteState {
   readonly routes: RegisteredRoute[];
   readonly requestLog: RequestLog;
   readonly resolveKey: BearerResolver;
+  /** The resolver of the `credential` routes, for tokens of the API audience. */
+  readonly door: DoorResolver;
   readonly cursors: CursorCodec | undefined;
 }
 const states = new WeakMap<App, RouteState>();
@@ -288,6 +301,7 @@ export function initRoutes(
     routes: [],
     requestLog: createRequestLog(pool, logger),
     resolveKey: createBearerResolver(pool, auth.keyDigest, publicOrigin),
+    door: createDoorResolver(pool, auth.keyDigest, publicOrigin, "api"),
     cursors,
   });
 }
@@ -346,6 +360,18 @@ async function keyOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec): Prom
   });
 }
 
+// A route that names no workspace takes the buckets of the first key the credential acts with; a grant that reaches no
+// workspace has none, so its person's bucket is taken.
+async function reachOf(state: RouteState, c: Context<AppEnv>): Promise<Reached> {
+  const door = await state.door(c.req.raw.headers);
+  const workspaces = await state.door.workspacesOf(door);
+  const key = door.kind === "api_key" ? door.key : workspaces[0]?.key;
+  c.set("apiKey", key);
+  if (key !== undefined) await spendKey(c, state.auth.limiter, key);
+  else if (door.kind === "oauth_client") await spendUser(c, state.auth.limiter, door.userId);
+  return { door, workspaces };
+}
+
 // A bearer route reads the key from `Authorization` alone, then takes the key's bucket and its creator's.
 async function principalOf(
   state: RouteState,
@@ -355,6 +381,7 @@ async function principalOf(
   const { policy } = spec;
   const publicApi = spec.publicApi === true;
   const bucket = spec.bucket !== undefined;
+  if (spec.access === "credential") return { who: { reached: await reachOf(state, c) }, cookies: [] };
   const key = await keyOf(state, c, spec);
   if (key !== undefined) {
     c.set("apiKey", key);
@@ -458,7 +485,7 @@ function assertKeyed(spec: AnySpec): void {
       `defineRoute: ${spec.method} ${spec.path}: a bearer or either route needs publicApi, which spends its buckets`,
     );
   }
-  if (keyed !== (spec.scope !== undefined)) {
+  if ((keyed && spec.access !== "credential") !== (spec.scope !== undefined)) {
     throw new Error(
       `defineRoute: ${spec.method} ${spec.path}: only a publicApi bearer or either route names the scope a key needs, and it must`,
     );
@@ -516,14 +543,24 @@ const isMemberless = (policy: Policy): boolean => policy === "public" || policy 
 // The policies that authenticate by cookie or by no credential, so an `Authorization` header is never theirs.
 const COOKIE_POLICIES: ReadonlySet<Policy> = new Set(["session", "step_up", "portal"]);
 
+function workspacelessProblem(
+  access: "none" | "credential",
+  policy: Policy,
+  method: string,
+): string | undefined {
+  if (access === "none")
+    return isMemberless(policy) ? undefined : "access none is only for a public or portal route";
+  if (policy === "bearer" && method === "get") return undefined;
+  return "access credential is only for a bearer read";
+}
+
 function accessProblem(
   access: Access,
   policy: Policy,
   method: string,
   params: Shape | undefined,
 ): string | undefined {
-  if (access === "none")
-    return isMemberless(policy) ? undefined : "access none is only for a public or portal route";
+  if (access === "none" || access === "credential") return workspacelessProblem(access, policy, method);
   if (isMemberless(policy)) return `a ${policy} route has no member principal, so its access is none`;
   if (
     (policy === "bearer" || policy === "either") &&
@@ -586,7 +623,7 @@ const userTx =
     }
   };
 
-type Base = Omit<Input<unknown, Shape, unknown, Access>, "tx" | "scope" | "scoped" | "inUserTx">;
+type Base = Omit<Input<unknown, Shape, unknown, Access>, "reached" | "tx" | "scope" | "scoped" | "inUserTx">;
 
 function scopeRequest(
   access: { readonly workspace: string; readonly permission?: Permission },
@@ -616,8 +653,8 @@ async function runOrganization(
   return outcome.value;
 }
 
-/** Who a request acts as: a person with a session, or an API key. */
-type Who = { readonly session: AuthSession } | { readonly key: ResolvedKey };
+/** Who a request acts as: a person with a session, an API key, or a credential that names no workspace. */
+type Who = { readonly session: AuthSession } | { readonly key: ResolvedKey } | { readonly reached: Reached };
 
 function sessionOf(who: Who): AuthSession {
   if (!("session" in who)) throw new Error("defineRoute: a key reached a route that needs a session");
@@ -639,7 +676,7 @@ function enterWorkspace<T>(
   needs: Scope | undefined,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
 ): Promise<ScopeResult<T>> {
-  if (!("key" in who)) return withScope(state.pool, who.session.userId, request, run);
+  if (!("key" in who)) return withScope(state.pool, sessionOf(who).userId, request, run);
   requireScope(who.key, needs);
   return withKeyScope(state.pool, who.key, request, run);
 }
@@ -654,6 +691,16 @@ async function runScoped(
   if (access === "none" || access === "user") {
     const inUserTx = access === "user" ? userTx(state.pool, sessionOf(who).userId) : undefined;
     return spec.handler({ ...base, tx: undefined, scope: undefined, inUserTx } as never);
+  }
+  if (access === "credential") {
+    const { reached } = who as { readonly reached: Reached };
+    return spec.handler({
+      ...base,
+      reached,
+      tx: undefined,
+      scope: undefined,
+      inUserTx: undefined,
+    } as never);
   }
   if ("organization" in access) return runOrganization(state, spec, base, sessionOf(who), access);
   const entered = enterWorkspaceOf(state, spec, base, who, access);
@@ -1047,7 +1094,7 @@ export function defineEndpoint(
     pool: state.pool,
     logger: state.logger,
     digest: state.auth.keyDigest,
-    door: createDoorResolver(state.pool, state.auth.keyDigest, state.publicOrigin),
+    door: createDoorResolver(state.pool, state.auth.keyDigest, state.publicOrigin, "mcp"),
     spend: (c, key, creator) =>
       spendKey(c, state.auth.limiter, { keyId: key.keyId, creatorId: creator ? key.creatorId : null }),
     call: async (c, key, request) => {

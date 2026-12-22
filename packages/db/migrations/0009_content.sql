@@ -2213,7 +2213,12 @@ BEGIN
   END IF;
   INSERT INTO app.posts (id, workspace_id, author_kind, author_id, origin, origin_principal)
     VALUES (new_post, post_create.workspace_id, app.principal_kind(), app.principal_id(),
-      CASE WHEN app.principal_kind() = 'service' THEN coalesce(post_create.origin_hint, 'api') ELSE 'ui' END,
+      CASE WHEN app.principal_kind() <> 'service' THEN 'ui'
+        WHEN post_create.origin_hint IS NOT NULL THEN post_create.origin_hint
+        -- A grant of our own command line client is the one credential that is not plain API.
+        WHEN EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g WHERE g.id = app.principal_id()
+          AND g.workspace_id = post_create.workspace_id AND g.client_id = 'shoutory-cli') THEN 'cli'
+        ELSE 'api' END,
       CASE WHEN app.principal_kind() = 'service' THEN app.principal_id() END);
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
     VALUES (new_version, post_create.workspace_id, new_post, 1, 'save', post_create.snapshot,
@@ -4622,7 +4627,7 @@ CREATE TABLE app.posts (
     budget_day date,
     approval_asked_by uuid,
     CONSTRAINT posts_author_kind_check CHECK ((author_kind = ANY (ARRAY['user'::text, 'service'::text]))),
-    CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text, 'mcp'::text]))),
+    CONSTRAINT posts_origin_check CHECK ((origin = ANY (ARRAY['ui'::text, 'recurrence'::text, 'csv'::text, 'rss'::text, 'evergreen'::text, 'api'::text, 'mcp'::text, 'cli'::text]))),
     CONSTRAINT posts_queue_slot_check CHECK (((queue_slot_at IS NULL) OR (queue_id IS NOT NULL))),
     CONSTRAINT posts_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'in_review'::text, 'changes_requested'::text, 'approved'::text, 'scheduled'::text, 'publishing'::text, 'published'::text, 'partially_published'::text, 'needs_attention'::text, 'failed'::text, 'missed'::text, 'archived'::text]))),
     CONSTRAINT posts_targets_published_check CHECK ((targets_published >= 0)),

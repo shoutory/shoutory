@@ -77,6 +77,27 @@ function actionsOf(scope: AuthorizedScope, state: unknown): string[] {
   return typeof state === "string" && DELETABLE.has(state) ? ["edit", "delete"] : ["edit"];
 }
 
+// What one medium answers to a browser, a key or a token alike.
+const mediumOutput = z.object({
+  id: z.string(),
+  file_name: z.string(),
+  mime: z.string().nullable(),
+  byte_size: z.number().nullable(),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  duration_ms: z.number().nullable(),
+  sha256: z.string().nullable(),
+  state: z.enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"]),
+  reject_reason: z.string().nullable(),
+  in_library: z.boolean(),
+  tags: z.array(z.string()),
+  source: z.enum(["upload", "url_import", "ai", "editor"]),
+  created_at: z.date(),
+  derivatives: z.object({ thumb: z.string().optional(), stripped: z.string().optional() }),
+  post_count: z.number(),
+  actions: z.array(z.enum(["edit", "delete"])),
+});
+
 async function one(tx: TenantTx, scope: AuthorizedScope, id: string) {
   const found = await tx.query(
     `SELECT ${ANSWER}, (SELECT count(DISTINCT v.post_id)::int FROM app.post_media AS m
@@ -111,7 +132,10 @@ function registerList(app: App): void {
   defineRoute(app, {
     method: "get",
     path: `${BASE}/{media_id}`,
-    policy: "session",
+    policy: "either",
+    scope: "media:read",
+    publicApi: true,
+    output: mediumOutput,
     access: VIEW_SPLIT,
     params: mediaParams,
     handler: ({ scoped, params }) => scoped(false, (tx, scope) => one(tx, scope, params.media_id)),

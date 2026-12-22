@@ -115,7 +115,7 @@ $$;
 
 ALTER FUNCTION app.api_key_tier(ws uuid, key uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.api_key_workspaces_of(key uuid) RETURNS TABLE(workspace_id uuid)
+CREATE FUNCTION app.api_key_workspaces_of(key uuid) RETURNS TABLE(workspace_id uuid, workspace_name text, key_name text, scopes text[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -124,7 +124,10 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'api_rank', true);
   RETURN QUERY
-    SELECT kw.workspace_id FROM app.api_key_workspaces AS kw
+    SELECT kw.workspace_id, w.name, k.name, app.live_scopes(k.scopes, kw.workspace_id, k.created_by_actor_ref)
+      FROM app.api_key_workspaces AS kw
+      JOIN app.workspaces AS w ON w.id = kw.workspace_id
+      JOIN app.api_keys AS k ON k.id = kw.api_key_id
       WHERE kw.api_key_id = api_key_workspaces_of.key
         AND EXISTS (SELECT 1 FROM app.api_key_access(api_key_workspaces_of.key, kw.workspace_id))
       ORDER BY kw.workspace_id;
@@ -287,6 +290,17 @@ CREATE FUNCTION app.api_key_scope_permissions(scopes text[]) RETURNS text[]
 $$;
 
 ALTER FUNCTION app.api_key_scope_permissions(scopes text[]) OWNER TO shoutory_definer;
+
+-- Deleting posts is an Owner's or an Admin's right, so a credential holds the scope only while its person is one.
+CREATE FUNCTION app.live_scopes(scopes text[], ws uuid, who uuid) RETURNS text[]
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE WHEN app.admin_codes() <@ app.member_permissions(live_scopes.ws, live_scopes.who) THEN live_scopes.scopes
+    ELSE array_remove(live_scopes.scopes, 'posts:delete') END
+$$;
+
+ALTER FUNCTION app.live_scopes(scopes text[], ws uuid, who uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.create_api_key(organization_id uuid, name text, scopes text[], permissions text[], workspace_ids uuid[], expires_at timestamp with time zone, never_expires_reason text, public_id text, secret_hmac bytea, request_id text, ip_hmac bytea) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1019,7 +1033,7 @@ $$;
 
 ALTER FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) RETURNS TABLE(key_id uuid, organization_id uuid, creator uuid, scopes text[], status text)
+CREATE FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid DEFAULT NULL) RETURNS TABLE(key_id uuid, organization_id uuid, creator uuid, scopes text[], status text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1038,7 +1052,9 @@ BEGIN
   key_id := k.id;
   organization_id := k.org;
   creator := k.made_by;
-  scopes := k.granted;
+  -- A workspace the creator is not in keeps the list: entering it is refused, and that answer is the one to give.
+  scopes := CASE WHEN EXISTS (SELECT 1 FROM app.user_access(k.made_by, lookup_api_key.ws))
+    AND lookup_api_key.ws IS NOT NULL THEN app.live_scopes(k.granted, lookup_api_key.ws, k.made_by) ELSE k.granted END;
   IF k.revoked_at IS NOT NULL THEN
     status := 'revoked';
   ELSIF k.expires_at IS NOT NULL AND k.expires_at <= clock_timestamp() THEN
@@ -1056,7 +1072,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1154,10 +1170,10 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'oauth_tokens_end', true);
   IF NOT EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
       WHERE g.client_id = p_client AND g.user_id = p_user AND g.revoked_at IS NULL) THEN
-    UPDATE auth.oauth_refresh_token AS t SET revoked = clock_timestamp()
-      WHERE t.client_id = p_client AND t.user_id = p_user AND t.revoked IS NULL;
-    UPDATE auth.oauth_access_token AS t SET revoked = clock_timestamp()
-      WHERE t.client_id = p_client AND t.user_id = p_user AND t.revoked IS NULL;
+    -- The rows go, not only marked: a program that replays a revoked refresh token is taken for a thief, and the
+    -- library would then end every token of the person for that client, a newer login's among them.
+    DELETE FROM auth.oauth_access_token AS t WHERE t.client_id = p_client AND t.user_id = p_user;
+    DELETE FROM auth.oauth_refresh_token AS t WHERE t.client_id = p_client AND t.user_id = p_user;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -1176,6 +1192,7 @@ DECLARE
   made uuid;
   ids uuid[] := ARRAY[]::uuid[];
   wss uuid[] := ARRAY[]::uuid[];
+  barred text;
   n integer;
 BEGIN
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
@@ -1191,6 +1208,18 @@ BEGIN
       WHERE c.client_id = p_client_id AND c.disabled IS NOT TRUE AND p_scopes <@ coalesce(c.scopes, ARRAY[]::text[])) THEN
     RAISE EXCEPTION 'grant_workspace_consent: the client or its scopes are not known' USING ERRCODE = '42501';
   END IF;
+  -- Deleting posts goes to an Owner or an Admin alone, as for a key. Every workspace that bars it is named at once; one
+  -- the caller cannot enter is not named, and the loop below refuses it.
+  IF 'posts:delete' = ANY (p_scopes) THEN
+    SELECT string_agg(x::text, ',' ORDER BY x) INTO barred FROM unnest(p_workspace_ids) AS x
+      WHERE EXISTS (SELECT 1 FROM app.user_access(caller, x) AS a
+        WHERE a.workspace_state = 'active' AND NOT (app.admin_codes() <@ a.permissions));
+    IF barred IS NOT NULL THEN
+      RAISE EXCEPTION 'grant_workspace_consent: delete_needs_admin' USING ERRCODE = 'SH403', DETAIL = barred;
+    END IF;
+  END IF;
+  -- With no grant left, a token row still here (one rotated while the last grant was revoked) would be revived below.
+  PERFORM app.oauth_tokens_end(p_client_id, caller);
   FOR ws IN SELECT x FROM unnest(p_workspace_ids) AS x ORDER BY x LOOP
     IF NOT EXISTS (SELECT 1 FROM app.user_access(caller, ws) AS a WHERE a.workspace_state = 'active') THEN
       RAISE EXCEPTION 'grant_workspace_consent: refused' USING ERRCODE = '42501';
@@ -1352,7 +1381,8 @@ BEGIN
   grant_id := g.gid;
   resources := t.aud;
   scopes := CASE WHEN g.gid IS NULL THEN ARRAY[]::text[]
-    ELSE ARRAY(SELECT s FROM unnest(t.asked) AS s WHERE s = ANY (g.allowed)) END;
+    ELSE app.live_scopes(ARRAY(SELECT s FROM unnest(t.asked) AS s WHERE s = ANY (g.allowed)), oauth_access.ws, t.uid)
+    END;
   outcome := CASE WHEN g.gid IS NULL THEN 'no_grant'
     WHEN NOT EXISTS (SELECT 1 FROM app.user_access(t.uid, oauth_access.ws)) THEN 'member_gone'
     ELSE 'ok' END;
@@ -1388,7 +1418,7 @@ $$;
 
 ALTER FUNCTION app.oauth_token_live(token_hash text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.oauth_grant_workspaces(token_hash text) RETURNS TABLE(workspace_id uuid, grant_id uuid, scopes text[])
+CREATE FUNCTION app.oauth_grant_workspaces(token_hash text) RETURNS TABLE(workspace_id uuid, grant_id uuid, scopes text[], workspace_name text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1397,10 +1427,13 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'oauth_grant_workspaces', true);
   RETURN QUERY
-    SELECT g.workspace_id, g.id, ARRAY(SELECT s FROM unnest(t.scopes) AS s WHERE s = ANY (g.scopes))
+    SELECT g.workspace_id, g.id,
+        app.live_scopes(ARRAY(SELECT s FROM unnest(t.scopes) AS s WHERE s = ANY (g.scopes)), g.workspace_id, g.user_id),
+        w.name
       FROM auth.oauth_access_token AS t
       JOIN auth.oauth_client AS c ON c.client_id = t.client_id
       JOIN app.oauth_workspace_grants AS g ON g.client_id = t.client_id AND g.user_id = t.user_id
+      JOIN app.workspaces AS w ON w.id = g.workspace_id
       WHERE t.token = oauth_grant_workspaces.token_hash AND t.revoked IS NULL
         AND t.expires_at IS NOT NULL AND t.expires_at > clock_timestamp()
         AND t.user_id IS NOT NULL AND c.disabled IS NOT TRUE AND NOT app.user_suspended(t.user_id)
@@ -1412,6 +1445,33 @@ END
 $$;
 
 ALTER FUNCTION app.oauth_grant_workspaces(token_hash text) OWNER TO shoutory_definer;
+
+-- The caller's own live grants of one client: what a new login of that client will reach as well.
+CREATE FUNCTION app.oauth_client_reach(p_client_id text) RETURNS TABLE(workspace_id uuid, name text, mode text, daily_post_cap integer)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'oauth_client_reach: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'oauth_client_reach', true);
+  RETURN QUERY
+    SELECT g.workspace_id, w.name, p.mode, p.daily_post_cap
+      FROM app.oauth_workspace_grants AS g
+      JOIN app.workspaces AS w ON w.id = g.workspace_id
+      JOIN app.agent_policies AS p ON p.oauth_grant_id = g.id
+      WHERE g.client_id = p_client_id AND g.user_id = caller AND g.revoked_at IS NULL
+        AND EXISTS (SELECT 1 FROM app.oauth_grant_access(g.id, g.workspace_id))
+      ORDER BY w.name, g.workspace_id;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.oauth_client_reach(p_client_id text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.oauth_client_display(p_client_id text) RETURNS TABLE(name text, uri text, icon text, verified boolean, registration_kind text, first_redirect text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2091,13 +2151,14 @@ GRANT ALL ON FUNCTION app.reassign_api_key(key_id uuid, new_creator uuid, reques
 REVOKE ALL ON FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.api_key_list(workspace_id uuid, lim integer, after uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.lookup_api_key(public_id text, presented_hmac bytea, ws uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.api_keys_revoke_orphaned(p_user uuid, p_ws uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.api_keys_revoke_all(p_user uuid, p_org uuid) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.live_scopes(scopes text[], ws uuid, who uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.oauth_grant_access(grant_id uuid, ws uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.oauth_grant_rank(ws uuid, grant_id uuid) FROM PUBLIC;
@@ -2128,6 +2189,8 @@ GRANT ALL ON FUNCTION app.oauth_grant_workspaces(token_hash text) TO shoutory_ap
 
 REVOKE ALL ON FUNCTION app.oauth_client_display(p_client_id text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.oauth_client_display(p_client_id text) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.oauth_client_reach(p_client_id text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_client_reach(p_client_id text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) TO shoutory_app;

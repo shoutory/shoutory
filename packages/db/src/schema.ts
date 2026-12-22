@@ -200,6 +200,23 @@ export const authOauthAccessToken = auth.table("oauth_access_token", {
   scopes: text("scopes").array().notNull(),
 });
 
+export const authDeviceCode = auth.table("device_code", {
+  id: id(),
+  deviceCode: text("device_code").notNull().unique(),
+  userCode: text("user_code").notNull().unique(),
+  userId: uuid("user_id").references(() => authUser.id, { onDelete: "cascade" }),
+  expiresAt: stamp("expires_at").notNull(),
+  status: text("status").notNull(),
+  lastPolledAt: stamp("last_polled_at"),
+  pollingInterval: integer("polling_interval"),
+  clientId: text("client_id"),
+  scope: text("scope"),
+  oauthClientId: text("oauth_client_id"),
+  resources: text("resources").array(),
+  requestAddress: text("request_address"),
+  createdAt: stamp("created_at").notNull().defaultNow(),
+});
+
 export const authOauthConsent = auth.table("oauth_consent", {
   id: id(),
   clientId: text("client_id").notNull(),

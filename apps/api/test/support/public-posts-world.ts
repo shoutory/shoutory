@@ -45,6 +45,7 @@ export async function startWorld(
     now?: () => number;
     originPolicy?: FixtureOptions["originPolicy"];
     webhooks?: FixtureOptions["webhooks"];
+    publicOrigin?: string;
   } = {},
 ): Promise<World> {
   const channelManifest = o.plainLinkCounting
@@ -57,6 +58,7 @@ export async function startWorld(
     ...(o.storage ? { storage: o.storage } : {}),
     ...(o.multipart ? { multipart: o.multipart } : {}),
     ...(o.webhooks ? { webhooks: o.webhooks } : {}),
+    ...(o.publicOrigin ? { publicOrigin: o.publicOrigin } : {}),
     channels: {
       providers: {
         fixture_oauth: {
@@ -95,7 +97,7 @@ export interface Minted {
   key: string;
 }
 export async function mintKey(
-  w: World,
+  w: Pick<World, "fx" | "org" | "ws" | "owner">,
   scopes: Scope[],
   o: { creator?: User; workspaces?: string[] } = {},
 ): Promise<Minted> {

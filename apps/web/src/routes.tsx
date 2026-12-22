@@ -95,6 +95,7 @@ const TITLES = {
   agents: msg({ id: "agents.policy.title", message: "Agents" }),
   connectedApps: msg({ id: "connected_apps.title", message: "Connected apps" }),
   consent: msg({ id: "oauth.consent.page_title", message: "Connect an app" }),
+  device: msg({ id: "device.page_title", message: "Terminal login" }),
   appExpired: msg({ id: "oauth.expired.page_title", message: "App link expired" }),
   orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
@@ -369,7 +370,13 @@ export const routes: RouteObject[] = [
         lazy: lazyPage(() => import("./session/session-end"), "SessionLayout"),
         hydrateFallbackElement: <Pending />,
         children: [
-          // The one consent screen stands alone, with none of the app's navigation around it.
+          // The two screens that give an app access stand alone, with none of the app's navigation around them.
+          {
+            path: "device",
+            handle: handle(TITLES.device),
+            loader: shellLoader,
+            lazy: lazyPage(() => import("./features/developers/device/device-page"), "DevicePage"),
+          },
           {
             path: "oauth/consent",
             handle: handle(TITLES.consent),

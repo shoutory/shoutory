@@ -310,6 +310,25 @@ describe("oauth_access for a token that cannot be used", () => {
   });
 });
 
+describe("oauth_client_reach", () => {
+  const REACH = "SELECT * FROM app.oauth_client_reach($1)";
+
+  it("answers only the caller's own grants, never another member's of the same workspace", async () => {
+    const w = await world();
+    const client = await plantClientRow();
+    await t.exec(asUser(w.editor), CONSENT, [client, [w.wsA], ["posts:read"]]);
+    await t.exec(asUser(w.admin), CONSENT, [client, [w.wsA, w.wsB], ["posts:read"]]);
+    const reached = async (who: string) => {
+      const answer = await t.exec(asUser(who), REACH, [client]);
+      expect(answer.error).toBeUndefined();
+      return answer.rows.map((row) => row.workspace_id).toSorted();
+    };
+    expect(await reached(w.editor)).toEqual([w.wsA]);
+    expect(await reached(w.admin)).toEqual([w.wsA, w.wsB].toSorted());
+    expect(await reached(w.member)).toEqual([]);
+  });
+});
+
 describe("revoking grants", () => {
   async function twoGrants(w: World) {
     const client = await plantClientRow();

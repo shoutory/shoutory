@@ -466,7 +466,9 @@ An ended invitation is deleted 30 days after it was accepted, revoked or expired
 
 ### API keys
 
-A public API call carries a key as `Authorization: Bearer shy_...`, and nothing else: a key in a URL or a cookie is never read.
+A public API call carries a key, or an app's access token, as `Authorization: Bearer ...` (a key starts with `shy_`); one in a
+URL or a cookie is never read. `GET /api/v1/me` tells a caller which workspaces its credential reaches and with which scopes.
+`media:read` reads the media library, one medium included.
 The routes for posts, channels, media and scheduling serve both callers: a request with an `Authorization` header is the key
 alone (no cookie, no CSRF check), and a request without one is the signed-in session, with its CSRF check; every answer carries
 `Cache-Control: no-store` and `Vary: Authorization`. These eight calls need an `Idempotency-Key`: create a post, schedule,
@@ -500,6 +502,13 @@ that were never published, takes no budget, and answers 202 with each variant an
 `operation_in_flight`, `channel_not_connected` or `resume_cap_reached` (five resumes for a variant). When the approval a
 variant was published under no longer matches it, the answer is 200 with the state `in_review` and the reason
 `needs_approval`, and nothing is sent.
+
+### Command line login
+
+The command line logs in with the OAuth device grant: it shows a code, and a signed-in person types it on the `/device` page,
+picks the workspaces and approves or denies. Logging out revokes the token at `POST /api/auth/oauth2/revoke`. `login --key`
+takes an API key instead, and logging out then only removes the local copy. The commands are described in
+[docs/developers/cli.md](docs/developers/cli.md).
 
 ### Webhook endpoints
 

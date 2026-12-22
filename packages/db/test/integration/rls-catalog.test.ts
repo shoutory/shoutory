@@ -194,6 +194,7 @@ const DEFINERS: Definer[] = [
   { name: "oauth_token_live", args: "token_hash text", callers: ["shoutory_app"] },
   { name: "oauth_grant_workspaces", args: "token_hash text", callers: ["shoutory_app"] },
   { name: "oauth_client_display", args: "p_client_id text", callers: ["shoutory_app"] },
+  { name: "oauth_client_reach", args: "p_client_id text", callers: ["shoutory_app"] },
   { name: "oauth_app_reserve", args: "p_ws uuid", callers: ["shoutory_app"] },
   {
     name: "oauth_app_claim",
@@ -266,7 +267,11 @@ const DEFINERS: Definer[] = [
     args: "key_id uuid, new_creator uuid, request_id text, ip_hmac bytea",
     callers: ["shoutory_app"],
   },
-  { name: "lookup_api_key", args: "public_id text, presented_hmac bytea", callers: ["shoutory_app"] },
+  {
+    name: "lookup_api_key",
+    args: "public_id text, presented_hmac bytea, ws uuid",
+    callers: ["shoutory_app"],
+  },
   { name: "api_key_list", args: "workspace_id uuid, lim integer, after uuid", callers: ["shoutory_app"] },
   {
     name: "idem_begin",
@@ -399,6 +404,7 @@ const DEFINERS: Definer[] = [
   { name: "admin_codes", args: "", callers: [] },
   { name: "permission_tier", args: "codes text[]", callers: [] },
   { name: "member_permissions", args: "ws uuid, who uuid", callers: [], helper: true },
+  { name: "live_scopes", args: "scopes text[], ws uuid, who uuid", callers: [], helper: true },
   { name: "has_permission", args: "ws uuid, who uuid, code text", callers: [], helper: true },
   {
     name: "permission_enter",

@@ -17,7 +17,7 @@ const usesOf = (job, action) => steps(job).find((step) => (step.uses ?? "").star
 const list = (value) => [value ?? []].flat();
 
 // Core is listed first: within one release it is published before the SDK that depends on it.
-const PUBLISHED = ["packages/core", "packages/provider-sdk"];
+const PUBLISHED = ["packages/core", "packages/provider-sdk", "packages/cli"];
 
 const PINS = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -102,6 +102,7 @@ test("the release-please job runs only on main or beta and starts this workflow 
     "the tags do not arrive through env",
   );
   assert.match(dispatch.run, /paths_released/, "the loop is not over the released paths");
+  for (const path of PUBLISHED) assert.ok(dispatch.run.includes(path), `${path} is never dispatched`);
   assert.ok(
     dispatch.run.indexOf("packages/core") < dispatch.run.indexOf("packages/provider-sdk"),
     "the SDK is dispatched before core",
@@ -338,7 +339,7 @@ test("a package tag resolves only for an allowlisted package whose manifest vers
     const resolveTag = (tag) =>
       spawnSync("node", [join(fixture, "scripts/resolve-package-tag.mjs"), tag], { encoding: "utf8" });
 
-    for (const name of ["core", "provider-sdk"]) {
+    for (const name of ["core", "provider-sdk", "cli"]) {
       const run = resolveTag(`${name}-v0.1.0`);
       assert.equal(run.status, 0, `${name}: ${run.stderr}`);
       assert.equal(run.stdout, `package=${name}\nversion=0.1.0\n`);
@@ -348,7 +349,8 @@ test("a package tag resolves only for an allowlisted package whose manifest vers
       "provider-sdk-v0.1.1",
       "v0.6.0",
       "core-v0.1.0-beta.1",
-      "cli-v0.1.0",
+      "cli-v0.2.0",
+      "db-v0.1.0",
       "constructor-v1.0.0",
       "x",
     ]) {

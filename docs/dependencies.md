@@ -173,6 +173,20 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 
 - `apps/api` now declares `zod` 4.6.7 too: its route schemas are `z.strictObject`. The card above holds the evaluation.
 
+## smol-toml 1.9.1
+
+- Used for: `shoutory-cli mcp connect` (`packages/cli`) reads Codex's `config.toml` before and after it edits its own
+  table, so a change that would touch anything else is refused.
+- Licence: BSD-3-Clause. Published 2026-10-09, more than 14 days before adoption. No runtime dependencies; Node 18 or
+  newer. One npm maintainer (`cyyynthia`), repository `squirrelchat/smol-toml`.
+- Advisories: GHSA-v3rj-xjv7-4jmq, GHSA-7w5x-hrqm-74c2 and GHSA-r4xh-jqrq-34v2 are fixed by 1.9.0 or earlier.
+- Rejected: hand-written TOML parsing (parsers are infrastructure we do not reinvent).
+
+## zod (packages/cli)
+
+- `@shoutory/cli` declares `zod` 4.6.7 too: every server answer, the stored credential and client config files are
+  parsed with a schema. The card above holds the evaluation.
+
 ## zod (apps/web)
 
 - `apps/web` declares `zod` 4.6.7 too: the api client parses every answer with a schema. It also imports the error codes

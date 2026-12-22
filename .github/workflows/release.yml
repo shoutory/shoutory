@@ -57,7 +57,7 @@ jobs:
           OUTPUTS: ${{ toJSON(steps.release.outputs) }}
         run: |
           set -euo pipefail
-          for path in packages/core packages/provider-sdk; do
+          for path in packages/core packages/provider-sdk packages/cli; do
             jq -e --arg path "$path" '(.paths_released | fromjson) | index($path)' <<< "$OUTPUTS" > /dev/null || continue
             tag="$(jq -r --arg key "$path--tag_name" '.[$key]' <<< "$OUTPUTS")"
             gh workflow run publish-packages.yml --ref "$tag"

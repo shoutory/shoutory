@@ -80,6 +80,19 @@ describe("the approval policy tables", () => {
     expect(quoted(found?.policy)).toEqual(quoted(found?.posts));
   });
 
+  it("a policy saved with all eight origins is kept, and one covering cli alone covers a command line post", async () => {
+    const all = ["ui", "csv", "rss", "recurrence", "evergreen", "api", "mcp", "cli"];
+    expect((await save([members([U.approver])], null, all)).error).toBeUndefined();
+    await rows("UPDATE app.approval_policies SET covered_origins = ARRAY['cli']");
+    const [made] = await rows(
+      "INSERT INTO app.posts (workspace_id, author_kind, author_id, status, origin) VALUES ($1, 'user', $2, 'draft', 'cli') RETURNING id",
+      [WA, U.editor],
+    );
+    await rows("UPDATE app.workspace_members SET needs_approval = true WHERE user_id = $1", [U.editor]);
+    const covers = await exec("SELECT app.approval_covers($1, $2) AS covered", [WA, made?.id]);
+    expect(covers.rows).toEqual([{ covered: true }]);
+  });
+
   it("the origin list of save_approval_policy, the covered_origins CHECK and APPROVAL_ORIGINS agree and name api; a policy may cover api alone and a null list covers it", async () => {
     const [found] = await rows(
       `SELECT (SELECT pg_get_functiondef('app.save_approval_policy(uuid, integer, boolean, text[], jsonb)'::regprocedure)) AS body,

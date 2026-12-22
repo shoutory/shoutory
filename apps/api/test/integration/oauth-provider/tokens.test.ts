@@ -2,9 +2,21 @@ import { withUser } from "@shoutory/db/context/scope";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leaks } from "../../support/canary.js";
 import {
+  CLI,
+  fromAddress,
+  login,
+  lookup,
+  type Peer,
+  poll,
+  seedCli,
+  startCode,
+} from "../../support/device-world.js";
+import {
   API,
+  bearer,
   effects,
   exchange,
+  form,
   grantRows,
   type Issued,
   issue,
@@ -16,6 +28,7 @@ import {
   raw,
   readAt,
   refreshWith,
+  SAME_ORIGIN,
   seedClient,
   startOAuthWorld,
   type User,
@@ -26,6 +39,8 @@ import { addWorkspaceMember, signedUser } from "../../support/tenancy.js";
 let w: OAuthWorld;
 beforeAll(async () => {
   w = await startOAuthWorld();
+  // The authorization code flow is one more way here to reach a token of this client, for the rows about ending one.
+  await seedCli(w, ["authorization_code"]);
 }, 90_000);
 afterAll(() => w.fx.close());
 
@@ -215,6 +230,24 @@ describe("refresh and revoke", () => {
   );
 });
 
+describe("ending the tokens of one person with one app", () => {
+  it("leaves the same person's other app and another person's login of that app alive", async () => {
+    const [mine, theirs] = [await fresh(), await fresh()];
+    const other = await member("editor");
+    const scope = `${SCOPE} offline_access`;
+    const login = (who: User, clientId: string) =>
+      issue(w, who, { clientId, workspaceIds: [w.wsA], scope }).then((made) => ({ clientId, made }));
+    const ended = await login(w.owner, mine);
+    const kept = [await login(w.owner, theirs), await login(other, mine)];
+    await withUser(w.fx.db.pool("app"), w.owner.id, (tx) =>
+      tx.query("SELECT app.revoke_oauth_client_grants($1)", [mine]),
+    );
+    expect((await refreshWith(w, { clientId: mine, refresh: ended.made.refresh })).status).toBe(400);
+    for (const { clientId, made } of kept)
+      expect((await refreshWith(w, { clientId, refresh: made.refresh })).status).toBe(200);
+  });
+});
+
 describe("what is stored and logged", () => {
   it("canary absent from auth tables, logs, spans and answers in every form; tokens, codes, device_code stored as hashes", async () => {
     const clientId = await fresh();
@@ -255,6 +288,175 @@ describe("what is stored and logged", () => {
       expect(row.token).not.toBe(token.access);
       expect(row.token).not.toMatch(/^shy[or]_/);
     }
+  });
+});
+
+const machine = (who: User, workspaces: string[] = [w.wsA]) =>
+  issue(w, who, { clientId: CLI, workspaceIds: workspaces, scope: `${SCOPE} offline_access` });
+const revokeAt = (token: string, clientId = CLI, peer?: Peer) => {
+  const init = form({ client_id: clientId, token, token_type_hint: "refresh_token" });
+  const path = "/api/auth/oauth2/revoke";
+  return peer ? w.fx.app.request(path, init, peer) : raw(w, path, init);
+};
+const reads = async (access: string, workspace = w.wsA) => (await readAt(w, access, workspace)).status;
+const refreshes = (refresh: string) => refreshWith(w, { clientId: CLI, refresh });
+
+describe("the command line's device code", () => {
+  it("device code stored only as HMAC: the raw value and the canary are absent from tables, logs and answers, and the stored digest is no device code", async () => {
+    const who = await member("editor");
+    const done = await login(w, who, [w.wsA]);
+    const waiting = await startCode(w);
+    const seen = await lookup(w, who, waiting.userCode);
+    const pending = await poll(w, waiting.deviceCode);
+    const rows = await w.fx.admin(
+      async (a) =>
+        (await a.query("SELECT device_code, to_jsonb(t)::text AS doc FROM auth.device_code t")).rows as {
+          device_code: string;
+          doc: string;
+        }[],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    const everything = [
+      ...rows.map((row) => row.doc),
+      w.fx.logged.join("\n"),
+      JSON.stringify([seen.body, pending.body]),
+    ].join("\n");
+    expect(leaks(everything, [done.deviceCode, waiting.deviceCode])).toEqual([]);
+    for (const row of rows) {
+      const presented = await poll(w, row.device_code);
+      expect([presented.status, presented.body.error]).toEqual([400, "invalid_grant"]);
+    }
+  });
+});
+
+describe("revoking a token of the command line", () => {
+  it("revoke ends this refresh token and its access token on the next request; another machine's token still works; revoking the grant ends all", async () => {
+    const who = await member("editor");
+    const [one, two] = [await machine(who), await machine(who)];
+    expect((await revokeAt(one.refresh)).status).toBe(200);
+    expect(refused(await reads(one.access))).toBe(true);
+    expect(await reads(two.access)).toBe(200);
+    const next = await refreshes(two.refresh);
+    expect(next.status).toBe(200);
+    const grants = await grantRows(w, CLI);
+    const mine = grants.find((grant) => grant.user_id === who.id)?.id;
+    await withUser(w.fx.db.pool("app"), who.id, (tx) =>
+      tx.query("SELECT app.revoke_oauth_grant($1)", [mine]),
+    );
+    expect(refused(await reads(String(next.body.access_token)))).toBe(true);
+    expect((await refreshes(String(next.body.refresh_token))).status).toBe(400);
+    expect((await refreshes(one.refresh)).status).toBe(400);
+  });
+
+  it("a machine left with a token of an ended grant is refused, and cannot end the newer login", async () => {
+    const who = await member("editor");
+    const old = await machine(who);
+    const mine = (await grantRows(w, CLI)).find((grant) => grant.user_id === who.id)?.id;
+    await withUser(w.fx.db.pool("app"), who.id, (tx) =>
+      tx.query("SELECT app.revoke_oauth_grant($1)", [mine]),
+    );
+    const newer = await machine(who);
+    expect((await refreshes(old.refresh)).status).toBe(400);
+    expect(await reads(newer.access)).toBe(200);
+    expect((await refreshes(newer.refresh)).status).toBe(200);
+  });
+
+  it("revoke over the limit of an address answers 429", async () => {
+    const mine = fromAddress("192.0.2.51");
+    for (let at = 0; at < 30; at++) {
+      const first = await revokeAt("shyor_not-a-token", CLI, mine);
+      expect([first.status, await first.text()]).toEqual([200, ""]);
+    }
+    const over = await revokeAt("shyor_not-a-token", CLI, mine);
+    expect(over.status).toBe(429);
+    expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("revoke refuses a client_id other than shoutory-cli, and the token stays", async () => {
+    const clientId = await fresh();
+    const other = await issue(w, w.owner, {
+      clientId,
+      workspaceIds: [w.wsA],
+      scope: `${SCOPE} offline_access`,
+    });
+    expect([400, 401]).toContain((await revokeAt(other.refresh, clientId)).status);
+    expect((await refreshWith(w, { clientId, refresh: other.refresh })).status).toBe(200);
+  });
+});
+
+// A refresh that rotates while the last grant is being revoked can leave its new row behind.
+describe("a token left over after the last grant ended", () => {
+  it("does not come back to life with the next login", async () => {
+    const who = await member("editor");
+    const old = await machine(who);
+    await w.fx.admin((a) =>
+      a.query("UPDATE app.oauth_workspace_grants SET revoked_at = now() WHERE user_id = $1", [who.id]),
+    );
+    const newer = await machine(who);
+    expect(refused(await reads(old.access))).toBe(true);
+    expect((await refreshes(old.refresh)).status).toBe(400);
+    expect((await refreshes(newer.refresh)).status).toBe(200);
+  });
+});
+
+// The library reads a second revoke of one token as a theft and ends every login of the person with that client.
+describe("a logout that is sent again", () => {
+  const me = async (access: string) => (await raw(w, "/api/v1/me", { headers: bearer(access) })).status;
+  const stillIn = async (two: Issued) => {
+    expect(await me(two.access)).toBe(200);
+    expect((await refreshes(two.refresh)).status).toBe(200);
+  };
+
+  it.each([
+    ["after the first answer", async (token: string) => [await revokeAt(token), await revokeAt(token)]],
+    ["while the first still runs", (token: string) => Promise.all([revokeAt(token), revokeAt(token)])],
+  ])("sent %s, it ends that machine alone: the other answers on /me and renews", async (_when, send) => {
+    const who = await member("editor");
+    const [one, two] = [await machine(who), await machine(who)];
+    const answers = await send(one.refresh);
+    expect(await me(one.access)).toBe(401);
+    await stillIn(two);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+  });
+
+  it("another app's used-up token sent as the command line's ends no login of the command line", async () => {
+    const who = await member("editor");
+    const mine = await machine(who);
+    const clientId = await fresh();
+    const scope = `${SCOPE} offline_access`;
+    const other = await issue(w, who, { clientId, workspaceIds: [w.wsA], scope });
+    expect((await refreshWith(w, { clientId, refresh: other.refresh })).status).toBe(200);
+    const answer = await revokeAt(other.refresh);
+    await stillIn(mine);
+    expect(answer.status).toBe(200);
+  });
+});
+
+describe("a member who leaves a workspace the command line reaches", () => {
+  const remove = (workspace: string, who: User) =>
+    raw(w, `/api/v1/workspaces/${workspace}/members/${who.id}`, {
+      method: "DELETE",
+      headers: { ...SAME_ORIGIN, cookie: w.owner.cookie },
+    });
+
+  it("a member removed through the members route from the last workspace the app reaches: the next refresh answers invalid_grant", async () => {
+    const who = await member("editor");
+    const token = await machine(who);
+    expect((await remove(w.wsA, who)).status).toBeLessThan(300);
+    const answer = await refreshes(token.refresh);
+    expect([answer.status, answer.body.error]).toEqual([400, "invalid_grant"]);
+  });
+
+  it("a member who keeps another workspace refreshes and reaches only that one", async () => {
+    const who = await member("editor");
+    await addWorkspaceMember(w.fx, w.wsB, who.id, "editor");
+    const token = await machine(who, [w.wsA, w.wsB]);
+    expect((await remove(w.wsA, who)).status).toBeLessThan(300);
+    const answer = await refreshes(token.refresh);
+    expect(answer.status).toBe(200);
+    const access = String(answer.body.access_token);
+    expect(refused(await reads(access))).toBe(true);
+    expect(await reads(access, w.wsB)).toBe(200);
   });
 });
 

@@ -18,6 +18,7 @@ const OAUTH_TABLES = [
   "oauth_access_token",
   "oauth_refresh_token",
   "oauth_consent",
+  "device_code",
 ] as const;
 const TABLES = [...IDENTITY_TABLES, ...OAUTH_TABLES] as const;
 const PRIVILEGES = [
@@ -48,6 +49,7 @@ const DEFINER_DELETES = [
   "oauth_client",
   "oauth_access_token",
   "oauth_refresh_token",
+  "device_code",
 ];
 
 // `user` is a reserved word: it is the one name that must be quoted.

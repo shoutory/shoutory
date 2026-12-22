@@ -106,11 +106,15 @@ export interface ClientOptions {
   readonly redirectUris?: string[];
   readonly scopes?: string[];
   readonly applicationType?: "web" | "native";
+  /** The first-party client has a fixed id, its own grant types and one resource. */
+  readonly clientId?: string;
+  readonly grantTypes?: string[];
+  readonly resources?: string[];
 }
 // A client planted through the plugin's own adapter as client registration will leave it: public, `none`
 // authentication, linked to the two resource URLs.
 export async function seedClient(w: OAuthWorld, o: ClientOptions = {}): Promise<string> {
-  const clientId = `oauth-test-client-${++clientNo}`;
+  const clientId = o.clientId ?? `oauth-test-client-${++clientNo}`;
   const { adapter } = await w.fx.auth.library.$context;
   await adapter.create({
     model: "oauthClient",
@@ -121,7 +125,7 @@ export async function seedClient(w: OAuthWorld, o: ClientOptions = {}): Promise<
       scopes: o.scopes ?? ["posts:read", "posts:create", "webhooks:manage", "offline_access"],
       tokenEndpointAuthMethod: "none",
       applicationType: o.applicationType ?? "web",
-      grantTypes: ["authorization_code", "refresh_token"],
+      grantTypes: o.grantTypes ?? ["authorization_code", "refresh_token"],
       responseTypes: ["code"],
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -131,7 +135,7 @@ export async function seedClient(w: OAuthWorld, o: ClientOptions = {}): Promise<
   await w.fx.admin((a) =>
     a.query("UPDATE auth.oauth_client SET registration_kind = 'manual' WHERE client_id = $1", [clientId]),
   );
-  for (const identifier of [API, MCP]) {
+  for (const identifier of o.resources ?? [API, MCP]) {
     const known = await adapter.findOne({
       model: "oauthResource",
       where: [{ field: "identifier", value: identifier }],
@@ -153,7 +157,7 @@ export async function seedClient(w: OAuthWorld, o: ClientOptions = {}): Promise<
 const remote = (address: string) => ({ incoming: { socket: { remoteAddress: address } } });
 let peerNo = 0;
 export const raw = (
-  w: OAuthWorld,
+  w: Pick<OAuthWorld, "fx">,
   path: string,
   init: { method?: string; headers?: Record<string, string>; body?: string } = {},
 ): Promise<Response> =>

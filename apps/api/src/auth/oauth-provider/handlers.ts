@@ -6,6 +6,7 @@ import { answerCode, refusalFromAnswer } from "../error-map.js";
 import { type Ctx, type Handler, libraryHeaders, respond } from "../forward.js";
 import { AUTH_BASE } from "../paths.js";
 import { register } from "./dcr.js";
+import { deleteStepUp } from "./delete-step-up.js";
 import { audiencesOf } from "./provider.js";
 import { withCaller } from "./registration-audit.js";
 
@@ -108,6 +109,7 @@ const consent: Handler = async (ctx) => {
     throw new Refusal("validation_failed", "an approval names the workspaces it covers");
   }
   const { clientId, scopes } = signedQuery(ctx);
+  const stale = await deleteStepUp(ctx, scopes);
   const url = await ctx.inUserTx(async (tx) => {
     await callDefiner(tx, "SELECT app.grant_workspace_consent($1, $2, $3, $4, $5)", [
       clientId,
@@ -116,6 +118,7 @@ const consent: Handler = async (ctx) => {
       ctx.c.get("requestId"),
       ctx.auth.ipHmac(ctx.ip),
     ]);
+    if (stale) throw stale;
     return libraryConsent(ctx);
   });
   return respond(ctx.c, { url }, []);

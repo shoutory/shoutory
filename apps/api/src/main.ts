@@ -22,6 +22,7 @@ import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { type AppOptions, createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
 import { RANGE_HOST } from "./auth/hibp.js";
+import { upsertCliClient } from "./auth/oauth-provider/cli-client.js";
 import { GITHUB_API_HOST } from "./auth/social-credentials.js";
 import type { HealthProvider } from "./channels/health.js";
 import { providerEgress } from "./channels/provider-egress.js";
@@ -277,6 +278,7 @@ async function startServer(
     const auth = createServerAuth(config, publicOrigin, { pool, authPool }, logger);
     // The library starts asynchronously; a bad configuration refuses the start here, not on the first request.
     await auth.library.$context;
+    await upsertCliClient(authPool, publicOrigin);
     const stores = { ...storageOptions(config.storage), ...apiEgress(config) };
     opened = stores.storage;
     // The profile picture is decoded in this process, so its scratch folder is swept here as the worker sweeps its own.

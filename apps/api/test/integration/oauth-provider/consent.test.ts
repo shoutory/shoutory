@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
+  approve,
   authorize,
   consent,
   grantRows,
   type OAuthWorld,
   queryOf,
+  raw,
   seedClient,
   startOAuthWorld,
 } from "../../support/oauth-world.js";
@@ -138,6 +140,73 @@ describe("the age of an authorization request", () => {
     const answer = await consent(w, { oauthQuery, cookie: w.owner.cookie, workspaceIds: [w.wsA] });
     expect(answer.status).toBe(400);
     expect(await grantRows(w, other)).toEqual([]);
+  });
+});
+
+describe("what an Editor may consent to", () => {
+  const listed = async () => {
+    const answer = await raw(w, "/.well-known/oauth-protected-resource/api/v1");
+    return ((await answer.json()) as { scopes_supported: string[] }).scopes_supported;
+  };
+
+  it("posts:delete is refused to an Editor on the consent screen, and no grant is written", async () => {
+    const app = await seedClient(w, { scopes: ["posts:read", "posts:delete"] });
+    const approved = await approve(w, w.editor, {
+      clientId: app,
+      workspaceIds: [w.wsA],
+      scope: "posts:read posts:delete",
+    });
+    expect(approved.answer.status).toBe(403);
+    expect(await grantRows(w, app)).toEqual([]);
+  });
+
+  // The screen has no tick per scope, so leaving the deciding scope out means the app does not ask for it.
+  it("an Editor can consent to every scope the resource metadata lists, approvals:decide left out", async () => {
+    const all = await listed();
+    expect(all).not.toContain("posts:delete");
+    const asked = all.filter((scope) => scope !== "approvals:decide");
+    const app = await seedClient(w, { scopes: asked });
+    const approved = await approve(w, w.editor, {
+      clientId: app,
+      workspaceIds: [w.wsA],
+      scope: asked.join(" "),
+    });
+    expect(approved.code).not.toBe("");
+    expect((await grantRows(w, app))[0]?.scopes.toSorted()).toEqual(asked.toSorted());
+  });
+});
+
+describe("posts:delete asks the person to sign in again", () => {
+  const age = (by: string) =>
+    w.fx.admin((a) => a.query(`UPDATE app.session_step_ups SET at = at + interval '${by}'`));
+
+  it.each<[string, "owner" | "editor", string]>([
+    ["an Owner is asked for a step-up", "owner", "step_up_required"],
+    ["an Editor is refused outright, and not asked first", "editor", "forbidden"],
+  ])("%s, and no grant is written", async (_name, who, code) => {
+    const app = await seedClient(w, { scopes: ["posts:read", "posts:delete"] });
+    const asked = await authorize(w, w[who], { clientId: app, scope: "posts:read posts:delete" });
+    await age("-11 minutes");
+    const answer = await consent(w, {
+      oauthQuery: queryOf(asked),
+      cookie: w[who].cookie,
+      workspaceIds: [w.wsA],
+    });
+    await age("11 minutes");
+    const body = (await answer.json()) as { error?: { code?: string } };
+    expect([answer.status, body.error?.code]).toEqual([403, code]);
+    expect(await grantRows(w, app)).toEqual([]);
+  });
+
+  it("an Owner with a fresh sign-in gets the grant", async () => {
+    const app = await seedClient(w, { scopes: ["posts:read", "posts:delete"] });
+    const approved = await approve(w, w.owner, {
+      clientId: app,
+      workspaceIds: [w.wsA],
+      scope: "posts:read posts:delete",
+    });
+    expect(approved.answer.status).toBe(200);
+    expect((await grantRows(w, app))[0]?.scopes).toContain("posts:delete");
   });
 });
 

@@ -78,6 +78,7 @@ const RETAINED = [
   ["app.email_outbox", "email_outbox"],
   ["auth.session", "auth.session"],
   ["auth.verification", "auth.verification"],
+  ["auth.device_code", "auth.device_code"],
   ["app.session_step_ups", "app.session_step_ups"],
   ["app.invitations", "app.invitations"],
   ["app.organization_invitations", "app.organization_invitations"],

@@ -63,6 +63,8 @@ afterAll(() => rmSync(join(root, ".."), { recursive: true, force: true }));
 const get = (path: string) =>
   Promise.resolve(app.request(path, {}, { incoming: { socket: { remoteAddress: "192.0.2.1" } } }));
 
+const GRANTING = ["/oauth/consent?client_id=c&sig=s", "/device"];
+
 describe("static handler", () => {
   it.each(["/", "/calendar/2026-11", "/settings"])(
     "serves the SPA shell for %s with the CSP and security headers",
@@ -89,8 +91,8 @@ describe("static handler", () => {
     },
   );
 
-  it("the consent page cannot be framed: frame-ancestors 'none' and X-Frame-Options DENY, never stored", async () => {
-    const response = await get("/oauth/consent?client_id=c&sig=s");
+  it.each(GRANTING)("%s cannot be framed or stored: it gives an app access", async (path) => {
+    const response = await get(path);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(response.headers.get("x-frame-options")).toBe("DENY");

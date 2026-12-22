@@ -59,6 +59,7 @@ import { registerShortenerConfig } from "./routes/links/shortener-config.js";
 import { registerUtmPresets } from "./routes/links/utm-presets.js";
 import { registerUserAvatar } from "./routes/me/avatar.js";
 import { registerMeData } from "./routes/me/data.js";
+import { registerPrincipal } from "./routes/me/principal.js";
 import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
 import { registerMembers } from "./routes/members/members.js";
@@ -375,6 +376,7 @@ function registerLifecycleRoutes(app: App, options: AppOptions): void {
 }
 
 function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
+  registerPrincipal(app, auth);
   registerMembers(app, auth.ipHmac);
   registerRoles(app, auth);
   registerApiKeys(app, auth);

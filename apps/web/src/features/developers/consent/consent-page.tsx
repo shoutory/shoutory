@@ -1,17 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { useLoaderData, useLocation } from "react-router";
 import { useLoad } from "../../../account/use-load";
 import { AuthFrame, useActions } from "../../../auth/auth-frame";
+import { useStepUp } from "../../../auth/step-up";
 import { ApiError, request } from "../../../http/client";
 import { changeCopy, Listed } from "../../../settings/member-actions";
-import { roleLabel } from "../../../settings/roles";
 import type { ShellData, Workspace } from "../../../shell/shell-data";
-import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { DirText } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
+import { DELETE_BARRED_WHAT } from "../device/device-data";
+import { WorkspaceChooser } from "../workspace-chooser";
 import {
   type ClientDisplay,
   CONSENT_PATH,
@@ -117,60 +117,6 @@ function ScopeList({ scopes }: { scopes: readonly string[] }) {
   );
 }
 
-function Chooser({
-  workspaces,
-  value,
-  onChange,
-}: {
-  workspaces: readonly Workspace[];
-  value: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const { i18n } = useLingui();
-  if (workspaces.length === 0) {
-    return (
-      <p data-testid="consent-no-workspace">
-        <Trans id="oauth.consent.no_workspace">
-          You are not a member of any workspace, so there is nothing to share. You can deny this request.
-        </Trans>
-      </p>
-    );
-  }
-  if (workspaces.length === 1) {
-    const label = workspaces[0]?.name ?? "";
-    return (
-      <p data-testid="consent-one-workspace">
-        <Trans id="oauth.consent.one_workspace">
-          Workspace: <DirText>{label}</DirText>
-        </Trans>
-      </p>
-    );
-  }
-  return (
-    <CheckboxGroup value={value} onChange={onChange} className="flex flex-col gap-1">
-      <Label className="text-md font-medium">
-        <Trans id="oauth.consent.workspaces">Workspaces it may use</Trans>
-      </Label>
-      {workspaces.map((workspace) => (
-        <Checkbox
-          key={workspace.id}
-          value={workspace.id}
-          data-testid={`consent-workspace-${workspace.id}`}
-          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
-        >
-          <Box />
-          <span>
-            <bdi>{workspace.name}</bdi>
-            <span className="block text-sm text-text-muted">
-              <bdi>{roleLabel(i18n, workspace.role, workspace.role_name)}</bdi>
-            </span>
-          </span>
-        </Checkbox>
-      ))}
-    </CheckboxGroup>
-  );
-}
-
 const REFUSED = {
   what: <Trans id="oauth.consent.failed.what">The connection was not made</Trans>,
   meaning: (
@@ -179,6 +125,31 @@ const REFUSED = {
     </Trans>
   ),
 };
+
+// The server names the workspaces where this person may not allow deleting; nothing else can be done about it here.
+function refusalCopy(failure: ApiError, workspaces: readonly Workspace[]) {
+  const barred = failure.code === "forbidden" ? failure.lists?.workspaces : undefined;
+  if (barred) {
+    const names = barred.map((id) => workspaces.find((one) => one.id === id)?.name ?? String(id)).join(", ");
+    return {
+      what: DELETE_BARRED_WHAT,
+      // A person with one workspace has no box to untick.
+      meaning:
+        workspaces.length === 1 ? (
+          <Trans id="oauth.consent.delete_barred.meaning_one">
+            You are neither in: <DirText>{names}</DirText>. Nothing was shared. Deny this request.
+          </Trans>
+        ) : (
+          <Trans id="oauth.consent.delete_barred.meaning">
+            You are neither in: <DirText>{names}</DirText>. Nothing was shared. Untick those workspaces or
+            deny this request.
+          </Trans>
+        ),
+    };
+  }
+  if (failure.code === "validation_failed" || failure.code === "not_found") return REFUSED;
+  return changeCopy(failure);
+}
 
 function Decision({
   display,
@@ -193,13 +164,16 @@ function Decision({
   const [chosen, setChosen] = useState<string[]>(only);
   const [leaving, setLeaving] = useState(false);
   const actions = useActions();
+  const stepUp = useStepUp();
   const decide = (name: "allow" | "deny") =>
     actions.run(name, async () => {
       const body =
         name === "allow"
           ? { accept: true, oauth_query: oauthQuery, workspace_ids: chosen }
           : { accept: false, oauth_query: oauthQuery };
-      const answer = await request(consentAnswer, CONSENT_PATH, { method: "POST", body, envelope: false });
+      const answer = await stepUp(() =>
+        request(consentAnswer, CONSENT_PATH, { method: "POST", body, envelope: false }),
+      );
       const target = callbackAddress(answer.url);
       if (target === null) throw new ApiError("invalid_response", 200);
       setLeaving(true);
@@ -212,22 +186,24 @@ function Decision({
     <div className="flex flex-col gap-5">
       <Publisher display={display} />
       <ScopeList scopes={display.scopes ?? []} />
-      <Chooser workspaces={workspaces} value={chosen} onChange={setChosen} />
+      <WorkspaceChooser
+        testId="consent"
+        none={
+          <Trans id="oauth.consent.no_workspace">
+            You are not a member of any workspace, so there is nothing to share. You can deny this request.
+          </Trans>
+        }
+        workspaces={workspaces}
+        value={chosen}
+        onChange={setChosen}
+      />
       <p className="text-sm text-text-muted">
         <Trans id="oauth.consent.ceiling">
           The app can never do more than your own role allows, and you can remove its access at any time under
           Connected apps.
         </Trans>
       </p>
-      {failure ? (
-        <ErrorPanel
-          focusOnMount
-          error={failure}
-          {...(failure.code === "validation_failed" || failure.code === "not_found"
-            ? REFUSED
-            : changeCopy(failure))}
-        />
-      ) : null}
+      {failure ? <ErrorPanel focusOnMount error={failure} {...refusalCopy(failure, workspaces)} /> : null}
       <div className="grid grid-cols-2 gap-3">
         <Button
           className="w-full"

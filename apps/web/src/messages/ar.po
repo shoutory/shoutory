@@ -8695,6 +8695,10 @@ msgid "approval.origin.mcp"
 msgstr "المنشورات التي ينشئها مساعد ذكاء اصطناعي"
 
 #. js-lingui-explicit-id
+msgid "approval.origin.cli"
+msgstr "المنشورات التي تُنشأ من سطر الأوامر"
+
+#. js-lingui-explicit-id
 msgid "approval.origins"
 msgstr "أين تُطبَّق السياسة"
 
@@ -13722,6 +13726,14 @@ msgid "oauth.consent.failed.meaning"
 msgstr "لم تتم مشاركة أي شيء. ارجع إلى التطبيق وابدأ من جديد، أو جرّب هذه الصفحة مرة أخرى."
 
 #. js-lingui-explicit-id
+msgid "oauth.consent.delete_barred.meaning"
+msgstr "لست أيًّا منهما في: <0>{names}</0>. لم يُشارَك أي شيء. ألغِ تحديد تلك المساحات، أو ارفض هذا الطلب."
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.delete_barred.meaning_one"
+msgstr "لست أيًّا منهما في: <0>{names}</0>. لم يُشارَك أي شيء. ارفض هذا الطلب."
+
+#. js-lingui-explicit-id
 msgid "oauth.consent.ceiling"
 msgstr "لن يستطيع التطبيق فعل أكثر مما يسمح به دورك، ويمكنك إزالة وصوله في أي وقت من «التطبيقات المتصلة»."
 
@@ -14039,7 +14051,7 @@ msgstr "يمكن لهذا الوكيل كتابة المسودات فقط"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.supervised.body"
-msgstr "يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shownCap} منشورات في اليوم."
+msgstr "{cap, plural, zero {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشور في اليوم.} one {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى منشور واحد في اليوم.} two {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى منشورين في اليوم.} few {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشورات في اليوم.} many {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشورًا في اليوم.} other {يمكنه إنشاء المسودات وجدولة المنشورات، لكن لا يُنشر شيء قبل أن يوافق عليه شخص. حتى {shown} منشور في اليوم.}}"
 
 #. js-lingui-explicit-id
 msgid "agents.policy.bounded.title"
@@ -14727,3 +14739,177 @@ msgstr "كيفية التحقق من التوقيع"
 #. js-lingui-explicit-id
 msgid "webhooks.log.delivered"
 msgstr "وصلت"
+
+#. js-lingui-explicit-id
+msgid "device.page_title"
+msgstr "الدخول من الطرفية"
+
+#. js-lingui-explicit-id
+msgid "device.enter_title"
+msgstr "الدخول من الطرفية"
+
+#. js-lingui-explicit-id
+msgid "device.title"
+msgstr "تطبيق يطلب استخدام حسابك"
+
+#. js-lingui-explicit-id
+msgid "device.code_label"
+msgstr "الرمز الظاهر في الطرفية"
+
+#. js-lingui-explicit-id
+msgid "device.continue"
+msgstr "متابعة"
+
+#. js-lingui-explicit-id
+#. placeholder {0}: name
+#. placeholder {1}: email
+msgid "device.account"
+msgstr "أنت مسجّل الدخول باسم <0>{name}</0> (<1>{email}</1>)"
+
+#. js-lingui-explicit-id
+msgid "device.asked_at"
+msgstr "وقت الطلب"
+
+#. js-lingui-explicit-id
+msgid "device.address"
+msgstr "من العنوان <0>{address}</0>"
+
+#. js-lingui-explicit-id
+msgid "device.address_unknown"
+msgstr "العنوان الذي جاء منه الطلب غير معروف."
+
+#. js-lingui-explicit-id
+msgid "device.check_code"
+msgstr "تأكد من أنه يطابق الرمز الظاهر في الطرفية."
+
+#. js-lingui-explicit-id
+msgid "device.delete_marked"
+msgstr "{words}، حتى المنشورة منها"
+
+#. js-lingui-explicit-id
+msgid "device.delete_step_up"
+msgstr "لأنه يطلب حذف المنشورات، قد يُطلب منك تأكيد كلمة المرور عند الموافقة."
+
+#. js-lingui-explicit-id
+msgid "device.no_workspace"
+msgstr "لا توجد مساحة عمل يمكنك ربطها. يمكنك رفض هذا الطلب."
+
+#. js-lingui-explicit-id
+msgid "device.approved_title"
+msgstr "وافقت على تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "device.denied_title"
+msgstr "رفضت تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "device.need_code"
+msgstr "اكتب الرمز أولًا."
+
+#. js-lingui-explicit-id
+msgid "device.need_workspace"
+msgstr "اختر مساحة عمل أولًا."
+
+#. js-lingui-explicit-id
+msgid "device.none_to_connect"
+msgstr "لا توجد مساحة عمل لربطها."
+
+#. js-lingui-explicit-id
+msgid "device.daily_limit"
+msgstr "{count, plural, zero {حتى {shown} منشور يوميًا.} one {حتى منشور واحد يوميًا.} two {حتى منشورين يوميًا.} few {حتى {shown} منشورات يوميًا.} many {حتى {shown} منشورًا يوميًا.} other {حتى {shown} منشور يوميًا.}}"
+
+#. js-lingui-explicit-id
+msgid "device.supervised_title"
+msgstr "يوافق شخص قبل أن ينشر هذا التطبيق أي شيء"
+
+#. js-lingui-explicit-id
+msgid "device.bounded_title"
+msgstr "ينشر هذا التطبيق مباشرة ضمن حده اليومي"
+
+#. js-lingui-explicit-id
+msgid "device.policy_owner"
+msgstr "يمكن للمالك أو المشرف تغيير ذلك من صفحة الوكلاء."
+
+#. js-lingui-explicit-id
+msgid "device.replaces"
+msgstr "وافقت عليه من قبل. هذا الاختيار يحل محل ما يمكن لكل تسجيل دخول من الطرفية فعله هناك."
+
+#. js-lingui-explicit-id
+msgid "device.may_wait"
+msgstr "قد تنتظر المنشورات الموافقة حسب قواعد مساحة العمل. والمنشور الذي يتجاوز الحد اليومي ينتظر مالكًا أو مشرفًا."
+
+#. js-lingui-explicit-id
+msgid "device.also_reaches"
+msgstr "وسيصل أيضًا إلى ما يلي، لأنك وافقت عليه من قبل"
+
+#. js-lingui-explicit-id
+msgid "device.warning"
+msgstr "لا توافق إلا إذا كنت أنت من بدأ هذا. لا توافق أبدًا على رمز أرسله إليك أحد."
+
+#. js-lingui-explicit-id
+msgid "device.remove_later"
+msgstr "يمكنك إزالة هذا الوصول في أي وقت من صفحة الحساب:"
+
+#. js-lingui-explicit-id
+msgid "device.approve"
+msgstr "موافقة"
+
+#. js-lingui-explicit-id
+msgid "device.deny"
+msgstr "رفض"
+
+#. js-lingui-explicit-id
+msgid "device.approved"
+msgstr "ارجع إلى الطرفية."
+
+#. js-lingui-explicit-id
+msgid "device.approved_later"
+msgstr "لإزالة هذا الوصول لاحقًا، افتح:"
+
+#. js-lingui-explicit-id
+msgid "device.denied"
+msgstr "رفضت الطلب. لم يُشارَك أي شيء."
+
+#. js-lingui-explicit-id
+msgid "device.gone.what"
+msgstr "لا يمكن استخدام هذا الرمز"
+
+#. js-lingui-explicit-id
+msgid "device.gone.meaning"
+msgstr "ربما كُتب خطأ أو انتهت صلاحيته أو سبق استخدامه. شغّل أمر تسجيل الدخول مرة أخرى للحصول على رمز جديد. إن كنت قد وافقت عليه بالفعل، فتحقق من الطرفية أو من التطبيقات المتصلة."
+
+#. js-lingui-explicit-id
+msgid "device.too_many.what"
+msgstr "محاولات كثيرة"
+
+#. js-lingui-explicit-id
+msgid "device.too_many.meaning"
+msgstr "انتظر نصف ساعة، ثم شغّل أمر تسجيل الدخول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "device.not_checked.what"
+msgstr "تعذّر التحقق من الرمز"
+
+#. js-lingui-explicit-id
+msgid "device.not_checked.meaning"
+msgstr "لم يُشارَك أي شيء. حاول مرة أخرى بعد قليل."
+
+#. js-lingui-explicit-id
+msgid "device.unknown.what"
+msgstr "لا نعرف هل تم ذلك"
+
+#. js-lingui-explicit-id
+msgid "device.unknown.meaning"
+msgstr "لم يصل الرد. تحقق من الطرفية أو من التطبيقات المتصلة قبل المحاولة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "device.delete_barred.what"
+msgstr "لا يسمح بحذف المنشورات إلا المالك أو المشرف"
+
+#. js-lingui-explicit-id
+msgid "device.delete_barred.meaning"
+msgstr "لست أيًّا منهما في: <0>{names}</0>. لم يُشارَك أي شيء. ألغِ تحديد تلك المساحات، أو ارفض هذا الطلب، أو شغّل أمر تسجيل الدخول مرة أخرى دون <1>--allow-delete</1>."
+
+#. js-lingui-explicit-id
+msgid "device.delete_barred.meaning_one"
+msgstr "لست أيًّا منهما في: <0>{names}</0>. لم يُشارَك أي شيء. ارفض هذا الطلب، أو شغّل أمر تسجيل الدخول مرة أخرى دون <1>--allow-delete</1>."

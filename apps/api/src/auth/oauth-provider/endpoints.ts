@@ -19,6 +19,10 @@ function mountServerMetadata(app: App, auth: AuthService): void {
   });
 }
 
+// An app that reads the metadata asks for every scope it lists, so deleting, which few people may grant and no MCP
+// tool uses, is left out.
+const LISTED_SCOPES = SCOPES.filter((scope) => scope !== "posts:delete");
+
 // RFC 9728: one document per audience, naming the one authorization server.
 function mountResourceMetadata(app: App, auth: AuthService): void {
   const { api, mcp } = audiencesOf(auth.publicOrigin);
@@ -26,7 +30,7 @@ function mountResourceMetadata(app: App, auth: AuthService): void {
     const document = {
       resource,
       authorization_servers: [`${auth.publicOrigin}${AUTH_BASE}`],
-      scopes_supported: SCOPES,
+      scopes_supported: LISTED_SCOPES,
       bearer_methods_supported: ["header"],
     };
     defineRoute(app, {

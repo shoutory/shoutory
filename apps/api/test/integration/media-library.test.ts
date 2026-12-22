@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Scope } from "@shoutory/core/authz/scopes";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
+import { bearer, mintKey } from "../support/public-posts-world.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
@@ -13,6 +15,7 @@ const SEATS = ["owner", "admin", "editor", "approver", "viewer"] as const;
 let fx: Fixture;
 let root: string;
 let storage: StorageDriver;
+let org: string;
 let ws: string;
 let other: string;
 const users: Record<string, User> = {};
@@ -27,7 +30,8 @@ beforeAll(async () => {
   storage = createFsDriver(root);
   fx = await startFixture({ storage });
   const founder = await signedUser(fx, "library-org");
-  ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  org = await seedOrganization(fx, founder.id);
+  ws = await seedWorkspace(fx, org);
   for (const name of [...SEATS, "outsider", "foreign"]) users[name] = await signedUser(fx, `library-${name}`);
   for (const seat of SEATS) await addWorkspaceMember(fx, ws, user(seat).id, seat);
   other = await seedWorkspace(fx, await seedOrganization(fx, user("foreign").id));
@@ -141,6 +145,45 @@ describe("who may use each route (floor)", () => {
     const id = await plantReady(ws);
     const answer = await send(as(), method, path(ws, id), body);
     expect(answer.status === 204 ? 200 : answer.status).toBe(status);
+  });
+});
+
+describe("GET .../media/{media_id} with a key or token (floor)", () => {
+  const keyWith = async (scopes: Scope[]) =>
+    (await mintKey({ fx, org, ws, owner: user("owner") }, scopes)).key;
+  const read = (key: string, path: string) => fx.request(path, { headers: bearer(key) });
+
+  it("answers its own workspace's file, without the hidden columns", async () => {
+    const id = await plantReady(ws);
+    const answer = await read(await keyWith(["media:read"]), `${base(ws)}/${id}`);
+    expect(answer.status).toBe(200);
+    expect(await dataOf(answer)).toMatchObject({
+      id,
+      state: "ready",
+      post_count: 0,
+      derivatives: { thumb: "ready", stripped: "ready" },
+      actions: [],
+    });
+  });
+
+  it.each<[string, Scope[], () => string, number]>([
+    ["another workspace's file through its own workspace", ["media:read"], () => ws, 404],
+    ["another workspace's file in that workspace", ["media:read"], () => other, 404],
+    ["a file of its workspace without media:read", ["posts:read"], () => ws, 403],
+  ])("refuses %s", async (_what, scopes, through, status) => {
+    const id = await plantReady(status === 403 ? ws : other);
+    const answer = await read(await keyWith(scopes), `${base(through())}/${id}`);
+    expect(answer.status).toBe(status);
+  });
+
+  it.each<[string, (id: string) => string]>([
+    ["the list", () => base(ws)],
+    ["a derivative", (id) => `${base(ws)}/${id}/derivatives/thumb`],
+    ["the fit per channel", (id) => `${base(ws)}/${id}/fit`],
+  ])("leaves %s to the session", async (_what, path) => {
+    const id = await plantReady(ws);
+    const answer = await read(await keyWith(["media:read"]), path(id));
+    expect(answer.status).toBe(401);
   });
 });
 

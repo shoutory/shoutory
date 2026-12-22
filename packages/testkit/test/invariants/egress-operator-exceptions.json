@@ -20,6 +20,11 @@
     "reason": "Sends spans to the operator's own collector (OTEL_EXPORTER_OTLP_ENDPOINT, http or https checked, off when unset); no user names the host."
   },
   {
+    "id": "cli-client",
+    "path": "packages/cli/src/http.ts",
+    "reason": "The command line client runs on the person's own computer and calls the server they typed; it takes no address from another user. Server answers are held to that origin, except a storage upload address."
+  },
+  {
     "id": "mail-check-dns",
     "path": "apps/api/src/mail/dns-check.ts",
     "reason": "Asks the operator's resolver about the operator's own sender domain; opens no connection to an address a user names, and a long SPF answer exceeds the guard's TXT cap."

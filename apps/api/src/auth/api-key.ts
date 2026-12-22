@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { Scope } from "@shoutory/core/authz/scopes";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import type { AppPool } from "@shoutory/db/pool";
+import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
 
 // shy_<public id: 16 base32 characters>_<secret: 43 base64url characters, 256 bits><checksum: 6 characters of the text
@@ -81,7 +82,12 @@ export interface Challenges {
   readonly invalid: string;
 }
 
-export type KeyResolver = (headers: Headers, challenges: Challenges) => Promise<ResolvedKey>;
+/** With a workspace named, the scopes are the ones the key holds there now. */
+export type KeyResolver = (
+  headers: Headers,
+  challenges: Challenges,
+  workspaceId?: string,
+) => Promise<ResolvedKey>;
 
 /** The scheme and the credential of an `Authorization` header: absent when the header is not a bearer one. */
 export const SCHEME = /^Bearer(?:\s+(.*))?$/i;
@@ -103,16 +109,18 @@ interface KeyRow {
  * its secret matched.
  */
 export function createKeyResolver(pool: AppPool, digest: (secret: string) => Buffer): KeyResolver {
-  return async (headers, { none, invalid }) => {
+  return async (headers, { none, invalid }, workspaceId) => {
     const header = headers.get("authorization");
     if (header === null) throw new Refusal("unauthenticated", "no credential", { challenge: none });
     const token = SCHEME.exec(header);
     if (token === null) throw new Refusal("unauthenticated", "not a bearer credential", { challenge: none });
     const parsed = parseApiKey((token[1] ?? "").trim());
     if (parsed === undefined) throw new Refusal("unauthenticated", "malformed key", { challenge: invalid });
-    const found = await pool.query<KeyRow>("SELECT * FROM app.lookup_api_key($1, $2)", [
+    const found = await pool.query<KeyRow>("SELECT * FROM app.lookup_api_key($1, $2, $3)", [
       parsed.publicId,
       digest(parsed.secret),
+      // Anything else is no workspace's id; the route's own parameter check answers it.
+      z.guid().safeParse(workspaceId).data ?? null,
     ]);
     const row = found.rows[0];
     if (row === undefined) throw new Refusal("unauthenticated", "unknown key", { challenge: invalid });

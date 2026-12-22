@@ -455,6 +455,31 @@ ALTER TABLE ONLY auth.oauth_consent
 ALTER TABLE ONLY auth.oauth_consent
     ADD CONSTRAINT oauth_consent_client_user_key UNIQUE NULLS NOT DISTINCT (client_id, user_id, reference_id);
 
+-- A device grant's pending request (RFC 8628). The device code is kept only as its HMAC under the pepper; the
+-- requester's address is kept in clear so the person can be shown it, and leaves with the row.
+CREATE TABLE auth.device_code (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    device_code text NOT NULL,
+    user_code text NOT NULL,
+    user_id uuid,
+    expires_at timestamp with time zone NOT NULL,
+    status text NOT NULL,
+    last_polled_at timestamp with time zone,
+    polling_interval integer,
+    client_id text,
+    scope text,
+    oauth_client_id text,
+    resources text[],
+    request_address text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT device_code_pkey PRIMARY KEY (id),
+    CONSTRAINT device_code_device_code_key UNIQUE (device_code),
+    CONSTRAINT device_code_user_code_key UNIQUE (user_code),
+    CONSTRAINT device_code_user_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE
+);
+
+ALTER TABLE auth.device_code OWNER TO shoutory_owner;
+
 ALTER TABLE ONLY app.session_step_ups
     ADD CONSTRAINT session_step_ups_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE;
 
@@ -625,3 +650,6 @@ GRANT SELECT(id, token, client_id, user_id, resources, scopes, expires_at, revok
 GRANT DELETE ON TABLE auth.oauth_access_token TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_consent TO shoutory_auth;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.device_code TO shoutory_auth;
+GRANT SELECT(id, expires_at),DELETE ON TABLE auth.device_code TO shoutory_definer;

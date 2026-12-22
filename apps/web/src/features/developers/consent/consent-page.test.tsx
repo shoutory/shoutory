@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   click,
   closeApp,
+  confirmPassword,
   json,
   openApp,
   pageOf,
@@ -29,10 +30,14 @@ interface Setup {
   display?: () => Response;
   consent?: () => Response;
   workspaces?: () => Response;
+  verifyPassword?: () => Response;
 }
 
 function stub(setup: Setup = {}) {
-  stubApi({ workspaces: setup.workspaces ?? pageOf(WORKSPACES) });
+  stubApi({
+    workspaces: setup.workspaces ?? pageOf(WORKSPACES),
+    ...(setup.verifyPassword ? { verifyPassword: setup.verifyPassword } : {}),
+  });
   const calls: Call[] = [];
   const inner = globalThis.fetch;
   vi.stubGlobal(
@@ -176,6 +181,51 @@ describe("the consent screen for different people", () => {
     await settle();
     expect(assign).not.toHaveBeenCalled();
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe("an app that may delete posts", () => {
+  const BARRED_EN = "Only an Owner or an Admin can allow deleting posts";
+  const BARRED_AR = "لا يسمح بحذف المنشورات إلا المالك أو المشرف";
+
+  it.each([
+    ["en", 2, [BARRED_EN, "You are neither in: Acme One.", "Untick those workspaces or deny"], true],
+    ["ar", 2, [BARRED_AR, "Acme One", "ألغِ تحديد تلك المساحات"], true],
+    ["en", 1, [BARRED_EN, "Acme One", "Nothing was shared. Deny this request."], false],
+    ["ar", 1, [BARRED_AR, "Acme One", "لم يُشارَك أي شيء. ارفض هذا الطلب."], false],
+  ] as const)(
+    "says in %s, with %i to choose from, who may allow deleting and where this person is not one",
+    async (locale, member, words, unticks) => {
+      const error = { code: "forbidden", message: "x", details: { workspaces: ["w1"] } };
+      stub({ consent: () => json({ error }, 403), workspaces: pageOf(WORKSPACES.slice(0, member)) });
+      const { host } = await open(QUERY, locale);
+      if (member > 1) click(byId("consent-workspace-w1") as HTMLElement);
+      click(byId("consent-allow") as HTMLElement);
+      await settle();
+      const alert = host.querySelector('[role="alert"]')?.textContent ?? "";
+      for (const part of words) expect(alert).toContain(part);
+      expect(/Untick|ألغِ تحديد/.test(alert)).toBe(unticks);
+      expect(alert).not.toContain("--allow-delete");
+    },
+  );
+
+  it("asks for the password when the server wants a fresh sign-in, then goes on", async () => {
+    let verified = false;
+    const calls = stub({
+      consent: () => (verified ? json({ url: CALLBACK }) : refusal("step_up_required", 403)),
+      verifyPassword: () => {
+        verified = true;
+        return json({ status: true });
+      },
+    });
+    const assign = spyAssign();
+    await open();
+    click(byId("consent-workspace-w1") as HTMLElement);
+    click(byId("consent-allow") as HTMLElement);
+    await settle();
+    await confirmPassword();
+    expect(calls.filter((call) => call.path === "/api/auth/oauth2/consent")).toHaveLength(2);
+    expect(assign).toHaveBeenCalledWith(CALLBACK);
   });
 });
 

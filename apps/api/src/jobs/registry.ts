@@ -64,6 +64,7 @@ export const RETENTION_CLASSES = [
   "app.oauth_workspace_grants",
   "auth.oauth_access_token",
   "auth.oauth_refresh_token",
+  "auth.device_code",
   "auth.oauth_client_never_granted",
   "auth.oauth_client_ended",
   "app.provider_instance_apps",

@@ -31,7 +31,7 @@ describe("the metadata documents", () => {
     expect(await answer.json()).toEqual({
       resource,
       authorization_servers: [ISSUER],
-      scopes_supported: [...SCOPES],
+      scopes_supported: SCOPES.filter((scope) => scope !== "posts:delete"),
       bearer_methods_supported: ["header"],
     });
   });
@@ -51,6 +51,7 @@ describe("the authorization server document", () => {
         `${ISSUER}/oauth2/register`,
         true,
       ]);
+      expect(metadata.device_authorization_endpoint).toBe(`${ISSUER}/device/code`);
     },
   );
 });

@@ -65,18 +65,22 @@ async function resolveToken(
   return { kind: "oauth_client", keyId: row.grant_id, creatorId: row.user_id, scopes: granted(row.scopes) };
 }
 
-/** A credential that is live whatever workspace a request names: the first check of the MCP endpoint. */
+/** A credential that is live whatever workspace a request names. */
 export type Door =
   | { readonly kind: "api_key"; readonly key: ResolvedKey }
-  | { readonly kind: "oauth_client"; readonly tokenHash: string };
+  | { readonly kind: "oauth_client"; readonly tokenHash: string; readonly userId: string };
 
 interface LiveRow {
+  readonly user_id: string;
   readonly resources: string[] | null;
 }
 
-/** What the grants of a token reach: one entry per workspace of a live grant. */
+/** What a credential reaches: one entry per workspace it can enter now. */
 export interface GrantedWorkspace {
   readonly workspaceId: string;
+  readonly name: string;
+  /** Set for an API key only; a grant is named after its person. */
+  readonly keyName?: string;
   readonly key: ResolvedKey;
 }
 
@@ -86,21 +90,32 @@ export interface DoorResolver {
   workspacesOf(door: Door): Promise<GrantedWorkspace[]>;
 }
 
+interface KeyReachRow {
+  readonly workspace_id: string;
+  readonly workspace_name: string;
+  readonly key_name: string;
+  readonly scopes: string[];
+}
+
 interface GrantRow {
   readonly workspace_id: string;
+  readonly workspace_name: string;
   readonly grant_id: string;
   readonly scopes: string[];
 }
 
-/** The door of `/mcp`: a live API key, or a live access token of the `/mcp` audience, with no workspace named. */
+const DOORS = { api: "/api/v1", mcp: "/mcp" } as const;
+
+/** A live API key, or a live access token of the given audience, with no workspace named. */
 export function createDoorResolver(
   pool: AppPool,
   digest: (secret: string) => Buffer,
   origin: string,
+  surface: keyof typeof DOORS,
 ): DoorResolver {
   const apiKey = createKeyResolver(pool, digest);
-  const challenges = challengesOf(origin, "/mcp");
-  const audience = audiencesOf(origin).mcp;
+  const challenges = challengesOf(origin, DOORS[surface]);
+  const audience = audiencesOf(origin)[surface];
   const dead = () =>
     new Refusal("unauthenticated", "the token is not live", { challenge: challenges.invalid });
   const door = async (headers: Headers): Promise<Door> => {
@@ -110,28 +125,29 @@ export function createDoorResolver(
     const tokenHash = accessTokenHash(credential);
     if (tokenHash === undefined) throw dead();
     const found = await pool.query<LiveRow>("SELECT * FROM app.oauth_token_live($1)", [tokenHash]);
-    if (!found.rows[0]?.resources?.includes(audience)) throw dead();
-    return { kind: "oauth_client", tokenHash };
+    const live = found.rows[0];
+    if (!live?.resources?.includes(audience)) throw dead();
+    return { kind: "oauth_client", tokenHash, userId: live.user_id };
   };
   door.workspacesOf = async (live: Door): Promise<GrantedWorkspace[]> => {
     if (live.kind === "api_key") {
-      const spaces = await pool.query<{ workspace_id: string }>(
-        "SELECT * FROM app.api_key_workspaces_of($1)",
-        [live.key.keyId],
-      );
-      return spaces.rows.map((row) => ({ workspaceId: row.workspace_id, key: live.key }));
+      const spaces = await pool.query<KeyReachRow>("SELECT * FROM app.api_key_workspaces_of($1)", [
+        live.key.keyId,
+      ]);
+      return spaces.rows.map((row) => ({
+        workspaceId: row.workspace_id,
+        name: row.workspace_name,
+        keyName: row.key_name,
+        key: { ...live.key, scopes: granted(row.scopes) },
+      }));
     }
     const grants = await pool.query<GrantRow>("SELECT * FROM app.oauth_grant_workspaces($1)", [
       live.tokenHash,
     ]);
-    const user = await pool.query<{ user_id: string }>("SELECT user_id FROM app.oauth_token_live($1)", [
-      live.tokenHash,
-    ]);
-    const creatorId = user.rows[0]?.user_id;
-    if (creatorId === undefined) return [];
     return grants.rows.map((row) => ({
       workspaceId: row.workspace_id,
-      key: { kind: "oauth_client", keyId: row.grant_id, creatorId, scopes: granted(row.scopes) },
+      name: row.workspace_name,
+      key: { kind: "oauth_client", keyId: row.grant_id, creatorId: live.userId, scopes: granted(row.scopes) },
     }));
   };
   return door;
@@ -149,6 +165,6 @@ export function createBearerResolver(
     const credential = SCHEME.exec(headers.get("authorization") ?? "")?.[1]?.trim() ?? "";
     return credential.startsWith(ACCESS_PREFIX)
       ? resolveToken(pool, origin, credential, target, challenges)
-      : apiKey(headers, challenges);
+      : apiKey(headers, challenges, target.workspaceId);
   };
 }

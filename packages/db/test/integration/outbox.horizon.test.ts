@@ -442,6 +442,14 @@ const PURGE_CASES: [string, string, string, (number | string)[]][] = [
     [32],
   ],
   [
+    "auth.device_code",
+    `INSERT INTO auth.device_code (id, device_code, user_code, expires_at, status) VALUES
+       ('${id(33)}', 'purge-1', 'purge-1', ${ago("25 hours")}, 'pending'),
+       ('${id(34)}', 'purge-2', 'purge-2', ${ago("23 hours")}, 'pending')`,
+    "SELECT id FROM auth.device_code",
+    [34],
+  ],
+  [
     "app.session_step_ups",
     `${purgeUser(12, true)}; INSERT INTO app.session_step_ups (session_id, user_id, method, at) VALUES
        ('${id(41)}', '${id(12)}', 'password', ${ago("25 hours")}), ('${id(42)}', '${id(12)}', 'password', ${ago("23 hours")})`,

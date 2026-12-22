@@ -5,14 +5,17 @@ import { ApiError } from "../http/client";
 import { OfflineBanner, useOnline } from "../shell/offline-banner";
 import { Button } from "../ui/button";
 
-// When `step` changes, focus moves to the heading, so a screen reader is told the page changed.
+// When `step` changes, focus moves to the heading, so a screen reader is told the page changed. A step that arrives
+// with an error keeps focus on the error.
 export function AuthFrame({
   title,
   step,
+  holdFocus = false,
   children,
 }: {
   title: ReactNode;
   step?: string;
+  holdFocus?: boolean;
   children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -20,8 +23,8 @@ export function AuthFrame({
   useEffect(() => {
     if (shown.current === step) return;
     shown.current = step;
-    heading.current?.focus();
-  }, [step]);
+    if (!holdFocus) heading.current?.focus();
+  }, [step, holdFocus]);
   return (
     <main id="main" className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-10">
       <OfflineBanner />

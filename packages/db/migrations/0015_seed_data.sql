@@ -184,7 +184,8 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.agent_budget_counters', 'app.agent_budget_counters', 'window', 'day', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_access_token', 'auth.oauth_access_token', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.oauth_refresh_token', 'auth.oauth_refresh_token', 'window', 'expires_at', '7 days', NULL);
-INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.invitations', 'app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.device_code', 'auth.device_code', 'window', 'expires_at', '1 day', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.invitations','app.invitations', 'window', 'LEAST(accepted_at, revoked_at, expires_at)', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.rate_buckets', 'app.rate_buckets', 'window', 'refilled_at', '30 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.worker_heartbeats', 'app.worker_heartbeats', 'window', 'seen_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.user_unverified', 'auth.user', 'window', 'CASE WHEN NOT email_verified
@@ -2856,7 +2857,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT t.name, 'select', p.name, false
     FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
     CROSS JOIN unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'oauth_access',
-      'oauth_grant_workspaces', 'connected_apps_list']) AS p (name)
+      'oauth_grant_workspaces', 'connected_apps_list', 'oauth_client_reach']) AS p (name)
   UNION ALL
   SELECT 'workspaces', 'select', p.name, false
     FROM unnest(ARRAY['revoke_member_oauth_grants', 'revoke_oauth_client_grants']) AS p (name)
@@ -2864,7 +2865,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'oauth_workspace_grants', 'select', p.name, false
     FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
       'revoke_member_oauth_grants', 'oauth_tokens_end', 'oauth_access', 'oauth_grant_workspaces', 'api_rank',
-      'resolve_workspace_access', 'purge_rows', 'connected_apps_list', 'approval_core']) AS p (name)
+      'resolve_workspace_access', 'purge_rows', 'connected_apps_list', 'approval_core', 'oauth_client_reach',
+      'post_create']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'insert', 'grant_workspace_consent', false
   UNION ALL
@@ -2961,7 +2963,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
 -- Agent policies and the daily budget counters: read by the approval core and the gate, written by the policy purpose.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT 'agent_policies', 'select', p.name, false
-    FROM unnest(ARRAY['approval_core', 'agent_policy', 'export_run', 'purge_rows']) AS p (name)
+    FROM unnest(ARRAY['approval_core', 'agent_policy', 'export_run', 'purge_rows', 'oauth_client_reach']) AS p (name)
   UNION ALL
   SELECT 'agent_policies', 'insert', 'agent_policy', false
   UNION ALL

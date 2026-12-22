@@ -45,6 +45,7 @@ for 30 days, with credential patterns removed.
 | `auth.oauth_access_token` | `account` |
 | `auth.oauth_refresh_token` | `account` |
 | `auth.oauth_consent` | `account` |
+| `auth.device_code` | `account` |
 | `app.user_profiles` | `account` |
 | `app.session_step_ups` | `account` |
 | `app.instance_admins` | `account` |

@@ -32,6 +32,7 @@ import {
   sameKinds,
   savedSchema,
 } from "./agents-data";
+import { useSupervisedBody } from "./supervised-body";
 
 const listSchema = z.array(policySchema);
 
@@ -114,7 +115,7 @@ function Impact({ policy, draft, cap }: { policy: Policy; draft: Draft; cap: num
 }
 
 function ModeLine({ policy }: { policy: Policy }) {
-  const shownCap = formatNumber(policy.daily_post_cap, useFormatPrefs());
+  const supervised = useSupervisedBody(policy.daily_post_cap);
   return (
     <p data-testid="agent-mode" data-mode={policy.mode}>
       {policy.mode === "supervised" ? (
@@ -122,10 +123,7 @@ function ModeLine({ policy }: { policy: Policy }) {
           <strong>
             <Trans id="agents.policy.supervised.title">This agent can only write drafts</Trans>
           </strong>{" "}
-          <Trans id="agents.policy.supervised.body">
-            It can create drafts and schedule posts, but nothing is published until a person approves it. Up
-            to {shownCap} posts a day.
-          </Trans>
+          {supervised}
         </>
       ) : (
         <strong>
