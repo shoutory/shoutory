@@ -410,6 +410,27 @@ const OAUTH_APPS = [
     connections: 0,
   },
 ];
+// One endpoint in a rotation overlap and one turned off after its failures, so both lines and the banner are shown.
+const WEBHOOK_ENDPOINTS = [
+  {
+    id: "0190a000-0000-7000-8000-0000000000b1",
+    url: "https://hooks.customer.example.test/shoutory",
+    event_types: ["operation.published", "operation.failed", "approval.requested"],
+    status: "active",
+    consecutive_failures: 0,
+    version: 2,
+    overlap_until: "2099-12-01T10:00:00.000Z",
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000000b2",
+    url: "https://old.customer.example.test/events",
+    event_types: ["post.scheduled"],
+    status: "disabled_failures",
+    consecutive_failures: 20,
+    version: 5,
+    overlap_until: null,
+  },
+];
 const AGENT_POLICIES = [
   {
     id: "0190a000-0000-7000-8000-0000000000e1",
@@ -1908,6 +1929,19 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   {
+    id: "webhooks",
+    pattern: "/w/:ws/settings/webhooks",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/webhook-endpoints`,
+        (route) => route.fulfill({ json: { data: WEBHOOK_ENDPOINTS, meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/webhooks`)(page, context);
+    },
+  },
+  {
     id: "audit",
     pattern: "/w/:ws/settings/audit",
     audience: "founder",
@@ -2420,6 +2454,16 @@ export const DIALOGS: readonly Dialog[] = [
     titleId: "invite.title",
     open: async (page) => {
       await page.getByTestId("invite-open").click();
+      await dialog(page);
+    },
+  },
+  {
+    id: "webhook-add",
+    screen: "webhooks",
+    titleId: "webhooks.form.add_title",
+    open: async (page) => {
+      await page.getByTestId("webhook-new").click();
+      await page.getByTestId("webhook-select-all").waitFor();
       await dialog(page);
     },
   },

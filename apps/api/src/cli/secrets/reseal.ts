@@ -16,6 +16,7 @@ import { shortenerKeyAad } from "../../links/shortener.js";
 import { emailLinkAad } from "../../mail/enqueue.js";
 import type { Composition } from "../../main.js";
 import { notificationTargetAad } from "../../notify/targets/secret.js";
+import { webhookSecretAad } from "../../webhooks/secret.js";
 import type { CliIo } from "../main.js";
 import { openCustody } from "./check.js";
 
@@ -105,6 +106,22 @@ const TABLES: readonly SealedTable[] = [
     prefix: "secret_",
     generationOf: (row) => row.generation as number,
     aadOf: (row, generation) => notificationTargetAad(row.workspace_id as string, row.id, generation),
+    saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
+  },
+  {
+    batch: "webhook_endpoints_reseal_batch",
+    write: "webhook_endpoints_reseal_write",
+    prefix: "secret_",
+    generationOf: (row) => row.generation as number,
+    aadOf: (row, generation) => webhookSecretAad(row.workspace_id as string, row.id, generation),
+    saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
+  },
+  {
+    batch: "webhook_previous_secrets_reseal_batch",
+    write: "webhook_previous_secrets_reseal_write",
+    prefix: "previous_secret_",
+    generationOf: (row) => row.generation as number,
+    aadOf: (row, generation) => webhookSecretAad(row.workspace_id as string, row.id, generation),
     saltOf: (row) => (row.salt as Buffer | null) ?? undefined,
   },
   {

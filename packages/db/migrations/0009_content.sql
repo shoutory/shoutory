@@ -163,7 +163,10 @@ BEGIN
                 AND op.id = CASE WHEN o.payload ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                   THEN (o.payload ->> 'operation_id')::uuid END) END
           OFFSET 0) AS x
-      WHERE o.workspace_id = calendar_events_after.workspace_id AND (o.type LIKE 'operation.%' OR o.type = 'post.rescheduled')
+      -- The outcome of an edit or a delete is announced under a post name in place of the operation name.
+      WHERE o.workspace_id = calendar_events_after.workspace_id
+        AND (o.type LIKE 'operation.%' OR o.type IN ('post.rescheduled', 'post.edit_published', 'post.edit_failed',
+          'post.deleted', 'post.delete_failed'))
         AND (o.xid, o.id) > (calendar_events_after.after_xid, calendar_events_after.after_id)
         AND o.xid < read_horizon
       ORDER BY o.xid, o.id LIMIT calendar_events_after.lim;
@@ -207,7 +210,8 @@ BEGIN
                 AND op.id = CASE WHEN o.payload ->> 'operation_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                   THEN (o.payload ->> 'operation_id')::uuid END) END
           OFFSET 0) AS x
-      WHERE (o.type LIKE 'operation.%' OR o.type = 'post.rescheduled')
+      WHERE (o.type LIKE 'operation.%' OR o.type IN ('post.rescheduled', 'post.edit_published', 'post.edit_failed',
+          'post.deleted', 'post.delete_failed'))
         AND (o.xid, o.id) > (calendar_events_since.after_xid, calendar_events_since.after_id)
         AND o.xid < read_horizon
       ORDER BY o.xid, o.id LIMIT calendar_events_since.lim;
@@ -2603,6 +2607,35 @@ END
 $$;
 
 ALTER FUNCTION app.post_media_guard() OWNER TO shoutory_definer;
+
+-- Posts are written by many definers, so the events of a post come from the row itself, in the same transaction.
+CREATE FUNCTION app.post_events() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  about constant jsonb := jsonb_build_object('post_id', NEW.id, 'state', NEW.status);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_events', true);
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO app.outbox (workspace_id, type, payload) VALUES (NEW.workspace_id, 'post.created', about);
+  END IF;
+  -- A post that returns to waiting after a pause, a reconnect or a retry was scheduled already, so it is not said again.
+  IF NEW.status = 'scheduled'
+      AND (TG_OP = 'INSERT' OR OLD.status IN ('draft', 'in_review', 'changes_requested', 'approved')) THEN
+    INSERT INTO app.outbox (workspace_id, type, payload) VALUES (NEW.workspace_id, 'post.scheduled', about);
+  END IF;
+  IF NEW.status = 'partially_published' AND (TG_OP = 'INSERT' OR OLD.status <> NEW.status) THEN
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (NEW.workspace_id, 'post.partially_published', about);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.post_events() OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid) RETURNS TABLE(variant_ids uuid[], outcome text, request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -5228,6 +5261,8 @@ CREATE UNIQUE INDEX templates_name_key ON app.templates USING btree (workspace_i
 
 CREATE UNIQUE INDEX utm_presets_name_key ON app.utm_presets USING btree (workspace_id, lower(name));
 
+CREATE TRIGGER post_events AFTER INSERT OR UPDATE OF status ON app.posts FOR EACH ROW EXECUTE FUNCTION app.post_events();
+
 CREATE TRIGGER post_media_guard AFTER INSERT OR UPDATE OF media_id ON app.post_media FOR EACH ROW EXECUTE FUNCTION app.post_media_guard();
 
 CREATE TRIGGER post_variants_revoke_grants BEFORE UPDATE OF frozen_version_id, local_due, due_tz, channel_id, locale, post_type ON app.post_variants FOR EACH ROW WHEN (((old.frozen_version_id IS DISTINCT FROM new.frozen_version_id) OR (old.local_due IS DISTINCT FROM new.local_due) OR (old.due_tz IS DISTINCT FROM new.due_tz) OR (old.channel_id IS DISTINCT FROM new.channel_id) OR (old.locale IS DISTINCT FROM new.locale) OR (old.post_type IS DISTINCT FROM new.post_type))) EXECUTE FUNCTION app.post_variant_revoke_grants();
@@ -5866,6 +5901,8 @@ REVOKE ALL ON FUNCTION app.post_guard_variant(workspace_id uuid, variant_id uuid
 
 REVOKE ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[]) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.post_events() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_media_guard() FROM PUBLIC;
 

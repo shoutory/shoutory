@@ -319,6 +319,16 @@ describe("a link connect of the same account, or of a new one", () => {
     expect([await stateOf(channel), await generationOf(channel)]).toEqual([after, 2]);
   });
 
+  it("a store that names no generation is refused and keeps the credentials", async () => {
+    const w = await world();
+    const channel = await t.admin((client) => plantConnected(client, w.ws, { account: "acct-none" }));
+    await run(w, "connect_link_channel", channelArgs(w, "acct-none"));
+    const args: unknown[] = storeArgs(w, channel, 0);
+    args[2] = null;
+    expect((await run(w, "connect_link_store", args)).error?.code).toBe("SH409");
+    expect(await generationOf(channel)).toBe(1);
+  });
+
   it("a link on a pending channel does not confirm it", async () => {
     const w = await world();
     const channel = await t.admin((client) =>

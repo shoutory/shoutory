@@ -1092,6 +1092,10 @@ BEGIN
     UNION
     SELECT n.secret_key_id FROM app.notification_targets AS n
     UNION
+    SELECT w.secret_key_id FROM app.webhook_endpoints AS w
+    UNION
+    SELECT w.previous_secret_key_id FROM app.webhook_endpoints AS w WHERE w.previous_secret_key_id IS NOT NULL
+    UNION
     SELECT sp.secret_key_id FROM app.sso_providers AS sp
     UNION
     SELECT st.secret_key_id FROM app.sso_session_tokens AS st WHERE st.secret_key_id IS NOT NULL

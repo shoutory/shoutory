@@ -231,11 +231,12 @@ type RequestInitLike = Parameters<Fixture["request"]>[1];
 
 // A web write that the server runs once per key carries one, as the web client does; a test of the public API names
 // `keyless` and sends its own keys, or none.
-const KEYED_WRITES = /\/workspaces\/[^/]+\/(posts|media|media\/[^/]+\/complete)$/;
+const KEYED_WRITES =
+  /\/workspaces\/[^/]+\/(posts|media|media\/[^/]+\/complete|webhook-endpoints(\/[^/]+(\/rotate-secret)?)?)$/;
 const keyOf = (path: string, init: NonNullable<RequestInitLike>): Record<string, string> =>
   !init.keyless &&
   !Object.keys(init.headers ?? {}).some((name) => name.toLowerCase() === "idempotency-key") &&
-  (init.method ?? (init.body === undefined ? "GET" : "POST")) === "POST" &&
+  ["POST", "PATCH", "DELETE"].includes(init.method ?? (init.body === undefined ? "GET" : "POST")) &&
   KEYED_WRITES.test(path.split("?")[0] ?? path)
     ? { "Idempotency-Key": `test-${randomUUID()}` }
     : {};
@@ -329,6 +330,8 @@ export interface FixtureOptions {
   readonly shortenerFetch?: AppOptions["shortenerFetch"];
   /** The egress fetch of the team-chat targets, bound to the host of each kind; absent, the app has no target routes. */
   readonly targetFetch?: (kind: string) => (request: EgressRequest) => Promise<EgressResponse>;
+  /** The egress of the webhook endpoints: the one client and the save-time lookup; absent, the app has no webhook routes. */
+  readonly webhooks?: AppOptions["webhooks"];
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number;
   /** The folder the profile picture decoder works in; absent, the app has no profile picture routes. */
@@ -439,6 +442,7 @@ function egressOptions(options: FixtureOptions) {
     ...(options.routes ? { routes: options.routes } : {}),
     ...(options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {}),
     ...(options.targetFetch ? { targetFetch: options.targetFetch } : {}),
+    ...(options.webhooks ? { webhooks: options.webhooks } : {}),
     ...(options.mail ? { mail: options.mail } : {}),
     ...(options.originPolicy ? { originPolicy: options.originPolicy } : {}),
   };

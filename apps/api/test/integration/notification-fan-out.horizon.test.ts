@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { cloneTemplate, readTestEnv, type TestDatabase, withAdminClient } from "@shoutory/db/testing";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { IGNORED_TYPES, notificationHandlers } from "../../src/jobs/notifications.js";
+import { notificationHandlers, SILENT_TYPES } from "../../src/jobs/notifications.js";
 import { createOutboxRelay, type OutboxHandlers } from "../../src/jobs/outbox-relay.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { seedWorkspace } from "../support/ledger-seed.js";
@@ -348,7 +348,7 @@ describe("events that give nobody a notification", () => {
     }
   });
 
-  it.each(Object.keys(IGNORED_TYPES))("%s notifies nobody and ends dispatched, never dead", async (type) => {
+  it.each(SILENT_TYPES)("%s notifies nobody and ends dispatched, never dead", async (type) => {
     const [outbox] = await run(plant(type, onOperation()));
     expect(await given(outbox as string)).toEqual([]);
     expect(await ended(outbox as string)).toEqual({ dispatched: true, dead: false });

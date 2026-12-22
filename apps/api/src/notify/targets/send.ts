@@ -35,6 +35,8 @@ const FAILURE: Readonly<Record<EgressErrorClass, { cause: Cause; retry: boolean 
   connect_timeout: { cause: "timeout", retry: true },
   dns: { cause: "unreachable", retry: true },
   connect: { cause: "unreachable", retry: true },
+  refused: { cause: "unreachable", retry: true },
+  tls: { cause: "unreachable", retry: true },
   network: { cause: "unreachable", retry: true },
 };
 

@@ -90,6 +90,7 @@ const TITLES = {
   roles: msg({ id: "roles.title", message: "Roles" }),
   apiKeys: msg({ id: "api_keys.title", message: "API keys" }),
   oauthApps: msg({ id: "oauth_apps.title", message: "OAuth apps" }),
+  webhooks: msg({ id: "webhooks.title", message: "Webhooks" }),
   agents: msg({ id: "agents.policy.title", message: "Agents" }),
   connectedApps: msg({ id: "connected_apps.title", message: "Connected apps" }),
   consent: msg({ id: "oauth.consent.page_title", message: "Connect an app" }),
@@ -639,6 +640,11 @@ export const routes: RouteObject[] = [
                   () => import("./features/developers/oauth-apps/oauth-apps-page"),
                   "OAuthAppsPage",
                 ),
+              },
+              {
+                path: "w/:ws/settings/webhooks",
+                handle: titled(TITLES.webhooks, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(() => import("./features/developers/webhooks/webhooks-page"), "WebhooksPage"),
               },
               {
                 path: "w/:ws/settings/share-links",

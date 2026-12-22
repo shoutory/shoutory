@@ -169,18 +169,27 @@ async function attempt(
 
 // A hop to another origin carries only the safe headers and never a body (a 307 or 308 that would carry one is
 // refused); a hop that drops the body drops its content headers; `host` is never forwarded.
-function nextHop(hop: Hop, response: EgressResponse): Hop | undefined {
+function nextHop(hop: Hop, response: EgressResponse, follows: boolean): Hop | undefined {
   const location = response.headers.location;
   if (![301, 302, 303, 307, 308].includes(response.status) || typeof location !== "string") return undefined;
   if (!URL.canParse(location, hop.url))
-    throw new EgressError({ class: "invalid_url", host: hop.url.hostname });
+    throw new EgressError({
+      class: follows ? "invalid_url" : "redirect_refused",
+      host: hop.url.hostname,
+      status: response.status,
+    });
   const url = new URL(location, hop.url);
   const crossOrigin = url.origin !== hop.url.origin;
   const keepsMethod =
     response.status === 307 || response.status === 308 || ["GET", "HEAD"].includes(hop.method);
   const body = keepsMethod ? hop.body : undefined;
   if (crossOrigin && body !== undefined)
-    throw new EgressError({ class: "redirect_refused", host: url.hostname });
+    throw new EgressError({
+      class: "redirect_refused",
+      host: url.hostname,
+      status: response.status,
+      locationHost: url.hostname,
+    });
   const keeps = (name: string) => {
     const lower = name.toLowerCase();
     if (lower === "host" || (crossOrigin && !SAFE_CROSS_ORIGIN_HEADERS.has(lower))) return false;
@@ -213,10 +222,15 @@ export async function egressFetch(req: EgressRequest, policy: EgressPolicy): Pro
   const signal = req.signal === undefined ? timeout : AbortSignal.any([timeout, req.signal]);
   for (let redirects = 0; ; redirects += 1) {
     const response = await attempt(hop, policy, req, signal, timing);
-    const next = nextHop(hop, response);
+    const next = nextHop(hop, response, req.followRedirects !== false);
     if (next === undefined) return response;
     if (req.followRedirects === false)
-      throw new EgressError({ class: "redirect_refused", host: hop.url.hostname });
+      throw new EgressError({
+        class: "redirect_refused",
+        host: hop.url.hostname,
+        status: response.status,
+        locationHost: next.url.hostname,
+      });
     if (redirects >= MAX_REDIRECTS)
       throw new EgressError({ class: "too_many_redirects", host: hop.url.hostname });
     checkUrl(next.url.href, policy.request, policy.operator);

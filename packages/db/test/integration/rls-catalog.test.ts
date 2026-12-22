@@ -871,6 +871,58 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "notification_target_delete", args: "p_ws uuid, p_id uuid", callers: ["shoutory_app"] },
+  { name: "webhook_caller", args: "p_ws uuid", callers: [] },
+  { name: "webhook_salt_ensure", args: "p_ws uuid, p_salt bytea", callers: ["shoutory_app"] },
+  { name: "webhook_endpoints_guard", args: "", callers: [] },
+  {
+    name: "webhook_endpoint_create",
+    args: "p_ws uuid, p_id uuid, p_address text, p_events text[], p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "save_webhook_endpoint",
+    args: "p_ws uuid, p_id uuid, p_expected integer, p_address text, p_events text[], p_disable boolean, p_generation integer, p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "rotate_webhook_secret",
+    args: "p_ws uuid, p_id uuid, p_generation integer, p_format_version integer, p_key_id text, p_iv bytea, p_ciphertext bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "reenable_webhook_endpoint",
+    args: "p_ws uuid, p_id uuid, p_expected integer, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  { name: "post_events", args: "", callers: [] },
+  { name: "outbox_operation_event", args: "", callers: [] },
+  {
+    name: "webhook_endpoint_tested",
+    args: "p_ws uuid, p_id uuid, p_class text, p_status integer, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "webhook_endpoint_delete",
+    args: "p_ws uuid, p_id uuid, p_expected integer, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "webhook_endpoint_open",
+    args: "workspace_id uuid, endpoint_id uuid",
+    callers: ["shoutory_app", "shoutory_worker"],
+  },
+  ...["webhook_endpoints", "webhook_previous_secrets"].flatMap((table) => [
+    {
+      name: `${table}_reseal_batch`,
+      args: "lim integer, active_key_id text, after_id uuid",
+      callers: ["shoutory_worker"],
+    },
+    {
+      name: `${table}_reseal_write`,
+      args: "p_id uuid, p_generation integer, p_ciphertext bytea, p_iv bytea, p_auth_tag bytea, p_wrap_iv bytea, p_wrap_tag bytea, p_wrapped_dek bytea, p_key_id text, p_format_version integer",
+      callers: ["shoutory_worker"],
+    },
+  ]),
   { name: "notification_delivery_claim", args: "p_limit integer", callers: ["shoutory_worker"] },
   {
     name: "notification_delivery_mark",

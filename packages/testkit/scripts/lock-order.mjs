@@ -69,6 +69,7 @@ export const RANKS = new Map([
   // and the episode), then its delivery row, and only then writes the Admin notice; the fan-out writes deliveries, reads
   // preferences, then writes notifications; the digest claim locks the member's runs.
   ["notification_targets", 8.7],
+  ["webhook_endpoints", 8.75],
   ["notification_deliveries", 8.8],
   ["notification_preferences", 8.85],
   ["digest_runs", 8.9],

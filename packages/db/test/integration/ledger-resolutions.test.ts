@@ -547,6 +547,12 @@ describe("resolve_operation", () => {
       expect(answer.error).toBeUndefined();
       expect(await opOf(planted.id)).toMatchObject({ state: after, resolutions: 1 });
       expect(resolution).toEqual({ kind, actor: U.owner, stepped: stepUp });
+      // The move is announced once, a delete's end by the name the post's deletion has.
+      const announced = await rows("SELECT type FROM app.outbox WHERE payload->>'operation_id' = $1", [
+        planted.id,
+      ]);
+      const name = opKind === "delete" && after === "published" ? "post.deleted" : `operation.${after}`;
+      expect(announced.map((row) => row.type)).toEqual(after === from ? [] : [name]);
       const made = answer.rows?.[0]?.new_operation_id;
       const expectNew = kind === "supersede" || (kind === "publish_late" && from === "missed");
       expect(made !== null && made !== undefined).toBe(expectNew);

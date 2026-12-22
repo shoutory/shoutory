@@ -494,6 +494,20 @@ that were never published, takes no budget, and answers 202 with each variant an
 variant was published under no longer matches it, the answer is 200 with the state `in_review` and the reason
 `needs_approval`, and nothing is sent.
 
+### Webhook endpoints
+
+Members who may manage developers add up to 20 endpoints to a workspace on the Webhooks settings page, or with the routes
+under `/api/v1/workspaces/{workspace_id}/webhook-endpoints` and a key with the `webhooks:manage` scope. An endpoint is an
+`https` address on port 443 with no user name or password in it, and an explicit list of events from
+`/api/v1/workspaces/{workspace_id}/webhook-event-types`; there is no wildcard, so an event added by a later release is sent
+only after someone chooses it. Addresses follow the egress rules above (`SHOUTORY_EGRESS_ALLOW_CIDRS`).
+
+The signing secret is shown once. Rotating it keeps the old one valid for 24 hours, and both sign during that time; a new
+address gets a new secret and the old one stops at once. A signed request carries `shoutory-signature: t=<unix time>,v1=<hex>`,
+an HMAC-SHA-256 over `<t>.<body>`. A signed-in person confirms their identity before rotating a secret or changing an
+address. A test event (at most 10 per endpoint in 5 minutes) makes one attempt and reports what happened: the status code,
+or the reason no answer came. This release sends only test events; delivery of the chosen events is not part of it yet.
+
 ### Team chat
 
 Owners and Admins can add up to ten Slack, Discord or Telegram targets to a workspace in the notification settings. Each kind

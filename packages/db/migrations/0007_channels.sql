@@ -153,6 +153,11 @@ BEGIN
     coalesce(app.principal_id()::text, 'job'), 'channel.connected', 'channel', found_id::text,
     channel_connect.request_id, channel_connect.ip_hmac,
     jsonb_build_object('provider_id', channel_connect.provider_id));
+  -- An administrator's disable outlives a reconnect, so the event names the state the channel will have.
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    SELECT c.workspace_id, 'channel.connected', jsonb_build_object('channel_id', c.id,
+        'state', CASE WHEN c.connection_state = 'disabled' THEN 'disabled' ELSE 'connected' END)
+      FROM app.channels AS c WHERE c.workspace_id = channel_connect.workspace_id AND c.id = found_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN QUERY SELECT found_id, newest;
 END
@@ -239,6 +244,9 @@ BEGIN
       disabled_from_state = target.connection_state
     WHERE c.workspace_id = channel_disable.workspace_id AND c.id = channel_disable.channel_id;
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = channel_disable.workspace_id;
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    VALUES (channel_disable.workspace_id, 'channel.updated',
+      jsonb_build_object('channel_id', channel_disable.channel_id, 'state', 'disabled', 'reason', 'admin_disabled'));
   PERFORM app.audit_append(channel_disable.workspace_id, org, 'user', caller::text, 'channel.disabled', 'channel',
     channel_disable.channel_id::text, channel_disable.request_id, channel_disable.ip_hmac,
     jsonb_build_object('provider_id', target.provider_id, 'was', target.connection_state));
@@ -317,6 +325,9 @@ BEGIN
     WHERE k.workspace_id = channel_disconnect.workspace_id AND k.channel_id = channel_disconnect.channel_id
       AND k.state IN ('active', 'read_only');
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = channel_disconnect.workspace_id;
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    VALUES (channel_disconnect.workspace_id, 'channel.disconnected',
+      jsonb_build_object('channel_id', channel_disconnect.channel_id, 'state', 'disconnected'));
   PERFORM app.audit_append(channel_disconnect.workspace_id, org, 'user', caller::text, 'channel.disconnected',
     'channel', channel_disconnect.channel_id::text, channel_disconnect.request_id, channel_disconnect.ip_hmac,
     jsonb_build_object('provider_id', target.provider_id, 'was', target.connection_state));
@@ -362,6 +373,10 @@ BEGIN
         ELSE coalesce(c.reconnect_deadline, clock_timestamp() + interval '30 days') END
     WHERE c.workspace_id = channel_enable.workspace_id AND c.id = channel_enable.channel_id;
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = channel_enable.workspace_id;
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    VALUES (channel_enable.workspace_id, CASE WHEN usable THEN 'channel.updated' ELSE 'channel.needs_reconnect' END,
+      jsonb_build_object('channel_id', channel_enable.channel_id,
+        'state', CASE WHEN usable THEN 'connected' ELSE 'needs_reconnect' END));
   PERFORM app.audit_append(channel_enable.workspace_id, org, 'user', caller::text, 'channel.enabled', 'channel',
     channel_enable.channel_id::text, channel_enable.request_id, channel_enable.ip_hmac,
     jsonb_build_object('provider_id', target.provider_id));
@@ -460,6 +475,9 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   kind constant text := app.principal_kind();
   caller constant uuid := app.principal_id();
+  state text;
+  reason text;
+  renamed boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'channel_rename', true);
   IF kind = 'user' AND caller IS NOT NULL THEN
@@ -471,10 +489,19 @@ BEGIN
   ELSE
     RAISE EXCEPTION 'channel_rename: refused' USING ERRCODE = '42501';
   END IF;
+  SELECT c.nickname IS DISTINCT FROM channel_rename.nickname INTO renamed FROM app.channels AS c
+    WHERE c.workspace_id = channel_rename.workspace_id AND c.id = channel_rename.channel_id
+    FOR UPDATE;
   UPDATE app.channels AS c SET nickname = channel_rename.nickname
-    WHERE c.workspace_id = channel_rename.workspace_id AND c.id = channel_rename.channel_id;
+    WHERE c.workspace_id = channel_rename.workspace_id AND c.id = channel_rename.channel_id
+    RETURNING c.connection_state, c.state_reason INTO state, reason;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'channel_rename: refused' USING ERRCODE = '42501';
+  END IF;
+  IF renamed THEN
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (channel_rename.workspace_id, 'channel.updated',
+        jsonb_build_object('channel_id', channel_rename.channel_id, 'state', state, 'reason', reason));
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -503,6 +530,9 @@ BEGIN
     PERFORM app.audit_append(channel_revoke_confirmed.workspace_id, org, coalesce(app.principal_kind(), 'job'),
       coalesce(app.principal_id()::text, 'job'), 'channel.reconnect_needed', 'channel',
       channel_revoke_confirmed.channel_id::text, NULL, NULL, jsonb_build_object('reason', 'revoked_confirmed'));
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (channel_revoke_confirmed.workspace_id, 'channel.needs_reconnect', jsonb_build_object('channel_id',
+        channel_revoke_confirmed.channel_id, 'state', 'needs_reconnect', 'reason', 'revoked_confirmed'));
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN moved;
@@ -547,6 +577,9 @@ BEGIN
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = expired.workspace_id;
     PERFORM app.audit_append(expired.workspace_id, org, 'job', coalesce(app.principal_id()::text, 'job'),
       'channel.reconnect_needed', 'channel', expired.id::text, NULL, NULL, jsonb_build_object('reason', 'token_expired'));
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (expired.workspace_id, 'channel.needs_reconnect',
+        jsonb_build_object('channel_id', expired.id, 'state', 'needs_reconnect', 'reason', 'token_expired'));
     moved := moved + 1;
   END LOOP;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -610,6 +643,8 @@ BEGIN
   UPDATE app.channels AS c SET connection_state = 'connected', state_reason = NULL, reconnect_deadline = NULL
     WHERE c.workspace_id = p_ws AND c.id = p_channel;
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = p_ws;
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    VALUES (p_ws, 'channel.connected', jsonb_build_object('channel_id', p_channel, 'state', 'connected'));
   PERFORM app.audit_append(p_ws, org, 'user', caller::text, 'channel.confirmed', 'channel', p_channel::text,
     p_request_id, p_ip, jsonb_build_object('provider_id', target.provider_id));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -933,6 +968,11 @@ BEGIN
       AND k.state IN ('active', 'read_only');
   PERFORM app.audit_append(p_ws, org, 'portal', mine::text, 'channel.connected', 'channel', ch.id::text,
     p_request_id, p_ip, jsonb_build_object('provider_id', p_provider));
+  -- A channel that waits for a member's confirmation is not connected yet.
+  IF ch.st <> 'pending_confirmation' THEN
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (p_ws, 'channel.connected', jsonb_build_object('channel_id', ch.id, 'state', 'connected'));
+  END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN QUERY SELECT ch.id, newest, ch.st, 'connected'::text;
 END
@@ -1008,7 +1048,7 @@ BEGIN
   SELECT k.generation INTO current_generation FROM app.channel_credentials AS k
     WHERE k.workspace_id = p_ws AND k.channel_id = p_channel AND k.kind = 'channel_token'
       AND k.state IN ('active', 'read_only') FOR UPDATE;
-  IF coalesce(current_generation, 0) <> p_expected_generation THEN
+  IF coalesce(current_generation, 0) IS DISTINCT FROM p_expected_generation THEN
     RAISE EXCEPTION 'connect_link: not the next generation' USING ERRCODE = 'SH409';
   END IF;
   INSERT INTO app.channel_credentials (workspace_id, channel_id, generation, kind, format_version, key_id, iv,
@@ -1406,6 +1446,9 @@ BEGIN
         coalesce(app.principal_id()::text, 'job'), 'channel.reconnect_needed', 'channel',
         credential_refresh_fail.channel_id::text, NULL, NULL,
         jsonb_build_object('reason', credential_refresh_fail.state_reason));
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        VALUES (credential_refresh_fail.workspace_id, 'channel.needs_reconnect', jsonb_build_object('channel_id',
+          credential_refresh_fail.channel_id, 'state', 'needs_reconnect', 'reason', credential_refresh_fail.state_reason));
     END IF;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);

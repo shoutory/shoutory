@@ -14128,3 +14128,394 @@ msgstr "وكيل تجاوز حده اليومي"
 #. js-lingui-explicit-id
 msgid "approval.step.owner_or_admin"
 msgstr "مالك أو مشرف"
+
+#. js-lingui-explicit-id
+msgid "webhooks.title"
+msgstr "الويبهوك"
+
+#. js-lingui-explicit-id
+msgid "webhooks.new"
+msgstr "إضافة نقطة استقبال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.intro"
+msgstr "يرسل Shoutory الأحداث التي تختارها إلى عنوان https خاص بك، موقّعة بمفتاح سري."
+
+#. js-lingui-explicit-id
+msgid "webhooks.empty_title"
+msgstr "لا توجد نقاط استقبال بعد"
+
+#. js-lingui-explicit-id
+msgid "webhooks.empty_body"
+msgstr "أضف نقطة استقبال لتصلك الأحداث."
+
+#. js-lingui-explicit-id
+msgid "webhooks.need_permission"
+msgstr "تحتاج إلى صلاحية إدارة أدوات المطورين لرؤية الويبهوك. اطلب ذلك من مالك أو مشرف هذه المساحة."
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.operation"
+msgstr "النشر"
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.approval"
+msgstr "الموافقات"
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.post"
+msgstr "المنشورات والتعديلات"
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.channel"
+msgstr "القنوات"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.published"
+msgstr "نُشر جزء من منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.failed"
+msgstr "تعذّر نشر جزء من منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.cancelled"
+msgstr "أُلغي جزء من منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.missed"
+msgstr "فات موعد جزء من منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.superseded"
+msgstr "استُبدل جزء من منشور بعد نتيجة غير واضحة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.needs_human"
+msgstr "جزء من منشور يحتاج إلى قرار من شخص"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.unclear"
+msgstr "لم يتأكد إن كان جزء من منشور قد خرج"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.unverified"
+msgstr "قُبل جزء من منشور وتعذّر التحقق منه"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.approval_requested"
+msgstr "طُلبت الموافقة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.approval_decided"
+msgstr "صدر قرار الموافقة (موافقة أو رفض أو طلب تعديلات)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_created"
+msgstr "أُنشئ منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_scheduled"
+msgstr "جُدول منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_partial"
+msgstr "نُشرت بعض أجزاء المنشور فقط"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.edit_published"
+msgstr "خرج تعديل على منشور سبق نشره"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.edit_failed"
+msgstr "تعذّر تعديل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_deleted"
+msgstr "حُذف منشور سبق نشره"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.delete_failed"
+msgstr "تعذّر حذف منشور"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_connected"
+msgstr "رُبطت قناة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_updated"
+msgstr "تغيّرت قناة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_disconnected"
+msgstr "فُصل ربط قناة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_reconnect"
+msgstr "قناة تحتاج إلى إعادة الربط"
+
+#. js-lingui-explicit-id
+msgid "webhooks.events.label"
+msgstr "الأحداث المُرسلة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.events.select_all"
+msgstr "تحديد كل الأحداث الحالية"
+
+#. js-lingui-explicit-id
+msgid "webhooks.events.later"
+msgstr "الأحداث التي تُضاف لاحقًا لا تُرسل حتى تختارها."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.url"
+msgstr "العنوان (https)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.new_url"
+msgstr "عنوان جديد (اتركه فارغًا للإبقاء على الحالي)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.url_change"
+msgstr "العنوان الجديد يأخذ مفتاحًا سريًا جديدًا يُعرض مرة واحدة. ويتوقف المفتاح القديم فورًا دون فترة تداخل."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.incomplete"
+msgstr "أدخل عنوانًا واختر حدثًا واحدًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.no_events"
+msgstr "اختر حدثًا واحدًا على الأقل."
+
+#. js-lingui-explicit-id
+msgid "webhooks.saved_already.what"
+msgstr "حُفظ هذا التغيير من قبل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.saved_already.meaning"
+msgstr "لم يتغيّر شيء آخر. أغلق هذه النافذة وراجع القائمة."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.save"
+msgstr "حفظ نقطة الاستقبال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.add"
+msgstr "إضافة نقطة الاستقبال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.add_title"
+msgstr "إضافة نقطة استقبال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.edit_title"
+msgstr "تعديل نقطة الاستقبال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.address.what"
+msgstr "هذا العنوان غير مسموح"
+
+#. js-lingui-explicit-id
+msgid "webhooks.address.meaning"
+msgstr "استخدم عنوان https عامًا على المنفذ 443 دون اسم مستخدم أو كلمة مرور. لم يُحفظ شيء. غيّر العنوان وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "webhooks.cap.what"
+msgstr "تعذّرت إضافة نقطة الاستقبال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.cap.meaning"
+msgstr "في هذه المساحة 20 نقطة استقبال، وهو الحد الأقصى. احذف واحدة أولًا. لم تُضف أي نقطة."
+
+#. js-lingui-explicit-id
+msgid "webhooks.unknown.what"
+msgstr "تعذّر التأكد من التغيير"
+
+#. js-lingui-explicit-id
+msgid "webhooks.unknown.meaning"
+msgstr "ربما حُفظ وربما لم يُحفظ. أغلق هذه النافذة وأعد تحميل القائمة قبل المحاولة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "webhooks.shown_already.what"
+msgstr "عُرض المفتاح السري من قبل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.shown_already.meaning"
+msgstr "حُفظ التغيير، ومفتاحه السري يُعرض مرة واحدة فقط. بدّل المفتاح للحصول على مفتاح جديد."
+
+#. js-lingui-explicit-id
+msgid "webhooks.stale.what"
+msgstr "تغيّرت نقطة الاستقبال من مكان آخر"
+
+#. js-lingui-explicit-id
+msgid "webhooks.stale.meaning"
+msgstr "لم يتغيّر شيء. أغلق هذه النافذة وراجع القائمة ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.title"
+msgstr "مفتاح التوقيع السري"
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.intro"
+msgstr "يُعرض المفتاح السري الآن فقط ويختفي بعد إغلاق هذه النافذة. انسخه واحفظه في مكان آمن."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.unresolved"
+msgstr "تعذّر العثور على العنوان حتى الآن. حُفظ؛ أرسل حدثًا تجريبيًا بعد أن يصبح موجودًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.copy"
+msgstr "نسخ المفتاح السري"
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.copied"
+msgstr "تم النسخ."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.copy_failed"
+msgstr "تعذّر النسخ. حدّد المفتاح أعلاه وانسخه يدويًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.stored"
+msgstr "حفظته"
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.done"
+msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "webhooks.status.active"
+msgstr "مفعّلة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.status.off"
+msgstr "متوقفة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.status.failures"
+msgstr "مرات الإخفاق المتتالية:"
+
+#. js-lingui-explicit-id
+msgid "webhooks.overlap"
+msgstr "يعمل المفتاح القديم أيضًا حتى"
+
+#. js-lingui-explicit-id
+msgid "webhooks.disabled.failures"
+msgstr "متوقفة: إخفاقات كثيرة. لا تُرسل أي أحداث."
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.test"
+msgstr "إرسال حدث تجريبي"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.rotate"
+msgstr "تبديل المفتاح السري"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.reenable"
+msgstr "إعادة التفعيل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.rotate.title"
+msgstr "هل تريد تبديل مفتاح التوقيع السري؟"
+
+#. js-lingui-explicit-id
+msgid "webhooks.rotate.confirm"
+msgstr "تبديل المفتاح السري"
+
+#. js-lingui-explicit-id
+#. placeholder {address}: address
+msgid "webhooks.rotate.impact"
+msgstr "يُعرض مفتاح سري جديد مرة واحدة. ويظل القديم يعمل 24 ساعة لتغيّر الخادم المستقبِل دون فقد أحداث. العنوان: <0>{address}</0>"
+
+#. js-lingui-explicit-id
+msgid "webhooks.rotate.oldest_stops"
+msgstr "المفتاح السري الأقدم سيتوقف الآن. أي مستقبِل ما زال يستخدمه سيرفض الأحداث حتى تضع المفتاح السري الجديد عنده."
+
+#. js-lingui-explicit-id
+msgid "webhooks.delete.title"
+msgstr "هل تريد حذف نقطة الاستقبال؟"
+
+#. js-lingui-explicit-id
+msgid "webhooks.delete.confirm"
+msgstr "حذف نقطة الاستقبال"
+
+#. js-lingui-explicit-id
+#. placeholder {address}: address
+msgid "webhooks.delete.impact"
+msgstr "لن تُرسل أحداث أخرى إلى <0>{address}</0>. لا يمكن التراجع عن ذلك."
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.delivered"
+msgstr "وصل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.redirect"
+msgstr "إعادة توجيه، ولم تُتبع"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.client_error"
+msgstr "رفضه الخادم المستقبِل (4xx)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.server_error"
+msgstr "حدث خطأ لدى الخادم المستقبِل (5xx)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.timeout"
+msgstr "لم يصل رد في الوقت المحدد (انتهاء المهلة)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.tls"
+msgstr "تعذّر الاتصال الآمن (TLS)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.dns"
+msgstr "تعذّر العثور على اسم المضيف (DNS)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.refused"
+msgstr "رُفض الاتصال"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.blocked"
+msgstr "محظور: هذا العنوان غير مسموح"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.too_large"
+msgstr "الرد كبير جدًا"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.unreachable"
+msgstr "تعذّر الوصول إلى الخادم المستقبِل"
+
+#. js-lingui-explicit-id
+#. placeholder {host}: host
+msgid "webhooks.test.redirect_host"
+msgstr "يشير إلى <0>{host}</0>."
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.limit.what"
+msgstr "أحداث تجريبية كثيرة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.limit.meaning"
+msgstr "لم يُرسل شيء. انتظر بضع دقائق ثم أرسله مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.unknown.what"
+msgstr "تعذّر التأكد من الاختبار"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.unknown.meaning"
+msgstr "ربما أُرسل وربما لم يُرسل. راجع الخادم المستقبِل قبل إرساله مرة أخرى."

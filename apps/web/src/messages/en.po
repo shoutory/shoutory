@@ -14130,3 +14130,394 @@ msgstr "Agent over its daily limit"
 #. js-lingui-explicit-id
 msgid "approval.step.owner_or_admin"
 msgstr "An Owner or an Admin"
+
+#. js-lingui-explicit-id
+msgid "webhooks.title"
+msgstr "Webhooks"
+
+#. js-lingui-explicit-id
+msgid "webhooks.new"
+msgstr "Add endpoint"
+
+#. js-lingui-explicit-id
+msgid "webhooks.intro"
+msgstr "Shoutory sends the events you choose to your own https address, signed with a secret."
+
+#. js-lingui-explicit-id
+msgid "webhooks.empty_title"
+msgstr "No endpoints yet"
+
+#. js-lingui-explicit-id
+msgid "webhooks.empty_body"
+msgstr "Add an endpoint to receive events."
+
+#. js-lingui-explicit-id
+msgid "webhooks.need_permission"
+msgstr "You need the permission to manage developer tools to see webhooks. Ask an owner or admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.operation"
+msgstr "Publishing"
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.approval"
+msgstr "Approvals"
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.post"
+msgstr "Posts and edits"
+
+#. js-lingui-explicit-id
+msgid "webhooks.group.channel"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.published"
+msgstr "A post part was published"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.failed"
+msgstr "A post part failed to publish"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.cancelled"
+msgstr "A post part was cancelled"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.missed"
+msgstr "A post part missed its time"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.superseded"
+msgstr "A post part was replaced after an unclear result"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.needs_human"
+msgstr "A post part needs a person to decide"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.unclear"
+msgstr "It is not confirmed whether a post part went out"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.unverified"
+msgstr "A post part was accepted but could not be checked"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.approval_requested"
+msgstr "Approval requested"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.approval_decided"
+msgstr "Approval decided (approved, rejected or changes requested)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_created"
+msgstr "A post was created"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_scheduled"
+msgstr "A post was scheduled"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_partial"
+msgstr "Only some parts of a post were published"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.edit_published"
+msgstr "An edit of a published post went out"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.edit_failed"
+msgstr "An edit failed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.post_deleted"
+msgstr "A published post was deleted"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.delete_failed"
+msgstr "Deleting a post failed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_connected"
+msgstr "A channel was connected"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_updated"
+msgstr "A channel changed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_disconnected"
+msgstr "A channel was disconnected"
+
+#. js-lingui-explicit-id
+msgid "webhooks.event.channel_reconnect"
+msgstr "A channel needs to be reconnected"
+
+#. js-lingui-explicit-id
+msgid "webhooks.events.label"
+msgstr "Events to send"
+
+#. js-lingui-explicit-id
+msgid "webhooks.events.select_all"
+msgstr "Select all current events"
+
+#. js-lingui-explicit-id
+msgid "webhooks.events.later"
+msgstr "Events added later are not sent until you choose them."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.url"
+msgstr "Address (https)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.new_url"
+msgstr "New address (leave empty to keep it)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.url_change"
+msgstr "A new address gets a new secret, shown once. The old secret stops working at once, with no overlap."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.incomplete"
+msgstr "Enter an address and choose at least one event."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.no_events"
+msgstr "Choose at least one event."
+
+#. js-lingui-explicit-id
+msgid "webhooks.saved_already.what"
+msgstr "This change was already saved"
+
+#. js-lingui-explicit-id
+msgid "webhooks.saved_already.meaning"
+msgstr "Nothing more was changed. Close this and check the list."
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.save"
+msgstr "Save endpoint"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.add"
+msgstr "Add endpoint"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.add_title"
+msgstr "Add an endpoint"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.edit_title"
+msgstr "Edit the endpoint"
+
+#. js-lingui-explicit-id
+msgid "webhooks.address.what"
+msgstr "This address is not allowed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.address.meaning"
+msgstr "Use a public https address on port 443, with no user name or password in it. Nothing was saved. Change the address and try again."
+
+#. js-lingui-explicit-id
+msgid "webhooks.cap.what"
+msgstr "We could not add the endpoint"
+
+#. js-lingui-explicit-id
+msgid "webhooks.cap.meaning"
+msgstr "This workspace already has 20 endpoints, the most it can hold. Delete one first. No endpoint was added."
+
+#. js-lingui-explicit-id
+msgid "webhooks.unknown.what"
+msgstr "We could not confirm the change"
+
+#. js-lingui-explicit-id
+msgid "webhooks.unknown.meaning"
+msgstr "It may or may not have been saved. Close this and reload the list before you try again."
+
+#. js-lingui-explicit-id
+msgid "webhooks.shown_already.what"
+msgstr "The secret was already shown"
+
+#. js-lingui-explicit-id
+msgid "webhooks.shown_already.meaning"
+msgstr "The change was saved and its secret is shown only once. Rotate the secret to get a new one."
+
+#. js-lingui-explicit-id
+msgid "webhooks.stale.what"
+msgstr "This endpoint changed elsewhere"
+
+#. js-lingui-explicit-id
+msgid "webhooks.stale.meaning"
+msgstr "Nothing was changed. Close this, check the list and try again."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.title"
+msgstr "Signing secret"
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.intro"
+msgstr "The secret is shown only now and is gone after you close this. Copy it and keep it somewhere safe."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.unresolved"
+msgstr "The address could not be resolved yet. It is saved; send a test event once it exists."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.copy"
+msgstr "Copy secret"
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.copied"
+msgstr "Copied."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.copy_failed"
+msgstr "It could not be copied. Select the secret above and copy it by hand."
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.stored"
+msgstr "I stored it"
+
+#. js-lingui-explicit-id
+msgid "webhooks.secret.done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "webhooks.status.active"
+msgstr "Active"
+
+#. js-lingui-explicit-id
+msgid "webhooks.status.off"
+msgstr "Off"
+
+#. js-lingui-explicit-id
+msgid "webhooks.status.failures"
+msgstr "Failures in a row:"
+
+#. js-lingui-explicit-id
+msgid "webhooks.overlap"
+msgstr "The old secret also works until"
+
+#. js-lingui-explicit-id
+msgid "webhooks.disabled.failures"
+msgstr "Disabled: too many failures. No events are sent."
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.test"
+msgstr "Send test event"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.rotate"
+msgstr "Rotate secret"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.reenable"
+msgstr "Turn on again"
+
+#. js-lingui-explicit-id
+msgid "webhooks.rotate.title"
+msgstr "Rotate the signing secret?"
+
+#. js-lingui-explicit-id
+msgid "webhooks.rotate.confirm"
+msgstr "Rotate secret"
+
+#. js-lingui-explicit-id
+#. placeholder {address}: address
+msgid "webhooks.rotate.impact"
+msgstr "A new secret is shown once. The old one keeps working for 24 hours, so you can change your receiver without losing events. Address: <0>{address}</0>"
+
+#. js-lingui-explicit-id
+msgid "webhooks.rotate.oldest_stops"
+msgstr "The oldest secret stops working now. A receiver that still uses it will refuse events until you give it the new one."
+
+#. js-lingui-explicit-id
+msgid "webhooks.delete.title"
+msgstr "Delete the endpoint?"
+
+#. js-lingui-explicit-id
+msgid "webhooks.delete.confirm"
+msgstr "Delete endpoint"
+
+#. js-lingui-explicit-id
+#. placeholder {address}: address
+msgid "webhooks.delete.impact"
+msgstr "No more events are sent to <0>{address}</0>. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.delivered"
+msgstr "Delivered"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.redirect"
+msgstr "Redirect, not followed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.client_error"
+msgstr "Refused by the receiver (4xx)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.server_error"
+msgstr "The receiver had an error (5xx)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.timeout"
+msgstr "No answer in time (timeout)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.tls"
+msgstr "The secure connection failed (TLS)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.dns"
+msgstr "The host name could not be resolved (DNS)"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.refused"
+msgstr "Connection refused"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.blocked"
+msgstr "Blocked: this address is not allowed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.too_large"
+msgstr "The answer was too large"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.unreachable"
+msgstr "The receiver could not be reached"
+
+#. js-lingui-explicit-id
+#. placeholder {host}: host
+msgid "webhooks.test.redirect_host"
+msgstr "It points to <0>{host}</0>."
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.limit.what"
+msgstr "Too many test events"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.limit.meaning"
+msgstr "Nothing was sent. Wait a few minutes, then send it again."
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.unknown.what"
+msgstr "We could not confirm the test"
+
+#. js-lingui-explicit-id
+msgid "webhooks.test.unknown.meaning"
+msgstr "It may or may not have been sent. Check your receiver before you send it again."

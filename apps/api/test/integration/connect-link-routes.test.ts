@@ -287,6 +287,15 @@ describe("what the link callback answers", () => {
       [s.link],
     );
     expect([workspace, channel?.id ?? "", s.link].filter((id) => location.href.includes(id))).toEqual([]);
+    // A new account waits for a member's confirmation and is not announced; a channel the link connects again is.
+    const events = () =>
+      q("SELECT type, payload->>'state' AS state FROM app.outbox WHERE payload->>'channel_id' = $1", [
+        channel?.id,
+      ]);
+    expect(await events()).toEqual([]);
+    await q("UPDATE app.channels SET connection_state = 'needs_reconnect' WHERE id = $1", [channel?.id]);
+    await runFlow(await session());
+    expect(await events()).toEqual([{ type: "channel.connected", state: "connected" }]);
   });
 
   it("connecting a different account than expected is refused with the reason, and the unused grant is revoked", async () => {

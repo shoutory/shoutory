@@ -9,6 +9,7 @@ import { run } from "../../src/cli/main.js";
 import { shortenerKeyAad } from "../../src/links/shortener.js";
 import { emailLinkAad } from "../../src/mail/enqueue.js";
 import type { Composition } from "../../src/main.js";
+import { webhookSecretAad } from "../../src/webhooks/secret.js";
 import { leaks } from "../support/canary.js";
 
 // One rotation from k1 to k2 across every sealed table, through the CLI an operator runs.
@@ -23,7 +24,15 @@ const CLIENT_SECRET = "rotation-client-secret-canary-1";
 const VERIFIER = "rotation-verifier-canary-1";
 const LINK = "https://app.example.test/auth/verify#token=rotation-link-canary-1";
 const SHORTENER_KEY = "rotation-shortener-key-canary-1";
-const CANARIES = [TOKEN, CLIENT_SECRET, VERIFIER, LINK, SHORTENER_KEY];
+const CANARIES = [
+  TOKEN,
+  CLIENT_SECRET,
+  VERIFIER,
+  LINK,
+  SHORTENER_KEY,
+  "whsec_rotation-current-canary-1",
+  "whsec_rotation-previous-canary-1",
+];
 const WS = randomUUID();
 const OTHER_WS = randomUUID();
 const USER = randomUUID();
@@ -71,7 +80,8 @@ afterAll(() => db.drop());
 const fresh = () =>
   sql(`DELETE FROM app.channel_credentials; DELETE FROM app.channels; DELETE FROM app.provider_instance_apps;
        DELETE FROM app.provider_apps; DELETE FROM app.instance_settings WHERE key LIKE 'social_%';
-       DELETE FROM app.oauth_flows; DELETE FROM app.email_outbox; DELETE FROM app.link_shortener_configs`);
+       DELETE FROM app.oauth_flows; DELETE FROM app.email_outbox; DELETE FROM app.link_shortener_configs;
+       DELETE FROM app.webhook_endpoints`);
 
 const sealedColumns = (s: StoredSecret) => [
   s.formatVersion,
@@ -200,6 +210,28 @@ async function plantShortener(): Promise<string> {
   return id;
 }
 
+// An endpoint in an overlap: the current secret and the one it replaced, each bound to its own generation.
+const SIGNING = "whsec_rotation-current-canary-1";
+const REPLACED = "whsec_rotation-previous-canary-1";
+async function plantWebhookEndpoint(): Promise<string> {
+  const id = randomUUID();
+  const current = seal(SIGNING, webhookSecretAad(WS, id, 2), OLD, salts.get(WS));
+  const previous = seal(REPLACED, webhookSecretAad(WS, id, 1), OLD, salts.get(WS));
+  await sql(
+    `INSERT INTO app.webhook_endpoints (id, workspace_id, url, event_types, generation, previous_generation,
+       overlap_until, secret_format_version, secret_key_id, secret_iv, secret_ciphertext, secret_auth_tag,
+       secret_wrap_iv, secret_wrap_tag, secret_wrapped_dek, previous_secret_format_version, previous_secret_key_id,
+       previous_secret_iv, previous_secret_ciphertext, previous_secret_auth_tag, previous_secret_wrap_iv,
+       previous_secret_wrap_tag, previous_secret_wrapped_dek)
+     VALUES ($1, $2, 'https://hooks.example.test/in', '{operation.published}', 2, 1, now() + interval '1 day',
+       $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+    [id, WS, ...sealedColumns(current), ...sealedColumns(previous)],
+  );
+  return id;
+}
+
+let webhookId = "";
+
 async function plantFlowAndLink(): Promise<void> {
   const flow = randomUUID();
   const verifier = JSON.stringify({ code_verifier: VERIFIER });
@@ -237,6 +269,7 @@ describe("a key rotation", () => {
   let shortenerId = "";
   beforeAll(async () => {
     await fresh();
+    webhookId = await plantWebhookEndpoint();
     shortenerId = await plantShortener();
     channel = await plantOne();
     appId = await plantInstanceApp();
@@ -283,6 +316,25 @@ describe("a key rotation", () => {
     expect([row?.key_key_id, row?.generation]).toEqual(["k2", 2]);
     const opened = open(storedOf(row ?? {}, "key_"), shortenerKeyAad(WS, shortenerId, 2), NEW, salts.get(WS));
     expect(opened.expose()).toBe(SHORTENER_KEY);
+  });
+});
+
+// Runs after the rotation above, which planted and resealed the endpoint.
+describe("a webhook endpoint in an overlap after a rotation", () => {
+  it("has both secrets on the new key, each one generation on and bound to its endpoint", async () => {
+    const [row] = await sql("SELECT * FROM app.webhook_endpoints WHERE id = $1", [webhookId]);
+    expect([row?.generation, row?.previous_generation]).toEqual([3, 2]);
+    const openedWith = (prefix: string, generation: number) =>
+      open(
+        storedOf(row ?? {}, prefix),
+        webhookSecretAad(WS, webhookId, generation),
+        NEW,
+        salts.get(WS),
+      ).expose();
+    expect([openedWith("secret_", 3), openedWith("previous_secret_", 2)]).toEqual([SIGNING, REPLACED]);
+    expect(() =>
+      open(storedOf(row ?? {}, "secret_"), webhookSecretAad(WS, randomUUID(), 3), NEW, salts.get(WS)),
+    ).toThrow(EnvelopeError);
   });
 });
 

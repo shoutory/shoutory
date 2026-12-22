@@ -107,6 +107,10 @@ const credentialOf = async (channel: string) =>
   (await rows("SELECT * FROM app.channel_credentials WHERE channel_id = $1", [channel]))[0];
 const channelOf = async (channel: string) =>
   (await rows("SELECT * FROM app.channels WHERE id = $1", [channel]))[0];
+const eventsOf = async (channel: string) =>
+  (await rows("SELECT type FROM app.outbox WHERE payload->>'channel_id' = $1", [channel])).map(
+    (row) => row.type,
+  );
 const expireLease = (channel: string) =>
   rows(
     "UPDATE app.channel_credentials SET refreshing_until = clock_timestamp() - interval '1 second' WHERE channel_id = $1",
@@ -299,6 +303,7 @@ describe("channel_connect", () => {
     const account = randomUUID();
     const [first] = await connect(WA, account);
     expect(first).toMatchObject({ next_generation: 1 });
+    expect(await eventsOf(first?.channel_id as string)).toEqual(["channel.connected"]);
     await put(WA, first?.channel_id as string, 0);
     const [again] = await connect(WA, account);
     expect(again).toEqual({ channel_id: first?.channel_id, next_generation: 2 });
@@ -562,6 +567,7 @@ describe("credential_refresh_fail", () => {
       state_reason: "revoked_confirmed",
     });
     expect((await credentialOf(channel))?.refresh_attempt_outcome).toBe("failed");
+    expect(await eventsOf(channel)).toEqual(["channel.needs_reconnect"]);
   });
 
   it("a digest that moved is a no-op answering changed: state and marker stay", async () => {
@@ -652,6 +658,7 @@ describe("channels_expire_tokens", () => {
     await expire();
     const after = await channelOf(channel);
     expect(after?.connection_state).toBe(state);
+    expect(await eventsOf(channel)).toEqual(state === "needs_reconnect" ? ["channel.needs_reconnect"] : []);
     if (state === "needs_reconnect") {
       expect(after?.state_reason).toBe("token_expired");
       expect(after?.reconnect_deadline).not.toBeNull();
@@ -687,6 +694,7 @@ describe("channel_revoke_confirmed", () => {
     expect((await channelOf(channel))?.reconnect_deadline).not.toBeNull();
     const audited = await rows("SELECT action FROM app.audit_logs WHERE resource_id = $1", [channel]);
     expect(audited.map((r) => r.action)).toContain("channel.reconnect_needed");
+    expect(await eventsOf(channel)).toEqual(["channel.needs_reconnect"]);
   });
 });
 

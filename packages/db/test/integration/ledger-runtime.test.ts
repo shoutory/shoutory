@@ -810,6 +810,7 @@ describe("due moves", () => {
       expect((await ledger("SELECT app.sweep_due_moves()")).error).toBeUndefined();
       expect((await opOf(id)).state).toBe(after);
       const types = await outboxTypes(id);
+      expect(types).toEqual(after === planted.state ? [] : [`operation.${after}`]);
       expect((await ledger("SELECT app.sweep_due_moves()")).error).toBeUndefined();
       expect(await outboxTypes(id)).toEqual(types);
       if (planted.queue && after === "pending") expect((await opOf(id)).queue).toBe(`publish.${p.provider}`);

@@ -1154,6 +1154,29 @@ REGISTRY["app.notification_targets"] = {
   seed: [targetRow(TA, WA, "target-a"), targetRow(TB, WB, "target-b")],
   insertForB: () => targetRow(randomUUID(), WB, "target-b2"),
 };
+const HA = randomUUID();
+const HB = randomUUID();
+const endpointRow = (id: string, workspace: string) =>
+  `INSERT INTO app.webhook_endpoints (id, workspace_id, url, event_types, secret_format_version, secret_key_id,
+     secret_iv, secret_ciphertext, secret_auth_tag, secret_wrap_iv, secret_wrap_tag, secret_wrapped_dek)
+   VALUES ('${id}', '${workspace}', 'https://hooks.example.test/in', ARRAY['operation.published'], 1, 'k1', '\\x00',
+     '\\x00', '\\x00', '\\x00', '\\x00', '\\x00')`;
+REGISTRY["app.webhook_endpoints"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [endpointRow(HA, WA), endpointRow(HB, WB)],
+  insertForB: () => endpointRow(randomUUID(), WB),
+};
+const sequenceRow = (workspace: string, endpoint: string) =>
+  `INSERT INTO app.webhook_endpoint_sequences (workspace_id, endpoint_id) VALUES ('${workspace}', '${endpoint}')`;
+REGISTRY["app.webhook_endpoint_sequences"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [sequenceRow(WA, HA), sequenceRow(WB, HB)],
+  insertForB: () => sequenceRow(WB, HB),
+};
 const deliveryRow = (workspace: string, target: string) =>
   `INSERT INTO app.notification_deliveries (workspace_id, target_id, source_outbox_id, kind, subject_id, level)
    VALUES ('${workspace}', '${target}', gen_random_uuid(), 'operation_failed', gen_random_uuid(), 'failed')`;
@@ -1295,6 +1318,8 @@ const SEED_ORDER = [
   "app.notification_preferences",
   "app.digest_runs",
   "app.notification_targets",
+  "app.webhook_endpoints",
+  "app.webhook_endpoint_sequences",
   "app.notification_deliveries",
   "app.idempotency_keys",
   "app.operations",

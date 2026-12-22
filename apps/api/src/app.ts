@@ -93,12 +93,14 @@ import { registerShareOpen } from "./routes/share/open.js";
 import { registerShareMedia, registerSharePreview } from "./routes/share/preview.js";
 import { registerShareView } from "./routes/share/view.js";
 import { registerUnsubscribe } from "./routes/unsubscribe.js";
+import { registerWebhookEndpoints } from "./routes/webhooks/endpoints.js";
 import { registerWorkspaceDataLifecycle } from "./routes/workspaces/data-lifecycle.js";
 import { registerEntitlements } from "./routes/workspaces/entitlements.js";
 import { registerWorkspaces } from "./routes/workspaces/workspace.js";
 import { clientAddressResolver } from "./security/client-address.js";
 import { inlineScriptSource, readShell, registerStatic } from "./static/static.js";
 import type { S3Multipart, S3Presigner } from "./storage/s3-driver.js";
+import type { WebhookEgress } from "./webhooks/address.js";
 
 export interface AppOptions {
   /** The exact origin the web app is served from; CSRF compares `Origin` with it. */
@@ -132,6 +134,8 @@ export interface AppOptions {
   readonly shortenerFetch?: ShortenerFetch;
   /** The egress fetch of the team-chat targets, bound to the host of each kind; absent, there are no target routes. */
   readonly targetFetch?: TargetFetchFor;
+  /** The egress of the webhook endpoints: the one client, the save-time lookup and the operator's allowlist; absent, there are no webhook routes. */
+  readonly webhooks?: WebhookEgress;
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number | undefined;
   /** The folder the profile picture decoder works in; with `storage`, the app has the profile picture routes. */
@@ -327,6 +331,14 @@ function registerPlanningRoutes(
   registerNotificationPreferences(app);
   if (options.targetFetch) {
     registerNotificationTargets(app, { ...options, targetFetch: options.targetFetch });
+  }
+  if (options.webhooks) {
+    registerWebhookEndpoints(app, {
+      keys: options.keys,
+      auth: options.auth,
+      ipHmac: options.auth.ipHmac,
+      egress: options.webhooks,
+    });
   }
 }
 

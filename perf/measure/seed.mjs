@@ -41,6 +41,8 @@ const SKIP_REASONS = new Map([
   ["app.notifications", "a copy would notify people"],
   ["app.notification_deliveries", "a copy would notify people"],
   ["app.notification_targets", "targets are per person"],
+  ["app.webhook_endpoints", "a copy would share a signing secret"],
+  ["app.webhook_endpoint_sequences", "a sequence follows its endpoint"],
   ["app.notification_preferences", "preferences are per person"],
   ["app.digest_runs", "a copy would send digests"],
   ["app.sync_cursors", "a cursor is rebuilt by the sync"],

@@ -67,6 +67,23 @@ describe("a workspace export is a per-column allowlist of the workspace's own ro
     expect(text).not.toContain(b.ws);
   });
 
+  it("holds a webhook address without its query or fragment, where a receiver's token may sit", async () => {
+    await t.admin((client) =>
+      client.query(
+        `INSERT INTO app.webhook_endpoints (id, workspace_id, url, event_types, secret_format_version,
+           secret_key_id, secret_iv, secret_ciphertext, secret_auth_tag, secret_wrap_iv, secret_wrap_tag,
+           secret_wrapped_dek)
+         VALUES (uuidv7(), $1, 'https://hooks.example.test/in?token=export-query-1#export-fragment-1',
+           '{operation.published}', 1, 'key-1', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00', '\\x00')`,
+        [a.ws],
+      ),
+    );
+    const { text, tables } = await exportedText(a, a.owner);
+    expect(tables).toContain("webhook_endpoints");
+    expect(text).toContain('https://hooks.example.test/in"');
+    expect(["export-query-1", "export-fragment-1"].filter((part) => text.includes(part))).toEqual([]);
+  });
+
   it("holds the secret canary of every secret-bearing column in no file, in each of five encodings", async () => {
     const { text } = await exportedText(a, a.owner);
     expect(text.length).toBeGreaterThan(0);

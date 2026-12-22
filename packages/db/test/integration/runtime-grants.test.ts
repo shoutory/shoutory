@@ -105,6 +105,9 @@ const EXACT: Record<string, Record<string, string[]>> = {
   notification_preferences: { shoutory_app: READ },
   digest_runs: { shoutory_app: READ },
   notification_targets: {},
+  webhook_endpoints: {},
+  webhook_endpoint_sequences: { shoutory_app: READ },
+  webhook_event_types: {},
   notification_deliveries: { shoutory_app: READ },
   idempotency_keys: {},
   operations: { shoutory_app: READ, shoutory_worker: READ },
@@ -197,6 +200,20 @@ const COLUMN_GRANTS = [
     "created_at",
     "updated_at",
   ].map((column) => `shoutory_app notification_targets.${column} SELECT`),
+  // The sealed secrets of a webhook endpoint, current and previous, are the columns the app role never reads.
+  ...[
+    "id",
+    "workspace_id",
+    "url",
+    "event_types",
+    "status",
+    "consecutive_failures",
+    "version",
+    "generation",
+    "overlap_until",
+    "created_at",
+    "updated_at",
+  ].map((column) => `shoutory_app webhook_endpoints.${column} SELECT`),
   // The digests of a client grant are the two columns the app role never reads.
   ...[
     "id",

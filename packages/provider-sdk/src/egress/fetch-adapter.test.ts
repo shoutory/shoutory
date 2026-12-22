@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EgressRequest, EgressResponse } from "./client.js";
-import { EgressError, type EgressErrorClass, isPolicyRefusal } from "./errors.js";
+import { EgressError, type EgressErrorClass, isPolicyRefusal, wrapNetworkError } from "./errors.js";
 import { fetchOf } from "./fetch-adapter.js";
 
 const body = (text: string) => new TextEncoder().encode(text);
@@ -106,6 +106,24 @@ describe("fetchOf failures", () => {
       expect((error as Error).message).not.toContain("api.fixture.example");
     },
   );
+});
+
+// What a caller that only sees the adapter's error reads: "refused" means nothing was sent.
+describe("fetchOf causes", () => {
+  it.each([
+    ["ECONNREFUSED", "ECONNREFUSED"],
+    ["CERT_HAS_EXPIRED", "ECONNREFUSED"],
+    ["ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC", "ECONNRESET"],
+  ])("a %s failure reaches the caller as %s", async (code, seen) => {
+    const send = fetchOf(async () => {
+      const failed = Object.assign(new Error("failed"), { code, syscall: "connect" });
+      throw wrapNetworkError(failed, "api.fixture.example");
+    });
+    const error = await send("https://api.fixture.example/v1/posts", { method: "POST" }).catch(
+      (e: unknown) => e,
+    );
+    expect(((error as Error).cause as { code?: string }).code).toBe(seen);
+  });
 
   // The one thing besides the code that travels on: whether the operator policy refused the address, so a connect can
   // answer "address not allowed" for it and nothing more specific than that for an unreachable host.

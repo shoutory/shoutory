@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { allowedPayload } from "@shoutory/core/events/catalog";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
@@ -765,6 +766,28 @@ describe("every ledger definer writes last_actor", () => {
   });
 });
 
+describe("the event of an operation by its kind", () => {
+  it.each([
+    ["edit", "operation.published", "post.edit_published"],
+    ["edit", "operation.failed", "post.edit_failed"],
+    ["delete", "operation.published", "post.deleted"],
+    ["delete", "operation.failed", "post.delete_failed"],
+    ["edit", "operation.needs_human", "operation.needs_human"],
+    ["publish", "operation.published", "operation.published"],
+    ["reply", "operation.failed", "operation.failed"],
+  ])("a %s operation written as %s is %s, and names its kind", async (kind, written, type) => {
+    const id = await plant({ state: "pending", extra: { kind } });
+    await rows("INSERT INTO app.outbox (workspace_id, type, payload) VALUES ($1, $2, $3)", [
+      WA,
+      written,
+      JSON.stringify({ operation_id: id }),
+    ]);
+    expect((await outboxOf(id)).map((row) => [row.type, row.payload])).toEqual([
+      [type, { operation_id: id, kind }],
+    ]);
+  });
+});
+
 describe("every ledger definer writes its outbox row", () => {
   it.each([
     ["a worker move", "operation.processing", PROCESSING],
@@ -777,10 +800,49 @@ describe("every ledger definer writes its outbox row", () => {
       expect(answer.error).toBeUndefined();
       const out = await outboxOf(id);
       expect(out.map((row) => [row.type, row.workspace_id])).toEqual([[type, WA]]);
-      expect(out[0]?.payload).toMatchObject({ operation_id: id });
+      expect(out[0]?.payload).toMatchObject({ operation_id: id, kind: "publish" });
+      expect(allowedPayload(type, out[0]?.payload as Record<string, unknown>)).toEqual(out[0]?.payload);
     },
   );
+});
 
+describe("a move into an ended or a waiting state", () => {
+  it.each([
+    ["failed", { state: "claimed", lease: true }, ["claimed", "failed", "W"]],
+    [
+      "unknown_external_state",
+      { state: "dispatching", effect: "possible", lease: true },
+      ["dispatching", "unknown_external_state", "W"],
+    ],
+    [
+      "needs_human",
+      { state: "reconciling", effect: "possible", lease: true },
+      ["reconciling", "needs_human", "R"],
+    ],
+    [
+      "unverified",
+      { state: "reconciling", effect: "possible", lease: true },
+      ["reconciling", "unverified", "R"],
+    ],
+  ] as [string, Plant, Step][])(
+    "a move into %s writes one row, even when the transaction is retried",
+    async (state, planted, step) => {
+      const id = await plant({ token: 1, ...planted });
+      const client = await openTx(db.pool("worker"), WORKER);
+      try {
+        await client.query(TRANSITION, moveArgs(id, 1, step));
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+      expect(await outboxOf(id)).toEqual([]);
+      expect((await move(WORKER, id, 1, step)).error).toBeUndefined();
+      expect((await outboxOf(id)).map((row) => row.type)).toEqual([`operation.${state}`]);
+    },
+  );
+});
+
+describe("the calls that write no outbox row, or hand back the purpose", () => {
   it.each([
     ["a stale token", viaPlant({ lease: true, token: 3 }, (id) => move(WORKER, id, 2, STEP))],
     [

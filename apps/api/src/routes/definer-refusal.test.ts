@@ -86,6 +86,8 @@ const MAPPED: [string, string, string | undefined, string, Record<string, string
   ["SH409", "link_shortener: version_changed", undefined, "conflict", { reason: "version_changed" }],
   ["SH409", "utm_preset: utm_preset_exists", undefined, "conflict", { reason: "utm_preset_exists" }],
   ["53400", "utm_preset: preset_cap", undefined, "limit_reached", { reason: "preset_cap" }],
+  ["53400", "webhook_endpoint: endpoint_cap", undefined, "limit_reached", { reason: "endpoint_cap" }],
+  ["SH409", "webhook_endpoint: wrong_state", undefined, "conflict", { reason: "wrong_state" }],
   ["SH409", "idea: version_changed", undefined, "conflict", { reason: "version_changed" }],
   [
     "SH409",

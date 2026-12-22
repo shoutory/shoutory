@@ -269,12 +269,12 @@ describe("migration runner: baseline files", () => {
   });
 
   it("refuses a new marked file after the last baseline file when every baseline file is applied", async () => {
-    const files = Array.from({ length: 16 }, (_, i) => `${String(i + 1).padStart(4, "0")}_part.sql`);
+    const files = Array.from({ length: 17 }, (_, i) => `${String(i + 1).padStart(4, "0")}_part.sql`);
     for (const [i, name] of files.entries()) {
       await box.write(name, `${BASELINE}CREATE TABLE public.part_${i} (id int);`);
     }
     expect(await box.migrate()).toEqual(files);
-    await box.write("0017_late.sql", `${BASELINE}SELECT 1;`);
+    await box.write("0018_late.sql", `${BASELINE}SELECT 1;`);
     await expect(box.migrate()).rejects.toMatchObject({ name: "MigrationBaselineError" });
     expect(await box.recorded()).toEqual(files);
   });

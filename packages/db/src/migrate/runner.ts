@@ -88,7 +88,7 @@ export interface MigrateLimits {
 }
 
 // The number of the last file of the shipped baseline: later files are ordinary files whatever their first line says.
-const LAST_BASELINE_NUMBER = "0016";
+const LAST_BASELINE_NUMBER = "0017";
 const FILE_NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 const CONNECT_TIMEOUT_MS = 10_000;
 const LOCK_WAIT_MS = 15 * 60_000;

@@ -1639,6 +1639,35 @@ $_$;
 
 ALTER FUNCTION app.operation_transition(workspace_id uuid, operation_id uuid, token bigint, from_state text, to_state text, actor text, changes jsonb) OWNER TO shoutory_definer;
 
+-- Every ledger writer names a state; the row then says which kind of operation it was, and an edit or a delete that
+-- ended is named for what happened to the post.
+CREATE FUNCTION app.outbox_operation_event() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  operation_kind text;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'operation_event', true);
+  SELECT o.kind INTO operation_kind FROM app.operations AS o
+    WHERE o.workspace_id = NEW.workspace_id AND o.id = (NEW.payload ->> 'operation_id')::uuid;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  IF operation_kind IS NOT NULL THEN
+    NEW.payload := NEW.payload || jsonb_build_object('kind', operation_kind);
+    NEW.type := CASE operation_kind || ' ' || NEW.type
+      WHEN 'edit operation.published' THEN 'post.edit_published'
+      WHEN 'edit operation.failed' THEN 'post.edit_failed'
+      WHEN 'delete operation.published' THEN 'post.deleted'
+      WHEN 'delete operation.failed' THEN 'post.delete_failed'
+      ELSE NEW.type END;
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+ALTER FUNCTION app.outbox_operation_event() OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.operations_priority() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -2740,6 +2769,13 @@ CREATE UNIQUE INDEX operations_settled_key ON app.operations USING btree (worksp
 
 CREATE UNIQUE INDEX operations_target_key ON app.operations USING btree (workspace_id, target_kind, COALESCE(variant_id, reply_target_id, moderation_target_id)) WHERE (state <> ALL (ARRAY['published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text]));
 
+-- The outbox belongs to the definer role, so its trigger is created as that role.
+SET ROLE shoutory_definer;
+
+CREATE TRIGGER outbox_operation_event BEFORE INSERT ON app.outbox FOR EACH ROW WHEN ((new.type ~~ 'operation.%'::text)) EXECUTE FUNCTION app.outbox_operation_event();
+
+RESET ROLE;
+
 CREATE TRIGGER operations_a_ledger_guard BEFORE INSERT OR UPDATE ON app.operations FOR EACH ROW EXECUTE FUNCTION app.ledger_guard();
 
 CREATE TRIGGER operations_b_settled_guard BEFORE INSERT ON app.operations FOR EACH ROW EXECUTE FUNCTION app.ledger_settled_guard();
@@ -2932,6 +2968,8 @@ GRANT ALL ON FUNCTION app.operation_record_progress(p_ws uuid, p_op uuid, p_toke
 
 REVOKE ALL ON FUNCTION app.operation_transition(workspace_id uuid, operation_id uuid, token bigint, from_state text, to_state text, actor text, changes jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.operation_transition(workspace_id uuid, operation_id uuid, token bigint, from_state text, to_state text, actor text, changes jsonb) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.outbox_operation_event() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.operations_priority() FROM PUBLIC;
 

@@ -19,6 +19,7 @@ const FIELD_IDS = [
   "link-shortener-endpoint",
   "sso-issuer",
   "cimd-document",
+  "webhook-endpoint-url",
   "s3-endpoint",
   "s3-public-endpoint",
   "clamav-host",
@@ -74,8 +75,9 @@ describe("every URL field names a guard route", () => {
         "link-shortener-endpoint",
         "sso-issuer",
         "cimd-document",
+        "webhook-endpoint-url",
       ].map(route),
-    ).toEqual(Array(7).fill("egress"));
+    ).toEqual(Array(8).fill("egress"));
     expect(
       ["s3-endpoint", "s3-public-endpoint", "clamav-host", "smtp-url", "otlp-endpoint", "mail-check-dns"].map(
         route,

@@ -210,6 +210,21 @@ describe("the readers deliver a move of a target's time", () => {
   });
 });
 
+describe("the readers deliver the outcome of an edit or a delete of a published post", () => {
+  it.each(["post.edit_published", "post.edit_failed", "post.deleted", "post.delete_failed"])(
+    "%s reaches both readers with its post and variant",
+    async (type) => {
+      const planted = await kit.plant(WA, kit.channelA);
+      await kit.event(WA, type, planted);
+      const after = await kit.exec(VIEWER, AFTER, [WA, await floor(), NIL, 100]);
+      const since = await kit.exec(READER, SINCE, [await floor(), NIL, 100]);
+      const expected = [[type, planted.post, planted.variant]];
+      for (const seen of [after, since])
+        expect(seen.rows.map((row) => [row.type, row.post_id, row.variant_id])).toEqual(expected);
+    },
+  );
+});
+
 describe("the calendar's view of a moved target", () => {
   it("calendar_items_v shows scheduled while the target is scheduled, whatever an earlier operation ended as", async () => {
     const moved = await movedTarget();

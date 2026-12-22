@@ -45,6 +45,10 @@
       "source": "./src/events/catalog.ts",
       "default": "./dist/events/catalog.js"
     },
+    "./events/payloads": {
+      "source": "./src/events/payloads.ts",
+      "default": "./dist/events/payloads.js"
+    },
     "./reasons/catalog": {
       "source": "./src/reasons/catalog.ts",
       "default": "./dist/reasons/catalog.js"

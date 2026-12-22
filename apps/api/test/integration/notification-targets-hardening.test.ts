@@ -143,6 +143,12 @@ const CLOSED_CAUSES: [string, () => Parameters<typeof egress.answer>[0], string]
     "size_exceeded",
   ],
   ["a 5xx answer", () => () => ok(503), "upstream_error"],
+  [
+    "a refused connection",
+    () => failing(new EgressError({ class: "refused", host: HOSTS.slack })),
+    "unreachable",
+  ],
+  ["a TLS failure", () => failing(new EgressError({ class: "tls", host: HOSTS.slack })), "unreachable"],
 ];
 
 describe("renaming a target", () => {

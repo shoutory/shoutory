@@ -663,10 +663,11 @@ BEGIN
   IF p_type IS NULL OR p_outbox_id IS NULL OR p_ws IS NULL OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object'
      OR p_type NOT IN ('approval.requested', 'approval.decided', 'approval.undone', 'approval.admission_blocked',
        'approval.grant_revoked', 'approval.invalidated', 'approval.manifest_changed', 'approval.withdrawn',
-       'approval.no_eligible_approver', 'operation.failed', 'operation.late_evidence', 'operation.missed') THEN
+       'approval.no_eligible_approver', 'operation.failed', 'operation.late_evidence', 'operation.missed',
+       'post.edit_failed', 'post.delete_failed') THEN
     RAISE EXCEPTION 'notification_fan_out: the type, the row or the payload is not valid' USING ERRCODE = '22023';
   END IF;
-  IF p_type LIKE 'operation.%' THEN
+  IF p_type LIKE 'operation.%' OR p_type IN ('post.edit_failed', 'post.delete_failed') THEN
     SELECT o.id, o.variant_id, v.post_id, left(o.reason_code, 64) AS reason_code, c.display_name INTO op
       FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
@@ -675,8 +676,9 @@ BEGIN
     IF FOUND THEN
       subject := op.id;
       post := op.post_id;
-      made_kind := 'operation_' || substr(p_type, 11);
-      made_level := substr(p_type, 11);
+      -- A failed edit or delete is told as any failed operation is.
+      made_level := CASE WHEN p_type LIKE 'post.%' THEN 'failed' ELSE substr(p_type, 11) END;
+      made_kind := 'operation_' || made_level;
       channel_name := left(op.display_name, 128);
       made_vars := jsonb_strip_nulls(jsonb_build_object('post_id', post, 'variant_id', op.variant_id,
         'name', channel_name, 'reason', CASE WHEN op.reason_code ~ code THEN op.reason_code END));

@@ -18,6 +18,13 @@ const FROM_TO = ["from", "to"] as const;
 const PORTAL_GRANT = ["portal_contact_id", "scope", "expires_at"] as const;
 export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]>> = {
   "agent_policy.saved": ["mode", "daily_post_cap", "allowed_kinds"],
+  // The address itself carries a query that may hold a token, so only the list of events and what changed are shown.
+  "webhook_endpoint.created": ["event_types"],
+  "webhook_endpoint.changed": ["event_types", "url_changed", "version"],
+  "webhook_endpoint.disabled": ["reason"],
+  "webhook_endpoint.reenabled": NONE,
+  "webhook_endpoint.secret_rotated": NONE,
+  "webhook_endpoint.tested": ["outcome_class", "status"],
   // The name of a key is free text and is never listed.
   "api_key.created": ["scopes", "expires_at"],
   "api_key.reassigned": FROM_TO,

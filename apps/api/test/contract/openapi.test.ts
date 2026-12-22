@@ -9,7 +9,9 @@ import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { offlineApp } from "../support/offline-app.js";
 
 const ITEM = z.object({ id: z.string(), title: z.string() });
-const documentApp = () => offlineApp({ storage: createFsDriver(tmpdir()) });
+// Routes that need a collaborator are registered only when it is given, so the document app gives them all.
+const webhooks = { fetch: () => Promise.reject(new Error("unused")), lookup: () => Promise.resolve([]) };
+const documentApp = () => offlineApp({ storage: createFsDriver(tmpdir()), webhooks });
 
 // Regenerate the checked-in file with `pnpm --filter @shoutory/api openapi:write` after a deliberate change.
 describe("the public API document", () => {

@@ -116,6 +116,9 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.digest_runs` | `tenancy` |
 | `app.notification_targets` | `channel-credentials` |
 | `app.notification_deliveries` | `none` |
+| `app.webhook_endpoints` | `secrets` |
+| `app.webhook_endpoint_sequences` | `none` |
+| `app.webhook_event_types` | `none` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

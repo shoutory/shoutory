@@ -206,6 +206,12 @@ describe("egressFetch with redirects off", () => {
     },
   );
 
+  it("a redirect whose Location cannot be read is still a refused redirect", async () => {
+    redirecting(302, "http://[");
+    const failure = await refusal(egressFetch(off(), twoHosts()));
+    expect([failure.class, failure.status]).toEqual(["redirect_refused", 302]);
+  });
+
   it("an answer that is not a redirect comes back as it is", async () => {
     handler = (_req, res) => res.end("ok");
     const answered = await egressFetch(off(), twoHosts());

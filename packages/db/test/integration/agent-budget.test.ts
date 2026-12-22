@@ -454,7 +454,10 @@ describe("the decision of a budget request", () => {
 
 describe("the Owner's notice of a budget request", () => {
   const events = (request: string) =>
-    t.rows("SELECT id, type FROM app.outbox WHERE payload ->> 'request_id' = $1 ORDER BY id", [request]);
+    t.rows(
+      "SELECT id, type, payload ->> 'kind' AS kind FROM app.outbox WHERE payload ->> 'request_id' = $1 ORDER BY id",
+      [request],
+    );
 
   it("is one outbox event and one notification of its kind for the Owner, and none for a replayed schedule", async () => {
     const h = await home({ cap: 1, posts: 2 });
@@ -464,7 +467,7 @@ describe("the Owner's notice of a budget request", () => {
     await sched(h, b, DAY(22));
     const [event, ...rest] = await events(request);
     expect(rest).toEqual([]);
-    expect(event?.type).toBe("approval.requested");
+    expect([event?.type, event?.kind]).toEqual(["approval.requested", "budget"]);
     const written = await t.exec(
       LEDGER,
       "SELECT app.notification_fan_out($1, $2, $3, $4::jsonb) AS written",

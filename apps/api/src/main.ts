@@ -47,6 +47,7 @@ import {
   type S3Presigner,
 } from "./storage/s3-driver.js";
 import { telemetry, telemetryFailure } from "./telemetry/preload.js";
+import type { WebhookEgress } from "./webhooks/address.js";
 
 /** @public */
 export type { KeyLoader, KeyLoaderContext } from "./keys/loader.js";
@@ -125,9 +126,16 @@ function targetEgress(config: Config): TargetFetchFor {
   };
 }
 
-// The egress clients of the API process: the three that take an address a member names, and the team chats' own.
+// A webhook address is named by a member: one client under the operator policy, and the save-time lookup with it.
+function webhookEgress(config: Config): WebhookEgress {
+  const operator = operatorOf(config);
+  return { fetch: importFetch(config), lookup: operator.lookup, allows: operator.allows };
+}
+
+// The egress clients of the API process: the four that take an address a member names, and the team chats' own.
 function apiEgress(config: Config) {
   return {
+    webhooks: webhookEgress(config),
     mediaImportFetch: importFetch(config),
     feedFetch: importFetch(config),
     shortenerFetch: importFetch(config),

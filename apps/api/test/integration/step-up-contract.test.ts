@@ -16,6 +16,7 @@ interface Call {
   readonly method: string;
   readonly path: string;
   readonly body: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly as: () => User;
 }
 
@@ -26,6 +27,7 @@ let wsOwner: User;
 let orgOwner: User;
 let org: string;
 let ws: string;
+let endpoint: string;
 
 const day = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
 const OVERRIDE_REQUEST = "018f0000-0000-7000-8000-000000000001";
@@ -118,6 +120,25 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     }),
   ],
   [
+    "a webhook endpoint's secret is rotated",
+    () => ({
+      method: "POST",
+      path: `/api/v1/workspaces/${ws}/webhook-endpoints/${endpoint}/rotate-secret`,
+      body: {},
+      as: () => wsOwner,
+    }),
+  ],
+  [
+    "a webhook endpoint's address is changed",
+    () => ({
+      method: "PATCH",
+      path: `/api/v1/workspaces/${ws}/webhook-endpoints/${endpoint}`,
+      body: { url: "https://hooks.example.test/moved" },
+      headers: { "if-match": '"1"' },
+      as: () => wsOwner,
+    }),
+  ],
+  [
     "an instance flag override is set",
     () => ({
       method: "PUT",
@@ -133,7 +154,13 @@ const auditCount = () =>
 
 beforeAll(async () => {
   store = await headStore();
-  fx = await startFixture({ storage: store.storage });
+  fx = await startFixture({
+    storage: store.storage,
+    webhooks: {
+      fetch: () => Promise.reject(new Error("no request is expected")),
+      lookup: () => Promise.resolve([{ address: "93.184.216.34", family: 4 }]),
+    },
+  });
   instanceAdmin = await signedUser(fx, "step-up-contract-admin");
   [wsOwner, orgOwner] = await Promise.all([
     signedUser(fx, "step-up-contract-ws"),
@@ -143,6 +170,12 @@ beforeAll(async () => {
   ws = await seedWorkspace(fx, org);
   await addWorkspaceMember(fx, ws, wsOwner.id, "owner");
   await addOrganizationMember(fx, org, wsOwner.id, "owner");
+  const made = await fx.request(`/api/v1/workspaces/${ws}/webhook-endpoints`, {
+    method: "POST",
+    headers: { cookie: wsOwner.cookie },
+    body: { url: "https://hooks.example.test/in", event_types: ["operation.published"] },
+  });
+  endpoint = ((await made.json()) as { data: { id: string } }).data.id;
 }, 60_000);
 afterAll(async () => {
   await fx.close();
@@ -158,7 +191,7 @@ describe("the step-up contract of the listed actions, by real calls", () => {
       const before = await auditCount();
       const answer = await fx.request(call.path, {
         method: call.method,
-        headers: { cookie: call.as().cookie },
+        headers: { cookie: call.as().cookie, ...call.headers },
         body: call.body,
       });
       expect([answer.status, ((await answer.json()) as { error: { code: string } }).error.code]).toEqual([
