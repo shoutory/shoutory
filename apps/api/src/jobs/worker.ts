@@ -22,6 +22,7 @@ import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
 import type { TargetFetchFor } from "../notify/targets/send.js";
 import type { ImportFetch } from "../routes/media/import.js";
+import type { WebhookEgress } from "../webhooks/address.js";
 import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
 import { type CloseDeps, closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
@@ -55,6 +56,8 @@ import { sessionsRevokeHandler } from "./sessions-revoke.js";
 import { reverifyDomains } from "./sso-reverify.js";
 import { sweepSsoSessions } from "./sso-sweep.js";
 import { createTargetDelivery, type TargetDelivery } from "./target-delivery.js";
+import { createWebhookDelivery, type WebhookDelivery } from "./webhook-delivery.js";
+import { addWebhookFanout, webhookFanoutHandler } from "./webhook-fanout.js";
 import { recomputeZones } from "./zone-recompute.js";
 
 export interface WorkerOptions {
@@ -90,6 +93,8 @@ export interface WorkerOptions {
   /** The egress client of each kind of team chat; absent, no delivery is sent and the rows wait. */
   readonly targetFetch?: TargetFetchFor;
   readonly targetDeliveryIntervalMs?: number;
+  /** The egress client webhooks are sent with; absent, no webhook is sent and the rows wait. */
+  readonly webhookEgress?: WebhookEgress;
   /** What the company sign-in jobs reach the outside with; absent, they are not scheduled. */
   readonly sso?: {
     readonly resolveTxt: (name: string) => Promise<string[]>;
@@ -487,6 +492,19 @@ function deliveryOf(
   });
 }
 
+// Webhooks are delivered only by a worker that was given the egress client to send with.
+function webhookDeliveryOf(
+  options: Pick<WorkerOptions, "pool" | "logger" | "mail" | "webhookEgress">,
+): WebhookDelivery | undefined {
+  const { pool, logger, mail, webhookEgress } = options;
+  if (webhookEgress === undefined) return undefined;
+  return createWebhookDelivery({ pool, logger, keys: mail.keys, egress: webhookEgress });
+}
+
+const deliveriesOf = (
+  options: Parameters<typeof deliveryOf>[0] & Parameters<typeof webhookDeliveryOf>[0],
+) => [deliveryOf(options), webhookDeliveryOf(options)];
+
 type RelayHandlerDeps = Pick<
   WorkerOptions,
   "pool" | "logger" | "media" | "adapters" | "resolveTxt" | "importMedia"
@@ -522,7 +540,7 @@ function importHandlers(
 // One handler for each outbox type a worker acts on.
 function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
   const { pool, logger, media, adapters = {}, credentials, registry, authPool, ...egress } = base;
-  return {
+  const handlers = {
     ...importHandlers(base, providers, importMedia),
     ...notificationHandlers({ pool }),
     ...sessionsRevokeHandler(authPool),
@@ -532,6 +550,7 @@ function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
     "erasure.ledger_written": ledgerHandler({ pool, storage: media.storage, logger }),
     "operation.published": confirmationHandler({ pool, logger, registry, adapters, credentials, ...egress }),
   };
+  return addWebhookFanout(handlers, webhookFanoutHandler({ pool, now: Date.now }));
 }
 
 // The first beat is made before this returns, so a worker that cannot reach the database fails its start instead of
@@ -565,7 +584,7 @@ export async function startWorker({
     withSystem(pool, "heartbeat", (tx) => tx.query("SELECT app.worker_heartbeat($1, $2)", [workerId, role]));
   const mailOptions = { ...mail, storage: media.storage, pool, logger, intervalMs: mailIntervalMs };
   const sender = createMailSender(mailOptions);
-  const deliveries = deliveryOf({ pool, logger, mail, ...chat });
+  const deliveries = deliveriesOf({ pool, logger, mail, ...chat });
   const egress = { fetchFor, resolveTxt };
   const providers = channelProvidersOf(registry, adapters);
   const limits = providerLimits(registry.manifests);
@@ -599,7 +618,7 @@ export async function startWorker({
       .catch((stopError: unknown) => logger.error({ err: stopError }, "job queue did not stop"));
     throw error;
   }
-  for (const loop of [relays, sender, deliveries, ledger]) loop?.start();
+  for (const loop of [relays, sender, ...deliveries, ledger]) loop?.start();
   const timer = setInterval(() => {
     beat().catch((error: unknown) => logger.error({ err: error }, "worker heartbeat failed"));
   }, heartbeatMs);
@@ -610,7 +629,7 @@ export async function startWorker({
       closing.abort();
       // The tick stops first: it sends wake-ups through the queue client, which stops last.
       await ledger.stop();
-      await Promise.all([relays.stop(), sender.stop(), deliveries?.stop()]);
+      await Promise.all([relays.stop(), sender.stop(), ...deliveries.map((delivery) => delivery?.stop())]);
       await boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
     },
   };

@@ -45,7 +45,7 @@ export function useReasonWord(): (reason: DecideReason) => string {
       }),
       own_post: t({
         id: "approval.reason.own_post",
-        message: "You wrote this post; another approver must review it.",
+        message: "You wrote this post or sent it for approval, so another approver must review it.",
       }),
       not_in_step: t({
         id: "approval.reason.not_in_step",

@@ -27,6 +27,9 @@ The request log of the public API (`app.api_request_log` and `app.api_request_lo
 content: the route template, method, status, duration, request id, and the user and workspace ids. Its rows are not
 removed when a workspace or a user is erased; they stay until their retention ends, 30 days after they were written.
 
+The delivery log of webhooks (`app.webhook_deliveries`) keeps up to 2 KiB of what the customer's own server answered,
+for 30 days, with credential patterns removed.
+
 ## Tables
 
 | table | category |
@@ -119,6 +122,7 @@ removed when a workspace or a user is erased; they stay until their retention en
 | `app.webhook_endpoints` | `secrets` |
 | `app.webhook_endpoint_sequences` | `none` |
 | `app.webhook_event_types` | `none` |
+| `app.webhook_deliveries` | `account` |
 | `app.media_assets` | `content` |
 | `app.media_derivatives` | `content` |
 | `app.media_uploads` | `content` |

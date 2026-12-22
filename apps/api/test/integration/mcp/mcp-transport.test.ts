@@ -180,11 +180,33 @@ describe("the protocol surface", () => {
   });
 });
 
+const READS = [
+  "list_channels",
+  "get_post_status",
+  "list_posts",
+  "validate_post",
+  "find_media",
+  "search",
+  "get_workspace_context",
+  "list_webhooks",
+  "fetch",
+];
+const DESTRUCTIVE = [
+  "schedule_post",
+  "update_post",
+  "unschedule_post",
+  "resume_post_parts",
+  "create_posts",
+  "save_webhook",
+  "delete_webhook",
+];
+const CREATING = ["create_draft", "create_upload_link", "test_webhook"];
+
 describe("the tool registry", () => {
-  it("lists exactly sixteen tools and none that deletes or disconnects", async () => {
+  it("lists exactly twenty tools, and only a webhook can be deleted", async () => {
     const listed = names(await tools()).sort();
     expect(listed).toEqual([...TOOLS].sort());
-    expect(listed.filter((name) => /delete|disconnect|remove/.test(name))).toEqual([]);
+    expect(listed.filter((name) => /delete|disconnect|remove/.test(name))).toEqual(["delete_webhook"]);
   });
 
   it("gives every tool a title, four annotation booleans, an outputSchema, a short name and securitySchemes", async () => {
@@ -210,30 +232,12 @@ describe("the tool registry", () => {
   it("marks the read tools read-only and only the tools that can publish, overwrite or cancel destructive", async () => {
     const listed = await tools();
     const hint = (name: string, key: string) => listed.find((tool) => tool.name === name)?.annotations?.[key];
-    const reads = [
-      "list_channels",
-      "get_post_status",
-      "list_posts",
-      "validate_post",
-      "find_media",
-      "search",
-      "get_workspace_context",
-    ];
-    const destructive = [
-      "schedule_post",
-      "update_post",
-      "unschedule_post",
-      "resume_post_parts",
-      "create_posts",
-    ];
-    const creating = ["create_draft", "create_upload_link"];
     expect(listed).toHaveLength(TOOLS.length);
-    expect([...reads, "fetch"].map((name) => hint(name, "readOnlyHint"))).toEqual(Array(8).fill(true));
-    expect(destructive.map((name) => hint(name, "destructiveHint"))).toEqual(Array(5).fill(true));
-    expect(creating.map((name) => [hint(name, "readOnlyHint"), hint(name, "destructiveHint")])).toEqual([
-      [false, false],
-      [false, false],
-    ]);
+    expect(READS.map((name) => hint(name, "readOnlyHint"))).toEqual(READS.map(() => true));
+    expect(DESTRUCTIVE.map((name) => hint(name, "destructiveHint"))).toEqual(DESTRUCTIVE.map(() => true));
+    expect(CREATING.map((name) => [hint(name, "readOnlyHint"), hint(name, "destructiveHint")])).toEqual(
+      CREATING.map(() => [false, false]),
+    );
   });
 });
 
@@ -272,6 +276,7 @@ describe("the tool descriptions and shapes", () => {
       .map((tool) => tool.name)
       .sort();
     const writes = ["create_draft", "schedule_post", "resume_post_parts", "update_post", "unschedule_post"];
-    expect(keyed).toEqual([...writes, "create_posts", "decide_approval"].sort());
+    const others = ["create_posts", "decide_approval", "save_webhook", "delete_webhook"];
+    expect(keyed).toEqual([...writes, ...others].sort());
   });
 });

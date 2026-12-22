@@ -382,6 +382,16 @@ const EVENT_TEMPLATES = {
       "تعذّر تسليم خمس رسائل متتالية إلى {name}. افتح إعدادات الإشعارات لفحص الهدف.",
     ],
   ),
+  webhook_disabled: event(
+    [
+      "A webhook endpoint was turned off",
+      "Deliveries to a webhook endpoint kept failing, so it was turned off and no events are sent to it. Open the Webhooks page to check it.",
+    ],
+    [
+      "أُوقفت إحدى نقاط استقبال الويبهوك",
+      "تكرر إخفاق التسليم إلى إحدى نقاط استقبال الويبهوك فأُوقفت، ولا تُرسل إليها أي أحداث. افتح صفحة الويبهوك لفحصها.",
+    ],
+  ),
 } as const;
 
 const LINK_TEMPLATES = {
@@ -677,6 +687,7 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
     ["needs_check", "Items that need a check"],
     ["channel_access", "Channel access"],
     ["feed_stopped", "Feeds that stopped"],
+    ["webhooks", "Webhooks"],
   ],
   ar: [
     ["approval_requests", "طلبات الاعتماد"],
@@ -687,6 +698,7 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
     ["needs_check", "عناصر تحتاج إلى مراجعة"],
     ["channel_access", "الوصول إلى القنوات"],
     ["feed_stopped", "مصادر توقفت"],
+    ["webhooks", "الويبهوك"],
   ],
 };
 

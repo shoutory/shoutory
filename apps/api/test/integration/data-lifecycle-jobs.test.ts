@@ -331,6 +331,7 @@ describe("an erasure removes the person's objects before their rows and records 
       workspaceId: null,
       payload: { ledger_id: added[0] },
       attempts: 0,
+      createdAt: new Date().toISOString(),
     };
     await handle(event, new AbortController().signal);
     await handle(event, new AbortController().signal);
@@ -361,6 +362,7 @@ describe("the ledger object of an erasure is written until it exists", () => {
       workspaceId: null,
       payload: { ledger_id: id },
       attempts: 0,
+      createdAt: new Date().toISOString(),
     };
     await expect(
       ledgerHandler({ pool: worker(), storage: down })(event, new AbortController().signal),

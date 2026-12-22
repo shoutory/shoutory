@@ -882,6 +882,26 @@ const DEFINERS: Definer[] = [
   { name: "notification_target_delete", args: "p_ws uuid, p_id uuid", callers: ["shoutory_app"] },
   { name: "webhook_caller", args: "p_ws uuid", callers: [] },
   { name: "webhook_salt_ensure", args: "p_ws uuid, p_salt bytea", callers: ["shoutory_app"] },
+  {
+    name: "webhook_delivery_claim",
+    args: "p_now timestamp with time zone, p_limit integer",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "webhook_delivery_record",
+    args: "p_ws uuid, p_id uuid, p_claim uuid, p_class text, p_status integer, p_excerpt text, p_duration_ms integer, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "webhook_fanout",
+    args: "p_ws uuid, p_event uuid, p_type text, p_data jsonb, p_event_at timestamp with time zone, p_now timestamp with time zone",
+    callers: ["shoutory_worker"],
+  },
+  {
+    name: "webhook_redeliver",
+    args: "p_ws uuid, p_endpoint uuid, p_delivery uuid, p_request_id text, p_ip bytea, p_now timestamp with time zone",
+    callers: ["shoutory_app"],
+  },
   { name: "webhook_endpoints_guard", args: "", callers: [] },
   {
     name: "webhook_endpoint_create",

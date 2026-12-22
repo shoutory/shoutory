@@ -43,6 +43,7 @@ describe("ending every session of a removed user", () => {
         workspaceId: null,
         payload: { user_id: await userIdOf(fx, removed) },
         attempts: 1,
+        createdAt: new Date().toISOString(),
       },
       new AbortController().signal,
     );
@@ -60,6 +61,7 @@ describe("ending every session of a removed user", () => {
         workspaceId: null,
         payload: { user_id: "x'; DELETE FROM auth.session; --" },
         attempts: 1,
+        createdAt: new Date().toISOString(),
       },
       new AbortController().signal,
     );

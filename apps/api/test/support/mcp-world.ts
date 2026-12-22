@@ -55,6 +55,10 @@ export const TOOLS = [
   "create_posts",
   "get_workspace_context",
   "decide_approval",
+  "list_webhooks",
+  "save_webhook",
+  "delete_webhook",
+  "test_webhook",
 ] as const;
 export type ToolName = (typeof TOOLS)[number];
 
@@ -76,6 +80,10 @@ export const SCOPE_OF: Record<ToolName, Scope> = {
   create_posts: "drafts:create",
   get_workspace_context: "posts:read",
   decide_approval: "approvals:decide",
+  list_webhooks: "webhooks:manage",
+  save_webhook: "webhooks:manage",
+  delete_webhook: "webhooks:manage",
+  test_webhook: "webhooks:manage",
 };
 // The tools that name no workspace: the two OpenAI shapes.
 export const WORKSPACELESS: readonly ToolName[] = ["search", "fetch"];
@@ -105,6 +113,10 @@ export const argsFor = (tool: ToolName, workspace: string, channel: string): Rec
     create_posts: { ...ws, ...key, rows: [{ channel_ids: [channel], text, at: "2099-01-05T09:00:00" }] },
     get_workspace_context: ws,
     decide_approval: { ...ws, ...key, request_id: UNKNOWN_ID, decision: "approve" },
+    list_webhooks: ws,
+    save_webhook: { ...ws, ...key, url: "https://hooks.example.test/in", event_types: ["post.created"] },
+    delete_webhook: { ...ws, ...key, webhook_id: UNKNOWN_ID, version: 1 },
+    test_webhook: { ...ws, webhook_id: UNKNOWN_ID },
   };
   return table[tool];
 };

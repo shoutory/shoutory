@@ -387,6 +387,7 @@ async function startWorkerRole(
       feedFetch: importFetch(config),
       importMedia: { getFile: importFetch(config), cap: config.mediaWorkspaceMaxBytes ?? null },
       targetFetch: targetEgress(config),
+      webhookEgress: webhookEgress(config),
       sso: { resolveTxt: domainTxt(config), fetch: ssoEgress(config), operator: operatorOf(config) },
     });
     logger.info({ role }, "worker started");

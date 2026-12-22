@@ -1000,7 +1000,7 @@ export function defineRoute<
 
 /** A request the endpoint makes of one of this server's routes. */
 export interface RouteCall {
-  readonly method: "GET" | "POST" | "PATCH";
+  readonly method: "GET" | "POST" | "PATCH" | "DELETE";
   readonly path: string;
   readonly query?: Readonly<Record<string, string>>;
   readonly body?: unknown;

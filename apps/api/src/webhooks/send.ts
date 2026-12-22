@@ -49,12 +49,16 @@ const CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /(authorization|token|secret|password|passwd|api[_-]?key|signature)["']?\s*[:=]\s*\S+/gi,
 ];
 
+// Bytes that are no text become the replacement character; a character the cut would split is left out.
+const decodedUpTo = (bytes: Uint8Array): string =>
+  new TextDecoder().decode(bytes.subarray(0, EXCERPT_BYTES), { stream: bytes.length > EXCERPT_BYTES });
+
+// The excerpt is stored as text of at most 2 KiB: the database refuses a NUL, and a replacement character is longer
+// than the byte it stands for.
 function excerptOf(body: Uint8Array): string {
-  const text = Buffer.from(body.subarray(0, EXCERPT_BYTES)).toString("utf8");
-  return CREDENTIAL_PATTERNS.reduce((shown, pattern) => shown.replace(pattern, "[removed]"), text).slice(
-    0,
-    EXCERPT_BYTES,
-  );
+  const text = decodedUpTo(body).replaceAll("\u0000", "");
+  const clean = CREDENTIAL_PATTERNS.reduce((shown, pattern) => shown.replace(pattern, "[removed]"), text);
+  return decodedUpTo(Buffer.from(clean));
 }
 
 function classOfStatus(status: number): AttemptClass {
@@ -63,6 +67,10 @@ function classOfStatus(status: number): AttemptClass {
   if (status >= 400 && status < 500) return "client_error";
   return status >= 500 ? "server_error" : "unreachable";
 }
+
+// Receivers answer with codes of their own such as 999, which are no HTTP status.
+const statusOf = (status: number | undefined): { status?: number } =>
+  status === undefined || status < 100 || status > 599 ? {} : { status };
 
 /**
  * One signed request and its outcome: no redirect is followed, the answer is read up to 64 KiB, and whatever happens
@@ -86,14 +94,18 @@ export async function sendWebhook(
       timeoutMs: TOTAL_TIMEOUT_MS,
       maxBytes: MAX_ANSWER_BYTES,
     });
-    return { class: classOfStatus(answer.status), status: answer.status, excerpt: excerptOf(answer.body) };
+    return {
+      class: classOfStatus(answer.status),
+      ...statusOf(answer.status),
+      excerpt: excerptOf(answer.body),
+    };
   } catch (error) {
     if (!(error instanceof EgressError)) throw error;
     // The status says what the receiver did with the event, even when its answer is longer than what is read.
     const answered = error.class === "size_exceeded" ? error.status : undefined;
     return {
       class: answered === undefined ? OF_EGRESS[error.class] : classOfStatus(answered),
-      ...(error.status === undefined ? {} : { status: error.status }),
+      ...statusOf(error.status),
       ...(error.locationHost === undefined ? {} : { locationHost: error.locationHost }),
       excerpt: "",
     };

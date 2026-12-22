@@ -11,6 +11,18 @@ export const webhookTestEnvelopeSchema = z.strictObject({
 });
 export type WebhookTestEnvelope = z.infer<typeof webhookTestEnvelopeSchema>;
 
+// The body of one delivery. The id is the event's, the same on every attempt; the sequence counts per endpoint.
+export const webhookEnvelopeSchema = z.strictObject({
+  id: z.uuid(),
+  type: z.string(),
+  version: z.number().int().positive(),
+  created_at: z.iso.datetime(),
+  workspace_id: z.uuid(),
+  sequence: z.number().int().positive(),
+  data: z.record(z.string(), z.unknown()),
+});
+export type WebhookEnvelope = z.infer<typeof webhookEnvelopeSchema>;
+
 export function webhookTestEnvelope(input: {
   readonly id: string;
   readonly workspaceId: string;

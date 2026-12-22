@@ -23,6 +23,7 @@ const row = (change: Partial<Endpoint> = {}): Endpoint => ({
   consecutive_failures: 0,
   version: 3,
   overlap_until: null,
+  last_response: null,
   ...change,
 });
 
@@ -148,6 +149,14 @@ describe("a saved endpoint", () => {
     expect(outcome.textContent).not.toContain("Delivered");
   });
 
+  it("links each endpoint to its delivery log", async () => {
+    stubHooks({ rows: [row()] });
+    await open();
+    const link = must("webhook-log");
+    expect(link.getAttribute("href")).toBe(`/w/w1/settings/webhooks/${row().id}`);
+    expect(link.textContent).toContain(row().url);
+  });
+
   it("shows a turned off endpoint and turns it on again against the version it read", async () => {
     const calls = stubHooks({ rows: [row({ status: "disabled_failures", consecutive_failures: 20 })] });
     await open();
@@ -155,6 +164,36 @@ describe("a saved endpoint", () => {
     await press("webhook-reenable");
     expect(calls[0]).toMatchObject({ method: "PATCH", body: { enabled: true } });
     expect(calls[0]?.headers).toMatchObject({ "If-Match": '"3"', "Idempotency-Key": expect.any(String) });
+  });
+});
+
+describe("what an endpoint that is off or changing says", () => {
+  const answered = { class: "server_error", status: 503, at: "2026-12-20T10:00:00.000Z" };
+  it.each([
+    ["turned off after failures", "disabled_failures", answered, "(5xx) 503"],
+    ["turned off by a person", "disabled_by_user", { ...answered, class: "dns", status: null }, "(DNS)"],
+    ["still on", "active", answered, null],
+    ["turned off with nothing sent yet", "disabled_by_user", null, null],
+  ] as const)("shows the last response of an endpoint %s", async (_name, status, last, words) => {
+    stubHooks({ rows: [row({ status, last_response: last })] });
+    await open();
+    const shown = byId("webhook-last-response");
+    if (words === null) {
+      expect(shown).toBeNull();
+      return;
+    }
+    expect(shown?.textContent).toContain(words);
+    expect(shown?.querySelector("time")?.getAttribute("dateTime")).toBe(answered.at);
+  });
+
+  it("warns that waiting retries go to a new address", async () => {
+    stubHooks({ rows: [row()] });
+    await open();
+    await press("webhook-edit");
+    type(must("webhook-url") as HTMLInputElement, "https://new.customer.example.test/in");
+    expect(must("webhook-url-change").textContent).toContain(
+      "Retries that are waiting go to the new address.",
+    );
   });
 
   it("warns before a new address that the old secret stops at once, and keeps the address when empty", async () => {
@@ -224,7 +263,7 @@ describe("a rotation during an overlap", () => {
     await open("ar");
     await press("webhook-rotate");
     expect(dialogText()).toContain(
-      "المفتاح السري الأقدم سيتوقف الآن. أي مستقبِل ما زال يستخدمه سيرفض الأحداث حتى تضع المفتاح السري الجديد عنده.",
+      "المفتاح السري الأقدم سيتوقف الآن. أي خادم مستقبِل ما زال يستخدمه سيرفض الأحداث حتى تضع المفتاح السري الجديد عنده.",
     );
   });
 });

@@ -24,8 +24,9 @@ const BOUNDS = (ago: number) =>
    TO ((date_trunc('day', now() AT TIME ZONE 'UTC') - interval '${ago - 1} days') AT TIME ZONE 'UTC')`;
 
 const CLASSES = [
-  ["app.api_request_log", "api_request_log"],
-  ["app.api_request_log_instance", "api_request_log_instance"],
+  ["app.api_request_log", "api_request_log", "request_id"],
+  ["app.api_request_log_instance", "api_request_log_instance", "request_id"],
+  ["app.webhook_deliveries", "webhook_deliveries", "event_type"],
 ] as const;
 
 async function leafWithRow(a: Client, table: string, ago: number): Promise<void> {
@@ -33,16 +34,22 @@ async function leafWithRow(a: Client, table: string, ago: number): Promise<void>
   await a.query(`CREATE TABLE ${LEAF(table, ago)} PARTITION OF ${table} FOR VALUES ${BOUNDS(ago)}`);
   await a.query("RESET ROLE");
   const stamp = `(date_trunc('day', now() AT TIME ZONE 'UTC') - interval '${ago} days' + interval '12 hours') AT TIME ZONE 'UTC'`;
-  const owner =
-    table === "app.api_request_log"
-      ? `INSERT INTO ${table} (at, workspace_id, principal_kind, principal_id, route, method, status, duration_ms, request_id)
-           VALUES (${stamp}, '${randomUUID()}', 'user', '${randomUUID()}', '/api/v1/old', 'GET', 200, 1, 'old-${ago}')`
-      : `INSERT INTO ${table} (at, route, method, status, duration_ms, request_id)
-           VALUES (${stamp}, '/api/v1/old', 'GET', 401, 1, 'old-${ago}')`;
-  await a.query(owner);
+  const rows = {
+    "app.api_request_log": `(at, workspace_id, principal_kind, principal_id, route, method, status, duration_ms, request_id)
+      VALUES (${stamp}, '${randomUUID()}', 'user', '${randomUUID()}', '/api/v1/old', 'GET', 200, 1, 'old-${ago}')`,
+    "app.api_request_log_instance": `(at, route, method, status, duration_ms, request_id)
+      VALUES (${stamp}, '/api/v1/old', 'GET', 401, 1, 'old-${ago}')`,
+    "app.webhook_deliveries": `(event_created_at, workspace_id, endpoint_id, event_id, event_type, version, sequence,
+      data, next_attempt_at) VALUES (${stamp}, '${randomUUID()}', '${randomUUID()}', '${randomUUID()}', 'old-${ago}',
+      1, 1, '{}', now())`,
+  };
+  // The delivery row stands alone here: its endpoint is not what the purge reads.
+  await a.query("SET session_replication_role = replica");
+  await a.query(`INSERT INTO ${table} ${rows[table as keyof typeof rows]}`);
+  await a.query("SET session_replication_role = origin");
 }
 
-describe("the request log leaves", () => {
+describe("the thirty-day leaves", () => {
   it.each(CLASSES)("%s is kept thirty days by a daily partition class", async (table, klass) => {
     const found = await admin(
       async (a) =>
@@ -58,7 +65,7 @@ describe("the request log leaves", () => {
 
   it.each(CLASSES)(
     "purge_expired drops %s leaves older than thirty days and keeps the day before the limit",
-    async (table, klass) => {
+    async (table, klass, marker) => {
       await admin(async (a) => {
         await leafWithRow(a, table, 45);
         await leafWithRow(a, table, 29);
@@ -70,7 +77,7 @@ describe("the request log leaves", () => {
           (
             await a.query(
               `SELECT to_regclass('${LEAF(table, 45)}') IS NULL AS dropped, to_regclass('${LEAF(table, 29)}') IS NOT NULL AS kept,
-                 (SELECT count(*)::int FROM ${table} WHERE request_id = 'old-29') AS rows_kept`,
+                 (SELECT count(*)::int FROM ${table} WHERE ${marker} = 'old-29') AS rows_kept`,
             )
           ).rows,
       );

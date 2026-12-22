@@ -420,6 +420,7 @@ const WEBHOOK_ENDPOINTS = [
     consecutive_failures: 0,
     version: 2,
     overlap_until: "2099-12-01T10:00:00.000Z",
+    last_response: null,
   },
   {
     id: "0190a000-0000-7000-8000-0000000000b2",
@@ -429,6 +430,38 @@ const WEBHOOK_ENDPOINTS = [
     consecutive_failures: 20,
     version: 5,
     overlap_until: null,
+    last_response: { class: "server_error", status: 503, at: "2026-12-02T10:00:00.000Z" },
+  },
+];
+// One waiting attempt and one the receiver refused, with the answer it gave.
+const WEBHOOK_DELIVERIES = [
+  {
+    id: "0190a000-0000-7000-8000-0000000000d2",
+    event_id: "0190a000-0000-7000-8000-0000000000f1",
+    event_type: "operation.published",
+    sequence: 41,
+    attempt: 2,
+    status: "pending",
+    class: null,
+    response_status: null,
+    excerpt: "",
+    attempted_at: null,
+    next_attempt_at: "2026-12-02T10:00:30.000Z",
+    duration_ms: null,
+  },
+  {
+    id: "0190a000-0000-7000-8000-0000000000d1",
+    event_id: "0190a000-0000-7000-8000-0000000000f1",
+    event_type: "operation.published",
+    sequence: 41,
+    attempt: 1,
+    status: "failed",
+    class: "server_error",
+    response_status: 503,
+    excerpt: '{"error":"the queue is full, try again later"}',
+    attempted_at: "2026-12-02T10:00:00.000Z",
+    next_attempt_at: null,
+    duration_ms: 212,
   },
 ];
 const AGENT_POLICIES = [
@@ -1969,6 +2002,25 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   {
+    id: "webhook-log",
+    pattern: "/w/:ws/settings/webhooks/:id",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      const [endpoint] = WEBHOOK_ENDPOINTS;
+      const root = `/api/v1/workspaces/${context.workspace}/webhook-endpoints/${endpoint?.id}`;
+      await page.route(
+        (url) => url.pathname === root,
+        (route) => route.fulfill({ json: { data: endpoint } }),
+      );
+      await page.route(
+        (url) => url.pathname === `${root}/deliveries`,
+        (route) => route.fulfill({ json: { data: WEBHOOK_DELIVERIES, meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/webhooks/${endpoint?.id}`)(page, context);
+    },
+  },
+  {
     id: "audit",
     pattern: "/w/:ws/settings/audit",
     audience: "founder",
@@ -2515,6 +2567,15 @@ export const DIALOGS: readonly Dialog[] = [
     open: async (page) => {
       await page.getByTestId("webhook-new").click();
       await page.getByTestId("webhook-select-all").waitFor();
+      await dialog(page);
+    },
+  },
+  {
+    id: "webhook-send-again",
+    screen: "webhook-log",
+    titleId: "webhooks.log.confirm.title",
+    open: async (page) => {
+      await page.getByTestId("delivery-redeliver").first().click();
       await dialog(page);
     },
   },

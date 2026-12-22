@@ -86,6 +86,7 @@ const eventOf = (operation: string, workspace: string, kind = "published") => ({
   workspaceId: workspace,
   payload: { operation_id: operation, from: "dispatching", to: kind },
   attempts: 1,
+  createdAt: new Date().toISOString(),
 });
 const signal = () => new AbortController().signal;
 

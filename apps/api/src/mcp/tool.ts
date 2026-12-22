@@ -21,6 +21,10 @@ const TOOL_NAMES = [
   "create_posts",
   "get_workspace_context",
   "decide_approval",
+  "list_webhooks",
+  "save_webhook",
+  "delete_webhook",
+  "test_webhook",
 ] as const;
 type ToolName = (typeof TOOL_NAMES)[number];
 

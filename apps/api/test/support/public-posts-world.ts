@@ -44,6 +44,7 @@ export async function startWorld(
     /** The clock the app reads; absent, the real one. */
     now?: () => number;
     originPolicy?: FixtureOptions["originPolicy"];
+    webhooks?: FixtureOptions["webhooks"];
   } = {},
 ): Promise<World> {
   const channelManifest = o.plainLinkCounting
@@ -55,6 +56,7 @@ export async function startWorld(
     ...(o.shortenerFetch ? { shortenerFetch: o.shortenerFetch } : {}),
     ...(o.storage ? { storage: o.storage } : {}),
     ...(o.multipart ? { multipart: o.multipart } : {}),
+    ...(o.webhooks ? { webhooks: o.webhooks } : {}),
     channels: {
       providers: {
         fixture_oauth: {

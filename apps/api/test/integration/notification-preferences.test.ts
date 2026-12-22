@@ -83,6 +83,7 @@ const GROUPS = [
   "needs_check",
   "channel_access",
   "feed_stopped",
+  "webhooks",
 ];
 
 describe("the matrix of preferences", () => {

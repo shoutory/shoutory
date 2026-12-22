@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { EVENT_CATALOG, SUBSCRIBABLE_EVENTS } from "@shoutory/core/events/catalog";
 import { webhookTestEnvelope } from "@shoutory/core/events/payloads";
 import type { KeyProvider } from "@shoutory/core/keys";
@@ -23,6 +23,7 @@ import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { signedPageQuery } from "../input.js";
 import { expectedNumber } from "../posts/preconditions.js";
+import { spendSend } from "./spend.js";
 
 // The webhook endpoints of a workspace. Every route needs developers.manage and the scope Manage webhooks. A secret
 // is sealed here and shown once, in the answer of the call that made it. A rotation and a change of address need a
@@ -30,15 +31,14 @@ import { expectedNumber } from "../posts/preconditions.js";
 // answers its outcome, never the text of the receiver's answer beyond a short excerpt.
 type IpHmac = (address: string) => Buffer;
 
-const BASE = "/api/v1/workspaces/{workspace_id}/webhook-endpoints";
-const ACCESS = { workspace: "workspace_id", permission: "developers.manage" } as const;
-const ACCESS_SPLIT = { ...ACCESS, split: true } as const;
-const MAX_RETRY_SECONDS = 300;
-const SCOPE = { policy: "either", scope: "webhooks:manage", publicApi: true } as const;
+export const BASE = "/api/v1/workspaces/{workspace_id}/webhook-endpoints";
+export const ACCESS = { workspace: "workspace_id", permission: "developers.manage" } as const;
+export const ACCESS_SPLIT = { ...ACCESS, split: true } as const;
+export const SCOPE = { policy: "either", scope: "webhooks:manage", publicApi: true } as const;
 
-const uuid = z.uuid().transform((id) => id.toLowerCase());
+export const uuid = z.uuid().transform((id) => id.toLowerCase());
 const workspaceParams = z.strictObject({ workspace_id: uuid });
-const endpointParams = z.strictObject({ workspace_id: uuid, id: uuid });
+export const endpointParams = z.strictObject({ workspace_id: uuid, id: uuid });
 
 const eventList = z
   .array(z.enum(SUBSCRIBABLE_EVENTS as [string, ...string[]]))
@@ -64,6 +64,9 @@ const endpointOutput = z.object({
   overlap_until: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
+  last_response: z
+    .object({ class: z.string(), status: z.number().int().nullable(), at: z.string() })
+    .nullable(),
 });
 const withSecret = endpointOutput.partial().extend({
   id: z.string(),
@@ -85,7 +88,10 @@ const outcomeOutput = z.object({
 // An overlap that has ended is not answered: the old secret no longer works.
 const COLUMNS = `id, url, event_types, status, consecutive_failures, version, generation,
   CASE WHEN overlap_until > now() THEN overlap_until END AS overlap_until, created_at,
-  updated_at`;
+  updated_at, (SELECT json_build_object('class', d.class, 'status', d.response_code, 'at', d.attempted_at)
+    FROM app.webhook_deliveries AS d WHERE d.workspace_id = webhook_endpoints.workspace_id
+      AND d.endpoint_id = webhook_endpoints.id AND d.class IS NOT NULL
+    ORDER BY d.attempted_at DESC, d.id DESC LIMIT 1) AS last_response`;
 interface Held {
   id: string;
   url: string;
@@ -97,6 +103,7 @@ interface Held {
   overlap_until: Date | null;
   created_at: Date;
   updated_at: Date;
+  last_response: { class: string; status: number | null; at: string } | null;
 }
 
 // The address is shown without its query or fragment, where a receiver's token usually sits.
@@ -115,9 +122,13 @@ const shape = (row: Held) => ({
   overlap_until: iso(row.overlap_until),
   created_at: row.created_at.toISOString(),
   updated_at: row.updated_at.toISOString(),
+  last_response: row.last_response && {
+    ...row.last_response,
+    at: new Date(row.last_response.at).toISOString(),
+  },
 });
 
-async function held(tx: TenantTx, workspaceId: string, id: string): Promise<Held> {
+export async function held(tx: TenantTx, workspaceId: string, id: string): Promise<Held> {
   const found = await tx.query<Held>(
     `SELECT ${COLUMNS} FROM app.webhook_endpoints WHERE workspace_id = $1 AND id = $2`,
     [workspaceId, id],
@@ -173,7 +184,7 @@ async function sealedSecret(deps: Deps, tx: TenantTx, workspaceId: string, id: s
 }
 
 // A grant of a connected app never manages webhooks, whatever scope it holds: only a session and a key do.
-function notAGrant(c: Context<AppEnv>): void {
+export function notAGrant(c: Context<AppEnv>): void {
   if (c.get("apiKey")?.kind === "oauth_client") {
     throw new Refusal("forbidden", "a connected app cannot manage webhooks");
   }
@@ -447,21 +458,6 @@ function registerRotate(app: App, deps: Deps, ipHmac: IpHmac): void {
   });
 }
 
-// The bucket key is a digest, so the throttle table holds neither a workspace nor an endpoint id.
-async function spendToken(tx: TenantTx, workspaceId: string, endpointId: string): Promise<void> {
-  const key = createHash("sha256").update(`webhook_test\0${workspaceId}\0${endpointId}`).digest("hex");
-  const taken = await tx.query<{ allowed: boolean; retry_after_seconds: number }>(
-    "SELECT * FROM app.bucket_take($1, 'webhook_test', 1)",
-    [key],
-  );
-  const row = taken.rows[0];
-  if (row?.allowed !== true) {
-    throw new Refusal("too_many_requests", "too many test events", {
-      retryAfterSeconds: Math.min(Math.max(1, row?.retry_after_seconds ?? 1), MAX_RETRY_SECONDS),
-    });
-  }
-}
-
 // Signed at the moment it is sent, so the receiver's time window holds.
 function sendTestEvent(
   egress: WebhookEgress,
@@ -504,7 +500,7 @@ function registerTest(app: App, deps: Deps, ipHmac: IpHmac): void {
             details: { reason: "key_unusable" },
           });
         }
-        await spendToken(tx, scope.workspaceId, params.id);
+        await spendSend(tx, scope.workspaceId, params.id);
         return { endpoint, workspaceId: scope.workspaceId };
       });
       const attempt = await sendTestEvent(deps.egress, opened.endpoint, opened.workspaceId, params.id);

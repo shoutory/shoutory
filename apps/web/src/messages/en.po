@@ -9060,7 +9060,7 @@ msgstr "No one else can approve this post"
 
 #. js-lingui-explicit-id
 msgid "composer.refused.no_approver.meaning"
-msgstr "The approval policy has no approver other than the person who wrote it. Add another approver in the approval policy, then try again. Nothing was scheduled."
+msgstr "The approval policy has no approver besides whoever wrote this post or sent it for approval. Add another approver in the approval policy, then try again. Nothing was scheduled."
 
 #. js-lingui-explicit-id
 msgid "composer.refused.request_open.what"
@@ -9288,7 +9288,7 @@ msgstr "This request is closed."
 
 #. js-lingui-explicit-id
 msgid "approval.reason.own_post"
-msgstr "You wrote this post; another approver must review it."
+msgstr "You wrote this post or sent it for approval, so another approver must review it."
 
 #. js-lingui-explicit-id
 msgid "approval.reason.not_in_step"
@@ -14561,3 +14561,171 @@ msgstr "We could not confirm the test"
 #. js-lingui-explicit-id
 msgid "webhooks.test.unknown.meaning"
 msgstr "It may or may not have been sent. Check your receiver before you send it again."
+
+#. js-lingui-explicit-id
+msgid "webhooks.class.no_result"
+msgstr "No answer was recorded. It may have been received."
+
+#. js-lingui-explicit-id
+msgid "webhooks.class.key_unusable"
+msgstr "Nothing was sent: the signing secret could not be opened"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.log"
+msgstr "Delivery log"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.title"
+msgstr "Delivery log"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.back"
+msgstr "Back to webhooks"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.intro"
+msgstr "Attempts from the last 30 days, newest first."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.off"
+msgstr "This endpoint is off. Nothing is sent while it is off. The log is kept for 30 days."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.empty_title"
+msgstr "No deliveries yet"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.empty_body"
+msgstr "Events sent to this address appear here for 30 days."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.waiting"
+msgstr "Waiting"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.failed"
+msgstr "Failed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.cancelled"
+msgstr "Cancelled"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.unconfirmed"
+msgstr "Not confirmed"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.attempt"
+msgstr "Attempt"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.sequence"
+msgstr "Event number"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.event_id"
+msgstr "Event id"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.attempted"
+msgstr "Attempted"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.took"
+msgstr "Took <0/> ms"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.next"
+msgstr "Next try"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.answer"
+msgstr "The receiver answered:"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.send_again"
+msgstr "Send again"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.confirm.title"
+msgstr "Send this event again?"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.confirm.body"
+msgstr "One more attempt is added with the same event id. Your receiver may get the event twice."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.queued"
+msgstr "Queued. It is sent shortly."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.more_failed.what"
+msgstr "We could not load more deliveries"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.more_failed.meaning"
+msgstr "The ones above are still here."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.limit.what"
+msgstr "Too many sends"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.limit.meaning"
+msgstr "Nothing was queued. Wait a few minutes."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.refused.off"
+msgstr "This endpoint is off"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.refused.waiting"
+msgstr "This event is already waiting to be sent again"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.nothing_queued"
+msgstr "Nothing was queued."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.gone"
+msgstr "This delivery is no longer in the log"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.unknown.what"
+msgstr "We could not confirm the request"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.unknown.meaning"
+msgstr "It may or may not have been queued. Reload before you try again."
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.last_response"
+msgstr "Last response:"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.url_waiting"
+msgstr "Retries that are waiting go to the new address."
+
+#. js-lingui-explicit-id
+msgid "notices.webhook_disabled"
+msgstr "A webhook endpoint was turned off after too many failed deliveries. No events are sent to it."
+
+#. js-lingui-explicit-id
+msgid "notices.open_webhooks"
+msgstr "Open webhooks"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.webhooks"
+msgstr "Webhooks"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.guide"
+msgstr "How to verify the signature"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.delivered"
+msgstr "Delivered"

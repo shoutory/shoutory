@@ -25,6 +25,7 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "webhook_endpoint.reenabled": NONE,
   "webhook_endpoint.secret_rotated": NONE,
   "webhook_endpoint.tested": ["outcome_class", "status"],
+  "webhook_delivery.redelivered": ["delivery_id", "event_type"],
   // The name of a key is free text and is never listed.
   "api_key.created": ["scopes", "expires_at"],
   "api_key.reassigned": FROM_TO,

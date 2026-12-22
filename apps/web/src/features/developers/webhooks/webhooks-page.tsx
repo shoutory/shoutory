@@ -1,13 +1,10 @@
 import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
-import { useParams } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../../../account/use-load";
 import { useStepUp } from "../../../auth/step-up";
 import { request, requestPages } from "../../../http/client";
-import { NotFoundPage } from "../../../pages/system-pages";
 import { ConfirmChange, Listed, useHeadingFocus, useSubmissionKey } from "../../../settings/member-actions";
-import { useShellData } from "../../../shell/shell-data";
 import { Button } from "../../../ui/button";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
@@ -24,6 +21,7 @@ import {
   type Saved,
   savedSchema,
 } from "./webhooks-data";
+import { WebhooksGate } from "./webhooks-gate";
 import { OldestSecretStops, writeCopy } from "./write-copy";
 
 const listSchema = z.array(endpointSchema);
@@ -202,30 +200,9 @@ function Endpoints({ workspace }: { workspace: string }) {
 }
 
 export function WebhooksPage() {
-  const { ws } = useParams();
-  const data = useShellData();
-  if ("error" in data)
-    return (
-      <h1 className="font-heading text-2xl">
-        <Trans id="webhooks.title">Webhooks</Trans>
-      </h1>
-    );
-  const workspace = data.workspaces.find((candidate) => candidate.id === ws);
-  if (!workspace) return <NotFoundPage />;
-  if (!workspace.permissions.includes("developers.manage")) {
-    return (
-      <>
-        <h1 className="font-heading text-2xl">
-          <Trans id="webhooks.title">Webhooks</Trans>
-        </h1>
-        <p>
-          <Trans id="webhooks.need_permission">
-            You need the permission to manage developer tools to see webhooks. Ask an owner or admin of this
-            workspace.
-          </Trans>
-        </p>
-      </>
-    );
-  }
-  return <Endpoints workspace={workspace.id} />;
+  return (
+    <WebhooksGate title={<Trans id="webhooks.title">Webhooks</Trans>}>
+      {(workspace) => <Endpoints workspace={workspace} />}
+    </WebhooksGate>
+  );
 }

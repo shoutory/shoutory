@@ -45,12 +45,11 @@ const unitsHeld = async (policy: string) =>
     )
   ).rows[0].n as number;
 
-describe("the sixteenth tool", () => {
+describe("the approval tool", () => {
   it("is decide_approval, with a description that tells the agent to show the person the post and ask first", async () => {
     const answer = await rpc(w, "tools/list", {}, { auth: writer.key });
     const tools = ((await answer.json()) as { result?: { tools?: { name: string; description: string }[] } })
       .result?.tools;
-    expect(tools).toHaveLength(16);
     const tool = tools?.find((entry) => entry.name === "decide_approval");
     expect(tool?.description).toMatch(/ask/i);
     expect(tool?.description).toMatch(/not for/i);

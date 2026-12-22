@@ -110,6 +110,17 @@ describe("what is read of the answer", () => {
     expect(attempt.excerpt).not.toContain("excerpt-canary-token-1");
   });
 
+  // The excerpt is stored as text: a NUL or a half character there would fail the write and send the event again.
+  it.each([
+    ["a NUL", Buffer.from("be\u0000fore"), "before"],
+    ["a character the cut splits", Buffer.from(`a${"é".repeat(1500)}`), `a${"é".repeat(1023)}`],
+    ["bytes that are no UTF-8", Buffer.alloc(3000, 0xff), "\ufffd".repeat(682)],
+  ])("keeps at most 2 KiB of valid text of an answer with %s", async (_name, answer, kept) => {
+    handler = (_request, response) => response.writeHead(400).end(answer);
+    const attempt = await send(["127.0.0.1"]);
+    expect(attempt.excerpt).toBe(kept);
+  });
+
   it.each([
     [200, "delivered"],
     [204, "delivered"],
@@ -121,6 +132,13 @@ describe("what is read of the answer", () => {
     handler = (_request, response) => response.writeHead(status).end();
     const attempt = await send(["127.0.0.1"]);
     expect([attempt.class, attempt.status]).toEqual([expected, status]);
+  });
+
+  // The code is stored in a column that holds 100 to 599 only; another one would fail the write of the attempt.
+  it("keeps no status code of an answer outside 100 to 599", async () => {
+    handler = (_request, response) => response.writeHead(999).end();
+    const attempt = await send(["127.0.0.1"]);
+    expect([attempt.class, attempt.status]).toEqual(["server_error", undefined]);
   });
 });
 

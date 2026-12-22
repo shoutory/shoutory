@@ -117,6 +117,8 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
   channel("updated", { subscribable: true }),
   channel("disconnected", { subscribable: true }),
   ...ATTENTION,
+  // Told to people only: an endpoint never hears of one being switched off.
+  row("webhook.disabled", "notice", ["endpoint_id"], { feeds: NOTIFY }),
   // Notices that a sweep finds by itself; no outbox row announces them.
   ...["media.held", "post.draft_aging", "feed.failing", "notification_target.failing"].map((name) =>
     row(name, "notice", [], { feeds: NOTIFY, outbox: false }),

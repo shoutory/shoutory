@@ -22,6 +22,7 @@ const GROUP_IDS = [
   "needs_check",
   "channel_access",
   "feed_stopped",
+  "webhooks",
 ];
 const preferences = (digest: Record<string, unknown> = {}) => ({
   groups: GROUP_IDS.map((event_group) => ({
@@ -85,9 +86,10 @@ describe("the states of the notification settings", () => {
     expect(byId("notification-matrix")).toBeNull();
   });
 
-  it("lists the eight groups with their defaults, the web push column marked, and no digest failure", async () => {
+  it("lists the nine groups with their defaults, the web push column marked, and no digest failure", async () => {
     await open();
-    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(9);
+    expect(byId("group-webhooks")?.textContent).toContain("Webhooks");
     expect([
       switchOf("post_failed", 0).checked,
       switchOf("post_failed", 1).checked,
@@ -99,7 +101,7 @@ describe("the states of the notification settings", () => {
 
   it("opens in Arabic with the same matrix", async () => {
     await open({}, "ar");
-    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(9);
   });
 });
 
@@ -191,7 +193,7 @@ describe("the keyboard path of the notification settings", () => {
     expect(controls.length).toBeGreaterThan(24);
     expect(controls.filter((control) => control.getAttribute("tabindex") === "-1")).toEqual([]);
     const switches = [...document.querySelectorAll<HTMLInputElement>('[data-testid^="group-"] input')];
-    expect(switches).toHaveLength(24);
+    expect(switches).toHaveLength(27);
     expect(switches.filter((input) => (input.labels?.[0]?.textContent ?? "").trim() === "")).toEqual([]);
     act(() => switches[0]?.focus());
     expect(document.activeElement).toBe(switches[0]);

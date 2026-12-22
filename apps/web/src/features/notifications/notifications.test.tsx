@@ -85,8 +85,9 @@ describe("the notices page", () => {
   });
 });
 
+const home = `/w/${CONNECT_WS}`;
+
 describe("one sentence and one next step per kind", () => {
-  const home = `/w/${CONNECT_WS}`;
   it.each<[string, string, Record<string, unknown>, RegExp, string]>([
     [
       "token_expiry",
@@ -135,6 +136,7 @@ describe("one sentence and one next step per kind", () => {
       /The team chat .*Team room.* keeps failing/,
       `${home}/settings/notifications`,
     ],
+    ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
   ])("%s at level %s", async (kind, level, vars, words, href) => {
     const { host } = await visit({ notices: () => page([notice(1, { kind, level, vars })]) });
     const [row] = rows(host);

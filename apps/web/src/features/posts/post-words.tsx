@@ -519,8 +519,8 @@ function approvalWords(reason: string | undefined): { what: ReactNode; meaning: 
         what: <Trans id="composer.refused.no_approver.what">No one else can approve this post</Trans>,
         meaning: (
           <Trans id="composer.refused.no_approver.meaning">
-            The approval policy has no approver other than the person who wrote it. Add another approver in
-            the approval policy, then try again. Nothing was scheduled.
+            The approval policy has no approver besides whoever wrote this post or sent it for approval. Add
+            another approver in the approval policy, then try again. Nothing was scheduled.
           </Trans>
         ),
       };

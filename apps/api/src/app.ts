@@ -93,6 +93,7 @@ import { registerShareOpen } from "./routes/share/open.js";
 import { registerShareMedia, registerSharePreview } from "./routes/share/preview.js";
 import { registerShareView } from "./routes/share/view.js";
 import { registerUnsubscribe } from "./routes/unsubscribe.js";
+import { registerWebhookDeliveries } from "./routes/webhooks/deliveries.js";
 import { registerWebhookEndpoints } from "./routes/webhooks/endpoints.js";
 import { registerWorkspaceDataLifecycle } from "./routes/workspaces/data-lifecycle.js";
 import { registerEntitlements } from "./routes/workspaces/entitlements.js";
@@ -339,6 +340,7 @@ function registerPlanningRoutes(
       ipHmac: options.auth.ipHmac,
       egress: options.webhooks,
     });
+    registerWebhookDeliveries(app, { ipHmac: options.auth.ipHmac });
   }
 }
 

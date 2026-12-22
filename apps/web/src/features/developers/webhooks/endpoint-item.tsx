@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useState } from "react";
+import { Link } from "react-router";
 import { readZone } from "../../../account/prefs";
 import { request } from "../../../http/client";
 import { useChange, useSubmissionKey } from "../../../settings/member-actions";
@@ -9,6 +10,7 @@ import { Button } from "../../../ui/button";
 import { DirText, SrName } from "../../../ui/dir-text";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { LocalizedDateTime, LocalizedNumber } from "../../../ui/localized";
+import { classWords } from "./class-words";
 import { TestOutcome } from "./test-outcome";
 import {
   type Endpoint,
@@ -108,13 +110,34 @@ function Status({ endpoint }: { endpoint: Endpoint }) {
   );
 }
 
+// Shown for an endpoint that is off, so the person sees what the receiver last did before turning it on again.
+function LastResponse({ last }: { last: NonNullable<Endpoint["last_response"]> }) {
+  const { i18n } = useLingui();
+  return (
+    <span className="text-sm text-text-muted" data-testid="webhook-last-response">
+      <Trans id="webhooks.row.last_response">Last response:</Trans> {i18n._(classWords(last.class))}
+      {last.status === null ? null : (
+        <>
+          {" "}
+          <DirText dir="ltr">{last.status}</DirText>
+        </>
+      )}
+      {" · "}
+      <LocalizedDateTime value={new Date(last.at)} timeZone={readZone()} />
+    </span>
+  );
+}
+
 function Details({ endpoint }: { endpoint: Endpoint }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <code dir="ltr" data-testid="webhook-address" className="break-all font-medium">
+      <code dir="ltr" data-testid="webhook-address" className="max-w-full self-start break-all font-medium">
         {endpoint.url}
       </code>
       <Status endpoint={endpoint} />
+      {endpoint.status === "active" || endpoint.last_response === null ? null : (
+        <LastResponse last={endpoint.last_response} />
+      )}
       <span className="text-sm text-text-muted" data-testid="webhook-event-list">
         <DirText dir="ltr">{endpoint.event_types.join(", ")}</DirText>
       </span>
@@ -129,10 +152,18 @@ function Details({ endpoint }: { endpoint: Endpoint }) {
 }
 
 function Actions(props: Props & { test: ReturnType<typeof useTest> }) {
-  const { endpoint, test, onEdit, onRotate, onDelete } = props;
+  const { workspace, endpoint, test, onEdit, onRotate, onDelete } = props;
   const needsServer = useNeedsServer();
   return (
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap items-center gap-3">
+      <Link
+        to={`/w/${workspace}/settings/webhooks/${encodeURIComponent(endpoint.id)}`}
+        data-testid="webhook-log"
+        className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 text-link underline"
+      >
+        <Trans id="webhooks.row.log">Delivery log</Trans>
+        <SrName>{endpoint.url}</SrName>
+      </Link>
       <Button
         {...needsServer}
         busy={test.pending}

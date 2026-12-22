@@ -11,6 +11,7 @@ export const GROUPS = [
   "needs_check",
   "channel_access",
   "feed_stopped",
+  "webhooks",
 ] as const;
 export type Group = (typeof GROUPS)[number];
 export type Channel = "in_app" | "email" | "digest";

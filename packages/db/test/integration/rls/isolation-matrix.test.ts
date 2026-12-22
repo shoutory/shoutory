@@ -1177,6 +1177,17 @@ REGISTRY["app.webhook_endpoint_sequences"] = {
   seed: [sequenceRow(WA, HA), sequenceRow(WB, HB)],
   insertForB: () => sequenceRow(WB, HB),
 };
+const webhookAttemptRow = (workspace: string, endpoint: string) =>
+  `INSERT INTO app.webhook_deliveries (event_created_at, workspace_id, endpoint_id, event_id, event_type, version,
+     sequence, data, next_attempt_at)
+   VALUES (now(), '${workspace}', '${endpoint}', '${randomUUID()}', 'post.created', 1, 1, '{}', now())`;
+REGISTRY["app.webhook_deliveries"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [webhookAttemptRow(WA, HA), webhookAttemptRow(WB, HB)],
+  insertForB: () => webhookAttemptRow(WB, HB),
+};
 const deliveryRow = (workspace: string, target: string) =>
   `INSERT INTO app.notification_deliveries (workspace_id, target_id, source_outbox_id, kind, subject_id, level)
    VALUES ('${workspace}', '${target}', gen_random_uuid(), 'operation_failed', gen_random_uuid(), 'failed')`;
@@ -1320,6 +1331,7 @@ const SEED_ORDER = [
   "app.notification_targets",
   "app.webhook_endpoints",
   "app.webhook_endpoint_sequences",
+  "app.webhook_deliveries",
   "app.notification_deliveries",
   "app.idempotency_keys",
   "app.operations",

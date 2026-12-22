@@ -36,6 +36,7 @@ const NOTICE_KIND_EVENTS: Readonly<Record<string, string>> = {
   drafts_day_30: "post.draft_aging",
   feed_failing: "feed.failing",
   target_failing: "notification_target.failing",
+  webhook_disabled: "webhook.disabled",
 };
 
 // The states an operation ends in, and the ones that wait for a person: what an endpoint may hear of an operation.

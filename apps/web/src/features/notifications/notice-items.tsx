@@ -186,6 +186,12 @@ function usePostSentence() {
         });
       case "operation_missed":
         return t({ id: "notices.operation_missed", message: `A post to ${who} was not published in time.` });
+      case "webhook_disabled":
+        return t({
+          id: "notices.webhook_disabled",
+          message:
+            "A webhook endpoint was turned off after too many failed deliveries. No events are sent to it.",
+        });
       default:
         return undefined;
     }
@@ -235,7 +241,7 @@ export function useMarkAllState(unread: number | null, shown: Shown | undefined)
   return { unavailable: false, reason: undefined };
 }
 
-type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "policy" | "chat";
+type StepLabel = "channels" | "posts" | "post" | "feeds" | "request" | "policy" | "chat" | "webhooks";
 
 // The subject of a token or reconnect notice is a credential and of a post notice an operation or a variant, so a link to
 // one post comes only from a notice that names its post.
@@ -257,6 +263,8 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
       return { to: `/w/${ws}/rss`, label: "feeds" };
     case "target_failing":
       return { to: `/w/${ws}/settings/notifications`, label: "chat" };
+    case "webhook_disabled":
+      return { to: `/w/${ws}/settings/webhooks`, label: "webhooks" };
     case "approval_requested":
     case "agent_budget_request":
     case "approval_progress":
@@ -287,6 +295,7 @@ const STEP_WORDS: Record<StepLabel, React.ReactNode> = {
   request: <Trans id="notices.open_request">Open the request</Trans>,
   policy: <Trans id="notices.open_policy">Open the approval policy</Trans>,
   chat: <Trans id="notices.open_chat_settings">Open the notification settings</Trans>,
+  webhooks: <Trans id="notices.open_webhooks">Open webhooks</Trans>,
 };
 
 /** One notification: its words, its time, whether it is unread, its next step and, when it is unread, the way to mark it read. */

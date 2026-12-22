@@ -148,6 +148,7 @@ export const AUDIT_ACTIONS = [
   "user.suspended",
   "utm.preset_deleted",
   "utm.preset_saved",
+  "webhook_delivery.redelivered",
   "webhook_endpoint.changed",
   "webhook_endpoint.created",
   "webhook_endpoint.disabled",

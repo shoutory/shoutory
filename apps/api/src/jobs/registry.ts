@@ -45,6 +45,7 @@ export const PARTITION_CLASSES = [
   "outbox",
   "api_request_log",
   "api_request_log_instance",
+  "webhook_deliveries",
 ] as const;
 
 export const RETENTION_CLASSES = [
@@ -52,6 +53,7 @@ export const RETENTION_CLASSES = [
   "outbox",
   "api_request_log",
   "api_request_log_instance",
+  "webhook_deliveries",
   "email_outbox",
   "auth.session",
   "auth.verification",

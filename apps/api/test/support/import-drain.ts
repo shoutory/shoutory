@@ -85,6 +85,7 @@ export async function drainImport(fx: Fixture, steps: Steps, job: string): Promi
           workspaceId: event.workspace_id,
           payload: event.payload,
           attempts: 1,
+          createdAt: new Date().toISOString(),
         },
         new AbortController().signal,
       );

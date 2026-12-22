@@ -82,6 +82,7 @@ const BLOCKED_V4 = parseTable([
   "172.16.0.0/12",
   "192.0.0.0/24",
   "192.0.2.0/24",
+  "192.88.99.0/24",
   "192.168.0.0/16",
   "198.18.0.0/15",
   "198.51.100.0/24",
@@ -95,9 +96,13 @@ const BLOCKED_V6 = parseTable([
   "fe80::/10",
   "fec0::/10",
   "ff00::/8",
-  "2001::/32",
+  "2001::/23",
   "2001:db8::/32",
   "64:ff9b:1::/48",
+  "100::/64",
+  "100:0:0:1::/64",
+  "3fff::/20",
+  "5f00::/16",
 ]);
 // Never allowable, whatever the operator lists: link-local plus the metadata hosts of Azure, Alibaba and the IETF
 // protocol block's metadata address.

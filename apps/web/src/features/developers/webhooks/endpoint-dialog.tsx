@@ -80,7 +80,8 @@ function AddressField({
           <Trans id="webhooks.form.url_change">
             A new address gets a new secret, shown once. The old secret stops working at once, with no
             overlap.
-          </Trans>
+          </Trans>{" "}
+          <Trans id="webhooks.form.url_waiting">Retries that are waiting go to the new address.</Trans>
         </p>
       ) : null}
     </>

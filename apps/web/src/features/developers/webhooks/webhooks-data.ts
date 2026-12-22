@@ -9,6 +9,7 @@ export const endpointSchema = z.object({
   consecutive_failures: z.number(),
   version: z.number(),
   overlap_until: z.string().nullable(),
+  last_response: z.object({ class: z.string(), status: z.number().nullable(), at: z.string() }).nullable(),
 });
 export type Endpoint = z.infer<typeof endpointSchema>;
 

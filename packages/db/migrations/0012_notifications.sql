@@ -649,6 +649,8 @@ DECLARE
   to_admins boolean := false;
   to_candidates boolean := false;
   to_owners boolean := false; -- everyone holding the admin codes, an organization admin included
+  to_developers boolean := false;
+  endpoint_id uuid := CASE WHEN p_payload ->> 'endpoint_id' ~ shape THEN (p_payload ->> 'endpoint_id')::uuid END;
   subject uuid;
   made_kind text;
   made_level text;
@@ -664,10 +666,18 @@ BEGIN
      OR p_type NOT IN ('approval.requested', 'approval.decided', 'approval.undone', 'approval.admission_blocked',
        'approval.grant_revoked', 'approval.invalidated', 'approval.manifest_changed', 'approval.withdrawn',
        'approval.no_eligible_approver', 'operation.failed', 'operation.late_evidence', 'operation.missed',
-       'post.edit_failed', 'post.delete_failed') THEN
+       'post.edit_failed', 'post.delete_failed', 'webhook.disabled') THEN
     RAISE EXCEPTION 'notification_fan_out: the type, the row or the payload is not valid' USING ERRCODE = '22023';
   END IF;
-  IF p_type LIKE 'operation.%' OR p_type IN ('post.edit_failed', 'post.delete_failed') THEN
+  IF p_type = 'webhook.disabled' THEN
+    SELECT e.id INTO subject FROM app.webhook_endpoints AS e WHERE e.workspace_id = p_ws AND e.id = endpoint_id;
+    IF FOUND THEN
+      made_kind := 'webhook_disabled';
+      made_level := 'disabled';
+      to_author := false;
+      to_developers := true;
+    END IF;
+  ELSIF p_type LIKE 'operation.%' OR p_type IN ('post.edit_failed', 'post.delete_failed') THEN
     SELECT o.id, o.variant_id, v.post_id, left(o.reason_code, 64) AS reason_code, c.display_name INTO op
       FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
@@ -762,6 +772,10 @@ BEGIN
     recipients := ARRAY(SELECT m.user_id FROM app.workspace_members AS m
       WHERE m.workspace_id = p_ws AND m.status = 'active'
         AND app.admin_codes() <@ app.member_permissions(p_ws, m.user_id));
+  ELSIF to_developers THEN
+    recipients := ARRAY(SELECT m.user_id FROM app.workspace_members AS m
+      WHERE m.workspace_id = p_ws AND m.status = 'active'
+        AND 'developers.manage' = ANY (app.member_permissions(p_ws, m.user_id)));
   ELSIF to_candidates THEN
     SELECT e INTO step FROM jsonb_array_elements(req.step_plan) AS e WHERE (e ->> 'step_no')::integer = req.current_step;
     barred := app.approval_barred(p_ws, post, CASE WHEN req.kind IN ('edit', 'delete') THEN req.requested_by
@@ -878,7 +892,7 @@ BEGIN
     RAISE EXCEPTION 'notification_preference: refused' USING ERRCODE = '42501';
   END IF;
   IF p_group IS NULL OR p_group NOT IN ('approval_requests', 'approval_results', 'post_failed', 'post_missed',
-       'post_held', 'needs_check', 'channel_access', 'feed_stopped')
+       'post_held', 'needs_check', 'channel_access', 'feed_stopped', 'webhooks')
      OR p_channel IS NULL OR p_channel NOT IN ('in_app', 'email', 'digest') OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'notification_preference: the group, the channel or the switch is not valid'
       USING ERRCODE = '22023';
@@ -930,7 +944,7 @@ BEGIN
       FROM (SELECT k.event_group, bool_and(k.default_in_app) AS d_in_app, bool_and(k.default_email) AS d_email,
           bool_and(k.default_digest) AS d_digest FROM app.notification_kind_groups AS k GROUP BY k.event_group) AS g
       ORDER BY array_position(ARRAY['approval_requests', 'approval_results', 'post_failed', 'post_missed',
-        'post_held', 'needs_check', 'channel_access', 'feed_stopped'], g.event_group);
+        'post_held', 'needs_check', 'channel_access', 'feed_stopped', 'webhooks'], g.event_group);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -1144,7 +1158,7 @@ CREATE TABLE app.notification_kind_groups (
     default_in_app boolean NOT NULL,
     default_email boolean NOT NULL,
     default_digest boolean NOT NULL,
-    CONSTRAINT notification_kind_groups_event_group_check CHECK ((event_group = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text])))
+    CONSTRAINT notification_kind_groups_event_group_check CHECK ((event_group = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text])))
 );
 
 ALTER TABLE ONLY app.notification_kind_groups FORCE ROW LEVEL SECURITY;
@@ -1167,7 +1181,7 @@ CREATE TABLE app.notification_preferences (
     CONSTRAINT notification_preferences_check2 CHECK (((event_type <> 'digest_schedule'::text) OR (channel = 'digest'::text))),
     CONSTRAINT notification_preferences_digest_frequency_check CHECK ((digest_frequency = ANY (ARRAY['daily'::text, 'weekly'::text]))),
     CONSTRAINT notification_preferences_digest_tz_check CHECK (((char_length(digest_tz) >= 1) AND (char_length(digest_tz) <= 64))),
-    CONSTRAINT notification_preferences_event_type_check CHECK ((event_type = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'digest_schedule'::text])))
+    CONSTRAINT notification_preferences_event_type_check CHECK ((event_type = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text, 'digest_schedule'::text])))
 );
 
 ALTER TABLE ONLY app.notification_preferences FORCE ROW LEVEL SECURITY;
@@ -1195,7 +1209,7 @@ CREATE TABLE app.notification_targets (
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     CONSTRAINT notification_targets_consecutive_failures_check CHECK ((consecutive_failures >= 0)),
-    CONSTRAINT notification_targets_event_groups_check CHECK ((event_groups <@ ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text])),
+    CONSTRAINT notification_targets_event_groups_check CHECK ((event_groups <@ ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text])),
     CONSTRAINT notification_targets_generation_check CHECK ((generation >= 1)),
     CONSTRAINT notification_targets_kind_check CHECK ((kind = ANY (ARRAY['slack'::text, 'discord'::text, 'telegram'::text]))),
     CONSTRAINT notification_targets_last_error_code_check CHECK ((last_error_code ~ '^[a-z_]{1,40}$'::text)),
@@ -1220,7 +1234,7 @@ CREATE TABLE app.notifications (
     source_outbox_id uuid,
     xid xid8,
     in_app boolean DEFAULT true NOT NULL,
-    CONSTRAINT notifications_kind_check CHECK ((kind = ANY (ARRAY['token_expiry'::text, 'reconnect_deadline'::text, 'needs_human'::text, 'unverified'::text, 'held_media'::text, 'drafts_day_30'::text, 'feed_failing'::text, 'approval_requested'::text, 'agent_budget_request'::text, 'approval_progress'::text, 'approval_approved'::text, 'approval_rejected'::text, 'approval_changes_requested'::text, 'approval_undone'::text, 'approval_blocked'::text, 'approval_grant_revoked'::text, 'approval_invalidated'::text, 'approval_manifest_changed'::text, 'approval_withdrawn'::text, 'approval_no_approver'::text, 'operation_failed'::text, 'operation_late_evidence'::text, 'operation_missed'::text, 'target_failing'::text]))),
+    CONSTRAINT notifications_kind_check CHECK ((kind = ANY (ARRAY['token_expiry'::text, 'reconnect_deadline'::text, 'needs_human'::text, 'unverified'::text, 'held_media'::text, 'drafts_day_30'::text, 'feed_failing'::text, 'approval_requested'::text, 'agent_budget_request'::text, 'approval_progress'::text, 'approval_approved'::text, 'approval_rejected'::text, 'approval_changes_requested'::text, 'approval_undone'::text, 'approval_blocked'::text, 'approval_grant_revoked'::text, 'approval_invalidated'::text, 'approval_manifest_changed'::text, 'approval_withdrawn'::text, 'approval_no_approver'::text, 'operation_failed'::text, 'operation_late_evidence'::text, 'operation_missed'::text, 'target_failing'::text, 'webhook_disabled'::text]))),
     CONSTRAINT notifications_level_check CHECK (((char_length(level) >= 1) AND (char_length(level) <= 16))),
     CONSTRAINT notifications_vars_check CHECK (((jsonb_typeof(vars) = 'object'::text) AND (octet_length((vars)::text) <= 2048)))
 );

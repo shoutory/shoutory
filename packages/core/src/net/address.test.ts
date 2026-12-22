@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { cidrContains, isBlockedAddress, isMetadataOrLinkLocal, parseCidr } from "./address.js";
 
+// The last four are the first addresses past a refused range.
+const PUBLIC = [
+  "8.8.8.8",
+  "1.1.1.1",
+  "2606:4700:4700::1111",
+  "::ffff:8.8.8.8",
+  "64:ff9b::808:808",
+  "100:0:0:2::1",
+  "2001:200::1",
+  "3fff:1000::1",
+  "192.88.100.1",
+];
+
 describe("the shared address classifier", () => {
   it.each([
     ["unspecified v4", "0.0.0.0"],
@@ -37,16 +50,19 @@ describe("the shared address classifier", () => {
     ["site-local multicast v6", "ff05::2"],
     ["Teredo", "2001:0:4136:e378:8000:63bf:3fff:fdd2"],
     ["NAT64 local-use prefix", "64:ff9b:1::1"],
+    ["discard-only", "100::1"],
+    ["dummy prefix", "100:0:0:1::1"],
+    ["IETF protocol block past Teredo", "2001:1ff::1"],
+    ["documentation 3fff::/20", "3fff:fff::1"],
+    ["segment routing", "5f00::1"],
+    ["the old 6to4 relay anycast", "192.88.99.1"],
   ])("refuses %s (%s)", (_name, address) => {
     expect(isBlockedAddress(address)).toBe(true);
   });
 
-  it.each(["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"])(
-    "lets the public address %s through",
-    (address) => {
-      expect(isBlockedAddress(address)).toBe(false);
-    },
-  );
+  it.each(PUBLIC)("lets the public address %s through", (address) => {
+    expect(isBlockedAddress(address)).toBe(false);
+  });
 });
 
 describe("the metadata check and the CIDR parser", () => {

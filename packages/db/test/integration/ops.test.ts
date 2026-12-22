@@ -27,7 +27,13 @@ const FUTURE_LEAVES = `
     AND substring(pg_get_expr(leaf.relpartbound, leaf.oid) FROM 'FROM \\(''([^'']+)''')::timestamptz > now()`;
 
 describe("ensure_partitions", () => {
-  it.each(["app.outbox", "app.audit_logs", "app.api_request_log", "app.api_request_log_instance"])(
+  it.each([
+    "app.outbox",
+    "app.audit_logs",
+    "app.api_request_log",
+    "app.api_request_log_instance",
+    "app.webhook_deliveries",
+  ])(
     "%s regains three future leaves, no DEFAULT partition, and each leaf keeps row security",
     async (parent) => {
       await admin(async (a) => {
@@ -106,6 +112,7 @@ const RETAINED = [
   ["app.digest_runs", "app.digest_runs"],
   ["app.api_request_log", "api_request_log"],
   ["app.api_request_log_instance", "api_request_log_instance"],
+  ["app.webhook_deliveries", "webhook_deliveries"],
 ] as const;
 
 describe("a row dated past the last leaf", () => {

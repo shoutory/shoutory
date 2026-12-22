@@ -16,5 +16,6 @@ export function useGroupNames(): Record<Group, string> {
     needs_check: t({ id: "settings.notifications.group.needs_check", message: "Items that need a check" }),
     channel_access: t({ id: "settings.notifications.group.channel_access", message: "Channel access" }),
     feed_stopped: t({ id: "settings.notifications.group.feed_stopped", message: "Feeds that stopped" }),
+    webhooks: t({ id: "settings.notifications.group.webhooks", message: "Webhooks" }),
   };
 }

@@ -86,6 +86,7 @@ const event = (job: string, workspaceId: string | null = ws, rowNo = 1) => ({
   workspaceId,
   payload: { job_id: job, row_no: rowNo },
   attempts: 1,
+  createdAt: new Date().toISOString(),
 });
 const run = (
   job: string,

@@ -97,10 +97,10 @@ describe("what the request shows", () => {
     }
   });
 
-  it("says why the author cannot approve their own post", async () => {
+  it("says why neither the writer nor the sender can approve the post", async () => {
     await open(requestView({ can_decide: false, decide_reason: "own_post" }));
     expect(pressed("approval-approve")).toBe(true);
-    expect(text()).toContain("You wrote this post");
+    expect(text()).toContain("You wrote this post or sent it for approval");
   });
 
   it("offers withdraw only when the server says the member may", async () => {

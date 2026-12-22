@@ -8,6 +8,8 @@ interface OutboxEvent {
   readonly workspaceId: string | null;
   readonly payload: unknown;
   readonly attempts: number;
+  /** When the row was written, as the database prints it. */
+  readonly createdAt: string;
 }
 // The signal aborts when the handler has run too long: it must stop its work then, since the row is no longer its to end.
 export type OutboxHandlers = Readonly<
@@ -206,6 +208,7 @@ async function deliver(
       workspaceId: row.workspace_id,
       payload: row.payload,
       attempts: row.attempts,
+      createdAt: row.created_at,
     };
     await runWithin(handler, event, handlerTimeoutMs, controller);
   } catch (error) {

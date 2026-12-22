@@ -230,6 +230,7 @@ const NEW_LIMITS: [string, number, number][] = [
   ["oauth_register_ip", 10, 3600],
   ["oauth_register_global", 200, 3600],
   ["webhook_test", 10, 300],
+  ["webhook_workspace", 60, 300],
 ];
 
 describe("bucket_policy and the new scopes", () => {

@@ -356,7 +356,7 @@ describe("what the server refuses", () => {
       "an approval policy that only the author could satisfy",
       () => refusal("conflict", 409, { reason: "no_eligible_approver" }),
       "schedule-failure",
-      "No one else can approve this post",
+      "no approver besides whoever wrote this post or sent it for approval",
     ],
     [
       "a post that already waits for approval",

@@ -142,6 +142,7 @@ INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, def
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('reconnect_deadline', 'channel_access', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('feed_failing', 'feed_stopped', true, false, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('target_failing', 'channel_access', true, true, false);
+INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('webhook_disabled', 'webhooks', true, true, false);
 
 ALTER TABLE ONLY app.notification_kind_groups FORCE ROW LEVEL SECURITY;
 

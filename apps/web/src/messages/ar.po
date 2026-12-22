@@ -9060,7 +9060,7 @@ msgstr "لا أحد آخر يستطيع الموافقة على هذا المن�
 
 #. js-lingui-explicit-id
 msgid "composer.refused.no_approver.meaning"
-msgstr "سياسة الموافقة لا تضم معتمدًا غير كاتب المنشور. أضف معتمدًا آخر في سياسة الموافقة ثم حاول مرة أخرى. لم تتم جدولة أي شيء."
+msgstr "سياسة الموافقة لا تضم معتمدًا غير من كتب هذا المنشور أو أرسله للموافقة. أضف معتمدًا آخر في سياسة الموافقة ثم حاول مرة أخرى. لم تتم جدولة أي شيء."
 
 #. js-lingui-explicit-id
 msgid "composer.refused.request_open.what"
@@ -9288,7 +9288,7 @@ msgstr "هذا الطلب مغلق."
 
 #. js-lingui-explicit-id
 msgid "approval.reason.own_post"
-msgstr "أنت كتبت هذا المنشور؛ يجب أن يراجعه موافق آخر."
+msgstr "أنت كتبت هذا المنشور أو أرسلته للموافقة، لذا يجب أن يراجعه موافق آخر."
 
 #. js-lingui-explicit-id
 msgid "approval.reason.not_in_step"
@@ -14480,7 +14480,7 @@ msgstr "يُعرض مفتاح سري جديد مرة واحدة. ويظل الق
 
 #. js-lingui-explicit-id
 msgid "webhooks.rotate.oldest_stops"
-msgstr "المفتاح السري الأقدم سيتوقف الآن. أي مستقبِل ما زال يستخدمه سيرفض الأحداث حتى تضع المفتاح السري الجديد عنده."
+msgstr "المفتاح السري الأقدم سيتوقف الآن. أي خادم مستقبِل ما زال يستخدمه سيرفض الأحداث حتى تضع المفتاح السري الجديد عنده."
 
 #. js-lingui-explicit-id
 msgid "webhooks.delete.title"
@@ -14559,3 +14559,171 @@ msgstr "تعذّر التأكد من الاختبار"
 #. js-lingui-explicit-id
 msgid "webhooks.test.unknown.meaning"
 msgstr "ربما أُرسل وربما لم يُرسل. راجع الخادم المستقبِل قبل إرساله مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "webhooks.class.no_result"
+msgstr "لم يُسجَّل أي رد. ربما وصل الحدث."
+
+#. js-lingui-explicit-id
+msgid "webhooks.class.key_unusable"
+msgstr "لم يُرسل شيء: تعذّر فتح المفتاح السري للتوقيع"
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.log"
+msgstr "سجل التسليم"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.title"
+msgstr "سجل التسليم"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.back"
+msgstr "العودة إلى الويبهوك"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.intro"
+msgstr "محاولات آخر 30 يومًا، الأحدث أولًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.off"
+msgstr "نقطة الاستقبال هذه متوقفة. لا يُرسل شيء أثناء توقفها، ويُحتفظ بالسجل 30 يومًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.empty_title"
+msgstr "لا توجد عمليات تسليم بعد"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.empty_body"
+msgstr "تظهر هنا الأحداث المرسلة إلى هذا العنوان لمدة 30 يومًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.waiting"
+msgstr "في الانتظار"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.failed"
+msgstr "فشلت"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.cancelled"
+msgstr "أُلغيت"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.unconfirmed"
+msgstr "غير مؤكدة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.attempt"
+msgstr "المحاولة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.sequence"
+msgstr "رقم الحدث"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.event_id"
+msgstr "معرّف الحدث"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.attempted"
+msgstr "وقت المحاولة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.took"
+msgstr "استغرقت <0/> ملّي ثانية"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.next"
+msgstr "المحاولة التالية"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.answer"
+msgstr "رد الخادم المستقبِل:"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.send_again"
+msgstr "إرسال مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.confirm.title"
+msgstr "إرسال هذا الحدث مرة أخرى؟"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.confirm.body"
+msgstr "ستُضاف محاولة أخرى بمعرّف الحدث نفسه، وقد يصل الحدث إلى الخادم المستقبِل مرتين."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.queued"
+msgstr "أُضيف إلى قائمة الانتظار وسيُرسل قريبًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.more_failed.what"
+msgstr "تعذّر تحميل المزيد"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.more_failed.meaning"
+msgstr "ما ظهر أعلاه ما زال موجودًا."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.limit.what"
+msgstr "عمليات إرسال كثيرة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.limit.meaning"
+msgstr "لم يُضف شيء. انتظر بضع دقائق."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.refused.off"
+msgstr "نقطة الاستقبال هذه متوقفة"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.refused.waiting"
+msgstr "هذا الحدث ينتظر بالفعل إرساله مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.nothing_queued"
+msgstr "لم يُضف شيء."
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.gone"
+msgstr "لم تعد هذه المحاولة في السجل"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.unknown.what"
+msgstr "تعذّر تأكيد الطلب"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.unknown.meaning"
+msgstr "ربما أُضيف وربما لا. أعد التحميل قبل المحاولة مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "webhooks.row.last_response"
+msgstr "آخر رد:"
+
+#. js-lingui-explicit-id
+msgid "webhooks.form.url_waiting"
+msgstr "المحاولات المنتظرة ستُرسل إلى العنوان الجديد."
+
+#. js-lingui-explicit-id
+msgid "notices.webhook_disabled"
+msgstr "أُوقفت إحدى نقاط استقبال الويبهوك بعد إخفاقات كثيرة. لا تُرسل إليها أي أحداث."
+
+#. js-lingui-explicit-id
+msgid "notices.open_webhooks"
+msgstr "فتح الويبهوك"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.group.webhooks"
+msgstr "الويبهوك"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.guide"
+msgstr "كيفية التحقق من التوقيع"
+
+#. js-lingui-explicit-id
+msgid "webhooks.log.delivered"
+msgstr "وصلت"

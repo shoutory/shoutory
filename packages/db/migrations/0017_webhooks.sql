@@ -285,6 +285,13 @@ BEGIN
         version = e.version + 1, updated_at = clock_timestamp()
       WHERE e.workspace_id = p_ws AND e.id = p_id RETURNING e.version INTO new_version;
   END IF;
+  -- An attempt already being sent keeps its row, so its result is still recorded, but it leaves the schedule: nothing
+  -- of an event from before follows it, also when the endpoint is on again by then.
+  IF disabling THEN
+    UPDATE app.webhook_deliveries AS d SET status = CASE WHEN d.claim IS NULL THEN 'cancelled' ELSE d.status END,
+        next_attempt_at = CASE WHEN d.claim IS NOT NULL THEN d.next_attempt_at END, automatic_step = NULL
+      WHERE d.workspace_id = p_ws AND d.endpoint_id = p_id AND d.status = 'pending';
+  END IF;
   IF moved OR listed THEN
     PERFORM app.audit_append(p_ws, app.org(), actor, app.principal_id()::text, 'webhook_endpoint.changed',
       'webhook_endpoint', p_id::text, p_request_id, p_ip,
@@ -610,6 +617,357 @@ GRANT ALL ON FUNCTION app.webhook_previous_secrets_reseal_write(p_id uuid, p_gen
 
 RESET ROLE;
 
+-- The table below belongs to the definer role, which needs this to point its foreign key at the endpoints.
+GRANT REFERENCES ON TABLE app.webhook_endpoints TO shoutory_definer;
+
+SET ROLE shoutory_definer;
+
+-- One row per attempt, planned or made. Partitioned by the event's date, so a late retry goes with its event.
+CREATE TABLE app.webhook_deliveries (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    event_created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    workspace_id uuid NOT NULL,
+    endpoint_id uuid NOT NULL,
+    event_id uuid NOT NULL,
+    event_type text NOT NULL,
+    version integer NOT NULL,
+    sequence bigint NOT NULL,
+    data jsonb NOT NULL,
+    attempt integer DEFAULT 1 NOT NULL,
+    -- The place of an automatic attempt in the retry schedule; null for one a person asked for.
+    automatic_step integer,
+    claim uuid,
+    claim_expires_at timestamp with time zone,
+    status text DEFAULT 'pending' NOT NULL,
+    class text,
+    response_code integer,
+    response_excerpt text DEFAULT '' NOT NULL,
+    attempted_at timestamp with time zone,
+    duration_ms integer,
+    next_attempt_at timestamp with time zone,
+    CONSTRAINT webhook_deliveries_pkey PRIMARY KEY (workspace_id, id, event_created_at),
+    CONSTRAINT webhook_deliveries_attempt_key UNIQUE (workspace_id, endpoint_id, event_id, attempt, event_created_at),
+    CONSTRAINT webhook_deliveries_endpoint_fkey FOREIGN KEY (workspace_id, endpoint_id)
+      REFERENCES app.webhook_endpoints(workspace_id, id) ON DELETE CASCADE,
+    CONSTRAINT webhook_deliveries_sequence_check CHECK ((sequence >= 1)),
+    CONSTRAINT webhook_deliveries_attempt_check CHECK ((attempt >= 1)),
+    CONSTRAINT webhook_deliveries_automatic_step_check CHECK (((automatic_step IS NULL) OR ((automatic_step >= 1) AND (automatic_step <= 7)))),
+    CONSTRAINT webhook_deliveries_claim_check CHECK (((claim IS NULL) = (claim_expires_at IS NULL))),
+    CONSTRAINT webhook_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'delivered'::text, 'failed'::text, 'cancelled'::text]))),
+    CONSTRAINT webhook_deliveries_class_check CHECK (((class IS NULL) OR (class = ANY (ARRAY['delivered'::text, 'redirect'::text, 'client_error'::text, 'server_error'::text, 'timeout'::text, 'tls'::text, 'dns'::text, 'refused'::text, 'blocked'::text, 'too_large'::text, 'unreachable'::text, 'no_result'::text, 'key_unusable'::text])))),
+    CONSTRAINT webhook_deliveries_response_code_check CHECK (((response_code IS NULL) OR ((response_code >= 100) AND (response_code <= 599)))),
+    CONSTRAINT webhook_deliveries_response_excerpt_check CHECK ((octet_length(response_excerpt) <= 2048)),
+    CONSTRAINT webhook_deliveries_duration_check CHECK (((duration_ms IS NULL) OR (duration_ms >= 0))),
+    CONSTRAINT webhook_deliveries_waiting_check CHECK (((status = 'pending'::text) = (next_attempt_at IS NOT NULL)))
+)
+PARTITION BY RANGE (event_created_at);
+
+ALTER TABLE ONLY app.webhook_deliveries FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.webhook_deliveries ENABLE ROW LEVEL SECURITY;
+
+-- An endpoint's waiting rows in the order they are sent, and the few of them that are leased.
+CREATE INDEX webhook_deliveries_waiting_idx ON app.webhook_deliveries (endpoint_id, next_attempt_at, sequence, id) WHERE (status = 'pending'::text);
+
+CREATE INDEX webhook_deliveries_leased_idx ON app.webhook_deliveries (endpoint_id, claim_expires_at) WHERE (status = 'pending'::text AND claim IS NOT NULL);
+
+CREATE INDEX webhook_deliveries_endpoint_idx ON app.webhook_deliveries (endpoint_id, event_created_at, id);
+
+-- An endpoint's last answer.
+CREATE INDEX webhook_deliveries_answered_idx ON app.webhook_deliveries (endpoint_id, attempted_at, id) WHERE (class IS NOT NULL);
+
+CREATE POLICY portal_restrictive ON app.webhook_deliveries AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.webhook_deliveries FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
+
+GRANT SELECT(id, event_created_at, workspace_id, endpoint_id, event_id, event_type, version, sequence, attempt, automatic_step, status, class, response_code, response_excerpt, attempted_at, duration_ms, next_attempt_at) ON TABLE app.webhook_deliveries TO shoutory_app;
+
+-- One first attempt per subscribed endpoint of the event's workspace. A replay finds the row and takes no sequence.
+CREATE FUNCTION app.webhook_fanout(p_ws uuid, p_event uuid, p_type text, p_data jsonb, p_event_at timestamp with time zone, p_now timestamp with time zone) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  type_version integer;
+  stored jsonb := p_data;
+  about jsonb;
+  endpoint uuid;
+  seq bigint;
+  made integer := 0;
+BEGIN
+  PERFORM app.ledger_caller();
+  PERFORM set_config('app.job_purpose', 'webhook_fanout', true);
+  SELECT t.version INTO type_version FROM app.webhook_event_types AS t WHERE t.code = p_type;
+  IF type_version IS NULL OR NOT EXISTS (SELECT 1 FROM app.workspaces AS w
+      JOIN app.organizations AS o ON o.id = w.organization_id
+      WHERE w.id = p_ws AND w.deletion_requested_at IS NULL AND o.deletion_requested_at IS NULL) THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 0;
+  END IF;
+  -- An operation's own event names only the operation, so what a receiver can act on is read from it here.
+  IF p_data ? 'operation_id' THEN
+    SELECT jsonb_strip_nulls(jsonb_build_object('post_id', v.post_id, 'variant_id', op.variant_id,
+        'channel_id', op.channel_id, 'reason', op.reason_code)) INTO about
+      FROM app.operations AS op
+      LEFT JOIN app.post_variants AS v ON v.workspace_id = op.workspace_id AND v.id = op.variant_id
+      WHERE op.workspace_id = p_ws AND op.id = (p_data ->> 'operation_id')::uuid;
+    stored := coalesce(about, '{}'::jsonb) || p_data;
+  END IF;
+  FOR endpoint IN SELECT e.id FROM app.webhook_endpoints AS e
+      WHERE e.workspace_id = p_ws AND e.status = 'active' AND p_type = ANY (e.event_types)
+      ORDER BY e.id FOR KEY SHARE LOOP
+    SELECT s.next_seq INTO seq FROM app.webhook_endpoint_sequences AS s
+      WHERE s.workspace_id = p_ws AND s.endpoint_id = endpoint FOR UPDATE;
+    CONTINUE WHEN EXISTS (SELECT 1 FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws
+      AND d.endpoint_id = endpoint AND d.event_id = p_event AND d.attempt = 1 AND d.event_created_at = p_event_at);
+    UPDATE app.webhook_endpoint_sequences AS s SET next_seq = seq + 1
+      WHERE s.workspace_id = p_ws AND s.endpoint_id = endpoint;
+    INSERT INTO app.webhook_deliveries (event_created_at, workspace_id, endpoint_id, event_id, event_type, version,
+        sequence, data, automatic_step, next_attempt_at)
+      VALUES (p_event_at, p_ws, endpoint, p_event, p_type, type_version, seq, stored, 1, p_now);
+    made := made + 1;
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN made;
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.webhook_fanout(p_ws uuid, p_event uuid, p_type text, p_data jsonb, p_event_at timestamp with time zone, p_now timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.webhook_fanout(p_ws uuid, p_event uuid, p_type text, p_data jsonb, p_event_at timestamp with time zone, p_now timestamp with time zone) TO shoutory_worker;
+
+-- Gives the caller the attempts it must now send, and those whose sender's lease lapsed, which it only records. Each
+-- gets a new claim, so a sender that comes back late can write nothing. At most four of an endpoint's attempts are
+-- leased at once.
+CREATE FUNCTION app.webhook_delivery_claim(p_now timestamp with time zone, p_limit integer)
+    RETURNS TABLE(id uuid, workspace_id uuid, endpoint_id uuid, event_id uuid, event_type text, version integer, sequence bigint, data jsonb, claim uuid, event_created_at timestamp with time zone, lapsed boolean)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  locked uuid[];
+  closing uuid[];
+BEGIN
+  PERFORM app.ledger_caller();
+  IF p_now IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'webhook_delivery_claim refuses this time or limit' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'webhook_delivery_claim', true);
+  -- A backlog is never read through: the endpoints that have waiting rows are found by stepping from one to the next
+  -- in the index, and each is then asked for its oldest row and its oldest due one.
+  SELECT coalesce(array_agg(x.id), ARRAY[]::uuid[]) INTO locked FROM (
+    WITH RECURSIVE waiting (endpoint_id) AS (
+      (SELECT d.endpoint_id FROM app.webhook_deliveries AS d WHERE d.status = 'pending'
+        ORDER BY d.endpoint_id LIMIT 1)
+      UNION ALL
+      SELECT (SELECT d.endpoint_id FROM app.webhook_deliveries AS d
+          WHERE d.status = 'pending' AND d.endpoint_id > w.endpoint_id ORDER BY d.endpoint_id LIMIT 1)
+        FROM waiting AS w WHERE w.endpoint_id IS NOT NULL
+    )
+    SELECT e.id FROM waiting AS w
+      JOIN app.webhook_endpoints AS e ON e.id = w.endpoint_id
+      CROSS JOIN LATERAL (SELECT d.next_attempt_at FROM app.webhook_deliveries AS d
+        WHERE d.endpoint_id = e.id AND d.status = 'pending' ORDER BY d.next_attempt_at LIMIT 1) AS oldest
+      WHERE (SELECT d.id FROM app.webhook_deliveries AS d
+          WHERE d.endpoint_id = e.id AND d.status = 'pending' AND d.next_attempt_at <= p_now
+            AND (d.claim IS NULL OR d.claim_expires_at <= p_now)
+          ORDER BY d.next_attempt_at LIMIT 1) IS NOT NULL
+        AND (SELECT count(*) FROM app.webhook_deliveries AS l WHERE l.endpoint_id = e.id AND l.status = 'pending'
+          AND l.claim IS NOT NULL AND l.claim_expires_at > p_now) < 4
+      ORDER BY oldest.next_attempt_at
+      LIMIT p_limit FOR NO KEY UPDATE OF e SKIP LOCKED) AS x;
+  -- Nothing is sent for a workspace that is being deleted: a row that comes due meanwhile is cancelled, and one that
+  -- is not yet due waits for a restore.
+  SELECT coalesce(array_agg(e.id), ARRAY[]::uuid[]) INTO closing
+    FROM app.webhook_endpoints AS e
+    JOIN app.workspaces AS w ON w.id = e.workspace_id
+    JOIN app.organizations AS o ON o.id = w.organization_id
+    WHERE e.id = ANY (locked) AND (w.deletion_requested_at IS NOT NULL OR o.deletion_requested_at IS NOT NULL);
+  UPDATE app.webhook_deliveries AS d SET status = 'cancelled', next_attempt_at = NULL
+    WHERE d.endpoint_id = ANY (closing) AND d.status = 'pending' AND d.next_attempt_at <= p_now AND d.claim IS NULL;
+  RETURN QUERY
+    WITH picked AS (
+      SELECT due.* FROM app.webhook_endpoints AS e
+        CROSS JOIN LATERAL (SELECT count(*)::integer AS live FROM app.webhook_deliveries AS l
+          WHERE l.endpoint_id = e.id AND l.status = 'pending' AND l.claim IS NOT NULL
+            AND l.claim_expires_at > p_now) AS leases
+        CROSS JOIN LATERAL (SELECT d.id, d.workspace_id, d.event_created_at, d.next_attempt_at,
+            d.claim IS NOT NULL AS lapsed
+          FROM app.webhook_deliveries AS d
+          WHERE d.workspace_id = e.workspace_id AND d.endpoint_id = e.id AND d.status = 'pending'
+            AND d.next_attempt_at <= p_now
+            AND (d.claim_expires_at <= p_now OR (d.claim IS NULL AND e.status = 'active'))
+          ORDER BY d.next_attempt_at, d.sequence, d.id
+          LIMIT greatest(4 - leases.live, 0)) AS due
+        WHERE e.id = ANY (locked)
+        ORDER BY due.next_attempt_at LIMIT p_limit
+    )
+    UPDATE app.webhook_deliveries AS d SET claim = gen_random_uuid(), claim_expires_at = p_now + interval '1 minute',
+        attempted_at = CASE WHEN picked.lapsed THEN d.attempted_at ELSE p_now END
+      FROM picked
+      WHERE d.workspace_id = picked.workspace_id AND d.id = picked.id
+        AND d.event_created_at = picked.event_created_at
+      RETURNING d.id, d.workspace_id, d.endpoint_id, d.event_id, d.event_type, d.version, d.sequence, d.data, d.claim,
+        d.event_created_at, picked.lapsed;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.webhook_delivery_claim(p_now timestamp with time zone, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.webhook_delivery_claim(p_now timestamp with time zone, p_limit integer) TO shoutory_worker;
+
+-- Writes the outcome of a claimed attempt and plans the next one. The times of the automatic attempts are counted from
+-- the event's first one, never sooner than 30 seconds after the one before ended.
+CREATE FUNCTION app.webhook_delivery_record(p_ws uuid, p_id uuid, p_claim uuid, p_class text, p_status integer, p_excerpt text, p_duration_ms integer, p_now timestamp with time zone) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  offsets constant interval[] := ARRAY['0'::interval, '30 seconds', '2 minutes', '10 minutes', '1 hour', '6 hours', '24 hours'];
+  target uuid;
+  held record;
+  attempt_row app.webhook_deliveries;
+  started timestamptz;
+  failures integer;
+  open boolean;
+BEGIN
+  PERFORM app.ledger_caller();
+  PERFORM set_config('app.job_purpose', 'webhook_delivery_record', true);
+  SELECT d.endpoint_id INTO target FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws AND d.id = p_id;
+  -- The endpoint first: a fan-out, a save or another record of it is waited for.
+  SELECT e.status INTO held FROM app.webhook_endpoints AS e WHERE e.workspace_id = p_ws AND e.id = target FOR UPDATE;
+  IF NOT FOUND THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'gone';
+  END IF;
+  SELECT d.* INTO attempt_row FROM app.webhook_deliveries AS d
+    WHERE d.workspace_id = p_ws AND d.id = p_id AND d.claim = p_claim AND d.status = 'pending' FOR UPDATE;
+  IF NOT FOUND THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'lost';
+  END IF;
+  UPDATE app.webhook_deliveries AS d SET status = CASE WHEN p_class = 'delivered' THEN 'delivered' ELSE 'failed' END,
+      class = p_class, response_code = p_status, response_excerpt = coalesce(p_excerpt, ''),
+      duration_ms = p_duration_ms, next_attempt_at = NULL, claim = NULL, claim_expires_at = NULL
+    WHERE d.workspace_id = p_ws AND d.id = p_id AND d.event_created_at = attempt_row.event_created_at;
+  IF p_class = 'delivered' THEN
+    UPDATE app.webhook_deliveries AS d SET status = 'cancelled', next_attempt_at = NULL
+      WHERE d.workspace_id = p_ws AND d.endpoint_id = target AND d.event_id = attempt_row.event_id
+        AND d.status = 'pending' AND d.claim IS NULL;
+    UPDATE app.webhook_endpoints AS e SET consecutive_failures = 0
+      WHERE e.workspace_id = p_ws AND e.id = target AND e.consecutive_failures > 0;
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'delivered';
+  END IF;
+  open := held.status = 'active' AND EXISTS (SELECT 1 FROM app.workspaces AS w
+      JOIN app.organizations AS o ON o.id = w.organization_id
+      WHERE w.id = p_ws AND w.deletion_requested_at IS NULL AND o.deletion_requested_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws AND d.endpoint_id = target
+      AND d.event_id = attempt_row.event_id AND d.status = 'delivered');
+  -- An attempt a person asked for changes nothing when it fails.
+  IF attempt_row.automatic_step < 7 AND open THEN
+    SELECT d.attempted_at INTO started FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws
+      AND d.endpoint_id = target AND d.event_id = attempt_row.event_id AND d.automatic_step = 1;
+    INSERT INTO app.webhook_deliveries (event_created_at, workspace_id, endpoint_id, event_id, event_type, version,
+        sequence, data, attempt, automatic_step, next_attempt_at)
+      VALUES (attempt_row.event_created_at, p_ws, target, attempt_row.event_id, attempt_row.event_type,
+        attempt_row.version, attempt_row.sequence, attempt_row.data,
+        (SELECT max(d.attempt) + 1 FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws
+          AND d.endpoint_id = target AND d.event_id = attempt_row.event_id),
+        attempt_row.automatic_step + 1,
+        greatest(coalesce(started, p_now) + offsets[attempt_row.automatic_step + 1], p_now + interval '30 seconds'));
+  ELSIF attempt_row.automatic_step = 7 AND open AND p_class <> 'key_unusable' THEN
+    -- The last attempt of an event failed: the event counts once, and the twentieth in a row switches the endpoint off.
+    UPDATE app.webhook_endpoints AS e SET consecutive_failures = e.consecutive_failures + 1
+      WHERE e.workspace_id = p_ws AND e.id = target RETURNING e.consecutive_failures INTO failures;
+    IF failures >= 20 THEN
+      UPDATE app.webhook_endpoints AS e SET status = 'disabled_failures', version = e.version + 1,
+          updated_at = clock_timestamp()
+        WHERE e.workspace_id = p_ws AND e.id = target;
+      UPDATE app.webhook_deliveries AS d SET status = CASE WHEN d.claim IS NULL THEN 'cancelled' ELSE d.status END,
+          next_attempt_at = CASE WHEN d.claim IS NOT NULL THEN d.next_attempt_at END, automatic_step = NULL
+        WHERE d.workspace_id = p_ws AND d.endpoint_id = target AND d.status = 'pending';
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        VALUES (p_ws, 'webhook.disabled', jsonb_build_object('endpoint_id', target));
+      PERFORM app.audit_append(p_ws, (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = p_ws), 'job',
+        'webhook', 'webhook_endpoint.disabled', 'webhook_endpoint', target::text, 'webhook-' || p_id::text, NULL,
+        jsonb_build_object('reason', 'failures'));
+    END IF;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN 'failed';
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.webhook_delivery_record(p_ws uuid, p_id uuid, p_claim uuid, p_class text, p_status integer, p_excerpt text, p_duration_ms integer, p_now timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.webhook_delivery_record(p_ws uuid, p_id uuid, p_claim uuid, p_class text, p_status integer, p_excerpt text, p_duration_ms integer, p_now timestamp with time zone) TO shoutory_worker;
+
+-- One attempt a person asks for, of an event the endpoint already had: it keeps the event's id and sequence. Only one
+-- such attempt of an event waits at a time.
+CREATE FUNCTION app.webhook_redeliver(p_ws uuid, p_endpoint uuid, p_delivery uuid, p_request_id text, p_ip bytea, p_now timestamp with time zone) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  actor text;
+  held record;
+  sent app.webhook_deliveries;
+  made uuid;
+BEGIN
+  actor := app.webhook_caller(p_ws);
+  PERFORM set_config('app.job_purpose', 'webhook_redeliver', true);
+  -- A record of an attempt takes the endpoint too, so the two number their rows one after the other.
+  SELECT e.status INTO held FROM app.webhook_endpoints AS e
+    WHERE e.workspace_id = p_ws AND e.id = p_endpoint FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'webhook_endpoint: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT d.* INTO sent FROM app.webhook_deliveries AS d
+    WHERE d.workspace_id = p_ws AND d.id = p_delivery AND d.endpoint_id = p_endpoint;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'webhook_endpoint: refused' USING ERRCODE = '42501';
+  END IF;
+  IF held.status <> 'active' THEN
+    RAISE EXCEPTION 'webhook_endpoint: wrong_state' USING ERRCODE = 'SH409';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws AND d.endpoint_id = p_endpoint
+      AND d.event_id = sent.event_id AND d.status = 'pending' AND d.automatic_step IS NULL) THEN
+    RAISE EXCEPTION 'webhook_endpoint: already_waiting' USING ERRCODE = 'SH409';
+  END IF;
+  INSERT INTO app.webhook_deliveries (event_created_at, workspace_id, endpoint_id, event_id, event_type, version,
+      sequence, data, attempt, next_attempt_at)
+    VALUES (sent.event_created_at, p_ws, p_endpoint, sent.event_id, sent.event_type, sent.version, sent.sequence,
+      sent.data, (SELECT max(d.attempt) + 1 FROM app.webhook_deliveries AS d WHERE d.workspace_id = p_ws
+        AND d.endpoint_id = p_endpoint AND d.event_id = sent.event_id), p_now)
+    RETURNING id INTO made;
+  PERFORM app.audit_append(p_ws, app.org(), actor, app.principal_id()::text, 'webhook_delivery.redelivered',
+    'webhook_endpoint', p_endpoint::text, p_request_id, p_ip,
+    jsonb_build_object('delivery_id', p_delivery, 'event_type', sent.event_type));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN made;
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.webhook_redeliver(p_ws uuid, p_endpoint uuid, p_delivery uuid, p_request_id text, p_ip bytea, p_now timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.webhook_redeliver(p_ws uuid, p_endpoint uuid, p_delivery uuid, p_request_id text, p_ip bytea, p_now timestamp with time zone) TO shoutory_app;
+
+RESET ROLE;
+
+ALTER TABLE ONLY app.retention_classes NO FORCE ROW LEVEL SECURITY;
+
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('webhook_deliveries', 'app.webhook_deliveries', 'partition', NULL, '30 days', 'day');
+
+ALTER TABLE ONLY app.retention_classes FORCE ROW LEVEL SECURITY;
+
+-- The seed file made the first partitions before this table existed.
+SET ROLE shoutory_definer;
+SELECT app.ensure_partitions();
+RESET ROLE;
+
 GRANT SELECT ON TABLE app.webhook_event_types TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE ON TABLE app.webhook_endpoints TO shoutory_definer;
@@ -626,6 +984,7 @@ ALTER TABLE ONLY app.tenant_data_catalog NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('webhook_endpoints', 'workspace', true, true, NULL, '{id,workspace_id,address,event_types,status,consecutive_failures,version,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('webhook_endpoint_sequences', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('webhook_deliveries', 'workspace', false, true, NULL, NULL, 0);
 
 ALTER TABLE ONLY app.tenant_data_catalog FORCE ROW LEVEL SECURITY;
 
@@ -653,6 +1012,41 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('webhook_endpoint_sequences', 'insert', 'webhook_endpoint_write', false),
   ('webhook_endpoint_sequences', 'delete', 'purge_rows', false),
   ('webhook_endpoint_sequences', 'delete', 'webhook_endpoint_write', false),
+  ('webhook_deliveries', 'select', 'purge_rows', false),
+  ('webhook_deliveries', 'delete', 'purge_rows', false),
+  ('webhook_deliveries', 'select', 'webhook_fanout', false),
+  ('webhook_deliveries', 'insert', 'webhook_fanout', false),
+  ('webhook_deliveries', 'select', 'webhook_delivery_claim', false),
+  ('webhook_deliveries', 'update', 'webhook_delivery_claim', true),
+  ('webhook_deliveries', 'select', 'webhook_delivery_record', false),
+  ('webhook_deliveries', 'insert', 'webhook_delivery_record', false),
+  ('webhook_deliveries', 'update', 'webhook_delivery_record', true),
+  ('webhook_deliveries', 'select', 'webhook_endpoint_write', false),
+  ('webhook_deliveries', 'update', 'webhook_endpoint_write', true),
+  ('webhook_deliveries', 'select', 'webhook_redeliver', false),
+  ('webhook_deliveries', 'insert', 'webhook_redeliver', false),
+  ('webhook_endpoints', 'select', 'webhook_redeliver', false),
+  ('webhook_endpoints', 'update', 'webhook_redeliver', false),
+  ('outbox', 'insert', 'webhook_delivery_record', false),
+  ('webhook_endpoints', 'select', 'notification_fan_out', false),
+  ('webhook_endpoints', 'select', 'webhook_delivery_claim', false),
+  ('webhook_endpoints', 'update', 'webhook_delivery_claim', false),
+  ('webhook_endpoints', 'select', 'webhook_delivery_record', false),
+  ('webhook_endpoints', 'update', 'webhook_delivery_record', true),
+  ('workspaces', 'select', 'webhook_delivery_claim', false),
+  ('workspaces', 'select', 'webhook_delivery_record', false),
+  ('organizations', 'select', 'webhook_delivery_claim', false),
+  ('organizations', 'select', 'webhook_delivery_record', false),
+  ('webhook_event_types', 'select', 'webhook_fanout', false),
+  ('webhook_endpoints', 'select', 'webhook_fanout', false),
+  -- Taking a row lock needs the update policy, though the fan-out changes no endpoint.
+  ('webhook_endpoints', 'update', 'webhook_fanout', false),
+  ('webhook_endpoint_sequences', 'select', 'webhook_fanout', false),
+  ('webhook_endpoint_sequences', 'update', 'webhook_fanout', true),
+  ('workspaces', 'select', 'webhook_fanout', false),
+  ('organizations', 'select', 'webhook_fanout', false),
+  ('operations', 'select', 'webhook_fanout', false),
+  ('post_variants', 'select', 'webhook_fanout', false),
   ('workspace_key_salts', 'select', 'webhook_endpoint_open', false),
   ('workspace_key_salts', 'select', 'webhook_salt_ensure', false),
   ('workspace_key_salts', 'insert', 'webhook_salt_ensure', false),
@@ -665,5 +1059,10 @@ CALL app.rebuild_definer_policies('audit_logs');
 CALL app.rebuild_definer_policies('webhook_event_types');
 CALL app.rebuild_definer_policies('webhook_endpoints');
 CALL app.rebuild_definer_policies('webhook_endpoint_sequences');
+CALL app.rebuild_definer_policies('webhook_deliveries');
+CALL app.rebuild_definer_policies('operations');
+CALL app.rebuild_definer_policies('outbox');
+CALL app.rebuild_definer_policies('organizations');
+CALL app.rebuild_definer_policies('post_variants');
 CALL app.rebuild_definer_policies('workspace_key_salts');
 CALL app.rebuild_definer_policies('workspaces');
