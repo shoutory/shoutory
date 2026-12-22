@@ -1,0 +1,15 @@
+{
+  "name": "shoutory",
+  "description": "Plan, schedule and check social posts in your own Shoutory.",
+  "author": { "name": "Shoutory", "url": "https://github.com/shoutory/shoutory" },
+  "repository": "https://github.com/shoutory/shoutory",
+  "license": "MIT",
+  "userConfig": {
+    "server_url": {
+      "type": "string",
+      "title": "Shoutory address",
+      "required": true,
+      "description": "The address you open Shoutory at, such as https://social.example.com, with no slash at the end."
+    }
+  }
+}

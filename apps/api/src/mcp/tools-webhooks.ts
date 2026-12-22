@@ -129,6 +129,7 @@ async function changeWebhook(args: Save, id: string, workspace: string, send: Se
 
 const saveWebhook = tool({
   name: "save_webhook",
+  openWorld: true,
   title: "Create or change a webhook",
   description:
     "Creates a webhook (url and event_types), or changes the events or switches off or on the one named by webhook_id and version. Ask the person before sending anything to an address. Not for changing an address or getting a signing secret; a signed-in person does that on the Webhooks page.",
@@ -179,6 +180,7 @@ const deleteWebhook = tool({
 
 const testWebhook = tool({
   name: "test_webhook",
+  openWorld: true,
   title: "Send a test event",
   description:
     "Sends one test event to a webhook now and answers how it went: a class and the HTTP status. Limited to a few each five minutes. Not for sending a real event again, and not for reading what the receiver answered.",

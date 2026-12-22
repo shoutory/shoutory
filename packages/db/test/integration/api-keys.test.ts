@@ -630,7 +630,7 @@ describe("reassigning a key across workspaces", () => {
 
 describe("api_log_write for a key", () => {
   const WRITE = "SELECT app.api_log_write($1, $2, $3, '/api/v1/x', 'GET', 200, 1, $4)";
-  it("files a live key's request under the workspace, and refuses a forged service row and a dead key", async () => {
+  it("files a live key's request under the workspace, and keeps a call that does not reach it out of it", async () => {
     const w = await world();
     const { id } = await mint(w, { workspaces: [w.wsA] });
     const logged = requestId();
@@ -640,12 +640,17 @@ describe("api_log_write for a key", () => {
       [logged],
     );
     expect(row).toEqual([{ principal_kind: "service", principal_id: id }]);
-    expect((await t.exec(null, WRITE, ["service", randomUUID(), w.wsA, requestId()])).error?.code).toBe(
-      "42501",
-    );
-    expect((await t.exec(null, WRITE, ["service", id, w.wsB, requestId()])).error?.code).toBe("42501");
+    const elsewhere = [requestId(), requestId(), requestId()];
+    expect((await t.exec(null, WRITE, ["service", randomUUID(), w.wsA, elsewhere[0]])).error).toBeUndefined();
+    expect((await t.exec(null, WRITE, ["service", id, w.wsB, elsewhere[1]])).error).toBeUndefined();
     await t.rows("UPDATE app.api_keys SET revoked_at = now() WHERE id = $1", [id]);
-    expect((await t.exec(null, WRITE, ["service", id, w.wsA, requestId()])).error?.code).toBe("42501");
+    expect((await t.exec(null, WRITE, ["service", id, w.wsA, elsewhere[2]])).error).toBeUndefined();
+    const where = await t.rows(
+      `SELECT (SELECT count(*)::int FROM app.api_request_log WHERE request_id = ANY ($1)) AS shown,
+         (SELECT count(*)::int FROM app.api_request_log_instance WHERE request_id = ANY ($1)) AS kept`,
+      [elsewhere],
+    );
+    expect(where).toEqual([{ shown: 0, kept: 3 }]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { SCOPES } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -40,6 +41,7 @@ type GrantRow = {
   last_used_at: Date | null;
   registration_kind: string;
   first_redirect: string | null;
+  delete_not_live: boolean;
 };
 
 function hostOf(address: string | null, schemes: readonly string[]): string | null {
@@ -119,6 +121,7 @@ function groupsOf(rows: readonly GrantRow[]) {
       user_id: row.user_id,
       user_name: row.user_name,
       scopes: row.scopes,
+      delete_not_live: row.delete_not_live,
       granted_at: row.granted_at.toISOString(),
       last_used_at: row.last_used_at === null ? null : row.last_used_at.toISOString(),
     });
@@ -188,8 +191,40 @@ function registerRevoke(app: App, auth: AuthService): void {
   });
 }
 
+// Every scope a person may tick, and offline_access, which the database keeps as the grant had it.
+const scopeSet = z.array(z.enum([...SCOPES, "offline_access"])).max(SCOPES.length + 1);
+const scopeChange = z.strictObject({ scopes: scopeSet.min(1), previous_scopes: scopeSet });
+
+function registerScopeChange(app: App, auth: AuthService): void {
+  defineRoute(app, {
+    method: "patch",
+    path: "/api/me/connected-apps/grants/{grant_id}",
+    policy: "session",
+    access: "user",
+    cookieOnly: true,
+    params: grantParams,
+    body: scopeChange,
+    handler: ({ c, params, body, clientAddress, inUserTx }) =>
+      inUserTx(async (tx) => {
+        const row = await callDefiner<{ scopes: string[] }>(
+          tx,
+          "SELECT app.oauth_grant_scopes_set($1, $2, $3, $4, $5) AS scopes",
+          [
+            params.grant_id,
+            body.scopes,
+            body.previous_scopes,
+            c.get("requestId"),
+            auth.ipHmac(clientAddress),
+          ],
+        );
+        return { scopes: row.scopes };
+      }),
+  });
+}
+
 export function registerConnectedApps(app: App, auth: AuthService): void {
   registerDisplay(app, auth);
   registerList(app);
+  registerScopeChange(app, auth);
   registerRevoke(app, auth);
 }

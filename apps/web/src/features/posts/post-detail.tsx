@@ -17,6 +17,7 @@ import { CommentsPanel } from "../comments/comments-panel";
 import { PostFiling } from "../labels/post-filing";
 import { SharePreviewButton } from "../share-links/client-links";
 import { TargetActions } from "./post-actions";
+import { PostActivity } from "./post-activity";
 import { DuplicateButton, type Place } from "./post-effects";
 import {
   type Detail,
@@ -447,6 +448,7 @@ function Loaded({ ws, ready, refresh }: { ws: string; ready: Ready; refresh: () 
         <DuplicateButton place={place} />
       ) : null}
       <SharePreviewButton workspaceId={ws} postId={detail.id} />
+      {detail.activity === undefined ? null : <PostActivity activity={detail.activity} />}
     </>
   );
 }

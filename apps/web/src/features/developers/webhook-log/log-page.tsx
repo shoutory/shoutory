@@ -15,7 +15,8 @@ import { Banner } from "../../../ui/banner";
 import { Button } from "../../../ui/button";
 import { EmptyState } from "../../../ui/empty-state";
 import { ErrorPanel } from "../../../ui/error-panel";
-import { WebhooksGate } from "../webhooks/webhooks-gate";
+import { DeveloperGate } from "../developer-gate";
+import { WEBHOOKS_REFUSED } from "../webhooks/write-copy";
 import { DeliveryItem } from "./delivery-item";
 import { type Delivery, deliveriesPath, useDeliveryLog } from "./log-data";
 
@@ -258,8 +259,8 @@ function Attempts({ workspace, endpoint }: { workspace: string; endpoint: string
 export function WebhookLogPage() {
   const { id = "" } = useParams();
   return (
-    <WebhooksGate title={<Trans id="webhooks.log.title">Delivery log</Trans>}>
+    <DeveloperGate title={<Trans id="webhooks.log.title">Delivery log</Trans>} refused={WEBHOOKS_REFUSED}>
       {(workspace) => <Attempts workspace={workspace} endpoint={id} />}
-    </WebhooksGate>
+    </DeveloperGate>
   );
 }

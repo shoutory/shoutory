@@ -8,6 +8,14 @@ interface Words {
   meaning: ReactNode;
 }
 
+/** What a member without the permission reads on any webhook page. */
+export const WEBHOOKS_REFUSED = (
+  <Trans id="webhooks.need_permission">
+    You need the permission to manage developer tools to see webhooks. Ask an owner or admin of this
+    workspace.
+  </Trans>
+);
+
 const ADDRESS_NOT_ALLOWED: Words = {
   what: <Trans id="webhooks.address.what">This address is not allowed</Trans>,
   meaning: (

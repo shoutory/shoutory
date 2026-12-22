@@ -1,15 +1,16 @@
-import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
-import { NotFoundPage } from "../../../pages/system-pages";
-import { useShellData } from "../../../shell/shell-data";
+import { NotFoundPage } from "../../pages/system-pages";
+import { useShellData } from "../../shell/shell-data";
 
-/** A webhook page for a member who may manage developer tools; anyone else reads why it is empty. */
-export function WebhooksGate({
+/** A developer page for a member who may manage developer tools; anyone else reads why it is empty. */
+export function DeveloperGate({
   title,
+  refused,
   children,
 }: {
   title: ReactNode;
+  refused: ReactNode;
   children: (workspace: string) => ReactNode;
 }) {
   const { ws } = useParams();
@@ -22,12 +23,7 @@ export function WebhooksGate({
   return (
     <>
       {heading}
-      <p>
-        <Trans id="webhooks.need_permission">
-          You need the permission to manage developer tools to see webhooks. Ask an owner or admin of this
-          workspace.
-        </Trans>
-      </p>
+      <p>{refused}</p>
     </>
   );
 }

@@ -35,6 +35,7 @@ import type { AuthSession, SessionResolver } from "../auth/session-check.js";
 import { Refusal } from "../errors/refusal.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, resolvePortal } from "../portal/session.js";
+import { type Deprecation, markDeprecated } from "../public/v1/deprecation.js";
 import {
   Answered,
   dataEnvelope,
@@ -131,6 +132,7 @@ export interface RegisteredRoute {
   readonly documentPath: string;
   /** The route reads these headers, which the document lists as parameters. */
   readonly headers: readonly ("Idempotency-Key" | "If-Match")[];
+  readonly deprecation?: Deprecation;
 }
 
 /** What the generated OpenAPI document says about a public route. */
@@ -242,6 +244,8 @@ export interface RouteSpec<
   /** A call with a bucket of its own, spent after the principal's: it is the one thing that spends it. */
   readonly bucket?: "api_validate";
   readonly meta?: RouteMeta;
+  /** The route is on its way out: it says so on every answer, and answers 410 from its sunset on. */
+  readonly deprecation?: Deprecation;
   readonly status?: 200 | 201 | 202;
   readonly handler: (input: Input<B, Q, P, A>) => unknown;
 }
@@ -258,6 +262,7 @@ interface RouteState {
   /** The resolver of the `credential` routes, for tokens of the API audience. */
   readonly door: DoorResolver;
   readonly cursors: CursorCodec | undefined;
+  readonly now: () => number;
 }
 const states = new WeakMap<App, RouteState>();
 
@@ -291,8 +296,10 @@ export function initRoutes(
   logger: Logger,
   originPolicy: OriginPolicy,
   cursors?: CursorCodec,
+  now: () => number = Date.now,
 ): void {
   states.set(app, {
+    now,
     publicOrigin,
     originPolicy,
     auth,
@@ -868,6 +875,7 @@ function documentOf(spec: AnySpec) {
   const json = (schema: z.ZodType) => ({ content: { "application/json": { schema: schema as never } } });
   return {
     hide: false,
+    ...(spec.deprecation ? { deprecated: true } : {}),
     ...(spec.meta ? { summary: spec.meta.summary, description: spec.meta.description } : {}),
     ...(spec.meta?.tags ? { tags: [...spec.meta.tags] } : {}),
     responses: {
@@ -947,6 +955,9 @@ function csrfOf(state: RouteState, spec: AnySpec): MiddlewareHandler {
   return spec.policy === "either" ? csrfUnlessKey(check) : check;
 }
 
+const workspaceParamOf = (spec: AnySpec): string | undefined =>
+  typeof spec.access === "object" && "workspace" in spec.access ? spec.access.workspace : undefined;
+
 // The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
 function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
   const middleware: MiddlewareHandler[] = [
@@ -955,10 +966,14 @@ function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
       : []),
     ...(spec.publicApi
       ? [
-          unlessInternal(logRequests(state.requestLog, spec.path) as MiddlewareHandler),
+          unlessInternal(
+            logRequests(state.requestLog, spec.path, workspaceParamOf(spec)) as MiddlewareHandler,
+          ),
           unlessInternal(publicEdge(state.auth.limiter) as MiddlewareHandler),
         ]
       : []),
+    // After the log, so a call refused as gone is recorded, in the instance log: no key has been read yet.
+    ...(spec.deprecation ? [markDeprecated(spec.deprecation, state.now)] : []),
     ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
     // A bearer route reads no cookie, so there is nothing for a forged request to ride on; an either route reads none
     // either when it carries a key.
@@ -1042,6 +1057,7 @@ export function defineRoute<
     publicApi: spec.publicApi === true,
     documentPath: spec.path,
     headers: headersOf(spec as never),
+    ...(spec.deprecation ? { deprecation: spec.deprecation } : {}),
   });
 }
 

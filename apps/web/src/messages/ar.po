@@ -13843,7 +13843,99 @@ msgstr "التطبيقات التي ربطها أعضاؤك"
 
 #. js-lingui-explicit-id
 msgid "connected_apps.members_body"
-msgstr "ترى هذه لأنك تدير وصول المطورين في مساحة عمل. يمكنك إلغاء الوصول الممنوح ولا يمكنك تعديله."
+msgstr "ترى هذه لأنك تدير وصول المطورين في مساحة عمل. يمكنك إزالة صلاحيات أو إلغاء الوصول الممنوح."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit"
+msgstr "تعديل الصلاحيات"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.title"
+msgstr "صلاحيات <0>{app}</0>"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.intro"
+msgstr "اختر ما يستطيع <0>{0}</0> فعله في <1>{1}</1>. يسري من طلب التطبيق التالي."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.save"
+msgstr "حفظ الصلاحيات"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.saved"
+msgstr "تم الحفظ. التغيير سارٍ الآن."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.delete_setting"
+msgstr "الحذف يحتاج أيضًا إلى إعداد الحذف الخاص بالوكيل، ويفعّله مالك أو مدير."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.no_publish"
+msgstr "بعد الحفظ لن يستطيع <0>{app}</0> الجدولة أو النشر في <1>{workspace}</1>."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.no_delete"
+msgstr "بعد الحفظ لن يستطيع <0>{app}</0> حذف المنشورات في <1>{workspace}</1>."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.keep_one"
+msgstr "أبقِ صلاحية واحدة على الأقل، أو ألغِ الوصول."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.changed.what"
+msgstr "تغيرت هذه الصلاحيات في أثناء ذلك"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.changed.meaning"
+msgstr "لم يُحفظ شيء. أعد تحميل الصفحة وحاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.decide.what"
+msgstr "هذا الشخص لا يستطيع اعتماد المنشورات هنا"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.decide.meaning"
+msgstr "لا يفعل التطبيق أكثر مما يستطيعه من وصله. لم يُحفظ شيء."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.delete.what"
+msgstr "لا يسمح للتطبيق بالحذف إلا مالك أو مدير"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.delete.meaning"
+msgstr "من وصل التطبيق ليس مالكًا ولا مديرًا في مساحة العمل هذه. لم يُحفظ شيء."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.unknown.what"
+msgstr "لا نعرف هل حُفظ التغيير"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.unknown.meaning"
+msgstr "لم يصل الرد. قرأنا القائمة من جديد، فتحقق فيها مما يستطيعه التطبيق."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.holder.what"
+msgstr "لا يضيف الصلاحيات إلا من وصل التطبيق"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.holder.meaning"
+msgstr "لم يُحفظ شيء."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.only_lower"
+msgstr "لا يضيف الصلاحيات إلا من وصل التطبيق. يمكنك إزالة ما لديه منها."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.archived.what"
+msgstr "مساحة العمل هذه مؤرشفة"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.archived.meaning"
+msgstr "يمكن إزالة الصلاحيات لا إضافتها. لم يُحفظ شيء."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.delete_not_live"
+msgstr "الحذف غير سارٍ: لم يعد هذا الشخص مالكًا أو مديرًا هنا."
 
 #. js-lingui-explicit-id
 msgid "connected_apps.members_empty"
@@ -14913,3 +15005,499 @@ msgstr "لست أيًّا منهما في: <0>{names}</0>. لم يُشارَك �
 #. js-lingui-explicit-id
 msgid "device.delete_barred.meaning_one"
 msgstr "لست أيًّا منهما في: <0>{names}</0>. لم يُشارَك أي شيء. ارفض هذا الطلب، أو شغّل أمر تسجيل الدخول مرة أخرى دون <1>--allow-delete</1>."
+
+#. js-lingui-explicit-id
+msgid "request_log.title"
+msgstr "سجل الطلبات"
+
+#. js-lingui-explicit-id
+msgid "request_log.intro"
+msgstr "الطلبات التي أرسلتها مفاتيح API والتطبيقات المتصلة إلى مساحة العمل هذه، الأحدث أولًا."
+
+#. js-lingui-explicit-id
+msgid "request_log.need_permission"
+msgstr "تحتاج إلى صلاحية إدارة أدوات المطورين لرؤية سجل الطلبات. اطلبها من مالك مساحة العمل أو مديرها."
+
+#. js-lingui-explicit-id
+msgid "request_log.kind.api_key"
+msgstr "مفتاح API"
+
+#. js-lingui-explicit-id
+msgid "request_log.kind.app"
+msgstr "تطبيق متصل"
+
+#. js-lingui-explicit-id
+msgid "request_log.kind.removed"
+msgstr "مفتاح أو تطبيق محذوف"
+
+#. js-lingui-explicit-id
+msgid "request_log.tool"
+msgstr "الأداة"
+
+#. js-lingui-explicit-id
+msgid "request_log.deprecated"
+msgstr "متقادم. يُحذف في"
+
+#. js-lingui-explicit-id
+msgid "request_log.took"
+msgstr "<0/> مللي ثانية"
+
+#. js-lingui-explicit-id
+msgid "request_log.filters"
+msgstr "تصفية الطلبات"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.principal"
+msgstr "المفتاح أو التطبيق"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.principal_any"
+msgstr "كل المفاتيح والتطبيقات"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.status"
+msgstr "النتيجة"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.status_any"
+msgstr "أي نتيجة"
+
+#. js-lingui-explicit-id
+msgid "request_log.status.success"
+msgstr "نجحت"
+
+#. js-lingui-explicit-id
+msgid "request_log.status.client"
+msgstr "أخطاء العميل (4xx)"
+
+#. js-lingui-explicit-id
+msgid "request_log.status.server"
+msgstr "أخطاء الخادم (5xx)"
+
+#. js-lingui-explicit-id
+msgid "request_log.table"
+msgstr "الطلبات"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.when"
+msgstr "الوقت"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.who"
+msgstr "المرسِل"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.call"
+msgstr "الطلب"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.status"
+msgstr "الحالة"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.duration"
+msgstr "المدة"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.request"
+msgstr "معرّف الطلب"
+
+#. js-lingui-explicit-id
+msgid "request_log.empty_title"
+msgstr "لا طلبات بعد"
+
+#. js-lingui-explicit-id
+msgid "request_log.empty_body"
+msgstr "تظهر هنا الطلبات المرسلة بمفتاح API أو من تطبيق متصل."
+
+#. js-lingui-explicit-id
+msgid "request_log.callers_partial"
+msgstr "تعذر عرض بعض المفاتيح أو التطبيقات، فقد لا تضم التصفية كلها."
+
+#. js-lingui-explicit-id
+msgid "request_log.replacement"
+msgstr "استخدم بدلًا منه:"
+
+#. js-lingui-explicit-id
+msgid "request_log.no_match"
+msgstr "لا طلبات مطابقة"
+
+#. js-lingui-explicit-id
+msgid "request_log.more"
+msgstr "عرض المزيد"
+
+#. js-lingui-explicit-id
+msgid "request_log.more_failed.what"
+msgstr "تعذر تحميل الطلبات الأقدم"
+
+#. js-lingui-explicit-id
+msgid "request_log.more_failed.meaning"
+msgstr "ما فوقها ما زال معروضًا."
+
+#. js-lingui-explicit-id
+msgid "request_log.failed.what"
+msgstr "تعذر تحميل الطلبات"
+
+#. js-lingui-explicit-id
+msgid "request_log.failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "upload.title"
+msgstr "رفع ملف"
+
+#. js-lingui-explicit-id
+msgid "upload.done"
+msgstr "رُفع الملف. يمكنك العودة إلى التطبيق الذي طلبه."
+
+#. js-lingui-explicit-id
+msgid "upload.used"
+msgstr "استُخدم هذا الرابط من قبل. اطلب من التطبيق أن يتحقق من وصول الملف قبل أن ترسله مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "upload.expired"
+msgstr "انتهت صلاحية هذا الرابط. اطلب رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "upload.unknown"
+msgstr "هذا الرابط لا يعمل. سجّل الدخول بحساب من أنشأ تطبيقُه أو مفتاحُه الرابط، أو اطلب رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "upload.refused_size"
+msgstr "وجد الخادم الملف أكبر من المسموح. استُهلك الرابط، فاطلب رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "upload.refused_type"
+msgstr "وجد الخادم أن نوع الملف غير الذي يقبله الرابط. استُهلك الرابط، فاطلب رابطًا جديدًا."
+
+#. js-lingui-explicit-id
+msgid "upload.too_large"
+msgstr "الملف أكبر مما يقبله الرابط. اختر ملفًا آخر."
+
+#. js-lingui-explicit-id
+msgid "upload.wrong_type"
+msgstr "نوع الملف ليس الذي يقبله الرابط. اختر ملفًا آخر."
+
+#. js-lingui-explicit-id
+msgid "upload.name"
+msgstr "الملف"
+
+#. js-lingui-explicit-id
+msgid "upload.type"
+msgstr "النوع"
+
+#. js-lingui-explicit-id
+msgid "upload.size"
+msgstr "الحد الأقصى"
+
+#. js-lingui-explicit-id
+msgid "upload.kilobytes"
+msgstr "<0/> كيلوبايت"
+
+#. js-lingui-explicit-id
+msgid "upload.until"
+msgstr "صالح حتى"
+
+#. js-lingui-explicit-id
+msgid "upload.drop"
+msgstr "أفلت الملف هنا، أو اختره."
+
+#. js-lingui-explicit-id
+msgid "upload.pick"
+msgstr "اختر ملفًا"
+
+#. js-lingui-explicit-id
+msgid "upload.sending"
+msgstr "جارٍ الرفع…"
+
+#. js-lingui-explicit-id
+msgid "upload.failed.what"
+msgstr "تعذر التأكد من الرفع"
+
+#. js-lingui-explicit-id
+msgid "upload.failed.meaning"
+msgstr "ربما وصل الملف وربما لم يصل. اطلب من التطبيق أن يتحقق قبل أن ترسله مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "upload.reload"
+msgstr "تحقق من الرابط مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "upload.read_failed.what"
+msgstr "تعذر فتح هذا الرابط"
+
+#. js-lingui-explicit-id
+msgid "upload.read_failed.meaning"
+msgstr "لم يُستهلك شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "connect.title"
+msgstr "وصل تطبيق ذكاء اصطناعي"
+
+#. js-lingui-explicit-id
+msgid "connect.clients"
+msgstr "اختر تطبيقك"
+
+#. js-lingui-explicit-id
+msgid "connect.snippet"
+msgstr "النص الخاص بـ {name}"
+
+#. js-lingui-explicit-id
+msgid "connect.file"
+msgstr "أضف هذا إلى الملف:"
+
+#. js-lingui-explicit-id
+msgid "connect.then"
+msgstr "ثم شغّل:"
+
+#. js-lingui-explicit-id
+msgid "connect.steps.claude"
+msgstr "افتح Settings ثم Connectors، واختر Add custom connector، والصق هذا العنوان وسجّل الدخول."
+
+#. js-lingui-explicit-id
+msgid "connect.steps.claude_team"
+msgstr "في Claude Team أو Enterprise يضيف المالكُ الموصلَ من Organization settings."
+
+#. js-lingui-explicit-id
+msgid "connect.steps.chatgpt"
+msgstr "افتح chatgpt.com/plugins واضغط علامة الزائد، واختر Add custom MCP server، والصق هذا العنوان وسجّل الدخول."
+
+#. js-lingui-explicit-id
+msgid "connect.plugin"
+msgstr "إضافة لـ Claude Code"
+
+#. js-lingui-explicit-id
+msgid "connect.address"
+msgstr "عنوان الخادم"
+
+#. js-lingui-explicit-id
+msgid "connect.address.intro"
+msgstr "كل تطبيق يأخذ عنوان هذا الخادم:"
+
+#. js-lingui-explicit-id
+msgid "connect.others.intro"
+msgstr "وهذه التطبيقات أيضًا تقبل العنوان كما هو:"
+
+#. js-lingui-explicit-id
+msgid "connect.others.key"
+msgstr "إذا طلب التطبيق ترويسة بدل تسجيل الدخول، كما في xAI API، فأعطه مفتاح API."
+
+#. js-lingui-explicit-id
+msgid "connect.check"
+msgstr "تحقق من الاتصال"
+
+#. js-lingui-explicit-id
+msgid "connect.none"
+msgstr "لا تطبيق متصل بعد."
+
+#. js-lingui-explicit-id
+msgid "connect.never_called"
+msgstr "لم يرسل أي طلب بعد."
+
+#. js-lingui-explicit-id
+msgid "connect.last_called"
+msgstr "آخر طلب"
+
+#. js-lingui-explicit-id
+msgid "connect.may"
+msgstr "يستطيع:"
+
+#. js-lingui-explicit-id
+msgid "connect.failed.what"
+msgstr "تعذر التحقق من الاتصال"
+
+#. js-lingui-explicit-id
+msgid "connect.failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "developers.copy"
+msgstr "نسخ"
+
+#. js-lingui-explicit-id
+msgid "developers.copied"
+msgstr "تم النسخ"
+
+#. js-lingui-explicit-id
+msgid "developers.copy_failed"
+msgstr "تعذر النسخ. حدّد النص بدلًا من ذلك."
+
+#. js-lingui-explicit-id
+msgid "start.title"
+msgstr "المطورون"
+
+#. js-lingui-explicit-id
+msgid "start.need_permission"
+msgstr "تحتاج إلى صلاحية إدارة أدوات المطورين لرؤية هذه الصفحة. اطلبها من مالك مساحة العمل أو مديرها."
+
+#. js-lingui-explicit-id
+msgid "start.first.title"
+msgstr "طلبك الأول"
+
+#. js-lingui-explicit-id
+msgid "start.first.body"
+msgstr "أنشئ مفتاحًا من صفحة مفاتيح API وضعه مكان النص المؤقت."
+
+#. js-lingui-explicit-id
+msgid "start.first.workspace"
+msgstr "معرّف مساحة العمل هذه:"
+
+#. js-lingui-explicit-id
+msgid "start.first.snippet"
+msgstr "الطلب الأول"
+
+#. js-lingui-explicit-id
+msgid "start.read.title"
+msgstr "ما تقرؤه"
+
+#. js-lingui-explicit-id
+msgid "start.openapi"
+msgstr "وصف الواجهة البرمجية (OpenAPI)"
+
+#. js-lingui-explicit-id
+msgid "start.mcp"
+msgstr "وصل تطبيق ذكاء اصطناعي (MCP)"
+
+#. js-lingui-explicit-id
+msgid "start.cli"
+msgstr "سطر الأوامر"
+
+#. js-lingui-explicit-id
+msgid "start.webhooks"
+msgstr "الويبهوك"
+
+#. js-lingui-explicit-id
+msgid "start.llms"
+msgstr "القائمة نفسها لأدوات الذكاء الاصطناعي (llms.txt)"
+
+#. js-lingui-explicit-id
+msgid "start.skill"
+msgstr "مهارة الوكيل"
+
+#. js-lingui-explicit-id
+msgid "start.plugin"
+msgstr "إضافة Claude Code"
+
+#. js-lingui-explicit-id
+msgid "start.provider"
+msgstr "إضافة دعم لشبكة أخرى"
+
+#. js-lingui-explicit-id
+msgid "start.versions.title"
+msgstr "الإصدارات والإزالات"
+
+#. js-lingui-explicit-id
+msgid "start.versions.none"
+msgstr "لا إزالات معلنة"
+
+#. js-lingui-explicit-id
+msgid "start.versions.policy"
+msgstr "كيف يُزال شيء"
+
+#. js-lingui-explicit-id
+msgid "activity.title"
+msgstr "النشاط"
+
+#. js-lingui-explicit-id
+msgid "activity.older_removed"
+msgstr "حُذفت الإدخالات الأقدم."
+
+#. js-lingui-explicit-id
+msgid "activity.has_more"
+msgstr "لهذا المنشور أكثر من عشرين إدخالًا. المعروض إدخال إنشائه وأحدث تسعة عشر إدخالًا."
+
+#. js-lingui-explicit-id
+msgid "activity.post_created"
+msgstr "أنشأ المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.post_edited"
+msgstr "عدّل المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.post_scheduled"
+msgstr "جدول المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.post_publish_now"
+msgstr "طلب النشر الآن"
+
+#. js-lingui-explicit-id
+msgid "activity.post_queued"
+msgstr "أضاف المنشور إلى قائمة انتظار"
+
+#. js-lingui-explicit-id
+msgid "activity.post_unscheduled"
+msgstr "ألغى الجدولة"
+
+#. js-lingui-explicit-id
+msgid "activity.post_rescheduled"
+msgstr "غيّر موعد النشر"
+
+#. js-lingui-explicit-id
+msgid "activity.post_discarded"
+msgstr "تخلص من المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.post_resumed"
+msgstr "استأنف الأجزاء غير المنشورة"
+
+#. js-lingui-explicit-id
+msgid "activity.post_edit_requested"
+msgstr "طلب تعديل منشور بعد نشره"
+
+#. js-lingui-explicit-id
+msgid "activity.post_delete_requested"
+msgstr "طلب حذف منشور بعد نشره"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_requested"
+msgstr "أرسل المنشور للاعتماد"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_decided"
+msgstr "اتخذ قرارًا بشأن المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_undone"
+msgstr "تراجع عن قرار"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_withdrawn"
+msgstr "سحب طلب الاعتماد"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_ask_cancelled"
+msgstr "ألغى دعوة للاعتماد"
+
+#. js-lingui-explicit-id
+msgid "activity.operation_cancelled"
+msgstr "ألغى النشر"
+
+#. js-lingui-explicit-id
+msgid "activity.operation_resolved"
+msgstr "حسم نتيجة غير مؤكدة"
+
+#. js-lingui-explicit-id
+msgid "activity.decision.approve"
+msgstr "اعتمد المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.decision.request_changes"
+msgstr "طلب تعديلات"
+
+#. js-lingui-explicit-id
+msgid "activity.decision.reject"
+msgstr "رفض المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.actor.member"
+msgstr "عضو محذوف"
+
+#. js-lingui-explicit-id
+msgid "activity.actor.client"
+msgstr "العميل"
+
+#. js-lingui-explicit-id
+msgid "activity.actor.key_or_app"
+msgstr "مفتاح أو تطبيق محذوف"

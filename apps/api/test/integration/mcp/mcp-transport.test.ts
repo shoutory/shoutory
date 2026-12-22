@@ -239,6 +239,20 @@ describe("the tool registry", () => {
       CREATING.map(() => [false, false]),
     );
   });
+
+  it("marks open-world exactly the tools that can publish or send outside", async () => {
+    const listed = await tools();
+    const open = listed.filter((tool) => tool.annotations?.openWorldHint === true);
+    expect(names(open).sort()).toEqual([
+      "create_posts",
+      "decide_approval",
+      "resume_post_parts",
+      "save_webhook",
+      "schedule_post",
+      "test_webhook",
+      "update_post",
+    ]);
+  });
 });
 
 describe("the tool descriptions and shapes", () => {

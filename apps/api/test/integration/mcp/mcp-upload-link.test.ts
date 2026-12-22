@@ -115,6 +115,28 @@ describe("the link, with no credential", () => {
     expect(row?.state).not.toBe("pending_upload");
   });
 
+  it("uploads with a same-origin Origin header, as a page of this server sends it", async () => {
+    const bytes = await png();
+    const made = await link(bytes.length);
+    const sent = await Promise.resolve(
+      w.fx.app.request(
+        made.upload_url,
+        {
+          method: "PUT",
+          headers: {
+            "content-type": "image/png",
+            "content-length": String(bytes.length),
+            origin: "https://app.example.test",
+            "sec-fetch-site": "same-origin",
+          },
+          body: bytes,
+        },
+        { incoming: { socket: { remoteAddress: "198.51.100.204" } } },
+      ),
+    );
+    expect(sent.status).toBe(200);
+  });
+
   it("works for a link made with an OAuth token", async () => {
     const token = await tokenFor(w, w.owner, [w.ws], ["drafts:create"]);
     const bytes = await png();
@@ -267,8 +289,9 @@ describe("the unauthenticated route", () => {
         { incoming: { socket: { remoteAddress: "198.51.100.201" } } },
       ),
     );
-    expect([405, 404]).toContain(read.status);
-    expect([405, 404]).toContain(head.status);
+    const page = `/uploads/${made.upload_url.split("/").pop()}`;
+    expect([read.status, read.headers.get("location")]).toEqual([303, page]);
+    expect([head.status, head.headers.get("location")]).toEqual([303, page]);
     expect((await put(made.upload_url, bytes)).status).toBe(200);
   });
 

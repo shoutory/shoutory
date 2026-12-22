@@ -50,6 +50,8 @@ CREATE INDEX audit_logs_workspace_at_idx ON app.audit_logs USING btree (workspac
 
 CREATE INDEX audit_logs_workspace_id_idx ON app.audit_logs USING btree (workspace_id, id);
 
+CREATE INDEX api_request_log_workspace_idx ON app.api_request_log USING btree (workspace_id, at DESC, id DESC);
+
 RESET ROLE;
 CREATE INDEX bot_claims_workspace_idx ON app.bot_claims USING btree (workspace_id);
 

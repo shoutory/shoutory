@@ -26,12 +26,15 @@ const FOUNDER_JOURNEYS = [
   "composer-languages-journey.spec.ts",
   "custom-roles-journey.spec.ts",
   "data-lifecycle-journey.spec.ts",
+  "developers-journey.spec.ts",
   "device-journey.spec.ts",
+  "upload-journey.spec.ts",
   "links-journey.spec.ts",
   "magic-link-journey.spec.ts",
   "notification-settings-journey.spec.ts",
   "oauth-apps-journey.spec.ts",
   "oauth-consent-journey.spec.ts",
+  "request-log-journey.spec.ts",
   "webhooks-journey.spec.ts",
 ];
 // These connect channels and publish in the founder's workspace, so they run after every spec that reads it. They are two

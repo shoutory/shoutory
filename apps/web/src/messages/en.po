@@ -13845,7 +13845,99 @@ msgstr "Apps your members connected"
 
 #. js-lingui-explicit-id
 msgid "connected_apps.members_body"
-msgstr "You see these because you manage developer access in a workspace. You can revoke a grant; you cannot change it."
+msgstr "You see these because you manage developer access in a workspace. You can remove permissions or revoke a grant."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit"
+msgstr "Edit permissions"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.title"
+msgstr "Permissions of <0>{app}</0>"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.intro"
+msgstr "Choose what <0>{0}</0> may do in <1>{1}</1>. It holds at the app's next call."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.save"
+msgstr "Save permissions"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.saved"
+msgstr "Saved. The change holds now."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.delete_setting"
+msgstr "Deleting also needs the agent's own delete setting, which an Owner or Admin turns on."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.no_publish"
+msgstr "After you save, <0>{app}</0> can no longer schedule or publish in <1>{workspace}</1>."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.no_delete"
+msgstr "After you save, <0>{app}</0> can no longer delete posts in <1>{workspace}</1>."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.keep_one"
+msgstr "Keep at least one permission, or revoke the access instead."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.changed.what"
+msgstr "These permissions changed meanwhile"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.changed.meaning"
+msgstr "Nothing was saved. Reload the page and try again."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.decide.what"
+msgstr "This person cannot approve posts here"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.decide.meaning"
+msgstr "An app cannot do more than the person who connected it. Nothing was saved."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.delete.what"
+msgstr "Only an Owner or Admin can let an app delete"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.delete.meaning"
+msgstr "The person who connected the app is not an Owner or Admin of this workspace. Nothing was saved."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.unknown.what"
+msgstr "We do not know whether the change was saved"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.unknown.meaning"
+msgstr "The answer did not arrive. The list has been read again, so check what the app can do there."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.holder.what"
+msgstr "Only the person who connected the app can add permissions"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.holder.meaning"
+msgstr "Nothing was saved."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.only_lower"
+msgstr "Only the person who connected the app can add permissions. You can take away what it holds."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.archived.what"
+msgstr "This workspace is archived"
+
+#. js-lingui-explicit-id
+msgid "connected_apps.edit.archived.meaning"
+msgstr "Permissions can be removed but not added. Nothing was saved."
+
+#. js-lingui-explicit-id
+msgid "connected_apps.delete_not_live"
+msgstr "Deleting is not in effect: this person is no longer an Owner or Admin here."
 
 #. js-lingui-explicit-id
 msgid "connected_apps.members_empty"
@@ -14915,3 +15007,499 @@ msgstr "You are neither in: <0>{names}</0>. Nothing was shared. Untick those wor
 #. js-lingui-explicit-id
 msgid "device.delete_barred.meaning_one"
 msgstr "You are neither in: <0>{names}</0>. Nothing was shared. Deny this request, or run the login command again without <1>--allow-delete</1>."
+
+#. js-lingui-explicit-id
+msgid "request_log.title"
+msgstr "Request log"
+
+#. js-lingui-explicit-id
+msgid "request_log.intro"
+msgstr "Calls that API keys and connected apps made to this workspace, newest first."
+
+#. js-lingui-explicit-id
+msgid "request_log.need_permission"
+msgstr "You need the permission to manage developer tools to see the request log. Ask an owner or admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "request_log.kind.api_key"
+msgstr "API key"
+
+#. js-lingui-explicit-id
+msgid "request_log.kind.app"
+msgstr "Connected app"
+
+#. js-lingui-explicit-id
+msgid "request_log.kind.removed"
+msgstr "Removed key or app"
+
+#. js-lingui-explicit-id
+msgid "request_log.tool"
+msgstr "Tool"
+
+#. js-lingui-explicit-id
+msgid "request_log.deprecated"
+msgstr "Deprecated. It is removed on"
+
+#. js-lingui-explicit-id
+msgid "request_log.took"
+msgstr "<0/> ms"
+
+#. js-lingui-explicit-id
+msgid "request_log.filters"
+msgstr "Filter the calls"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.principal"
+msgstr "Key or app"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.principal_any"
+msgstr "All keys and apps"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.status"
+msgstr "Result"
+
+#. js-lingui-explicit-id
+msgid "request_log.filter.status_any"
+msgstr "Any result"
+
+#. js-lingui-explicit-id
+msgid "request_log.status.success"
+msgstr "Succeeded"
+
+#. js-lingui-explicit-id
+msgid "request_log.status.client"
+msgstr "Client errors (4xx)"
+
+#. js-lingui-explicit-id
+msgid "request_log.status.server"
+msgstr "Server errors (5xx)"
+
+#. js-lingui-explicit-id
+msgid "request_log.table"
+msgstr "Calls"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.when"
+msgstr "When"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.who"
+msgstr "Who"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.call"
+msgstr "Call"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.status"
+msgstr "Status"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.duration"
+msgstr "Time taken"
+
+#. js-lingui-explicit-id
+msgid "request_log.col.request"
+msgstr "Request id"
+
+#. js-lingui-explicit-id
+msgid "request_log.empty_title"
+msgstr "No calls yet"
+
+#. js-lingui-explicit-id
+msgid "request_log.empty_body"
+msgstr "Calls made with an API key or a connected app appear here."
+
+#. js-lingui-explicit-id
+msgid "request_log.callers_partial"
+msgstr "Some keys or apps could not be listed, so the filter may not offer all of them."
+
+#. js-lingui-explicit-id
+msgid "request_log.replacement"
+msgstr "Use instead:"
+
+#. js-lingui-explicit-id
+msgid "request_log.no_match"
+msgstr "No calls match"
+
+#. js-lingui-explicit-id
+msgid "request_log.more"
+msgstr "Show more"
+
+#. js-lingui-explicit-id
+msgid "request_log.more_failed.what"
+msgstr "We could not load older calls"
+
+#. js-lingui-explicit-id
+msgid "request_log.more_failed.meaning"
+msgstr "The ones above are still here."
+
+#. js-lingui-explicit-id
+msgid "request_log.failed.what"
+msgstr "We could not load the calls"
+
+#. js-lingui-explicit-id
+msgid "request_log.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "upload.title"
+msgstr "Upload a file"
+
+#. js-lingui-explicit-id
+msgid "upload.done"
+msgstr "The file is uploaded. You can go back to the app that asked for it."
+
+#. js-lingui-explicit-id
+msgid "upload.used"
+msgstr "This link was used already. Ask the app to check whether the file arrived before you send it again."
+
+#. js-lingui-explicit-id
+msgid "upload.expired"
+msgstr "This link has expired. Ask for a new one."
+
+#. js-lingui-explicit-id
+msgid "upload.unknown"
+msgstr "This link does not work. Sign in as the person whose app or key made it, or ask for a new one."
+
+#. js-lingui-explicit-id
+msgid "upload.refused_size"
+msgstr "The server found the file too large. The link is used up, so ask for a new one."
+
+#. js-lingui-explicit-id
+msgid "upload.refused_type"
+msgstr "The server found another type of file than the link takes. The link is used up, so ask for a new one."
+
+#. js-lingui-explicit-id
+msgid "upload.too_large"
+msgstr "This file is larger than the link takes. Choose another one."
+
+#. js-lingui-explicit-id
+msgid "upload.wrong_type"
+msgstr "This file is not the type the link takes. Choose another one."
+
+#. js-lingui-explicit-id
+msgid "upload.name"
+msgstr "File"
+
+#. js-lingui-explicit-id
+msgid "upload.type"
+msgstr "Type"
+
+#. js-lingui-explicit-id
+msgid "upload.size"
+msgstr "At most"
+
+#. js-lingui-explicit-id
+msgid "upload.kilobytes"
+msgstr "<0/> KB"
+
+#. js-lingui-explicit-id
+msgid "upload.until"
+msgstr "Works until"
+
+#. js-lingui-explicit-id
+msgid "upload.drop"
+msgstr "Drop the file here, or choose it."
+
+#. js-lingui-explicit-id
+msgid "upload.pick"
+msgstr "Choose a file"
+
+#. js-lingui-explicit-id
+msgid "upload.sending"
+msgstr "Uploading…"
+
+#. js-lingui-explicit-id
+msgid "upload.failed.what"
+msgstr "We could not confirm the upload"
+
+#. js-lingui-explicit-id
+msgid "upload.failed.meaning"
+msgstr "The file may or may not have arrived. Ask the app to check before you send it again."
+
+#. js-lingui-explicit-id
+msgid "upload.reload"
+msgstr "Check the link again"
+
+#. js-lingui-explicit-id
+msgid "upload.read_failed.what"
+msgstr "We could not open this link"
+
+#. js-lingui-explicit-id
+msgid "upload.read_failed.meaning"
+msgstr "Nothing was used up. Try again."
+
+#. js-lingui-explicit-id
+msgid "connect.title"
+msgstr "Connect an AI app"
+
+#. js-lingui-explicit-id
+msgid "connect.clients"
+msgstr "Choose your app"
+
+#. js-lingui-explicit-id
+msgid "connect.snippet"
+msgstr "Text for {name}"
+
+#. js-lingui-explicit-id
+msgid "connect.file"
+msgstr "Add this to the file:"
+
+#. js-lingui-explicit-id
+msgid "connect.then"
+msgstr "Then run:"
+
+#. js-lingui-explicit-id
+msgid "connect.steps.claude"
+msgstr "Open Settings, then Connectors, choose Add custom connector, paste this address and sign in."
+
+#. js-lingui-explicit-id
+msgid "connect.steps.claude_team"
+msgstr "On Claude Team or Enterprise, an owner adds the connector under Organization settings."
+
+#. js-lingui-explicit-id
+msgid "connect.steps.chatgpt"
+msgstr "Open chatgpt.com/plugins, press the plus, choose Add custom MCP server, paste this address and sign in."
+
+#. js-lingui-explicit-id
+msgid "connect.plugin"
+msgstr "A plugin for Claude Code"
+
+#. js-lingui-explicit-id
+msgid "connect.address"
+msgstr "Server address"
+
+#. js-lingui-explicit-id
+msgid "connect.address.intro"
+msgstr "Every app is given this server's address:"
+
+#. js-lingui-explicit-id
+msgid "connect.others.intro"
+msgstr "These apps also take the address as it is:"
+
+#. js-lingui-explicit-id
+msgid "connect.others.key"
+msgstr "Where an app asks for a header instead of a sign-in, as the xAI API does, give it an API key."
+
+#. js-lingui-explicit-id
+msgid "connect.check"
+msgstr "Check connection"
+
+#. js-lingui-explicit-id
+msgid "connect.none"
+msgstr "No app is connected yet."
+
+#. js-lingui-explicit-id
+msgid "connect.never_called"
+msgstr "It has not called yet."
+
+#. js-lingui-explicit-id
+msgid "connect.last_called"
+msgstr "Last called"
+
+#. js-lingui-explicit-id
+msgid "connect.may"
+msgstr "It may:"
+
+#. js-lingui-explicit-id
+msgid "connect.failed.what"
+msgstr "We could not check the connection"
+
+#. js-lingui-explicit-id
+msgid "connect.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "developers.copy"
+msgstr "Copy"
+
+#. js-lingui-explicit-id
+msgid "developers.copied"
+msgstr "Copied"
+
+#. js-lingui-explicit-id
+msgid "developers.copy_failed"
+msgstr "It could not be copied. Select the text instead."
+
+#. js-lingui-explicit-id
+msgid "start.title"
+msgstr "Developers"
+
+#. js-lingui-explicit-id
+msgid "start.need_permission"
+msgstr "You need the permission to manage developer tools to see this page. Ask an owner or admin of this workspace."
+
+#. js-lingui-explicit-id
+msgid "start.first.title"
+msgstr "Your first request"
+
+#. js-lingui-explicit-id
+msgid "start.first.body"
+msgstr "Make a key on the API keys page and put it in place of the placeholder."
+
+#. js-lingui-explicit-id
+msgid "start.first.workspace"
+msgstr "The id of this workspace:"
+
+#. js-lingui-explicit-id
+msgid "start.first.snippet"
+msgstr "First request"
+
+#. js-lingui-explicit-id
+msgid "start.read.title"
+msgstr "What to read"
+
+#. js-lingui-explicit-id
+msgid "start.openapi"
+msgstr "The API description (OpenAPI)"
+
+#. js-lingui-explicit-id
+msgid "start.mcp"
+msgstr "Connect an AI app (MCP)"
+
+#. js-lingui-explicit-id
+msgid "start.cli"
+msgstr "The command line"
+
+#. js-lingui-explicit-id
+msgid "start.webhooks"
+msgstr "Webhooks"
+
+#. js-lingui-explicit-id
+msgid "start.llms"
+msgstr "The same list for AI tools (llms.txt)"
+
+#. js-lingui-explicit-id
+msgid "start.skill"
+msgstr "The agent skill"
+
+#. js-lingui-explicit-id
+msgid "start.plugin"
+msgstr "The Claude Code plugin"
+
+#. js-lingui-explicit-id
+msgid "start.provider"
+msgstr "Write a provider for another network"
+
+#. js-lingui-explicit-id
+msgid "start.versions.title"
+msgstr "Versions and removals"
+
+#. js-lingui-explicit-id
+msgid "start.versions.none"
+msgstr "No deprecations announced"
+
+#. js-lingui-explicit-id
+msgid "start.versions.policy"
+msgstr "How something is removed"
+
+#. js-lingui-explicit-id
+msgid "activity.title"
+msgstr "Activity"
+
+#. js-lingui-explicit-id
+msgid "activity.older_removed"
+msgstr "Older entries were removed."
+
+#. js-lingui-explicit-id
+msgid "activity.has_more"
+msgstr "This post has more than twenty entries. Shown are its creation and the latest nineteen."
+
+#. js-lingui-explicit-id
+msgid "activity.post_created"
+msgstr "Created the post"
+
+#. js-lingui-explicit-id
+msgid "activity.post_edited"
+msgstr "Edited the post"
+
+#. js-lingui-explicit-id
+msgid "activity.post_scheduled"
+msgstr "Scheduled the post"
+
+#. js-lingui-explicit-id
+msgid "activity.post_publish_now"
+msgstr "Asked to publish now"
+
+#. js-lingui-explicit-id
+msgid "activity.post_queued"
+msgstr "Added the post to a queue"
+
+#. js-lingui-explicit-id
+msgid "activity.post_unscheduled"
+msgstr "Removed the schedule"
+
+#. js-lingui-explicit-id
+msgid "activity.post_rescheduled"
+msgstr "Moved the schedule"
+
+#. js-lingui-explicit-id
+msgid "activity.post_discarded"
+msgstr "Discarded the post"
+
+#. js-lingui-explicit-id
+msgid "activity.post_resumed"
+msgstr "Resumed the unpublished parts"
+
+#. js-lingui-explicit-id
+msgid "activity.post_edit_requested"
+msgstr "Asked to edit the published post"
+
+#. js-lingui-explicit-id
+msgid "activity.post_delete_requested"
+msgstr "Asked to delete the published post"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_requested"
+msgstr "Sent the post for approval"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_decided"
+msgstr "Decided on the post"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_undone"
+msgstr "Undid a decision"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_withdrawn"
+msgstr "Withdrew the approval request"
+
+#. js-lingui-explicit-id
+msgid "activity.approval_ask_cancelled"
+msgstr "Cancelled a request to approve"
+
+#. js-lingui-explicit-id
+msgid "activity.operation_cancelled"
+msgstr "Cancelled publishing"
+
+#. js-lingui-explicit-id
+msgid "activity.operation_resolved"
+msgstr "Settled an unconfirmed result"
+
+#. js-lingui-explicit-id
+msgid "activity.decision.approve"
+msgstr "Approved the post"
+
+#. js-lingui-explicit-id
+msgid "activity.decision.request_changes"
+msgstr "Asked for changes"
+
+#. js-lingui-explicit-id
+msgid "activity.decision.reject"
+msgstr "Rejected the post"
+
+#. js-lingui-explicit-id
+msgid "activity.actor.member"
+msgstr "Removed member"
+
+#. js-lingui-explicit-id
+msgid "activity.actor.client"
+msgstr "Client"
+
+#. js-lingui-explicit-id
+msgid "activity.actor.key_or_app"
+msgstr "Removed key or app"

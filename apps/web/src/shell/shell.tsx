@@ -173,6 +173,7 @@ function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
   return [
     ...(canDevelop
       ? [
+          own(`/w/${ws}/settings/developers`, "developers", t({ id: "start.title", message: "Developers" })),
           own(`/w/${ws}/settings/api-keys`, "api-keys", t({ id: "api_keys.title", message: "API keys" })),
           own(
             `/w/${ws}/settings/oauth-apps`,
@@ -181,6 +182,11 @@ function useWorkspaceTailLinks(ws: string | undefined, t: Say): RailLink[] {
           ),
           own(`/w/${ws}/settings/webhooks`, "webhooks", t({ id: "webhooks.title", message: "Webhooks" })),
           own(`/w/${ws}/settings/agents`, "agents", t({ id: "agents.policy.title", message: "Agents" })),
+          own(
+            `/w/${ws}/settings/request-log`,
+            "request-log",
+            t({ id: "request_log.title", message: "Request log" }),
+          ),
         ]
       : []),
     ...(canExport

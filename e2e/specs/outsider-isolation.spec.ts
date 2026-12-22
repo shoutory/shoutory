@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { type APIResponse, expect, test } from "@playwright/test";
-import { confirmEmail, createClient, loadFounder, newAccount, signIn, signUp } from "../support/journey";
+import { type APIResponse, expect, type Page, test } from "@playwright/test";
+import {
+  confirmEmail,
+  createClient,
+  type Founder,
+  loadFounder,
+  newAccount,
+  signIn,
+  signUp,
+} from "../support/journey";
 import { waitForLink } from "../support/mail";
+import { makeKey, uploadLink } from "../support/upload-link";
 
 test("an outsider with an account sees no trace of the workspace: not in the list, /w/<id> shows not-found, its members API answers not-found", async ({
   page,
@@ -46,8 +55,24 @@ test("an outsider with an account sees no trace of the workspace: not in the lis
   const unknown = await refusalOf(await seen.request.get(`/api/v1/workspaces/${randomUUID()}/members`));
   expect(refused.status).toBe(404);
   expect(refused).toEqual(unknown);
+
+  await seesNoUploadLink(page, seen, founder);
   await guest.close();
 });
+
+// An upload link of the founder's key tells the outsider nothing, not even that it exists.
+async function seesNoUploadLink(page: Page, seen: Page, founder: Founder): Promise<void> {
+  await page.goto(`/w/${founder.workspace.id}/settings/api-keys`);
+  const name = `outsider upload ${founder.account.tag}`;
+  const key = await makeKey(page, founder.secret, name, "drafts:create");
+  await seen.goto(await uploadLink(page.request, key, founder.workspace.id, 10));
+  await expect(seen.getByTestId("upload-unknown")).toBeVisible();
+  await expect(seen.getByTestId("upload-name")).toHaveCount(0);
+  const row = page.getByTestId("key-row").filter({ hasText: name });
+  await row.locator('[data-testid^="key-revoke-"]').click();
+  await page.getByRole("dialog").getByTestId("confirm-run").click();
+  await expect(row).toHaveAttribute("data-state", "revoked");
+}
 
 async function refusalOf(answer: APIResponse): Promise<{ status: number; code: unknown }> {
   const body = (await answer.json()) as { error?: { code?: unknown }; code?: unknown };

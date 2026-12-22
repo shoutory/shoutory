@@ -13,6 +13,7 @@ import { PageResult } from "../../public/v1/envelope.js";
 import { type App, type AppEnv, callOrigin, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText, signedPageQuery } from "../input.js";
+import { activityOf, activitySchema } from "./activity.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
   confirmingOperations,
@@ -419,6 +420,7 @@ const postOutput = z.object({
     .object({ id: z.string(), name: z.string(), colour: z.string(), archived: z.boolean() })
     .nullable(),
   first_confirmed: z.boolean(),
+  activity: activitySchema,
   approval_covers: z.boolean(),
   approval_asked: z.boolean(),
   can_ask_approval: z.boolean(),
@@ -482,6 +484,7 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         targets: shown,
         first_confirmed,
         ...approval,
+        activity: await activityOf(tx, scope.workspaceId, params.post_id, now()),
       };
     },
   });

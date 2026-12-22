@@ -33,6 +33,7 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   releases: ['[data-testid="release-migrations"]'],
   // The page shows the version the web build was made from, which moves with every release.
   about: ['[data-testid="about-version"]'],
+  developers: ['[data-testid="start-version"]'],
   // The signed-in account's name and address carry a run's random tag.
   "device-review": ['[data-testid="device-account"]'],
 };
@@ -87,6 +88,32 @@ export async function freezeVolatileValues(page: Page): Promise<void> {
     const system = (body.data as Json | undefined) ?? body;
     system.version = FIXED_VERSION;
   });
+}
+
+const FIXED_WORKSPACE = "3f9c2b7e-8a1d-4c6f-b5e2-9d07a4c1e8f3";
+const WORKSPACE_TEXTS = ["start-workspace", "start-request"];
+
+// The developer page prints the workspace's id, which is random per run. A mask would not hold the picture still: a
+// browser may break a line after a hyphen before a letter and not before a digit, so the text itself is replaced.
+export async function fixWorkspaceId(page: Page): Promise<void> {
+  const id = /\/w\/([^/]+)/.exec(new URL(page.url()).pathname)?.[1];
+  if (id === undefined) throw new Error(`no workspace id in the address ${page.url()}`);
+  for (const testId of WORKSPACE_TEXTS) {
+    const found = await page.getByTestId(testId).evaluate(
+      (root, [from, to]) => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let count = 0;
+        for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+          if (!node.data.includes(from)) continue;
+          node.data = node.data.replaceAll(from, to);
+          count++;
+        }
+        return count;
+      },
+      [id, FIXED_WORKSPACE] as const,
+    );
+    if (found === 0) throw new Error(`the workspace id is not in the text of ${testId}`);
+  }
 }
 
 interface Raster {

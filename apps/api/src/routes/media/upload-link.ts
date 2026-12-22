@@ -2,9 +2,11 @@ import { claimedType, MAX_UPLOAD_BYTES } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { withKeyScope } from "@shoutory/db/context/scope";
 import type { Context } from "hono";
+import { z } from "zod";
 import { Refusal } from "../../errors/refusal.js";
 import { SAMPLE_BYTES, sniffedType } from "../../storage/sniff.js";
-import { type App, type AppEnv, defineEndpoint, type Endpoint } from "../define-route.js";
+import { type App, type AppEnv, defineEndpoint, defineRoute, type Endpoint } from "../define-route.js";
+import { callDefinerRows } from "../definer-refusal.js";
 import { assetOf, markUploaded, originalKey, type Scope, storeOriginal } from "./shared.js";
 
 const UPLOAD_PATH = "/api/v1/uploads";
@@ -146,17 +148,60 @@ async function receive(endpoint: Endpoint, storage: StorageDriver, c: Context<Ap
   return markUploaded(storage, link.workspace_id, asset, scoped, proved);
 }
 
+type Offered = {
+  state: "ready" | "used" | "expired";
+  file_name: string;
+  mime: string | null;
+  declared_size: string | null;
+  expires_at: Date;
+};
+
+/**
+ * What the upload page shows, for the signed-in person behind the link's key or app. It is a POST so the token is not
+ * in an address a log keeps, and it spends nothing.
+ */
+export function registerUploadLinkRead(app: App, digest: Endpoint["digest"]): void {
+  defineRoute(app, {
+    method: "post",
+    path: "/api/me/upload-link",
+    policy: "session",
+    access: "user",
+    cookieOnly: true,
+    body: z.strictObject({ token: z.string().max(128) }),
+    handler: ({ c, body, inUserTx }) =>
+      inUserTx(async (tx) => {
+        if (!TOKEN.test(body.token)) throw gone();
+        const [link] = await callDefinerRows<Offered>(tx, "SELECT * FROM app.media_upload_link_read($1)", [
+          linkDigest({ digest }, body.token),
+        ]);
+        if (!link) throw gone();
+        c.header("Cache-Control", "no-store");
+        return {
+          state: link.state,
+          file_name: link.file_name,
+          content_type: link.mime,
+          size_bytes: link.declared_size === null ? null : Number(link.declared_size),
+          expires_at: link.expires_at.toISOString(),
+        };
+      }),
+  });
+}
+
 /**
  * The route a one-time upload link opens. It reads no cookie and takes no credential: the link is the credential, and
- * it is spent by the PUT that opens it, whatever the PUT then finds wrong with the bytes.
+ * it is spent by the PUT that opens it, whatever the PUT then finds wrong with the bytes. A person who opens the link
+ * is sent to the upload page, without the token being looked up.
  */
 export function registerUploadLink(app: App, storage: StorageDriver): void {
   defineEndpoint(
     app,
     `${UPLOAD_PATH}/:token`,
     (endpoint) => async (c) => {
+      const token = c.req.param("token") ?? "";
+      const opened = c.req.method === "GET" || c.req.method === "HEAD";
+      if (opened && TOKEN.test(token)) return c.redirect(`/uploads/${token}`, 303);
       if (c.req.method !== "PUT") throw gone();
-      const done = await receive(endpoint, storage, c, c.req.param("token") ?? "");
+      const done = await receive(endpoint, storage, c, token);
       return c.json({ data: { id: done.id } }, 200);
     },
     `${UPLOAD_PATH}/{token}`,

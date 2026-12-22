@@ -8,7 +8,9 @@
 e2e
 spike
 perf
-docs
+# The developer pages are served by the api; the rest of the documents stay out of the image.
+docs/*
+!docs/developers
 test-results
 playwright-report
 **/.env

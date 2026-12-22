@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = [
   "oauth.client_updated",
   "oauth.grant_created",
   "oauth.grant_revoked",
+  "oauth.grant_scopes_changed",
   "approval.ask_cancelled",
   "approval.decided",
   "approval.policy_deactivated",

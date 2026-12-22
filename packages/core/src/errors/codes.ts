@@ -20,6 +20,7 @@ export const errorCodeSchema = z.enum([
   "limit_reached",
   "invitation_unusable",
   "link_unusable",
+  "route_sunset",
   "step_up_required",
   "password_reset_required",
   "sso_required",

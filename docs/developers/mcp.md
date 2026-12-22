@@ -1,0 +1,36 @@
+# Connect an AI app
+
+Shoutory has an MCP server at `/mcp` on your own address, over streamable HTTP. In the examples below the address
+is `https://social.example.com/mcp`; use yours.
+
+## Signing in
+
+- **OAuth** is what the apps below use. The app opens your Shoutory, you choose the workspaces and what it may do,
+  and you can change or revoke that later under Connected apps.
+- **An API key** works where a client can send a header: `Authorization: Bearer shy_YOUR_KEY`. An Owner or Admin,
+  or a role that may manage developer settings, creates keys in the workspace settings.
+
+The app can never do more than you can. A permission you change holds from the app's next call, with no reconnect.
+
+## Setup by client
+
+| Client | What to do |
+|---|---|
+| Claude Code | `claude mcp add --transport http shoutory https://social.example.com/mcp`, then `/mcp` |
+| Claude apps | Settings, Connectors, Add custom connector, then the address; sign in with OAuth |
+| Claude Team and Enterprise | An owner adds the connector under Organization settings |
+| ChatGPT | chatgpt.com/plugins, the plus button, Add custom MCP server, then the address; sign in with OAuth |
+| Codex | In `~/.codex/config.toml`, under `[mcp_servers.shoutory]`, set `url = "https://social.example.com/mcp"`, then `codex mcp login shoutory` |
+| VS Code Copilot | In `~/.copilot/mcp-config.json`: `{"mcpServers":{"shoutory":{"type":"http","url":"https://social.example.com/mcp"}}}` |
+| Cursor | In `~/.cursor/mcp.json`: `{"mcpServers":{"shoutory":{"url":"https://social.example.com/mcp"}}}` |
+| Gemini CLI | In `~/.gemini/settings.json`: `{"mcpServers":{"shoutory":{"httpUrl":"https://social.example.com/mcp"}}}` |
+
+## Checking the connection
+
+Under Connected apps, "Check connection" reads the list again and says which app is connected, when it last called
+and what it may do.
+
+## Files
+
+An app that cannot send a file itself asks for an upload link (`create_upload_link`). Open the link while signed in
+to Shoutory, as the person who connected the app, and choose the file. A link works once and for a few minutes.

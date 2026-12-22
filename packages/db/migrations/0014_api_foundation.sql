@@ -35,20 +35,24 @@ DECLARE
   live boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'api_log_write', true);
-  IF api_log_write.workspace_id IS NULL THEN
-    INSERT INTO app.api_request_log_instance (principal_kind, principal_id, route, method, status, duration_ms, request_id, tool)
-      VALUES (api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route, api_log_write.method,
-        api_log_write.status, api_log_write.duration_ms, api_log_write.request_id, api_log_write.tool);
-  ELSE
+  IF api_log_write.workspace_id IS NOT NULL THEN
     IF api_log_write.principal_kind = 'user' AND api_log_write.principal_id IS NOT NULL THEN
       live := app.api_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
     ELSIF api_log_write.principal_kind = 'service' AND api_log_write.principal_id IS NOT NULL THEN
       live := app.api_key_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0
         OR app.oauth_grant_rank(api_log_write.workspace_id, api_log_write.principal_id) > 0;
     END IF;
-    IF NOT live THEN
+    -- A key or app may name any workspace, so its call is kept outside the ones it does not reach. A person's row
+    -- is written only after their membership was read, so one that does not hold is forged.
+    IF NOT live AND api_log_write.principal_kind IS DISTINCT FROM 'service' THEN
       RAISE EXCEPTION 'api_log_write: refused' USING ERRCODE = '42501';
     END IF;
+  END IF;
+  IF NOT live THEN
+    INSERT INTO app.api_request_log_instance (principal_kind, principal_id, route, method, status, duration_ms, request_id, tool)
+      VALUES (api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route, api_log_write.method,
+        api_log_write.status, api_log_write.duration_ms, api_log_write.request_id, api_log_write.tool);
+  ELSE
     INSERT INTO app.api_request_log (workspace_id, principal_kind, principal_id, route, method, status, duration_ms,
         request_id, idempotency_key_sha256, tool)
       VALUES (api_log_write.workspace_id, api_log_write.principal_kind, api_log_write.principal_id, api_log_write.route,
@@ -1230,7 +1234,7 @@ BEGIN
     INSERT INTO app.oauth_workspace_grants (client_id, user_id, workspace_id, scopes)
       VALUES (p_client_id, caller, ws, p_scopes)
       ON CONFLICT (workspace_id, client_id, user_id) WHERE revoked_at IS NULL
-      DO UPDATE SET scopes = EXCLUDED.scopes, granted_at = clock_timestamp()
+      DO UPDATE SET scopes = EXCLUDED.scopes, added_scopes = '{}', granted_at = clock_timestamp()
       RETURNING id INTO made;
     PERFORM app.create_default_agent_policy(ws, NULL, made, 'bounded');
     ids := ids || made;
@@ -1278,6 +1282,70 @@ END
 $$;
 
 ALTER FUNCTION app.revoke_oauth_grant(p_grant uuid, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
+-- What a connected app may do in one workspace, changed by the person, or lowered by a holder of developers.manage,
+-- and never past what the grant's holder may do. Only the person adds: the app acts with their powers. A scope ticked here and not on the app's own consent is kept in `added_scopes`, which
+-- the readers of a token honour. `p_previous` is the set the person saw; offline_access stays as the grant had it.
+CREATE FUNCTION app.oauth_grant_scopes_set(p_grant uuid, p_scopes text[], p_previous text[], p_request_id text DEFAULT NULL::text, p_ip_hmac bytea DEFAULT NULL::bytea) RETURNS text[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  g record;
+  wanted text[];
+  ticked text[];
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_scopes IS NULL OR p_previous IS NULL OR cardinality(array_remove(p_scopes, 'offline_access')) < 1 THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: the request is not valid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'oauth_grant_scopes_set', true);
+  SELECT x.client_id, x.user_id, x.workspace_id, x.scopes, x.added_scopes INTO g
+    FROM app.oauth_workspace_grants AS x WHERE x.id = p_grant AND x.revoked_at IS NULL FOR UPDATE;
+  IF NOT FOUND OR (g.user_id <> caller AND NOT EXISTS (SELECT 1 FROM app.user_access(caller, g.workspace_id) AS a
+      WHERE 'developers.manage' = ANY (a.permissions))) THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: refused' USING ERRCODE = '42501';
+  END IF;
+  wanted := ARRAY(SELECT DISTINCT s FROM unnest(p_scopes) AS s WHERE s <> 'offline_access' ORDER BY s)
+    || ARRAY(SELECT s FROM unnest(g.scopes) AS s WHERE s = 'offline_access');
+  -- Asking for what is already stored changes nothing, so a caller whose answer was lost may ask again.
+  IF wanted <@ g.scopes AND g.scopes <@ wanted THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN wanted;
+  END IF;
+  IF NOT (p_previous <@ g.scopes AND g.scopes <@ p_previous) THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: version_changed' USING ERRCODE = 'SH409';
+  END IF;
+  ticked := ARRAY(SELECT s FROM unnest(wanted) AS s WHERE s <> ALL (g.scopes));
+  IF cardinality(ticked) > 0 AND g.user_id <> caller THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: raise_needs_holder' USING ERRCODE = 'SH403';
+  END IF;
+  IF cardinality(ticked) > 0 AND NOT EXISTS (SELECT 1 FROM app.user_access(g.user_id, g.workspace_id) AS a
+      WHERE a.workspace_state = 'active') THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: workspace_archived' USING ERRCODE = 'SH403';
+  END IF;
+  IF 'approvals:decide' = ANY (ticked) AND NOT app.has_permission(g.workspace_id, g.user_id, 'approval.decide') THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: decide_needs_approver' USING ERRCODE = 'SH403';
+  END IF;
+  IF 'posts:delete' = ANY (ticked) AND NOT (app.admin_codes() <@ app.member_permissions(g.workspace_id, g.user_id)) THEN
+    RAISE EXCEPTION 'oauth_grant_scopes_set: delete_needs_admin' USING ERRCODE = 'SH403';
+  END IF;
+  UPDATE app.oauth_workspace_grants AS x SET scopes = wanted,
+      added_scopes = ARRAY(SELECT s FROM unnest(wanted) AS s WHERE s = ANY (g.added_scopes) OR s = ANY (ticked))
+    WHERE x.id = p_grant;
+  PERFORM app.audit_append(g.workspace_id, (SELECT w.organization_id FROM app.workspaces AS w WHERE w.id = g.workspace_id),
+    'user', caller::text, 'oauth.grant_scopes_changed', 'oauth_grant', p_grant::text, p_request_id, p_ip_hmac,
+    jsonb_build_object('client_id', g.client_id, 'from', to_jsonb(g.scopes), 'to', to_jsonb(wanted)));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN wanted;
+END
+$$;
+
+ALTER FUNCTION app.oauth_grant_scopes_set(p_grant uuid, p_scopes text[], p_previous text[], p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.revoke_oauth_client_grants(p_client_id text, p_request_id text DEFAULT NULL::text, p_ip_hmac bytea DEFAULT NULL::bytea) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1373,7 +1441,7 @@ BEGIN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN;
   END IF;
-  SELECT x.id AS gid, x.scopes AS allowed INTO g
+  SELECT x.id AS gid, x.scopes AS allowed, x.added_scopes AS added INTO g
     FROM app.oauth_workspace_grants AS x
     WHERE x.client_id = t.cid AND x.user_id = t.uid AND x.workspace_id = oauth_access.ws AND x.revoked_at IS NULL;
   client_id := t.cid;
@@ -1381,7 +1449,8 @@ BEGIN
   grant_id := g.gid;
   resources := t.aud;
   scopes := CASE WHEN g.gid IS NULL THEN ARRAY[]::text[]
-    ELSE app.live_scopes(ARRAY(SELECT s FROM unnest(t.asked) AS s WHERE s = ANY (g.allowed)), oauth_access.ws, t.uid)
+    ELSE app.live_scopes(ARRAY(SELECT s FROM unnest(t.asked) AS s WHERE s = ANY (g.allowed))
+      || ARRAY(SELECT s FROM unnest(g.added) AS s WHERE s <> ALL (t.asked)), oauth_access.ws, t.uid)
     END;
   outcome := CASE WHEN g.gid IS NULL THEN 'no_grant'
     WHEN NOT EXISTS (SELECT 1 FROM app.user_access(t.uid, oauth_access.ws)) THEN 'member_gone'
@@ -1396,6 +1465,64 @@ END
 $$;
 
 ALTER FUNCTION app.oauth_access(token_hash text, ws uuid) OWNER TO shoutory_definer;
+
+-- When a connected app last called a workspace, for a call that names it without going through `oauth_access`. Written
+-- at most once a minute, and only for the grant of a live token.
+CREATE FUNCTION app.oauth_grant_used(token_hash text, ws uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'oauth_grant_used', true);
+  UPDATE app.oauth_workspace_grants AS x SET last_used_at = clock_timestamp()
+    FROM auth.oauth_access_token AS a
+    WHERE a.token = oauth_grant_used.token_hash AND a.revoked IS NULL AND a.expires_at > clock_timestamp()
+      AND x.client_id = a.client_id AND x.user_id = a.user_id AND x.workspace_id = oauth_grant_used.ws
+      AND x.revoked_at IS NULL
+      AND (x.last_used_at IS NULL OR x.last_used_at < clock_timestamp() - interval '1 minute');
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.oauth_grant_used(token_hash text, ws uuid) OWNER TO shoutory_definer;
+
+-- What an upload link is for, read by the signed-in person behind the key or app that made it, without spending it.
+-- The key or grant and the person's membership must still be live, as for the upload itself; otherwise no row.
+CREATE FUNCTION app.media_upload_link_read(link_hmac bytea) RETURNS TABLE(state text, file_name text, mime text, declared_size bigint, expires_at timestamp with time zone)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+BEGIN
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'media_upload_link_read: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'media_upload_link_read', true);
+  RETURN QUERY
+    SELECT CASE WHEN l.consumed_at IS NOT NULL OR a.state <> 'pending_upload' THEN 'used'
+          WHEN l.expires_at <= clock_timestamp() THEN 'expired' ELSE 'ready' END,
+        a.file_name, a.mime, u.declared_size, l.expires_at
+      FROM app.media_upload_links AS l
+      JOIN app.media_assets AS a ON a.workspace_id = l.workspace_id AND a.id = l.media_id
+      LEFT JOIN app.media_uploads AS u ON u.workspace_id = l.workspace_id AND u.media_id = l.media_id
+      WHERE l.token_hmac = media_upload_link_read.link_hmac
+        AND CASE l.caller_kind
+          WHEN 'api_key' THEN EXISTS (SELECT 1 FROM app.api_keys AS k
+              CROSS JOIN LATERAL app.api_key_access(k.id, l.workspace_id) AS x
+              WHERE k.id = l.caller_id AND k.created_by_actor_ref = caller AND 'library.edit' = ANY (x.permissions))
+          ELSE EXISTS (SELECT 1 FROM app.oauth_workspace_grants AS g
+              CROSS JOIN LATERAL app.oauth_grant_access(g.id, l.workspace_id) AS x
+              WHERE g.id = l.caller_id AND g.user_id = caller AND 'library.edit' = ANY (x.permissions))
+        END;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.media_upload_link_read(link_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.oauth_token_live(token_hash text) RETURNS TABLE(client_id text, user_id uuid, scopes text[], resources text[])
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1428,7 +1555,8 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'oauth_grant_workspaces', true);
   RETURN QUERY
     SELECT g.workspace_id, g.id,
-        app.live_scopes(ARRAY(SELECT s FROM unnest(t.scopes) AS s WHERE s = ANY (g.scopes)), g.workspace_id, g.user_id),
+        app.live_scopes(ARRAY(SELECT s FROM unnest(t.scopes) AS s WHERE s = ANY (g.scopes))
+          || ARRAY(SELECT s FROM unnest(g.added_scopes) AS s WHERE s <> ALL (t.scopes)), g.workspace_id, g.user_id),
         w.name
       FROM auth.oauth_access_token AS t
       JOIN auth.oauth_client AS c ON c.client_id = t.client_id
@@ -1490,7 +1618,7 @@ $$;
 
 ALTER FUNCTION app.oauth_client_display(p_client_id text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) RETURNS TABLE(grant_id uuid, client_id text, client_name text, client_uri text, verified boolean, workspace_id uuid, workspace_name text, user_id uuid, user_name text, scopes text[], granted_at timestamp with time zone, last_used_at timestamp with time zone, registration_kind text, first_redirect text)
+CREATE FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) RETURNS TABLE(grant_id uuid, client_id text, client_name text, client_uri text, verified boolean, workspace_id uuid, workspace_name text, user_id uuid, user_name text, scopes text[], granted_at timestamp with time zone, last_used_at timestamp with time zone, registration_kind text, first_redirect text, delete_not_live boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1518,7 +1646,8 @@ BEGIN
         WHERE connected_apps_list.after IS NULL OR v.cid > connected_apps_list.after
         ORDER BY v.cid LIMIT connected_apps_list.lim
     )
-    SELECT v.id, v.cid, c.name, c.uri, c.registration_kind = 'manual', v.wid, w.name, v.uid, u.name, v.sc, v.at, v.used, c.registration_kind, c.redirect_uris[1]
+    SELECT v.id, v.cid, c.name, c.uri, c.registration_kind = 'manual', v.wid, w.name, v.uid, u.name, v.sc, v.at, v.used, c.registration_kind, c.redirect_uris[1],
+        'posts:delete' = ANY (v.sc) AND 'posts:delete' <> ALL (app.live_scopes(v.sc, v.wid, v.uid))
       FROM visible AS v
       JOIN page AS p ON p.cid = v.cid
       JOIN auth.oauth_client AS c ON c.client_id = v.cid
@@ -1530,6 +1659,150 @@ END
 $$;
 
 ALTER FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) OWNER TO shoutory_definer;
+
+-- The keyed calls of one workspace, newest first, with who made each. The caller needs developers.manage, as a member,
+-- or as the person behind a key or an app. A call of a session is not listed.
+CREATE FUNCTION app.request_log_list(p_ws uuid, p_principal uuid, p_status text, lim integer, before_at timestamptz, before_id uuid)
+    RETURNS TABLE(id uuid, at timestamp with time zone, position_at text, request_id text, method text, route text, status integer, duration_ms integer, tool text, principal_kind text, principal_id uuid, principal_name text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  kind constant text := app.principal_kind();
+  who constant uuid := app.principal_id();
+  ok boolean := false;
+BEGIN
+  IF lim IS NULL OR lim NOT BETWEEN 1 AND 100 OR (p_status IS NOT NULL AND p_status NOT IN ('success', '4xx', '5xx')) THEN
+    RAISE EXCEPTION 'request_log_list: the request is not valid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'request_log_list', true);
+  IF p_ws IS NOT NULL AND p_ws = ANY (app.ws_ids()) AND who IS NOT NULL THEN
+    IF kind = 'user' THEN
+      ok := 'developers.manage' = ANY (app.member_permissions(p_ws, who));
+    ELSIF kind = 'service' AND app.service_kind() = 'api_key' THEN
+      ok := EXISTS (SELECT 1 FROM app.api_key_access(who, p_ws) AS a WHERE 'developers.manage' = ANY (a.permissions));
+    ELSIF kind = 'service' AND app.service_kind() = 'oauth_client' THEN
+      ok := EXISTS (SELECT 1 FROM app.oauth_grant_access(who, p_ws) AS a WHERE 'developers.manage' = ANY (a.permissions));
+    END IF;
+  END IF;
+  IF NOT ok THEN
+    RAISE EXCEPTION 'request_log_list: refused' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    SELECT l.id, l.at, l.at::text, l.request_id, l.method, l.route, l.status, l.duration_ms, l.tool,
+        CASE WHEN k.id IS NOT NULL THEN 'api_key' WHEN g.id IS NOT NULL THEN 'app' ELSE 'removed' END,
+        l.principal_id, coalesce(k.name, c.name)
+      FROM app.api_request_log AS l
+      LEFT JOIN app.api_keys AS k ON k.id = l.principal_id
+      LEFT JOIN app.oauth_workspace_grants AS g ON g.id = l.principal_id AND g.workspace_id = l.workspace_id
+      LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+      WHERE l.workspace_id = p_ws AND l.principal_kind = 'service'
+        AND (p_principal IS NULL OR l.principal_id = p_principal)
+        AND (p_status IS NULL OR CASE p_status WHEN 'success' THEN l.status < 400
+          WHEN '4xx' THEN l.status BETWEEN 400 AND 499 ELSE l.status >= 500 END)
+        AND (before_at IS NULL OR (l.at, l.id) < (before_at, before_id))
+      ORDER BY l.at DESC, l.id DESC
+      LIMIT request_log_list.lim;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.request_log_list(p_ws uuid, p_principal uuid, p_status text, lim integer, before_at timestamptz, before_id uuid) OWNER TO shoutory_definer;
+
+-- What happened to one post, newest first and the creation last: when it was created, edited and acted on, by whom,
+-- and for a decision what was decided. Nothing else of the audit rows leaves. The caller needs posts.view, as a member,
+-- or as the person behind a key or an app. The creation and the newest nineteen other entries are answered; nothing
+-- older than the audit retention.
+CREATE FUNCTION app.post_activity(p_ws uuid, p_post uuid, p_now timestamptz)
+    RETURNS TABLE(at timestamp with time zone, action text, actor_type text, actor_name text, decision text, older_removed boolean, has_more boolean)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  kind constant text := app.principal_kind();
+  who constant uuid := app.principal_id();
+  ok boolean := false;
+  cut timestamptz;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_activity', true);
+  IF p_ws IS NOT NULL AND p_ws = ANY (app.ws_ids()) AND who IS NOT NULL THEN
+    IF kind = 'user' THEN
+      ok := 'posts.view' = ANY (app.member_permissions(p_ws, who));
+    ELSIF kind = 'service' AND app.service_kind() = 'api_key' THEN
+      ok := EXISTS (SELECT 1 FROM app.api_key_access(who, p_ws) AS a WHERE 'posts.view' = ANY (a.permissions));
+    ELSIF kind = 'service' AND app.service_kind() = 'oauth_client' THEN
+      ok := EXISTS (SELECT 1 FROM app.oauth_grant_access(who, p_ws) AS a WHERE 'posts.view' = ANY (a.permissions));
+    END IF;
+  END IF;
+  IF NOT ok THEN
+    RAISE EXCEPTION 'post_activity: refused' USING ERRCODE = '42501';
+  END IF;
+  cut := app.audit_retention_cutoff(p_ws, p_now)::timestamp AT TIME ZONE 'UTC';
+  RETURN QUERY
+    WITH post AS (
+      SELECT p.id, p.created_at, p.author_kind,
+          CASE WHEN p.author_kind = 'service' THEN coalesce(p.origin_principal, p.author_id) ELSE p.author_id END AS author
+        FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL
+    ), events (at, action, by_kind, by_ref, decision) AS (
+      SELECT v.created_at, 'post.edited', NULL::text, v.created_by::text, NULL::text
+        FROM app.post_versions AS v JOIN post ON post.id = v.post_id
+        WHERE v.workspace_id = p_ws AND v.kind <> 'autosave' AND v.version_no > 1
+      UNION ALL
+      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text
+        FROM app.audit_logs AS l JOIN post ON l.resource_id = post.id::text
+        WHERE l.workspace_id = p_ws AND l.resource_kind = 'post' AND l.action IN ('post.scheduled', 'post.publish_now',
+          'post.queued', 'post.unscheduled', 'post.rescheduled', 'post.discarded', 'post.resumed',
+          'approval.ask_cancelled')
+      UNION ALL
+      SELECT l.at, l.action, l.actor_kind, l.actor_ref,
+          CASE WHEN l.action = 'approval.decided' AND l.metadata ->> 'decision' IN ('approve', 'request_changes', 'reject')
+            THEN l.metadata ->> 'decision' END
+        FROM post
+          JOIN app.approval_requests AS r ON r.workspace_id = p_ws AND r.post_id = post.id
+          JOIN app.audit_logs AS l ON l.resource_kind = 'approval_request' AND l.resource_id = r.id::text
+        WHERE l.workspace_id = p_ws AND l.action IN ('approval.requested',
+          'approval.decided', 'approval.undone', 'approval.withdrawn')
+      UNION ALL
+      SELECT l.at, l.action, l.actor_kind, l.actor_ref, NULL::text
+        FROM post
+          JOIN app.post_variants AS t ON t.workspace_id = p_ws AND t.post_id = post.id
+          JOIN app.operations AS o ON o.workspace_id = p_ws AND o.variant_id = t.id
+          JOIN app.audit_logs AS l ON l.resource_kind = 'operation' AND l.resource_id = o.id::text
+        WHERE l.workspace_id = p_ws AND l.action IN ('post.edit_requested', 'post.delete_requested',
+          'operation.cancelled', 'operation.resolved')
+    ), kept AS (
+      SELECT e.*, row_number() OVER (ORDER BY e.at DESC) AS place, count(*) OVER () AS total
+        FROM events AS e WHERE e.at >= cut
+    ), shown AS (
+      SELECT post.created_at AS at, 'post.created' AS action, post.author_kind AS by_kind, post.author::text AS by_ref,
+          NULL::text AS decision
+        FROM post
+      UNION ALL
+      SELECT k.at, k.action, k.by_kind, k.by_ref, k.decision FROM kept AS k WHERE k.place <= 19
+    )
+    SELECT s.at, s.action,
+        CASE WHEN s.by_kind = 'portal' THEN 'client' WHEN u.id IS NOT NULL THEN 'member'
+          WHEN k.id IS NOT NULL THEN 'api_key' WHEN g.id IS NOT NULL THEN 'app'
+          WHEN s.by_kind = 'user' THEN 'member' ELSE 'removed' END,
+        nullif(coalesce(pc.display_name, u.name, k.name, c.name), ''), s.decision,
+        (SELECT post.created_at < cut FROM post), (SELECT count(*) > 19 FROM kept)
+      FROM shown AS s
+      CROSS JOIN LATERAL (SELECT CASE WHEN s.by_ref ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        THEN s.by_ref::uuid END AS id) AS by
+      LEFT JOIN app.portal_contacts AS pc ON s.by_kind = 'portal' AND pc.workspace_id = p_ws AND pc.id = by.id
+      LEFT JOIN auth."user" AS u ON s.by_kind IS DISTINCT FROM 'portal' AND u.id = by.id
+      LEFT JOIN app.api_keys AS k ON s.by_kind IS DISTINCT FROM 'portal' AND k.id = by.id
+      LEFT JOIN app.oauth_workspace_grants AS g
+        ON s.by_kind IS DISTINCT FROM 'portal' AND g.workspace_id = p_ws AND g.id = by.id
+      LEFT JOIN auth.oauth_client AS c ON c.client_id = g.client_id
+      ORDER BY s.at DESC, s.action = 'post.created';
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.post_activity(p_ws uuid, p_post uuid, p_now timestamptz) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.holds_developers_manage(ws uuid) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1840,6 +2113,8 @@ CREATE TABLE app.oauth_workspace_grants (
     granted_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
+    added_scopes text[] DEFAULT '{}'::text[] NOT NULL,
+    CONSTRAINT oauth_workspace_grants_added_within CHECK ((added_scopes <@ scopes)),
     CONSTRAINT oauth_workspace_grants_scopes_catalog CHECK (((cardinality(scopes) >= 1) AND (scopes <@ ARRAY['posts:read'::text, 'posts:create'::text, 'posts:schedule'::text, 'posts:delete'::text, 'drafts:create'::text, 'channels:read'::text, 'channels:manage'::text, 'webhooks:manage'::text, 'requests:read'::text, 'inbox:read'::text, 'inbox:read_dm'::text, 'analytics:read'::text, 'media:read'::text, 'approvals:decide'::text, 'offline_access'::text])))
 );
 
@@ -2194,6 +2469,17 @@ GRANT ALL ON FUNCTION app.oauth_client_reach(p_client_id text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.connected_apps_list(p_scope text, lim integer, after text) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.request_log_list(p_ws uuid, p_principal uuid, p_status text, lim integer, before_at timestamptz, before_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.request_log_list(p_ws uuid, p_principal uuid, p_status text, lim integer, before_at timestamptz, before_id uuid) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.oauth_grant_scopes_set(p_grant uuid, p_scopes text[], p_previous text[], p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_grant_scopes_set(p_grant uuid, p_scopes text[], p_previous text[], p_request_id text, p_ip_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.media_upload_link_read(link_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.media_upload_link_read(link_hmac bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.oauth_grant_used(token_hash text, ws uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.oauth_grant_used(token_hash text, ws uuid) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.post_activity(p_ws uuid, p_post uuid, p_now timestamptz) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_activity(p_ws uuid, p_post uuid, p_now timestamptz) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.holds_developers_manage(ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.holds_developers_manage(ws uuid) TO shoutory_app;

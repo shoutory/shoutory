@@ -52,6 +52,8 @@ interface Spec<I extends z.ZodObject> {
   readonly scope: Scope;
   /** A `write` can publish, overwrite or cancel; a `create` only adds. */
   readonly kind: "read" | "write" | "create";
+  /** The tool can publish to a network or send outside the workspace; a hint for the client, never enforcement. */
+  readonly openWorld?: true;
   readonly input: I;
   readonly output: z.ZodObject;
   readonly run: (args: z.infer<I>, call: Call) => Promise<Record<string, unknown>>;
@@ -86,7 +88,7 @@ export function tool<I extends z.ZodObject>(spec: Spec<I>): ToolDef {
     title: spec.title,
     description: spec.description,
     scope: spec.scope,
-    annotations: HINTS[spec.kind],
+    annotations: { ...HINTS[spec.kind], openWorldHint: spec.openWorld === true },
     input: spec.input,
     output: spec.output,
     invoke: async (raw, call) => {

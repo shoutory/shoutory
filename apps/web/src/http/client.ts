@@ -48,6 +48,10 @@ export class ApiError extends Error {
   }
 }
 
+/** A change whose answer was lost, or could not be read, may have been made. */
+export const outcomeUnknown = (error: ApiError) =>
+  error.code === "network" || error.code === "invalid_response" || error.status >= 500;
+
 // A 401 carrying another code of ours (wrong credentials, a wrong code) belongs to its own form, never an ended session.
 function stateOf(code: ApiError["code"], status: number): FailureState {
   if (code === "unauthenticated" || (status === 401 && code === "invalid_response")) return "session_expired";

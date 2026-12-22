@@ -8,6 +8,7 @@ import { ConfirmChange, Listed, useHeadingFocus, useSubmissionKey } from "../../
 import { Button } from "../../../ui/button";
 import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
+import { DeveloperGate } from "../developer-gate";
 import { EndpointDialog } from "./endpoint-dialog";
 import { EndpointItem } from "./endpoint-item";
 import { SecretShown } from "./secret-shown";
@@ -21,8 +22,7 @@ import {
   type Saved,
   savedSchema,
 } from "./webhooks-data";
-import { WebhooksGate } from "./webhooks-gate";
-import { OldestSecretStops, writeCopy } from "./write-copy";
+import { OldestSecretStops, WEBHOOKS_REFUSED, writeCopy } from "./write-copy";
 
 const listSchema = z.array(endpointSchema);
 const readAll = (_schema: z.ZodType<Endpoint[]>, path: string) => requestPages(listSchema, path);
@@ -201,8 +201,8 @@ function Endpoints({ workspace }: { workspace: string }) {
 
 export function WebhooksPage() {
   return (
-    <WebhooksGate title={<Trans id="webhooks.title">Webhooks</Trans>}>
+    <DeveloperGate title={<Trans id="webhooks.title">Webhooks</Trans>} refused={WEBHOOKS_REFUSED}>
       {(workspace) => <Endpoints workspace={workspace} />}
-    </WebhooksGate>
+    </DeveloperGate>
   );
 }

@@ -101,6 +101,10 @@ export class Call {
     await this.spend(reach.key);
     // The request is logged against the workspace of a tool that names one; search and fetch name none.
     this.workspaceId = reach.workspaceId;
+    // The mark is for the person to read; the call does not depend on it.
+    await this.endpoint.door.markUsed(this.door, reach.workspaceId).catch((error: unknown) => {
+      this.endpoint.logger.warn({ err: error }, "the last use of a connected app could not be written");
+    });
     return reach.key;
   }
 

@@ -1,7 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { inPage, openScreen, qualityRun } from "../support/quality";
 import { ERROR_PAGES, FIXED_NOW, LOCALES, openErrorPage, SCREENS, THEMES } from "../support/screens";
-import { expectNarrowLayoutFits, expectSameTwice, freezeVolatileValues, masksFor } from "../support/visual";
+import {
+  expectNarrowLayoutFits,
+  expectSameTwice,
+  fixWorkspaceId,
+  freezeVolatileValues,
+  masksFor,
+} from "../support/visual";
 
 // The widths of the three layouts: the bottom bar, the collapsed rail and the full rail.
 const SIZES = [
@@ -47,6 +53,7 @@ for (const locale of LOCALES) {
             await freezeVolatileValues(page);
             await openScreen(page, screen, browser);
             await settleLoaded(page);
+            if (screen.id === "developers") await fixWorkspaceId(page);
             await shot(page, name(screen.id), masksFor(page, screen.id, screen.audience === "founder"));
           });
         });

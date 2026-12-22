@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.shoutory/shoutory",
+  "title": "Shoutory",
+  "description": "Draft, schedule and follow social media posts on your own Shoutory server.",
+  "version": "0.6.0",
+  "repository": {
+    "url": "https://github.com/shoutory/shoutory",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{address}/mcp",
+      "variables": {
+        "address": {
+          "description": "The host name of your Shoutory server, for example social.example.com",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

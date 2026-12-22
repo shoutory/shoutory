@@ -88,6 +88,8 @@ export interface DoorResolver {
   (headers: Headers): Promise<Door>;
   /** The workspaces a live credential reaches, each with the key that acts there. */
   workspacesOf(door: Door): Promise<GrantedWorkspace[]>;
+  /** Notes that a connected app called a workspace; a key's last use is written where the key is resolved. */
+  markUsed(door: Door, workspaceId: string): Promise<void>;
 }
 
 interface KeyReachRow {
@@ -149,6 +151,10 @@ export function createDoorResolver(
       name: row.workspace_name,
       key: { kind: "oauth_client", keyId: row.grant_id, creatorId: live.userId, scopes: granted(row.scopes) },
     }));
+  };
+  door.markUsed = async (live: Door, workspaceId: string): Promise<void> => {
+    if (live.kind === "oauth_client")
+      await pool.query("SELECT app.oauth_grant_used($1, $2)", [live.tokenHash, workspaceId]);
   };
   return door;
 }

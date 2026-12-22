@@ -13,6 +13,12 @@ blockExoticSubdeps: true
 saveExact: true
 strictPeerDependencies: true
 
+# 2026-12-22: GHSA-fchq-xxfc-3c5m (hono 4.13.16, low severity) is in the AWS Lambda adapter, which no code here imports. The
+# fixed 4.13.26 is under the 14-day rule until 2026-12-26; take it then and remove this entry and the one in osv-scanner.toml.
+audit:
+  ignore:
+    - GHSA-fchq-xxfc-3c5m
+
 # 2026-11-21: the Stryker mutation runner (a development tool; no commit runs it) pulls vulnerable versions of two
 # packages. `typed-rest-client` pins qs 6.15.1 exactly: GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-q8mj-m7cp-5q26,
 # GHSA-x5fp-wj9c-mxmx (fixed by 6.16.1). Stryker core takes minimatch 10.2.6: GHSA-g3hv-75wg-m249 (fixed in 11.0.1).
@@ -24,11 +30,17 @@ strictPeerDependencies: true
 #
 # 2026-12-18: stryker > execa takes cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; fixed in
 # 7.1.1). 7.1.2 was published 2026-11-29. Remove the override when execa ships a fixed range.
+#
+# 2026-12-22: htmlparser2 8.0.2, under `@react-email/components` (it builds our own mail templates at build time, so no
+# outside text reaches it), takes domutils 3.2.2: GHSA-42h4-gpjh-8xhf, GHSA-5pwf-qwq7-cwxj, GHSA-f3vc-4w2g-4762,
+# GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w (fixed in 4.1.0). 4.1.2 was published 2026-12-04, and every mail builds the
+# same with it. Remove the override when the parent takes a fixed domutils.
 overrides:
   "typed-rest-client>qs": 6.16.2
   "@stryker-mutator/core>minimatch": 11.0.10
   "happy-dom>ws": 8.23.0
   "execa>cross-spawn": 7.1.2
+  "htmlparser2>domutils": 4.1.2
 
 # Packages allowed to run install scripts.
 allowBuilds:

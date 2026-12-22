@@ -13,6 +13,7 @@ import { DirText } from "../../../ui/dir-text";
 import { EmptyState } from "../../../ui/empty-state";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { scopeWords } from "../consent/consent-data";
+import { ConnectPanel } from "./connect-panel";
 import {
   type AppGrant,
   type AppGroup,
@@ -24,6 +25,7 @@ import {
   revokedSchema,
   revokeGrantPath,
 } from "./connected-apps-data";
+import { type Editing, EditPermissions } from "./edit-permissions";
 
 const listSchema = z.array(groupSchema);
 const readApps = async (_schema: z.ZodType<AppGroup[]>, path: string) =>
@@ -78,12 +80,14 @@ function GrantRow({
   zone,
   withMember,
   onRevoke,
+  onEdit,
 }: {
   app: AppGroup;
   grant: AppGrant;
   zone: string;
   withMember: boolean;
   onRevoke: () => void;
+  onEdit: () => void;
 }) {
   return (
     <tr data-testid="grant-row" className="max-sm:block max-sm:border-b max-sm:border-border max-sm:py-3">
@@ -101,6 +105,13 @@ function GrantRow({
       </Cell>
       <Cell label={<Trans id="connected_apps.col.scopes">Can do</Trans>}>
         <ScopesCell scopes={grant.scopes} />
+        {grant.delete_not_live ? (
+          <span data-testid="grant-delete-not-live" className="block text-sm font-medium">
+            <Trans id="connected_apps.delete_not_live">
+              Deleting is not in effect: this person is no longer an Owner or Admin here.
+            </Trans>
+          </span>
+        ) : null}
       </Cell>
       <Cell label={<Trans id="connected_apps.col.granted">Connected</Trans>}>
         <When at={grant.granted_at} zone={zone} />
@@ -113,6 +124,13 @@ function GrantRow({
         )}
       </Cell>
       <td className="py-2 max-sm:block">
+        <Button className="me-2" data-testid={`grant-edit-${grant.id}`} onPress={onEdit}>
+          <Trans id="connected_apps.edit">Edit permissions</Trans>
+          <span className="sr-only">
+            {" "}
+            <DirText>{appName(app)}</DirText> / <DirText>{grant.workspace_name}</DirText>
+          </span>
+        </Button>
         <Button data-testid={`grant-revoke-${grant.id}`} onPress={onRevoke}>
           <Trans id="connected_apps.revoke">Revoke</Trans>
           <span className="sr-only">
@@ -130,11 +148,13 @@ function AppCard({
   withMember,
   onRevokeGrant,
   onRevokeApp,
+  onEditGrant,
 }: {
   app: AppGroup;
   withMember: boolean;
   onRevokeGrant: (grant: AppGrant) => void;
   onRevokeApp?: () => void;
+  onEditGrant: (editing: Editing) => void;
 }) {
   const { t } = useLingui();
   const zone = readZone();
@@ -201,6 +221,7 @@ function AppCard({
                 zone={zone}
                 withMember={withMember}
                 onRevoke={() => onRevokeGrant(grant)}
+                onEdit={() => onEditGrant({ app: appName(app), grant, own: !withMember })}
               />
             ))}
           </tbody>
@@ -275,7 +296,13 @@ function RevokeDialog({ open, onClose, onDone }: { open: Open; onClose: () => vo
   );
 }
 
-function Mine({ onOpen, stamp }: { onOpen: (open: Open) => void; stamp: number }) {
+interface SectionProps {
+  onOpen: (open: Open) => void;
+  onEdit: (editing: Editing) => void;
+  stamp: number;
+}
+
+function Mine({ onOpen, onEdit, stamp }: SectionProps) {
   const { state, reload } = useLoad(listSchema, MINE, stamp, readApps);
   return (
     <section className="flex flex-col gap-4" aria-labelledby="connected-mine">
@@ -300,6 +327,7 @@ function Mine({ onOpen, stamp }: { onOpen: (open: Open) => void; stamp: number }
                   key={app.client_id}
                   app={app}
                   withMember={false}
+                  onEditGrant={onEdit}
                   onRevokeGrant={(grant) => onOpen({ mode: "grant", app, grant, own: true })}
                   {...(app.grants.length > 1 ? { onRevokeApp: () => onOpen({ mode: "app", app }) } : {})}
                 />
@@ -312,7 +340,7 @@ function Mine({ onOpen, stamp }: { onOpen: (open: Open) => void; stamp: number }
   );
 }
 
-function Members({ onOpen, stamp }: { onOpen: (open: Open) => void; stamp: number }) {
+function Members({ onOpen, onEdit, stamp }: SectionProps) {
   const { state, reload } = useLoad(listSchema, MEMBERS, stamp, readApps);
   return (
     <section className="flex flex-col gap-4" aria-labelledby="connected-members">
@@ -321,8 +349,8 @@ function Members({ onOpen, stamp }: { onOpen: (open: Open) => void; stamp: numbe
       </h2>
       <p className="text-text-muted">
         <Trans id="connected_apps.members_body">
-          You see these because you manage developer access in a workspace. You can revoke a grant; you cannot
-          change it.
+          You see these because you manage developer access in a workspace. You can remove permissions or
+          revoke a grant.
         </Trans>
       </p>
       <Listed state={state} reload={reload} shape="cards" reserve="min-h-24">
@@ -338,6 +366,7 @@ function Members({ onOpen, stamp }: { onOpen: (open: Open) => void; stamp: numbe
                   key={app.client_id}
                   app={app}
                   withMember
+                  onEditGrant={onEdit}
                   onRevokeGrant={(grant) => onOpen({ mode: "grant", app, grant, own: false })}
                 />
               ))}
@@ -354,6 +383,16 @@ export function ConnectedAppsPage() {
   const data = useShellData();
   const [open, setOpen] = useState<Open>(null);
   const [stamp, setStamp] = useState(0);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [saved, setSaved] = useState(false);
+  const edit = (next: Editing) => {
+    setSaved(false);
+    setEditing(next);
+  };
+  const reread = () => {
+    setStamp((now) => now + 1);
+    heading.move();
+  };
   const manages =
     "error" in data ? false : data.workspaces.some((w) => w.permissions.includes("developers.manage"));
   return (
@@ -368,16 +407,35 @@ export function ConnectedAppsPage() {
           </Trans>
         </p>
       </div>
-      <Mine onOpen={setOpen} stamp={stamp} />
-      {manages ? <Members onOpen={setOpen} stamp={stamp} /> : null}
+      <p role="status" className="min-h-6">
+        {saved ? (
+          <span data-testid="grant-saved">
+            <Trans id="connected_apps.edit.saved">Saved. The change holds now.</Trans>
+          </span>
+        ) : null}
+      </p>
+      <ConnectPanel read={() => readApps(listSchema, MINE)} />
+      <Mine onOpen={setOpen} onEdit={edit} stamp={stamp} />
+      {manages ? <Members onOpen={setOpen} onEdit={edit} stamp={stamp} /> : null}
       <RevokeDialog
         open={open}
         onClose={() => setOpen(null)}
         onDone={() => {
-          setStamp((now) => now + 1);
-          heading.move();
+          setSaved(false);
+          reread();
         }}
       />
+      {editing === null ? null : (
+        <EditPermissions
+          editing={editing}
+          onClose={() => setEditing(null)}
+          onUnknown={() => setStamp((now) => now + 1)}
+          onSaved={() => {
+            setSaved(true);
+            reread();
+          }}
+        />
+      )}
     </div>
   );
 }

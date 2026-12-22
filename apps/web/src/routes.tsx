@@ -93,9 +93,12 @@ const TITLES = {
   webhooks: msg({ id: "webhooks.title", message: "Webhooks" }),
   webhookLog: msg({ id: "webhooks.log.title", message: "Delivery log" }),
   agents: msg({ id: "agents.policy.title", message: "Agents" }),
+  developers: msg({ id: "start.title", message: "Developers" }),
+  requestLog: msg({ id: "request_log.title", message: "Request log" }),
   connectedApps: msg({ id: "connected_apps.title", message: "Connected apps" }),
   consent: msg({ id: "oauth.consent.page_title", message: "Connect an app" }),
   device: msg({ id: "device.page_title", message: "Terminal login" }),
+  upload: msg({ id: "upload.title", message: "Upload a file" }),
   appExpired: msg({ id: "oauth.expired.page_title", message: "App link expired" }),
   orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
@@ -376,6 +379,12 @@ export const routes: RouteObject[] = [
             handle: handle(TITLES.device),
             loader: shellLoader,
             lazy: lazyPage(() => import("./features/developers/device/device-page"), "DevicePage"),
+          },
+          // And the page a one-time upload link opens, for the person behind the link.
+          {
+            path: "uploads/:token",
+            handle: handle(TITLES.upload),
+            lazy: lazyPage(() => import("./features/developers/upload/upload-page"), "UploadPage"),
           },
           {
             path: "oauth/consent",
@@ -658,6 +667,19 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/webhooks/:id",
                 handle: titled(TITLES.webhookLog, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 lazy: lazyPage(() => import("./features/developers/webhook-log/log-page"), "WebhookLogPage"),
+              },
+              {
+                path: "w/:ws/settings/developers",
+                handle: titled(TITLES.developers, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(() => import("./features/developers/start/start-page"), "DeveloperStartPage"),
+              },
+              {
+                path: "w/:ws/settings/request-log",
+                handle: titled(TITLES.requestLog, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(
+                  () => import("./features/developers/request-log/request-log-page"),
+                  "RequestLogPage",
+                ),
               },
               {
                 path: "w/:ws/settings/share-links",

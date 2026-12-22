@@ -80,7 +80,45 @@ const targetSchema = z.object({
 });
 export type Target = z.infer<typeof targetSchema>;
 
+const activityEntrySchema = z.object({
+  at: z.string(),
+  action: z.enum([
+    "post.created",
+    "post.edited",
+    "post.scheduled",
+    "post.publish_now",
+    "post.queued",
+    "post.unscheduled",
+    "post.rescheduled",
+    "post.discarded",
+    "post.resumed",
+    "post.edit_requested",
+    "post.delete_requested",
+    "approval.requested",
+    "approval.decided",
+    "approval.undone",
+    "approval.withdrawn",
+    "approval.ask_cancelled",
+    "operation.cancelled",
+    "operation.resolved",
+  ]),
+  actor: z.object({
+    type: z.enum(["member", "client", "api_key", "app", "removed"]),
+    name: z.string().nullable(),
+  }),
+  decision: z.enum(["approve", "request_changes", "reject"]).optional(),
+});
+export type ActivityEntry = z.infer<typeof activityEntrySchema>;
+
+const activitySchema = z.object({
+  entries: z.array(activityEntrySchema),
+  older_removed: z.boolean(),
+  has_more: z.boolean(),
+});
+export type Activity = z.infer<typeof activitySchema>;
+
 export const detailSchema = z.object({
+  activity: activitySchema.optional(),
   id: z.string(),
   status: z.string(),
   current_version_id: z.string(),

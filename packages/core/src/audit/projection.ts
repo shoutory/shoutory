@@ -37,6 +37,7 @@ export const AUDIT_METADATA_KEYS: Readonly<Record<AuditAction, readonly string[]
   "oauth.client_updated": NONE,
   "oauth.grant_created": ["client_id", "scopes"],
   "oauth.grant_revoked": ["client_id"],
+  "oauth.grant_scopes_changed": ["client_id", "from", "to"],
   "approval.ask_cancelled": NONE,
   "approval.decided": [...POST, "decision", "step_no", "outcome", "portal_grant_id"],
   "approval.policy_deactivated": VERSION,

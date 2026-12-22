@@ -2857,7 +2857,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
   SELECT t.name, 'select', p.name, false
     FROM unnest(ARRAY['workspace_members', 'workspaces', 'roles', 'organization_members']) AS t (name)
     CROSS JOIN unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'oauth_access',
-      'oauth_grant_workspaces', 'connected_apps_list', 'oauth_client_reach']) AS p (name)
+      'oauth_grant_workspaces', 'connected_apps_list', 'oauth_client_reach', 'oauth_grant_scopes_set']) AS p (name)
   UNION ALL
   SELECT 'workspaces', 'select', p.name, false
     FROM unnest(ARRAY['revoke_member_oauth_grants', 'revoke_oauth_client_grants']) AS p (name)
@@ -2866,13 +2866,13 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
     FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
       'revoke_member_oauth_grants', 'oauth_tokens_end', 'oauth_access', 'oauth_grant_workspaces', 'api_rank',
       'resolve_workspace_access', 'purge_rows', 'connected_apps_list', 'approval_core', 'oauth_client_reach',
-      'post_create']) AS p (name)
+      'post_create', 'oauth_grant_used', 'oauth_grant_scopes_set']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'insert', 'grant_workspace_consent', false
   UNION ALL
   SELECT 'oauth_workspace_grants', 'update', p.name, true
     FROM unnest(ARRAY['grant_workspace_consent', 'revoke_oauth_grant', 'revoke_oauth_client_grants',
-      'revoke_member_oauth_grants', 'oauth_access']) AS p (name)
+      'revoke_member_oauth_grants', 'oauth_access', 'oauth_grant_used', 'oauth_grant_scopes_set']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'delete', p.name, false
     FROM unnest(ARRAY['purge_rows', 'purge_expired']) AS p (name)
@@ -2896,6 +2896,28 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
     FROM unnest(ARRAY['oauth_app_list', 'oauth_app_delete']) AS p (name)
   UNION ALL
   SELECT 'oauth_workspace_grants', 'update', 'oauth_app_delete', true
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- The request log of a workspace: who may read it, its rows, and the names of the keys and apps in them.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', 'request_log_list', false
+    FROM unnest(ARRAY['api_key_workspaces', 'api_keys', 'api_request_log', 'oauth_workspace_grants',
+      'organization_members', 'roles', 'workspace_members', 'workspaces']) AS t (name)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- What an upload link is for: the link, its file, and whether the person behind its key or app still may upload.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', 'media_upload_link_read', false
+    FROM unnest(ARRAY['api_key_workspaces', 'api_keys', 'media_assets', 'media_upload_links', 'media_uploads',
+      'oauth_workspace_grants', 'organization_members', 'roles', 'workspace_members', 'workspaces']) AS t (name)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- The activity of a post: who may read the post, what happened to it, and the names of who did it.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.name, 'select', 'post_activity', false
+    FROM unnest(ARRAY['api_key_workspaces', 'api_keys', 'approval_requests', 'audit_logs', 'oauth_workspace_grants',
+      'operations', 'organization_members', 'organizations', 'portal_contacts', 'post_variants', 'post_versions',
+      'posts', 'roles', 'workspace_members', 'workspaces']) AS t (name)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- The person behind an actor: the creator of a key, or the user itself.

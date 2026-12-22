@@ -12,6 +12,8 @@ Working rules for anyone, human or tool, who changes this repository. Read `CONT
 - `e2e`: Playwright specs in `specs/`, helpers in `support/`, data in `fixtures/`.
 - `perf`: the load and speed scripts the measure workflow runs; `docs/perf/baseline.md` holds the numbers they last produced.
 - `docker`: the production image, the compose file and the database role setup.
+- `docs/developers`: the pages for people and tools that call the API.
+- `integrations`: plugins for AI apps.
 
 Dependencies point one way: `core` is imported by `db` and `api`; `core` imports nothing from the other packages. Cloud-only
 code never lands in this repository, and this repository never branches on a cloud flag.

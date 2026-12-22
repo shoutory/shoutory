@@ -217,6 +217,31 @@ const DEFINERS: Definer[] = [
     args: "p_scope text, lim integer, after text",
     callers: ["shoutory_app"],
   },
+  {
+    name: "oauth_grant_scopes_set",
+    args: "p_grant uuid, p_scopes text[], p_previous text[], p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "media_upload_link_read",
+    args: "link_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "oauth_grant_used",
+    args: "token_hash text, ws uuid",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_activity",
+    args: "p_ws uuid, p_post uuid, p_now timestamp with time zone",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "request_log_list",
+    args: "p_ws uuid, p_principal uuid, p_status text, lim integer, before_at timestamp with time zone, before_id uuid",
+    callers: ["shoutory_app"],
+  },
   { name: "holds_developers_manage", args: "ws uuid", callers: ["shoutory_app", "shoutory_worker"] },
   { name: "user_access", args: "who uuid, ws uuid", callers: [], helper: true },
   { name: "api_key_access", args: "key uuid, ws uuid", callers: [], helper: true },

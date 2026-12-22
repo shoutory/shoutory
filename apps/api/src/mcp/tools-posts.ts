@@ -5,6 +5,7 @@ import type { ResolvedKey } from "../auth/api-key.js";
 import type { RouteAnswer } from "../routes/define-route.js";
 import { checkCells } from "../routes/imports/check.js";
 import { zoneOf } from "../routes/operations/operations.js";
+import { activitySchema } from "../routes/posts/activity.js";
 import type { LinkWarning } from "../routes/posts/short-links.js";
 import type { Call } from "./call.js";
 import { type OutcomeTarget, outcomeOfPost } from "./outcome.js";
@@ -378,6 +379,7 @@ interface SlotCall {
 
 const schedulePost = tool({
   name: "schedule_post",
+  openWorld: true,
   title: "Schedule a post",
   description:
     "Gives a draft its publish time: either at (a local wall time) or slot next_free, the next free slot of the workspace queue that holds the post's channels, whose time zone the answer names. The answer says scheduled, or waiting_for_approval when the workspace's approval policy covers it, in which case an approver decides in Shoutory. Use it after create_draft. Not for creating a post, and not for sending at once: the time must be in the future.",
@@ -425,6 +427,7 @@ const getPostStatus = tool({
     outcome: outcomes,
     next_step: z.string(),
     targets: z.array(z.object({ channel_id: z.string(), state: z.string() }).loose()),
+    activity: activitySchema,
   }),
   run: async (args, call) => {
     const workspace = lower(args.workspace_id);
@@ -441,6 +444,7 @@ const getPostStatus = tool({
       status: String(post.status),
       ...statusOutcome(post),
       version_id: post.current_version_id,
+      activity: activitySchema.parse(post.activity),
       targets: targetsOf(post).map((target) => ({
         channel_id: String(target.record.channel_id),
         state: target.state,
@@ -565,6 +569,7 @@ const validatePost = tool({
 
 const resumePostParts = tool({
   name: "resume_post_parts",
+  openWorld: true,
   title: "Resume the parts that did not go out",
   description:
     "Sends only the parts of a post that did not go out on one channel (the later posts of a thread, or its first comment), and never sends a part that already published. Use it when get_post_status says some parts need a person. Not for a post that was never sent, and not for editing: use schedule_post for that.",
@@ -594,6 +599,7 @@ const resumePostParts = tool({
 
 const updatePost = tool({
   name: "update_post",
+  openWorld: true,
   title: "Edit a draft's text",
   description:
     "Replaces the text of a draft or scheduled post's variants. Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording. Not for a post that is already published, and not for changing its time (use schedule_post).",
@@ -914,6 +920,7 @@ async function settleRows(
 
 const createPosts = tool({
   name: "create_posts",
+  openWorld: true,
   title: "Create many posts",
   description:
     "Creates up to 50 posts in one call; each row has channel_ids and text, optional labels and campaign by name, and either an at time or slot next_free to schedule it (next_free gives each row its own slot of the queue that holds its channels). Valid rows are saved and invalid ones are refused with a reason, and the answer says which, so the result can be partial. Send the same idempotency_key to repeat a call safely. Not for more than 50 rows, and not for editing posts.",

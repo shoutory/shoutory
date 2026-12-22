@@ -1,13 +1,7 @@
+import { cleanName } from "@shoutory/core/names/clean-name";
 import { z } from "zod";
 import { checkRedirectUris, isNativeUri } from "./callbacks.js";
 import { OAUTH_SCOPES } from "./provider.js";
-
-const NAME_MAX = 100;
-const UNWANTED_IN_NAME = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-
-/** A name a client gives itself is shown to people: controls and bidi marks go and it is cut to length. */
-const cleanName = (text: string): string =>
-  Array.from(text.replace(UNWANTED_IN_NAME, "").trim()).slice(0, NAME_MAX).join("");
 
 const FIELDS = {
   client_name: z.string().max(1000).optional(),

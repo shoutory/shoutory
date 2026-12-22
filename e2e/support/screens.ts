@@ -478,6 +478,47 @@ const WEBHOOK_DELIVERIES = [
     duration_ms: 212,
   },
 ];
+const UPLOAD_LINK = {
+  state: "ready",
+  file_name: "cover.png",
+  content_type: "image/png",
+  size_bytes: 204800,
+  expires_at: "2099-12-01T10:00:00.000Z",
+};
+// A call that ran a tool, one that was refused on a route that is to be removed, and one of a key that is gone.
+const CALLS = [
+  {
+    at: "2026-12-02T10:00:00.000Z",
+    request_id: "0190a000-0000-7000-8000-000000000a01",
+    method: "POST",
+    route: "/mcp",
+    status: 200,
+    duration_ms: 84,
+    tool: "list_channels",
+    principal: { kind: "app", id: "0190a000-0000-7000-8000-0000000000a1", name: "Billing bridge" },
+  },
+  {
+    at: "2026-12-02T09:00:00.000Z",
+    request_id: "0190a000-0000-7000-8000-000000000a02",
+    method: "GET",
+    route: "/api/v1/workspaces/{workspace_id}/posts",
+    status: 403,
+    duration_ms: 12,
+    tool: null,
+    principal: { kind: "api_key", id: "0190a000-0000-7000-8000-0000000000f1", name: "Nightly import" },
+    deprecation: { sunset: "2027-06-30T00:00:00.000Z", replacement: "/api/v1/posts" },
+  },
+  {
+    at: "2026-12-02T08:00:00.000Z",
+    request_id: "0190a000-0000-7000-8000-000000000a03",
+    method: "GET",
+    route: "/api/v1/workspaces/{workspace_id}/channels",
+    status: 500,
+    duration_ms: 1204,
+    tool: null,
+    principal: { kind: "removed", id: "0190a000-0000-7000-8000-0000000000f9", name: null },
+  },
+];
 const AGENT_POLICIES = [
   {
     id: "0190a000-0000-7000-8000-0000000000e1",
@@ -2050,6 +2091,39 @@ export const SCREENS: readonly Screen[] = [
         (route) => route.fulfill({ json: { data: WEBHOOK_DELIVERIES, meta: { next_cursor: null } } }),
       );
       await visit((c) => `/w/${c.workspace}/settings/webhooks/${endpoint?.id}`)(page, context);
+    },
+  },
+  {
+    id: "upload",
+    pattern: "/uploads/:token",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === "/api/me/upload-link",
+        (route) => route.fulfill({ json: { data: UPLOAD_LINK } }),
+      );
+      await visit(() => "/uploads/a_fixed_upload_link_token_for_screens_01")(page, context);
+    },
+  },
+  {
+    id: "developers",
+    pattern: "/w/:ws/settings/developers",
+    audience: "founder",
+    open: visit((c) => `/w/${c.workspace}/settings/developers`),
+  },
+  {
+    id: "request-log",
+    pattern: "/w/:ws/settings/request-log",
+    audience: "founder",
+    scrollRegions: ["request-log-scroll"],
+    open: async (page, context) => {
+      await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+      await page.route(
+        (url) => url.pathname === `/api/v1/workspaces/${context.workspace}/request-log`,
+        (route) => route.fulfill({ json: { data: CALLS, meta: { next_cursor: null } } }),
+      );
+      await visit((c) => `/w/${c.workspace}/settings/request-log`)(page, context);
     },
   },
   {

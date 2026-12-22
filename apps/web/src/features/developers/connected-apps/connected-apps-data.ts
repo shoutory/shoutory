@@ -9,6 +9,8 @@ const grantSchema = z.object({
   scopes: z.array(z.string()),
   granted_at: z.string(),
   last_used_at: z.string().nullable(),
+  /** The grant holds the delete permission, and its person may no longer delete. */
+  delete_not_live: z.boolean().optional(),
 });
 export const groupSchema = z.object({
   client_id: z.string(),

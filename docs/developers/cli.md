@@ -54,7 +54,7 @@ marked as used, and you sign in again; if the server refuses the token, the copy
 ## Commands
 
 `shoutory-cli --help` lists them. Each is described, with what it is not for, in the
-[command reference](../../packages/cli/skills/shoutory/references/commands.md) that also ships as the agent skill.
+[command reference](https://github.com/shoutory/shoutory/blob/main/packages/cli/skills/shoutory/references/commands.md) that also ships as the agent skill.
 
 - Text is the default. `--json` writes one JSON document to standard output; progress and errors go to standard
   error.
@@ -84,7 +84,7 @@ both hold:
 Deleting a published post also asks the networks to remove it.
 
 An agent's default policy is three posts a day, drafts and scheduling only. See
-[limits and approval](../../packages/cli/skills/shoutory/references/approval.md).
+[limits and approval](https://github.com/shoutory/shoutory/blob/main/packages/cli/skills/shoutory/references/approval.md).
 
 ## Adding the server to an AI client
 

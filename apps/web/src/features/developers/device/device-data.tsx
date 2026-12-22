@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { z } from "zod";
 import type { Words } from "../../../auth/auth-copy";
-import type { ApiError } from "../../../http/client";
+import { type ApiError, outcomeUnknown } from "../../../http/client";
 import { changeCopy } from "../../../settings/member-actions";
 import { DirText } from "../../../ui/dir-text";
 
@@ -85,10 +85,6 @@ function deleteBarred(names: string, alone: boolean): Words {
     ),
   };
 }
-
-// An approval or a denial whose answer is lost may have been recorded.
-const outcomeUnknown = (error: ApiError) =>
-  error.code === "network" || error.code === "invalid_response" || error.status >= 500;
 
 export function deviceCopy(
   error: ApiError,

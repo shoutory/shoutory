@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AppPool } from "@shoutory/db/pool";
 import type { MiddlewareHandler } from "hono";
+import { z } from "zod";
 import type { AuthSession } from "../../auth/session-check.js";
 import type { Logger } from "../../logging/logger.js";
 import type { AppEnv } from "../../routes/define-route.js";
@@ -86,19 +87,29 @@ export function createRequestLog(pool: AppPool, logger: Logger): RequestLog {
   };
 }
 
-/** Wraps a publicApi route from the outside, so every answer is recorded: refusals before authentication included. */
+// The workspace a key's call names, whatever refused the call: the database decides whether the key reaches it. Text
+// that is no id names no workspace, and would fail the write.
+const namedWorkspace = z.uuid().transform((id) => id.toLowerCase());
+
+/**
+ * Wraps a publicApi route from the outside, so every answer is recorded: refusals before authentication included.
+ * `workspaceParam` is the path parameter of a route that names a workspace.
+ */
 export const logRequests =
-  (log: RequestLog, template: string): MiddlewareHandler<AppEnv> =>
+  (log: RequestLog, template: string, workspaceParam?: string): MiddlewareHandler<AppEnv> =>
   async (c, next) => {
     const started = performance.now();
     await next();
     if (c.get("addressRefused")) return;
     const session: AuthSession | undefined = c.get("session");
+    const keyId = c.get("apiKey")?.keyId;
+    const named = workspaceParam === undefined ? undefined : c.req.param(workspaceParam);
     log.record({
       requestId: c.get("requestId"),
-      workspaceId: c.get("workspaceId"),
+      workspaceId:
+        c.get("workspaceId") ?? (keyId === undefined ? undefined : namedWorkspace.safeParse(named).data),
       userId: session?.userId,
-      keyId: c.get("apiKey")?.keyId,
+      keyId,
       route: template,
       method: c.req.method,
       status: c.res.status,

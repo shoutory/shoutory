@@ -95,10 +95,16 @@ export function ConfirmChange({
   onDeclined,
   onFailure,
   copyFor,
+  form = false,
+  unavailable = false,
 }: {
   title: ReactNode;
   label: ReactNode;
   children: ReactNode;
+  /** The children are fields, not the words of one paragraph. */
+  form?: boolean;
+  /** The confirm button does nothing while what was filled in cannot be sent. */
+  unavailable?: boolean;
   isOpen: boolean;
   onClose: () => void;
   run: () => Promise<void>;
@@ -127,7 +133,7 @@ export function ConfirmChange({
   return (
     <Dialog title={title} isOpen={isOpen} onOpenChange={(open) => !open && onClose()}>
       <div className="flex flex-col gap-5">
-        <p>{children}</p>
+        {form ? <div>{children}</div> : <p>{children}</p>}
         {action.failure ? (
           <ErrorPanel
             focusOnMount
@@ -138,9 +144,11 @@ export function ConfirmChange({
         <div className="flex flex-wrap gap-3">
           <Button
             busy={action.pending}
-            aria-disabled={action.pending || !action.online}
+            aria-disabled={action.pending || !action.online || unavailable}
             data-testid="confirm-run"
-            onPress={() => void action.run()}
+            onPress={() => {
+              if (!unavailable) void action.run();
+            }}
           >
             {label}
           </Button>

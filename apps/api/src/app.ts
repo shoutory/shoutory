@@ -25,6 +25,7 @@ import type { ShortenerFetch } from "./links/shortener.js";
 import { type Logger, logRequest } from "./logging/logger.js";
 import { registerMcp } from "./mcp/server.js";
 import type { TargetFetchFor } from "./notify/targets/send.js";
+import { registerDiscovery } from "./public/discovery.js";
 import { createCursorCodec } from "./public/v1/pagination.js";
 import type { EventHub } from "./realtime/hub.js";
 import { restoreGuard } from "./restore/guard.js";
@@ -48,6 +49,7 @@ import { registerComments } from "./routes/comments/comments.js";
 import { registerConnect } from "./routes/connect/connect.js";
 import { registerWorkspaceContext } from "./routes/context/context.js";
 import { type App, type AppEnv, initRoutes, type RouteRegister, registerFor } from "./routes/define-route.js";
+import { registerRequestLog } from "./routes/developers/request-log.js";
 import { registerEvergreen } from "./routes/evergreen/evergreen.js";
 import { registerHelpers } from "./routes/helpers/helpers.js";
 import { registerMentions } from "./routes/helpers/mentions.js";
@@ -62,6 +64,7 @@ import { registerMeData } from "./routes/me/data.js";
 import { registerPrincipal } from "./routes/me/principal.js";
 import type { ImportFetch } from "./routes/media/import.js";
 import { registerMedia, sandboxDownloads } from "./routes/media/media.js";
+import { registerUploadLinkRead } from "./routes/media/upload-link.js";
 import { registerMembers } from "./routes/members/members.js";
 import { registerNotices } from "./routes/notices/notices.js";
 import { registerNotificationPreferences } from "./routes/notices/preferences.js";
@@ -381,13 +384,15 @@ function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
   registerRoles(app, auth);
   registerApiKeys(app, auth);
   registerConnectedApps(app, auth);
+  registerUploadLinkRead(app, auth.keyDigest);
   registerOAuthApps(app, auth);
+  registerRequestLog(app);
 }
 
 function initRouteState(app: App, options: AppOptions): OriginPolicy {
   const originPolicy = options.originPolicy ?? defaultOriginPolicy(options.publicOrigin);
   const { publicOrigin, auth, pool, logger } = options;
-  initRoutes(app, publicOrigin, auth, pool, logger, originPolicy, cursorsOf(options));
+  initRoutes(app, publicOrigin, auth, pool, logger, originPolicy, cursorsOf(options), options.now);
   return originPolicy;
 }
 
@@ -442,9 +447,14 @@ export function createApp(options: AppOptions): App {
   registerInstance(app, options.pool, options.now ?? Date.now);
   registerAdminRoutes(app, options);
   registerStorageRoutes(app, providers, options);
+  registerLast(app, options, shell);
+  return app;
+}
+
+function registerLast(app: App, options: AppOptions, shell: string | undefined): void {
   options.routes?.(registerFor(app));
+  registerDiscovery(app);
   app.notFound((c) => errorResponse(c, new Refusal("not_found", "no such route")));
   // Last, so a route added before it is never shadowed by the shell.
   if (options.webRoot) registerStatic(app, options.webRoot, shell);
-  return app;
 }

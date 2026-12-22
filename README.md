@@ -601,6 +601,8 @@ collector address; query strings and userinfo are removed from URL attributes be
 - `packages/db`: schema, migrations and database access
 - `packages/testkit`: repository-wide contract tests and shared test helpers
 - `e2e`: browser tests
+- `docs/developers`: the pages for people and tools that call the API
+- `integrations`: plugins for AI apps
 
 ## Contributing and security
 
