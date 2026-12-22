@@ -59,6 +59,7 @@ const DETAILS = `
     WHERE page.request_id IS NOT NULL) AS held ON true`;
 
 const requestView = z.object({
+  kind: z.enum(["publish", "edit", "delete", "budget"]),
   state: z.string(),
   current_step: z.number(),
   steps: z.array(z.unknown()),
@@ -73,6 +74,7 @@ function approvalOf(detail: DetailRow, mayEdit: boolean) {
   if (view.state !== "open" && view.state !== "changes_requested") return undefined;
   return {
     request_id: detail.request_id,
+    kind: view.kind,
     step: view.current_step,
     step_count: view.steps.length,
     stale: view.stale,

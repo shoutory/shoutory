@@ -3341,6 +3341,30 @@ msgid "members.col_status"
 msgstr "الحالة"
 
 #. js-lingui-explicit-id
+msgid "members.col_approval"
+msgstr "الموافقة"
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.label"
+msgstr "منشورات هذا العضو تحتاج إلى موافقة"
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.help"
+msgstr "عند تشغيله لعضو، تنتظر منشوراته ومنشورات التطبيقات التي يربطها الموافقة حسب سياسة الموافقة في مساحة العمل. المنشورات المجدولة من قبل بلا موافقة تُحجز عند موعدها. ولا تتأثر المنشورات المعتمدة."
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.nopolicy"
+msgstr "لا توجد سياسة موافقة مفعّلة، لذا لا أثر لهذا بعد."
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.short"
+msgstr "تحتاج إلى موافقة"
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.saving"
+msgstr "جارٍ الحفظ…"
+
+#. js-lingui-explicit-id
 msgid "posts.target.unknown"
 msgstr "الحالة غير متاحة"
 
@@ -5287,8 +5311,8 @@ msgid "composer.queue.slot_shared"
 msgstr "ما زالت قنوات أخرى من هذا المنشور تشغل موعد هذه القائمة. لم يتغيّر شيء. أضف المنشور كاملًا إلى القائمة، أو أخرجه منها أولًا."
 
 #. js-lingui-explicit-id
-msgid "composer.queue.failed"
-msgstr "تعذّرت إضافة هذا المنشور إلى القائمة. لم يتغيّر شيء."
+msgid "composer.queue.waits"
+msgstr "ينتظر الموافقة قبل نشره."
 
 #. js-lingui-explicit-id
 msgid "composer.queue.load_failed"
@@ -8672,7 +8696,7 @@ msgstr "المنشورات التي ينشئها مساعد ذكاء اصطنا�
 
 #. js-lingui-explicit-id
 msgid "approval.origins"
-msgstr "أي المنشورات تحتاج إلى موافقة"
+msgstr "أين تُطبَّق السياسة"
 
 #. js-lingui-explicit-id
 msgid "approval.origins.empty"
@@ -8681,14 +8705,6 @@ msgstr "اختر نوعًا واحدًا على الأقل من المنشورا
 #. js-lingui-explicit-id
 msgid "approval.origins.hint"
 msgstr "عند تحديد كل الخانات تشمل السياسة كل أنواع المنشورات، بما فيها الأنواع التي تُضاف لاحقًا."
-
-#. js-lingui-explicit-id
-msgid "approval.override"
-msgstr "السماح للمالك بالموافقة على منشوره"
-
-#. js-lingui-explicit-id
-msgid "approval.override.hint"
-msgstr "تغيير هذا الخيار يطلب كلمة المرور مرة أخرى عند الحفظ."
 
 #. js-lingui-explicit-id
 msgid "approval.deletes"
@@ -8772,7 +8788,7 @@ msgstr "جارٍ تحميل قواعد الموافقة"
 
 #. js-lingui-explicit-id
 msgid "approval.required"
-msgstr "المنشورات الجديدة تحتاج إلى موافقة قبل جدولتها."
+msgstr "تمر بهذه الخطوات قبل جدولتها منشورات الأعضاء والوكلاء الذين تلزمهم الموافقة، والمنشورات المرسلة للموافقة."
 
 #. js-lingui-explicit-id
 msgid "approval.turned_off"
@@ -8920,7 +8936,7 @@ msgstr "إضافة خطوة"
 
 #. js-lingui-explicit-id
 msgid "approval.off.waiting"
-msgstr "{count, plural, =0 {لا توجد منشورات تنتظر الموافقة. ستُنشر المنشورات الجديدة بدونها.} zero {لا توجد منشورات تنتظر الموافقة.} one {منشور واحد ينتظر الموافقة لن يحتاج إليها بعد الآن وسيُنشر في موعده. راجعه أولًا.} two {منشوران ينتظران الموافقة لن يحتاجا إليها بعد الآن وسيُنشران في موعدهما. راجعهما أولًا.} few {{shown} منشورات تنتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.} many {{shown} منشورًا ينتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.} other {{shown} منشور ينتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.}}"
+msgstr "{waiting, plural, =0 {لا توجد منشورات تنتظر الموافقة. ستُنشر المنشورات الجديدة بدونها.} zero {لا توجد منشورات تنتظر الموافقة.} one {منشور واحد ينتظر الموافقة لن يحتاج إليها بعد الآن وسيُنشر في موعده. راجعه أولًا.} two {منشوران ينتظران الموافقة لن يحتاجا إليها بعد الآن وسيُنشران في موعدهما. راجعهما أولًا.} few {{shown} منشورات تنتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.} many {{shown} منشورًا ينتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.} other {{shown} منشور ينتظر الموافقة لن تحتاج إليها بعد الآن وستُنشر في موعدها. راجعها أولًا.}}"
 
 #. js-lingui-explicit-id
 msgid "approval.off.final"
@@ -9347,14 +9363,6 @@ msgid "approval.decision.comment"
 msgstr "علّق"
 
 #. js-lingui-explicit-id
-msgid "approval.decision.override_former"
-msgstr "نُشر دون موافقة من عضو سابق: {reason}"
-
-#. js-lingui-explicit-id
-msgid "approval.decision.override"
-msgstr "نُشر دون موافقة من {owner}: {reason}"
-
-#. js-lingui-explicit-id
 msgid "approval.variants.label"
 msgstr "ما سيُنشر"
 
@@ -9489,28 +9497,12 @@ msgid "approval.withdraw.confirm"
 msgstr "سحب"
 
 #. js-lingui-explicit-id
+msgid "approval.withdraw.impact_change"
+msgstr "يُغلق الطلب ويبقى ما نُشر كما هو. لا يُحذف شيء."
+
+#. js-lingui-explicit-id
 msgid "approval.withdraw.impact"
-msgstr "يُغلق الطلب ولا يُنشر المنشور. يحتاج إلى طلب جديد قبل أن يخرج. لا يُحذف شيء."
-
-#. js-lingui-explicit-id
-msgid "approval.override.button"
-msgstr "النشر بدون موافقة"
-
-#. js-lingui-explicit-id
-msgid "approval.override.title"
-msgstr "النشر بدون موافقة"
-
-#. js-lingui-explicit-id
-msgid "approval.override.confirm"
-msgstr "النشر بدون موافقة"
-
-#. js-lingui-explicit-id
-msgid "approval.override.reason"
-msgstr "السبب"
-
-#. js-lingui-explicit-id
-msgid "approval.override.impact"
-msgstr "يوافق هذا على الطلب نيابة عن الموافقين ويسمح للمنشور بالخروج في موعده. يبقى اسمك وسببك في السجل. سيُطلب منك إدخال كلمة المرور أو الرمز مرة أخرى."
+msgstr "يُغلق الطلب ويعود المنشور إلى المسودات دون نشر. يحتاج إلى طلب جديد قبل أن يخرج. لا يُحذف شيء."
 
 #. js-lingui-explicit-id
 #. placeholder {0}: n
@@ -9536,10 +9528,6 @@ msgstr "طُلبت تعديلات. يستطيع الكاتب قراءة ملاح
 #. js-lingui-explicit-id
 msgid "approval.done.stale"
 msgstr "تغيّر هذا المنشور بعد تقديمه، فلم يُسجَّل شيء. راجع النسخة الجديدة."
-
-#. js-lingui-explicit-id
-msgid "approval.done.override"
-msgstr "تمت الموافقة بدون الموافقين. سببك في السجل."
 
 #. js-lingui-explicit-id
 msgid "approval.done.undo"
@@ -9576,6 +9564,50 @@ msgstr "العميل، من بوابة المراجعة"
 #. js-lingui-explicit-id
 msgid "composer.reviewers.needed"
 msgstr "يلزم {0} موافقات"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.nobody_else"
+msgstr "لا يوجد شخص آخر محدد في هذه الخطوة."
+
+#. js-lingui-explicit-id
+msgid "composer.ask.label"
+msgstr "طلب الموافقة على هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "composer.ask.asked"
+msgstr "أُرسل هذا المنشور للموافقة."
+
+#. js-lingui-explicit-id
+msgid "composer.ask.cancel"
+msgstr "إلغاء طلب الموافقة"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_policy.what"
+msgstr "الموافقة غير مفعّلة"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_policy.meaning"
+msgstr "لم تعد لمساحة العمل هذه خطوات موافقة. أعد تحميل الصفحة ثم حاول من جديد دون طلب موافقة. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.not_asked.what"
+msgstr "أُلغي هذا الطلب من قبل."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.not_asked.meaning"
+msgstr "لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.whole.what"
+msgstr "الموافقة تُطلب للمنشور كله"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.whole.meaning"
+msgstr "بقيت قناة لم يُنشر فيها خارج الاختيار. اختر كل القنوات التي لم يُنشر فيها بعد ثم حاول من جديد. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "approval.off.drafted"
+msgstr "{drafted, plural, zero {لن يعود أي منشور إلى المسودات.} one {منشور واحد أُرسل للموافقة، أو كتبه وكيل يحتاج إليها، سيعود إلى المسودات.} two {منشوران أُرسلا للموافقة، أو كتبهما وكيل يحتاج إليها، سيعودان إلى المسودات.} few {{returned} منشورات أُرسلت للموافقة، أو كتبها وكيل يحتاج إليها، ستعود إلى المسودات.} many {{returned} منشورًا أُرسلت للموافقة، أو كتبها وكيل يحتاج إليها، ستعود إلى المسودات.} other {{returned} منشور أُرسلت للموافقة، أو كتبها وكيل يحتاج إليها، ستعود إلى المسودات.}}"
 
 #. js-lingui-explicit-id
 msgid "approval.bulk.item_failed"
@@ -11057,7 +11089,7 @@ msgstr "سحب الطلب"
 
 #. js-lingui-explicit-id
 msgid "board.withdraw.impact"
-msgstr "يُغلق الطلب ولا يُنشر المنشور. يبقى المنشور قيد المراجعة حتى يُرسل مرة أخرى. لا يُحذف شيء."
+msgstr "يُغلق الطلب ولا يُنشر ما كان ينتظره. يعود إلى المسودة حتى تُجدوله من جديد. لا يُحذف شيء."
 
 #. js-lingui-explicit-id
 msgid "board.withdraw.cancel"
@@ -14092,6 +14124,14 @@ msgstr "حفظ التغييرات"
 #. js-lingui-explicit-id
 msgid "agents.policy.confirm"
 msgstr "تأكيد وحفظ"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.changed.what"
+msgstr "غيّر شخص آخر إعدادات هذا الوكيل قبلك"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.changed.meaning"
+msgstr "لم يُحفظ شيء. أغلق هذه النافذة لترى الإعدادات كما هي الآن."
 
 #. js-lingui-explicit-id
 msgid "agents.policy.confirm_title"

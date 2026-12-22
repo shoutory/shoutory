@@ -34,7 +34,6 @@ async function savePolicy(request: APIRequestContext, workspace: string) {
     headers: WEB_CLIENT,
     data: {
       expected_version: held.policy?.version ?? null,
-      allow_owner_override: false,
       deletes_need_approval: true,
       covered_origins: null,
       steps: [
@@ -70,7 +69,7 @@ test("the editor announces a step reorder with Move down and previews what a pos
   await expect(page.getByTestId("approval-save")).not.toHaveAttribute("aria-disabled", "true");
 });
 
-test("turning approval off shows the waiting count the server gives, and turns it off only on the second press", async ({
+test("turning approval off shows both counts the server gives, and turns it off only on the second press", async ({
   page,
   request,
 }) => {
@@ -85,7 +84,7 @@ test("turning approval off shows the waiting count the server gives, and turns i
       if (confirm) return route.continue();
       return route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({ data: { waiting: 3, deactivated: false } }),
+        body: JSON.stringify({ data: { waiting: 3, drafted: 2, deactivated: false } }),
       });
     },
   );
@@ -93,6 +92,9 @@ test("turning approval off shows the waiting count the server gives, and turns i
   await page.getByTestId("approval-off").click();
   await expect(page.getByTestId("approval-waiting")).toHaveText(
     "3 posts waiting for approval will no longer need it and will publish at their time. Review them first.",
+  );
+  await expect(page.getByTestId("approval-drafted")).toHaveText(
+    "2 posts sent for approval, or written by an agent that needs approval, will go back to draft.",
   );
   expect(confirmations).toEqual([false]);
   await expect(page.getByTestId("approval-off-dialog")).toContainText("This cannot be undone");

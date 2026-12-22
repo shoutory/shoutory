@@ -13,6 +13,7 @@ const ACCESS = { workspace: "workspace_id", permission: "developers.manage" } as
 const KINDS = ["create_draft", "schedule", "publish_now", "delete"] as const;
 
 const saveBody = z.strictObject({
+  expected_version: z.number().int().positive(),
   mode: z.enum(["supervised", "bounded"]),
   daily_post_cap: z.number().int().min(0).max(1000),
   allowed_kinds: z.array(z.enum(KINDS)).max(KINDS.length),
@@ -85,7 +86,7 @@ function registerChange(app: App, auth: AuthService): void {
     params: policyParams,
     body: saveBody,
     handler: ({ c, tx, scope, params, body }) =>
-      callDefiner(tx, "SELECT * FROM app.save_agent_policy($1, $2, $3, $4, $5::text[], $6, $7)", [
+      callDefiner(tx, "SELECT * FROM app.save_agent_policy($1, $2, $3, $4, $5::text[], $6, $7, $8)", [
         scope.workspaceId,
         params.policy_id,
         body.mode,
@@ -93,6 +94,7 @@ function registerChange(app: App, auth: AuthService): void {
         body.allowed_kinds,
         c.get("requestId"),
         auth.ipHmac(c.get("clientAddress")),
+        body.expected_version,
       ]),
   });
 }

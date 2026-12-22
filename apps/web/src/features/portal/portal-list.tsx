@@ -5,6 +5,7 @@ import { Checkbox } from "react-aria-components";
 import { Link } from "react-router";
 import { request } from "../../http/client";
 import { Banner } from "../../ui/banner";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -42,9 +43,9 @@ function Card({
           isSelected={selected}
           onChange={onSelect}
           aria-label={t({ id: "portal.card.select", message: "Select this post" })}
-          className="mt-1 min-h-6 pointer-coarse:min-h-11 min-w-6"
+          className="group mt-1 flex min-h-6 pointer-coarse:min-h-11 min-w-6 outline-none"
         >
-          {({ isSelected }) => <span aria-hidden="true">{isSelected ? "☑" : "☐"}</span>}
+          <Box />
         </Checkbox>
       )}
       {item.thumb_media_id === null ? null : (

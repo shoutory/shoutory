@@ -6,6 +6,7 @@ import { Checkbox } from "react-aria-components";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { formatDate, formatNumber } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
 import { Dialog } from "../../ui/dialog";
@@ -47,8 +48,9 @@ function WeekdayBoxes({ chosen, onChange }: { chosen: number[]; onChange: (days:
           key={day}
           isSelected={chosen.includes(day)}
           onChange={(on) => onChange(on ? [...chosen, day] : chosen.filter((one) => one !== day))}
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-2"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-2 outline-none"
         >
+          <Box />
           {formatDate(weekdayDate(day), prefs, "UTC", { weekday: "short" })}
         </Checkbox>
       ))}

@@ -535,6 +535,31 @@ function approvalWords(reason: string | undefined): { what: ReactNode; meaning: 
           </Trans>
         ),
       };
+    case "no_approval_policy":
+      return {
+        what: <Trans id="composer.refused.no_policy.what">Approval is not turned on</Trans>,
+        meaning: (
+          <Trans id="composer.refused.no_policy.meaning">
+            This workspace has no approval steps any more. Reload, then try again without approval. Nothing
+            was changed.
+          </Trans>
+        ),
+      };
+    case "not_asked":
+      return {
+        what: <Trans id="composer.refused.not_asked.what">This request was already cancelled.</Trans>,
+        meaning: <Trans id="composer.refused.not_asked.meaning">Nothing was changed.</Trans>,
+      };
+    case "approval_whole_post":
+      return {
+        what: <Trans id="composer.refused.whole.what">Approval is asked for the whole post</Trans>,
+        meaning: (
+          <Trans id="composer.refused.whole.meaning">
+            A channel that is still to go out was left out. Choose every one of them, then try again. Nothing
+            was changed.
+          </Trans>
+        ),
+      };
     default:
       return undefined;
   }

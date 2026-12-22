@@ -50,7 +50,7 @@ const WRITES: [string, (s: Scene) => [string, unknown[]]][] = [
   [
     "save_agent_policy",
     (s) => [
-      "SELECT * FROM app.save_agent_policy($1, $2, 'supervised', 2, '{create_draft}'::text[], $3, $4)",
+      "SELECT * FROM app.save_agent_policy($1, $2, 'supervised', 2, '{create_draft}'::text[], $3, $4, 1)",
       [s.ws, s.policy, requestId(), IP],
     ],
   ],
@@ -134,14 +134,14 @@ describe("a policy of another workspace", () => {
 describe("a policy save that changes nothing", () => {
   it("writes one audit row when the same save is sent twice", async () => {
     const s = await scene();
-    const save = () =>
+    const save = (expected: number) =>
       t.exec(
         seat(U.owner, s.ws),
-        "SELECT * FROM app.save_agent_policy($1, $2, 'supervised', 2, '{create_draft}'::text[], $3, $4)",
-        [s.ws, s.policy, requestId(), IP],
+        "SELECT * FROM app.save_agent_policy($1, $2, 'supervised', 2, '{create_draft}'::text[], $3, $4, $5)",
+        [s.ws, s.policy, requestId(), IP, expected],
       );
-    expect((await save()).error).toBeUndefined();
-    expect((await save()).error).toBeUndefined();
+    expect((await save(1)).error).toBeUndefined();
+    expect((await save(2)).error).toBeUndefined();
     const rows = await t.rows(
       "SELECT count(*)::int AS n FROM app.audit_logs WHERE resource_kind = 'agent_policy' AND resource_id = $1",
       [s.policy],

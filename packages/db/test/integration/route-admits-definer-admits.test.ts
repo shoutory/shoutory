@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { approvalDb, FACTS, IP, requestId } from "../support/approval-db.js";
-import { freshWorkspace, plantPolicy, plantPost, plantRequest, seat } from "../support/approval-seed.js";
+import {
+  freshWorkspace,
+  markNeedsApproval,
+  plantPolicy,
+  plantPost,
+  plantRequest,
+  seat,
+} from "../support/approval-seed.js";
 import { only, plantHolderOf } from "../support/custom-roles-seed.js";
 
 const t = approvalDb();
@@ -57,6 +64,7 @@ describe("self-approval stays refused for a custom role", () => {
       });
       const planted = await plantPost(client, ws, authorIsDecider ? { author: decider.id } : {});
       const request = await plantRequest(client, ws, { planted, policy, plan });
+      if (authorIsDecider) await markNeedsApproval(client, ws, decider.id);
       return { ws, request, decider: decider.id };
     });
   }

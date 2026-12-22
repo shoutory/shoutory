@@ -1,17 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { createClient, loadFounder, loadMember, signIn } from "../support/journey";
+import { asMember, signedIn } from "../support/approval";
+import {
+  createClient,
+  createMember,
+  FOUNDER_STATE,
+  loadFounder,
+  loadMember,
+  signIn,
+} from "../support/journey";
 import { axeViolations, inPage, openScreen, refreshStepUp } from "../support/quality";
 import {
   CALENDAR_DATE,
   CALENDAR_ITEMS,
   expectNoPolicyViolation,
+  fulfilBoard,
   fulfilQueues,
   fulfilRecurring,
   message,
   QUEUE_ANSWER,
   RULE_ANSWER,
   SCREENS,
+  setPreferences,
 } from "../support/screens";
 import { plantedFlags } from "../support/stack";
 import { nextTotp } from "../support/totp";
@@ -168,6 +178,84 @@ test("a workspace-only member opens its members page and a stranger gets the not
     await expect(viewer.locator("main h1")).toBeVisible();
     await expect(viewer.getByTestId("not-found")).toHaveCount(0);
   });
+});
+
+const switchRow = (page: Page, name: string) => page.locator("tr", { hasText: name });
+
+// The line about a missing policy is answered here, so no other spec's policy decides it.
+async function flipSwitch(page: Page, workspace: string, name: string, to: boolean): Promise<void> {
+  await page.route(/\/approval-policy$/, (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ data: { policy: null, approval_required: false } }),
+    }),
+  );
+  await page.goto(`/w/${workspace}/settings/members`);
+  await expect(page.getByTestId("member-approval-nopolicy")).toBeVisible();
+  const control = switchRow(page, name).getByRole("switch");
+  await expect(control).toBeChecked({ checked: !to });
+  await switchRow(page, name).getByTestId("member-approval").locator("label").click();
+  await expect(control).toBeChecked({ checked: to });
+}
+
+// A phone with a touch screen: the switch is a 44 px target that keeps its width, and says so offline and on error.
+async function checkOnPhone(browser: Browser, workspace: string, name: string): Promise<void> {
+  const touch = await browser.newContext({
+    storageState: FOUNDER_STATE,
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const phone = await touch.newPage();
+    await setPreferences(phone, "en", "light");
+    await phone.goto(`/w/${workspace}/settings/members`);
+    const press = switchRow(phone, name).getByTestId("member-approval").locator("label");
+    const label = await press.boundingBox();
+    expect(label?.height).toBeGreaterThanOrEqual(44);
+    expect(label?.width).toBeGreaterThanOrEqual(44);
+    expect((await press.locator("> span").nth(1).boundingBox())?.width).toBe(44);
+    await touch.setOffline(true);
+    await expect(switchRow(phone, name).getByRole("switch")).toHaveAttribute("aria-disabled", "true");
+    await expect(phone.getByTestId("member-approval-offline")).toHaveText(message("auth.offline", "en"));
+    await touch.setOffline(false);
+    await phone.route(/\/members\?limit=100/, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "unavailable", message: "held", requestId: "e2e-members" } }),
+      }),
+    );
+    await phone.reload();
+    await expect(phone.locator("main button", { hasText: "Retry" })).toBeVisible();
+  } finally {
+    await touch.close();
+  }
+}
+
+test("members screen: an Owner and an Admin see and flip the approval switch, an Editor does not see it", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const { workspace } = await loadFounder();
+  const join = async (role: "admin" | "editor") => {
+    const label = `members-${role}`;
+    const made = await createMember({ browser, inviter: page, label, workspaces: [workspace], role });
+    return signedIn(browser, { ...made, label });
+  };
+  const admin = await join("admin");
+  const editor = await join("editor");
+  const { name } = editor.account;
+  await flipSwitch(page, workspace.id, name, true);
+  await asMember(browser, admin, (on) => flipSwitch(on, workspace.id, name, false));
+  await asMember(browser, editor, async (on) => {
+    await on.goto(`/w/${workspace.id}/settings/members`);
+    // Without the right to manage the workspace there is no member list, only the line that says so.
+    await expect(on.getByText(message("members.need_admin", "en"))).toBeVisible();
+    await expect(on.getByRole("switch")).toHaveCount(0);
+  });
+  await checkOnPhone(browser, workspace.id, name);
 });
 
 interface Target {
@@ -651,6 +739,21 @@ test("at 320 px the List view is shown and no horizontal scroll appears", async 
     await openScreen(page, screen, browser);
     await page.goto(`${new URL(page.url()).pathname}?date=${CALENDAR_DATE}`);
     await expect(page.getByTestId("calendar-page")).toHaveAttribute("data-view", "list");
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+// The columns scroll inside their own box, hidden text in their cards included, so the page itself never does.
+test("the board has no sideways scroll at 768 px (ar)", async ({ browser }) => {
+  const { workspace } = await loadFounder();
+  const viewport = { width: 768, height: 720 };
+  await inPage(browser, { audience: "founder", locale: "ar", theme: "light", viewport }, async (page) => {
+    await fulfilBoard(page, workspace.id);
+    await page.goto(`/w/${workspace.id}/board`);
+    await expect(page.getByTestId("board-card")).toHaveCount(4);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

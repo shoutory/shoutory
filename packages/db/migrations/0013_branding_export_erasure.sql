@@ -120,6 +120,9 @@ BEGIN
   IF r.subject_kind = 'user' THEN
     PERFORM app.api_keys_revoke_all(r.subject_id, NULL);
     PERFORM app.revoke_member_oauth_grants(r.subject_id, NULL, NULL);
+    -- Rules and pools lock before the requests and posts the closing below takes.
+    PERFORM app.marked_stop_sources(ARRAY(SELECT m.workspace_id FROM app.workspace_members AS m
+      WHERE m.user_id = r.subject_id AND app.approval_marked(m.workspace_id, m.user_id)), r.subject_id);
   ELSE
     DELETE FROM app.portal_decision_ips AS p WHERE p.workspace_id = r.workspace_id AND p.decision_id IN (
       SELECT d.id FROM app.approval_decisions AS d WHERE d.workspace_id = r.workspace_id AND d.decider_kind = 'portal'
@@ -130,6 +133,8 @@ BEGIN
     SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = r.workspace_id;
   END IF;
   IF r.subject_kind = 'user' THEN
+    PERFORM app.marked_close_open_requests(ARRAY(SELECT m.workspace_id FROM app.workspace_members AS m
+      WHERE m.user_id = r.subject_id AND app.approval_marked(m.workspace_id, m.user_id)), r.subject_id);
     PERFORM app.agent_close_open_requests(NULL, r.subject_id);
     DELETE FROM app.workspace_members AS m WHERE m.user_id = r.subject_id;
     DELETE FROM app.organization_members AS m WHERE m.user_id = r.subject_id;

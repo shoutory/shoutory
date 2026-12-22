@@ -24,6 +24,7 @@ const body = z
     due_tz: z.string().max(64).optional(),
     fold: z.enum(["earlier", "later"]).optional(),
     variant_ids: z.array(uuid).min(1).max(100).optional(),
+    require_approval: z.boolean().optional(),
   })
   .refine(
     (given) => given.slot_at === undefined || given.local_due === undefined,
@@ -70,6 +71,7 @@ export async function planOf(
 interface Allocation {
   slot_at: Date | null;
   picked: string[];
+  outcome: "scheduled" | "needs_approval";
 }
 
 export async function allocate(
@@ -79,7 +81,7 @@ export async function allocate(
   const { workspaceId, given, postId, plan, lead, version } = args;
   const done = await tx
     .query<Allocation>(
-      "SELECT * FROM app.allocate_queue_slot($1, $2, $3, $4, $5::timestamptz[], $6, $7, $8::uuid[], $9, $10, $11)",
+      "SELECT * FROM app.allocate_queue_slot($1, $2, $3, $4, $5::timestamptz[], $6, $7, $8::uuid[], $9, $10, $11, $12)",
       [
         workspaceId,
         given.queue_id,
@@ -92,12 +94,15 @@ export async function allocate(
         plan.date?.local_due ?? null,
         plan.date?.due_tz ?? null,
         plan.date?.chosen ?? null,
+        given.require_approval === true,
       ],
     )
     .catch((error: unknown) => {
       throw definerRefusal(error) ?? error;
     });
-  return done.rows[0] ?? { slot_at: null, picked: [] };
+  const row = done.rows[0];
+  if (row === undefined) throw new Error("the queue answered nothing");
+  return row;
 }
 
 const SECOND_MS = 1000;
@@ -155,6 +160,7 @@ export function registerQueuePost(
             slot_at: slot,
             variant_ids: done.picked,
             due_at: slot ?? due,
+            outcome: done.outcome,
           };
         },
       );

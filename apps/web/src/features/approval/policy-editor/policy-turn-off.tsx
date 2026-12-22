@@ -14,21 +14,43 @@ import { useFormatPrefs } from "../../../ui/localized";
 const post = (path: string, body: { expected_version: number; confirm: boolean }) =>
   request(approvalTurnOffAnswer, path, { method: "POST", body });
 
-function Impact({ count }: { count: number }) {
+interface Counts {
+  /** Posts that will publish at their time. */
+  waiting: number;
+  /** Posts that go back to draft. */
+  drafted: number;
+}
+
+function Impact({ waiting, drafted }: Counts) {
   const { t } = useLingui();
-  const shown = formatNumber(count, useFormatPrefs());
+  const prefs = useFormatPrefs();
+  const shown = formatNumber(waiting, prefs);
+  const returned = formatNumber(drafted, prefs);
   return (
     <div className="flex flex-col gap-2">
-      <p data-testid="approval-waiting">
-        {t({
-          id: "approval.off.waiting",
-          message: plural(count, {
-            0: "No posts are waiting for approval. New posts will publish without it.",
-            one: "1 post waiting for approval will no longer need it and will publish at its time. Review it first.",
-            other: `${shown} posts waiting for approval will no longer need it and will publish at their time. Review them first.`,
-          }),
-        })}
-      </p>
+      {waiting > 0 || drafted === 0 ? (
+        <p data-testid="approval-waiting">
+          {t({
+            id: "approval.off.waiting",
+            message: plural(waiting, {
+              0: "No posts are waiting for approval. New posts will publish without it.",
+              one: "1 post waiting for approval will no longer need it and will publish at its time. Review it first.",
+              other: `${shown} posts waiting for approval will no longer need it and will publish at their time. Review them first.`,
+            }),
+          })}
+        </p>
+      ) : null}
+      {drafted > 0 ? (
+        <p data-testid="approval-drafted">
+          {t({
+            id: "approval.off.drafted",
+            message: plural(drafted, {
+              one: "1 post sent for approval, or written by an agent that needs approval, will go back to draft.",
+              other: `${returned} posts sent for approval, or written by an agent that needs approval, will go back to draft.`,
+            }),
+          })}
+        </p>
+      ) : null}
       <p>
         <Trans id="approval.off.final">
           This cannot be undone. To use approval again you set up its steps again.
@@ -67,7 +89,7 @@ function Failure({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
 
 // The count is read with `confirm: false`, which changes nothing; only a second call with `confirm: true` turns it off.
 function useTurnOff(workspace: string, version: number, onDone: () => void) {
-  const [count, setCount] = useState<number | null>(null);
+  const [counts, setCounts] = useState<Counts | null>(null);
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -76,7 +98,7 @@ function useTurnOff(workspace: string, version: number, onDone: () => void) {
     let current = true;
     void attempt;
     post(path, { expected_version: version, confirm: false }).then(
-      (answer) => current && setCount(answer.waiting),
+      (answer) => current && setCounts({ waiting: answer.waiting, drafted: answer.drafted }),
       (error: unknown) => {
         if (!(error instanceof ApiError)) throw error;
         if (current) setFailed(error);
@@ -99,7 +121,7 @@ function useTurnOff(workspace: string, version: number, onDone: () => void) {
       setBusy(false);
     }
   };
-  return { count, failed, busy, confirm, retry: () => setAttempt(attempt + 1) };
+  return { counts, failed, busy, confirm, retry: () => setAttempt(attempt + 1) };
 }
 
 /** Asks the server how many posts are waiting before anything is turned off, then turns approval off only on a second press. */
@@ -115,7 +137,7 @@ export function TurnOffDialog({
   onDone: () => void;
 }) {
   const online = useOnline();
-  const { count, failed, busy, confirm, retry } = useTurnOff(workspace, version, onDone);
+  const { counts, failed, busy, confirm, retry } = useTurnOff(workspace, version, onDone);
   return (
     <Dialog
       isOpen
@@ -126,16 +148,16 @@ export function TurnOffDialog({
     >
       <div className="flex flex-col gap-4" data-testid="approval-off-dialog">
         {failed ? (
-          <Failure error={failed} onRetry={() => (count === null ? retry() : void confirm())} />
+          <Failure error={failed} onRetry={() => (counts === null ? retry() : void confirm())} />
         ) : null}
-        {count === null && !failed ? (
+        {counts === null && !failed ? (
           <LoadingStatus
             shape="rows"
             label={<Trans id="approval.off.loading">Counting the posts that are waiting</Trans>}
             retry={retry}
           />
         ) : null}
-        {count === null ? null : <Impact count={count} />}
+        {counts === null ? null : <Impact {...counts} />}
         <div className="flex flex-wrap justify-end gap-3">
           <Button onPress={onClose}>
             <Trans id="approval.cancel">Cancel</Trans>
@@ -144,7 +166,7 @@ export function TurnOffDialog({
             data-testid="approval-off-confirm"
             busy={busy}
             onPress={() => void confirm()}
-            {...(count === null || busy || !online ? { "aria-disabled": true as const } : {})}
+            {...(counts === null || busy || !online ? { "aria-disabled": true as const } : {})}
           >
             <Trans id="approval.off.confirm">Turn approval off</Trans>
           </Button>

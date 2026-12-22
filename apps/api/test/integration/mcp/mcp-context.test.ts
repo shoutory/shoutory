@@ -59,10 +59,9 @@ async function plantWaiting(
 ): Promise<void> {
   await admin(async (client) => {
     const policy = (
-      await client.query(
-        "INSERT INTO app.approval_policies (workspace_id, allow_owner_override) VALUES ($1, true) RETURNING id",
-        [workspace],
-      )
+      await client.query("INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id", [
+        workspace,
+      ])
     ).rows[0].id as string;
     await client.query("UPDATE app.posts SET status = 'in_review' WHERE id = $1", [post]);
     await client.query(

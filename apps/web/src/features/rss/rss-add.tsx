@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { useLoad } from "../../account/use-load";
 import { ApiError, keyedPost, requestPages } from "../../http/client";
 import { useOnline } from "../../shell/offline-banner";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -164,8 +165,9 @@ function ChannelBoxes({
           data-testid="rss-channel"
           isSelected={chosen.includes(channel.id)}
           onChange={(on) => onChange(on ? [...chosen, channel.id] : chosen.filter((id) => id !== channel.id))}
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-2"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-2 outline-none"
         >
+          <Box />
           <DirText>{channel.nickname ?? channel.display_name}</DirText>
         </Checkbox>
       ))}

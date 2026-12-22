@@ -55,8 +55,11 @@ export function approvalDb() {
     }
     return answer;
   }
+  // One admission run, as the ledger job does it.
+  const admit = () => exec(LEDGER, "SELECT * FROM app.admit_due_targets(500, $1::jsonb)", [FACTS], "worker");
   return {
     admin,
+    admit,
     rows,
     exec,
     pool: (name: Pools) => need(db).pool(name),
@@ -65,6 +68,9 @@ export function approvalDb() {
 }
 
 export const IP = Buffer.alloc(32, 1);
+// A far due time, and the schedule of the chosen targets (all when null) for it.
+export const AT = "'2099-07-01 10:00', 'UTC', '2099-07-01T10:00:00Z', false";
+export const SCHEDULE = `SELECT * FROM app.post_schedule($1, $2, $3::uuid[], ${AT}, $4, NULL)`;
 // The provider facts a route reads from the registry and passes to admission and to a decision.
 export const FACTS = JSON.stringify({
   "approval-floor": { margin_seconds: 300, lease_seconds: { publish: 60, edit: 60, delete: 60 } },

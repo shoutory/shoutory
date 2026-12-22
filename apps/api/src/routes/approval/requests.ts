@@ -20,15 +20,13 @@ import { callDefiner, callDefinerRows, definerRefusal } from "../definer-refusal
 import { pageQuery } from "../input.js";
 import { factsOf } from "../posts/publish.js";
 
-// What a member does with approval requests. The Owner override needs a fresh step-up and a reason; every route acts
-// on the request's state alone, so none takes an Idempotency-Key and a resend answers that the request is no longer
-// open.
+// What a member does with approval requests. Every route acts on the request's state alone, so none takes an
+// Idempotency-Key and a resend answers that the request is no longer open.
 const params = z.strictObject({
   workspace_id: z.uuid().transform((id) => id.toLowerCase()),
   request_id: z.uuid().transform((id) => id.toLowerCase()),
 });
 const workspaceParams = params.pick({ workspace_id: true });
-const overrideBody = z.strictObject({ reason: z.string().trim().min(1).max(2000) });
 const ROOT = "/api/v1/workspaces/{workspace_id}/approval-requests";
 const BASE = `${ROOT}/{request_id}`;
 const VIEW = { workspace: "workspace_id", permission: "posts.view" } as const;
@@ -336,32 +334,6 @@ function registerUndo(app: App, auth: AuthService): void {
   });
 }
 
-function registerOverride(
-  app: App,
-  auth: AuthService,
-  providers: Readonly<Record<string, HealthProvider>>,
-): void {
-  defineRoute(app, {
-    method: "post",
-    path: `${BASE}/override`,
-    policy: "step_up",
-    access: { workspace: "workspace_id", permission: "publish.override" },
-    params,
-    body: overrideBody,
-    handler: async ({ c, tx, scope, params: ids, body }) => {
-      await callDefiner(tx, "SELECT app.owner_override_publish($1, $2, $3, $4::jsonb, $5, $6) AS outcome", [
-        scope.workspaceId,
-        ids.request_id,
-        body.reason,
-        factsOf(providers),
-        c.get("requestId"),
-        auth.ipHmac(c.get("clientAddress")),
-      ]);
-      return { request_id: ids.request_id, state: "approved" };
-    },
-  });
-}
-
 function registerWithdraw(app: App, auth: AuthService): void {
   defineRoute(app, {
     method: "post",
@@ -391,6 +363,5 @@ export function registerApprovalRequests(
   registerDecide(app, auth, providers);
   registerUndo(app, auth);
   registerBulk(app, auth);
-  registerOverride(app, auth, providers);
   registerWithdraw(app, auth);
 }

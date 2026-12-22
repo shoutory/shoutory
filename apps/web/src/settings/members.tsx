@@ -16,6 +16,7 @@ import { Select } from "../ui/select";
 import { Invitations } from "./invitations";
 import { InviteButton } from "./invite";
 import { ConfirmChange, changeCopy, Listed, useChange, useHeadingFocus } from "./member-actions";
+import { ApprovalSwitch, WithApprovalNote } from "./member-approval";
 import { holdsStrictlyMore, type RoleRow, roleLabel, roleOptions, useRoleRows } from "./roles";
 
 export const membersSchema = z.array(
@@ -26,6 +27,8 @@ export const membersSchema = z.array(
     role_name: z.string(),
     permissions: z.array(z.string()),
     status: z.string(),
+    needs_approval: z.boolean(),
+    switchable: z.boolean(),
   }),
 );
 export type Member = z.infer<typeof membersSchema>[number];
@@ -234,7 +237,7 @@ function LeaveWorkspace({ workspace }: { workspace: Workspace }) {
   );
 }
 
-function MemberRow({ member, actor }: { member: Member; actor: Actor }) {
+function MemberRow({ member, actor, approval }: { member: Member; actor: Actor; approval: boolean }) {
   const { i18n } = useLingui();
   const self = member.user_id === actor.me;
   const isOwner = member.permissions.includes(OWNER_CODE);
@@ -273,6 +276,20 @@ function MemberRow({ member, actor }: { member: Member; actor: Actor }) {
           <Trans id="members.status_active">Active</Trans>
         )}
       </td>
+      {approval ? (
+        <td className="py-2 pe-5">
+          {member.switchable ? (
+            <ApprovalSwitch
+              workspaceId={actor.workspace.id}
+              userId={member.user_id}
+              name={member.name}
+              needsApproval={member.needs_approval}
+              refresh={actor.refresh}
+              onFailure={whenForbidden(actor)}
+            />
+          ) : null}
+        </td>
+      ) : null}
       <td className="py-2">
         <div className="flex flex-wrap gap-2">
           {transferable ? <MakeOwnerCell member={member} actor={actor} /> : null}
@@ -286,7 +303,9 @@ function MemberRow({ member, actor }: { member: Member; actor: Actor }) {
 
 function MemberTable({ members, actor }: { members: Member[]; actor: Actor }) {
   const { t } = useLingui();
-  return (
+  // Only an Owner or Admin is offered the switch, and only on someone who is neither.
+  const approval = members.some((member) => member.switchable);
+  const table = (
     <div className="relative overflow-x-auto" data-testid="members-scroll">
       <table aria-label={t({ id: "members.title", message: "Members" })} className="w-full text-start">
         <thead>
@@ -300,6 +319,11 @@ function MemberTable({ members, actor }: { members: Member[]; actor: Actor }) {
             <th className="pe-5 text-start">
               <Trans id="members.col_status">Status</Trans>
             </th>
+            {approval ? (
+              <th className="pe-5 text-start">
+                <Trans id="members.col_approval">Approval</Trans>
+              </th>
+            ) : null}
             <th className="sr-only">
               <Trans id="members.col_actions">Actions</Trans>
             </th>
@@ -307,12 +331,13 @@ function MemberTable({ members, actor }: { members: Member[]; actor: Actor }) {
         </thead>
         <tbody>
           {members.map((member) => (
-            <MemberRow key={member.user_id} member={member} actor={actor} />
+            <MemberRow key={member.user_id} member={member} actor={actor} approval={approval} />
           ))}
         </tbody>
       </table>
     </div>
   );
+  return approval ? <WithApprovalNote workspaceId={actor.workspace.id}>{table}</WithApprovalNote> : table;
 }
 
 function ManageMembers({

@@ -90,6 +90,37 @@ describe("who may list members and invitations", () => {
   });
 });
 
+describe("the needs-approval switch", () => {
+  const flip = (who: string, target: string, value: boolean) =>
+    call(user(who), "PUT", `${base(ws)}/members/${user(target).id}/needs-approval`, {
+      needs_approval: value,
+    });
+  const rowsFor = async (who: string) => {
+    const answer = await call(user(who), "GET", `${base(ws)}/members`);
+    const { data } = (await answer.json()) as {
+      data: { user_id: string; needs_approval: boolean; switchable: boolean }[];
+    };
+    return Object.fromEntries(data.map((row) => [row.user_id, [row.needs_approval, row.switchable]]));
+  };
+
+  it("is saved for a member who is not exempt and listed as the server holds it", async () => {
+    expect((await flip("admin", "approver", true)).status).toBe(200);
+    const listed = await rowsFor("owner");
+    expect(listed[user("approver").id]).toEqual([true, true]);
+    expect(listed[user("admin").id]).toEqual([false, false]);
+    expect((await flip("owner", "approver", false)).status).toBe(200);
+    expect((await rowsFor("owner"))[user("approver").id]).toEqual([false, true]);
+  });
+
+  it.each([
+    ["an Editor asks", "editor", "approver", 403],
+    ["the target is an Admin", "owner", "admin", 403],
+    ["the target is not a member", "owner", "outsider", 404],
+  ])("is refused when %s", async (_label, caller, target, status) => {
+    expect((await flip(caller, target, true)).status).toBe(status);
+  });
+});
+
 describe("a definer refusal keeps its own status", () => {
   // caller, target, method, body, status, code
   it.each([

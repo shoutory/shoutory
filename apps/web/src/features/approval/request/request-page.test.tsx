@@ -54,30 +54,11 @@ const decision = (over: Record<string, unknown>) => ({
   decided_at: DECIDED_AT,
   name: "Mona",
   former_member: false,
-  override: false,
   ...over,
 });
 
-describe("a decision the Owner made past the approvers", () => {
-  it.each([
-    [
-      "the Owner's name and the reason",
-      { name: "Olga", comment: "the client asked for it before the embargo ends" },
-      "Published without approval by Olga: the client asked for it before the embargo ends",
-    ],
-    [
-      "a former member when the Owner has left",
-      { name: null, former_member: true, comment: "urgent notice" },
-      "Published without approval by a former member: urgent notice",
-    ],
-  ])("says so in words, with %s, and not that it was approved", async (_title, over, said) => {
-    await open(requestView({ decisions: [decision({ override: true, ...over })] }));
-    const line = byId("approval-decision")?.textContent?.replace(/[⁨⁩]/g, "") ?? "";
-    expect(line).toContain(said);
-    expect(line).not.toContain("approved");
-  });
-
-  it("an ordinary approval still reads as approved, with the approver's name", async () => {
+describe("a decision already made", () => {
+  it("an approval reads as approved, with the approver's name", async () => {
     await open(requestView({ decisions: [decision({})] }));
     expect(byId("approval-decision")?.textContent).toContain("approved");
   });
@@ -122,14 +103,12 @@ describe("what the request shows", () => {
     expect(text()).toContain("You wrote this post");
   });
 
-  it("offers withdraw and override only when the server says the member may", async () => {
+  it("offers withdraw only when the server says the member may", async () => {
     await open(requestView());
     expect(byId("approval-withdraw")).toBeNull();
-    expect(byId("approval-override")).toBeNull();
     closeApp();
-    await open(requestView({ can_withdraw: true, can_override: true }));
+    await open(requestView({ can_withdraw: true }));
     expect(byId("approval-withdraw")).not.toBeNull();
-    expect(byId("approval-override")).not.toBeNull();
   });
 });
 
@@ -346,7 +325,7 @@ describe("deciding", () => {
   });
 });
 
-describe("withdrawing and publishing without approval", () => {
+describe("withdrawing", () => {
   it("withdraws the request and says it is withdrawn", async () => {
     const { stub } = await open(requestView({ can_withdraw: true }), (call) =>
       call.method === "POST" && call.path.endsWith("/withdraw") ? json({ data: {} }) : undefined,
@@ -354,31 +333,22 @@ describe("withdrawing and publishing without approval", () => {
     await click(byId("approval-withdraw") as HTMLElement);
     await settle();
     expect(byId("approval-impact")?.textContent).toContain("Nothing is deleted");
+    expect(byId("approval-impact")?.textContent).toContain("back to draft");
     await click(byId("approval-dialog-confirm") as HTMLElement);
     await settle();
     expect(callsOf(stub, "POST", "/withdraw")).toHaveLength(1);
     expect(byId("approval-said")?.textContent).toContain("The request is withdrawn.");
   });
+});
 
-  it("asks for the password first, then sends the reason it was given", async () => {
-    let tries = 0;
-    const { stub } = await open(requestView({ can_override: true }), (call) => {
-      if (!(call.method === "POST" && call.path.endsWith("/override"))) return undefined;
-      tries += 1;
-      return tries === 1 ? refusal("step_up_required", 403, { method: "password" }) : json({ data: {} });
-    });
-    await click(byId("approval-override") as HTMLElement);
+describe("what withdrawing a change to a published post says", () => {
+  it.each(["edit", "delete"])("says the published post stays for a %s request", async (kind) => {
+    await open(requestView({ kind, can_withdraw: true }));
+    await click(byId("approval-withdraw") as HTMLElement);
     await settle();
-    expect(pressed("approval-dialog-confirm")).toBe(true);
-    typeInto(field("approval-note") as HTMLTextAreaElement, "The client approved by phone");
-    await settle();
-    await click(byId("approval-dialog-confirm") as HTMLElement);
-    await settle();
-    await confirmPassword();
-    const sent = callsOf(stub, "POST", "/override");
-    expect(sent).toHaveLength(2);
-    expect(sent[1]?.body).toEqual({ reason: "The client approved by phone" });
-    expect(byId("approval-said")?.textContent).toContain("Approved without the approvers");
+    const said = byId("approval-impact")?.textContent ?? "";
+    expect(said).toContain("the published post stays as it is");
+    expect(said).not.toContain("draft");
   });
 });
 

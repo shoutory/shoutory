@@ -6,20 +6,12 @@ import {
   type Page,
   test,
 } from "@playwright/test";
+import { asMember, type Member, memberId, requireApproval, signedIn } from "../support/approval";
 import { closeAuditDays, ledgerRows, seen } from "../support/control";
-import {
-  createMember,
-  founderClient,
-  loadFounder,
-  memberHeaders,
-  memberStatePath,
-  newAccount,
-  signInWithCode,
-} from "../support/journey";
+import { createMember, founderClient, loadFounder, memberHeaders, newAccount } from "../support/journey";
 import { waitForLink } from "../support/mail";
 import { CONNECTORS, localWhen, pickerRow, TICK_WAIT_MS } from "../support/publishing";
 import { axeViolations } from "../support/quality";
-import { waitForFreshCode } from "../support/restore";
 import { setPreferences } from "../support/screens";
 import { APP_ORIGIN } from "../support/stack";
 
@@ -42,15 +34,6 @@ const EMPTY_STATE = { cookies: [], origins: [] };
 // The portal's own date format in English: a short month, the day, the year, then the time.
 const SHORT_DATE = /^[A-Z][a-z]{2} \d{1,2}, \d{4}/;
 
-type Session = Awaited<ReturnType<BrowserContext["storageState"]>>;
-interface Person {
-  readonly account: Awaited<ReturnType<typeof createMember>>["account"];
-  readonly secret: string;
-  readonly label: string;
-}
-interface Member extends Person {
-  readonly session: Session;
-}
 interface World {
   readonly workspace: string;
   readonly organization: string;
@@ -60,45 +43,6 @@ interface World {
   readonly contact: string;
   readonly client: { readonly name: string; readonly email: string };
   readonly tag: string;
-}
-
-// A member signs in with a code once and the session is reused, as the approval specs do.
-async function signedIn(browser: Browser, person: Person): Promise<Member> {
-  await waitForFreshCode(memberStatePath(person.label));
-  const context = await browser.newContext({
-    storageState: EMPTY_STATE,
-    extraHTTPHeaders: memberHeaders(person.label),
-  });
-  try {
-    const page = await context.newPage();
-    await setPreferences(page, "en", "light");
-    await signInWithCode(page, person.account, person.secret);
-    return { ...person, session: await context.storageState() };
-  } finally {
-    await context.close();
-  }
-}
-
-async function asMember<T>(browser: Browser, who: Member, use: (page: Page) => Promise<T>): Promise<T> {
-  const context = await browser.newContext({
-    storageState: who.session,
-    extraHTTPHeaders: memberHeaders(who.label),
-  });
-  try {
-    const page = await context.newPage();
-    await setPreferences(page, "en", "light");
-    return await use(page);
-  } finally {
-    await context.close();
-  }
-}
-
-async function idOf(request: APIRequestContext, workspace: string, name: string): Promise<string> {
-  const members = await request.get(`/api/v1/workspaces/${workspace}/members?limit=100`);
-  const list = ((await members.json()) as { data: { user_id: string; name: string }[] }).data;
-  const found = list.find((member) => member.name === name)?.user_id;
-  if (found === undefined) throw new Error(`${name} is not a member of the client workspace`);
-  return found;
 }
 
 // The Admin builds the two steps in the editor: the approver first, then the client.
@@ -255,6 +199,8 @@ async function setUp(page: Page, browser: Browser, request: APIRequestContext): 
     }));
   const invitedEditor = await invite("review-editor", "editor");
   const invitedApprover = await invite("review-approver", "approver");
+  // Only a marked person's posts wait, and the agency's owner is never marked.
+  await requireApproval(request, made.id, invitedEditor.account.name);
   // Each waits for its own fresh code, so they wait together.
   const [editor, approver] = await Promise.all([
     signedIn(browser, invitedEditor),
@@ -267,7 +213,7 @@ async function setUp(page: Page, browser: Browser, request: APIRequestContext): 
   });
   expect(added.status()).toBe(201);
   const contact = ((await added.json()) as { data: { id: string } }).data.id;
-  await savePolicy(page, made.id, await idOf(request, made.id, approver.account.name), contact);
+  await savePolicy(page, made.id, await memberId(request, made.id, approver.account.name), contact);
   return {
     workspace: made.id,
     organization: made.organization,
@@ -649,3 +595,89 @@ async function changeAndDecideAgain(
     await secondDecision(browser, world, next, edited);
   });
 }
+
+// The one step of this policy is the client's, so nobody marked is needed for the ask to reach them.
+async function saveClientPolicy(page: Page, workspace: string, contact: string): Promise<void> {
+  await page.goto(`/w/${workspace}/settings/approval-policy`);
+  await page.getByTestId("approval-start").click();
+  await page.getByTestId("approval-step-edit").click();
+  await page.getByTestId("approval-kind-portal").click();
+  await page.locator(`[data-testid="approval-contact"][data-contact="${contact}"]`).click();
+  await page.getByTestId("approval-step-save").click();
+  await page.getByTestId("approval-save").click();
+  await expect(page.getByTestId("approval-saved")).toBeVisible();
+}
+
+async function addClient(request: APIRequestContext, workspace: string) {
+  const person = newAccount("ask-client");
+  const added = await request.post(`/api/v1/workspaces/${workspace}/portal/contacts`, {
+    headers: WEB_CLIENT,
+    data: { email: person.email, display_name: person.name, locale: "en" },
+  });
+  expect(added.status()).toBe(201);
+  const id = ((await added.json()) as { data: { id: string } }).data.id;
+  return { id, who: { name: person.name, email: person.email } };
+}
+
+async function postStatus(request: APIRequestContext, workspace: string, post: string): Promise<string> {
+  const read = await request.get(`/api/v1/workspaces/${workspace}/posts/${post}`);
+  return ((await read.json()) as { data: { status: string } }).data.status;
+}
+
+async function sendForApproval(
+  page: Page,
+  made: { workspace: string; channel: string; text: string },
+): Promise<string> {
+  await page.goto(`/w/${made.workspace}/posts/new`);
+  await pickerRow(page, made.channel).click();
+  await page.getByTestId("composer-base").fill(made.text);
+  await page.getByTestId("schedule-when").fill(localWhen(3 * 24 * 60 * 60));
+  await page.getByTestId("approval-ask").click();
+  await expect(page.getByTestId("approval-reviewers")).toContainText("The client");
+  await page.getByTestId("schedule-submit").click();
+  await expect(page.getByTestId("approval-submitted")).toBeVisible();
+  await page.getByTestId("schedule-open").click();
+  await page.waitForURL(/\/posts\/[0-9a-f-]{36}$/);
+  return new URL(page.url()).pathname.split("/").at(-1) ?? "";
+}
+
+async function sendAndApprove(browser: Browser, page: Page, request: APIRequestContext): Promise<void> {
+  await setPreferences(page, "en", "light");
+  const tag = (await loadFounder()).account.tag;
+  const made = await ownClient(page, `Ask client ${tag}`);
+  const channel = await CONNECTORS.mastodon(page, made.id);
+  const client = await addClient(request, made.id);
+  await saveClientPolicy(page, made.id, client.id);
+  const text = `Sent to the client ${tag}`;
+  const post = await sendForApproval(page, { workspace: made.id, channel, text });
+  expect(await postStatus(request, made.id, post)).toBe("in_review");
+  await issueGrant(request, made.id, client.id);
+  const link = await waitForLink({ to: client.who.email, path: "/review" });
+  const reading = await clientPage(browser);
+  await openLink(reading.page, link);
+  await reading.page.getByTestId("portal-card").first().getByRole("link").click();
+  await decide(reading.page, client.who);
+  await expect(reading.page.getByTestId("portal-undo")).toBeVisible();
+  await reading.context.close();
+  await expect.poll(() => postStatus(request, made.id, post), { timeout: TICK_WAIT_MS }).toBe("scheduled");
+}
+
+test("the Owner sends a post to the client, who approves it in the portal, and it is scheduled", async ({
+  browser,
+  page: founderPage,
+}) => {
+  test.setTimeout(JOURNEY_TIMEOUT_MS);
+  const invited = await founderClient(founderPage);
+  const label = "ask-agency";
+  const person = await createMember({ browser, inviter: founderPage, label, workspaces: [invited] });
+  const owner = await signedIn(browser, { ...person, label });
+  const context = await browser.newContext({
+    storageState: owner.session,
+    extraHTTPHeaders: memberHeaders(owner.label),
+  });
+  try {
+    await sendAndApprove(browser, await context.newPage(), context.request);
+  } finally {
+    await context.close();
+  }
+});

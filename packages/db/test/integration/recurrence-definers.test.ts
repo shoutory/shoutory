@@ -9,7 +9,14 @@ import {
   withAdminClient,
   withDatabase,
 } from "../../src/testing/template.js";
-import { coverWorkspace, plantPolicy, plantRequest, uncoverWorkspace } from "../support/approval-seed.js";
+import {
+  coverWorkspace,
+  markAsked,
+  markNeedsApproval,
+  plantPolicy,
+  plantRequest,
+  uncoverWorkspace,
+} from "../support/approval-seed.js";
 import { definerGrantLines } from "../support/definer-policies.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
@@ -736,6 +743,38 @@ describe("an expansion applies only what the rule still says", () => {
   });
 });
 
+describe("a copy of a template answers for who saved the version it copies", () => {
+  it.each([
+    { saver: "a marked person", marked: true, state: "needs_approval" },
+    { saver: "an unmarked person", marked: false, state: "scheduled" },
+    {
+      saver: "an unmarked person, from a post sent for approval",
+      marked: false,
+      asked: true,
+      state: "scheduled",
+    },
+  ])("saved by $saver, the copies are $state", async ({ marked, asked, state }) => {
+    const template = await plantTemplate();
+    await rows("UPDATE app.post_versions SET created_by = $2 WHERE id = $1", [template.version, U.approver]);
+    if (asked) await admin((client) => markAsked(client, template.post, U.editor));
+    const rule = await plantRule({ template: template.post });
+    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => markNeedsApproval(client, WA, ...(marked ? [U.approver] : [])));
+    try {
+      expect((await apply(rule, {})).error).toBeUndefined();
+      const copies = await rows(
+        `SELECT v.schedule_state FROM app.post_variants v JOIN app.posts p ON p.id = v.post_id
+         WHERE p.recurrence_rule_id = $1`,
+        [rule],
+      );
+      expect(copies.map((row) => row.schedule_state)).toEqual([state, state]);
+    } finally {
+      await rows("UPDATE app.workspace_members SET needs_approval = false WHERE workspace_id = $1", [WA]);
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+});
+
 const STALE: [string, (rule: string) => Promise<unknown>][] = [
   ["a rule paused after the read", (rule) => exec(EDITOR, PAUSE, [WA, rule, MARGIN])],
   [
@@ -918,7 +957,7 @@ describe("the purposes of the recurrence definers", () => {
 
 describe("an expansion under a covering policy", () => {
   it("opens a request for each occurrence and leaves its target waiting for approval", async () => {
-    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => coverWorkspace(client, WA, U.editor));
     try {
       const rule = await plantRule();
       expect((await apply(rule, {})).rows[0]?.created).toBe(2);
@@ -941,7 +980,7 @@ describe("occurrences of a covered rule are approved one by one", () => {
   const DECIDE = "SELECT * FROM app.decide_approval_step($1, $2, 'approve', NULL, '{}'::jsonb, $3, $4)";
 
   it("gives each occurrence a request of its own and a grant only when its own request is approved", async () => {
-    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => coverWorkspace(client, WA, U.editor));
     try {
       const rule = await plantRule();
       expect((await apply(rule, {})).rows[0]?.created).toBe(2);
@@ -976,11 +1015,12 @@ describe("occurrences of a covered rule are approved one by one", () => {
   });
 
   it("pauses the rule with no_eligible_approver and creates no post when the only approver is its author", async () => {
-    await admin((client) =>
-      plantPolicy(client, WA, {
+    await admin(async (client) => {
+      await plantPolicy(client, WA, {
         steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.editor] }],
-      }),
-    );
+      });
+      await markNeedsApproval(client, WA, U.editor);
+    });
     try {
       const rule = await plantRule();
       const answer = await apply(rule, {});

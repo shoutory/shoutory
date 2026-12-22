@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
 import { approvalDb } from "../support/approval-db.js";
-import { freshWorkspace, plantPolicy, plantPost, plantRequest, type Step } from "../support/approval-seed.js";
+import {
+  freshWorkspace,
+  markAsked,
+  markNeedsApproval,
+  plantPolicy,
+  plantPost,
+  plantRequest,
+  type Step,
+} from "../support/approval-seed.js";
 import { plantChannelRow, plantToken } from "../support/clients-seed.js";
 import { asUser, U } from "../support/members-seed.js";
 
@@ -26,6 +34,8 @@ async function request(plan: Step[], author?: string): Promise<{ ws: string; id:
   return t.admin(async (admin) => {
     const ws = await freshWorkspace(admin);
     const { policy } = await plantPolicy(admin, ws, { steps: plan });
+    // Only a marked author is barred from deciding their own post.
+    if (author !== undefined) await markNeedsApproval(admin, ws, author);
     const planted = await plantPost(admin, ws, author === undefined ? {} : { author });
     return { ws, id: await plantRequest(admin, ws, { planted, policy, plan }) };
   });
@@ -77,6 +87,19 @@ describe("approval_open_all", () => {
     }
     expect(decidable.has(own.id)).toBe(false);
     expect(decidable.has(other.id)).toBe(true);
+  });
+});
+
+describe("approval_open_all over a post that was sent for approval", () => {
+  it("answers may_decide false for the Admin who asked and true for another approver", async () => {
+    const one = await request(APPROVERS);
+    await t.admin(async (admin) => {
+      const post = await admin.query("SELECT post_id FROM app.approval_requests WHERE id = $1", [one.id]);
+      await markAsked(admin, post.rows[0].post_id as string, U.admin);
+    });
+    const decides = async (user: string) =>
+      (await open(reach(user, one.ws))).find((row) => row.request_id === one.id)?.may_decide;
+    expect([await decides(U.admin), await decides(U.approver)]).toEqual([false, true]);
   });
 });
 
@@ -158,6 +181,7 @@ describe("approval_decidable_count agrees with approval_may_decide on every requ
         return plantRequest(admin, ws, { planted, policy, plan, ...(o.state ? { state: o.state } : {}) });
       };
       const listed = await open(APPROVERS);
+      await markNeedsApproval(admin, ws, U.approver);
       const own = await open(APPROVERS, { author: U.approver });
       const other = await open(ADMIN_ONLY);
       const decided = await open(APPROVERS);

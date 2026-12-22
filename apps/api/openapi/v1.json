@@ -3779,6 +3779,9 @@
                   "properties": {
                     "data": {
                       "properties": {
+                        "approval_asked": {
+                          "type": "boolean"
+                        },
                         "approval_covers": {
                           "type": "boolean"
                         },
@@ -3833,6 +3836,12 @@
                           },
                           "required": ["id", "name", "colour", "archived"],
                           "type": ["object", "null"]
+                        },
+                        "can_ask_approval": {
+                          "type": "boolean"
+                        },
+                        "can_cancel_ask": {
+                          "type": "boolean"
                         },
                         "created_at": {
                           "format": "date-time",
@@ -4333,7 +4342,10 @@
                         "labels",
                         "campaign",
                         "first_confirmed",
-                        "approval_covers"
+                        "approval_covers",
+                        "approval_asked",
+                        "can_ask_approval",
+                        "can_cancel_ask"
                       ],
                       "type": "object"
                     }
@@ -4781,6 +4793,9 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "require_approval": {
+                    "type": "boolean"
+                  },
                   "variant_ids": {
                     "items": {
                       "format": "uuid",
@@ -5359,6 +5374,9 @@
                   "local_due": {
                     "maxLength": 32,
                     "type": "string"
+                  },
+                  "require_approval": {
+                    "type": "boolean"
                   },
                   "variant_ids": {
                     "items": {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { requestLogSettled } from "../../../src/routes/define-route.js";
-import { call, keyFor, type McpWorld, rpc, startMcpWorld } from "../../support/mcp-world.js";
+import { argsFor, call, keyFor, type McpWorld, rpc, startMcpWorld, TOOLS } from "../../support/mcp-world.js";
 
 let w: McpWorld;
 let key: string;
@@ -28,6 +28,15 @@ async function clear() {
     await c.query("DELETE FROM app.api_request_log_instance WHERE route = '/mcp'");
   });
 }
+
+describe("every tool of the registry", () => {
+  it.each(TOOLS)("writes the row of a call of %s", async (tool) => {
+    await clear();
+    await call(w, key, tool, argsFor(tool, w.ws, w.channel));
+    const { workspace, instance } = await lastRows();
+    expect((workspace ?? instance)?.tool).toBe(tool);
+  });
+});
 
 describe("the request log of an MCP call", () => {
   it.each(["list_channels", "get_workspace_context"])(

@@ -10,6 +10,7 @@ import {
 } from "../../src/testing/template.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantChannel,
   plantGrant,
   plantOperation,
@@ -276,6 +277,7 @@ async function covered(policy: { active: boolean; origins: string[] | null }) {
   const planted = await admin(async (client) => {
     const ws = await freshWorkspace(client);
     await plantPolicy(client, ws);
+    await markNeedsApproval(client, ws, U.editor);
     await client.query(
       "UPDATE app.approval_policies SET active = $2, covered_origins = $3 WHERE workspace_id = $1",
       [ws, policy.active, policy.origins],
@@ -359,6 +361,7 @@ describe("a covered target that is also in flight", () => {
     const w = await admin(async (client) => {
       const ws = await freshWorkspace(client);
       const policy = await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
       const channel = await plantChannel(client, ws, provider);
       const post = await plantPost(client, ws, { state: "scheduled", dueInSeconds: -5, channels: [channel] });
       const variant = post.variants[0] as string;

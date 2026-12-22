@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { plantAgent, plantCounter, usedOn } from "../support/agent-seed.js";
 import { approvalDb, FACTS, IP, LEDGER, requestId } from "../support/approval-db.js";
-import { freshWorkspace, plantChannel, plantPolicy, plantPost, seat } from "../support/approval-seed.js";
+import {
+  freshWorkspace,
+  markNeedsApproval,
+  plantChannel,
+  plantPolicy,
+  plantPost,
+  seat,
+} from "../support/approval-seed.js";
 import { keySeat } from "../support/key-seed.js";
 import { U } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
@@ -452,6 +459,31 @@ describe("the decision of a budget request", () => {
   });
 });
 
+describe("a budget approval does not replace the approval policy", () => {
+  it("sends the over-cap post of a marked person's direct agent on to the policy's first step", async () => {
+    const h = await home({ cap: 1 });
+    const [p] = h.posts as [Planted];
+    await t.admin(async (client) => {
+      await plantPolicy(client, h.ws, {});
+      await markNeedsApproval(client, h.ws, U.editor);
+      await plantCounter(client, h.ws, h.policy, DAY(23), 1);
+    });
+    const request = (await sched(h, p, DAY(23))).rows[0]?.request_id as string;
+    const decided = await t.exec(seat(U.admin, h.ws), DECIDE, [h.ws, request, "approve", requestId(), IP]);
+    expect(decided.error).toBeUndefined();
+    await t.rows("UPDATE app.post_variants SET due_at = now() - interval '1 minute' WHERE post_id = $1", [
+      p.post,
+    ]);
+    await t.exec(LEDGER, "SELECT * FROM app.admit_due_targets(500, $1::jsonb)", [FACTS], "worker");
+    const open = await t.rows(
+      "SELECT kind, current_step FROM app.approval_requests WHERE post_id = $1 AND state = 'open'",
+      [p.post],
+    );
+    const operations = await t.rows("SELECT 1 FROM app.operations WHERE variant_id = $1", [p.variants[0]]);
+    expect([open, operations.length]).toEqual([[{ kind: "publish", current_step: 1 }], 0]);
+  });
+});
+
 describe("the Owner's notice of a budget request", () => {
   const events = (request: string) =>
     t.rows(
@@ -459,8 +491,16 @@ describe("the Owner's notice of a budget request", () => {
       [request],
     );
 
-  it("is one outbox event and one notification of its kind for the Owner, and none for a replayed schedule", async () => {
+  it("is one outbox event and one notification of its kind for each Owner and Admin, and none for a replayed schedule", async () => {
     const h = await home({ cap: 1, posts: 2 });
+    // An organization Admin whose workspace seat is only Viewer holds the admin codes all the same.
+    await t.admin((client) =>
+      client.query(
+        `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+         SELECT $1, $2, id FROM app.roles WHERE workspace_id IS NULL AND key = 'viewer'`,
+        [h.ws, U.viewerOrgAdmin],
+      ),
+    );
     const [a, b] = h.posts as [Planted, Planted];
     await sched(h, a, DAY(22));
     const request = (await sched(h, b, DAY(22))).rows[0]?.request_id as string;
@@ -480,8 +520,11 @@ describe("the Owner's notice of a budget request", () => {
       "worker",
     );
     expect(written.error).toBeUndefined();
-    expect(
-      await t.rows("SELECT user_id, kind FROM app.notifications WHERE source_outbox_id = $1", [event?.id]),
-    ).toEqual([{ user_id: U.owner, kind: "agent_budget_request" }]);
+    const told = await t.rows("SELECT user_id, kind FROM app.notifications WHERE source_outbox_id = $1", [
+      event?.id,
+    ]);
+    expect(told.map((row) => `${row.kind} ${row.user_id}`).sort()).toEqual(
+      [U.owner, U.admin, U.viewerOrgAdmin].map((user) => `agent_budget_request ${user}`).sort(),
+    );
   });
 });

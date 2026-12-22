@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type Api,
   builtInRoles,
@@ -24,7 +25,10 @@ import {
   WORKSPACES,
 } from "../../test/support/app";
 
-afterEach(closeApp);
+afterEach(() => {
+  vi.restoreAllMocks();
+  closeApp();
+});
 
 const confirm = (label: string) => click(byText(document.body, '[role="dialog"] button', label));
 const remove = async (host: HTMLElement, name: string) => {
@@ -56,6 +60,152 @@ const sensitive: Array<[string, (host: HTMLElement) => Promise<void>, keyof Api,
     "DELETE",
   ],
 ];
+
+const switchable = (needs: boolean) => () =>
+  pageOf(
+    membersFor("admin").map((row) => ({
+      ...row,
+      switchable: row.user_id === "u3",
+      needs_approval: needs && row.user_id === "u3",
+    })),
+  )();
+const switchOf = (host: HTMLElement, name: string) =>
+  rowOf(host, name).querySelector('input[role="switch"]') as HTMLInputElement | null;
+
+describe("the needs-approval switch", () => {
+  it("is offered only on the rows the server says the viewer may change, with what it does", async () => {
+    const { host } = await openMembers("admin", { members: switchable(false) });
+    await settle();
+    expect(switchOf(host, "Editor Three")?.checked).toBe(false);
+    expect(switchOf(host, "Admin Two")).toBeNull();
+    expect(host.textContent).toMatch(/their posts, and posts from apps.*Approved posts are not affected\./);
+    expect(host.querySelector('[data-testid="member-approval-nopolicy"]')).toBeNull();
+  });
+
+  it("is absent, with its column and note, when the viewer may change no one", async () => {
+    const { host, stub } = await openMembers("admin");
+    expect(host.querySelector('input[role="switch"]')).toBeNull();
+    expect(host.querySelector("table")?.querySelectorAll("th")).toHaveLength(4);
+    expect(host.textContent).not.toContain("posts from apps they connect");
+    expect(callsTo(stub, "GET", "/approval-policy")).toHaveLength(0);
+  });
+
+  it("says it has no effect while no policy is active", async () => {
+    const { host } = await openMembers("admin", {
+      members: switchable(false),
+      approvalPolicy: () => json({ data: { policy: null, approval_required: false } }),
+    });
+    await settle();
+    expect(host.querySelector('[data-testid="member-approval-nopolicy"]')?.textContent).toContain(
+      "no effect yet",
+    );
+  });
+
+  it("moves only after the server answers, busy meanwhile, and shows what the server then lists", async () => {
+    let release: (answer: Response) => void = () => undefined;
+    let saved = false;
+    const { host, stub } = await openMembers("admin", {
+      members: () => switchable(saved)(),
+      setNeedsApproval: () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    });
+    click(switchOf(host, "Editor Three") as HTMLElement);
+    await settle();
+    expect(switchOf(host, "Editor Three")?.getAttribute("aria-busy")).toBe("true");
+    expect(switchOf(host, "Editor Three")?.checked).toBe(false);
+    saved = true;
+    release(json({ data: { user_id: "u3", needs_approval: true } }));
+    await settle();
+    expect(switchOf(host, "Editor Three")?.checked).toBe(true);
+    expect(callsTo(stub, "PUT", "/members/u3/needs-approval")).toHaveLength(1);
+  });
+
+  it("shows a refusal and leaves the switch where it was", async () => {
+    const { host } = await openMembers("admin", {
+      members: switchable(false),
+      setNeedsApproval: () => refusal("forbidden", 403),
+    });
+    click(switchOf(host, "Editor Three") as HTMLElement);
+    await settle();
+    expect(rowOf(host, "Editor Three").querySelector('[role="alert"]')).not.toBeNull();
+    expect(switchOf(host, "Editor Three")?.checked).toBe(false);
+  });
+});
+
+describe("the switch without a connection", () => {
+  it("is unavailable, says why once for every row and sends nothing", async () => {
+    const { host, stub } = await openMembers("admin", {
+      members: () => pageOf(membersFor("admin").map((row) => ({ ...row, switchable: true })))(),
+    });
+    await settle();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await act(async () => window.dispatchEvent(new Event("offline")));
+    const why = "You are offline. This needs the server.";
+    const said = [...host.querySelectorAll("p")].filter((line) => line.textContent === why);
+    expect(said).toHaveLength(1);
+    const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
+    expect(switches.length).toBeGreaterThan(1);
+    for (const one of switches) {
+      expect(one.getAttribute("aria-disabled")).toBe("true");
+      expect(one.getAttribute("aria-describedby")?.split(" ")).toContain(said[0]?.id);
+    }
+    const control = switchOf(host, "Editor Three") as HTMLInputElement;
+    click(control);
+    await settle();
+    expect(callsTo(stub, "PUT", "/needs-approval")).toHaveLength(0);
+  });
+});
+
+describe("the switch and its note", () => {
+  it("shows the table only together with what the policy says", async () => {
+    let release: (answer: Response) => void = () => undefined;
+    const { host } = await openMembers("admin", {
+      members: switchable(false),
+      approvalPolicy: () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await settle();
+    const members = 'table[aria-label="Members"]';
+    expect(host.querySelector(members)).toBeNull();
+    release(json({ data: { policy: null, approval_required: false } }));
+    await settle();
+    expect(host.querySelector('[data-testid="member-approval-nopolicy"]')).not.toBeNull();
+    expect(host.querySelector(members)).not.toBeNull();
+  });
+
+  it("still shows the table when the policy cannot be read", async () => {
+    const { host } = await openMembers("admin", {
+      members: switchable(false),
+      approvalPolicy: () => refusal("service_unavailable", 503),
+    });
+    await settle();
+    expect(switchOf(host, "Editor Three")).not.toBeNull();
+    expect(host.querySelector('[data-testid="member-approval-nopolicy"]')).toBeNull();
+  });
+
+  it("shows a short label and keeps the whole one, with the name, for screen readers", async () => {
+    const { host } = await openMembers("admin", { members: switchable(false) });
+    await settle();
+    const cell = rowOf(host, "Editor Three").querySelector('[data-testid="member-approval"]');
+    expect(cell?.querySelector("[aria-hidden='true']")?.textContent).toBe("Needs approval");
+    expect(cell?.querySelector(".sr-only")?.textContent).toBe(
+      "Needs approval for this member's posts Editor Three",
+    );
+  });
+
+  it.each(["en", "ar"] as const)("in %s, the whole label contains the words shown", async (locale) => {
+    const { host } = await openMembers("admin", { members: switchable(false) }, locale);
+    await settle();
+    const cell = rowOf(host, "Editor Three").querySelector('[data-testid="member-approval"]');
+    const shown = cell?.querySelector("[aria-hidden='true']")?.textContent ?? "";
+    expect(shown).not.toBe("");
+    expect(cell?.querySelector(".sr-only")?.textContent).toContain(shown);
+  });
+});
 
 describe("the members page", () => {
   it("lists the members with their role and status, the pending invitations and the note on organization admins", async () => {

@@ -426,7 +426,7 @@ describe("what a card carries", () => {
     "schedule_state",
     "variant_id",
   ];
-  const APPROVAL = ["can_withdraw", "request_id", "stale", "step", "step_count"];
+  const APPROVAL = ["can_withdraw", "kind", "request_id", "stale", "step", "step_count"];
 
   it.each([
     ["draft", "draft", undefined, CARD],

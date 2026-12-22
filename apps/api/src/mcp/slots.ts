@@ -54,7 +54,7 @@ export async function claimNextFree(
   call: Call,
   key: ResolvedKey,
   workspace: string,
-  post: { id: string; channels: readonly string[] },
+  post: { id: string; channels: readonly string[]; requireApproval?: boolean },
 ): Promise<{ tz: string; warnings: LinkWarning[] }> {
   const channels = post.channels;
   const scoped: Scoped = (write, run) =>
@@ -74,7 +74,7 @@ export async function claimNextFree(
       const queue = await queueFor(tx, scope.workspaceId, channels);
       const at = call.deps.now();
       const lead = await marginSeconds(tx, scope.workspaceId, post.id, call.deps.providers);
-      const given = { queue_id: queue.id };
+      const given = { queue_id: queue.id, require_approval: post.requireApproval === true };
       const done = await slotted(tx, {
         workspaceId: scope.workspaceId,
         given,
@@ -99,7 +99,7 @@ async function slotted(
   tx: TenantTx,
   args: {
     workspaceId: string;
-    given: { queue_id: string };
+    given: { queue_id: string; require_approval: boolean };
     postId: string;
     lead: number;
     version: string;
@@ -123,10 +123,23 @@ async function slotted(
       version: args.version,
     });
   } catch (error) {
-    if (error instanceof Refusal && error.details?.reason === "no_free_slot") throw noSlot("no_free_slot");
+    if (!(error instanceof Refusal)) throw error;
+    const reason = error.details?.reason;
+    if (reason === "no_free_slot") throw noSlot("no_free_slot");
+    // The reason is named here as it is when the same refusal comes back from the schedule route.
+    if (reason === "no_approval_policy" || reason === "approval_whole_post") throw askRefused(reason);
     throw error;
   }
 }
+
+const askRefused = (reason: "no_approval_policy" | "approval_whole_post") =>
+  new ToolFailure(
+    "conflict",
+    `This post cannot be sent for approval. (${reason})`,
+    reason === "no_approval_policy"
+      ? "The workspace has no approval policy: schedule without require_approval, if the person agrees."
+      : "Send every channel of the post that is still to go out in one call.",
+  );
 
 async function auditQueued(
   call: Call,

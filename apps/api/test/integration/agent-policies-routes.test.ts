@@ -74,7 +74,12 @@ describe("the agent policies of a workspace", () => {
 
   it("lets an Admin save a policy as supervised and as bounded again, and refuses an Editor", async () => {
     const id = await newKeyPolicy();
-    const body = { mode: "supervised", daily_post_cap: 2, allowed_kinds: ["create_draft"] };
+    const body = {
+      expected_version: 1,
+      mode: "supervised",
+      daily_post_cap: 2,
+      allowed_kinds: ["create_draft"],
+    };
     const refused = await call(`${POLICIES()}/${id}`, editor, "PUT", body);
     expect([refused.status, ((await refused.json()) as { error: { code: string } }).error.code]).toEqual([
       403,
@@ -85,8 +90,32 @@ describe("the agent policies of a workspace", () => {
       mode: "supervised",
       daily_post_cap: 2,
     });
-    const widened = { mode: "bounded", daily_post_cap: 2, allowed_kinds: ["create_draft"] };
+    const widened = {
+      expected_version: 2,
+      mode: "bounded",
+      daily_post_cap: 2,
+      allowed_kinds: ["create_draft"],
+    };
     expect((await call(`${POLICIES()}/${id}`, admin, "PUT", widened)).status).toBe(200);
     expect((await policies(owner)).find((row) => row.id === id)?.mode).toBe("bounded");
+  });
+
+  it("refuses a save made from a version that has since changed, and changes nothing", async () => {
+    const id = await newKeyPolicy();
+    const save = (daily_post_cap: number) =>
+      call(`${POLICIES()}/${id}`, admin, "PUT", {
+        expected_version: 1,
+        mode: "bounded",
+        daily_post_cap,
+        allowed_kinds: ["create_draft"],
+      });
+    expect((await save(5)).status).toBe(200);
+    const late = await save(9);
+    const { error } = (await late.json()) as { error: { details?: { reason?: string } } };
+    expect([late.status, error.details?.reason]).toEqual([409, "version_changed"]);
+    expect((await policies(owner)).find((row) => row.id === id)).toMatchObject({
+      daily_post_cap: 5,
+      version: 2,
+    });
   });
 });

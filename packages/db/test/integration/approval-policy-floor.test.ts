@@ -46,12 +46,12 @@ async function exec(ctx: TenantCtx, sql: string, params: unknown[] = []): Promis
   }
 }
 
-const SAVE = "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5, $6::jsonb)";
+const SAVE = "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5::jsonb)";
 const DEACTIVATE = "SELECT * FROM app.deactivate_approval_policy($1, $2, $3)";
 const stepsOf = (...approvers: string[]) =>
   JSON.stringify([{ kind: "members", min_approvals: 1, approvers }]);
 const save = (ctx: TenantCtx, workspace = WA, approvers: string[] = [U.approver]) =>
-  exec(ctx, SAVE, [workspace, null, false, true, null, stepsOf(...approvers)]);
+  exec(ctx, SAVE, [workspace, null, true, null, stepsOf(...approvers)]);
 
 afterEach(async () => {
   await rows("DELETE FROM app.approval_step_approvers");
@@ -77,7 +77,7 @@ describe("who may save or turn off the approval policy", () => {
     { who: "a user in no workspace", ctx: seat(U.outsider, WA), code: "42501" },
     { who: "a portal principal", ctx: PORTAL, code: "42501" },
   ])("$who saving: refused with $code, and a refusal writes nothing", async ({ ctx, code }) => {
-    const answer = await exec(ctx, SAVE, [WA, null, false, true, null, stepsOf(U.approver)]);
+    const answer = await exec(ctx, SAVE, [WA, null, true, null, stepsOf(U.approver)]);
     expect(answer.error?.code).toBe(code);
     expect(await policyCount()).toBe(code === undefined ? 1 : 0);
   });

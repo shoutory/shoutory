@@ -12,6 +12,7 @@ const targetSchema = z.object({
 
 const approvalSchema = z.object({
   request_id: z.string(),
+  kind: z.enum(["publish", "edit", "delete", "budget"]),
   step: z.number().int(),
   step_count: z.number().int(),
   stale: z.boolean(),

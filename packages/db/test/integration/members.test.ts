@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { TenantCtx } from "../../src/context/with-tenant.js";
 import {
   cloneTemplate,
   readTestEnv,
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { plantAgent } from "../support/agent-seed.js";
+import { LEAD_CODES, plantHolderOf } from "../support/custom-roles-seed.js";
+import { keySeat } from "../support/key-seed.js";
 import {
   asUser,
   attempt,
@@ -17,7 +21,9 @@ import {
   seedMembers,
   U,
   WA,
+  WB,
 } from "../support/members-seed.js";
+import { portalCtx } from "../support/portal-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
 const env = readTestEnv();
@@ -78,6 +84,90 @@ describe("a member changes or removes only members strictly below them; the new 
     }
     expect(result.error).toMatchObject({ code: state });
     expect((result.error as Error).message).toMatch(role === null ? /^member_remove:/ : /^member_role_set:/);
+  });
+});
+
+const SWITCH = "SELECT app.member_needs_approval_set($1::uuid, $2::uuid, $3, $4, $5)";
+const switchArgs = (ws: string, target: string, on = true) => [
+  ws,
+  target,
+  on,
+  "switch-row",
+  Buffer.alloc(32, 3),
+];
+const REFUSED_PREFIX = /^member_needs_approval_set:/;
+
+// Planted for the rows below: a holder of a custom role that manages settings, and an agent of an Admin.
+const planted = { lead: "", key: "" };
+const SWITCHES: [string, () => TenantCtx, string, boolean][] = [
+  ["an Owner switches an Editor", () => asUser(U.owner), U.editor, true],
+  ["an Admin switches an Approver", () => asUser(U.admin), U.approver, true],
+  ["an implicit organization Admin switches a Viewer", () => asUser(U.orgAdmin), U.viewer, true],
+  ["an Editor is refused", () => asUser(U.editor), U.approver, false],
+  ["an Approver is refused", () => asUser(U.approver), U.editor, false],
+  ["a Viewer is refused", () => asUser(U.viewer), U.editor, false],
+  ["a custom role that manages settings is refused", () => asUser(planted.lead), U.editor, false],
+  ["an agent of an Admin is refused", () => keySeat(planted.key, WA), U.editor, false],
+  ["a portal principal is refused", () => portalCtx(WA, randomUUID()), U.editor, false],
+  ["a user of another workspace is refused", () => asUser(U.bOwner), U.editor, false],
+  ["an Admin's own row is refused", () => asUser(U.admin), U.admin, false],
+  ["the Owner as target is refused", () => asUser(U.admin), U.owner, false],
+  ["another Admin as target is refused", () => asUser(U.admin), U.admin2, false],
+  ["an organization Admin with a member row is refused", () => asUser(U.owner), U.viewerOrgAdmin, false],
+];
+
+describe("only an Owner or an Admin switches whether a member needs approval, never for an exempt one", () => {
+  beforeAll(async () => {
+    await withAdminClient(env, db.name, async (admin) => {
+      planted.lead = (await plantHolderOf(admin, WA, LEAD_CODES, "switch-lead")).id;
+      planted.key = (await plantAgent(admin, { ws: WA, createdBy: U.admin })).key;
+    });
+  });
+
+  it.each(SWITCHES)("%s", async (_title, ctx, target, allowed) => {
+    // Row security hides the row read back unless the context names the workspace.
+    const seat = allowed ? { ...ctx(), workspaceIds: [WA] } : ctx();
+    const result = await attempt(db.pool("app"), seat, SWITCH, switchArgs(WA, target), [
+      "SELECT needs_approval FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [WA, target],
+    ]);
+    if (allowed) {
+      expect([result.error, result.after]).toEqual([undefined, [{ needs_approval: true }]]);
+      return;
+    }
+    expect((result.error as Error | undefined)?.message).toMatch(REFUSED_PREFIX);
+  });
+});
+
+describe("the needs-approval switch across workspaces and in the audit log", () => {
+  it("answers another workspace's member exactly as an unknown id and changes neither", async () => {
+    const answers = [];
+    for (const target of [U.bOwner, randomUUID()]) {
+      const result = await attempt(db.pool("app"), asUser(U.owner), SWITCH, switchArgs(WA, target));
+      const error = result.error as { code?: string; message: string };
+      answers.push([error.code, error.message]);
+    }
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]?.[1]).toMatch(REFUSED_PREFIX);
+    const theirs = await rows("SELECT needs_approval FROM app.workspace_members WHERE workspace_id = $1", [
+      WB,
+    ]);
+    expect(theirs).toEqual([{ needs_approval: false }]);
+  });
+
+  it("writes one audit row per change with both values, and none when the value stays", async () => {
+    for (const on of [true, true, false]) {
+      await commitAs(db.pool("app"), U.owner, SWITCH, switchArgs(WA, U.editor, on));
+    }
+    const logged = await rows(
+      `SELECT actor_ref, metadata FROM app.audit_logs
+       WHERE workspace_id = $1 AND action = 'member.approval_requirement_changed' ORDER BY at, id`,
+      [WA],
+    );
+    expect(logged).toEqual([
+      { actor_ref: U.owner, metadata: { from: false, to: true } },
+      { actor_ref: U.owner, metadata: { from: true, to: false } },
+    ]);
   });
 });
 

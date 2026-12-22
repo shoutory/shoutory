@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { localeWeek, WEEKDAYS, weekdayName } from "../features/calendar/week-info";
 import { type FormatPrefs, tagOf } from "../i18n/i18n";
+import { Box } from "../ui/box";
 import { Button } from "../ui/button";
 import { useFormatPrefs } from "../ui/localized";
 import { Select } from "../ui/select";
@@ -68,8 +69,9 @@ export function WeekFields({
             <Checkbox
               key={day}
               value={String(day)}
-              className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-offset-2 data-[focus-visible]:outline-2 data-[focus-visible]:outline-focus"
+              className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
             >
+              <Box />
               {nameOf(day, prefs)}
             </Checkbox>
           ))}

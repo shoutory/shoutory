@@ -8,7 +8,12 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
-import { coverWorkspace, plantPolicy, uncoverWorkspace } from "../support/approval-seed.js";
+import {
+  coverWorkspace,
+  markNeedsApproval,
+  plantPolicy,
+  uncoverWorkspace,
+} from "../support/approval-seed.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -382,11 +387,12 @@ describe("what the import tables keep", () => {
 
 describe("an import when the only approver is the importer", () => {
   it("marks the row no_eligible_approver, creates no post and goes on", async () => {
-    await admin((client) =>
-      plantPolicy(client, WA, {
+    await admin(async (client) => {
+      await plantPolicy(client, WA, {
         steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.editor] }],
-      }),
-    );
+      });
+      await markNeedsApproval(client, WA, U.editor);
+    });
     try {
       const job = await stage("no-approver", 1);
       await readyToCommit(job, 1);
@@ -403,7 +409,7 @@ describe("an import when the only approver is the importer", () => {
 
 describe("an import under a covering policy", () => {
   it("opens a request for the post of each row and leaves its target waiting for approval", async () => {
-    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => coverWorkspace(client, WA, U.editor));
     try {
       const job = await stage("covered", 1);
       await readyToCommit(job, 1);

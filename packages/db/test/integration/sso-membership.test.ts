@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { approvalDb } from "../support/approval-db.js";
+import { markNeedsApproval, plantPolicy, plantPost, plantRequest } from "../support/approval-seed.js";
 import { plantUser } from "../support/custom-roles-seed.js";
+import { openTx, waitsForLock } from "../support/race.js";
 import { IP, ownerCtx, plantProvider, plantSsoScene, requestId, type SsoScene } from "../support/sso-seed.js";
 
 const t = approvalDb();
@@ -123,6 +125,75 @@ describe("group mapping: how it is applied", () => {
     const refused = await apply(w, w.s.stranger.id, groups);
     expect(refused.error?.code).toBe("22023");
     expect(await roleOf(w, w.s.stranger.id)).toBeUndefined();
+  });
+});
+
+// A person the provider made Admin, marked in one workspace of the organization and the only approver of their own
+// waiting post there, so the request is decidable only while they are exempt.
+async function markedAdmin() {
+  const w = await world(true);
+  await map(w, "leads", "admin");
+  await map(w, "staff", "member");
+  const person = w.s.stranger.id;
+  await applyOk(w, person, ["leads"]);
+  const request = await t.admin(async (client) => {
+    const ws = (
+      await client.query(
+        "INSERT INTO app.workspaces (organization_id, name, slug) VALUES ($1, $2, $2) RETURNING id",
+        [w.s.org, `sso-marked-${requestId().slice(-8)}`],
+      )
+    ).rows[0].id as string;
+    await client.query(
+      `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+       SELECT $1, m.user_id, r.id FROM (VALUES ($2::uuid, 'owner'), ($3::uuid, 'editor')) AS m (user_id, role)
+       JOIN app.roles AS r ON r.workspace_id IS NULL AND r.key = m.role`,
+      [ws, w.s.owner, person],
+    );
+    const { policy, plan } = await plantPolicy(client, ws, {
+      steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [person] }],
+    });
+    const planted = await plantPost(client, ws, { author: person });
+    await markNeedsApproval(client, ws, person);
+    return { ws, id: await plantRequest(client, ws, { planted, policy, plan, requestedBy: person }) };
+  });
+  return { w, person, request };
+}
+
+describe("a sign-in that takes the Admin role away", () => {
+  it("ends an open request nobody can decide any more, with one notice", async () => {
+    const { w, person, request } = await markedAdmin();
+    await applyOk(w, person, ["staff"]);
+    const state = await t.rows("SELECT state FROM app.approval_requests WHERE id = $1", [request.id]);
+    const notices = await t.rows(
+      "SELECT 1 FROM app.outbox WHERE workspace_id = $1 AND type = 'approval.no_eligible_approver'",
+      [request.ws],
+    );
+    expect([state[0]?.state, notices.length]).toEqual(["no_eligible_approver", 1]);
+  });
+
+  it("takes the organization before the member, as a removal from the organization does", async () => {
+    const { w, person } = await markedAdmin();
+    const removal = await openTx(t.adminPool(), null);
+    const signIn = await openTx(t.pool("auth"), null);
+    try {
+      await removal.query("SELECT 1 FROM app.organizations WHERE id = $1 FOR NO KEY UPDATE", [w.s.org]);
+      const pid = (await signIn.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number;
+      const pending = signIn.query(APPLY, [w.provider, person, ["staff"]]);
+      await waitsForLock(t.rows, pid, 3000);
+      await removal.query(
+        "SELECT 1 FROM app.organization_members WHERE organization_id = $1 AND user_id = $2 FOR UPDATE NOWAIT",
+        [w.s.org, person],
+      );
+      await removal.query("COMMIT");
+      await pending;
+      await signIn.query("COMMIT");
+    } finally {
+      await removal.query("ROLLBACK");
+      removal.release();
+      await signIn.query("ROLLBACK");
+      signIn.release();
+    }
+    expect(await roleOf(w, person)).toBe("member");
   });
 });
 

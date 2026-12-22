@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(import.meta.dirname, "../../../..");
 const WITHHELD: Readonly<Record<string, readonly string[]>> = {
   "approval.decided": ["claimed_identity_id"],
-  "approval.owner_override_used": ["actor_id", "reason"],
   "approval.undone": ["claimed_identity_id"],
   "instance.app_replaced": ["instance_host"],
   "instance.setting_set": ["value"],

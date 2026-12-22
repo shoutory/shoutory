@@ -1,16 +1,24 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ReviewerSteps } from "@shoutory/core/approval/view-model";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { useActions } from "../../auth/auth-frame";
 import { ApiError, keyedPost } from "../../http/client";
-import { formatDate, formatNumber } from "../../i18n/i18n";
+import { formatDate } from "../../i18n/i18n";
+import { useNeedsServer } from "../../shell/offline-banner";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
-import { DirText } from "../../ui/dir-text";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { useTemporal, zonePair } from "../../zones/zone-pair";
@@ -22,6 +30,7 @@ import type { SaveState } from "./composer-save";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
 import { QueueAdd } from "./queue-add";
+import { AskBox, Reviewers } from "./send-for-approval";
 
 const issueSchema = z.array(
   z.object({
@@ -312,6 +321,21 @@ function scheduleBody(
   };
 }
 
+// An ask covers the whole post, so it names every channel still to go out, not only the changed ones.
+function scheduleRequest(args: {
+  pending: readonly string[];
+  all: readonly string[];
+  when: { local: string; zone: string; fold: string };
+  asking: boolean;
+  confirmReset: boolean;
+}) {
+  return {
+    ...scheduleBody(args.asking ? [] : args.pending, args.all, args.when),
+    ...(args.asking ? { require_approval: true } : {}),
+    ...(args.confirmReset ? { confirm_approval_reset: true } : {}),
+  };
+}
+
 type Call = ReturnType<typeof useActions>;
 type Post = ReturnType<typeof keyedPost>;
 
@@ -355,10 +379,34 @@ function useSentActions(args: {
   return { undo, cancel, cancellable };
 }
 
-function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
-  const call = useActions();
-  const [post] = useState(keyedPost);
-  const availability = useAvailability(props);
+// Whether the person ticked "Send for approval", and taking an ask back.
+function useAsk(args: {
+  props: PublishProps;
+  call: Call;
+  post: Post;
+  base: string;
+  scheduleButton: RefObject<HTMLButtonElement | null>;
+}) {
+  const { props, call, post, base, scheduleButton } = args;
+  const [ticked, setAsking] = useState(false);
+  const asking = ticked && props.approval.canAsk;
+  const cancelAsk = () =>
+    call.run("ask-cancel", async () => {
+      await post(z.looseObject({}), `${base}/approval-ask/cancel`, {}).catch((error: unknown) => {
+        // A conflict means the post is not as shown here, so it is read again.
+        if (error instanceof ApiError && error.status === 409) props.onChanged();
+        throw error;
+      });
+      setAsking(false);
+      // The Cancel button goes away with the ask, so the focus moves on before it does.
+      scheduleButton.current?.focus();
+      props.onChanged();
+    });
+  return { asking, setAsking, cancelAsk };
+}
+
+// The chosen time, and the confirmation that a change of it would end an approval.
+function useTiming(props: PublishProps, call: Call) {
   // Set once the server said that the change would end an approval, so the next press carries the confirmation. A new
   // time asks again, since the confirmation was for the one before.
   const [confirmReset, setConfirmReset] = useState(false);
@@ -366,18 +414,27 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
     call.reset();
     setConfirmReset(false);
   });
+  return { confirmReset, setConfirmReset, when };
+}
+
+function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
+  const call = useActions();
+  const [post] = useState(keyedPost);
+  const availability = useAvailability(props);
+  const { confirmReset, setConfirmReset, when } = useTiming(props, call);
   const [scheduled, setScheduled] = useState<Scheduled | null>(null);
   const [awaiting, setAwaiting] = useState(false);
   const base = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}`;
+  const asker = useAsker(setConfirmReset);
+  const asked = useAsk({ props, call, post, base, scheduleButton: asker.scheduleButton });
+  const { asking } = asked;
 
   const schedule = () =>
     call.run("schedule", async () => {
       if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
       if (!(await props.saveNow(true))) return;
-      const body = {
-        ...scheduleBody(props.pending, availability("schedule").ids, when),
-        ...(confirmReset ? { confirm_approval_reset: true } : {}),
-      };
+      const all = availability("schedule").ids;
+      const body = scheduleRequest({ pending: props.pending, all, when, asking, confirmReset });
       const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
         if (error instanceof ApiError && error.details?.reason === RESET_REASON) setConfirmReset(true);
         throw shown(props, error);
@@ -389,15 +446,14 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
   const publish = () =>
     call.run("publish", async () => {
       if (!(await props.saveNow(true))) return;
-      const body = { variant_ids: availability("publish_now").ids };
+      const ids = availability("publish_now").ids;
+      const body = { variant_ids: ids, ...(asking ? { require_approval: true } : {}) };
       const done = await post(idsSchema, `${base}/publish`, body);
       if (done.outcome === "needs_approval") return setAwaiting(true);
       setSent({ ids: done.variant_ids, started: false, keptLong: keptLong(done.warnings) });
     });
 
   const sentActions = useSentActions({ props, call, post, base, sent, setSent });
-
-  const asker = useAsker(setConfirmReset);
 
   return {
     call,
@@ -408,6 +464,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
     confirmReset,
     schedule,
     publish,
+    ...asked,
     ...asker,
     ...sentActions,
   };
@@ -562,35 +619,47 @@ function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
 
 type Actions = ReturnType<typeof usePublishActions>;
 
-function Reviewers({ approval }: { approval: Approval }) {
-  const { t } = useLingui();
-  const prefs = useFormatPrefs();
-  const steps = approval.covers ? approval.reviewers : undefined;
-  if (!steps) return null;
-  const who = (step: ReviewerSteps[number]) => {
-    if (step.kind === "portal") {
-      return t({ id: "composer.reviewers.portal", message: "The client, in the review portal" });
-    }
-    return step.kind === "role" ? (step.role_label ?? "") : step.names.join(", ");
-  };
-  const needed = (count: number) =>
-    t({ id: "composer.reviewers.needed", message: `${formatNumber(count, prefs)} approvals needed` });
+// The line of a post that was sent for approval, with Cancel for someone who may take it back.
+function Asked({ actions, canCancel }: { actions: Actions; canCancel: boolean }) {
+  const needs = useNeedsServer();
   return (
-    <div data-testid="approval-reviewers" className="flex flex-col gap-1 text-sm">
+    <div data-testid="approval-asked" className="flex flex-wrap items-center gap-3">
       <p>
-        <Trans id="composer.reviewers.title">This post will be reviewed by</Trans>
+        <Trans id="composer.ask.asked">This post was sent for approval.</Trans>
       </p>
-      <ol className="flex flex-col gap-1">
-        {steps.map((step) => (
-          <li key={step.step_no}>
-            {t({ id: "composer.reviewers.step", message: `Step ${formatNumber(step.step_no, prefs)}` })}
-            {": "}
-            <DirText>{who(step)}</DirText>
-            {step.min_approvals > 1 ? ` (${needed(step.min_approvals)})` : ""}
-          </li>
-        ))}
-      </ol>
+      {canCancel ? (
+        <Button
+          data-testid="approval-ask-cancel"
+          busy={actions.call.busy === "ask-cancel"}
+          {...needs}
+          onPress={() => void actions.cancelAsk()}
+        >
+          <Trans id="composer.ask.cancel">Cancel the approval request</Trans>
+        </Button>
+      ) : null}
     </div>
+  );
+}
+
+function Asking({ actions, approval, listId }: { actions: Actions; approval: Approval; listId: string }) {
+  if (approval.asked) return <Asked actions={actions} canCancel={approval.canCancel} />;
+  if (!approval.canAsk) return null;
+  const describedBy = actions.asking && approval.reviewers ? listId : undefined;
+  return <AskBox checked={actions.asking} onChange={actions.setAsking} describedBy={describedBy} />;
+}
+
+// The ask, the buttons, the queue, and then who reviews: the list comes last so that ticking the box moves nothing.
+function SendOptions({ actions, props }: { actions: Actions; props: PublishProps }) {
+  const listId = useId();
+  const { approval } = props;
+  const reviewed = approval.covers || actions.asking;
+  return (
+    <>
+      <Asking actions={actions} approval={approval} listId={listId} />
+      <Buttons actions={actions} updating={props.pending.length > 0} covers={reviewed} />
+      <QueueAdd props={props} ask={actions} />
+      <Reviewers steps={reviewed ? approval.reviewers : undefined} id={listId} />
+    </>
   );
 }
 
@@ -673,9 +742,7 @@ export function PublishBar(props: PublishProps) {
             }
           />
           {actions.confirmReset ? <ResetPrompt onCancel={actions.cancelReset} /> : null}
-          <Buttons actions={actions} updating={props.pending.length > 0} covers={props.approval.covers} />
-          <Reviewers approval={props.approval} />
-          <QueueAdd props={props} />
+          <SendOptions actions={actions} props={props} />
         </>
       ) : null}
       {call.failure ? <Failure props={props} error={call.failure} /> : null}

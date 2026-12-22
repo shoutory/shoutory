@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
@@ -14,8 +14,10 @@ import { Select } from "../../ui/select";
 import { TextField } from "../../ui/text-field";
 import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
+import { refusalWords } from "../posts/post-words";
 import { addedSchema, freeSlotsSchema, type Queue, queueSchema } from "../queues/queue-data";
 import type { PublishProps } from "./publish-bar";
+import { AskBox, Reviewers } from "./send-for-approval";
 
 // Type only: the publish bar renders this component, and nothing runs from it here.
 
@@ -94,6 +96,11 @@ function Result({ added, queue, zone }: { added: Added; queue: Queue; zone: stri
           Added to <DirText>{name}</DirText>, slot {when}.
         </Trans>
       )}
+      {added.outcome === "needs_approval" ? (
+        <span className="block">
+          <Trans id="composer.queue.waits">It waits for approval before it goes out.</Trans>
+        </span>
+      ) : null}
     </p>
   );
 }
@@ -125,8 +132,9 @@ function Failure({
       </p>
     );
   }
+  const words = refusalWords(error);
   return (
-    <p role="alert" data-testid="queue-add-failed" data-reason={reason ?? error.code}>
+    <div role="alert" data-testid="queue-add-failed" data-reason={reason ?? error.code}>
       {reason === "channel_not_in_queue" ? (
         <Trans id="composer.queue.channel_outside">
           This queue does not post to every channel of this post.
@@ -137,12 +145,23 @@ function Failure({
           the queue, or take it out of the queue first.
         </Trans>
       ) : (
-        <Trans id="composer.queue.failed">
-          We could not add this post to the queue. Nothing was changed.
-        </Trans>
+        <>
+          <p>{words.what}</p>
+          <p>{words.meaning}</p>
+        </>
       )}
-    </p>
+    </div>
   );
+}
+
+// The next free slot needs only the queue; a chosen date or slot is named too.
+function queueBody(queueId: string, mode: Mode, slot: string | null, local: string, asking: boolean) {
+  return {
+    queue_id: queueId,
+    ...(mode === "date" ? { local_due: local } : {}),
+    ...(mode === "pick" && slot !== null ? { slot_at: slot } : {}),
+    ...(asking ? { require_approval: true } : {}),
+  };
 }
 
 function useAdd(
@@ -151,6 +170,7 @@ function useAdd(
   mode: Mode,
   slot: string | null,
   local: string,
+  asking: boolean,
 ) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
@@ -161,12 +181,7 @@ function useAdd(
     if (chosen === undefined) return;
     setBusy(true);
     setFailure(null);
-    const body =
-      mode === "date"
-        ? { queue_id: chosen.id, local_due: local }
-        : mode === "pick" && slot !== null
-          ? { queue_id: chosen.id, slot_at: slot }
-          : { queue_id: chosen.id };
+    const body = queueBody(chosen.id, mode, slot, local, asking);
     try {
       if (!(await props.saveNow(true))) return setBusy(false);
       setAdded(await post(addedSchema, `/api/v1/workspaces/${props.workspace}/posts/${postId}/queue`, body));
@@ -223,7 +238,21 @@ function QueueChoice({
   );
 }
 
-function Panel({ props, onClose }: { props: PublishProps; onClose: (changed: boolean) => void }) {
+/** The "Send for approval" box of the schedule section, which the queue shares. */
+interface Ask {
+  asking: boolean;
+  setAsking: (asking: boolean) => void;
+}
+
+function Panel({
+  props,
+  ask,
+  onClose,
+}: {
+  props: PublishProps;
+  ask: Ask;
+  onClose: (changed: boolean) => void;
+}) {
   const { t } = useLingui();
   const queues = useQueues(props.workspace);
   const [queue, setQueue] = useState<string | null>(null);
@@ -232,7 +261,10 @@ function Panel({ props, onClose }: { props: PublishProps; onClose: (changed: boo
   const [local, setLocal] = useState("");
   const chosen = queues.name === "done" ? queues.list.find((one) => one.id === queue) : undefined;
   const offered = useOffered(props.workspace, queue, props.postId ?? "", mode !== "date");
-  const { add, busy, failure, added } = useAdd(props, chosen, mode, slot, local);
+  const { canAsk, reviewers } = props.approval;
+  const listId = useId();
+  const describedBy = ask.asking && reviewers ? listId : undefined;
+  const { add, busy, failure, added } = useAdd(props, chosen, mode, slot, local, ask.asking);
 
   if (added !== null && chosen !== undefined) {
     return (
@@ -285,22 +317,40 @@ function Panel({ props, onClose }: { props: PublishProps; onClose: (changed: boo
           onChange={setLocal}
         />
       ) : null}
+      {canAsk ? <AskBox checked={ask.asking} onChange={ask.setAsking} describedBy={describedBy} /> : null}
       {failure === null ? null : (
         <Failure error={failure} slotNamed={mode === "pick"} workspace={props.workspace} />
       )}
-      <div className="flex flex-wrap justify-end gap-3">
-        <Button onPress={() => onClose(false)}>
-          <Trans id="composer.queue.cancel">Cancel</Trans>
-        </Button>
-        <Button
-          data-testid="queue-add-confirm"
-          busy={busy}
-          aria-disabled={!ready || busy}
-          {...(ready ? { onPress: () => void add() } : {})}
-        >
-          <Trans id="composer.queue.confirm">Add to queue</Trans>
-        </Button>
-      </div>
+      <PanelButtons ready={ready} busy={busy} onAdd={add} onClose={() => onClose(false)} />
+      <Reviewers steps={ask.asking ? reviewers : undefined} id={listId} />
+    </div>
+  );
+}
+
+function PanelButtons({
+  ready,
+  busy,
+  onAdd,
+  onClose,
+}: {
+  ready: boolean;
+  busy: boolean;
+  onAdd: () => Promise<unknown>;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap justify-end gap-3">
+      <Button onPress={onClose}>
+        <Trans id="composer.queue.cancel">Cancel</Trans>
+      </Button>
+      <Button
+        data-testid="queue-add-confirm"
+        busy={busy}
+        aria-disabled={!ready || busy}
+        {...(ready ? { onPress: () => void onAdd() } : {})}
+      >
+        <Trans id="composer.queue.confirm">Add to queue</Trans>
+      </Button>
     </div>
   );
 }
@@ -359,7 +409,7 @@ function SlotList({
 
 // "Add to queue" and "Next free slot" of the schedule popover: the post takes the next free slot of a queue, a slot the
 // person picks from the offered ones, or a time of their own that is not a slot.
-export function QueueAdd({ props }: { props: PublishProps }) {
+export function QueueAdd({ props, ask }: { props: PublishProps; ask: Ask }) {
   const [open, setOpen] = useState(false);
   if (props.postId === undefined || props.selected.length === 0) return null;
   return (
@@ -375,7 +425,7 @@ export function QueueAdd({ props }: { props: PublishProps }) {
           onOpenChange={(next) => !next && setOpen(false)}
           title={<Trans id="composer.queue.title">Add to queue</Trans>}
         >
-          <Panel props={props} onClose={() => setOpen(false)} />
+          <Panel props={props} ask={ask} onClose={() => setOpen(false)} />
         </Dialog>
       ) : null}
     </>

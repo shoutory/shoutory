@@ -4,13 +4,13 @@ import { useEffect, useState } from "react";
 import { Checkbox } from "react-aria-components";
 import { useBlocker, useParams } from "react-router";
 import { useLoad } from "../../../account/use-load";
-import { useStepUp } from "../../../auth/step-up";
 import { ApiError, request, requestPages } from "../../../http/client";
 import { NotFoundPage } from "../../../pages/system-pages";
 import { type Member, membersSchema } from "../../../settings/members";
 import { rolesSchema } from "../../../settings/roles";
 import { useOnline } from "../../../shell/offline-banner";
 import { isUnknownWorkspace, useCan, useSharesWithClients, useShellData } from "../../../shell/shell-data";
+import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { Dialog } from "../../../ui/dialog";
 import { EmptyState } from "../../../ui/empty-state";
@@ -50,7 +50,7 @@ function Origins({ draft, onChange }: { draft: Draft; onChange: (origins: Draft[
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="text-sm font-medium">
-        <Trans id="approval.origins">Which posts need approval</Trans>
+        <Trans id="approval.origins">Where the policy applies</Trans>
       </legend>
       {APPROVAL_ORIGINS.map((origin) => (
         <Checkbox
@@ -61,8 +61,9 @@ function Origins({ draft, onChange }: { draft: Draft; onChange: (origins: Draft[
           onChange={(on) =>
             onChange(on ? [...draft.origins, origin] : draft.origins.filter((one) => one !== origin))
           }
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
+          <Box />
           {words[origin]}
         </Checkbox>
       ))}
@@ -84,14 +85,6 @@ function Origins({ draft, onChange }: { draft: Draft; onChange: (origins: Draft[
 function Toggles({ draft, onChange }: { draft: Draft; onChange: (draft: Draft) => void }) {
   return (
     <div className="flex flex-col gap-3">
-      <Switch
-        label={<Trans id="approval.override">Let an Owner approve their own post</Trans>}
-        isSelected={draft.allow_owner_override}
-        onChange={(on) => onChange({ ...draft, allow_owner_override: on })}
-      />
-      <p className="text-sm text-text-muted">
-        <Trans id="approval.override.hint">Changing this asks for your password again when you save.</Trans>
-      </p>
       <Switch
         label={<Trans id="approval.deletes">Deleting a published post needs approval</Trans>}
         isSelected={draft.deletes_need_approval}
@@ -180,7 +173,6 @@ function useSave(
   contactList: readonly Contact[] | null,
   onSaved: (answer: PolicyAnswer) => void,
 ) {
-  const stepUp = useStepUp();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<ApiError | null>(null);
   const run = async () => {
@@ -190,7 +182,7 @@ function useSave(
     try {
       const body = bodyOf(draft, saved.policy?.version ?? null);
       const path = `/api/v1/workspaces/${ws}/approval-policy`;
-      onSaved(await stepUp(() => request(approvalPolicyAnswer, path, { method: "PUT", body })));
+      onSaved(await request(approvalPolicyAnswer, path, { method: "PUT", body }));
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       setRefused(error);
@@ -380,7 +372,10 @@ function EditorPage({ ws, contacts }: { ws: string; contacts: ContactRead }) {
       </h1>
       <p role="status" data-testid="approval-required">
         {load.state.data.approval_required ? (
-          <Trans id="approval.required">New posts need approval before they are scheduled.</Trans>
+          <Trans id="approval.required">
+            Posts by members and agents marked "needs approval", and posts sent for approval, go through these
+            steps before they are scheduled.
+          </Trans>
         ) : off ? (
           <Trans id="approval.turned_off">Approval is turned off.</Trans>
         ) : null}

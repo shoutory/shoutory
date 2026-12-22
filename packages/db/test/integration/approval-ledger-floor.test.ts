@@ -13,6 +13,7 @@ import { FACTS as DECISION_FACTS } from "../support/approval-db.js";
 import {
   fingerprintOf,
   freshWorkspace,
+  markNeedsApproval,
   type Planted,
   plantChannel,
   plantGrant,
@@ -104,11 +105,11 @@ interface World {
   request: string;
 }
 async function world(
-  o: { steps?: Step[]; author?: string; editedBy?: string; override?: boolean; state?: string } = {},
+  o: { steps?: Step[]; author?: string; editedBy?: string; state?: string } = {},
 ): Promise<World> {
   return admin(async (client) => {
     const ws = await freshWorkspace(client);
-    const { policy, plan } = await plantPolicy(client, ws, { steps: o.steps, override: o.override });
+    const { policy, plan } = await plantPolicy(client, ws, { steps: o.steps });
     const planted = await plantPost(client, ws, { author: o.author, editedBy: o.editedBy });
     const request = await plantRequest(client, ws, {
       planted,
@@ -120,26 +121,30 @@ async function world(
   });
 }
 
-describe("no decider approves a version they authored or last edited", () => {
+describe("a marked decider never approves what they wrote; an Owner or Admin always may", () => {
   it.each([
-    { role: "owner", user: U.owner, author: U.owner, editedBy: U.owner },
-    { role: "admin", user: U.admin, author: U.admin, editedBy: U.admin },
-    { role: "editor", user: U.editor, author: U.editor, editedBy: U.editor },
-    { role: "approver", user: U.approver, author: U.approver, editedBy: U.approver },
-    { role: "approver who only last edited it", user: U.approver, author: U.editor, editedBy: U.approver },
-  ])("an author cannot approve their own version in any role: $role", async ({ user, author, editedBy }) => {
+    { role: "owner", user: U.owner, author: U.owner, editedBy: U.owner, may: true },
+    { role: "admin", user: U.admin, author: U.admin, editedBy: U.admin, may: true },
+    { role: "editor", user: U.editor, author: U.editor, editedBy: U.editor, may: false },
+    { role: "approver", user: U.approver, author: U.approver, editedBy: U.approver, may: false },
+    {
+      role: "approver who only last edited it",
+      user: U.approver,
+      author: U.editor,
+      editedBy: U.approver,
+      may: false,
+    },
+  ])("own version, marked $role: may approve is $may", async ({ user, author, editedBy, may }) => {
     const w = await world({
       steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [user] }],
       author,
       editedBy,
     });
+    await admin((client) => markNeedsApproval(client, w.ws, user));
     const answer = await decide(seat(user, w.ws), w.ws, w.request);
-    expect([answer.error?.code, answer.error?.message]).toEqual([
-      "SH403",
-      expect.stringContaining("self_approval_forbidden"),
-    ]);
-    expect(await decisionsOf(w.request)).toEqual([]);
-    expect(await requestOf(w.request)).toEqual({ state: "open", cycle: 0 });
+    expect(answer.error?.message).toBe(may ? undefined : "approval: self_approval_forbidden");
+    expect((await decisionsOf(w.request)).length).toBe(may ? 1 : 0);
+    expect(await requestOf(w.request)).toEqual({ state: may ? "approved" : "open", cycle: 0 });
   });
 });
 
@@ -217,6 +222,7 @@ async function granted() {
   return admin(async (client) => {
     const ws = await freshWorkspace(client);
     const { policy, plan } = await plantPolicy(client, ws);
+    await markNeedsApproval(client, ws, U.editor);
     const planted = await plantPost(client, ws, { state: "scheduled" });
     const request = await plantRequest(client, ws, { planted, policy, plan, state: "approved" });
     const variant = planted.variants[0] as string;
@@ -304,6 +310,7 @@ async function due(o: { covered: boolean; grant?: "none" | "stale" | "current" }
   return admin(async (client) => {
     const ws = await freshWorkspace(client);
     const policy = o.covered ? await plantPolicy(client, ws) : undefined;
+    await markNeedsApproval(client, ws, U.editor);
     const planted = await plantPost(client, ws, { state: "scheduled", dueInSeconds: -5 });
     const variant = planted.variants[0] as string;
     let grant: string | undefined;
@@ -410,14 +417,14 @@ async function call(w: { ws: string; variant: string }, part: number, grant: str
 }
 
 describe("ledger_admit_target", () => {
-  it("refuses a covered operation without a live grant and carries the grant on part 0 only", async () => {
+  it("refuses a covered operation without a live grant and carries a valid grant on the part it starts with", async () => {
     const w = await due({ covered: true, grant: "current" });
     const refused = await call(w, 0, null);
     expect([refused.error?.code, refused.count]).toEqual(["SH409", 0]);
-    const carried = await call(w, 0, w.grant ?? null);
-    expect([carried.error, carried.made.length]).toEqual([undefined, 1]);
-    const later = await call(w, 1, w.grant ?? null);
-    expect([later.error?.code, later.count]).toEqual(["22023", 0]);
+    for (const part of [0, 1]) {
+      const carried = await call(w, part, w.grant ?? null);
+      expect([carried.error, carried.made.length]).toEqual([undefined, 1]);
+    }
   });
 });
 
@@ -539,76 +546,6 @@ describe("decision outbox", () => {
   });
 });
 
-describe("the Owner override", () => {
-  const OVERRIDE = "SELECT app.owner_override_publish($1, $2, $3, $4::jsonb, $5, $6)";
-  const override = (ws: string, approval: string, reason: string, who = U.owner) =>
-    exec(seat(who, ws), OVERRIDE, [ws, approval, reason, DECISION_FACTS, `req-${randomUUID()}`, IP]);
-
-  it("needs the flag and a reason, writes an approve decision and a grant with the current fingerprint, and its audit metadata holds no member name", async () => {
-    const w = await world({ override: false });
-    const variant = w.planted.variants[0] as string;
-    const reason = "client asked for it before the embargo ends";
-    expect((await override(w.ws, w.request, reason)).error?.code).toBe("SH403");
-    await rows("UPDATE app.approval_policies SET allow_owner_override = true WHERE workspace_id = $1", [
-      w.ws,
-    ]);
-    expect((await override(w.ws, w.request, "   ")).error?.code).toBe("22023");
-    expect((await override(w.ws, w.request, reason, U.admin)).error?.code).toBe("SH403");
-    expect(await decisionsOf(w.request)).toEqual([]);
-
-    const done = await override(w.ws, w.request, reason);
-    expect(done.error).toBeUndefined();
-    expect(await decisionsOf(w.request)).toEqual([
-      { decision: "approve", decider_id: U.owner, comment: reason, cycle: 0 },
-    ]);
-    const [grant] = await grantsOf(w.ws);
-    expect([grant?.variant_id, grant?.fingerprint, grant?.revoked_at]).toEqual([
-      variant,
-      await admin((client) => fingerprintOf(client, w.ws, variant)),
-      null,
-    ]);
-    const audit = await rows(
-      "SELECT metadata FROM app.audit_logs WHERE workspace_id = $1 AND action = 'approval.owner_override_used'",
-      [w.ws],
-    );
-    expect(audit).toHaveLength(1);
-    const text = JSON.stringify(audit[0]?.metadata);
-    expect([text.includes(reason), text.includes(U.owner), text.includes("m06a-")]).toEqual([
-      true,
-      true,
-      false,
-    ]);
-  });
-});
-
-describe("the request view of an override", () => {
-  const OVERRIDE = "SELECT app.owner_override_publish($1, $2, $3, $4::jsonb, $5, $6)";
-  const override = (ws: string, approval: string, reason: string) =>
-    exec(seat(U.owner, ws), OVERRIDE, [ws, approval, reason, DECISION_FACTS, `req-${randomUUID()}`, IP]);
-
-  it("marks the override decision and not an ordinary approval", async () => {
-    const VIEW = "SELECT app.approval_request_view($1, $2) AS view";
-    const decisionsSeen = async (ws: string, request: string) => {
-      const seen = await exec(seat(U.admin, ws), VIEW, [ws, request]);
-      expect(seen.error).toBeUndefined();
-      const view = seen.rows[0]?.view as { decisions: { decision: string; override: boolean }[] } | undefined;
-      return (view?.decisions ?? []).map((d) => [d.decision, d.override]);
-    };
-    const forced = await world({ override: true });
-    expect((await override(forced.ws, forced.request, "the embargo ended")).error).toBeUndefined();
-    const ordinary = await world();
-    await rows(
-      `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
-       VALUES ($1, $2, 1, 'member', $3, 'approve', 0)`,
-      [ordinary.ws, ordinary.request, U.approver],
-    );
-    expect([
-      await decisionsSeen(forced.ws, forced.request),
-      await decisionsSeen(ordinary.ws, ordinary.request),
-    ]).toEqual([[["approve", true]], [["approve", false]]]);
-  });
-});
-
 // A single-step request approved by the approver `ago` minutes back, with its grant live or already consumed.
 async function approved(ago: number, consumed: boolean) {
   const w = await world();
@@ -685,6 +622,7 @@ describe("two concurrent submits of one post", () => {
     const [ws, planted] = await admin(async (client) => {
       const home = await freshWorkspace(client);
       await plantPolicy(client, home);
+      await markNeedsApproval(client, home, U.editor);
       return [home, await plantPost(client, home, { state: "draft" })] as const;
     });
     const version = planted.version;

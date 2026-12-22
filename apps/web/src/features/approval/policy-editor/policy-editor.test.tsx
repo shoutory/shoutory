@@ -4,7 +4,6 @@ import {
   builtInRoles,
   click,
   closeApp,
-  confirmPassword,
   json,
   openApp,
   optionTexts,
@@ -25,9 +24,8 @@ import {
   typeInto,
 } from "../../../../test/support/composer-api";
 
-// The approval policy editor: its states, what a save sends, the step order and its announcement, the step-up the
-// override toggle needs, the stale-version conflict that keeps the edits, and the turn-off that asks the server for the
-// waiting count first.
+// The approval policy editor: its states, what a save sends, the step order and its announcement, the stale-version
+// conflict that keeps the edits, and the turn-off that asks the server for the waiting count first.
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -38,7 +36,6 @@ afterEach(() => {
 const policy = (change: Record<string, unknown> = {}) => ({
   id: "policy-1",
   version: 4,
-  allow_owner_override: false,
   deletes_need_approval: true,
   covered_origins: null,
   updated_at: "2026-12-01T09:00:00.000Z",
@@ -123,7 +120,6 @@ describe("the states of the editor", () => {
     await press("approval-save");
     expect(saves(stub)[0]?.body).toEqual({
       expected_version: null,
-      allow_owner_override: false,
       deletes_need_approval: true,
       covered_origins: null,
       steps: [{ kind: "role", min_approvals: 1, role_key: "approver" }],
@@ -273,6 +269,14 @@ describe("which posts the policy covers", () => {
     expect(sent(stub).covered_origins).toEqual(["ui", "evergreen"]);
   });
 
+  it("says whose posts go through the steps, without promising it of every new post", async () => {
+    await open({});
+    expect(byId("approval-required")?.textContent).toContain('marked "needs approval"');
+    expect(allById("approval-origin")[0]?.closest("fieldset")?.querySelector("legend")?.textContent).toBe(
+      "Where the policy applies",
+    );
+  });
+
   it("offers posts made through the API, ticked on a policy with no list and unticked on a narrowed one", async () => {
     await open({});
     const apiBox = () => allById("approval-origin").find((box) => box.getAttribute("data-origin") === "api");
@@ -296,23 +300,6 @@ describe("saving", () => {
     expect(byId("approval-save")?.getAttribute("aria-busy")).toBe("true");
     expect(byId("approval-saved")?.textContent).toBe("");
     await act(async () => answer(saved()));
-    expect(byId("approval-saved")?.textContent).toBe("Approval rules saved.");
-  });
-
-  it("asks for the password when the override toggle changes, and saves once it is given", async () => {
-    let tries = 0;
-    const { stub } = await open({
-      answer: (c) => {
-        if (c.method !== "PUT") return undefined;
-        tries += 1;
-        return tries === 1 ? refusal("step_up_required", 403, { method: "password" }) : saved();
-      },
-    });
-    await tick(labelled("Let an Owner approve"));
-    await press("approval-save");
-    await confirmPassword();
-    expect(saves(stub)).toHaveLength(2);
-    expect(sent(stub, 1).allow_owner_override).toBe(true);
     expect(byId("approval-saved")?.textContent).toBe("Approval rules saved.");
   });
 
@@ -357,7 +344,7 @@ const off =
     if (c.method !== "POST" || c.path !== "approval-policy/deactivate") return undefined;
     calls.push(c);
     const confirmed = (c.body as { confirm: boolean }).confirm;
-    return json({ data: { waiting, deactivated: confirmed } });
+    return json({ data: { waiting, drafted: 0, deactivated: confirmed } });
   };
 
 describe("turning approval off", () => {
@@ -407,6 +394,30 @@ describe("turning approval off", () => {
     await press("approval-off");
     expect(text()).toContain("Someone changed the approval rules first");
     expect(byId("approval-off-confirm")?.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("what turning approval off does to the waiting posts", () => {
+  const AT_TIME = /publish at (its|their) time/;
+  const TO_DRAFT = /back to draft/;
+  it.each([
+    { waiting: 0, drafted: 0 },
+    { waiting: 0, drafted: 1 },
+    { waiting: 1, drafted: 0 },
+    { waiting: 1, drafted: 3 },
+    { waiting: 3, drafted: 1 },
+  ])("says each number and leaves out a zero one: $waiting and $drafted", async ({ waiting, drafted }) => {
+    await open({
+      answer: (c) =>
+        c.method === "POST" && c.path === "approval-policy/deactivate"
+          ? json({ data: { waiting, drafted, deactivated: false } })
+          : undefined,
+    });
+    await press("approval-off");
+    const said = text();
+    expect([AT_TIME.test(said), TO_DRAFT.test(said)]).toEqual([waiting > 0, drafted > 0]);
+    for (const count of [waiting, drafted].filter((n) => n > 0))
+      expect(said).toContain(`${count} post${count === 1 ? "" : "s"}`);
   });
 });
 

@@ -30,7 +30,7 @@ let ws: string;
 let endpoint: string;
 
 const day = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
-const OVERRIDE_REQUEST = "018f0000-0000-7000-8000-000000000001";
+const UNKNOWN_ID = "018f0000-0000-7000-8000-000000000001";
 const CALLS: readonly (readonly [string, () => Call])[] = [
   [
     "a workspace's audit retention is changed",
@@ -60,30 +60,6 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     }),
   ],
   [
-    "the owner override toggle is changed",
-    () => ({
-      method: "PUT",
-      path: `/api/v1/workspaces/${ws}/approval-policy`,
-      body: {
-        expected_version: null,
-        allow_owner_override: true,
-        deletes_need_approval: true,
-        covered_origins: null,
-        steps: [{ kind: "members", min_approvals: 1, approver_ids: [wsOwner.id] }],
-      },
-      as: () => wsOwner,
-    }),
-  ],
-  [
-    "the owner override is used",
-    () => ({
-      method: "POST",
-      path: `/api/v1/workspaces/${ws}/approval-requests/${OVERRIDE_REQUEST}/override`,
-      body: { reason: "the approver is away" },
-      as: () => wsOwner,
-    }),
-  ],
-  [
     "an API key is created",
     () => ({
       method: "POST",
@@ -96,7 +72,7 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     "an API key is reassigned",
     () => ({
       method: "POST",
-      path: `/api/v1/api-keys/${OVERRIDE_REQUEST}/reassign`,
+      path: `/api/v1/api-keys/${UNKNOWN_ID}/reassign`,
       body: { user_id: wsOwner.id },
       as: () => wsOwner,
     }),
@@ -105,8 +81,13 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     "an agent policy is saved",
     () => ({
       method: "PUT",
-      path: `/api/v1/workspaces/${ws}/agent-policies/${OVERRIDE_REQUEST}`,
-      body: { mode: "bounded", daily_post_cap: 5, allowed_kinds: ["create_draft", "schedule"] },
+      path: `/api/v1/workspaces/${ws}/agent-policies/${UNKNOWN_ID}`,
+      body: {
+        expected_version: 1,
+        mode: "bounded",
+        daily_post_cap: 5,
+        allowed_kinds: ["create_draft", "schedule"],
+      },
       as: () => wsOwner,
     }),
   ],
@@ -114,7 +95,7 @@ const CALLS: readonly (readonly [string, () => Call])[] = [
     "a request over an agent's daily limit is decided",
     () => ({
       method: "POST",
-      path: `/api/v1/workspaces/${ws}/budget-requests/${OVERRIDE_REQUEST}/decide`,
+      path: `/api/v1/workspaces/${ws}/budget-requests/${UNKNOWN_ID}/decide`,
       body: { decision: "approve" },
       as: () => wsOwner,
     }),

@@ -79,7 +79,6 @@ async function prepareClient(workspace) {
   });
   await call("PUT", `${BASE(workspace)}/approval-policy`, {
     expected_version: null,
-    allow_owner_override: false,
     deletes_need_approval: false,
     covered_origins: null,
     steps: [{ kind: "portal", min_approvals: 1, contact_ids: [contact] }],
@@ -101,7 +100,8 @@ async function schedulePost(workspace, channel, text, due) {
     },
   };
   const post = (await call("POST", `${BASE(workspace)}/posts`, draft)).json.data;
-  const when = { local_due: due.toISOString().slice(0, 16) };
+  // The founder is never covered by a policy, so the post is sent for approval.
+  const when = { local_due: due.toISOString().slice(0, 16), require_approval: true };
   const done = await call("POST", `${BASE(workspace)}/posts/${post.id}/schedule`, when, undefined, withKey());
   const request = done.json.data.request_id;
   if (!request) throw new Error(`scheduling ${text} opened no approval request`);

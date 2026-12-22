@@ -16,8 +16,7 @@ import {
 } from "../support/tenancy.js";
 import { type Fixture, PEPPER, startFixture } from "./auth/harness.js";
 
-// The routes that act on an approval request without an external effect (Owner override, withdraw) carry no
-// Idempotency-Key and answer a resend by state; the override needs a fresh step-up.
+// The route that withdraws an approval request carries no Idempotency-Key and answers a resend by state.
 type User = { id: string; cookie: string };
 let fx: Fixture;
 let orgId: string;
@@ -54,14 +53,6 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => fx.close());
 
-const setStepUp = (stale: boolean) =>
-  fx.admin((client) =>
-    client.query(
-      "UPDATE app.session_step_ups SET at = clock_timestamp() - ($1::boolean::int * interval '11 minutes')",
-      [stale],
-    ),
-  );
-
 interface Planted {
   ws: string;
   post: string;
@@ -71,10 +62,7 @@ interface Planted {
 type Db = Parameters<Parameters<Fixture["admin"]>[0]>[0];
 async function plantPolicy(client: Db, ws: string): Promise<string> {
   const policy = (
-    await client.query(
-      "INSERT INTO app.approval_policies (workspace_id, allow_owner_override) VALUES ($1, true) RETURNING id",
-      [ws],
-    )
+    await client.query("INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id", [ws])
   ).rows[0].id as string;
   const step = (
     await client.query(
@@ -123,10 +111,25 @@ async function plantRequest(
   return request;
 }
 
-// A covered post by the editor: a policy that allows the override, a variant in the given state and an open request.
+// Puts the seats that are not exempt under the approval requirement, so what they write is covered.
+const markAuthors = (ws: string) =>
+  fx.admin((client) =>
+    client.query(
+      "UPDATE app.workspace_members SET needs_approval = true WHERE workspace_id = $1 AND user_id = ANY ($2::uuid[])",
+      [ws, [user("editor").id, user("approver").id]],
+    ),
+  );
+
+const unmarkAll = (ws: string) =>
+  fx.admin((client) =>
+    client.query("UPDATE app.workspace_members SET needs_approval = false WHERE workspace_id = $1", [ws]),
+  );
+
+// A covered post by the editor: a policy, a variant in the given state and an open request.
 async function plant(state: "needs_approval" | "scheduled"): Promise<Planted> {
   const ws = await seedWorkspace(fx, orgId);
   for (const seat of SEATS) await addWorkspaceMember(fx, ws, user(seat).id, seat);
+  await markAuthors(ws);
   const channel = await seedChannel(fx, ws, "connected", unique("areq-channel"), "fixture_oauth");
   return fx.admin(async (client) => {
     const policy = await plantPolicy(client, ws);
@@ -179,26 +182,8 @@ const grantCount = async (ws: string) =>
     )
   ).rows[0].n as number;
 
-describe("the Owner override and withdraw routes", () => {
-  it("need step-up for the override, carry no Idempotency-Key and answer a resend with 409", async () => {
-    const p = await plant("needs_approval");
-    await setStepUp(true);
-    const stale = await send(user("owner"), `${base(p)}/override`, {
-      reason: "the client approved by phone",
-    });
-    expect((await reasonOf(stale))[1]).toBe("step_up_required");
-    expect([await stateOf(p.request), await grantCount(p.ws)]).toEqual(["open", 0]);
-
-    await setStepUp(false);
-    const done = await send(user("owner"), `${base(p)}/override`, { reason: "the client approved by phone" });
-    expect(done.status).toBe(200);
-    expect(await grantCount(p.ws)).toBe(1);
-    const resent = await send(user("owner"), `${base(p)}/override`, {
-      reason: "the client approved by phone",
-    });
-    expect(await reasonOf(resent)).toEqual([409, "conflict", "request_not_open"]);
-    expect(await grantCount(p.ws)).toBe(1);
-
+describe("the withdraw route", () => {
+  it("carries no Idempotency-Key and answers a resend with 409", async () => {
     const q = await plant("needs_approval");
     const withdrawn = await send(user("editor"), `${base(q)}/withdraw`);
     expect(withdrawn.status).toBe(200);
@@ -262,12 +247,15 @@ describe("the post detail and the calendar tell a screen whether a policy covers
   });
 
   it.each([
-    ["a bounded agent's post", "bounded", [false, false]],
-    ["a supervised agent's post", "supervised", [true, true]],
-    ["a member's post", null, [true, true]],
-  ] as const)("under an active policy, %s is covered: %j", async (_title, mode, expected) => {
+    ["a bounded agent's post, its holder marked", "bounded", true, [true, true]],
+    ["a bounded agent's post, its holder unmarked", "bounded", false, [false, false]],
+    ["a supervised agent's post, its holder unmarked", "supervised", false, [true, true]],
+    ["a marked member's post", null, true, [true, true]],
+    ["an unmarked member's post", null, false, [false, false]],
+  ] as const)("under an active policy, %s is covered: %j", async (_title, mode, marked, expected) => {
     const p = await plant("needs_approval");
     if (mode) await giveToAgent(p, mode);
+    if (!marked) await unmarkAll(p.ws);
     expect(await covers(p)).toEqual(expected);
   });
 
@@ -309,10 +297,7 @@ beforeAll(async () => {
 
 async function plantSteps(client: Db, ws: string, plan: (LiveStep & { step_no: number })[]): Promise<string> {
   const policy = (
-    await client.query(
-      "INSERT INTO app.approval_policies (workspace_id, allow_owner_override) VALUES ($1, true) RETURNING id",
-      [ws],
-    )
+    await client.query("INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id", [ws])
   ).rows[0].id as string;
   for (const step of plan) {
     const made = (
@@ -355,6 +340,7 @@ async function live(o: {
   const ws = await seedWorkspace(fx, orgId);
   for (const seat of [...SEATS, "viewer"] as const) await addWorkspaceMember(fx, ws, user(seat).id, seat);
   await addWorkspaceMember(fx, ws, user("ghost").id, "approver", "suspended");
+  await markAuthors(ws);
   const channel = await seedChannel(fx, ws, "connected", unique("areq-channel"), "fixture_oauth");
   const plan = o.steps.map((step, at) => ({ step_no: at + 1, min_approvals: 1, ...step }));
   return fx.admin(async (client) => {
@@ -424,6 +410,7 @@ async function plantShared<K extends string>(
 ): Promise<{ ws: string; elsewhere: string; requests: Record<K, string> }> {
   const ws = await seedWorkspace(fx, orgId);
   for (const seat of [...SEATS, "viewer"] as const) await addWorkspaceMember(fx, ws, user(seat).id, seat);
+  await markAuthors(ws);
   const elsewhere = await seedWorkspace(fx, orgId);
   await addWorkspaceMember(fx, elsewhere, user("approver").id, "approver");
   const channel = await seedChannel(fx, ws, "connected", unique("areq-channel"), "fixture_oauth");
@@ -1053,7 +1040,7 @@ describe("a bulk approval gives each refused item the reason a single decision g
   });
 });
 
-describe("a bulk approval never overrides and honours a custom role's seat", () => {
+describe("a bulk approval honours a custom role's seat", () => {
   async function withCustomMember(ws: string, request: string, seated: boolean): Promise<User> {
     const member = await signedUser(fx, unique("areq-custom"));
     await fx.admin(async (client) => {
@@ -1076,15 +1063,6 @@ describe("a bulk approval never overrides and honours a custom role's seat", () 
     });
     return member;
   }
-
-  it("an Owner who wrote the post is refused even when the policy allows the override", async () => {
-    const home = await plantShared({ item: { author: "owner", approvers: ["owner"] } });
-    const answered = await send(user("owner"), `${ROOT(home.ws)}/bulk-approve`, {
-      request_ids: [home.requests.item],
-    });
-    expect(await itemOutcomes(answered)).toEqual([["refused", "self_approval_forbidden"]]);
-    expect(await stateOf(home.requests.item)).toBe("open");
-  });
 
   it.each([
     [false, "refused", "not_in_step", "open"],

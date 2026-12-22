@@ -8,7 +8,13 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
-import { coverWorkspace, plantPolicy, uncoverWorkspace } from "../support/approval-seed.js";
+import {
+  coverWorkspace,
+  markAsked,
+  markNeedsApproval,
+  plantPolicy,
+  uncoverWorkspace,
+} from "../support/approval-seed.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { holdThenRace, openTx } from "../support/race.js";
 
@@ -430,6 +436,37 @@ const madeOf = async (fill: Fill) =>
     [fill.queue, fill.item],
   );
 
+describe("a copy of an evergreen source answers for who saved the version it copies", () => {
+  it.each([
+    { saver: "a marked person", marked: true, state: "needs_approval" },
+    { saver: "an unmarked person", marked: false, state: "scheduled" },
+    {
+      saver: "an unmarked person, from a post sent for approval",
+      marked: false,
+      asked: true,
+      state: "scheduled",
+    },
+  ])("saved by $saver, the copy is $state", async ({ marked, asked, state }) => {
+    const fill = await plantFill();
+    await rows("UPDATE app.post_versions SET created_by = $2 WHERE post_id = $1", [fill.post, U.approver]);
+    if (asked) await admin((client) => markAsked(client, fill.post, U.editor));
+    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => markNeedsApproval(client, WA, ...(marked ? [U.approver] : [])));
+    try {
+      await apply(fill, 1, await picksFor(fill, [daysFromNow(1)]));
+      const copies = await rows(
+        `SELECT v.schedule_state FROM app.post_variants v JOIN app.posts p ON p.id = v.post_id
+         WHERE p.evergreen_item_id = $1`,
+        [fill.item],
+      );
+      expect(copies.map((row) => row.schedule_state)).toEqual([state]);
+    } finally {
+      await rows("UPDATE app.workspace_members SET needs_approval = false WHERE workspace_id = $1", [WA]);
+      await admin((client) => uncoverWorkspace(client, WA));
+    }
+  });
+});
+
 describe("applying a fill plan", () => {
   it("makes a scheduled post for each pick, holding its slot, and moves the item's last use and count", async () => {
     const fill = await plantFill();
@@ -464,7 +501,7 @@ describe("applying a fill plan", () => {
 
 describe("a fill under a covering policy", () => {
   it("opens a request for the post of each pick and leaves its target waiting for approval", async () => {
-    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => coverWorkspace(client, WA, U.editor));
     try {
       const fill = await plantFill();
       expect((await apply(fill, 1, await picksFor(fill, [daysFromNow(1)])))[0]?.created).toBe(1);
@@ -484,11 +521,12 @@ describe("a fill under a covering policy", () => {
 
 describe("a fill when the only approver wrote the pool", () => {
   it("records no_eligible_approver as the pool's status and creates no post", async () => {
-    await admin((client) =>
-      plantPolicy(client, WA, {
+    await admin(async (client) => {
+      await plantPolicy(client, WA, {
         steps: [{ step_no: 1, kind: "members", min_approvals: 1, approvers: [U.editor] }],
-      }),
-    );
+      });
+      await markNeedsApproval(client, WA, U.editor);
+    });
     try {
       const fill = await plantFill();
       expect((await apply(fill, 1, await picksFor(fill, [daysFromNow(1)])))[0]?.created).toBe(0);

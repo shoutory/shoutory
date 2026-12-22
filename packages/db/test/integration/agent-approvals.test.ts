@@ -3,6 +3,8 @@ import { plantAgent } from "../support/agent-seed.js";
 import { approvalDb, FACTS, IP, requestId } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  makeAgentPost,
+  markNeedsApproval,
   plantPolicy,
   plantPost,
   plantRequest,
@@ -162,12 +164,13 @@ describe("a person deciding", () => {
     expect(await decisions(h)).toEqual([{ step_no: 1, decider_kind: "member", decider_id: U.approver }]);
   });
 
-  it("still refuses a person their own post", async () => {
+  it("refuses a marked person their own post", async () => {
     const h = await t.admin(async (client) => {
       const ws = await freshWorkspace(client);
       const { policy, plan } = await plantPolicy(client, ws, { steps: members(U.approver, U.admin) });
       const planted = await plantPost(client, ws, { author: U.approver });
       const request = await plantRequest(client, ws, { planted, policy, plan, requestedBy: U.approver });
+      await markNeedsApproval(client, ws, U.approver);
       return { ws, key: "", request, post: planted.post };
     });
     const answer = await byUser(U.approver, h);
@@ -214,6 +217,122 @@ describe("an agent and its holder are one decider", () => {
   });
 });
 
+interface Excluded {
+  title: string;
+  holder: "approver" | "admin";
+  mode: "bounded" | "supervised";
+  marked?: true;
+  decider: "holder" | "agent" | "sibling agent" | "another person";
+  may: boolean;
+}
+const EXCLUDED: Excluded[] = [
+  {
+    title: "a supervised agent's post",
+    holder: "approver",
+    mode: "supervised",
+    decider: "holder",
+    may: false,
+  },
+  {
+    title: "a supervised agent's post",
+    holder: "approver",
+    mode: "supervised",
+    decider: "agent",
+    may: false,
+  },
+  {
+    title: "a supervised agent's post",
+    holder: "approver",
+    mode: "supervised",
+    decider: "sibling agent",
+    may: false,
+  },
+  {
+    title: "a supervised agent's post",
+    holder: "approver",
+    mode: "supervised",
+    decider: "another person",
+    may: true,
+  },
+  {
+    title: "an exempt holder's supervised agent",
+    holder: "admin",
+    mode: "supervised",
+    decider: "holder",
+    may: true,
+  },
+  {
+    title: "an exempt holder's supervised agent",
+    holder: "admin",
+    mode: "supervised",
+    decider: "agent",
+    may: false,
+  },
+  {
+    title: "an exempt holder's supervised agent",
+    holder: "admin",
+    mode: "supervised",
+    decider: "sibling agent",
+    may: false,
+  },
+  {
+    title: "the direct agent of a marked person",
+    holder: "approver",
+    mode: "bounded",
+    marked: true,
+    decider: "holder",
+    may: false,
+  },
+  {
+    title: "the direct agent of a marked person",
+    holder: "approver",
+    mode: "bounded",
+    marked: true,
+    decider: "agent",
+    may: false,
+  },
+  {
+    title: "the direct agent of an unmarked person",
+    holder: "approver",
+    mode: "bounded",
+    decider: "agent",
+    may: true,
+  },
+];
+
+async function excluded(row: Excluded) {
+  return t.admin(async (client) => {
+    const ws = await freshWorkspace(client);
+    const holder = U[row.holder];
+    const agent = () =>
+      plantAgent(client, { ws, createdBy: holder, scopes: WITH_SCOPE, policy: { mode: row.mode } });
+    const { key } = await agent();
+    const sibling = (await agent()).key;
+    const { policy, plan } = await plantPolicy(client, ws, { steps: members(U.approver, U.admin) });
+    const planted = await plantPost(client, ws, { author: key });
+    await makeAgentPost(client, planted.post, key);
+    const request = await plantRequest(client, ws, { planted, policy, plan, requestedBy: key });
+    if (row.marked) await markNeedsApproval(client, ws, holder);
+    return { home: { ws, key, request, post: planted.post }, sibling };
+  });
+}
+
+describe("who may decide an agent's post", () => {
+  it.each(EXCLUDED)("$title, decided by $decider: may is $may", async (row) => {
+    const { home: h, sibling } = await excluded(row);
+    const decider = {
+      holder: () => byUser(U[row.holder], h),
+      agent: () => byKey(h),
+      "sibling agent": () => byKey({ ...h, key: sibling }),
+      "another person": () => byUser(row.holder === "admin" ? U.approver : U.admin, h),
+    }[row.decider];
+    const answer = await decider();
+    expect([answer.error === undefined, (await decisions(h)).length]).toEqual(
+      row.may ? [true, 1] : [false, 0],
+    );
+  });
+});
+
 describe("a request an agent policy raised with no approval policy", () => {
   async function bare(holder: string): Promise<Home> {
     return t.admin(async (client) => {
@@ -254,9 +373,9 @@ describe("a request an agent policy raised with no approval policy", () => {
     else expect(answer.error?.code).toBe("SH403");
   });
 
-  it("is decided by an agent whose holder is an Owner and whose key holds the scope", async () => {
+  it("is not decided by the agent that wrote it, even when its holder is an Owner", async () => {
     const h = await bare(U.owner);
-    expect((await byKey(h)).error).toBeUndefined();
-    expect(await decisions(h)).toEqual([{ step_no: 1, decider_kind: "agent", decider_id: h.key }]);
+    expect((await byKey(h)).error?.code).toBe("SH403");
+    expect(await decisions(h)).toEqual([]);
   });
 });

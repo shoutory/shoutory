@@ -3341,6 +3341,30 @@ msgid "members.col_status"
 msgstr "Status"
 
 #. js-lingui-explicit-id
+msgid "members.col_approval"
+msgstr "Approval"
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.label"
+msgstr "Needs approval for this member's posts"
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.help"
+msgstr "When this is on for a member, their posts, and posts from apps they connect, wait for approval under the workspace approval policy. Posts already scheduled without approval are held at their time. Approved posts are not affected."
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.nopolicy"
+msgstr "No approval policy is active, so this has no effect yet."
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.short"
+msgstr "Needs approval"
+
+#. js-lingui-explicit-id
+msgid "members.needsapproval.saving"
+msgstr "Saving…"
+
+#. js-lingui-explicit-id
 msgid "posts.target.unknown"
 msgstr "Status not available"
 
@@ -5287,8 +5311,8 @@ msgid "composer.queue.slot_shared"
 msgstr "Other channels of this post still hold this queue's slot. Nothing was changed. Add the whole post to the queue, or take it out of the queue first."
 
 #. js-lingui-explicit-id
-msgid "composer.queue.failed"
-msgstr "We could not add this post to the queue. Nothing was changed."
+msgid "composer.queue.waits"
+msgstr "It waits for approval before it goes out."
 
 #. js-lingui-explicit-id
 msgid "composer.queue.load_failed"
@@ -8672,7 +8696,7 @@ msgstr "Posts made by an AI assistant"
 
 #. js-lingui-explicit-id
 msgid "approval.origins"
-msgstr "Which posts need approval"
+msgstr "Where the policy applies"
 
 #. js-lingui-explicit-id
 msgid "approval.origins.empty"
@@ -8681,14 +8705,6 @@ msgstr "Choose at least one kind of post."
 #. js-lingui-explicit-id
 msgid "approval.origins.hint"
 msgstr "With every box ticked the policy covers every kind of post, including kinds added later."
-
-#. js-lingui-explicit-id
-msgid "approval.override"
-msgstr "Let an Owner approve their own post"
-
-#. js-lingui-explicit-id
-msgid "approval.override.hint"
-msgstr "Changing this asks for your password again when you save."
 
 #. js-lingui-explicit-id
 msgid "approval.deletes"
@@ -8772,7 +8788,7 @@ msgstr "Loading the approval rules"
 
 #. js-lingui-explicit-id
 msgid "approval.required"
-msgstr "New posts need approval before they are scheduled."
+msgstr "Posts by members and agents marked \"needs approval\", and posts sent for approval, go through these steps before they are scheduled."
 
 #. js-lingui-explicit-id
 msgid "approval.turned_off"
@@ -8920,7 +8936,7 @@ msgstr "Add a step"
 
 #. js-lingui-explicit-id
 msgid "approval.off.waiting"
-msgstr "{count, plural, =0 {No posts are waiting for approval. New posts will publish without it.} one {1 post waiting for approval will no longer need it and will publish at its time. Review it first.} other {{shown} posts waiting for approval will no longer need it and will publish at their time. Review them first.}}"
+msgstr "{waiting, plural, =0 {No posts are waiting for approval. New posts will publish without it.} one {1 post waiting for approval will no longer need it and will publish at its time. Review it first.} other {{shown} posts waiting for approval will no longer need it and will publish at their time. Review them first.}}"
 
 #. js-lingui-explicit-id
 msgid "approval.off.final"
@@ -9347,14 +9363,6 @@ msgid "approval.decision.comment"
 msgstr "commented"
 
 #. js-lingui-explicit-id
-msgid "approval.decision.override_former"
-msgstr "Published without approval by a former member: {reason}"
-
-#. js-lingui-explicit-id
-msgid "approval.decision.override"
-msgstr "Published without approval by {owner}: {reason}"
-
-#. js-lingui-explicit-id
 msgid "approval.variants.label"
 msgstr "What will publish"
 
@@ -9489,28 +9497,12 @@ msgid "approval.withdraw.confirm"
 msgstr "Withdraw"
 
 #. js-lingui-explicit-id
+msgid "approval.withdraw.impact_change"
+msgstr "The request closes and the published post stays as it is. Nothing is deleted."
+
+#. js-lingui-explicit-id
 msgid "approval.withdraw.impact"
-msgstr "The request closes and the post is not published. It needs a new request before it can go out. Nothing is deleted."
-
-#. js-lingui-explicit-id
-msgid "approval.override.button"
-msgstr "Publish without approval"
-
-#. js-lingui-explicit-id
-msgid "approval.override.title"
-msgstr "Publish without approval"
-
-#. js-lingui-explicit-id
-msgid "approval.override.confirm"
-msgstr "Publish without approval"
-
-#. js-lingui-explicit-id
-msgid "approval.override.reason"
-msgstr "Reason"
-
-#. js-lingui-explicit-id
-msgid "approval.override.impact"
-msgstr "This approves the request for the approvers and lets the post go out at its time. Your name and your reason stay on the record. You will be asked for your password or code again."
+msgstr "The request closes and the post goes back to draft, unpublished. It needs a new request before it can go out. Nothing is deleted."
 
 #. js-lingui-explicit-id
 #. placeholder {0}: n
@@ -9536,10 +9528,6 @@ msgstr "Changes requested. The author can read your note."
 #. js-lingui-explicit-id
 msgid "approval.done.stale"
 msgstr "This post changed after it was submitted, so nothing was recorded. Review the new version."
-
-#. js-lingui-explicit-id
-msgid "approval.done.override"
-msgstr "Approved without the approvers. Your reason is on the record."
 
 #. js-lingui-explicit-id
 msgid "approval.done.undo"
@@ -9576,6 +9564,50 @@ msgstr "The client, in the review portal"
 #. js-lingui-explicit-id
 msgid "composer.reviewers.needed"
 msgstr "{0} approvals needed"
+
+#. js-lingui-explicit-id
+msgid "composer.reviewers.nobody_else"
+msgstr "Nobody else is named on this step."
+
+#. js-lingui-explicit-id
+msgid "composer.ask.label"
+msgstr "Send for approval"
+
+#. js-lingui-explicit-id
+msgid "composer.ask.asked"
+msgstr "This post was sent for approval."
+
+#. js-lingui-explicit-id
+msgid "composer.ask.cancel"
+msgstr "Cancel the approval request"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_policy.what"
+msgstr "Approval is not turned on"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.no_policy.meaning"
+msgstr "This workspace has no approval steps any more. Reload, then try again without approval. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.not_asked.what"
+msgstr "This request was already cancelled."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.not_asked.meaning"
+msgstr "Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.whole.what"
+msgstr "Approval is asked for the whole post"
+
+#. js-lingui-explicit-id
+msgid "composer.refused.whole.meaning"
+msgstr "A channel that is still to go out was left out. Choose every one of them, then try again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "approval.off.drafted"
+msgstr "{drafted, plural, one {1 post sent for approval, or written by an agent that needs approval, will go back to draft.} other {{returned} posts sent for approval, or written by an agent that needs approval, will go back to draft.}}"
 
 #. js-lingui-explicit-id
 msgid "approval.bulk.item_failed"
@@ -11057,7 +11089,7 @@ msgstr "Withdraw request"
 
 #. js-lingui-explicit-id
 msgid "board.withdraw.impact"
-msgstr "The request closes and the post is not published. The post stays in review until it is sent again. Nothing is deleted."
+msgstr "The request closes and what was waiting is not published. It goes back to draft until it is scheduled again. Nothing is deleted."
 
 #. js-lingui-explicit-id
 msgid "board.withdraw.cancel"
@@ -14094,6 +14126,14 @@ msgstr "Save changes"
 #. js-lingui-explicit-id
 msgid "agents.policy.confirm"
 msgstr "Confirm and save"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.changed.what"
+msgstr "Someone changed this agent first"
+
+#. js-lingui-explicit-id
+msgid "agents.policy.changed.meaning"
+msgstr "Nothing was saved. Close this to see the settings as they are now."
 
 #. js-lingui-explicit-id
 msgid "agents.policy.confirm_title"

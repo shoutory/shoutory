@@ -642,13 +642,13 @@ DECLARE
   op record;
   post uuid;
   author uuid;
-  creator uuid;
+  barred uuid[];
   step jsonb;
   channel_name text;
   to_author boolean := true;
   to_admins boolean := false;
   to_candidates boolean := false;
-  to_owners boolean := false;
+  to_owners boolean := false; -- everyone holding the admin codes, an organization admin included
   subject uuid;
   made_kind text;
   made_level text;
@@ -692,13 +692,12 @@ BEGIN
       made_vars := jsonb_build_object('post_id', post, 'variant_id', variant_id);
     END IF;
   ELSE
-    SELECT x.id, x.post_id, x.version_id, x.state, x.current_step, x.cycle, x.step_plan, x.kind INTO req
+    SELECT x.id, x.post_id, x.version_id, x.state, x.current_step, x.cycle, x.step_plan, x.kind, x.requested_by INTO req
       FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = request_id;
     IF FOUND THEN
       subject := req.id;
       post := req.post_id;
       made_vars := jsonb_build_object('post_id', post, 'request_id', req.id);
-      SELECT f.created_by INTO creator FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.id = req.version_id;
       IF p_type = 'approval.requested'
          OR (p_type = 'approval.decided' AND p_payload ->> 'outcome' = 'recorded') THEN
         to_author := false;
@@ -744,6 +743,14 @@ BEGIN
     ON CONFLICT (workspace_id, target_id, source_outbox_id) WHERE source_outbox_id IS NOT NULL DO NOTHING;
   SELECT p.author_id INTO author FROM app.posts AS p
     WHERE p.workspace_id = p_ws AND p.id = post AND p.author_kind = 'user';
+  -- A held post is told to its author, or to the person behind the agent that made it, else to the admins.
+  IF p_type = 'approval.admission_blocked' THEN
+    SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
+      INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = post;
+    to_admins := NOT EXISTS (SELECT 1 FROM app.workspace_members AS m
+      WHERE m.workspace_id = p_ws AND m.user_id = author AND m.status = 'active');
+    to_author := NOT to_admins;
+  END IF;
   IF to_author AND author IS NOT NULL AND (p_type <> 'approval.withdrawn' OR actor_id IS DISTINCT FROM author) THEN
     recipients := ARRAY[author];
   ELSIF to_admins THEN
@@ -752,13 +759,17 @@ BEGIN
         AND (CASE WHEN grouped.event_group = 'channel_access' THEN 'channels.manage' ELSE 'settings.manage' END)
           = ANY (r.permissions));
   ELSIF to_owners THEN
-    recipients := ARRAY(SELECT m.user_id FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
-      WHERE m.workspace_id = p_ws AND m.status = 'active' AND 'publish.override' = ANY (r.permissions));
+    recipients := ARRAY(SELECT m.user_id FROM app.workspace_members AS m
+      WHERE m.workspace_id = p_ws AND m.status = 'active'
+        AND app.admin_codes() <@ app.member_permissions(p_ws, m.user_id));
   ELSIF to_candidates THEN
     SELECT e INTO step FROM jsonb_array_elements(req.step_plan) AS e WHERE (e ->> 'step_no')::integer = req.current_step;
+    barred := app.approval_barred(p_ws, post, CASE WHEN req.kind IN ('edit', 'delete') THEN req.requested_by
+      ELSE (SELECT f.created_by FROM app.post_versions AS f
+        WHERE f.workspace_id = p_ws AND f.id = req.version_id) END, false);
     recipients := ARRAY(SELECT c FROM unnest(CASE WHEN step IS NULL THEN '{}'::uuid[]
         ELSE app.approval_step_candidates(p_ws, step) END) AS c
-      WHERE c IS DISTINCT FROM author AND c IS DISTINCT FROM creator
+      WHERE NOT c = ANY (barred)
         AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
           AND d.request_id = req.id AND d.step_no = req.current_step AND d.cycle = req.cycle
           AND d.decider_kind = 'member' AND d.decider_id = c

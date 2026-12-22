@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { approvalDb } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantChannel,
   plantGrant,
   plantOperation,
   plantPolicy,
   plantPost,
   plantRequest,
+  plantVersion,
   seat,
 } from "../support/approval-seed.js";
 import { U } from "../support/members-seed.js";
@@ -28,6 +30,7 @@ async function home(o: {
   covered: boolean;
   targets?: number;
   state?: "scheduled" | "needs_approval";
+  unmarked?: true;
 }): Promise<Home> {
   return t.admin(async (client) => {
     const ws = await freshWorkspace(client);
@@ -36,6 +39,7 @@ async function home(o: {
     const planted = await plantPost(client, ws, { channels, state: o.state ?? "scheduled" });
     if (!o.covered) return { ws, post: planted.post, variants: planted.variants, request: undefined };
     const { policy, plan } = await plantPolicy(client, ws);
+    if (!o.unmarked) await markNeedsApproval(client, ws, U.editor);
     const request = await plantRequest(client, ws, {
       planted,
       policy,
@@ -122,6 +126,7 @@ async function admittedHome(state: "pending" | "missed"): Promise<Admitted> {
     const channel = await plantChannel(client, ws);
     const planted = await plantPost(client, ws, { channels: [channel], state: "scheduled" });
     const { policy, plan } = await plantPolicy(client, ws);
+    await markNeedsApproval(client, ws, U.editor);
     const request = await plantRequest(client, ws, { planted, policy, plan, state: "approved" });
     const variant = planted.variants[0] as string;
     const grant = await plantGrant(client, ws, { request, variant });
@@ -187,6 +192,7 @@ describe("publishing a covered post now", () => {
     const h = await t.admin(async (client) => {
       const ws = await freshWorkspace(client);
       await plantPolicy(client, ws);
+      await markNeedsApproval(client, ws, U.editor);
       const planted = await plantPost(client, ws, { state: "draft" });
       return { ws, post: planted.post, version: planted.version, variants: planted.variants };
     });
@@ -247,6 +253,93 @@ describe("moving a target no policy covers", () => {
     expect(answer.error).toBeUndefined();
     expect(answer.rows[0]).toMatchObject({ outcome: "scheduled", request_id: null });
     expect(await stateOf(h)).toEqual({ status: "scheduled", variants: ["scheduled"] });
+  });
+});
+
+// Two targets that wait under one open request. `second` says who saved the version the second target froze; the
+// post's author and the first version are the editor's. `marked` is read after the request was opened.
+async function twoWaiting(o: { marked: (keyof typeof U)[]; second?: "approver" }): Promise<Home> {
+  return t.admin(async (client) => {
+    const ws = await freshWorkspace(client);
+    const channels = [await plantChannel(client, ws), await plantChannel(client, ws)];
+    const planted = await plantPost(client, ws, { channels });
+    if (o.second) {
+      const version = await plantVersion(client, ws, planted.post, 2, U[o.second]);
+      await client.query("UPDATE app.post_variants SET frozen_version_id = $2 WHERE id = $1", [
+        planted.variants[1],
+        version,
+      ]);
+    }
+    const { policy, plan } = await plantPolicy(client, ws);
+    const request = await plantRequest(client, ws, { planted, policy, plan });
+    await markNeedsApproval(client, ws, ...o.marked.map((name) => U[name]));
+    return { ws, post: planted.post, variants: planted.variants, request };
+  });
+}
+
+const SCHEDULE_PART = `SELECT * FROM app.post_schedule($1, $2, $3::uuid[], '2099-07-01 10:00', 'UTC',
+  '2099-07-01T10:00:00Z', false, (SELECT current_version_id FROM app.posts WHERE id = $2), NULL)`;
+const PART_MOVES = {
+  reschedule: (h: Home, variant: string) => move(h, variant, true),
+  "schedule of one target": (h: Home, variant: string) =>
+    t.exec(seat(U.editor, h.ws), SCHEDULE_PART, [h.ws, h.post, [variant]]),
+  unschedule: (h: Home, variant: string) =>
+    t.exec(seat(U.editor, h.ws), UNSCHEDULE, [h.ws, h.post, [variant]]),
+};
+const variantStates = async (h: Home) => {
+  const rows = await t.rows("SELECT id, schedule_state FROM app.post_variants WHERE post_id = $1", [h.post]);
+  const byId = new Map(rows.map((row) => [row.id as string, row.schedule_state as string]));
+  return h.variants.map((variant) => byId.get(variant));
+};
+const openOver = async (h: Home) =>
+  (
+    await t.rows(
+      "SELECT id, variant_fingerprints FROM app.approval_requests WHERE post_id = $1 AND state = 'open'",
+      [h.post],
+    )
+  ).map((row) => ({ same: row.id === h.request, over: Object.keys(row.variant_fingerprints).sort() }));
+
+describe("moving part of a waiting post leaves no target waiting without a request", () => {
+  it.each([
+    { act: "reschedule", states: ["scheduled", "scheduled"] },
+    { act: "schedule of one target", states: ["scheduled", "scheduled"] },
+    { act: "unschedule", states: ["draft", "scheduled"] },
+  ] as const)("$act after the writer was switched off: nothing waits", async ({ act, states }) => {
+    const h = await twoWaiting({ marked: [] });
+    expect((await PART_MOVES[act](h, h.variants[0] as string)).error).toBeUndefined();
+    expect([await variantStates(h), await openOver(h)]).toEqual([[...states], []]);
+  });
+
+  it("moving the target that needs no approval keeps the other target's request open", async () => {
+    const h = await twoWaiting({ marked: ["approver"], second: "approver" });
+    expect((await PART_MOVES.reschedule(h, h.variants[0] as string)).error).toBeUndefined();
+    const [open] = await openOver(h);
+    expect([await variantStates(h), open?.over]).toEqual([["scheduled", "needs_approval"], [h.variants[1]]]);
+  });
+
+  it("is refused when the targets that need approval froze different versions, and changes nothing", async () => {
+    const h = await twoWaiting({ marked: ["editor"], second: "approver" });
+    const answer = await PART_MOVES.reschedule(h, h.variants[0] as string);
+    expect(answer.error?.message).toBe("approval: request_already_open");
+    expect(await openOver(h)).toEqual([{ same: true, over: [...h.variants].sort() }]);
+  });
+});
+
+// A scheduled post whose grant a new network manifest revoked: held with no request.
+describe("scheduling again a post whose approval was revoked", () => {
+  it.each([
+    { marked: ["editor"] as const, outcome: "needs_approval", open: 1 },
+    { marked: [] as const, outcome: "scheduled", open: 0 },
+  ])("answers $outcome when $marked is marked", async ({ marked, outcome, open }) => {
+    const h = await home({ covered: true, unmarked: true });
+    await t.rows(
+      "UPDATE app.approval_grants SET revoked_at = now(), revoke_reason = 'manifest_changed' WHERE workspace_id = $1",
+      [h.ws],
+    );
+    await t.admin((client) => markNeedsApproval(client, h.ws, ...marked.map((name) => U[name])));
+    const answer = await move(h, h.variants[0] as string, true);
+    expect(answer.error).toBeUndefined();
+    expect([answer.rows[0]?.outcome, (await openOver(h)).length]).toEqual([outcome, open]);
   });
 });
 

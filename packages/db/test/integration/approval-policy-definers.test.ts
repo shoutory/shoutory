@@ -41,14 +41,10 @@ async function exec(sql: string, params: unknown[] = []): Promise<Answer> {
     client.release();
   }
 }
-const SAVE = "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5, $6::jsonb)";
+const SAVE = "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5::jsonb)";
 const members = (approvers: string[], min = 1) => ({ kind: "members", min_approvals: min, approvers });
-const save = (
-  steps: unknown[],
-  version: number | null = null,
-  origins: string[] | null = null,
-  override = false,
-) => exec(SAVE, [WA, version, override, true, origins, JSON.stringify(steps)]);
+const save = (steps: unknown[], version: number | null = null, origins: string[] | null = null) =>
+  exec(SAVE, [WA, version, true, origins, JSON.stringify(steps)]);
 const stepRows = () =>
   rows(
     `SELECT s.step_no, s.kind, s.role_key, s.min_approvals,
@@ -86,7 +82,7 @@ describe("the approval policy tables", () => {
 
   it("the origin list of save_approval_policy, the covered_origins CHECK and APPROVAL_ORIGINS agree and name api; a policy may cover api alone and a null list covers it", async () => {
     const [found] = await rows(
-      `SELECT (SELECT pg_get_functiondef('app.save_approval_policy(uuid, integer, boolean, boolean, text[], jsonb)'::regprocedure)) AS body,
+      `SELECT (SELECT pg_get_functiondef('app.save_approval_policy(uuid, integer, boolean, text[], jsonb)'::regprocedure)) AS body,
               (SELECT pg_get_constraintdef(oid) FROM pg_constraint
                WHERE conrelid = 'app.approval_policies'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%evergreen%') AS policy`,
     );
@@ -103,6 +99,7 @@ describe("the approval policy tables", () => {
       "INSERT INTO app.posts (workspace_id, author_kind, author_id, status, origin) VALUES ($1, 'user', $2, 'draft', 'api') RETURNING id",
       [WA, U.editor],
     );
+    await rows("UPDATE app.workspace_members SET needs_approval = true WHERE user_id = $1", [U.editor]);
     const covers = await exec("SELECT app.approval_covers($1, $2) AS covered", [WA, made?.id]);
     expect(covers.rows).toEqual([{ covered: true }]);
   });
@@ -172,15 +169,14 @@ describe("what a saved policy keeps", () => {
     expect((await save([members([U.approver, U.viewer])], 2)).error?.code).toBe("22023");
   });
 
-  it("stores a member set, a role step and a repeated origin once, and reports a first save with the override on", async () => {
+  it("stores a member set, a role step and a repeated origin once", async () => {
     const answer = await save(
       [members([U.approver, U.approver, U.editor], 2), { kind: "role", min_approvals: 1, role_key: "admin" }],
       null,
       ["csv", "ui", "ui"],
-      true,
     );
     expect(answer.error).toBeUndefined();
-    expect(answer.rows[0]).toMatchObject({ version: 1, override_changed: true });
+    expect(answer.rows[0]).toMatchObject({ version: 1 });
     expect(await stepRows()).toEqual([
       {
         step_no: 1,
@@ -191,16 +187,16 @@ describe("what a saved policy keeps", () => {
       },
       { step_no: 2, kind: "role", role_key: "admin", min_approvals: 1, approvers: [] },
     ]);
-    expect(await rows("SELECT covered_origins, allow_owner_override FROM app.approval_policies")).toEqual([
-      { covered_origins: ["csv", "ui"], allow_owner_override: true },
+    expect(await rows("SELECT covered_origins FROM app.approval_policies")).toEqual([
+      { covered_origins: ["csv", "ui"] },
     ]);
   });
 
-  it("edits the steps in place, bumps the version and reports the override only when it changes", async () => {
+  it("edits the steps in place and bumps the version", async () => {
     await save([members([U.approver]), members([U.editor])]);
     const before = await rows("SELECT id FROM app.approval_policy_steps WHERE step_no = 1");
     const edited = await save([members([U.editor, U.approver])], 1);
-    expect(edited.rows[0]).toMatchObject({ version: 2, override_changed: false });
+    expect(edited.rows[0]).toMatchObject({ version: 2 });
     expect(await rows("SELECT id FROM app.approval_policy_steps WHERE step_no = 1")).toEqual(before);
     expect(await stepRows()).toEqual([
       {
@@ -211,11 +207,6 @@ describe("what a saved policy keeps", () => {
         approvers: sorted(U.approver, U.editor),
       },
     ]);
-    const toggled = await save([members([U.approver])], 2, null, true);
-    expect(toggled.rows[0]).toMatchObject({ version: 3, override_changed: true });
-    expect((await save([members([U.approver])], 3, null, true)).rows[0]).toMatchObject({
-      override_changed: false,
-    });
   });
 });
 
@@ -239,7 +230,7 @@ describe("saving against a version", () => {
     const second = await openTx(db.pool("app"), OWNER);
     const asRows = (sql: string, params?: unknown[]) => rows(sql, params);
     const outcome = await holdThenRace(asRows, first, second, (client) =>
-      client.query(SAVE, [WA, null, false, true, null, JSON.stringify([members([U.approver])])]),
+      client.query(SAVE, [WA, null, true, null, JSON.stringify([members([U.approver])])]),
     );
     expect(outcome.secondError).toMatchObject({ code: "SH409" });
     expect(await rows("SELECT count(*)::int AS n FROM app.approval_policies")).toEqual([{ n: 1 }]);

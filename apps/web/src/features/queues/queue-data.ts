@@ -28,6 +28,7 @@ export const addedSchema = z.object({
   slot_at: z.string().nullable(),
   variant_ids: z.array(z.string()),
   due_at: z.string().nullable(),
+  outcome: z.enum(["scheduled", "needs_approval"]),
   warnings: linkWarnings,
 });
 

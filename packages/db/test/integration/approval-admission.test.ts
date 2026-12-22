@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { plantAgent } from "../support/agent-seed.js";
 import { approvalDb, FACTS, IP, LEDGER, requestId } from "../support/approval-db.js";
-import { freshWorkspace, plantPolicy, plantPost, plantRequest, seat } from "../support/approval-seed.js";
+import {
+  freshWorkspace,
+  makeAgentPost,
+  markNeedsApproval,
+  plantPolicy,
+  plantPost,
+  plantRequest,
+  seat,
+} from "../support/approval-seed.js";
 import { U } from "../support/members-seed.js";
 
 const t = approvalDb();
@@ -12,6 +21,7 @@ async function waiting(late: number) {
   return t.admin(async (client) => {
     const ws = await freshWorkspace(client);
     const { policy, plan } = await plantPolicy(client, ws);
+    await markNeedsApproval(client, ws, U.editor);
     const planted = await plantPost(client, ws, { dueInSeconds: -late });
     const request = await plantRequest(client, ws, { planted, policy, plan });
     return { ws, request, variant: planted.variants[0] as string };
@@ -29,6 +39,84 @@ const grantOf = async (ws: string) =>
   (
     await t.rows("SELECT id, consumed_by_operation_id FROM app.approval_grants WHERE workspace_id = $1", [ws])
   )[0];
+
+interface Held {
+  title: string;
+  author?: "removed" | "agent";
+  marked?: "editor" | "approver";
+  savedBy?: "approver";
+  // Who the notice reaches; none means the post is admitted.
+  told?: ("editor" | "owner" | "admin")[];
+}
+const AT_DUE: Held[] = [
+  { title: "an author marked after scheduling", marked: "editor", told: ["editor"] },
+  { title: "the direct agent of a marked person", author: "agent", marked: "editor", told: ["editor"] },
+  { title: "a version a marked person saved", savedBy: "approver", marked: "approver", told: ["editor"] },
+  {
+    title: "a marked person's version of a removed member's post",
+    author: "removed",
+    savedBy: "approver",
+    marked: "approver",
+    told: ["owner", "admin"],
+  },
+  { title: "an unmarked member's post" },
+  { title: "an unmarked member's post, the member since removed", author: "removed" },
+];
+
+// A scheduled post with no grant, past its due time, under an active policy.
+async function dueWithNoGrant(row: Held) {
+  return t.admin(async (client) => {
+    const ws = await freshWorkspace(client);
+    await plantPolicy(client, ws);
+    const key =
+      row.author === "agent"
+        ? (await plantAgent(client, { ws, createdBy: U.editor, policy: { mode: "bounded" } })).key
+        : undefined;
+    const planted = await plantPost(client, ws, {
+      state: "scheduled",
+      dueInSeconds: -60,
+      ...(row.savedBy ? { editedBy: U[row.savedBy] } : {}),
+    });
+    if (key) await makeAgentPost(client, planted.post, key);
+    if (row.marked) await markNeedsApproval(client, ws, U[row.marked]);
+    if (row.author === "removed")
+      await client.query("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [
+        ws,
+        U.editor,
+      ]);
+    return { ws, post: planted.post, variant: planted.variants[0] as string };
+  });
+}
+
+const toldOf = async (ws: string) => {
+  const events = await t.rows(
+    "SELECT id, payload FROM app.outbox WHERE workspace_id = $1 AND type = 'approval.admission_blocked'",
+    [ws],
+  );
+  for (const event of events) {
+    const sent = await t.exec(
+      LEDGER,
+      "SELECT app.notification_fan_out('approval.admission_blocked', $1, $2, $3::jsonb)",
+      [event.id, ws, JSON.stringify(event.payload)],
+      "worker",
+    );
+    expect(sent.error).toBeUndefined();
+  }
+  const told = await t.rows("SELECT user_id FROM app.notifications WHERE workspace_id = $1", [ws]);
+  return told.map((row) => row.user_id).sort();
+};
+
+describe("at the due time a scheduled post with no approval", () => {
+  it.each(AT_DUE)("$title is held for its people, or admitted: told $told", async (row) => {
+    const w = await dueWithNoGrant(row);
+    await admit();
+    const operations = await operationsOf(w.variant);
+    const state = await t.rows("SELECT schedule_state FROM app.post_variants WHERE id = $1", [w.variant]);
+    expect([state[0]?.schedule_state, operations.length, await toldOf(w.ws)]).toEqual(
+      row.told ? ["needs_approval", 0, row.told.map((name) => U[name]).sort()] : ["in_progress", 1, []],
+    );
+  });
+});
 
 describe("a post approved after its due time", () => {
   it.each([

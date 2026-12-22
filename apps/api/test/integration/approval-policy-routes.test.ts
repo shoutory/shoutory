@@ -9,8 +9,7 @@ import {
 } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
-// The approval policy routes: who may read, save and turn off the policy, what another workspace's id answers, and that
-// the override toggle needs a fresh step-up and leaves nothing behind when it is refused.
+// The approval policy routes: who may read, save and turn off the policy, and what another workspace's id answers.
 type User = { id: string; cookie: string };
 let fx: Fixture;
 let orgId: string;
@@ -38,9 +37,8 @@ const send = (who: User, method: string, path: string, body?: unknown) =>
     headers: { cookie: who.cookie },
     ...(body === undefined ? {} : { body }),
   });
-const policyBody = (override = false, approver = user("approver").id) => ({
+const policyBody = (approver = user("approver").id) => ({
   expected_version: null,
-  allow_owner_override: override,
   deletes_need_approval: true,
   covered_origins: null,
   steps: [{ kind: "members", min_approvals: 1, approver_ids: [approver] }],
@@ -193,7 +191,7 @@ describe("what the approval policy routes answer to bad input", () => {
     "a policy cannot name %s as an approver: 400 validation_failed and nothing is written",
     async (name) => {
       await freshWorkspace();
-      const refused = await send(user("owner"), "PUT", policyPath(ws), policyBody(false, user(name).id));
+      const refused = await send(user("owner"), "PUT", policyPath(ws), policyBody(user(name).id));
       expect([refused.status, await errorOf(refused)]).toEqual([400, "validation_failed"]);
       expect(await policyRows(ws)).toEqual([]);
       expect(await auditRows(ws)).toEqual([]);
@@ -211,60 +209,8 @@ describe("what the approval policy routes answer to bad input", () => {
   });
 });
 
-describe("the override toggle needs a fresh step-up", () => {
-  it.each([
-    ["a first save with the override on", true],
-    ["a first save with it off", false],
-  ])("%s: without a fresh step-up the answer follows the toggle", async (_title, override) => {
-    await freshWorkspace();
-    await setStepUp(true);
-    const answer = await send(user("admin"), "PUT", policyPath(ws), policyBody(override));
-    if (override) {
-      expect([answer.status, await errorOf(answer)]).toEqual([403, "step_up_required"]);
-      expect(await policyRows(ws)).toEqual([]);
-      expect(await auditRows(ws)).toEqual([]);
-    } else {
-      expect(answer.status).toBe(200);
-      expect(await policyRows(ws)).toHaveLength(1);
-    }
-  });
-
-  it("turning the override on later without a fresh step-up is refused and the stored policy and audit trail are unchanged", async () => {
-    await freshWorkspace();
-    expect((await send(user("admin"), "PUT", policyPath(ws), policyBody(false))).status).toBe(200);
-    const before = await auditRows(ws);
-    await setStepUp(true);
-    const refused = await send(user("admin"), "PUT", policyPath(ws), {
-      ...policyBody(true),
-      expected_version: 1,
-    });
-    expect([refused.status, await errorOf(refused)]).toEqual([403, "step_up_required"]);
-    expect(await policyRows(ws)).toEqual([{ id: expect.any(String), version: 1 }]);
-    expect(
-      await fx.admin(
-        async (client) =>
-          (
-            await client.query(
-              "SELECT allow_owner_override FROM app.approval_policies WHERE workspace_id = $1",
-              [ws],
-            )
-          ).rows,
-      ),
-    ).toEqual([{ allow_owner_override: false }]);
-    expect(await auditRows(ws)).toEqual(before);
-  });
-
-  it("with a fresh step-up the toggle saves and writes exactly one owner_override_changed row", async () => {
-    await freshWorkspace();
-    const saved = await send(user("admin"), "PUT", policyPath(ws), policyBody(true));
-    expect(saved.status).toBe(200);
-    expect(await policyRows(ws)).toHaveLength(1);
-    expect(await auditRows(ws)).toEqual(["approval.owner_override_changed"]);
-  });
-});
-
 describe("the audit row of each write", () => {
-  it("a save that leaves the override alone writes one policy_saved row, then one policy_deactivated row, with no member in the metadata", async () => {
+  it("a save writes one policy_saved row, then one policy_deactivated row, with no member in the metadata", async () => {
     await freshWorkspace();
     const first = await send(user("owner"), "PUT", policyPath(ws), policyBody());
     expect(first.status).toBe(200);
@@ -285,18 +231,6 @@ describe("the audit row of each write", () => {
     const text = JSON.stringify(metadata);
     expect(text).not.toContain(user("approver").id);
     expect(text).not.toContain("@");
-  });
-
-  it("turning the override off later writes one owner_override_changed row; a save that keeps it on writes policy_saved", async () => {
-    await freshWorkspace();
-    await send(user("owner"), "PUT", policyPath(ws), policyBody(true));
-    await send(user("owner"), "PUT", policyPath(ws), { ...policyBody(true), expected_version: 1 });
-    await send(user("owner"), "PUT", policyPath(ws), { ...policyBody(false), expected_version: 2 });
-    expect(await auditRows(ws)).toEqual([
-      "approval.owner_override_changed",
-      "approval.policy_saved",
-      "approval.owner_override_changed",
-    ]);
   });
 });
 
@@ -358,10 +292,11 @@ describe("what saving and turning off answer to a changed policy", () => {
     const off = (confirm: boolean) =>
       send(user("owner"), "POST", `${policyPath(ws)}/deactivate`, { expected_version: 1, confirm });
     const asked = await off(false);
-    expect(((await asked.json()) as { data: unknown }).data).toEqual({ waiting: 3, deactivated: false });
+    const before = { waiting: 3, drafted: 0, deactivated: false };
+    expect(((await asked.json()) as { data: unknown }).data).toEqual(before);
     expect(await auditRows(ws)).toEqual(["approval.policy_saved"]);
     const done = await off(true);
-    expect(((await done.json()) as { data: unknown }).data).toEqual({ waiting: 3, deactivated: true });
+    expect(((await done.json()) as { data: unknown }).data).toEqual({ ...before, deactivated: true });
     const read = await send(user("owner"), "GET", policyPath(ws));
     expect(((await read.json()) as { data: unknown }).data).toEqual({
       policy: null,

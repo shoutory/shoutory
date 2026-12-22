@@ -168,7 +168,6 @@ const decisionRow = z.object({
   decided_at: z.string(),
   name: z.string().nullable(),
   former_member: z.boolean(),
-  override: z.boolean(),
 });
 
 /** The detail route's answer, read by the request screen. */
@@ -199,7 +198,6 @@ export const requestAnswer = z.object({
   decide_reason: z.enum(DECIDE_REASONS).nullable(),
   undo_until: z.string().nullable(),
   can_withdraw: z.boolean(),
-  can_override: z.boolean(),
   variants: z.array(variantView),
 });
 export type RequestAnswer = z.infer<typeof requestAnswer>;

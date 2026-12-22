@@ -105,7 +105,6 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
     "withdrawn",
     "no_eligible_approver",
   ].map((name) => approval(name, { feeds: NOTIFY })),
-  approval("owner_override_used"),
   post("created", { subscribable: true }),
   post("scheduled", { subscribable: true }),
   post("partially_published", { subscribable: true }),

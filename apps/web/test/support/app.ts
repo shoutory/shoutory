@@ -157,7 +157,11 @@ export const builtInRoles = () =>
     member_count: 0,
     invitation_count: 0,
   }));
-function filledRow(row: Record<string, unknown>): Record<string, unknown> {
+// The server also says, for each member, whether they need approval and whether the caller may change that.
+const memberRow = (row: Record<string, unknown>) =>
+  "user_id" in row ? { needs_approval: false, switchable: false, ...row } : row;
+function filledRow(input: Record<string, unknown>): Record<string, unknown> {
+  const row = memberRow(input);
   const role = typeof row.role === "string" ? row.role : undefined;
   const invited = typeof row.role_key === "string" ? row.role_key : undefined;
   if (invited !== undefined && row.role_name === undefined)
@@ -231,6 +235,8 @@ export interface Api {
   acceptOrgInvitation?: Answer;
   changeRole?: Answer;
   removeMember?: Answer;
+  setNeedsApproval?: Answer;
+  approvalPolicy?: Answer;
   leave?: Answer;
   invite?: Answer;
   revokeInvitation?: Answer;
@@ -689,10 +695,17 @@ export const INVITATIONS = [
 function membersAnswers(api: Api, pathname: string, method: string): Answer | undefined {
   const base = "/api/v1/workspaces/w1";
   // A member or an invitation id in the path is any id: `*`.
-  const route = pathname.replace(/\/(members|invitations|roles)\/(?!me\/)[^/]+$/, "/$1/*");
+  const route = pathname.replace(
+    /\/(members|invitations|roles)\/(?!me\/)[^/]+(\/needs-approval)?$/,
+    "/$1/*$2",
+  );
   const answers: Record<string, Answer> = {
     [`${base}/members:GET`]: withCodes(api.members ?? (() => page(membersFor("admin")))),
     [`${base}/invitations:GET`]: withCodes(api.invitations ?? (() => page(INVITATIONS))),
+    [`${base}/members/*/needs-approval:PUT`]:
+      api.setNeedsApproval ?? (() => json({ data: { user_id: "u3", needs_approval: true } })),
+    [`${base}/approval-policy:GET`]:
+      api.approvalPolicy ?? (() => json({ data: { policy: null, approval_required: true } })),
     [`${base}/roles:GET`]: api.roles ?? (() => json({ data: builtInRoles() })),
     [`${base}/roles:POST`]:
       api.createRole ?? (() => json({ data: { id: "role-new", name: "New", permissions: [] } }, 201)),
@@ -1222,9 +1235,9 @@ export function pick(scope: ParentNode, label: string, option: string) {
   click(found);
 }
 
-export async function openMembers(role: string, api: Api = {}) {
+export async function openMembers(role: string, api: Api = {}, locale: "en" | "ar" = "en") {
   const stub = stubApi({ workspaces: roleOf(role), members: pageOf(membersFor(role)), ...api });
-  const opened = await openApp("/w/w1/settings/members");
+  const opened = await openApp("/w/w1/settings/members", locale);
   return { stub, ...opened };
 }
 

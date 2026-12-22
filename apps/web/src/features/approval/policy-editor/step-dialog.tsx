@@ -5,6 +5,7 @@ import { Checkbox } from "react-aria-components";
 import type { Loaded } from "../../../account/use-load";
 import type { Member } from "../../../settings/members";
 import { ROLES, type RoleRow, roleLabel, roleOptions } from "../../../settings/roles";
+import { Box } from "../../../ui/box";
 import { Button } from "../../../ui/button";
 import { Choice, Choices } from "../../../ui/choices";
 import { Dialog } from "../../../ui/dialog";
@@ -103,8 +104,9 @@ function ContactBoxes({
           data-contact={contact.id}
           isSelected={chosen.includes(contact.id)}
           onChange={(on) => onChange(on ? [...chosen, contact.id] : chosen.filter((id) => id !== contact.id))}
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
+          <Box />
           <DirText>{nameOf(contact.id)}</DirText>
         </Checkbox>
       ))}
@@ -206,8 +208,9 @@ function MemberBoxes({
             onChange={(on) =>
               onChange(on ? [...chosen, member.user_id] : chosen.filter((id) => id !== member.user_id))
             }
-            className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"
+            className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
           >
+            <Box />
             <DirText>{nameOf(member.user_id)}</DirText>
           </Checkbox>
         ))}

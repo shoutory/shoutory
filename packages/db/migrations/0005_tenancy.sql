@@ -226,6 +226,7 @@ DECLARE
   target record;
   org uuid;
   grants_ended jsonb;
+  marked boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'member_remove', true);
   IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user' THEN
@@ -249,10 +250,16 @@ BEGIN
       OR held <@ app.member_permissions(member_remove.workspace_id, member_remove.user_id)) THEN
     RAISE EXCEPTION 'member_remove: rank too low' USING ERRCODE = 'SH403';
   END IF;
+  -- Read while the row is there; the closing runs later, after the keys, which lock before requests.
+  marked := app.approval_marked(member_remove.workspace_id, member_remove.user_id);
   DELETE FROM app.workspace_members AS m WHERE m.id = target.id;
   PERFORM app.api_keys_revoke_orphaned(member_remove.user_id, member_remove.workspace_id);
   grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
     FROM app.revoke_member_oauth_grants(member_remove.user_id, member_remove.workspace_id, NULL) AS r);
+  IF marked THEN
+    PERFORM app.marked_stop_sources(ARRAY[member_remove.workspace_id], member_remove.user_id);
+    PERFORM app.marked_close_open_requests(ARRAY[member_remove.workspace_id], member_remove.user_id);
+  END IF;
   PERFORM app.agent_close_open_requests(ARRAY[member_remove.workspace_id], member_remove.user_id);
   PERFORM app.approval_recheck_deciders(member_remove.workspace_id);
   SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = member_remove.workspace_id;
@@ -332,6 +339,49 @@ END
 $$;
 
 ALTER FUNCTION app.member_role_set(workspace_id uuid, user_id uuid, role_key text, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  target record;
+  org uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'member_needs_approval_set', true);
+  IF caller IS NULL OR app.principal_kind() IS DISTINCT FROM 'user'
+     OR member_needs_approval_set.needs_approval IS NULL THEN
+    RAISE EXCEPTION 'member_needs_approval_set: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM app.tenancy_enter('member_needs_approval_set', member_needs_approval_set.workspace_id, caller, 4);
+  -- Rank alone would let a custom role through.
+  IF NOT (app.admin_codes() <@ app.member_permissions(member_needs_approval_set.workspace_id, caller)) THEN
+    RAISE EXCEPTION 'member_needs_approval_set: refused' USING ERRCODE = 'SH403';
+  END IF;
+  SELECT m.id, m.needs_approval INTO target FROM app.workspace_members AS m
+    WHERE m.workspace_id = member_needs_approval_set.workspace_id AND m.user_id = member_needs_approval_set.user_id;
+  IF target.id IS NULL THEN RAISE EXCEPTION 'member_needs_approval_set: refused' USING ERRCODE = '42501'; END IF;
+  IF app.admin_codes()
+     <@ app.member_permissions(member_needs_approval_set.workspace_id, member_needs_approval_set.user_id) THEN
+    RAISE EXCEPTION 'member_needs_approval_set: an Owner or Admin never needs approval' USING ERRCODE = 'SH403';
+  END IF;
+  IF target.needs_approval IS DISTINCT FROM member_needs_approval_set.needs_approval THEN
+    UPDATE app.workspace_members AS m SET needs_approval = member_needs_approval_set.needs_approval
+      WHERE m.id = target.id;
+    PERFORM app.approval_recheck_deciders(member_needs_approval_set.workspace_id);
+    SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = member_needs_approval_set.workspace_id;
+    PERFORM app.audit_append(member_needs_approval_set.workspace_id, org, 'user', caller::text,
+      'member.approval_requirement_changed', 'member', member_needs_approval_set.user_id::text,
+      member_needs_approval_set.request_id, member_needs_approval_set.ip_hmac,
+      jsonb_build_object('from', target.needs_approval, 'to', member_needs_approval_set.needs_approval));
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.my_organizations(lim integer, after uuid) RETURNS TABLE(organization_id uuid, name text, slug text, type text, org_role text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -753,6 +803,12 @@ BEGIN
   PERFORM app.api_keys_revoke_all(organization_member_remove.user_id, organization_member_remove.organization_id);
   grants_ended := (SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)
     FROM app.revoke_member_oauth_grants(organization_member_remove.user_id, NULL, organization_member_remove.organization_id) AS r);
+  PERFORM app.marked_stop_sources(
+    ARRAY(SELECT s FROM unnest(spaces) AS s WHERE app.approval_marked(s, organization_member_remove.user_id)),
+    organization_member_remove.user_id);
+  PERFORM app.marked_close_open_requests(
+    ARRAY(SELECT s FROM unnest(spaces) AS s WHERE app.approval_marked(s, organization_member_remove.user_id)),
+    organization_member_remove.user_id);
   PERFORM app.agent_close_open_requests(spaces, organization_member_remove.user_id);
   -- In each workspace the person leaves exactly as a workspace removal or a leave does: the row goes, the open
   -- requests ask again whether their step still has someone, and the workspace's own log records it.
@@ -1860,7 +1916,9 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
   provider record;
   current_row record;
+  mapped text;
   target text;
+  space uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'sso_membership_apply', true);
   SELECT p.organization_id, p.admin_mapping_enabled INTO provider FROM app.sso_providers AS p
@@ -1874,20 +1932,32 @@ BEGIN
   INSERT INTO app.organization_members (organization_id, user_id, org_role)
     VALUES (provider.organization_id, sso_membership_apply.user_id, 'member')
     ON CONFLICT ON CONSTRAINT organization_members_pkey DO NOTHING;
+  SELECT g.role_key INTO mapped FROM app.sso_group_mappings AS g
+    WHERE g.organization_id = provider.organization_id
+      AND g.idp_group = ANY (coalesce(sso_membership_apply.groups, ARRAY[]::text[]))
+      AND (g.role_key <> 'admin' OR provider.admin_mapping_enabled)
+    ORDER BY CASE g.role_key WHEN 'admin' THEN 3 WHEN 'billing' THEN 2 ELSE 1 END DESC LIMIT 1;
+  mapped := coalesce(mapped, 'member');
+  -- Losing the Admin role can leave a request with nobody to decide it, and a removal from the organization takes the
+  -- organization before the member, so this does too.
+  IF mapped <> 'admin' AND EXISTS (SELECT 1 FROM app.organization_members AS m
+      WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id
+        AND m.org_role = 'admin' AND NOT m.org_role_manual) THEN
+    PERFORM 1 FROM app.organizations AS o WHERE o.id = provider.organization_id FOR NO KEY UPDATE;
+  END IF;
   SELECT m.org_role, m.org_role_manual INTO current_row FROM app.organization_members AS m
     WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id FOR UPDATE;
-  IF current_row.org_role = 'owner' OR current_row.org_role_manual THEN
-    target := current_row.org_role;
-  ELSE
-    SELECT g.role_key INTO target FROM app.sso_group_mappings AS g
-      WHERE g.organization_id = provider.organization_id
-        AND g.idp_group = ANY (coalesce(sso_membership_apply.groups, ARRAY[]::text[]))
-        AND (g.role_key <> 'admin' OR provider.admin_mapping_enabled)
-      ORDER BY CASE g.role_key WHEN 'admin' THEN 3 WHEN 'billing' THEN 2 ELSE 1 END DESC LIMIT 1;
-    target := coalesce(target, 'member');
+  target := CASE WHEN current_row.org_role = 'owner' OR current_row.org_role_manual THEN current_row.org_role
+    ELSE mapped END;
+  IF target IS DISTINCT FROM current_row.org_role THEN
     UPDATE app.organization_members AS m SET org_role = target
-      WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id
-        AND m.org_role IS DISTINCT FROM target;
+      WHERE m.organization_id = provider.organization_id AND m.user_id = sso_membership_apply.user_id;
+    IF current_row.org_role = 'admin' THEN
+      FOR space IN SELECT w.id FROM app.workspaces AS w
+          WHERE w.organization_id = provider.organization_id ORDER BY w.id LOOP
+        PERFORM app.approval_recheck_deciders(space);
+      END LOOP;
+    END IF;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -2861,6 +2931,7 @@ CREATE TABLE app.workspace_members (
     user_id uuid NOT NULL,
     role_id uuid NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
+    needs_approval boolean DEFAULT false NOT NULL,
     CONSTRAINT workspace_members_status_check CHECK ((status = ANY (ARRAY['active'::text, 'suspended'::text])))
 );
 
@@ -3206,6 +3277,9 @@ GRANT ALL ON FUNCTION app.member_remove(workspace_id uuid, user_id uuid, request
 REVOKE ALL ON FUNCTION app.member_role_set(workspace_id uuid, user_id uuid, role_key text, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.member_role_set(workspace_id uuid, user_id uuid, role_key text, request_id text, ip_hmac bytea) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.member_needs_approval_set(workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea) TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.my_organizations(lim integer, after uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.my_organizations(lim integer, after uuid) TO shoutory_app;
 
@@ -3538,6 +3612,8 @@ GRANT SELECT ON TABLE app.workspace_members TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.workspace_members TO shoutory_definer;
 
 GRANT UPDATE(role_id) ON TABLE app.workspace_members TO shoutory_definer;
+
+GRANT UPDATE(needs_approval) ON TABLE app.workspace_members TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.workspaces TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.workspaces TO shoutory_definer;

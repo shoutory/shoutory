@@ -150,10 +150,7 @@ async function waiting(): Promise<string> {
     ).rows[0]?.id as string | undefined;
     if (policy === undefined) {
       policy = (
-        await c.query(
-          "INSERT INTO app.approval_policies (workspace_id, allow_owner_override) VALUES ($1, false) RETURNING id",
-          [w.ws],
-        )
+        await c.query("INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id", [w.ws])
       ).rows[0].id as string;
       const step = (
         await c.query(

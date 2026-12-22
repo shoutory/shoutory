@@ -188,7 +188,7 @@ describe("a role in use or archived", () => {
     );
     const named = await t.exec(
       owner,
-      "SELECT * FROM app.save_approval_policy($1, NULL, false, true, NULL, $2::jsonb)",
+      "SELECT * FROM app.save_approval_policy($1, NULL, true, NULL, $2::jsonb)",
       [h.ws, JSON.stringify([{ kind: "role", min_approvals: 1, role_key: h.role.key }])],
     );
     expect([assigned.error?.code, invited.error?.code, named.error?.code]).toEqual([
@@ -201,7 +201,7 @@ describe("a role in use or archived", () => {
 });
 
 describe("a policy step may name an eligible custom role of the workspace", () => {
-  const SAVE = "SELECT * FROM app.save_approval_policy($1, NULL, false, true, NULL, $2::jsonb)";
+  const SAVE = "SELECT * FROM app.save_approval_policy($1, NULL, true, NULL, $2::jsonb)";
   it.each(ROLES)("a step naming a role holding %s is saved: %s", async (_title, codes, eligible) => {
     const h = await t.admin(async (client) => {
       const ws = await freshWorkspace(client);

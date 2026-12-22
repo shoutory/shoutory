@@ -7,6 +7,7 @@ import { type ZodType, z } from "zod";
 import { useLoad } from "../../account/use-load";
 import { ApiError, request } from "../../http/client";
 import { useOnline } from "../../shell/offline-banner";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -145,8 +146,9 @@ function LabelPicker({
             if (unavailable) return;
             onChange(on ? [...chosen, label.id] : chosen.filter((id) => id !== label.id));
           }}
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
+          <Box />
           <ColourDot colour={label.colour} />
           <bdi dir="auto">{label.name}</bdi>
         </Checkbox>

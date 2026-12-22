@@ -71,7 +71,14 @@ const review = (n: number, over: { status?: string; moves?: unknown[] } = {}) =>
     targets: [target(n, { schedule_state: "needs_approval", actions: ["unschedule"] })],
     ...over,
   }),
-  approval: { request_id: `req-${n}`, step: 2, step_count: 3, stale: false, can_withdraw: true },
+  approval: {
+    request_id: `req-${n}`,
+    kind: "publish",
+    step: 2,
+    step_count: 3,
+    stale: false,
+    can_withdraw: true,
+  },
 });
 
 type Cards = Partial<Record<string, unknown[]>>;
@@ -316,11 +323,28 @@ describe("what a card shows", () => {
     expect(byId(host, "board-stale")).not.toBeNull();
     click(byId(host, "board-withdraw") as HTMLElement);
     await settle();
-    expect(byId(document.body, "board-withdraw-impact")?.textContent).toContain("stays in review");
+    expect(byId(document.body, "board-withdraw-impact")?.textContent).toContain("goes back to draft");
     click(byId(document.body, "board-withdraw-confirm") as HTMLElement);
     await settle();
     expect(callsTo(stub, "/approval-requests/req-1/withdraw")).toHaveLength(1);
     expect(boardCalls(stub).filter((one) => one === "in_review")).toHaveLength(2);
+  });
+
+  // What the request asks for decides the words, not the post's status: the last row's post still has a scheduled channel.
+  it.each([
+    ["publish", "in_review", "goes back to draft"],
+    ["budget", "in_review", "goes back to draft"],
+    ["edit", "published", "the published post stays as it is"],
+    ["delete", "partially_published", "the published post stays as it is"],
+    ["edit", "scheduled", "the published post stays as it is"],
+  ])("Withdraw of a %s request on a %s card says %s", async (kind, status, words) => {
+    const asked = review(1, { status });
+    const { host } = await visit({
+      board: board({ in_review: [{ ...asked, approval: { ...asked.approval, kind } }] }, true),
+    });
+    click(byId(host, "board-withdraw") as HTMLElement);
+    await settle();
+    expect(byId(document.body, "board-withdraw-impact")?.textContent).toContain(words);
   });
 });
 

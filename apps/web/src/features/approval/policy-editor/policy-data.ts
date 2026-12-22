@@ -39,7 +39,6 @@ export interface DraftStep {
   min_approvals: number;
 }
 export interface Draft {
-  allow_owner_override: boolean;
   deletes_need_approval: boolean;
   origins: ApprovalOrigin[];
   steps: DraftStep[];
@@ -55,14 +54,12 @@ export const newStep = (): DraftStep => ({
 });
 
 export const startDraft = (): Draft => ({
-  allow_owner_override: false,
   deletes_need_approval: true,
   origins: [...APPROVAL_ORIGINS],
   steps: [newStep()],
 });
 
 export const draftOf = (policy: Policy): Draft => ({
-  allow_owner_override: policy.allow_owner_override,
   deletes_need_approval: policy.deletes_need_approval,
   origins: [...(policy.covered_origins ?? APPROVAL_ORIGINS)],
   steps: policy.steps.map((step) => ({
@@ -122,7 +119,6 @@ function stepOf(step: DraftStep): ApprovalStep {
 /** Every origin ticked is sent as null, so an origin added later is covered too. */
 export const bodyOf = (draft: Draft, expectedVersion: number | null): ApprovalPolicyInput => ({
   expected_version: expectedVersion,
-  allow_owner_override: draft.allow_owner_override,
   deletes_need_approval: draft.deletes_need_approval,
   covered_origins:
     draft.origins.length === APPROVAL_ORIGINS.length

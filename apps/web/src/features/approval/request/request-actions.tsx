@@ -23,7 +23,7 @@ import { useReasonWord, useRefusalWord } from "../approval-words";
 // that lost a race (someone decided first, the request closed) is told as such and the screen reads the request again.
 const anyAnswer = z.unknown();
 const budgetAnswer = z.object({ outcome: z.enum(["approved", "rejected"]) });
-type Act = "approve" | "request_changes" | "reject" | "undo" | "withdraw" | "override";
+type Act = "approve" | "request_changes" | "reject" | "undo" | "withdraw";
 
 interface Props {
   ws: string;
@@ -32,7 +32,7 @@ interface Props {
   onDone: (said: ReactNode, changed: boolean) => void;
 }
 
-type Done = DecideAnswer["outcome"] | "override" | "undo" | "withdraw";
+type Done = DecideAnswer["outcome"] | "undo" | "withdraw";
 
 // The call of one action; its answer names what to tell the person.
 async function send(
@@ -61,11 +61,6 @@ async function send(
     });
     return answer.outcome;
   }
-  if (act === "override") {
-    const body = { reason: note ?? "" };
-    await stepUp(() => request(anyAnswer, `${base}/override`, { method: "POST", body }));
-    return act;
-  }
   await request(anyAnswer, `${base}/${act}`, { method: "POST" });
   return act;
 }
@@ -91,10 +86,6 @@ function useSaid(view: RequestAnswer): (done: Done) => string {
       stale_version: t({
         id: "approval.done.stale",
         message: "This post changed after it was submitted, so nothing was recorded. Review the new version.",
-      }),
-      override: t({
-        id: "approval.done.override",
-        message: "Approved without the approvers. Your reason is on the record.",
       }),
       undo: t({
         id: "approval.done.undo",
@@ -157,7 +148,7 @@ function Failure({ error }: { error: ApiError }) {
 }
 
 type DialogSpec = {
-  act: "request_changes" | "reject" | "undo" | "withdraw" | "override";
+  act: "request_changes" | "reject" | "undo" | "withdraw";
   title: ReactNode;
   impact: ReactNode;
   confirm: ReactNode;
@@ -212,25 +203,18 @@ function useSpecs(view: RequestAnswer): Record<DialogSpec["act"], DialogSpec> {
     withdraw: {
       act: "withdraw",
       title: <Trans id="approval.withdraw.title">Withdraw this request</Trans>,
-      impact: (
-        <Trans id="approval.withdraw.impact">
-          The request closes and the post is not published. It needs a new request before it can go out.
-          Nothing is deleted.
-        </Trans>
-      ),
+      impact:
+        view.kind === "edit" || view.kind === "delete" ? (
+          <Trans id="approval.withdraw.impact_change">
+            The request closes and the published post stays as it is. Nothing is deleted.
+          </Trans>
+        ) : (
+          <Trans id="approval.withdraw.impact">
+            The request closes and the post goes back to draft, unpublished. It needs a new request before it
+            can go out. Nothing is deleted.
+          </Trans>
+        ),
       confirm: <Trans id="approval.withdraw.confirm">Withdraw</Trans>,
-    },
-    override: {
-      act: "override",
-      title: <Trans id="approval.override.title">Publish without approval</Trans>,
-      impact: (
-        <Trans id="approval.override.impact">
-          This approves the request for the approvers and lets the post go out at its time. Your name and your
-          reason stay on the record. You will be asked for your password or code again.
-        </Trans>
-      ),
-      confirm: <Trans id="approval.override.confirm">Publish without approval</Trans>,
-      field: t({ id: "approval.override.reason", message: "Reason" }),
     },
   };
 }
@@ -318,11 +302,6 @@ export function ActionBar(props: Props) {
         {view.can_withdraw ? (
           <Button data-testid="approval-withdraw" onPress={() => setOpen("withdraw")} {...gate(true)}>
             <Trans id="approval.withdraw.button">Withdraw request</Trans>
-          </Button>
-        ) : null}
-        {view.can_override ? (
-          <Button data-testid="approval-override" onPress={() => setOpen("override")} {...gate(true)}>
-            <Trans id="approval.override.button">Publish without approval</Trans>
           </Button>
         ) : null}
       </div>

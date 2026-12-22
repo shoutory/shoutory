@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { approvalDb, FACTS, IP, LEDGER, requestId } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantGrant,
   plantPolicy,
   plantPost,
@@ -33,7 +34,7 @@ interface Options {
   kind?: string;
   state?: string;
   requestedBy?: string;
-  override?: boolean;
+  marked?: true | undefined;
 }
 // A workspace of its own with one request on a post written by `author`.
 async function home(o: Options = {}): Promise<Home> {
@@ -41,7 +42,6 @@ async function home(o: Options = {}): Promise<Home> {
     const ws = await freshWorkspace(client);
     const { policy, plan } = await plantPolicy(client, ws, {
       steps: o.plan ?? APPROVERS,
-      override: o.override ?? false,
     });
     const kind = o.kind ?? "publish";
     const planted = await plantPost(client, ws, {
@@ -56,6 +56,7 @@ async function home(o: Options = {}): Promise<Home> {
       ...(o.state === undefined ? {} : { state: o.state }),
       ...(o.requestedBy === undefined ? {} : { requestedBy: o.requestedBy }),
     });
+    if (o.marked) await markNeedsApproval(client, ws, o.author ?? U.editor);
     return { ws, request, post: planted.post, variant: planted.variants[0] as string };
   });
 }
@@ -64,7 +65,6 @@ interface View {
   stale: boolean;
   successor_request_id: string | null;
   can_withdraw: boolean;
-  can_override: boolean;
   steps: { approvers: { name: string | null; former_member: boolean }[] }[];
 }
 const viewOf = async (who: string, h: Home, request = h.request): Promise<View> => {
@@ -82,6 +82,7 @@ interface InboxRow {
   plan: Step[];
   listed: boolean;
   author?: string;
+  marked?: true;
   decided?: true;
 }
 const INBOX_ROWS: InboxRow[] = [
@@ -104,6 +105,7 @@ const INBOX_ROWS: InboxRow[] = [
     name: "the Editor who wrote the post",
     who: U.editor,
     plan: member([U.editor, U.approver]),
+    marked: true,
     listed: false,
   },
   {
@@ -111,6 +113,7 @@ const INBOX_ROWS: InboxRow[] = [
     who: U.approver,
     plan: APPROVERS,
     author: U.approver,
+    marked: true,
     listed: false,
   },
   { name: "an Editor outside the step", who: U.editor, plan: APPROVERS, author: U.owner, listed: false },
@@ -133,8 +136,8 @@ const INBOX_ROWS: InboxRow[] = [
 ];
 
 describe("approval_inbox lists only requests the caller may decide now, never one they wrote, already decided this cycle, or from another workspace", () => {
-  it.each(INBOX_ROWS)("$name: listed is $listed", async ({ who, plan, author, decided, listed }) => {
-    const h = await home({ plan, author });
+  it.each(INBOX_ROWS)("$name: listed is $listed", async ({ who, plan, author, marked, decided, listed }) => {
+    const h = await home({ plan, author, marked });
     if (decided) {
       await t.rows(
         `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
@@ -265,34 +268,26 @@ describe("the view shows a removed member as former member and returns no email 
   });
 });
 
-describe("the view offers withdraw only to the requester, an Owner or an Admin, and override only to an Owner when the policy allows it", () => {
+describe("the view offers withdraw only to the requester, an Owner or an Admin", () => {
   type Seat = "owner" | "admin" | "editor" | "approver";
-  const ROWS: {
-    who: Seat;
-    by: Seat;
-    state: string;
-    override: boolean;
-    withdraw: boolean;
-    over: boolean;
-  }[] = [
-    { who: "editor", by: "editor", state: "open", override: true, withdraw: true, over: false },
-    { who: "approver", by: "approver", state: "open", override: true, withdraw: true, over: false },
-    { who: "editor", by: "approver", state: "open", override: true, withdraw: false, over: false },
-    { who: "approver", by: "editor", state: "open", override: true, withdraw: false, over: false },
-    { who: "owner", by: "editor", state: "open", override: true, withdraw: true, over: true },
-    { who: "owner", by: "editor", state: "open", override: false, withdraw: true, over: false },
-    { who: "admin", by: "editor", state: "open", override: true, withdraw: true, over: false },
-    { who: "owner", by: "editor", state: "changes_requested", override: true, withdraw: true, over: false },
-    { who: "owner", by: "editor", state: "approved", override: true, withdraw: false, over: false },
-    { who: "owner", by: "editor", state: "withdrawn", override: true, withdraw: false, over: false },
-    { who: "editor", by: "editor", state: "approved", override: true, withdraw: false, over: false },
+  const ROWS: { who: Seat; by: Seat; state: string; withdraw: boolean }[] = [
+    { who: "editor", by: "editor", state: "open", withdraw: true },
+    { who: "approver", by: "approver", state: "open", withdraw: true },
+    { who: "editor", by: "approver", state: "open", withdraw: false },
+    { who: "approver", by: "editor", state: "open", withdraw: false },
+    { who: "owner", by: "editor", state: "open", withdraw: true },
+    { who: "admin", by: "editor", state: "open", withdraw: true },
+    { who: "owner", by: "editor", state: "changes_requested", withdraw: true },
+    { who: "owner", by: "editor", state: "approved", withdraw: false },
+    { who: "owner", by: "editor", state: "withdrawn", withdraw: false },
+    { who: "editor", by: "editor", state: "approved", withdraw: false },
   ];
   it.each(ROWS)(
-    "$who asks about a request by $by in state $state, override $override: withdraw $withdraw, override $over",
-    async ({ who, by, state, override, withdraw, over }) => {
-      const h = await home({ state, requestedBy: U[by], override, author: U.viewer });
+    "$who asks about a request by $by in state $state: withdraw $withdraw",
+    async ({ who, by, state, withdraw }) => {
+      const h = await home({ state, requestedBy: U[by], author: U.viewer });
       const view = await viewOf(U[who], h);
-      expect([view.can_withdraw, view.can_override]).toEqual([withdraw, over]);
+      expect(view.can_withdraw).toBe(withdraw);
       expect(JSON.stringify(view)).not.toContain(U[by]);
     },
   );
@@ -311,6 +306,7 @@ interface Row {
   who: string;
   plan?: Step[];
   author?: string;
+  marked?: true;
   state?: string;
   decided?: true;
   moved?: true;
@@ -344,6 +340,7 @@ const ROWS: Row[] = [
     name: "the author of the post",
     who: U.approver,
     author: U.approver,
+    marked: true,
     reason: "own_post",
     refusal: ["SH403", "self_approval_forbidden"],
   },
@@ -381,6 +378,7 @@ const ROWS: Row[] = [
     name: "the author after the target moved",
     who: U.approver,
     author: U.approver,
+    marked: true,
     moved: true,
     reason: "own_post",
     refusal: ["SH403", "self_approval_forbidden"],
@@ -392,6 +390,7 @@ describe("the view and the decision agree on who may decide, and on the reason w
     const h = await home({
       plan: row.plan ?? APPROVERS,
       author: row.author,
+      marked: row.marked,
       ...(row.state === undefined ? {} : { state: row.state }),
     });
     if (row.decided) {
@@ -518,6 +517,135 @@ describe("undo_until is set only while the decider may still undo, and the undo 
   it("another member never sees an undo_until", async () => {
     const h = await approvedAgo(2, false);
     expect(((await viewOf(U.admin, h)) as View & { undo_until: string | null }).undo_until).toBeNull();
+  });
+});
+
+type Person = "owner" | "admin" | "editor" | "approver";
+interface Deciding {
+  title: string;
+  author: Person;
+  versionBy?: Person;
+  askedBy?: Person;
+  kind?: "edit" | "delete";
+  marked?: Person[];
+  decider: Person;
+  may: boolean;
+}
+const DECIDERS: Deciding[] = [
+  { title: "an unmarked author, their own post", author: "editor", decider: "editor", may: true },
+  {
+    title: "a marked author, their own post",
+    author: "editor",
+    marked: ["editor"],
+    decider: "editor",
+    may: false,
+  },
+  {
+    title: "a marked author, another person",
+    author: "editor",
+    marked: ["editor"],
+    decider: "approver",
+    may: true,
+  },
+  {
+    title: "a marked Owner, their own post",
+    author: "owner",
+    marked: ["owner"],
+    decider: "owner",
+    may: true,
+  },
+  {
+    title: "a marked Admin, their own post",
+    author: "admin",
+    marked: ["admin"],
+    decider: "admin",
+    may: true,
+  },
+  {
+    title: "the marked writer of the version",
+    author: "editor",
+    versionBy: "approver",
+    marked: ["approver"],
+    decider: "approver",
+    may: false,
+  },
+  {
+    title: "the unmarked author of a version a marked person wrote",
+    author: "editor",
+    versionBy: "approver",
+    marked: ["approver"],
+    decider: "editor",
+    may: true,
+  },
+  {
+    title: "an unmarked editor of a marked author's post",
+    author: "editor",
+    versionBy: "approver",
+    marked: ["editor"],
+    decider: "approver",
+    may: true,
+  },
+  {
+    title: "the marked person who asks for an edit",
+    author: "owner",
+    askedBy: "approver",
+    kind: "edit",
+    marked: ["approver"],
+    decider: "approver",
+    may: false,
+  },
+  {
+    title: "the unmarked author who asks for a delete",
+    author: "editor",
+    askedBy: "editor",
+    kind: "delete",
+    decider: "editor",
+    may: true,
+  },
+];
+
+async function deciding(row: Deciding): Promise<Home> {
+  return t.admin(async (client) => {
+    const ws = await freshWorkspace(client);
+    const { policy, plan } = await plantPolicy(client, ws, { steps: member([U[row.decider]]) });
+    const planted = await plantPost(client, ws, {
+      author: U[row.author],
+      editedBy: U[row.versionBy ?? row.author],
+      state: row.kind ? "scheduled" : "needs_approval",
+    });
+    const request = await plantRequest(client, ws, {
+      planted,
+      policy,
+      plan,
+      ...(row.kind ? { kind: row.kind } : {}),
+      requestedBy: U[row.askedBy ?? row.author],
+    });
+    await markNeedsApproval(client, ws, ...(row.marked ?? []).map((name) => U[name]));
+    return { ws, request, post: planted.post, variant: planted.variants[0] as string };
+  });
+}
+
+describe("who may decide is the same at every place that asks", () => {
+  it.each(DECIDERS)("$title: may is $may", async (row) => {
+    const h = await deciding(row);
+    const as = seat(U[row.decider], h.ws);
+    const inbox = await t.exec(as, INBOX, [h.ws]);
+    const count = await t.exec(as, "SELECT app.approval_decidable_count($1) AS n", [h.ws]);
+    const all = await t.exec(as, "SELECT * FROM app.approval_open_all(NULL::jsonb, 50)");
+    const view = (await viewOf(U[row.decider], h)) as View & { can_decide: boolean };
+    expect({
+      inbox: inbox.rows.length,
+      count: count.rows[0]?.n,
+      all: all.rows.map((r) => r.may_decide),
+      view: view.can_decide,
+    }).toEqual({ inbox: row.may ? 1 : 0, count: row.may ? 1 : 0, all: [row.may], view: row.may });
+    if (row.kind && row.may) return;
+    const decided = await t.exec(
+      as,
+      "SELECT * FROM app.decide_approval_step($1, $2, 'approve', NULL, $3::jsonb, $4, $5)",
+      [h.ws, h.request, FACTS, requestId(), IP],
+    );
+    expect(decided.error?.message).toBe(row.may ? undefined : "approval: self_approval_forbidden");
   });
 });
 

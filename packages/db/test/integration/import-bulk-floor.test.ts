@@ -422,7 +422,7 @@ describe("a bulk claim", () => {
        SELECT $1, $3, ($4::timestamptz[])[n], id FROM numbered`,
       [WA, U.editor, queue, candidates.slice(0, 150)],
     );
-    await admin((client) => coverWorkspace(client, WA));
+    await admin((client) => coverWorkspace(client, WA, U.editor));
     try {
       const job = await stage("far-slot", 1);
       await setState(job, "committing");

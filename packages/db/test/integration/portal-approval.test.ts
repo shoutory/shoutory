@@ -5,6 +5,7 @@ import type { TenantCtx } from "../../src/context/with-tenant.js";
 import { approvalDb, FACTS, IP, requestId } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantChannel,
   plantPolicy,
   plantPost,
@@ -247,40 +248,6 @@ describe("decisions racing", () => {
   );
 });
 
-describe("a portal decision against an Owner override", () => {
-  const OVERRIDE = "SELECT app.owner_override_publish($1, $2, $3, $4::jsonb, $5, $6)";
-
-  it.each(["override first", "decide first"])(
-    "%s: the one request lock decides who approves and the other finds the request closed",
-    async (order) => {
-      const h = await home("portal");
-      const allow = "UPDATE app.approval_policies SET allow_owner_override = true WHERE workspace_id = $1";
-      await t.admin((client) => client.query(allow, [h.ws]));
-      const portal = await openPortalTx(t.pool("app"), (h.deciders[0] as Home["deciders"][number]).ctx);
-      const owner = await openTx(t.pool("app"), seat(U.owner, h.ws));
-      const call = decideCall(h, "approve", null);
-      const reason = "client asked for it before the embargo";
-      const overrideParams = [h.ws, h.request, reason, FACTS, requestId(), IP];
-      const write = (client: PoolClient) =>
-        client === portal ? client.query(call.sql, call.params) : client.query(OVERRIDE, overrideParams);
-      const [first, second] = order === "override first" ? [owner, portal] : [portal, owner];
-      const raced = await holdThenRace(t.rows, first, second, (client) => write(client));
-      const error = raced.secondError as { code?: string; message?: string } | undefined;
-      const states = await t.rows("SELECT state FROM app.approval_requests WHERE id = $1", [h.request]);
-      const kinds = await t.rows("SELECT decider_kind FROM app.approval_decisions WHERE request_id = $1", [
-        h.request,
-      ]);
-      expect([error?.code, states[0]?.state, kinds.map((row) => row.decider_kind)]).toEqual([
-        "SH409",
-        "approved",
-        [order === "override first" ? "member" : "portal"],
-      ]);
-      // A request the override approved reads as decided to the contact; the override finds a decided request closed.
-      expect(error?.message).toContain(order === "override first" ? "already_decided" : "request_not_open");
-    },
-  );
-});
-
 interface Scope {
   ws: string;
   contact: string;
@@ -294,6 +261,7 @@ async function scopeWorld(withGrant: boolean): Promise<Scope> {
     const contact = await plantContact(client, ws);
     await plantChannel(client, ws);
     await plantPortalPolicy(client, ws, [contact]);
+    await markNeedsApproval(client, ws, U.editor);
     const planted = await plantPost(client, ws, { state: "draft" });
     const grant = withGrant
       ? (await plantGrant(client, ws, contact, { scope: "workspace_review_scope" })).grant

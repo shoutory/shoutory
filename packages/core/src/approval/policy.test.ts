@@ -13,7 +13,6 @@ const ids = (count: number) =>
 const portal = (list: string[], min = 1) => ({ kind: "portal", min_approvals: min, contact_ids: list });
 const policy = (overrides: Record<string, unknown>) => ({
   expected_version: null,
-  allow_owner_override: false,
   deletes_need_approval: true,
   covered_origins: null,
   steps: [members([A])],

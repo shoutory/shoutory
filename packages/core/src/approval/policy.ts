@@ -48,7 +48,6 @@ export type ApprovalStep = z.infer<typeof approvalStepSchema>;
 export const approvalPolicyInput = z
   .object({
     expected_version: z.number().int().min(1).nullable(),
-    allow_owner_override: z.boolean(),
     deletes_need_approval: z.boolean(),
     covered_origins: z
       .array(z.enum(APPROVAL_ORIGINS))
@@ -66,7 +65,6 @@ export const approvalPolicyAnswer = z.object({
     .object({
       id: z.string(),
       version: z.number().int(),
-      allow_owner_override: z.boolean(),
       deletes_need_approval: z.boolean(),
       covered_origins: z.array(z.enum(APPROVAL_ORIGINS)).nullable(),
       updated_at: z.string(),
@@ -88,6 +86,7 @@ export const approvalPolicyAnswer = z.object({
 /** What turning the policy off answers: the posts that were waiting, and whether it is now off. */
 export const approvalTurnOffAnswer = z.object({
   waiting: z.number().int().min(0),
+  drafted: z.number().int().min(0),
   deactivated: z.boolean(),
 });
 

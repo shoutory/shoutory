@@ -136,7 +136,7 @@ BEGIN
       SELECT coalesce(array_agg(u.id ORDER BY u.ord), '{}') INTO need_ids
         FROM unnest(work) WITH ORDINALITY AS u (id, ord)
           JOIN app.post_variants AS v ON v.id = u.id
-        WHERE app.post_needs_approval(v.workspace_id, v.post_id);
+        WHERE app.approval_needs_grant(v.workspace_id, v.id, 'publish');
       FOR r IN
         SELECT v.id AS vid, v.workspace_id AS ws, v.frozen_version_id FROM unnest(need_ids) WITH ORDINALITY AS u (id, ord)
           JOIN app.post_variants AS v ON v.id = u.id ORDER BY u.ord
@@ -206,7 +206,7 @@ BEGIN
       IF EXISTS (SELECT 1 FROM app.operations AS o
           JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
           WHERE o.id = ANY (new_ops) AND o.approval_grant_id IS NULL
-            AND app.post_needs_approval(v.workspace_id, v.post_id)) THEN
+            AND app.approval_needs_grant(v.workspace_id, v.id, 'publish')) THEN
         RAISE EXCEPTION 'approval: grant_required' USING ERRCODE = 'SH409';
       END IF;
       FOR r IN
@@ -713,7 +713,7 @@ BEGIN
       WHERE v.workspace_id = p_ws AND v.id = p_variant AND v.publish_now
       RETURNING true INTO first_now;
   END IF;
-  PERFORM app.approval_take_grant(p_ws, p_variant, p_kind, p_version, p_part, p_grant);
+  PERFORM app.approval_take_grant(p_ws, p_variant, p_kind, p_version, p_part, p_grant, p_requested_by);
   SELECT w.lateness_tolerance, w.organization_id INTO tolerance, org FROM app.workspaces AS w WHERE w.id = p_ws;
   SELECT c.connection_state INTO ch FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id = p_channel FOR SHARE;
   IF p_missed THEN
@@ -1778,65 +1778,6 @@ END
 $$;
 
 ALTER FUNCTION app.operations_budget() OWNER TO shoutory_definer;
-
-CREATE FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) RETURNS text
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
-    AS $$
-DECLARE
-  prior text := current_setting('app.job_purpose', true);
-  caller constant uuid := app.principal_id();
-  note constant text := nullif(btrim(p_reason), '');
-  req record;
-BEGIN
-  PERFORM set_config('app.job_purpose', 'approval_core', true);
-  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
-    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
-  END IF;
-  SELECT x.* INTO req FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request FOR UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '42501';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM app.workspace_members AS m JOIN app.roles AS ro ON ro.id = m.role_id
-        WHERE m.workspace_id = p_ws AND m.user_id = caller AND m.status = 'active' AND ro.workspace_id IS NULL
-          AND ro.key = 'owner')
-     OR NOT EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active
-          AND x.allow_owner_override) THEN
-    RAISE EXCEPTION 'approval: override_not_allowed' USING ERRCODE = 'SH403';
-  ELSIF note IS NULL OR char_length(note) > 2000 THEN
-    RAISE EXCEPTION 'approval: refused' USING ERRCODE = '22023';
-  ELSIF req.state <> 'open' THEN
-    RAISE EXCEPTION 'approval: request_not_open' USING ERRCODE = 'SH409';
-  END IF;
-  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id FOR NO KEY UPDATE;
-  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws
-    AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k) ORDER BY v.id FOR NO KEY UPDATE;
-  UPDATE app.approval_requests AS x SET variant_fingerprints = (
-      SELECT jsonb_object_agg(v.id::text, app.approval_fingerprint_for(p_ws, v.id, req.kind,
-        CASE WHEN req.kind = 'edit' THEN req.version_id END))
-      FROM app.post_variants AS v WHERE v.workspace_id = p_ws
-        AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k)),
-      updated_at = clock_timestamp()
-    WHERE x.workspace_id = p_ws AND x.id = p_request;
-  BEGIN
-    INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle,
-        comment, override)
-      VALUES (p_ws, p_request, req.current_step, 'member', caller, 'approve', req.cycle, note, true);
-  EXCEPTION WHEN unique_violation THEN
-    RAISE EXCEPTION 'approval: already_decided' USING ERRCODE = 'SH409';
-  END;
-  PERFORM app.approval_finalize(p_ws, p_request, p_providers);
-  INSERT INTO app.outbox (workspace_id, type, payload)
-    VALUES (p_ws, 'approval.decided', jsonb_build_object('request_id', p_request, 'post_id', req.post_id,
-      'decision', 'approve', 'step_no', req.current_step, 'outcome', 'approved', 'override', true));
-  PERFORM app.audit_insert('approval.owner_override_used', 'approval_request', p_request::text, p_request_id, p_ip,
-    jsonb_build_object('actor_id', caller, 'reason', note, 'post_id', req.post_id));
-  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN 'approved';
-END
-$$;
-
-ALTER FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.record_evidence(workspace_id uuid, operation_id uuid, kind text, level text, outcome_kind text, refs jsonb) RETURNS TABLE(evidence_id uuid, moved boolean)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2978,9 +2919,6 @@ REVOKE ALL ON FUNCTION app.operations_rollup() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.operations_usage() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.operations_budget() FROM PUBLIC;
-
-REVOKE ALL ON FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.owner_override_publish(p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.record_evidence(workspace_id uuid, operation_id uuid, kind text, level text, outcome_kind text, refs jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.record_evidence(workspace_id uuid, operation_id uuid, kind text, level text, outcome_kind text, refs jsonb) TO shoutory_worker;

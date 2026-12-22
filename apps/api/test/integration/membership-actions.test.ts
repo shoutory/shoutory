@@ -100,10 +100,12 @@ describe("members", () => {
     expect(Object.keys(page.data[0] ?? {}).sort()).toEqual([
       "image",
       "name",
+      "needs_approval",
       "permissions",
       "role",
       "role_name",
       "status",
+      "switchable",
       "user_id",
     ]);
     expect(typeof page.meta.next_cursor).toBe("string");

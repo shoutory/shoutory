@@ -7,7 +7,7 @@ import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { Answered } from "../../public/v1/envelope.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
-import { definerRefusal } from "../definer-refusal.js";
+import { callDefiner, definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { workspaceDue } from "../operations/operations.js";
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
@@ -21,13 +21,17 @@ const draftBody = z.strictObject({ draft: draftSchema });
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const postParams = z.strictObject({ workspace_id: uuid, post_id: uuid });
 const targets = { variant_ids: z.array(uuid).min(1).max(100).optional() };
+// Sends the post for approval even though its writer may publish it directly.
+const ask = { require_approval: z.boolean().optional() };
 const scheduleBody = z.strictObject({
   local_due: z.string().max(32),
   due_tz: z.string().max(64).optional(),
   fold: z.enum(["earlier", "later"]).optional(),
   ...targets,
+  ...ask,
 });
 const targetsBody = z.strictObject(targets);
+const publishBody = z.strictObject({ ...targets, ...ask });
 const BASE = "/api/v1/workspaces/{workspace_id}/posts/{post_id}";
 
 type IpHmac = (address: string) => Buffer;
@@ -50,7 +54,7 @@ const SCHEDULED_COLUMNS = "variant_ids AS ids, outcome, request_id";
 async function callSchedule(tx: TenantTx, args: unknown[]): Promise<Scheduled> {
   const done = await tx
     .query<Scheduled>(
-      `SELECT ${SCHEDULED_COLUMNS} FROM app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8)`,
+      `SELECT ${SCHEDULED_COLUMNS} FROM app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8, $9)`,
       args,
     )
     .catch((error: unknown) => {
@@ -159,6 +163,7 @@ async function writeSchedule(
     due.due_at,
     call.version,
     chosen,
+    body.require_approval === true,
   ]);
   await auditScheduled(tx, "post.scheduled", done, call.audit);
   return withWarnings(
@@ -233,7 +238,7 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
     output: publishedOutput,
     access: EDIT_SPLIT,
     params: postParams,
-    body: targetsBody,
+    body: publishBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
       const input = { postId: params.post_id, variantIds: body.variant_ids, ...deps };
       const { result } = await withShortLinks(
@@ -243,8 +248,14 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
         async (tx, scope, version, warnings) => {
           const done = await tx
             .query<Scheduled>(
-              `SELECT ${SCHEDULED_COLUMNS} FROM app.post_publish_now($1, $2, $3::uuid[], $4)`,
-              [scope.workspaceId, params.post_id, body.variant_ids ?? null, version],
+              `SELECT ${SCHEDULED_COLUMNS} FROM app.post_publish_now($1, $2, $3::uuid[], $4, $5)`,
+              [
+                scope.workspaceId,
+                params.post_id,
+                body.variant_ids ?? null,
+                version,
+                body.require_approval === true,
+              ],
             )
             .catch((error: unknown) => {
               throw definerRefusal(error) ?? error;
@@ -269,6 +280,36 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
         { answer: true },
       );
       return result;
+    },
+  });
+}
+
+// Takes back a post sent for approval. The definer decides who may; a member who may edit posts and may not take
+// this one back is told so, and not that the post is missing.
+function registerCancelAsk(app: App, ipHmac: IpHmac): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/approval-ask/cancel`,
+    policy: "session",
+    access: EDIT,
+    params: postParams,
+    body: z.strictObject({}),
+    handler: async ({ c, tx, scope, params, clientAddress }) => {
+      await livePost(tx, scope, params.post_id);
+      const seen = await callDefiner<{ asked: boolean; cancellable: boolean }>(
+        tx,
+        "SELECT * FROM app.approval_ask_view($1, $2)",
+        [scope.workspaceId, params.post_id],
+      );
+      if (seen.asked && !seen.cancellable)
+        throw new Refusal("forbidden", "not the one who may cancel the ask");
+      await callDefiner(tx, "SELECT app.post_approval_cancel($1, $2, $3, $4)", [
+        scope.workspaceId,
+        params.post_id,
+        c.get("requestId"),
+        ipHmac(clientAddress),
+      ]);
+      return { post_id: params.post_id, state: await statusOf(tx, scope.workspaceId, params.post_id) };
     },
   });
 }
@@ -565,6 +606,7 @@ async function removeUnpublished(
 export function registerPublish(app: App, ipHmac: IpHmac, deps: Deps): void {
   registerSchedule(app, deps, ipHmac);
   registerPublishNow(app, deps, ipHmac);
+  registerCancelAsk(app, ipHmac);
   registerUnschedule(app, ipHmac);
   registerResume(app);
   registerEdit(app, deps, ipHmac);

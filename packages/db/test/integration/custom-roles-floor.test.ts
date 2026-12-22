@@ -40,7 +40,6 @@ describe("the code list of a custom role", () => {
   const BAD: [string, string[]][] = [
     ["an unknown code", ["posts.view", "nothing.here"]],
     ["an owner-only code (workspace.danger)", ["posts.view", "workspace.danger"]],
-    ["an owner-only code (publish.override)", ["posts.view", "publish.override"]],
     ["an owner-only code (sso.manage)", ["posts.view", "sso.manage"]],
     ["an empty list", []],
     ["a list without posts.view", ["library.view"]],

@@ -4,6 +4,7 @@ import { plantAgent } from "../support/agent-seed.js";
 import { approvalDb } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantChannel,
   plantPolicy,
   plantPost,
@@ -55,6 +56,7 @@ describe("the coverage function", () => {
       const ws = await t.admin(async (client) => {
         const home = await freshWorkspace(client);
         if (policy) await plantPolicy(client, home);
+        await markNeedsApproval(client, home, U.editor);
         return home;
       });
       await t.rows(
@@ -98,6 +100,7 @@ describe("the coverage function by who wrote the post", () => {
     const { ws, post } = await t.admin(async (client) => {
       const home = await freshWorkspace(client);
       await plantPolicy(client, home);
+      if (!mode) await markNeedsApproval(client, home, U.editor);
       const author = mode
         ? (await plantAgent(client, { ws: home, createdBy: U.editor, policy: { mode } })).key
         : U.editor;

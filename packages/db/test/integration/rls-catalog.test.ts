@@ -224,6 +224,10 @@ const DEFINERS: Definer[] = [
   { name: "agent_decider", args: "p_ws uuid, p_scope text", callers: [] },
   { name: "agent_budget_sync", args: "p_ws uuid, p_post uuid, p_force boolean", callers: [] },
   { name: "agent_close_open_requests", args: "p_ws uuid[], p_user uuid", callers: [] },
+  { name: "marked_close_open_requests", args: "p_marked uuid[], p_user uuid", callers: [] },
+  { name: "marked_stop_sources", args: "p_marked uuid[], p_user uuid", callers: [] },
+  { name: "approval_variants_to_draft", args: "p_ws uuid, p_post uuid, p_variants uuid[]", callers: [] },
+  { name: "approval_request_to_draft", args: "p_ws uuid, p_request uuid", callers: [] },
   { name: "agent_budget_take", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "post_needs_approval", args: "p_ws uuid, p_post uuid", callers: [] },
   {
@@ -233,7 +237,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "save_agent_policy",
-    args: "p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea",
+    args: "p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer",
     callers: ["shoutory_app"],
   },
   {
@@ -465,6 +469,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "member_needs_approval_set",
+    args: "workspace_id uuid, user_id uuid, needs_approval boolean, request_id text, ip_hmac bytea",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "member_remove",
     args: "workspace_id uuid, user_id uuid, request_id text, ip_hmac bytea",
     callers: ["shoutory_app"],
@@ -603,7 +612,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "allocate_queue_slot",
-    args: "workspace_id uuid, queue_id uuid, post_id uuid, mode text, candidates timestamp with time zone[], lead_seconds integer, expected_version uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_disambiguation text",
+    args: "workspace_id uuid, queue_id uuid, post_id uuid, mode text, candidates timestamp with time zone[], lead_seconds integer, expected_version uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_disambiguation text, ask boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -760,7 +769,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "save_approval_policy",
-    args: "workspace_id uuid, expected_version integer, allow_owner_override boolean, deletes_need_approval boolean, covered_origins text[], steps jsonb",
+    args: "workspace_id uuid, expected_version integer, deletes_need_approval boolean, covered_origins text[], steps jsonb",
     callers: ["shoutory_app"],
   },
   {
@@ -1140,7 +1149,7 @@ const DEFINERS: Definer[] = [
   { name: "credential_destroy", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
   {
     name: "post_schedule",
-    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text",
+    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -1156,11 +1165,6 @@ const DEFINERS: Definer[] = [
   {
     name: "approval_bulk_decide",
     args: "p_ws uuid, p_requests uuid[], p_request_id text, p_ip bytea",
-    callers: ["shoutory_app"],
-  },
-  {
-    name: "owner_override_publish",
-    args: "p_ws uuid, p_request uuid, p_reason text, p_providers jsonb, p_request_id text, p_ip bytea",
     callers: ["shoutory_app"],
   },
   {
@@ -1205,6 +1209,13 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "approval_deactivate_apply", args: "p_ws uuid", callers: [] },
+  { name: "approval_off_plan", args: "p_ws uuid", callers: [] },
+  { name: "approval_ask_view", args: "p_ws uuid, p_post uuid", callers: ["shoutory_app"] },
+  {
+    name: "post_approval_cancel",
+    args: "p_ws uuid, p_post uuid, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
   { name: "approval_recheck_deciders", args: "p_ws uuid", callers: [] },
   { name: "approval_finalize", args: "p_ws uuid, p_request uuid, p_providers jsonb", callers: [] },
   { name: "approval_finalize_publish", args: "p_ws uuid, p_request uuid", callers: [] },
@@ -1243,7 +1254,12 @@ const DEFINERS: Definer[] = [
   },
   { name: "resolve_operation_core", args: "p_ws uuid, p_op uuid, p_kind text, p_args jsonb", callers: [] },
   { name: "approval_step_candidates", args: "p_ws uuid, p_step jsonb", callers: [] },
-  { name: "approval_no_eligible", args: "p_ws uuid, p_plan jsonb, p_post uuid, p_version uuid", callers: [] },
+  { name: "approval_barred", args: "p_ws uuid, p_post uuid, p_second uuid, p_agent boolean", callers: [] },
+  {
+    name: "approval_no_eligible",
+    args: "p_ws uuid, p_plan jsonb, p_post uuid, p_second uuid, p_request uuid",
+    callers: [],
+  },
   { name: "approval_lock_open", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "approval_lock_held", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "approval_unschedule_hold", args: "p_ws uuid, p_locked uuid[]", callers: [] },
@@ -1390,7 +1406,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "post_publish_now",
-    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid",
+    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -1724,11 +1740,16 @@ const DEFINERS: Definer[] = [
     callers: [],
     helper: true,
   },
-  { name: "approval_needs_grant", args: "p_ws uuid, p_variant uuid, p_kind text", callers: [] },
+  { name: "approval_needs_grant", args: "p_ws uuid, p_variant uuid, p_kind text, p_asker uuid", callers: [] },
+  { name: "approval_ask_set", args: "p_ws uuid, p_post uuid, p_needs_policy boolean", callers: [] },
+  { name: "approval_may_cancel", args: "p_ws uuid, p_asker uuid", callers: [] },
+  { name: "approval_marked", args: "p_ws uuid, p_user uuid", callers: [] },
+  { name: "approval_coverage", args: "p_ws uuid, p_post uuid, p_kind text, p_second uuid", callers: [] },
+  { name: "approval_budget_held", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "approval_admission_check", args: "p_ws uuid, p_variant uuid, p_kind text", callers: [] },
   {
     name: "approval_take_grant",
-    args: "p_ws uuid, p_variant uuid, p_kind text, p_version uuid, p_part integer, p_grant uuid",
+    args: "p_ws uuid, p_variant uuid, p_kind text, p_version uuid, p_part integer, p_grant uuid, p_asker uuid",
     callers: [],
   },
   { name: "approval_consume_grant", args: "p_ws uuid, p_grant uuid, p_operation uuid", callers: [] },

@@ -385,6 +385,7 @@ export const workspaceMembers = app.table("workspace_members", {
     .notNull()
     .references(() => roles.id),
   status: text("status").notNull().default("active"),
+  needsApproval: boolean("needs_approval").notNull().default(false),
 });
 
 // Written only by the invitation definers; the runtime role reads every column but the digest.
@@ -792,6 +793,7 @@ export const posts = app.table("posts", {
   originPrincipal: uuid("origin_principal"),
   budgetPolicyId: uuid("budget_policy_id"),
   budgetDay: date("budget_day"),
+  approvalAskedBy: uuid("approval_asked_by"),
 });
 
 // Inserted once, never changed. The snapshot holds the draft the variants are rebuilt from.
@@ -1090,7 +1092,6 @@ export const approvalPolicies = app.table("approval_policies", {
   id: id(),
   workspaceId: uuid("workspace_id").notNull(),
   active: boolean("active").notNull().default(true),
-  allowOwnerOverride: boolean("allow_owner_override").notNull().default(false),
   deletesNeedApproval: boolean("deletes_need_approval").notNull().default(true),
   coveredOrigins: text("covered_origins").array(),
   version: integer("version").notNull().default(1),
@@ -1154,7 +1155,6 @@ export const approvalDecisions = app.table("approval_decisions", {
   fingerprint: text("fingerprint"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   portalGrantId: uuid("portal_grant_id"),
-  override: boolean("override").notNull().default(false),
 });
 
 export const approvalGrants = app.table("approval_grants", {

@@ -59,7 +59,6 @@ export const requestView = (change: Record<string, unknown> = {}) => ({
   decide_reason: null,
   undo_until: null,
   can_withdraw: false,
-  can_override: false,
   variants: [
     {
       variant_id: "0190a000-0000-7000-8000-00000000e001",

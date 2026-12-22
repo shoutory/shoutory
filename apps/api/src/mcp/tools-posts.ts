@@ -275,6 +275,12 @@ const scheduleInput = {
   at: at.optional(),
   timezone: zone,
   slot: nextFree.optional(),
+  require_approval: z
+    .boolean()
+    .optional()
+    .describe(
+      "Sends the post for approval even where it could go out without one, when the person asked for it.",
+    ),
 };
 
 const oneTime = (value: { at?: string | undefined; slot?: string | undefined }): boolean =>
@@ -285,13 +291,17 @@ async function scheduleVia(
   key: ResolvedKey,
   workspace: string,
   post: string,
-  when: { local_due: string; due_tz?: string | undefined },
+  when: { local_due: string; due_tz?: string | undefined; require_approval: boolean },
   idem: string,
 ): Promise<{ warnings: LinkWarning[] }> {
   const answer = await call.rest(key, {
     method: "POST",
     path: `${postsPath(workspace)}/${lower(post)}/schedule`,
-    body: { local_due: when.local_due, ...(when.due_tz === undefined ? {} : { due_tz: when.due_tz }) },
+    body: {
+      local_due: when.local_due,
+      ...(when.due_tz === undefined ? {} : { due_tz: when.due_tz }),
+      ...(when.require_approval ? { require_approval: true } : {}),
+    },
     idempotencyKey: idem,
   });
   const data = dataOf(answer);
@@ -337,7 +347,8 @@ const capOutput = {
 
 // The slot is claimed once for a call key: a repeat of the key answers the first answer and claims nothing.
 async function scheduleInSlot(call: Call, key: ResolvedKey, workspace: string, args: SlotCall) {
-  const input = JSON.stringify(["next_free", lower(args.post_id)]);
+  const asked = args.require_approval === true;
+  const input = JSON.stringify(["next_free", lower(args.post_id), ...(asked ? ["require_approval"] : [])]);
   return call.once(
     key,
     workspace,
@@ -352,6 +363,7 @@ async function scheduleInSlot(call: Call, key: ResolvedKey, workspace: string, a
       const { tz, warnings } = await claimNextFree(call, key, workspace, {
         id: lower(args.post_id),
         channels,
+        requireApproval: asked,
       });
       return withWarnings({ ...(await standing(call, key, workspace, args.post_id)), due_tz: tz }, warnings);
     },
@@ -361,6 +373,7 @@ async function scheduleInSlot(call: Call, key: ResolvedKey, workspace: string, a
 interface SlotCall {
   readonly post_id: string;
   readonly idempotency_key: string;
+  readonly require_approval?: boolean | undefined;
 }
 
 const schedulePost = tool({
@@ -387,7 +400,11 @@ const schedulePost = tool({
       const placed = await scheduleInSlot(call, key, workspace, args);
       return { ...placed, ...(await dailyCap(call, key, workspace)) };
     }
-    const when = { local_due: args.at, due_tz: args.timezone };
+    const when = {
+      local_due: args.at,
+      due_tz: args.timezone,
+      require_approval: args.require_approval === true,
+    };
     const { warnings } = await scheduleVia(call, key, workspace, args.post_id, when, args.idempotency_key);
     const standingNow = withWarnings(await standing(call, key, workspace, args.post_id), warnings);
     return { ...standingNow, ...(await dailyCap(call, key, workspace)) };

@@ -4,6 +4,7 @@ import { Checkbox } from "react-aria-components";
 import { ApiError, keyedPost, request } from "../../http/client";
 import { formatDate } from "../../i18n/i18n";
 import { useOnline } from "../../shell/offline-banner";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
@@ -92,8 +93,9 @@ function ChannelBoxes({
           data-channel={channel.id}
           isSelected={chosen.includes(channel.id)}
           onChange={(on) => onChange(on ? [...chosen, channel.id] : chosen.filter((id) => id !== channel.id))}
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
+          <Box />
           <DirText>{channel.nickname ?? channel.display_name}</DirText>
         </Checkbox>
       ))}

@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
+import { asMember, type Member, memberId, requireApproval, signedIn } from "../support/approval";
 import { createClient, createMember, loadFounder } from "../support/journey";
 import { CONNECTORS, localWhen, pickerRow } from "../support/publishing";
 import { axeViolations, inPage } from "../support/quality";
@@ -19,13 +20,14 @@ const EVENT = "[data-testid='calendar-grid'] [tabindex]:has([data-testid='calend
 interface World {
   workspace: string;
   channel: string;
+  editor: Member;
   approver: string;
 }
 let made: Promise<World> | undefined;
 
 // The tests run in a client workspace of their own, so the policy and the posts never reach the founder's workspace that
-// the journeys after this file share. The founder writes every post, so the approver is a second person invited there
-// as Approver: no role is changed and no step-up code of the founder is spent.
+// the journeys after this file share. A marked Editor writes every post and the approver is a second person invited
+// there as Approver: no role is changed and no step-up code of the founder is spent.
 function world(page: Page, browser: Browser, request: APIRequestContext): Promise<World> {
   made ??= (async () => {
     const founder = await loadFounder();
@@ -37,12 +39,20 @@ function world(page: Page, browser: Browser, request: APIRequestContext): Promis
       workspaces: [client],
       role: "approver",
     });
-    const members = await request.get(`/api/v1/workspaces/${client.id}/members?limit=100`);
-    const list = ((await members.json()) as { data: { user_id: string; name: string }[] }).data;
-    const approver = list.find((member) => member.name === person.account.name)?.user_id;
-    if (approver === undefined)
-      throw new Error("the invited approver is not a member of the client workspace");
-    return { workspace: client.id, channel: await CONNECTORS.mastodon(page, client.id), approver };
+    const writer = await createMember({
+      browser,
+      inviter: page,
+      label: "approval-schedule-editor",
+      workspaces: [client],
+      role: "editor",
+    });
+    await requireApproval(request, client.id, writer.account.name);
+    return {
+      workspace: client.id,
+      channel: await CONNECTORS.mastodon(page, client.id),
+      editor: await signedIn(browser, { ...writer, label: "approval-schedule-editor" }),
+      approver: await memberId(request, client.id, person.account.name),
+    };
   })();
   return made;
 }
@@ -55,7 +65,6 @@ async function coverEverything(request: APIRequestContext, { workspace, approver
     headers: WEB_CLIENT,
     data: {
       expected_version: version ?? null,
-      allow_owner_override: false,
       deletes_need_approval: true,
       covered_origins: null,
       steps: [{ kind: "members", min_approvals: 1, approver_ids: [approver] }],
@@ -74,15 +83,17 @@ test("scheduling a covered post asks for approval, and turning approval off puts
   const workspace = { id: place.workspace };
   await coverEverything(request, place);
 
-  await page.goto(`/w/${workspace.id}/posts/new`);
-  await pickerRow(page, channel).click();
-  await page.getByTestId("composer-base").fill(TEXT);
   const when = localWhen(600);
-  await page.getByTestId("schedule-when").fill(when);
-  await expect(page.getByTestId("schedule-submit")).toHaveText("Submit for approval");
-  await page.getByTestId("schedule-submit").click();
-  await expect(page.getByTestId("approval-submitted")).toContainText("Submitted for approval");
-  await expect(page.getByTestId("schedule-done")).toHaveCount(0);
+  await asMember(browser, place.editor, async (editing) => {
+    await editing.goto(`/w/${workspace.id}/posts/new`);
+    await pickerRow(editing, channel).click();
+    await editing.getByTestId("composer-base").fill(TEXT);
+    await editing.getByTestId("schedule-when").fill(when);
+    await expect(editing.getByTestId("schedule-submit")).toHaveText("Submit for approval");
+    await editing.getByTestId("schedule-submit").click();
+    await expect(editing.getByTestId("approval-submitted")).toContainText("Submitted for approval");
+    await expect(editing.getByTestId("schedule-done")).toHaveCount(0);
+  });
 
   await page.goto(`/w/${workspace.id}/settings/approval-policy`);
   await page.getByTestId("approval-off").click();
@@ -121,14 +132,16 @@ test("dragging a covered post on the calendar opens the confirmation first, in e
   const day = when.slice(0, 10);
   const locales = ["en", "ar"] as const;
   // Both posts go on the schedule before the policy exists, so the policy covers posts that are already scheduled.
-  for (const locale of locales) {
-    await page.goto(`/w/${workspace.id}/posts/new`);
-    await pickerRow(page, channel).click();
-    await page.getByTestId("composer-base").fill(`${TEXT} to drag ${locale}`);
-    await page.getByTestId("schedule-when").fill(when);
-    await page.getByTestId("schedule-submit").click();
-    await expect(page.getByTestId("schedule-done")).toBeVisible();
-  }
+  await asMember(browser, place.editor, async (editing) => {
+    for (const locale of locales) {
+      await editing.goto(`/w/${workspace.id}/posts/new`);
+      await pickerRow(editing, channel).click();
+      await editing.getByTestId("composer-base").fill(`${TEXT} to drag ${locale}`);
+      await editing.getByTestId("schedule-when").fill(when);
+      await editing.getByTestId("schedule-submit").click();
+      await expect(editing.getByTestId("schedule-done")).toBeVisible();
+    }
+  });
   await coverEverything(request, place);
 
   const next = new Date(`${day}T12:00:00Z`);

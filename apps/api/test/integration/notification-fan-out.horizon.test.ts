@@ -104,7 +104,7 @@ async function plantFailedOperation(client: Client, planted: { channel: string; 
 async function plantRequests(client: Client, planted: { post: string; version: string }) {
   const policy = (
     await client.query(
-      "INSERT INTO app.approval_policies (workspace_id, allow_owner_override, deletes_need_approval) VALUES ($1, false, true) RETURNING id",
+      "INSERT INTO app.approval_policies (workspace_id, deletes_need_approval) VALUES ($1, true) RETURNING id",
       [ws],
     )
   ).rows[0].id as string;

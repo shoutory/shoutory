@@ -9,8 +9,8 @@ import { accepted, EffectButton, type Place, Refusal } from "../posts/post-effec
 import type { Approval } from "./board-data";
 
 /**
- * Withdraws the request that holds a post in review. The post stays in its column; only the request ends. The route
- * carries no key and answers a resend by state, so a second press after a lost answer is told it is already closed.
+ * Withdraws the request that holds a post in review; what was waiting on it goes back to draft. The route carries no
+ * key and answers a resend by state, so a second press after a lost answer is told it is already closed.
  */
 export function WithdrawButton({
   ws,
@@ -23,6 +23,7 @@ export function WithdrawButton({
   name: string;
   place: Place;
 }) {
+  const changesPublished = approval.kind === "edit" || approval.kind === "delete";
   const [open, setOpen] = useState(false);
   const call = useAction(
     async () => {
@@ -54,10 +55,16 @@ export function WithdrawButton({
         title={<Trans id="approval.withdraw.title">Withdraw this request</Trans>}
       >
         <p data-testid="board-withdraw-impact">
-          <Trans id="board.withdraw.impact">
-            The request closes and the post is not published. The post stays in review until it is sent again.
-            Nothing is deleted.
-          </Trans>
+          {changesPublished ? (
+            <Trans id="approval.withdraw.impact_change">
+              The request closes and the published post stays as it is. Nothing is deleted.
+            </Trans>
+          ) : (
+            <Trans id="board.withdraw.impact">
+              The request closes and what was waiting is not published. It goes back to draft until it is
+              scheduled again. Nothing is deleted.
+            </Trans>
+          )}
         </p>
         {call.failure ? <Refusal error={call.failure} place={place} /> : null}
         <div className="flex flex-wrap gap-3">

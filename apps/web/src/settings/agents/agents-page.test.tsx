@@ -43,10 +43,12 @@ interface Setup {
   role?: string;
   permissions?: string[];
   save?: () => Response;
+  /** The password was given a moment ago, so a save asks for nothing. */
+  recentStepUp?: boolean;
 }
 
 function stubAgents(setup: Setup = {}) {
-  let verified = false;
+  let verified = setup.recentStepUp ?? false;
   const calls: Call[] = [];
   stubApi({
     workspaces: setup.permissions ? onlyPermissions(setup.permissions) : roleOf(setup.role ?? "owner"),
@@ -143,10 +145,40 @@ describe("changing a policy", () => {
     await confirmPassword();
     await settle();
     expect(calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([
-      { mode: "supervised", daily_post_cap: 3, allowed_kinds: ["create_draft", "schedule"] },
+      {
+        expected_version: 1,
+        mode: "supervised",
+        daily_post_cap: 3,
+        allowed_kinds: ["create_draft", "schedule"],
+      },
     ]);
   });
+});
 
+describe("a save made from an old version", () => {
+  it("says someone changed it first, and reads the settings again once the dialog is closed", async () => {
+    const calls = stubAgents({
+      rows: () => [policy()],
+      recentStepUp: true,
+      save: () => refusal("conflict", 409, { reason: "version_changed" }),
+    });
+    await open();
+    const supervise = '[data-testid="agent-policy"] input[type="checkbox"]';
+    click(document.querySelector<HTMLInputElement>(supervise) as HTMLInputElement);
+    click(byId("agent-save"));
+    await settle();
+    click(byId("confirm-run"));
+    await settle();
+    expect(dialog()?.textContent).toContain("Someone changed this agent first");
+    const reads = () => calls.filter((call) => call.method === "GET").length;
+    const before = reads();
+    click(byId("confirm-cancel"));
+    await settle();
+    expect(reads()).toBe(before + 1);
+  });
+});
+
+describe("the cap field", () => {
   it("refuses a cap that is not a whole number from 0 to 1000 and sends nothing", async () => {
     const calls = stubAgents({ rows: () => [policy()] });
     await open();

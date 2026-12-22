@@ -115,7 +115,7 @@ function BoardColumns(props: {
   return (
     <section
       aria-label={t({ id: "board.columns", message: "Board columns" })}
-      className="flex flex-col gap-6 md:flex-row md:items-start md:overflow-x-auto md:pb-3"
+      className="relative flex flex-col gap-6 md:flex-row md:items-start md:overflow-x-auto md:pb-3"
     >
       {props.names.map((name) => (
         <BoardColumnView

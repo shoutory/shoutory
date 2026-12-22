@@ -555,17 +555,7 @@ DECLARE
   needed boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  SELECT EXISTS (SELECT 1 FROM app.posts AS p
-    WHERE p.workspace_id = p_ws AND p.id = p_post AND (
-      app.approval_covers(p.workspace_id, p.id)
-      OR (p.author_kind = 'service' AND EXISTS (SELECT 1 FROM app.agent_policies AS a
-        WHERE a.workspace_id = p.workspace_id AND a.mode = 'supervised'
-          AND (a.api_key_id = p.origin_principal OR a.oauth_grant_id = p.origin_principal)))
-      OR EXISTS (SELECT 1 FROM app.approval_requests AS r
-        WHERE r.workspace_id = p.workspace_id AND r.post_id = p.id AND r.kind = 'budget'
-          AND (r.state = 'open' OR (r.state = 'approved' AND EXISTS (SELECT 1 FROM app.approval_grants AS g
-            WHERE g.workspace_id = r.workspace_id AND g.request_id = r.id AND g.consumed_at IS NULL
-              AND g.revoked_at IS NULL)))))) INTO needed;
+  needed := app.approval_covers(p_ws, p_post) OR app.approval_budget_held(p_ws, p_post);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN needed;
 END
@@ -590,7 +580,7 @@ $$;
 
 ALTER FUNCTION app.create_default_agent_policy(p_ws uuid, p_key uuid, p_grant uuid, p_mode text) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea) RETURNS TABLE(version integer, changed boolean)
+CREATE FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer) RETURNS TABLE(version integer, changed boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -614,6 +604,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'agent_policy: refused' USING ERRCODE = '42501';
   END IF;
+  IF held.version IS DISTINCT FROM p_expected THEN
+    RAISE EXCEPTION 'agent_policy: version_changed' USING ERRCODE = 'SH409';
+  END IF;
   changed := held.mode IS DISTINCT FROM p_mode OR held.daily_post_cap IS DISTINCT FROM p_cap
     OR (SELECT array_agg(k ORDER BY k) FROM unnest(held.allowed_kinds) AS k) IS DISTINCT FROM kinds;
   version := held.version;
@@ -629,7 +622,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.agent_policy_list(p_ws uuid, p_limit integer, p_after uuid, p_now timestamp with time zone) RETURNS TABLE(id uuid, kind text, name text, mode text, daily_post_cap integer, allowed_kinds text[], version integer, posts_used_today integer)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -678,7 +671,6 @@ DECLARE
   req record;
   solo boolean;
   vids uuid[];
-  other boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
@@ -707,7 +699,7 @@ BEGIN
         OR app.approval_fingerprint_for(p_ws, f.key::uuid, 'publish', NULL) IS DISTINCT FROM f.value) THEN
     RAISE EXCEPTION 'approval: stale_version' USING ERRCODE = 'SH409';
   END IF;
-  solo := p_decision = 'approve' AND app.has_permission(p_ws, caller, 'publish.override')
+  solo := p_decision = 'approve' AND app.has_permission(p_ws, caller, 'workspace.danger')
     AND NOT EXISTS (SELECT 1 FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
       WHERE m.workspace_id = p_ws AND m.status = 'active' AND m.user_id <> caller AND app.admin_codes() <@ r.permissions);
   INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
@@ -723,9 +715,9 @@ BEGIN
     UPDATE app.posts AS p SET status = 'draft', updated_at = clock_timestamp()
       WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.status = 'in_review';
   ELSE
-    SELECT EXISTS (SELECT 1 FROM app.agent_policies AS a WHERE a.workspace_id = p_ws AND a.id = agent
-      AND a.mode = 'supervised') INTO other;
-    IF other AND cardinality(vids) > 0 THEN
+    -- A budget approval never replaces the policy.
+    IF cardinality(vids) > 0 AND app.approval_coverage(p_ws, req.post_id, 'publish', (SELECT f.created_by
+        FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.id = req.version_id)) <> 'none' THEN
       UPDATE app.approval_requests AS x SET state = 'approved', updated_at = clock_timestamp()
         WHERE x.workspace_id = p_ws AND x.id = p_request;
       PERFORM app.approval_submit(p_ws, req.post_id, req.version_id, 'publish', vids, caller, true);
@@ -740,13 +732,98 @@ BEGIN
   PERFORM app.audit_insert('approval.decided', 'approval_request', p_request::text, p_request_id, p_ip,
     jsonb_build_object('decision', p_decision, 'step_no', req.current_step, 'post_id', req.post_id,
       'outcome', CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END));
-  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN QUERY SELECT CASE WHEN p_decision = 'approve' THEN 'approved' ELSE 'rejected' END, x.state
     FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.id = p_request;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
 ALTER FUNCTION app.decide_budget_request(p_ws uuid, p_request uuid, p_decision text, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
+
+-- A rule or a pool that would go on copying text the person or their agent saved stops, under a policy that covers
+-- the copies: once they have left, nothing would hold such a copy. The posts stay.
+CREATE FUNCTION app.marked_stop_sources(p_marked uuid[], p_user uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.recurrence_rules AS u WHERE u.workspace_id = ANY (p_marked) ORDER BY u.id FOR UPDATE;
+  PERFORM 1 FROM app.evergreen_pools AS e WHERE e.workspace_id = ANY (p_marked) ORDER BY e.id FOR UPDATE;
+  UPDATE app.recurrence_rules AS u SET active = false, pause_reason = 'author_unavailable', version = u.version + 1,
+      updated_at = clock_timestamp()
+    FROM app.posts AS p
+    JOIN app.post_versions AS f ON f.workspace_id = p.workspace_id AND f.id = p.current_version_id
+    WHERE u.workspace_id = ANY (p_marked) AND u.active
+      AND p.workspace_id = u.workspace_id AND p.id = u.template_post_id AND app.acting_user(f.created_by) = p_user
+      AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = u.workspace_id AND x.active
+        AND (x.covered_origins IS NULL OR 'recurrence' = ANY (x.covered_origins)));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.marked_stop_sources(p_marked uuid[], p_user uuid) OWNER TO shoutory_definer;
+
+-- For a person who leaves workspaces where they needed approval: what still waits on that goes back to draft.
+CREATE FUNCTION app.marked_close_open_requests(p_marked uuid[], p_user uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  r record;
+  theirs uuid[];
+  posts uuid[];
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  -- Unsent targets they or their agent wrote that nothing has approved. A scheduled one with no policy goes out.
+  SELECT coalesce(array_agg(v.id), '{}'), coalesce(array_agg(DISTINCT v.post_id), '{}') INTO theirs, posts
+    FROM app.post_variants AS v
+    JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+    LEFT JOIN app.post_versions AS f ON f.workspace_id = v.workspace_id
+      AND f.id = coalesce(v.frozen_version_id, p.current_version_id)
+    WHERE v.workspace_id = ANY (p_marked) AND v.schedule_state IN ('scheduled', 'needs_approval')
+      AND v.published_at IS NULL
+      AND p_user IN (app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END),
+        app.acting_user(f.created_by))
+      AND (v.schedule_state = 'needs_approval' OR EXISTS (SELECT 1 FROM app.approval_policies AS x
+        WHERE x.workspace_id = v.workspace_id AND x.active
+          AND (x.covered_origins IS NULL OR p.origin = ANY (x.covered_origins))))
+      AND NOT EXISTS (SELECT 1 FROM app.approval_grants AS g WHERE g.workspace_id = v.workspace_id
+        AND g.variant_id = v.id AND g.kind = 'publish' AND g.consumed_at IS NULL AND g.revoked_at IS NULL);
+  -- Every open request, not only of these posts: the steps that follow in the caller lock others, after the posts.
+  PERFORM 1 FROM app.approval_requests AS x WHERE x.workspace_id = ANY (p_marked) AND x.state = 'open'
+    ORDER BY x.id FOR UPDATE;
+  -- Their saved text leaves the pools here, not earlier: it writes the posts copied from it, which a decision takes
+  -- only after their request.
+  DELETE FROM app.evergreen_items AS i USING app.post_versions AS f
+    WHERE i.workspace_id = ANY (p_marked) AND f.workspace_id = i.workspace_id AND f.id = i.source_version_id
+      AND app.acting_user(f.created_by) = p_user
+      AND EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = i.workspace_id AND x.active
+        AND (x.covered_origins IS NULL OR 'evergreen' = ANY (x.covered_origins)));
+  PERFORM 1 FROM app.posts AS p WHERE p.id = ANY (posts) ORDER BY p.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.id = ANY (theirs) ORDER BY v.id FOR NO KEY UPDATE;
+  FOR r IN
+    SELECT p.workspace_id, p.id FROM app.posts AS p WHERE p.id = ANY (posts) ORDER BY p.id
+  LOOP
+    WITH ended AS (
+      UPDATE app.approval_requests AS x SET state = 'withdrawn', closed_reason = 'member_removed',
+          updated_at = clock_timestamp()
+        WHERE x.workspace_id = r.workspace_id AND x.post_id = r.id AND x.state = 'open'
+          AND x.kind IN ('publish', 'budget') AND x.variant_fingerprints ?| theirs::text[]
+        RETURNING x.id)
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      SELECT r.workspace_id, 'approval.withdrawn',
+        jsonb_build_object('request_id', e.id, 'post_id', r.id, 'reason', 'member_removed') FROM ended AS e;
+    PERFORM app.approval_variants_to_draft(r.workspace_id, r.id, theirs);
+  END LOOP;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.marked_close_open_requests(p_marked uuid[], p_user uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.agent_close_open_requests(p_ws uuid[], p_user uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1772,7 +1849,7 @@ CREATE TABLE app.api_request_log (
     request_id text NOT NULL,
     idempotency_key_sha256 bytea,
     tool text,
-    CONSTRAINT api_request_log_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text, 'get_workspace_context'::text])))),
+    CONSTRAINT api_request_log_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text, 'get_workspace_context'::text, 'decide_approval'::text])))),
     CONSTRAINT api_request_log_idempotency_key_sha256_check CHECK (((idempotency_key_sha256 IS NULL) OR (octet_length(idempotency_key_sha256) = 32))),
     CONSTRAINT api_request_log_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
@@ -1798,7 +1875,7 @@ CREATE TABLE app.api_request_log_instance (
     duration_ms integer NOT NULL,
     request_id text NOT NULL,
     tool text,
-    CONSTRAINT api_request_log_instance_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text, 'get_workspace_context'::text])))),
+    CONSTRAINT api_request_log_instance_tool_check CHECK (((tool IS NULL) OR (tool = ANY (ARRAY['list_channels'::text, 'create_draft'::text, 'schedule_post'::text, 'get_post_status'::text, 'list_posts'::text, 'validate_post'::text, 'resume_post_parts'::text, 'update_post'::text, 'unschedule_post'::text, 'find_media'::text, 'search'::text, 'fetch'::text, 'create_upload_link'::text, 'create_posts'::text, 'get_workspace_context'::text, 'decide_approval'::text])))),
     CONSTRAINT api_request_log_instance_duration_ms_check CHECK ((duration_ms >= 0)),
     CONSTRAINT api_request_log_instance_method_check CHECK ((method = ANY (ARRAY['GET'::text, 'HEAD'::text, 'POST'::text, 'PUT'::text, 'PATCH'::text, 'DELETE'::text, 'OPTIONS'::text]))),
     CONSTRAINT api_request_log_instance_principal_check CHECK (((principal_kind IS NULL) = (principal_id IS NULL))),
@@ -1979,14 +2056,18 @@ REVOKE ALL ON FUNCTION app.agent_budget_sync(p_ws uuid, p_post uuid, p_force boo
 
 REVOKE ALL ON FUNCTION app.agent_close_open_requests(p_ws uuid[], p_user uuid) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.marked_close_open_requests(p_marked uuid[], p_user uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.marked_stop_sources(p_marked uuid[], p_user uuid) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.agent_budget_take(p_ws uuid, p_post uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_needs_approval(p_ws uuid, p_post uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.create_default_agent_policy(p_ws uuid, p_key uuid, p_grant uuid, p_mode text) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.save_agent_policy(p_ws uuid, p_policy uuid, p_mode text, p_cap integer, p_kinds text[], p_request_id text, p_ip bytea, p_expected integer) TO shoutory_app;
 
 
 REVOKE ALL ON FUNCTION app.agent_budget_status(p_ws uuid, p_now timestamp with time zone) FROM PUBLIC;

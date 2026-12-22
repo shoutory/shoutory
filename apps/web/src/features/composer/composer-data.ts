@@ -101,6 +101,9 @@ export const detailSchema = z.object({
   targets: z.array(target),
   approval_covers: z.boolean().default(false),
   approval_reviewers: reviewerSteps.optional(),
+  approval_asked: z.boolean().default(false),
+  can_ask_approval: z.boolean().default(false),
+  can_cancel_ask: z.boolean().default(false),
 });
 export type Detail = z.infer<typeof detailSchema>;
 
@@ -108,11 +111,18 @@ export type Detail = z.infer<typeof detailSchema>;
 export interface Approval {
   covers: boolean;
   reviewers: z.infer<typeof reviewerSteps> | undefined;
+  /** The post was sent for approval by hand. */
+  asked: boolean;
+  canAsk: boolean;
+  canCancel: boolean;
 }
 
 export const approvalOf = (detail: Detail | null | undefined): Approval => ({
   covers: detail?.approval_covers ?? false,
   reviewers: detail?.approval_reviewers,
+  asked: detail?.approval_asked ?? false,
+  canAsk: detail?.can_ask_approval ?? false,
+  canCancel: detail?.can_cancel_ask ?? false,
 });
 
 /** One channel's variant as the person edits it: the text and files may follow the base or be their own. */

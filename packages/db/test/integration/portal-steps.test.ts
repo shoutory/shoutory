@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { approvalDb, IP, requestId } from "../support/approval-db.js";
-import { freshWorkspace, plantChannel, plantPost, plantRequest, seat } from "../support/approval-seed.js";
+import {
+  freshWorkspace,
+  markNeedsApproval,
+  plantChannel,
+  plantPost,
+  plantRequest,
+  seat,
+} from "../support/approval-seed.js";
 import { U } from "../support/members-seed.js";
 import { plantContact, plantPortalPolicy } from "../support/portal-seed.js";
 
@@ -8,13 +15,13 @@ const t = approvalDb();
 
 // A portal step names contacts the way a members step names members: the policy save, the frozen plan, the submit,
 // the no-eligible check and the recheck all read the same list.
-const SAVE = "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5, $6::jsonb)";
+const SAVE = "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5::jsonb)";
 const SCHEDULE = `SELECT * FROM app.post_schedule($1, $2, NULL, '2099-07-01 10:00', 'UTC',
   '2099-07-01T10:00:00Z', false, $3, NULL)`;
 
 const portalStep = (contacts: string[], min = 1) => ({ kind: "portal", min_approvals: min, contacts });
 const save = (ws: string, steps: unknown[], version: number | null = null) =>
-  t.exec(seat(U.owner, ws), SAVE, [ws, version, false, true, null, JSON.stringify(steps)]);
+  t.exec(seat(U.owner, ws), SAVE, [ws, version, true, null, JSON.stringify(steps)]);
 const stepContacts = (ws: string) =>
   t.rows(
     `SELECT s.step_no, s.kind, s.min_approvals, c.portal_contact_id
@@ -77,6 +84,7 @@ async function home(o: { statuses?: string[]; open?: boolean } = {}): Promise<Ho
     const contacts: string[] = [];
     for (const status of o.statuses ?? ["active"]) contacts.push(await plantContact(client, ws, { status }));
     const { policy, plan } = await plantPortalPolicy(client, ws, contacts);
+    await markNeedsApproval(client, ws, U.editor);
     const channel = await plantChannel(client, ws);
     const planted = o.open
       ? await plantPost(client, ws)

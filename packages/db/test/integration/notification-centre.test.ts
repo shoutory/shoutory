@@ -4,6 +4,7 @@ import type { TenantCtx } from "../../src/context/with-tenant.js";
 import { approvalDb, LEDGER } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantOperation,
   plantPolicy,
   plantPost,
@@ -153,6 +154,20 @@ describe("the fan-out writes nothing for a person who may not have the notificat
     const answer = await fanOut("approval.requested", randomUUID(), ws, requestedEvent(made));
     expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, 1]);
     expect((await forSubject(made.request)).map((row) => row.user_id)).toEqual([U.approver]);
+  });
+});
+
+describe("an author named as approver is told of a request only when they may decide it", () => {
+  it.each([
+    { marked: false, told: [U.approver, U.editor] },
+    { marked: true, told: [U.approver] },
+  ])("marked is $marked", async ({ marked, told }) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const made = await requested(ws, [U.approver, U.editor]);
+    if (marked) await t.admin((client) => markNeedsApproval(client, ws, U.editor));
+    const answer = await fanOut("approval.requested", randomUUID(), ws, requestedEvent(made));
+    expect(answer.error).toBeUndefined();
+    expect((await forSubject(made.request)).map((row) => row.user_id)).toEqual(sorted(told));
   });
 });
 

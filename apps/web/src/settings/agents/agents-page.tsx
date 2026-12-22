@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { ROLE_PERMISSIONS } from "@shoutory/core/authz";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Checkbox, CheckboxGroup, Label } from "react-aria-components";
 import { useParams } from "react-router";
 import { z } from "zod";
@@ -217,22 +217,31 @@ function CapField(props: {
   );
 }
 
+const CHANGED_FIRST = {
+  what: <Trans id="agents.policy.changed.what">Someone changed this agent first</Trans>,
+  meaning: (
+    <Trans id="agents.policy.changed.meaning">
+      Nothing was saved. Close this to see the settings as they are now.
+    </Trans>
+  ),
+};
+
 function PolicyCard({
   workspace,
   policy,
   canEdit,
   onSaved,
+  reread,
 }: {
   workspace: string;
   policy: Policy;
   canEdit: boolean;
   onSaved: () => void;
+  reread: () => void;
 }) {
-  const stepUp = useStepUp();
   const [draft, setDraft] = useState<Draft>(() => draftOf(policy));
   const [confirming, setConfirming] = useState(false);
   const cap = parseCap(draft.cap);
-  const name = policy.name;
   const changed = differs(draft, policy, cap);
   const set = (change: Partial<Draft>) => setDraft((now) => ({ ...now, ...change }));
   return (
@@ -272,32 +281,78 @@ function PolicyCard({
           </Button>
         </div>
       ) : null}
-      <ConfirmChange
-        title={
-          <Trans id="agents.policy.confirm_title">
-            Change what <DirText>{name}</DirText> may do?
-          </Trans>
-        }
-        label={<Trans id="agents.policy.confirm">Confirm and save</Trans>}
+      <ConfirmSave
+        workspace={workspace}
+        policy={policy}
+        draft={draft}
+        cap={cap ?? policy.daily_post_cap}
         isOpen={confirming}
         onClose={() => setConfirming(false)}
-        run={async () => {
-          await stepUp(() =>
-            request(savedSchema, policyPath(workspace, policy.id), {
-              method: "PUT",
-              body: {
-                mode: draft.supervised ? "supervised" : "bounded",
-                daily_post_cap: cap ?? policy.daily_post_cap,
-                allowed_kinds: draft.kinds,
-              },
-            }),
-          );
-        }}
-        onDone={onSaved}
-      >
-        <Impact policy={policy} draft={draft} cap={cap ?? policy.daily_post_cap} />
-      </ConfirmChange>
+        onSaved={onSaved}
+        reread={reread}
+      />
     </section>
+  );
+}
+
+function ConfirmSave({
+  workspace,
+  policy,
+  draft,
+  cap,
+  isOpen,
+  onClose,
+  onSaved,
+  reread,
+}: {
+  workspace: string;
+  policy: Policy;
+  draft: Draft;
+  cap: number;
+  isOpen: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+  reread: () => void;
+}) {
+  const stepUp = useStepUp();
+  // The list is read again only once the dialog that says why is closed, since the new version remounts the card.
+  const stale = useRef(false);
+  const name = policy.name;
+  return (
+    <ConfirmChange
+      title={
+        <Trans id="agents.policy.confirm_title">
+          Change what <DirText>{name}</DirText> may do?
+        </Trans>
+      }
+      label={<Trans id="agents.policy.confirm">Confirm and save</Trans>}
+      isOpen={isOpen}
+      onClose={() => {
+        onClose();
+        if (stale.current) reread();
+        stale.current = false;
+      }}
+      onFailure={(error) => {
+        stale.current = error.details?.reason === "version_changed";
+      }}
+      copyFor={(error) => (error.details?.reason === "version_changed" ? CHANGED_FIRST : undefined)}
+      run={async () => {
+        await stepUp(() =>
+          request(savedSchema, policyPath(workspace, policy.id), {
+            method: "PUT",
+            body: {
+              expected_version: policy.version,
+              mode: draft.supervised ? "supervised" : "bounded",
+              daily_post_cap: cap,
+              allowed_kinds: draft.kinds,
+            },
+          }),
+        );
+      }}
+      onDone={onSaved}
+    >
+      <Impact policy={policy} draft={draft} cap={cap} />
+    </ConfirmChange>
   );
 }
 
@@ -338,6 +393,7 @@ function Agents({ workspace }: { workspace: Workspace }) {
                   workspace={workspace.id}
                   policy={policy}
                   canEdit={canEdit}
+                  reread={refresh}
                   onSaved={() => {
                     refresh();
                     heading.move();

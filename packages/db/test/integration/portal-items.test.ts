@@ -2,7 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { approvalDb } from "../support/approval-db.js";
-import { freshWorkspace, plantChannel, plantPost, plantRequest, seat } from "../support/approval-seed.js";
+import {
+  freshWorkspace,
+  markNeedsApproval,
+  plantChannel,
+  plantPost,
+  plantRequest,
+  seat,
+} from "../support/approval-seed.js";
 import { U } from "../support/members-seed.js";
 import { plantContact, plantGrant, plantPortalPolicy } from "../support/portal-seed.js";
 
@@ -187,6 +194,7 @@ describe("a submit and the scope grants", () => {
       const ws = await freshWorkspace(client);
       const contact = await plantContact(client, ws);
       await plantPortalPolicy(client, ws, [contact]);
+      await markNeedsApproval(client, ws, U.editor);
       const channel = await plantChannel(client, ws);
       const planted = await plantPost(client, ws, { state: "draft", channels: [channel] });
       await extra(client, ws, contact);

@@ -18,9 +18,9 @@ const WANTED: [
   string,
   ReturnType<typeof code> | (ReturnType<typeof code> & { split: true }) | "user",
 ][] = [
-  ["POST", `${WS}/approval-requests/:request_id/override`, code("publish.override")],
   ["PATCH", `${WS}/members/:user_id`, code("settings.manage")],
   ["DELETE", `${WS}/members/:user_id`, code("settings.manage")],
+  ["PUT", `${WS}/members/:user_id/needs-approval`, code("settings.manage")],
   ["POST", `${WS}/members/me/leave`, "user"],
   ["POST", `${WS}/invitations`, code("settings.manage")],
   ["DELETE", `${WS}/invitations/:invitation_id`, code("settings.manage")],

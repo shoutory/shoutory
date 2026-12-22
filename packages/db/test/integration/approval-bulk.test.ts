@@ -5,6 +5,7 @@ import type { TenantCtx } from "../../src/context/with-tenant.js";
 import { approvalDb, FACTS, IP, requestId } from "../support/approval-db.js";
 import {
   freshWorkspace,
+  markNeedsApproval,
   plantChannel,
   plantPolicy,
   plantPost,
@@ -219,6 +220,7 @@ describe("a bulk decision beside other writers", { timeout: 30_000 }, () => {
 describe("what a bulk decision writes", () => {
   it("never approves the author's own post", async () => {
     const home = await batch(1, U.approver);
+    await t.admin((client) => markNeedsApproval(client, home.ws, U.approver));
     const answer = await bulk(seat(U.approver, home.ws), home.ws, home.requests);
     expect(answer.error).toBeUndefined();
     expect(answer.rows.map((row) => [row.outcome, row.sqlstate])).toEqual([["refused", "SH403"]]);

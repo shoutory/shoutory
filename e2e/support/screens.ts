@@ -829,6 +829,7 @@ const BOARD_COLUMN_CARDS: Readonly<Record<string, readonly object[]>> = {
     boardCard(2, "in_review", "عرض Promo for the launch", {
       approval: {
         request_id: "0190a000-0000-7000-8000-0000000009c2",
+        kind: "publish",
         step: 1,
         step_count: 2,
         stale: true,
@@ -980,19 +981,27 @@ export async function fulfilEvergreen(page: Page, workspace: string): Promise<vo
 
 // Two approvers named by a member row each, then a step that any Admin can decide.
 const APPROVERS = [
-  { user_id: "0190a000-0000-7000-8000-0000000ac001", name: "Rana Haddad", role: "editor", status: "active" },
+  {
+    user_id: "0190a000-0000-7000-8000-0000000ac001",
+    name: "Rana Haddad",
+    role: "editor",
+    status: "active",
+    needs_approval: false,
+    switchable: false,
+  },
   {
     user_id: "0190a000-0000-7000-8000-0000000ac002",
     name: "Omar Khalil",
     role: "approver",
     status: "active",
+    needs_approval: false,
+    switchable: false,
   },
 ];
 const POLICY_ANSWER = {
   policy: {
     id: "0190a000-0000-7000-8000-0000000ac0a1",
     version: 3,
-    allow_owner_override: false,
     deletes_need_approval: true,
     covered_origins: null,
     updated_at: "2026-11-27T10:00:00.000Z",
@@ -1102,7 +1111,6 @@ const REQUEST_ANSWER = {
   can_decide: true,
   decide_reason: null,
   can_withdraw: false,
-  can_override: false,
   variants: [
     {
       variant_id: "0190a000-0000-7000-8000-0000000ad4f0",
@@ -1582,7 +1590,12 @@ export const DRAFT_VERSION = "0190a000-0000-7000-8000-0000000003b1";
 /** The one connected channel of the mocked composer, to pick when an idea becomes a draft. */
 export const CONNECTED_CHANNEL = CHANNEL_CARDS[0]?.id ?? "";
 
-export async function fulfilComposer(page: Page, workspace: string, saved: boolean): Promise<void> {
+export async function fulfilComposer(
+  page: Page,
+  workspace: string,
+  saved: boolean,
+  approval: Record<string, unknown> = {},
+): Promise<void> {
   const base = `**/api/v1/workspaces/${workspace}`;
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(`${base}/channels?*`, (route) =>
@@ -1608,10 +1621,20 @@ export async function fulfilComposer(page: Page, workspace: string, saved: boole
       }),
     ),
   );
-  if (saved) await fulfilDraft(page, base);
+  if (!saved) return;
+  await page.route(`${base}/campaigns*`, (route) => route.fulfill(reply({ data: CAMPAIGN_ANSWERS })));
+  await fulfilDraft(page, base, approval);
 }
 
-async function fulfilDraft(page: Page, base: string): Promise<void> {
+// A draft that was sent for approval and can still be taken back.
+const ASKED_DRAFT = {
+  approval_asked: true,
+  can_cancel_ask: true,
+  approval_covers: true,
+  approval_reviewers: [{ step_no: 1, kind: "portal", min_approvals: 1, role_label: null, names: [] }],
+};
+
+async function fulfilDraft(page: Page, base: string, approval: Record<string, unknown>): Promise<void> {
   await page.route(`${base}/posts/${DRAFT_ID}`, (route) =>
     route.fulfill(
       reply({
@@ -1642,6 +1665,10 @@ async function fulfilDraft(page: Page, base: string): Promise<void> {
               actions: ["schedule", "publish_now", "duplicate"],
             },
           ],
+          // The composer reads these two from the same address, for the labels and campaign of the post.
+          labels: LABEL_ANSWERS.slice(0, 2),
+          campaign: { ...CAMPAIGN_ANSWERS[0], archived: false },
+          ...approval,
         },
       }),
     ),
@@ -2013,6 +2040,30 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilComposer(page, context.workspace, true);
       await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+    },
+  },
+  {
+    id: "composer-asked",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilComposer(page, context.workspace, true, ASKED_DRAFT);
+      await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+      await page.getByTestId("approval-asked").scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    id: "composer-ask",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilComposer(page, context.workspace, true, {
+        can_ask_approval: true,
+        approval_reviewers: ASKED_DRAFT.approval_reviewers,
+      });
+      await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+      await page.getByTestId("approval-ask").click();
+      await page.getByTestId("approval-reviewers").scrollIntoViewIfNeeded();
     },
   },
   {

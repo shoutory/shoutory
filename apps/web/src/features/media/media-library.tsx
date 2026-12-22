@@ -6,6 +6,7 @@ import { z } from "zod";
 import { type ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
@@ -198,12 +199,7 @@ function SelectBox() {
       data-testid="tile-select"
       className="group inline-flex size-6 pointer-coarse:size-11 shrink-0 items-center justify-center outline-none"
     >
-      <span
-        aria-hidden="true"
-        className="flex size-5 items-center justify-center rounded-sm border-2 border-border-control bg-surface text-sm group-data-selected:bg-primary group-data-selected:text-on-primary group-data-focus-visible:outline-2 group-data-focus-visible:outline-offset-2 group-data-focus-visible:outline-focus"
-      >
-        <span className="hidden group-data-selected:inline">✓</span>
-      </span>
+      <Box />
     </Checkbox>
   );
 }

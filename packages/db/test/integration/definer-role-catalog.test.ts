@@ -35,7 +35,6 @@ const ALLOWED = new Set([
   // Lists the workspaces that have no stored Owner, which is the same owner-only question as the guard's.
   "replay_ownerless_workspaces",
   "workspace_create",
-  "owner_override_publish",
   "member_role_set",
   // An organization's roles are a closed list of three kept on the member row, not workspace roles with codes.
   "organization_invitation_create",
@@ -98,6 +97,7 @@ const SETTINGS_MANAGE_DEFINERS = [
   "deactivate_approval_policy",
   "invitation_create",
   "invitation_revoke",
+  "member_needs_approval_set",
   "member_remove",
   "member_role_set",
   "save_approval_policy",
@@ -139,7 +139,7 @@ describe("the code table", () => {
         (await client.query("SELECT code, tier, owner_only FROM app.permission_codes ORDER BY code")).rows,
     );
     const ownerOnly = codes.filter((row) => row.owner_only).map((row) => row.code);
-    expect(ownerOnly).toEqual(["publish.override", "sso.manage", "workspace.danger"]);
+    expect(ownerOnly).toEqual(["sso.manage", "workspace.danger"]);
     expect(codes.map((row) => row.code)).toEqual(
       expect.arrayContaining(["portal.manage", "share.manage", "audit.read", "settings.manage"]),
     );

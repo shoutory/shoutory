@@ -131,7 +131,7 @@ describe("cloning a built-in role", () => {
         (input.closest("[data-testid]") as HTMLElement).dataset.testid?.replace("role-code-", ""),
       );
     expect(new Set(checked)).toEqual(new Set(ROLE_PERMISSIONS.editor));
-    for (const only of ["publish.override", "sso.manage", "workspace.danger"])
+    for (const only of ["sso.manage", "workspace.danger"])
       expect(dialog().querySelector(`[data-testid="role-code-${only}"]`)).toBeNull();
   });
 

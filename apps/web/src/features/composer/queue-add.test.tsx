@@ -34,13 +34,15 @@ interface Setup {
   queues?: unknown[];
   freeSlots?: () => Response;
   add?: (call: Call) => Response;
+  /** Fields of the post detail beside the post itself. */
+  top?: Record<string, unknown>;
 }
 async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
   const stub = stubComposerApi({
     channelList: () => channelPage(CHANNELS, null, []),
     answer: (call) => {
       if (call.method === "GET" && call.path === `posts/${POST}`)
-        return detailOf([variantRow(CH.short, "Short words")]);
+        return detailOf([variantRow(CH.short, "Short words")], undefined, {}, undefined, setup.top);
       if (call.method === "GET" && call.path === "queues") return json({ data: setup.queues ?? [QUEUE] });
       if (call.path === "queues/queue-1/free-slots") {
         return (setup.freeSlots ?? (() => json({ data: { slots: SLOTS, horizon_days: 60 } })))();
@@ -55,6 +57,7 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
               slot_at: SLOTS[0],
               variant_ids: ["v1"],
               due_at: SLOTS[0],
+              outcome: "scheduled",
             },
           })
         );
@@ -108,6 +111,7 @@ describe("add to queue in the composer", () => {
             slot_at: null,
             variant_ids: ["v1"],
             due_at: "2099-11-07T06:30:00Z",
+            outcome: "scheduled",
           },
         }),
     });
@@ -122,6 +126,56 @@ describe("add to queue in the composer", () => {
     });
     expect(byId("queue-added")?.textContent).toContain("not a slot");
     expect(byId("queue-added")?.getAttribute("data-slot")).toBe("none");
+  });
+});
+
+describe("sending a queue add for approval", () => {
+  it.each([false, true])(
+    "with the box checked %s, require_approval is sent only when checked",
+    async (checked) => {
+      const stub = await open({ top: { can_ask_approval: true } });
+      await chooseQueue();
+      const box = byId("queue-add-panel")?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(box?.checked).toBe(false);
+      if (checked) await click(box as HTMLElement);
+      await press("queue-add-confirm");
+      const body = callsOf(stub, "POST", "/queue")[0]?.body as { require_approval?: boolean };
+      expect(body.require_approval).toBe(checked ? true : undefined);
+    },
+  );
+
+  it("keeps the box ticked in the schedule section, so the queue asks for approval too", async () => {
+    const stub = await open({ top: { can_ask_approval: true } });
+    await click(byId("approval-ask")?.querySelector("input") as HTMLElement);
+    await chooseQueue();
+    const box = byId("queue-add-panel")?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(box?.checked).toBe(true);
+    await press("queue-add-confirm");
+    expect(callsOf(stub, "POST", "/queue")[0]?.body).toEqual({
+      queue_id: "queue-1",
+      require_approval: true,
+    });
+  });
+
+  it("names the reviewers after the panel's buttons once the box is ticked", async () => {
+    const approval_reviewers = [
+      { step_no: 1, kind: "members", min_approvals: 1, role_label: null, names: ["Sara"] },
+    ];
+    await open({ top: { can_ask_approval: true, approval_reviewers } });
+    await chooseQueue();
+    const panel = byId("queue-add-panel") as HTMLElement;
+    const box = panel.querySelector<HTMLInputElement>('input[type="checkbox"]') as HTMLInputElement;
+    await click(box);
+    const list = panel.querySelector('[data-testid="approval-reviewers"]') as HTMLElement;
+    const after = (byId("queue-add-confirm") as HTMLElement).compareDocumentPosition(list);
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box.getAttribute("aria-describedby")).toContain(list.id);
+  });
+
+  it("has no box when the caller may not ask", async () => {
+    await open();
+    await chooseQueue();
+    expect(byId("queue-add-panel")?.querySelector('input[type="checkbox"]')).toBeNull();
   });
 });
 
@@ -166,4 +220,26 @@ describe("add to queue when it cannot be done", () => {
     await press("queue-add");
     expect(byId("queue-none")?.querySelector("a")?.getAttribute("href")).toMatch(/\/queues$/);
   });
+});
+
+describe("what a queue add answers about approval", () => {
+  it("says why an add was refused in that reason's own words", async () => {
+    await open({ add: () => refusal("conflict", 409, { reason: "no_eligible_approver" }) });
+    await chooseQueue();
+    await press("queue-add-confirm");
+    expect(byId("queue-add-failed")?.textContent).toContain("No one else can approve this post");
+  });
+
+  it.each(["scheduled", "needs_approval"] as const)(
+    "after an add that answers %s, says whether it waits for approval",
+    async (outcome) => {
+      const data = { post_id: POST, queue_id: "queue-1", slot_at: SLOTS[0], due_at: SLOTS[0] };
+      await open({ add: () => json({ data: { ...data, variant_ids: ["v1"], outcome } }) });
+      await chooseQueue();
+      await press("queue-add-confirm");
+      const said = document.body.textContent ?? "";
+      expect(said.includes("It waits for approval before it goes out.")).toBe(outcome === "needs_approval");
+      expect(byId("queue-added")).not.toBeNull();
+    },
+  );
 });

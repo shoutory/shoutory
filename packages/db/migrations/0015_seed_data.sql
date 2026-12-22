@@ -150,7 +150,6 @@ ALTER TABLE ONLY app.permission_codes NO FORCE ROW LEVEL SECURITY;
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('posts.view', 1, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('posts.edit', 3, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('approval.decide', 2, false);
-INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('publish.override', 5, true);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('publish.resolve', 3, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('channels.view', 1, false);
 INSERT INTO app.permission_codes (code, tier, owner_only) VALUES ('channels.manage', 1, false);
@@ -256,7 +255,7 @@ INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES
 INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'approver', 'Approver', '{posts.view,approval.decide,library.view,analytics.view}', NULL);
 INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'viewer', 'Viewer', '{posts.view,library.view,inbox.view,analytics.view}', NULL);
 INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'admin', 'Admin', '{posts.view,posts.edit,approval.decide,publish.resolve,channels.view,channels.manage,library.view,library.edit,inbox.view,inbox.act,analytics.view,developers.manage,settings.manage,audit.read,portal.manage,share.manage,branding.manage,data.export}', NULL);
-INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'owner', 'Owner', '{posts.view,posts.edit,approval.decide,publish.override,publish.resolve,channels.view,channels.manage,library.view,library.edit,inbox.view,inbox.act,analytics.view,developers.manage,settings.manage,workspace.danger,audit.read,portal.manage,share.manage,sso.manage,branding.manage,data.export}', NULL);
+INSERT INTO app.roles (workspace_id, key, name, permissions, archived_at) VALUES (NULL, 'owner', 'Owner', '{posts.view,posts.edit,approval.decide,publish.resolve,channels.view,channels.manage,library.view,library.edit,inbox.view,inbox.act,analytics.view,developers.manage,settings.manage,workspace.danger,audit.read,portal.manage,share.manage,sso.manage,branding.manage,data.export}', NULL);
 
 ALTER TABLE ONLY app.roles ENABLE TRIGGER roles_guard;
 ALTER TABLE ONLY app.roles FORCE ROW LEVEL SECURITY;
@@ -340,15 +339,15 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('utm_presets', 'workspace', true, true, NULL, '{id,workspace_id,name,source,medium,campaign,content,term,created_by,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_branding', 'workspace', true, true, NULL, '{workspace_id,logo_media_id,primary_light,on_primary_light,primary_dark,on_primary_dark,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_key_salts', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_members', 'workspace', true, true, NULL, '{id,workspace_id,user_id,role_id,status}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_members', 'workspace', true, true, NULL, '{id,workspace_id,user_id,role_id,status,needs_approval}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_grants', 'workspace', false, true, NULL, NULL, 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policies', 'workspace', true, true, NULL, '{id,workspace_id,active,allow_owner_override,deletes_need_approval,covered_origins,version,created_at,updated_at}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policies', 'workspace', true, true, NULL, '{id,workspace_id,active,deletes_need_approval,covered_origins,version,created_at,updated_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channels', 'workspace', true, true, NULL, '{id,workspace_id,provider_id,account_kind,provider_account_id,instance_host,display_name,handle,nickname,avatar,connection_state,state_reason,health,health_checked_at,disconnected_at,reconnect_deadline,token_expires_at,capability_epoch,disabled_from_state,connected_via_share_link_id}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_derivatives', 'workspace', false, true, NULL, NULL, 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_evidence', 'workspace', true, true, NULL, '{id,workspace_id,operation_id,part_index,kind,level,outcome_kind,external_id,permalink,observed_at,source}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('posts', 'workspace', true, true, NULL, '{id,workspace_id,author_kind,author_id,origin,status,targets_total,targets_published,targets_published_not_live,current_version_id,first_due_at,published_at,deleted_at,created_at,updated_at,queue_id,queue_slot_at,recurrence_rule_id,occurrence_local,campaign_id,evergreen_item_id}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('posts', 'workspace', true, true, NULL, '{id,workspace_id,author_kind,author_id,origin,status,targets_total,targets_published,targets_published_not_live,current_version_id,first_due_at,published_at,deleted_at,created_at,updated_at,queue_id,queue_slot_at,recurrence_rule_id,occurrence_local,campaign_id,evergreen_item_id,approval_asked_by}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('roles', 'workspace', true, true, NULL, '{id,workspace_id,key,name,permissions,archived_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('campaigns', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,archived_at,version,created_at,updated_at}', 2);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_versions', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_no,kind,snapshot,snapshot_hash,created_by,created_at}', 2);
@@ -719,6 +718,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('erasure_requests', 'update', 'deletion_request', true),
   ('erasure_requests', 'update', 'erasure_apply', true),
   ('erasure_requests', 'update', 'purge_rows', true),
+  ('evergreen_items', 'select', 'approval_core', false),
   ('evergreen_items', 'select', 'evergreen_fill_apply', false),
   ('evergreen_items', 'select', 'evergreen_item_add', false),
   ('evergreen_items', 'select', 'evergreen_item_remove', false),
@@ -729,8 +729,10 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('evergreen_items', 'insert', 'evergreen_item_add', false),
   ('evergreen_items', 'update', 'evergreen_fill_apply', true),
   ('evergreen_items', 'update', 'evergreen_item_add', true),
+  ('evergreen_items', 'delete', 'approval_core', false),
   ('evergreen_items', 'delete', 'evergreen_item_remove', false),
   ('evergreen_items', 'delete', 'purge_rows', false),
+  ('evergreen_pools', 'select', 'approval_core', false),
   ('evergreen_pools', 'select', 'evergreen_fill_apply', false),
   ('evergreen_pools', 'select', 'evergreen_item_add', false),
   ('evergreen_pools', 'select', 'evergreen_item_remove', false),
@@ -742,6 +744,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('evergreen_pools', 'select', 'purge_rows', false),
   ('evergreen_pools', 'select', 'queue_delete', false),
   ('evergreen_pools', 'insert', 'evergreen_pool_save', false),
+  ('evergreen_pools', 'update', 'approval_core', true),
   ('evergreen_pools', 'update', 'evergreen_fill_apply', true),
   ('evergreen_pools', 'update', 'evergreen_item_add', true),
   ('evergreen_pools', 'update', 'evergreen_item_remove', true),
@@ -1331,6 +1334,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_members', 'select', 'media_set_metadata', false),
   ('organization_members', 'select', 'media_set_multipart', false),
   ('organization_members', 'select', 'member_remove', false),
+  ('organization_members', 'select', 'member_needs_approval_set', false),
   ('organization_members', 'select', 'member_role_set', false),
   ('organization_members', 'select', 'mention_cache_put', false),
   ('organization_members', 'select', 'my_organizations', false),
@@ -1338,6 +1342,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_members', 'select', 'notice_recipients', false),
   ('organization_members', 'select', 'notification_delivery_claim', false),
   ('organization_members', 'select', 'notification_delivery_mark', false),
+  ('organization_members', 'select', 'notification_fan_out', false),
   ('organization_members', 'select', 'notification_target_delete', false),
   ('organization_members', 'select', 'notification_target_open', false),
   ('organization_members', 'select', 'notification_target_save', false),
@@ -1476,6 +1481,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'select', 'invitation_create', false),
   ('organizations', 'select', 'invitation_revoke', false),
   ('organizations', 'select', 'member_remove', false),
+  ('organizations', 'select', 'member_needs_approval_set', false),
   ('organizations', 'select', 'member_role_set', false),
   ('organizations', 'select', 'my_organizations', false),
   ('organizations', 'select', 'my_workspaces', false),
@@ -1501,6 +1507,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'select', 'sso_enforcement_set', false),
   ('organizations', 'select', 'sso_last_break_glass', false),
   ('organizations', 'select', 'sso_mapping_set', false),
+  ('organizations', 'select', 'sso_membership_apply', false),
   ('organizations', 'select', 'sso_provider_save', false),
   ('organizations', 'select', 'sso_session_cap', false),
   ('organizations', 'select', 'sso_session_hours_set', false),
@@ -1524,6 +1531,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'update', 'invitation_create', false),
   ('organizations', 'update', 'invitation_revoke', false),
   ('organizations', 'update', 'member_remove', false),
+  ('organizations', 'update', 'member_needs_approval_set', false),
   ('organizations', 'update', 'member_role_set', false),
   ('organizations', 'update', 'organization_branding_save', true),
   ('organizations', 'update', 'organization_invitation_accept', true),
@@ -1544,6 +1552,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'update', 'sso_enforcement_set', true),
   ('organizations', 'update', 'sso_last_break_glass', true),
   ('organizations', 'update', 'sso_mapping_set', true),
+  ('organizations', 'update', 'sso_membership_apply', false),
   ('organizations', 'update', 'sso_provider_save', true),
   ('organizations', 'update', 'sso_session_hours_set', true),
   ('organizations', 'update', 'workspace_archive', true),
@@ -1965,6 +1974,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('queue_channels', 'delete', 'purge_rows', false),
   ('queue_channels', 'delete', 'queue_save', false),
   ('queue_slot_claims', 'select', 'allocate_queue_slot', false),
+  ('queue_slot_claims', 'select', 'approval_core', false),
   ('queue_slot_claims', 'select', 'commit_import', false),
   ('queue_slot_claims', 'select', 'evergreen_fill_apply', false),
   ('queue_slot_claims', 'select', 'evergreen_pool_preview', false),
@@ -1979,6 +1989,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('queue_slot_claims', 'insert', 'commit_import', false),
   ('queue_slot_claims', 'insert', 'evergreen_fill_apply', false),
   ('queue_slot_claims', 'delete', 'allocate_queue_slot', false),
+  ('queue_slot_claims', 'delete', 'approval_core', false),
   ('queue_slot_claims', 'delete', 'post_reschedule', false),
   ('queue_slot_claims', 'delete', 'post_schedule', false),
   ('queue_slot_claims', 'delete', 'post_unschedule', false),
@@ -2032,6 +2043,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('rate_buckets', 'update', 'operation_attempt_start', true),
   ('rate_buckets', 'delete', 'bucket_take', false),
   ('rate_buckets', 'delete', 'purge_expired', false),
+  ('recurrence_rules', 'select', 'approval_core', false),
   ('recurrence_rules', 'select', 'export_run', false),
   ('recurrence_rules', 'select', 'purge_rows', false),
   ('recurrence_rules', 'select', 'recurrence_delete', false),
@@ -2041,6 +2053,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('recurrence_rules', 'select', 'recurrence_rules_page', false),
   ('recurrence_rules', 'select', 'recurrence_save', false),
   ('recurrence_rules', 'insert', 'recurrence_save', false),
+  ('recurrence_rules', 'update', 'approval_core', true),
   ('recurrence_rules', 'update', 'recurrence_delete', true),
   ('recurrence_rules', 'update', 'recurrence_expand_apply', true),
   ('recurrence_rules', 'update', 'recurrence_pause', true),
@@ -2130,6 +2143,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('roles', 'select', 'media_set_metadata', false),
   ('roles', 'select', 'media_set_multipart', false),
   ('roles', 'select', 'member_remove', false),
+  ('roles', 'select', 'member_needs_approval_set', false),
   ('roles', 'select', 'member_role_set', false),
   ('roles', 'select', 'mention_cache_put', false),
   ('roles', 'select', 'notice_create', false),
@@ -2499,6 +2513,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspace_members', 'select', 'media_set_multipart', false),
   ('workspace_members', 'select', 'member_directory', false),
   ('workspace_members', 'select', 'member_remove', false),
+  ('workspace_members', 'select', 'member_needs_approval_set', false),
   ('workspace_members', 'select', 'member_role_set', false),
   ('workspace_members', 'select', 'mention_cache_put', false),
   ('workspace_members', 'select', 'notice_candidates', false),
@@ -2574,6 +2589,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspace_members', 'select', 'workspace_unarchive', false),
   ('workspace_members', 'insert', 'invitation_accept', false),
   ('workspace_members', 'insert', 'workspace_create', false),
+  ('workspace_members', 'update', 'member_needs_approval_set', true),
   ('workspace_members', 'update', 'member_role_set', true),
   ('workspace_members', 'delete', 'erasure_apply', false),
   ('workspace_members', 'delete', 'member_remove', false),
@@ -2670,6 +2686,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'media_set_metadata', false),
   ('workspaces', 'select', 'media_set_multipart', false),
   ('workspaces', 'select', 'member_remove', false),
+  ('workspaces', 'select', 'member_needs_approval_set', false),
   ('workspaces', 'select', 'member_role_set', false),
   ('workspaces', 'select', 'mention_cache_put', false),
   ('workspaces', 'select', 'my_workspaces', false),
@@ -2678,6 +2695,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'notice_recipients', false),
   ('workspaces', 'select', 'notification_delivery_claim', false),
   ('workspaces', 'select', 'notification_delivery_mark', false),
+  ('workspaces', 'select', 'notification_fan_out', false),
   ('workspaces', 'select', 'notification_target_delete', false),
   ('workspaces', 'select', 'notification_target_open', false),
   ('workspaces', 'select', 'notification_target_save', false),
@@ -2742,6 +2760,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'utm_preset_delete', false),
   ('workspaces', 'select', 'utm_preset_save', false),
   ('workspaces', 'select', 'workspace_archive', false),
+  ('workspaces', 'select', 'sso_membership_apply', false),
   ('workspaces', 'select', 'workspace_avatar_set', false),
   ('workspaces', 'select', 'workspace_branding_save', false),
   ('workspaces', 'select', 'workspace_create', false),
@@ -2773,6 +2792,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'update', 'label_save', true),
   ('workspaces', 'update', 'media_register', true),
   ('workspaces', 'update', 'member_remove', false),
+  ('workspaces', 'update', 'member_needs_approval_set', false),
   ('workspaces', 'update', 'member_role_set', false),
   ('workspaces', 'update', 'notification_target_save', true),
   ('workspaces', 'update', 'organization_member_remove', true),

@@ -9,14 +9,13 @@ import { type App, type AppEnv, defineRoute } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 
 // The approval policy of a workspace. Every route needs settings.manage, so only Owner and Admin read or edit it. The
-// definers check the caller again. A step that names clients also needs portal.manage. Turning the override on or off needs a fresh step-up; the definer reports the change
-// and a refusal here rolls the whole write back, so a refused toggle leaves no policy and no audit row.
+// definers check the caller again. A step that names clients also needs portal.manage.
 const params = z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) });
 const deactivateBody = z.strictObject({ expected_version: z.int().min(1), confirm: z.boolean() });
 const BASE = "/api/v1/workspaces/{workspace_id}/approval-policy";
 const MANAGE = { workspace: "workspace_id", permission: "settings.manage" } as const;
 
-const POLICY = `SELECT p.id, p.version, p.allow_owner_override, p.deletes_need_approval, p.covered_origins, p.updated_at,
+const POLICY = `SELECT p.id, p.version, p.deletes_need_approval, p.covered_origins, p.updated_at,
     coalesce((SELECT jsonb_agg(jsonb_build_object('step_no', s.step_no, 'kind', s.kind, 'role_key', s.role_key,
         'min_approvals', s.min_approvals, 'approver_ids', coalesce((SELECT jsonb_agg(a.user_id ORDER BY a.user_id)
           FROM app.approval_step_approvers AS a WHERE a.workspace_id = s.workspace_id AND a.step_id = s.id), '[]'::jsonb),
@@ -87,27 +86,18 @@ function registerSave(app: App, auth: AuthService): void {
         throw new Refusal("forbidden", "binding clients to an approval step needs portal.manage");
       }
       const steps = body.steps.map(definerStep);
-      const saved = await callDefiner<{ policy_id: string; version: number; override_changed: boolean }>(
+      const saved = await callDefiner<{ policy_id: string; version: number }>(
         tx,
-        "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5, $6::jsonb)",
+        "SELECT * FROM app.save_approval_policy($1, $2, $3, $4, $5::jsonb)",
         [
           scope.workspaceId,
           body.expected_version,
-          body.allow_owner_override,
           body.deletes_need_approval,
           body.covered_origins,
           JSON.stringify(steps),
         ],
       );
-      if (saved.override_changed) await auth.requireStepUp(c.get("session"));
-      await audited(
-        tx,
-        c,
-        auth,
-        saved.override_changed ? "approval.owner_override_changed" : "approval.policy_saved",
-        saved.policy_id,
-        saved.version,
-      );
+      await audited(tx, c, auth, "approval.policy_saved", saved.policy_id, saved.version);
       return readPolicy(tx, scope.workspaceId);
     },
   });
@@ -126,6 +116,7 @@ function registerDeactivate(app: App, auth: AuthService): void {
         policy_id: string;
         version: number;
         waiting: number;
+        drafted: number;
         deactivated: boolean;
       }>(tx, "SELECT * FROM app.deactivate_approval_policy($1, $2, $3)", [
         scope.workspaceId,
@@ -135,7 +126,7 @@ function registerDeactivate(app: App, auth: AuthService): void {
       if (answer.deactivated) {
         await audited(tx, c, auth, "approval.policy_deactivated", answer.policy_id, answer.version);
       }
-      return { waiting: answer.waiting, deactivated: answer.deactivated };
+      return { waiting: answer.waiting, drafted: answer.drafted, deactivated: answer.deactivated };
     },
   });
 }

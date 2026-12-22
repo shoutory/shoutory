@@ -7,6 +7,7 @@ import { useStepUp } from "../auth/step-up";
 import { ImpactDialog } from "../features/labels/impact-dialog";
 import { ApiError, request } from "../http/client";
 import { useOnline } from "../shell/offline-banner";
+import { Box } from "../ui/box";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
@@ -59,8 +60,9 @@ function GroupChoices({ value, onChange }: { value: Group[]; onChange: (groups: 
           key={group}
           value={group}
           data-testid={`target-group-${group}`}
-          className="flex min-h-6 pointer-coarse:min-h-11 items-center gap-3"
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
         >
+          <Box />
           {names[group]}
         </Checkbox>
       ))}

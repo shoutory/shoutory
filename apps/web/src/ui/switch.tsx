@@ -45,7 +45,7 @@ export function Switch({
         }}
         className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
       >
-        <span className="flex h-6 w-11 items-center justify-start rounded-full border border-border-control bg-surface-2 p-0.5 group-data-[selected]:justify-end group-data-[selected]:bg-primary group-data-[focus-visible]:outline-2 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-focus group-has-[input[aria-disabled=true]]:cursor-not-allowed group-has-[input[aria-disabled=true]]:opacity-60">
+        <span className="flex h-6 w-11 shrink-0 items-center justify-start rounded-full border border-border-control bg-surface-2 p-0.5 group-data-[selected]:justify-end group-data-[selected]:bg-primary group-data-[focus-visible]:outline-2 group-data-[focus-visible]:outline-offset-2 group-data-[focus-visible]:outline-focus group-has-[input[aria-disabled=true]]:cursor-not-allowed group-has-[input[aria-disabled=true]]:opacity-60">
           <span className="size-4 rounded-full bg-text" />
         </span>
         {label}

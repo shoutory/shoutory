@@ -284,6 +284,36 @@ function registerVersion(app: App): void {
   });
 }
 
+// What the detail says about approval: whether the post waits for one, whether it was asked for and by whom it may be
+// taken back, and who would be asked.
+async function approvalOf(
+  tx: TenantTx,
+  call: { workspaceId: string; postId: string; mayEdit: boolean; bySession: boolean },
+) {
+  const { workspaceId, postId } = call;
+  const covers = await tx.query<{ covered: boolean }>("SELECT app.approval_covers($1, $2) AS covered", [
+    workspaceId,
+    postId,
+  ]);
+  const ask = await callDefiner<{ asked: boolean; askable: boolean; cancellable: boolean }>(
+    tx,
+    "SELECT * FROM app.approval_ask_view($1, $2)",
+    [workspaceId, postId],
+  );
+  const approval_covers = covers.rows[0]?.covered === true;
+  const can_ask_approval = ask.askable && !approval_covers && call.mayEdit;
+  // The reviewers are named for the composer's submit button, which only a person's session shows.
+  const reviewers =
+    (approval_covers || can_ask_approval) && call.bySession ? await reviewersOf(tx, workspaceId) : null;
+  return {
+    approval_covers,
+    approval_asked: ask.asked,
+    can_ask_approval,
+    can_cancel_ask: ask.cancellable,
+    ...(reviewers ? { approval_reviewers: reviewers } : {}),
+  };
+}
+
 // The steps of the active policy with the names of their active members, for the composer's "Submit for approval".
 async function reviewersOf(tx: TenantTx, workspace: string): Promise<ReviewerSteps | null> {
   const { reviewers } = await callDefiner<{ reviewers: unknown }>(
@@ -390,6 +420,9 @@ const postOutput = z.object({
     .nullable(),
   first_confirmed: z.boolean(),
   approval_covers: z.boolean(),
+  approval_asked: z.boolean(),
+  can_ask_approval: z.boolean(),
+  can_cancel_ask: z.boolean(),
   approval_reviewers: z
     .array(
       z.object({
@@ -430,29 +463,25 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         requesters,
         now: now(),
       });
-      const covers = await tx.query<{ covered: boolean }>("SELECT app.approval_covers($1, $2) AS covered", [
-        scope.workspaceId,
-        params.post_id,
-      ]);
+      const approval = await approvalOf(tx, {
+        workspaceId: scope.workspaceId,
+        postId: params.post_id,
+        mayEdit: sees("posts.edit"),
+        bySession: c.get("apiKey") === undefined,
+      });
       const first_confirmed = (await firstConfirmedPost(tx, scope.workspaceId)) === params.post_id;
       const waiting = await confirmingOperations(tx, scope.workspaceId);
       const shown = targets.map((target) => ({
         ...target,
         confirming: target.confirms && target.operation !== null && waiting.has(target.operation.id),
       }));
-      const approval_covers = covers.rows[0]?.covered === true;
-      // The reviewers are named for the composer's submit button, which only a person's session shows.
-      const bySession = c.get("apiKey") === undefined;
-      const approval_reviewers =
-        approval_covers && bySession ? await reviewersOf(tx, scope.workspaceId) : undefined;
       c.header("ETag", `"${post.current_version_id}"`);
       return {
         ...post,
         state: post.status,
         targets: shown,
         first_confirmed,
-        approval_covers,
-        ...(approval_reviewers ? { approval_reviewers } : {}),
+        ...approval,
       };
     },
   });

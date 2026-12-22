@@ -221,7 +221,7 @@ describe("creating a key above the creator", () => {
     ["a creator without the developers code (an Editor)", (w: World) => minted(w, { by: w.editor })],
     [
       "a code the Admin role never holds",
-      (w: World) => minted(w, { scopes: ["posts:read"], permissions: ["posts.view", "publish.override"] }),
+      (w: World) => minted(w, { scopes: ["posts:read"], permissions: ["posts.view", "sso.manage"] }),
     ],
     [
       "posts:delete asked by a creator who is neither Owner nor Admin",
