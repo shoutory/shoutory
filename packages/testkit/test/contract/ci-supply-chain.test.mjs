@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import allowlist from "../../licence-allowlist.json" with { type: "json" };
 import {
+  baseRevision,
   cardProblems,
   exclusionProblems,
   licenceProblems,
@@ -118,5 +119,20 @@ const CASES = [
 for (const [title, check, expected] of CASES) {
   test(`supply chain: ${title}`, () => {
     assert.equal(check().length, expected);
+  });
+}
+
+// A git that knows where HEAD is and where it left origin/main.
+const git = (head, fork) => (args) => (args[0] === "merge-base" ? fork : head);
+const BASES = [
+  ["the base named by the caller wins", { SUPPLY_CHAIN_BASE: "base-1" }, git("head-1", "fork-1"), "base-1"],
+  ["a branch is compared with where it left main", {}, git("head-1", "fork-1"), "fork-1"],
+  ["an empty base names none", { SUPPLY_CHAIN_BASE: "" }, git("head-1", "fork-1"), "fork-1"],
+  ["main and its tags are compared with the parent", {}, git("head-1", "head-1"), "HEAD~1"],
+];
+
+for (const [title, env, run, expected] of BASES) {
+  test(`supply chain base: ${title}`, () => {
+    assert.equal(baseRevision(env, run), expected);
   });
 }

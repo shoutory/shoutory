@@ -59,6 +59,45 @@ function pathOf(template, project, title) {
   return resolve(filled).replaceAll("\\", "/");
 }
 
+const DISPATCHED = "workflow_dispatch";
+
+// A run that is started to take new pictures has none for a new screen yet. Every other run is strict.
+function pictureProblems({ missing, orphaned }, env) {
+  const pending = env.GITHUB_EVENT_NAME === DISPATCHED && env.SHOUTORY_VISUAL_PICTURES_PENDING === "true";
+  const problems = [];
+  if (missing > 0 && !pending) problems.push(`${missing} cell(s) have no baseline`);
+  if (orphaned > 0) problems.push(`${orphaned} baseline(s) have no cell`);
+  return problems;
+}
+
+const DISPATCH = { GITHUB_EVENT_NAME: DISPATCHED, SHOUTORY_VISUAL_PICTURES_PENDING: "true" };
+const PUSH = { ...DISPATCH, GITHUB_EVENT_NAME: "push" };
+const MISSING = { missing: 1, orphaned: 0 };
+const ORPHANED = { missing: 0, orphaned: 1 };
+const PICTURE_CASES = [
+  ["nothing wrong on main", { missing: 0, orphaned: 0 }, PUSH, 0],
+  ["missing on a push", MISSING, PUSH, 1],
+  ["missing on a pull request", MISSING, { ...DISPATCH, GITHUB_EVENT_NAME: "pull_request" }, 1],
+  ["missing locally", MISSING, {}, 1],
+  [
+    "missing in a dispatch that takes none",
+    MISSING,
+    { ...DISPATCH, SHOUTORY_VISUAL_PICTURES_PENDING: "false" },
+    1,
+  ],
+  ["missing in a dispatch with no input", MISSING, { ...DISPATCH, SHOUTORY_VISUAL_PICTURES_PENDING: "" }, 1],
+  ["missing in a picture run", MISSING, DISPATCH, 0],
+  ["orphaned in a picture run", ORPHANED, DISPATCH, 1],
+  ["orphaned on main", ORPHANED, PUSH, 1],
+  ["both on main", { missing: 1, orphaned: 1 }, PUSH, 2],
+];
+
+test("a missing picture passes only in a dispatched picture run, and an orphaned one never passes", () => {
+  for (const [label, found, env, problems] of PICTURE_CASES) {
+    assert.equal(pictureProblems(found, env).length, problems, label);
+  }
+});
+
 test("every committed baseline is the path one listed visual cell resolves to, and every visual cell resolves to a baseline", async () => {
   const { VISUAL_SNAPSHOT_PATH } = await import(pathToFileURL(join(root, "e2e/support/visual.ts")).href);
   const template = VISUAL_SNAPSHOT_PATH ?? DEFAULT_TEMPLATE;
@@ -71,8 +110,8 @@ test("every committed baseline is the path one listed visual cell resolves to, a
   const missing = [...wanted.keys()].filter((path) => !committed.has(path));
   const orphaned = [...committed].filter((path) => !wanted.has(path));
   assert.deepEqual(
-    { missing: missing.length, orphaned: orphaned.length },
-    { missing: 0, orphaned: 0 },
+    pictureProblems({ missing: missing.length, orphaned: orphaned.length }, process.env),
+    [],
     `a cell has no baseline (${missing[0]}) or a baseline has no cell (${orphaned[0]})`,
   );
 });

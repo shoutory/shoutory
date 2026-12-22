@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { JOINED } from "../../../../scripts/ci-aggregate.mjs";
 import { IMAGES, STEPS } from "../../../../scripts/verify.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -39,14 +40,85 @@ test("the ci aggregate job runs always and needs every other job", () => {
   assert.deepEqual([...aggregate.needs].sort(), Object.keys(jobs).sort());
 });
 
-test("every job runs exactly one check-command step and every check-command step has a job", () => {
-  const ran = Object.entries(jobs).map(([id, job]) => {
-    const steps = checkSteps(job);
-    assert.equal(steps.length, 1, `${id} must run one check-command step`);
-    assert.equal(steps[0].run.match(checkCommand)[1], id, `${id} must run the step of its own name`);
-    return id;
-  });
-  assert.deepEqual(ran.sort(), STEPS.map((step) => step.name).sort());
+test("the required status `ci` is the aggregate's name except in a run that takes new pictures", () => {
+  assert.equal(aggregate.name, "${{ inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}");
+  const step = jobs.tests.steps.find((one) => one.id === "testkit-contract");
+  assert.equal(step.env?.SHOUTORY_VISUAL_PICTURES_PENDING, "${{ inputs.update-visual-snapshots }}");
+});
+
+const ran = () =>
+  Object.entries(jobs).flatMap(([id, job]) =>
+    checkSteps(job).map((step) => ({ id, job, step, name: step.run.match(checkCommand)[1] })),
+  );
+const jobOf = (name) => ran().find((one) => one.name === name);
+const GUARD = "${{ !cancelled() && steps.install.outcome == 'success' }}";
+// What a check needs made or fetched first, in the same job: the built registry, the web build, its scanner's image.
+const PREPARATIONS = {
+  "capability-matrix": { id: "build-registry", run: "pnpm exec tsc -b" },
+  "size-budget": { id: "web-build", run: "pnpm --filter @shoutory/web run build" },
+  ...Object.fromEntries(
+    STEPS.filter((step) => IMAGES[step.name]).map((step) => [
+      step.name,
+      { id: `pull-${step.name}`, run: `docker pull ${IMAGES[step.name]}` },
+    ]),
+  ),
+};
+const guardAfter = (id) => GUARD.replace(" }}", ` && steps.${id}.outcome == 'success' }}`);
+
+test("every check is run by exactly one job and every job runs checks", () => {
+  assert.deepEqual(
+    ran()
+      .map((one) => one.name)
+      .sort(),
+    STEPS.map((step) => step.name).sort(),
+  );
+  for (const [id, job] of Object.entries(jobs)) assert.ok(checkSteps(job).length > 0, `${id} runs no check`);
+});
+
+test("a job of one check is named after it; a joined job runs each check though an earlier one failed", () => {
+  for (const [id, job] of Object.entries(jobs)) {
+    const checks = checkSteps(job);
+    if (!JOINED.includes(id)) {
+      assert.equal(checks.length, 1, `${id} must run one check-command step`);
+      assert.equal(checks[0].run.match(checkCommand)[1], id, `${id} must run the step of its own name`);
+      continue;
+    }
+    assert.equal(job.outputs?.checks, "${{ toJSON(steps) }}", `${id}: the step results are not handed on`);
+    assert.ok(
+      job.steps.some((step) => step.id === "install" && /^pnpm install --frozen-lockfile$/.test(step.run)),
+    );
+    assert.equal(job["continue-on-error"], undefined, id);
+    const expected = ["install"];
+    for (const step of checks) {
+      const name = step.run.match(checkCommand)[1];
+      assert.equal(step.id, name, `${id}: the step id names the check`);
+      assert.equal(step["continue-on-error"], undefined, `${id}/${name}`);
+      const preparation = PREPARATIONS[name];
+      if (preparation) expected.push(preparation.id);
+      expected.push(name);
+      // It runs after an earlier check failed, but not without what it reads, which would be another check's leftover.
+      const condition = preparation ? guardAfter(preparation.id) : GUARD;
+      assert.equal(step.if, condition, `${id}/${name}: condition`);
+    }
+    // Every step that can turn red carries an id, so the aggregate names it.
+    const named = job.steps.flatMap((step) => (step.id ? [step.id] : []));
+    assert.deepEqual(named.toSorted(), expected.toSorted(), `${id}: step ids`);
+    assert.ok(
+      job.steps.every((step) => step.id || !step.run),
+      `${id}: a step runs under no name`,
+    );
+    for (const name of expected.filter((one) => one !== "install" && !STEPS.some((s) => s.name === one))) {
+      const at = job.steps.findIndex((step) => step.id === name);
+      const { run, if: condition } = job.steps[at];
+      const check = Object.keys(PREPARATIONS).find((one) => PREPARATIONS[one].id === name);
+      assert.equal(run, PREPARATIONS[check].run, `${id}/${name}`);
+      assert.equal(condition, GUARD, `${id}/${name}: it stops after an earlier failure`);
+      assert.equal(job.steps[at]["continue-on-error"], undefined, `${id}/${name}`);
+      assert.equal(job.steps[at + 1].id, check, `${id}: ${name} does not come just before its check`);
+    }
+  }
+  const withResults = Object.keys(jobs).filter((id) => jobs[id].outputs?.checks !== undefined);
+  assert.deepEqual(withResults.sort(), [...JOINED].sort(), "the aggregate and the workflow disagree");
 });
 
 test("every image of the check command's table carries a digest and is used by a job of ci.yml or measure.yml", () => {
@@ -57,16 +129,43 @@ test("every image of the check command's table carries a digest and is used by a
   }
 });
 
-test("each scanner image is pulled by the job of its own name and run by the step of its own name", () => {
+test("each scanner image is pulled just before its check, in the same job", () => {
   for (const [name, reference] of Object.entries(IMAGES)) {
-    const step = STEPS.find((one) => one.name === name);
-    if (!step) continue;
-    assert.ok(
-      jobs[name].steps.some((one) => one.run === `docker pull ${reference}`),
-      name,
-    );
-    assert.ok(step.command.includes(reference), name);
+    const check = STEPS.find((one) => one.name === name);
+    if (!check) continue;
+    const { job, step } = jobOf(name);
+    assert.equal(job.steps[job.steps.indexOf(step) - 1].run, `docker pull ${reference}`, name);
+    assert.ok(check.command.includes(reference), name);
   }
+});
+
+test("the lockfile check compares a pull request with its base branch and beta with its parent", () => {
+  // Empty leaves the script to compare with where the commit left main.
+  assert.equal(
+    jobOf("supply-chain").step.env?.SUPPLY_CHAIN_BASE,
+    "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.ref == 'refs/heads/beta' && 'HEAD~1' || '' }}",
+  );
+});
+
+test("a check that reads a build has it made first, and contract tests run before the whole build", () => {
+  const runs = (id) => jobs[id].steps.map((step) => step.run ?? "");
+  const before = (id, first, then) =>
+    assert.ok(
+      runs(id).indexOf(first) >= 0 && runs(id).indexOf(first) < runs(id).indexOf(then),
+      `${id}: ${first}`,
+    );
+  // Lint and knip read the checkout before anything is built into it.
+  before("static", "pnpm verify --only lint", "pnpm verify --only typecheck");
+  before("static", "pnpm verify --only knip", "pnpm verify --only typecheck");
+  before("static", "pnpm exec tsc -b", "pnpm verify --only capability-matrix");
+  before("tests", "pnpm --filter @shoutory/web run build", "pnpm verify --only size-budget");
+  before("tests", "pnpm verify --only contract", "pnpm verify --only build");
+  before("tests", "pnpm verify --only testkit-contract", "pnpm verify --only build");
+  const gitleaks = jobOf("gitleaks").step;
+  assert.match(gitleaks.env.GITLEAKS_LOG_OPTS, /github\.event\.pull_request\.base\.sha/);
+  assert.equal(jobOf("commit-message").step.env.PR_TITLE, "${{ github.event.pull_request.title }}");
+  const checkout = jobs.security.steps.find((step) => (step.uses ?? "").startsWith("actions/checkout@"));
+  assert.equal(checkout.with["fetch-depth"], 0, "the history scan and the lockfile check read the history");
 });
 
 test("zizmor reads every workflow and composite action; actionlint, which rejects action files, the workflows", () => {
@@ -123,6 +222,19 @@ test("the integration job starts the S3 simulator by digest, waits for it and gi
   assert.ok(start + 1 < verify, "the simulator must be ready before the tests run");
   assert.equal(job.steps[verify].env.SHOUTORY_TEST_S3_URL, "http://127.0.0.1:7070");
   assert.equal(job.env.SHOUTORY_TEST_S3_URL, undefined);
+});
+
+test("integration runs in matrix jobs 1..N that pass their shard to the check command", () => {
+  const job = jobs.integration;
+  const shards = job.strategy.matrix.shard;
+  assert.ok(shards.length > 1);
+  assert.deepEqual(
+    shards,
+    shards.map((_, at) => at + 1),
+  );
+  assert.equal(job.strategy["fail-fast"], false, "the shards finish on their own");
+  const verify = job.steps.find((step) => checkCommand.test(step.run ?? ""));
+  assert.equal(verify.env.SHOUTORY_INTEGRATION_SHARD, `\${{ matrix.shard }}/${shards.length}`);
 });
 
 test("a screenshot update run rewrites only the pictures that no longer match", () => {

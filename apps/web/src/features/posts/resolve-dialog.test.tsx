@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   byText,
   click,
@@ -260,6 +260,35 @@ describe("the choices that need your password", () => {
       kind: "attest_published",
       permalink: "https://example.test/p/1",
     });
+    expect(byId("resolve-result")?.textContent).toMatch(/Recorded as published/);
+  });
+});
+
+describe("the choices that need your code", () => {
+  it("sends the choice again once the code of a person with two-factor is accepted", async () => {
+    let verified = false;
+    const { stub } = await open({
+      ...answers(UNCLEAR),
+      verifyTotp: () => {
+        verified = true;
+        return json({ user: { email: "a@example.test" } });
+      },
+      resolve: ({ confirmed }) =>
+        confirmed && !verified
+          ? refusal("step_up_required", 403, { method: "totp" })
+          : done("attest_published"),
+    });
+    choose("attest_published");
+    await submit();
+    const code = await vi.waitFor(() => {
+      const found = byId("stepup-code");
+      if (!found) throw new Error("no code dialog is open");
+      return found as HTMLInputElement;
+    });
+    type(code, "123456");
+    click(byId("stepup-submit") as HTMLElement);
+    await settle();
+    expect(posts(stub, "/resolutions/confirmed")).toHaveLength(2);
     expect(byId("resolve-result")?.textContent).toMatch(/Recorded as published/);
   });
 });

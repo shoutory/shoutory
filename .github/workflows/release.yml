@@ -7,6 +7,8 @@ name: release
 # ruleset bypass, or closes and reopens it to start them. For the same reason the new tag does not start the release
 # run by itself: the job that made it starts this workflow on the tag, the one event the workflow token may start. A
 # package tag (core, provider-sdk) is not a `v` tag and builds nothing here: it starts publish-packages.yml the same way.
+# A tag run builds only once the tagged commit's `ci` check run is green; it waits up to an hour for one still running.
+# If the commit has no `ci` run because a newer push replaced it, start ci by hand on the tag, then run this on the tag.
 on:
   workflow_dispatch:
 
@@ -61,10 +63,33 @@ jobs:
             gh workflow run publish-packages.yml --ref "$tag"
           done
 
+  # The tag run starts right after the merge of the release pull request, while the commit's ci run may still be going.
+  green:
+    name: green ci run
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read # check out the repository
+      checks: read # read the commit's ci check run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: the released commit passed ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/require-green-ci.mjs --wait
+
   # The tag run: every architecture and both images are built on their own native runner and pushed by digest only. This
   # job holds no OIDC permission and signs nothing; the image job below does that on the merged digests.
   build:
     name: build (${{ matrix.target }}, ${{ matrix.runner }})
+    needs: green
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60

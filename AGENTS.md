@@ -19,6 +19,9 @@ code never lands in this repository, and this repository never branches on a clo
 ## Commands
 
 - `pnpm verify`: the one check command. Run it before every commit.
+- `pnpm verify --quick`: the fast checks and the database catalogue tests, for use while working; it does not replace
+  `pnpm verify`. It needs the local database variables of the README exported and Docker running (the contract tests
+  call it).
 - `pnpm verify --only <step>`: one step of the check, to rerun only what failed (for example after a network error in the
   vulnerability lookup, never the whole command).
 - The `measure` workflow (`.github/workflows/measure.yml`) is started by hand from GitHub Actions; it builds the production

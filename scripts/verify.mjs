@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, globSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join, matchesGlob, resolve } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -138,6 +138,8 @@ export const STEPS = [
       ...["OWNER", "APP", "WORKER", "AUTH", "READONLY"].map((role) => `SHOUTORY_DATABASE_URL_${role}`),
     ],
     narrow: true,
+    // CI splits the suite over several jobs: `index/count` becomes vitest's `--shard`.
+    shardEnv: "SHOUTORY_INTEGRATION_SHARD",
     ...vitest("integration", "integration", "integration-horizon"),
   },
   {
@@ -300,9 +302,9 @@ function skippedTests(step, stdout, cwd) {
 // missing variable is named here instead of surfacing as "No test files found".
 function missingEnv(step) {
   const name = (step.env ?? []).find((variable) => !process.env[variable]);
-  return name
-    ? `${name} is not set; this step needs the local database and the S3 simulator of the README`
-    : null;
+  if (!name) return null;
+  const store = step.env.includes("SHOUTORY_TEST_S3_URL") ? " and the S3 simulator" : "";
+  return `${name} is not set; this step needs the local database${store} of the README`;
 }
 
 // Windows refuses a command line of more than 32767 characters, so the files go to the command in batches under it.
@@ -350,8 +352,11 @@ function execute(step, files, cwd) {
   if (step.docker && !dockerRuns()) return "Docker is not running; start it, this step runs a container";
   const unset = missingEnv(step);
   if (unset) return unset;
+  const shard = shardOf(step);
+  if (shard && !/^\d+\/\d+$/.test(shard)) return `${step.shardEnv} must be index/count, not "${shard}"`;
   if (step.skips?.json) rmSync(join(cwd, step.skips.json), { force: true }); // a stale report proves nothing
-  const { error, stdout } = runBatches(step, files, cwd);
+  const sharded = shard ? { ...step, command: [...step.command, `--shard=${shard}`] } : step;
+  const { error, stdout } = runBatches(sharded, files, cwd);
   if (error) return error;
   if (!step.skips) return null;
   const skipped = skippedTests(step, stdout, cwd);
@@ -359,11 +364,35 @@ function execute(step, files, cwd) {
   return skipped === 0 ? null : `${skipped} skipped or todo test(s) reported; a skipped test is a failure`;
 }
 
+const shardOf = (step) => (step.shardEnv ? process.env[step.shardEnv] : undefined);
+
+function printFiles(name, files, log) {
+  log(`== ${name}: ${files.length} file(s)`);
+  for (const file of files) log(`   ${file}`);
+}
+
+// The files a sharded run took are known only from its report, not from the step's globs.
+function reportedFiles(step, cwd) {
+  const file = join(cwd, step.skips.json);
+  if (!existsSync(file)) return [];
+  const { testResults } = JSON.parse(readFileSync(file, "utf8"));
+  return testResults.map(({ name }) => relative(cwd, name).replaceAll("\\", "/")).sort();
+}
+
+const listsFromReport = (step) => Boolean(shardOf(step) && step.skips?.json);
+
+function executeAndList(step, files, cwd, log) {
+  const error = execute(step, files, cwd);
+  if (!listsFromReport(step)) return error;
+  const ran = reportedFiles(step, cwd);
+  printFiles(`${step.name} (shard ${shardOf(step)})`, ran, log);
+  return error ?? (ran.length === 0 ? "ran nothing" : null);
+}
+
 function runStep(step, { cwd, placeholders, reasons, outputFile, log }) {
   const isPlaceholder = placeholders.includes(step.name);
   const files = expand(step.globs ?? [], cwd);
-  log(`== ${step.name}: ${files.length} file(s)`);
-  for (const file of files) log(`   ${file}`);
+  if (!listsFromReport(step)) printFiles(step.name, files, log);
   const failure = refusal(step, files, isPlaceholder);
   if (failure) {
     log(`-- ${step.name}: FAIL, ${failure}`);
@@ -374,7 +403,7 @@ function runStep(step, { cwd, placeholders, reasons, outputFile, log }) {
     if (outputFile) appendFileSync(outputFile, "placeholder=true\n");
     return true;
   }
-  const error = execute(step, files, cwd);
+  const error = executeAndList(step, files, cwd, log);
   log(`-- ${step.name}: ${error ? `FAIL, ${error}` : "pass"}`);
   return error === null;
 }
@@ -441,7 +470,45 @@ export function pathsFromNul(...outputs) {
   return outputs.flatMap((output) => output.split("\0")).filter(Boolean);
 }
 
-function selectSteps(argv) {
+// The quick run: the fast steps and the tests that read the database catalogue (grants, policies, definers, routes and
+// jobs). They need the local database, not the file store.
+const QUICK = ["typecheck", "lint", "knip", "invariants", "testkit-contract"];
+const CATALOGUE_TESTS = [
+  ...[
+    "rls-catalog",
+    "rls/isolation-matrix",
+    "schema-drift",
+    "migrate",
+    "ops",
+    "definer-role-catalog",
+    "definer-registry",
+    "runtime-grants",
+    "auth-grants",
+    "data-categories",
+    "event-catalogue",
+    "api-key-scope-catalog",
+    "forward-keys",
+  ].map((name) => `packages/db/test/integration/${name}.test.ts`),
+  ...["route-deny-matrix", "worker-jobs", "custom-role-route-codes"].map(
+    (name) => `apps/api/test/integration/${name}.test.ts`,
+  ),
+];
+
+function quickSteps(steps) {
+  const integration = steps.find((step) => step.name === "integration");
+  const catalogue = {
+    ...integration,
+    name: "integration (catalogue)",
+    globs: CATALOGUE_TESTS,
+    env: integration.env.filter((name) => name !== "SHOUTORY_TEST_S3_URL"),
+    appendFiles: true,
+    shardEnv: undefined,
+  };
+  return [...steps.filter((step) => QUICK.includes(step.name)), catalogue];
+}
+
+export function selectSteps(argv) {
+  if (argv.includes("--quick")) return quickSteps(STEPS);
   const at = argv.indexOf("--only");
   if (at >= 0) {
     const chosen = STEPS.filter((step) => step.name === argv[at + 1]);

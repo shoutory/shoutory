@@ -1,12 +1,13 @@
 name: ci
 
-# Every job runs one step of the local check command (`pnpm verify --only <step>`), so a local run and a
-# CI run are the same checks. The final job fails unless every job succeeded and no job reported a
-# placeholder that .github/ci-placeholders.json does not list.
+# Every check is one step of the local check command (`pnpm verify --only <step>`), so a local run and a CI run are
+# the same checks. Quick checks share a job, where each runs even when an earlier one failed. The final job fails
+# unless every job and every check succeeded and none reported a placeholder that .github/ci-placeholders.json does
+# not list; its summary names each red check as job/check.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, beta]
     tags: ["v*"]
   # A run started by hand can make new screenshot baselines: the visual project runs on Linux only, which is this runner.
   workflow_dispatch:
@@ -23,53 +24,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  typecheck:
-    name: typecheck
+  static:
+    name: static
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
+    outputs: { checks: "${{ toJSON(steps) }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
-        run: pnpm verify --only typecheck
-
-  lint:
-    name: lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
+      - id: install
+        run: pnpm install --frozen-lockfile
+      # Lint and knip first: they read the checkout before the type check builds into it.
+      - id: lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only lint
-
-  knip:
-    name: knip
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
+      - id: knip
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only knip
+      - id: typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm verify --only typecheck
+      - id: guard
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm verify --only guard
+      # The generator reads the built registry.
+      - id: build-registry
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm exec tsc -b
+      - id: capability-matrix
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.build-registry.outcome == 'success' }}
+        run: pnpm verify --only capability-matrix
 
   unit:
     name: unit
@@ -104,11 +92,16 @@ jobs:
         run: pnpm verify --only unit-chatham
 
   integration:
-    name: integration
+    name: integration (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions: { contents: read } # check out the repository
     outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
+    # Each job takes a part of the test files, with its own database and file store.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     # Throwaway values for a database that lives only as long as this job; never reuse them anywhere else.
     env:
       SHOUTORY_DATABASE_PASSWORD_OWNER: owner-ci-password
@@ -181,123 +174,48 @@ jobs:
         env:
           SHOUTORY_TEST_ADMIN_URL: postgres://postgres:postgres-ci-password@localhost:5432/shoutory
           SHOUTORY_TEST_S3_URL: http://127.0.0.1:7070
+          SHOUTORY_INTEGRATION_SHARD: ${{ matrix.shard }}/2
         run: pnpm verify --only integration
 
-  contract:
-    name: contract
+  tests:
+    name: tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
+    outputs: { checks: "${{ toJSON(steps) }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
-        run: pnpm verify --only contract
-
-  testkit-contract:
-    name: testkit-contract
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
-        run: pnpm verify --only testkit-contract
-
-  invariants:
-    name: invariants
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: invariants
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only invariants
-
-  guard:
-    name: guard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
-        run: pnpm verify --only guard
-
-  capability-matrix:
-    name: capability-matrix
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      # The generator reads the built registry.
-      - run: pnpm exec tsc -b
-      - id: verify
-        run: pnpm verify --only capability-matrix
-
-  build:
-    name: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
+      # A run that takes new pictures has none for a new screen yet; see the visual baselines contract test.
+      - id: testkit-contract
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm verify --only testkit-contract
+        env:
+          SHOUTORY_VISUAL_PICTURES_PENDING: ${{ inputs.update-visual-snapshots }}
+      - id: contract
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm verify --only contract
+      - id: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only build
-
-  size-budget:
-    name: size-budget
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
       # The budgets are read from the web build.
-      - run: pnpm --filter @shoutory/web run build
-      - id: verify
+      - id: web-build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --filter @shoutory/web run build
+      - id: size-budget
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.web-build.outcome == 'success' }}
         run: pnpm verify --only size-budget
+      - id: upgrade
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm verify --only upgrade
 
   e2e:
     name: e2e (${{ matrix.shard }})
@@ -308,7 +226,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [a11y, visual-en, visual-ar, quality, flows]
+        shard: [a11y-en, a11y-ar, visual-en, visual-ar, quality, states, founder, journeys-a, journeys-b]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -364,190 +282,84 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify --only image-smoke
 
-  upgrade:
-    name: upgrade
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
-        run: pnpm verify --only upgrade
-
-  semgrep:
-    name: semgrep
+  security:
+    name: security
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
+    outputs: { checks: "${{ toJSON(steps) }}" }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - run: docker pull semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
-      - id: verify
-        run: pnpm verify --only semgrep
-
-  gitleaks:
-    name: gitleaks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
+      # The history scan and the lockfile check read earlier commits.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - run: docker pull ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: pull-gitleaks
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: docker pull ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
       # The whole history on a push; only the commits of the pull request on a pull request.
-      - id: verify
+      - id: gitleaks
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.pull-gitleaks.outcome == 'success' }}
         run: pnpm verify --only gitleaks
         env:
           GITLEAKS_LOG_OPTS: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
-
-  osv-scanner:
-    name: osv-scanner
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - run: docker pull ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0
-      - id: verify
+      - id: pull-semgrep
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: docker pull semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+      - id: semgrep
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.pull-semgrep.outcome == 'success' }}
+        run: pnpm verify --only semgrep
+      - id: pull-osv-scanner
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: docker pull ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0
+      - id: osv-scanner
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.pull-osv-scanner.outcome == 'success' }}
         run: pnpm verify --only osv-scanner
-
-  actionlint:
-    name: actionlint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - run: docker pull rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
-      - id: verify
+      - id: pull-actionlint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: docker pull rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+      - id: actionlint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.pull-actionlint.outcome == 'success' }}
         run: pnpm verify --only actionlint
-
-  zizmor:
-    name: zizmor
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - run: docker pull ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
-      - id: verify
+      - id: pull-zizmor
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: docker pull ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
+      - id: zizmor
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && steps.pull-zizmor.outcome == 'success' }}
         run: pnpm verify --only zizmor
-
-  audit:
-    name: audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
+      - id: audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only audit
-
-  supply-chain:
-    name: supply-chain
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      # The lockfile check compares with the first parent, so one earlier commit is needed.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 2 }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
-      - id: verify
+      # A pull request is compared with the branch it goes into, a push to beta with its parent; empty leaves the check to
+      # compare with where the commit left main.
+      - id: supply-chain
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only supply-chain
-
-  commit-message:
-    name: commit-message
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions: { contents: read } # check out the repository
-    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version-file: .nvmrc, package-manager-cache: false }
-      - run: pnpm install --frozen-lockfile
+        env:
+          SUPPLY_CHAIN_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.ref == 'refs/heads/beta' && 'HEAD~1' || '' }}
       # A pull request is judged by its title (the squash commit); a push by its head commit message.
-      - id: verify
+      - id: commit-message
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only commit-message
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
 
   ci:
-    name: ci
+    # A run that takes pictures skips the picture check, so it never reports the required status.
+    name: ${{ inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}
     if: always()
     needs:
-      - typecheck
-      - lint
-      - knip
+      - static
       - unit
       - unit-chatham
       - integration
-      - contract
-      - testkit-contract
-      - invariants
-      - guard
-      - capability-matrix
-      - build
-      - size-budget
+      - tests
       - e2e
       - image-smoke
-      - upgrade
-      - semgrep
-      - gitleaks
-      - osv-scanner
-      - actionlint
-      - zizmor
-      - audit
-      - supply-chain
-      - commit-message
+      - security
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: { contents: read } # check out the repository

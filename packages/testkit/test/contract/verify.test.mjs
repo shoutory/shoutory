@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -12,6 +12,7 @@ import {
   RERUN_TRIGGERS,
   runSteps,
   STEPS,
+  selectSteps,
 } from "../../../../scripts/verify.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -177,6 +178,80 @@ test("every workspace the Dockerfile COPYs still gets the browser and image step
   for (const dir of new Set(copied)) {
     const names = selected([`${dir}/src/a.ts`], { ref: "refs/heads/main" });
     assert.ok(names.includes("e2e") && names.includes("image-smoke"), `${dir}: main must run both`);
+  }
+});
+
+const catalogueOf = () => selectSteps(["--quick"]).find((step) => step.name === "integration (catalogue)");
+
+test("--quick runs exactly the fast steps and the database catalogue files", () => {
+  assert.deepEqual(
+    selectSteps(["--quick"]).map((step) => step.name),
+    ["typecheck", "lint", "knip", "testkit-contract", "invariants", "integration (catalogue)"],
+  );
+  const catalogue = catalogueOf();
+  assert.ok(catalogue.globs.length > 0);
+  for (const file of catalogue.globs) assert.ok(existsSync(join(root, file)), `missing: ${file}`);
+  assert.ok(catalogue.appendFiles, "the files must reach the test command");
+  assert.ok(!catalogue.env.includes("SHOUTORY_TEST_S3_URL"), "the catalogue files need no file store");
+  assert.ok(catalogue.command.includes("integration-horizon"));
+});
+
+test("without a database the catalogue step fails by name and the steps after it still run", () => {
+  const saved = process.env.SHOUTORY_TEST_ADMIN_URL;
+  delete process.env.SHOUTORY_TEST_ADMIN_URL;
+  const lines = [];
+  try {
+    const after = { name: "after", globs: ["package.json"], command: ok };
+    const status = runSteps([catalogueOf(), after], { log: (line) => lines.push(line) });
+    assert.notEqual(status, 0);
+  } finally {
+    if (saved !== undefined) process.env.SHOUTORY_TEST_ADMIN_URL = saved;
+  }
+  const output = lines.join("\n");
+  assert.match(output, /integration \(catalogue\): FAIL, SHOUTORY_TEST_ADMIN_URL is not set/);
+  assert.doesNotMatch(
+    output,
+    /S3/,
+    "the catalogue files need no file store, so the reader is not sent to it",
+  );
+  assert.match(output, /after: pass/);
+});
+
+// Stands in for vitest: it fails without the shard argument, and reports the one file the shard ran.
+const FAKE_VITEST = `
+import { writeFileSync } from "node:fs";
+if (!process.argv.includes("--shard=1/2")) process.exit(3);
+const testResults = [{ name: process.cwd() + "/src/ran.txt" }];
+writeFileSync("report.json", JSON.stringify({ numPendingTests: 0, numTodoTests: 0, testResults }));
+`;
+
+test("a sharded step passes --shard and prints the files the shard ran, not every file", () => {
+  assert.equal(STEPS.find((step) => step.name === "integration").shardEnv, "SHOUTORY_INTEGRATION_SHARD");
+  const command = [process.execPath, "fake.mjs"];
+  const skips = { json: "report.json" };
+  const step = { name: "eps", globs: ["src/*.txt"], command, shardEnv: "SHARD_X", skips };
+  const files = { "fake.mjs": FAKE_VITEST, "src/ran.txt": "a", "src/other.txt": "b" };
+  process.env.SHARD_X = "1/2";
+  try {
+    const { status, output } = run([step], { files });
+    assert.equal(status, 0, output);
+    assert.match(output, /eps \(shard 1\/2\): 1 file/);
+    assert.match(output, /src[\\/]ran\.txt/);
+    assert.doesNotMatch(output, /src[\\/]other\.txt/);
+  } finally {
+    delete process.env.SHARD_X;
+  }
+});
+
+test("a malformed shard value fails the step instead of running everything", () => {
+  const step = { name: "zeta", globs: ["src/*.txt"], command: ok, shardEnv: "SHARD_X" };
+  process.env.SHARD_X = "3";
+  try {
+    const { status, output } = run([step], withFile);
+    assert.notEqual(status, 0);
+    assert.match(output, /SHARD_X/);
+  } finally {
+    delete process.env.SHARD_X;
   }
 });
 

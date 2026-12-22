@@ -19,7 +19,14 @@ pnpm verify
 ```
 
 `pnpm verify` is the one check command. It runs the type check, lint, dead-code check, unit, integration and contract
-tests, and the repository guard, and prints the files each step ran.
+tests, and the repository guard, and prints the files each step ran. `pnpm verify --quick` runs the fast checks (type
+check, lint, dead-code check, the invariants and the repository contract tests) and the database catalogue tests. It
+needs the variables of the [local database](#local-database) exported and Docker running (the repository contract tests
+call it); it does not replace the full run.
+
+CI runs the same checks, each as its own step under the name `pnpm verify --only` takes. The one required status, `ci`,
+is green only when every check passed, and its run summary names each red check as job/check. A release, a package
+publish and the nightly image are built only from a commit whose `ci` run is green.
 
 ## Local database
 

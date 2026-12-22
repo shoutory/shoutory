@@ -10,27 +10,49 @@ import { VISUAL_SNAPSHOT_PATH } from "./support/visual";
 routeAppNameToLoopback(APP_HOST);
 
 const A11Y = "a11y.spec.ts";
-const QUALITY = [
-  A11Y,
-  ...["reflow", "focus", "recovery-download", "states"].map((name) => `${name}.spec.ts`),
-];
+const STATES = "states.spec.ts";
+const QUALITY = [A11Y, STATES, ...["reflow", "focus", "recovery-download"].map((name) => `${name}.spec.ts`)];
 const UX = "ux-acceptance.spec.ts";
 const VISUAL = "rtl-visual.spec.ts";
-// The journeys connect channels and publish in the founder's workspace, so they run after every spec that reads it.
-const PUBLISHING = [
-  "publish-journey.spec.ts",
-  "schedule-journey.spec.ts",
-  "calendar-drag.spec.ts",
-  "import-journey.spec.ts",
-  "feed-journey.spec.ts",
-  "evergreen-journey.spec.ts",
-  "calendar-journey.spec.ts",
-  "share-journey.spec.ts",
-  "board.spec.ts",
+const SEED_SPEC = "shard-setup.spec.ts";
+const SCAN_SPEC = "secret-scan.spec.ts";
+// The founder's own journeys. A journey spec named neither here nor below is in no project, so it cannot run by accident
+// in the wrong place.
+const FOUNDER_JOURNEYS = [
+  "api-keys-journey.spec.ts",
+  "audit-journey.spec.ts",
+  "branding-journey.spec.ts",
+  "composer-helpers-journey.spec.ts",
+  "composer-languages-journey.spec.ts",
+  "custom-roles-journey.spec.ts",
+  "data-lifecycle-journey.spec.ts",
+  "links-journey.spec.ts",
+  "magic-link-journey.spec.ts",
+  "notification-settings-journey.spec.ts",
+  "oauth-apps-journey.spec.ts",
+  "oauth-consent-journey.spec.ts",
+  "webhooks-journey.spec.ts",
+];
+// These connect channels and publish in the founder's workspace, so they run after every spec that reads it. They are two
+// halves so that two shards can share the time; the first half runs first.
+const JOURNEYS_A = [
   "all-clients-journey.spec.ts",
-  "sso-journey.spec.ts",
+  "board.spec.ts",
+  "calendar-drag.spec.ts",
+  "calendar-journey.spec.ts",
   "client-approval-journey.spec.ts",
 ];
+const JOURNEYS_B = [
+  "evergreen-journey.spec.ts",
+  "feed-journey.spec.ts",
+  "import-journey.spec.ts",
+  "publish-journey.spec.ts",
+  "schedule-journey.spec.ts",
+  "share-journey.spec.ts",
+  "sso-journey.spec.ts",
+];
+// The longest journey: 90 s of setup (sign-in, wizards, pages) and two 120 s waits for the worker's tick.
+const JOURNEY_TIMEOUT = 330_000;
 // The restore drill ends with the database restored under the stack, so only a run that asks for it has the project,
 // and that run has no other.
 const RESTORE = "restore-drill.spec.ts";
@@ -63,25 +85,44 @@ const FULL = [
       UX,
       VISUAL,
       RESTORE,
-      ...PUBLISHING,
+      SEED_SPEC,
+      SCAN_SPEC,
+      ...JOURNEYS_A,
+      ...JOURNEYS_B,
       ...QUALITY,
     ],
+    testMatch: [/(?<!-journey)\.spec\.ts$/, ...FOUNDER_JOURNEYS],
     dependencies: ["journey"],
     use: { storageState: FOUNDER_STATE, ...from(2) },
   },
-  // The accessibility spec is its own project, the longest of the quality checks, so a shard can hold it alone.
+  // The accessibility spec is the longest of the quality checks, so it is split by language and a shard holds each half
+  // alone. The locale is the last thing in a title's brackets but for the theme.
   {
-    name: "a11y",
+    name: "a11y-en",
     testMatch: A11Y,
-    // The founder project's keyboard spec makes the member this spec opens the challenge screen with.
+    grep: /\((\d+ px, )?en(, (light|dark))?\)$/,
+    // This spec opens the challenge screen with a member the founder's keyboard spec makes, or the seed.
     dependencies: ["founder"],
     use: { storageState: FOUNDER_STATE, ...from(3) },
   },
   {
+    name: "a11y-ar",
+    testMatch: A11Y,
+    grep: /\((\d+ px, )?ar(, (light|dark))?\)$/,
+    dependencies: ["founder", "a11y-en"],
+    use: { storageState: FOUNDER_STATE, ...from(14) },
+  },
+  {
     name: "quality",
-    testMatch: QUALITY.filter((file) => file !== A11Y),
-    dependencies: ["founder", "a11y"],
+    testMatch: QUALITY.filter((file) => file !== A11Y && file !== STATES),
+    dependencies: ["founder", "a11y-en", "a11y-ar"],
     use: { storageState: FOUNDER_STATE, ...from(4) },
+  },
+  {
+    name: "states",
+    testMatch: STATES,
+    dependencies: ["founder", "quality"],
+    use: { storageState: FOUNDER_STATE, ...from(12) },
   },
   // Before the UX checks, which change the workspace's members.
   ...(LINUX
@@ -91,7 +132,7 @@ const FULL = [
           testMatch: VISUAL,
           grep: /\(\d+ px, en, /,
           snapshotPathTemplate: VISUAL_SNAPSHOT_PATH,
-          dependencies: ["quality", "a11y"],
+          dependencies: ["quality", "a11y-en", "a11y-ar", "states"],
           use: { storageState: FOUNDER_STATE, ...from(5) },
         },
         {
@@ -99,37 +140,66 @@ const FULL = [
           testMatch: VISUAL,
           grep: /\(\d+ px, ar, /,
           snapshotPathTemplate: VISUAL_SNAPSHOT_PATH,
-          dependencies: ["quality", "a11y", "visual-en"],
+          dependencies: ["quality", "a11y-en", "a11y-ar", "states", "visual-en"],
           use: { storageState: FOUNDER_STATE, ...from(6) },
         },
       ]
     : []),
-  // Its last test makes the first journey's member leave the founder's workspace, so nothing that needs that member runs
-  // after it.
+  // Its last test gives the pending invitee an organization of their own, so nothing after it may count on that person.
   {
     name: "ux",
     testMatch: UX,
-    dependencies: ["quality", "a11y", ...(LINUX ? ["visual-en", "visual-ar"] : [])],
+    dependencies: ["quality", "a11y-en", "a11y-ar", "states", ...(LINUX ? ["visual-en", "visual-ar"] : [])],
     use: { storageState: FOUNDER_STATE, ...from(7) },
   },
   // After the checks that read the workspace, and in file order: the schedule journey sends to the channels the publish
   // journey connects.
   {
-    name: "publish",
-    testMatch: PUBLISHING,
-    // The longest journey: 90 s of setup (sign-in, wizards, pages) and two 120 s waits for the worker's tick.
-    timeout: 330_000,
-    dependencies: ["founder", "quality", "a11y", "ux"],
+    name: "journeys-a",
+    testMatch: JOURNEYS_A,
+    timeout: JOURNEY_TIMEOUT,
+    dependencies: ["founder", "quality", "a11y-en", "a11y-ar", "states", "ux"],
     use: { storageState: FOUNDER_STATE, ...from(9) },
+  },
+  {
+    name: "journeys-b",
+    testMatch: JOURNEYS_B,
+    timeout: JOURNEY_TIMEOUT,
+    dependencies: ["founder", "quality", "a11y-en", "a11y-ar", "states", "ux", "journeys-a"],
+    use: { storageState: FOUNDER_STATE, ...from(13) },
+  },
+  // What a shard's specs wrote, after all of them: the publish journey's own scan misses the journeys that follow it.
+  {
+    name: "secret-scan",
+    testMatch: SCAN_SPEC,
+    dependencies: ["founder", "ux", "journeys-a", "journeys-b"],
+    use: { storageState: FOUNDER_STATE, ...from(11) },
   },
   // Last, so the lookups it reads cover the start-up and every spec above, whatever the files are called.
   {
     name: "telemetry",
     testMatch: "no-telemetry.spec.ts",
-    dependencies: ["founder", "quality", "a11y", "ux", "publish"],
+    dependencies: [
+      "founder",
+      "quality",
+      "a11y-en",
+      "a11y-ar",
+      "states",
+      "ux",
+      "journeys-a",
+      "journeys-b",
+      "secret-scan",
+    ],
     use: { storageState: FOUNDER_STATE, ...from(8) },
   },
 ];
+// Makes the founder's state in a shard that does not run the founder's specs; a whole run has no use for it.
+const SEED = {
+  name: "seed",
+  testMatch: SEED_SPEC,
+  dependencies: ["journey"],
+  use: { storageState: FOUNDER_STATE, ...from(10) },
+};
 
 const SHARDS = JSON.parse(readFileSync(new URL("./shards.json", import.meta.url), "utf8")) as Record<
   string,
@@ -141,15 +211,16 @@ function shardOf(projects: typeof FULL, shard: string | undefined): typeof FULL 
   if (!chosen) {
     throw new Error(`SHOUTORY_E2E_SHARD must be one of ${Object.keys(SHARDS).join(", ")}, not "${shard}"`);
   }
-  const names = new Set([JOURNEY.name, "founder", ...chosen]);
-  return projects
+  // The founder's state comes from the founder's specs in the shard that runs them, from the seed in every other one.
+  const state = chosen.includes("founder") ? "founder" : SEED.name;
+  const names = new Set([JOURNEY.name, state, ...chosen]);
+  return [...projects, SEED]
     .filter((project) => names.has(project.name))
     .map((project) => {
-      if (!("dependencies" in project)) return project;
+      if (!("dependencies" in project) || project.name === SEED.name) return project;
       const kept = project.dependencies.filter((name) => names.has(name));
-      // A project that lost a dependency still runs after the founder project, whose specs make the state it needs.
-      const dependencies =
-        kept.length < project.dependencies.length ? [...new Set([...kept, "founder"])] : kept;
+      // A project that lost a dependency still runs after the state it needs.
+      const dependencies = kept.length < project.dependencies.length ? [...new Set([...kept, state])] : kept;
       return { ...project, dependencies };
     });
 }

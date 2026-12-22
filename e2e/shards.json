@@ -1,7 +1,11 @@
 {
-  "a11y": ["a11y"],
+  "a11y-en": ["a11y-en"],
+  "a11y-ar": ["a11y-ar"],
   "visual-en": ["visual-en"],
   "visual-ar": ["visual-ar"],
   "quality": ["quality"],
-  "flows": ["ux", "publish", "telemetry"]
+  "states": ["states"],
+  "founder": ["founder", "ux", "secret-scan", "telemetry"],
+  "journeys-a": ["journeys-a", "secret-scan", "telemetry"],
+  "journeys-b": ["journeys-b", "secret-scan", "telemetry"]
 }

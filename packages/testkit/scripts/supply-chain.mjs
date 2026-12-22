@@ -127,9 +127,19 @@ export const lockProblems = (text) =>
     .map((document) => document.toJS() ?? {})
     .flatMap(resolutionProblems);
 
+const git = (args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+
+// A branch is judged as a whole, from where it left main; on main and its tags that is HEAD, so the parent is the base.
+export function baseRevision(env, run) {
+  if (env.SUPPLY_CHAIN_BASE) return env.SUPPLY_CHAIN_BASE;
+  const fork = run(["merge-base", "origin/main", "HEAD"]);
+  return fork === run(["rev-parse", "HEAD"]) ? "HEAD~1" : fork;
+}
+
 function changedFiles() {
-  const base = process.env.SUPPLY_CHAIN_BASE ?? "HEAD~1";
-  return execFileSync("git", ["diff", "--name-only", base], { encoding: "utf8" }).split("\n").filter(Boolean);
+  return git(["diff", "--name-only", baseRevision(process.env, git)])
+    .split("\n")
+    .filter(Boolean);
 }
 
 function main() {

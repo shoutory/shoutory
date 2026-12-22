@@ -110,7 +110,9 @@ test("every artifact upload of measure.yml runs always and has a retention perio
 
 test("the check command and the workflow both have the size-budget step", () => {
   assert.ok(STEPS.some((step) => step.name === "size-budget"));
-  assert.ok(Object.hasOwn(parse(read(".github/workflows/ci.yml")).jobs, "size-budget"));
+  const jobs = Object.values(parse(read(".github/workflows/ci.yml")).jobs);
+  const runs = jobs.flatMap((job) => job.steps ?? []).map((step) => step.run);
+  assert.ok(runs.includes("pnpm verify --only size-budget"));
 });
 
 const IMAGE_LINE = /\bdocker\b|^\s*-?\s*image:|"image"/;

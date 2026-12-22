@@ -215,7 +215,9 @@ export async function createMember(options: {
 export function loadMember(label: string): { account: Account; secret: string } {
   const file = memberStatePath(label);
   if (!existsSync(file)) {
-    throw new Error(`no member "${label}" was made: the founder project's specs make it, and they run first`);
+    throw new Error(
+      `no member "${label}" was made: the founder's specs or the seed make it, and they run first`,
+    );
   }
   return JSON.parse(readFileSync(file, "utf8")) as { account: Account; secret: string };
 }

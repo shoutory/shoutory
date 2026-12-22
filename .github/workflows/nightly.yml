@@ -18,7 +18,8 @@ jobs:
   image:
     name: nightly image
     # A manual run may pick any branch; only main is published. The weekly cron of the restore drill publishes nothing.
-    if: ${{ github.ref == 'refs/heads/main' && github.event.schedule != '43 4 * * 0' }}
+    needs: green
+    if: ${{ github.ref == 'refs/heads/main' && github.event.schedule != '43 4 * * 0' && needs.green.outputs.green == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -52,6 +53,31 @@ jobs:
             SHOUTORY_SOURCE_COMMIT=${{ github.sha }}
           tags: ${{ steps.tags.outputs.tags }}
           push: true
+
+  # A commit whose ci run is not green gives no image that night: a notice says so and the image job is skipped.
+  green:
+    name: green ci run
+    if: ${{ github.ref == 'refs/heads/main' && github.event.schedule != '43 4 * * 0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # check out the repository
+      checks: read # read the commit's ci check run
+    outputs:
+      green: ${{ steps.ci.outputs.green }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: ci
+        name: the commit passed ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/require-green-ci.mjs
 
   # Weekly (Sundays) and on request from any ref, so a release candidate can be drilled before its tag. It reads the
   # repository and builds its own throwaway stack: it pushes nothing and holds no token beyond reading.

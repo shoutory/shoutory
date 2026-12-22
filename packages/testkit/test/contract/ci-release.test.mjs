@@ -135,6 +135,7 @@ test("only the image job holds id-token: it needs build, runs in release and has
   assert.deepEqual(publish.permissions, { "id-token": "write" });
   assert.equal(publish.environment, "release");
   assert.deepEqual(list(publish.needs), ["pack"]);
+  assert.deepEqual(list(pack.needs), ["green"]);
   assert.ok(
     usesOf(pack, "actions/upload-artifact") && usesOf(publish, "actions/download-artifact"),
     "no tarball hand-over",
@@ -281,7 +282,8 @@ test("nightly.yml has no id-token and no tag trigger, signs nothing, and only it
       );
       assert.deepEqual(job.permissions, { contents: "read", packages: "write" });
     } else {
-      assert.deepEqual(job.permissions, { contents: "read" }, `${id}: it writes something`);
+      const reads = id === "green" ? { contents: "read", checks: "read" } : { contents: "read" };
+      assert.deepEqual(job.permissions, reads, `${id}: it writes something`);
     }
   }
   const text = read(".github/workflows/nightly.yml");
@@ -304,7 +306,7 @@ test("the restore-drill job only reads, runs weekly and on dispatch from any ref
 
 test("the build job runs only on a refs/tags/v ref, so a push to main or beta pushes no image", () => {
   const { jobs } = workflow("release.yml");
-  for (const id of ["build", "image"]) {
+  for (const id of ["green", "build", "image"]) {
     const condition = jobs[id].if ?? "";
     assert.match(condition, /startsWith\(github\.ref, 'refs\/tags\/v'\)/, `${id}: not gated on a tag`);
     assert.doesNotMatch(condition, /\|\||always\(|cancelled\(|failure\(/, `${id}: the gate can be bypassed`);
@@ -377,6 +379,41 @@ test("nightly takes its tags from release-tags.mjs with the run date and pushes 
   assert.match(args, /^SHOUTORY_RELEASE_CHANNEL=nightly$/m);
   // A nightly image has no release tag, so its About page links the commit it was built from.
   assert.match(args, /^SHOUTORY_SOURCE_COMMIT=\$\{\{ github\.sha \}\}$/m);
+});
+
+const GUARD = "node scripts/require-green-ci.mjs";
+const guardOf = (file) => {
+  const job = workflow(file).jobs.green;
+  assert.ok(job, `${file}: no green job`);
+  assert.deepEqual(job.permissions, { contents: "read", checks: "read" }, file);
+  const step = steps(job).find((one) => (one.run ?? "").startsWith(GUARD));
+  assert.match(step.env?.GH_TOKEN ?? "", /github\.token/, file);
+  assert.equal(job["continue-on-error"] ?? step["continue-on-error"], undefined, file);
+  return { job, step };
+};
+
+test("nothing is released or published before the released commit's ci run is green", () => {
+  for (const [file, id] of [
+    ["release.yml", "build"],
+    ["publish-packages.yml", "pack"],
+  ]) {
+    const { job, step } = guardOf(file);
+    assert.deepEqual(list(workflow(file).jobs[id].needs), ["green"], `${file}: ${id} does not wait`);
+    assert.equal(step.run, `${GUARD} --wait`, `${file}: it does not wait for a run still going`);
+    assert.ok(job["timeout-minutes"] > 60, `${file}: the job stops before the wait does`);
+    assert.equal(job.if, workflow(file).jobs[id].if, `${file}: guarded on other refs than it guards`);
+  }
+});
+
+test("the nightly image is built only from a commit whose ci run is green, without waiting", () => {
+  const { job, step } = guardOf("nightly.yml");
+  assert.equal(step.run, GUARD);
+  assert.equal(job.outputs?.green, `\${{ steps.${step.id}.outputs.green }}`);
+  const { image } = workflow("nightly.yml").jobs;
+  assert.deepEqual(list(image.needs), ["green"]);
+  assert.match(image.if, /needs\.green\.outputs\.green == 'true'/);
+  const events = job.if.replace(/ \}\}$/, "");
+  assert.ok(image.if.startsWith(events), "the guard runs on other events than the image");
 });
 
 test("no run step in release.yml or nightly.yml holds an expression", () => {
