@@ -103,12 +103,14 @@ BEGIN
           AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= now_ts)
           AND jsonb_exists(p_providers, c.provider_id)
           AND v.due_at <= now_ts + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
-          AND (now_ts > v.due_at + w.lateness_tolerance OR NOT app.media_held(v.workspace_id, v.frozen_version_id))
+          AND (now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
+            OR NOT app.media_held(v.workspace_id, v.frozen_version_id))
         ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED) AS s;
     IF cardinality(vset) > 0 THEN
       SELECT coalesce(array_agg(x.id) FILTER (WHERE x.is_done), '{}'),
           coalesce(array_agg(x.id) FILTER (WHERE x.is_late AND NOT x.is_done), '{}') INTO done_ids, late_ids
-        FROM (SELECT v.id, now_ts > v.due_at + w.lateness_tolerance AS is_late,
+        FROM (SELECT v.id,
+            now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance AS is_late,
             EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
               AND o.kind = 'publish' AND o.part_index = 0 AND o.state = 'published') AS is_done
           FROM app.post_variants AS v JOIN app.workspaces AS w ON w.id = v.workspace_id
@@ -181,7 +183,8 @@ BEGIN
             reason_code, due_at, lateness_deadline, next_attempt_at, blocked_since, idempotency_marker, requested_by,
             lease_seconds, priority, approval_grant_id, frozen_version_id, frozen_snapshot_hash, last_actor)
           SELECT uuidv7(), v.workspace_id, v.id, v.channel_id, c.provider_id, 'publish.' || c.provider_id, 'publish', 0,
-              s.st, s.reason, v.due_at, v.due_at + w.lateness_tolerance, v.due_at,
+              s.st, s.reason, v.due_at,
+              app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance, v.due_at,
               CASE WHEN s.st = 'blocked_reconnect' THEN now_ts END, 'admit-' || uuidv7()::text, p.author_id,
               (p_providers -> c.provider_id -> 'lease_seconds' ->> 'publish')::integer, coalesce(v.publish_now, false),
               gm.gid, pv.id, pv.snapshot_hash, 'S'
@@ -266,7 +269,7 @@ BEGIN
   END IF;
   IF fallback THEN
   FOR r IN
-    SELECT v.id AS vid, v.workspace_id AS ws, v.channel_id, v.due_at, v.frozen_version_id, c.provider_id,
+    SELECT v.id AS vid, v.workspace_id AS ws, v.channel_id, v.due_at, v.publish_now, v.frozen_version_id, c.provider_id,
         p.author_id, p.id AS post_id
       FROM app.workspaces AS w
       JOIN app.post_variants AS v ON v.workspace_id = w.id
@@ -279,7 +282,7 @@ BEGIN
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND jsonb_exists(p_providers, c.provider_id)
         AND v.due_at <= clock_timestamp() + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
-        AND (clock_timestamp() > v.due_at + w.lateness_tolerance
+        AND (clock_timestamp() > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
           OR NOT app.media_held(v.workspace_id, v.frozen_version_id))
       ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED
   LOOP
@@ -299,7 +302,7 @@ BEGIN
         CONTINUE;
       END IF;
       SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = r.ws;
-      late := clock_timestamp() > r.due_at + tolerance;
+      late := clock_timestamp() > app.ledger_window_start(r.ws, r.vid, r.due_at, r.publish_now) + tolerance;
       IF late THEN
         PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = r.ws AND p.id = r.post_id FOR NO KEY UPDATE SKIP LOCKED;
         IF NOT FOUND THEN
@@ -707,8 +710,11 @@ DECLARE
   digest bytea;
   frozen uuid;
   first_now boolean;
+  opens timestamptz := p_due;
 BEGIN
   IF p_kind = 'publish' AND p_part = 0 THEN
+    SELECT app.ledger_window_start(p_ws, p_variant, p_due, v.publish_now) INTO opens FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.id = p_variant;
     UPDATE app.post_variants AS v SET publish_now = false
       WHERE v.workspace_id = p_ws AND v.id = p_variant AND v.publish_now
       RETURNING true INTO first_now;
@@ -730,7 +736,7 @@ BEGIN
   new_operation := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
     'variant_id', p_variant, 'channel_id', p_channel, 'provider_id', p_provider, 'queue', 'publish.' || p_provider,
     'kind', p_kind, 'part_index', p_part, 'depends_on_operation_id', p_parent, 'state', st, 'reason_code', op_reason,
-    'due_at', p_due, 'lateness_deadline', p_due + tolerance, 'next_attempt_at', p_due,
+    'due_at', p_due, 'lateness_deadline', opens + tolerance, 'next_attempt_at', p_due,
     'blocked_since', CASE WHEN st = 'blocked_reconnect' THEN clock_timestamp() END,
     'idempotency_marker', p_marker, 'requested_by', p_requested_by, 'lease_seconds', p_lease,
     'priority', coalesce(first_now, false), 'approval_grant_id', p_grant,
@@ -1083,7 +1089,17 @@ CREATE FUNCTION app.ledger_settled_guard() RETURNS trigger
 DECLARE
   prior text := current_setting('app.job_purpose', true);
 BEGIN
-  IF NEW.kind <> 'publish' OR NEW.supersedes_operation_id IS NOT NULL THEN
+  IF NEW.kind <> 'publish' THEN
+    RETURN NEW;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'ledger_guard', true);
+  IF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = NEW.workspace_id
+      AND o.variant_id = NEW.variant_id AND o.kind = 'publish' AND o.part_index = NEW.part_index
+      AND o.state = 'published') THEN
+    RAISE EXCEPTION 'ledger_settled_guard: the part is already published' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  IF NEW.supersedes_operation_id IS NOT NULL THEN
     RETURN NEW;
   END IF;
   IF prior = 'resume_target_parts' AND NEW.part_index > 0
@@ -1120,6 +1136,23 @@ END
 $$;
 
 ALTER FUNCTION app.ledger_skip(p_ws uuid, p_op uuid, p_state text, p_token bigint) OWNER TO shoutory_definer;
+
+-- Where someone asked for now, the late window opens when it was approved: a grant's id carries that moment.
+CREATE FUNCTION app.ledger_window_start(p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean) RETURNS timestamp with time zone
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  IF p_publish_now IS NOT TRUE THEN
+    RETURN p_due;
+  END IF;
+  RETURN greatest(p_due, (SELECT uuid_extract_timestamp(g.id) FROM app.approval_grants AS g
+    WHERE g.workspace_id = p_ws AND g.variant_id = p_variant AND g.kind = 'publish' AND g.consumed_at IS NULL
+      AND g.revoked_at IS NULL));
+END
+$$;
+
+ALTER FUNCTION app.ledger_window_start(p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.ledger_state_counts() RETURNS TABLE(state text, total bigint)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1833,22 +1866,27 @@ DECLARE
   pid uuid;
   vid uuid;
   locked uuid[];
+  covered boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
-  IF p_kind IS NOT DISTINCT FROM 'reschedule' AND jsonb_typeof(p_args) IS NOT DISTINCT FROM 'object'
-     AND p_ws = ANY (app.ws_ids()) AND app.tenancy_rank(p_ws, app.principal_id()) >= 3 THEN
+  IF coalesce(p_kind IN ('reschedule', 'publish_late', 'supersede'), false)
+     AND jsonb_typeof(p_args) IS NOT DISTINCT FROM 'object'
+     AND app.tenancy_rank(p_ws, app.principal_id()) >= 3 THEN
+    -- A later part, an edit and a delete go out under the approval the post already has.
     SELECT v.post_id, v.id INTO pid, vid FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-      WHERE o.workspace_id = p_ws AND o.id = p_op;
+      WHERE o.workspace_id = p_ws AND o.id = p_op
+        AND (p_kind = 'reschedule' OR (o.kind = 'publish' AND o.part_index = 0));
     IF FOUND THEN
       locked := app.approval_lock_open(p_ws, pid);
-      IF app.post_needs_approval(p_ws, pid) AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
+      covered := app.post_needs_approval(p_ws, pid);
+      IF covered AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
         RAISE EXCEPTION 'resolve_operation: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
       END IF;
     END IF;
     RETURN QUERY SELECT c.new_operation_id FROM app.resolve_operation_core(p_ws, p_op, p_kind,
-      p_args - 'confirm_approval_reset') AS c;
-    IF FOUND THEN
+      p_args - 'confirm_approval_reset', covered AND p_kind <> 'reschedule') AS c;
+    IF FOUND AND pid IS NOT NULL AND (p_kind = 'reschedule' OR covered) THEN
       PERFORM app.approval_resubmit(p_ws, pid, locked, ARRAY[vid], 'rescheduled');
     END IF;
   ELSE
@@ -1860,7 +1898,7 @@ $$;
 
 ALTER FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb DEFAULT '{}'::jsonb) RETURNS TABLE(new_operation_id uuid)
+CREATE FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb DEFAULT '{}'::jsonb, p_again boolean DEFAULT false) RETURNS TABLE(new_operation_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -1917,8 +1955,9 @@ BEGIN
     WHERE e.workspace_id = p_ws AND e.operation_id = p_op AND e.id = (p_args ->> 'absence_evidence_id')::uuid
       AND e.kind = 'absent' AND e.observed_at > coalesce((SELECT a.started_at FROM app.operation_attempts AS a
         WHERE a.workspace_id = p_ws AND a.operation_id = p_op ORDER BY a.attempt_no DESC LIMIT 1), '-infinity'));
-  IF p_kind = 'reschedule' THEN
-    PERFORM app.release_queue_slot(p_ws, seen.post_id, ARRAY[seen.variant_id], true);
+  IF p_kind = 'reschedule' OR p_again THEN
+    -- Publish now and Replace take the post out of its queue, which could be paused; a new time keeps it there.
+    PERFORM app.release_queue_slot(p_ws, seen.post_id, ARRAY[seen.variant_id], NOT p_again);
     PERFORM app.approval_lock_grants(p_ws, seen.post_id);
   END IF;
   IF p_kind <> 'reschedule' THEN
@@ -1933,8 +1972,14 @@ BEGIN
     into_state := CASE p_kind
       WHEN 'attest_published' THEN CASE WHEN st IN ('needs_human', 'unverified') THEN 'published' END
       WHEN 'attest_not_executed' THEN CASE WHEN st = 'needs_human' THEN 'retry_wait' END
-      WHEN 'publish_late' THEN CASE WHEN eff = 'none' AND st = 'needs_human' THEN 'retry_wait'
-        WHEN eff = 'none' AND st = 'missed' THEN 'missed' END
+      -- Only the newest operation of a part may send it, and a missed one only while nothing else was planned since.
+      WHEN 'publish_late' THEN CASE
+        WHEN EXISTS (SELECT 1 FROM app.operations AS n, app.operations AS o WHERE n.workspace_id = p_ws
+          AND o.workspace_id = p_ws AND o.id = p_op AND n.variant_id = o.variant_id AND n.kind = o.kind
+          AND n.part_index = o.part_index AND (n.created_at, n.id) > (o.created_at, o.id)) THEN NULL
+        WHEN eff = 'none' AND st = 'needs_human' THEN CASE WHEN p_again THEN 'cancelled' ELSE 'retry_wait' END
+        WHEN eff = 'none' AND st = 'missed' AND EXISTS (SELECT 1 FROM app.post_variants AS v
+          WHERE v.workspace_id = p_ws AND v.id = seen.variant_id AND v.schedule_state = 'settled') THEN 'missed' END
       WHEN 'drop' THEN CASE WHEN (eff = 'none' OR absent_ok) AND st = 'needs_human' THEN 'cancelled' END
       WHEN 'dismiss' THEN CASE WHEN st = 'needs_human' THEN 'unverified' END
       WHEN 'supersede' THEN CASE WHEN st IN ('needs_human', 'unverified') THEN 'superseded_after_unknown_outcome' END
@@ -1943,7 +1988,7 @@ BEGIN
       RAISE EXCEPTION 'resolve_operation: % is not allowed from this state', p_kind USING ERRCODE = 'SH409';
     END IF;
     SELECT w.lateness_tolerance, w.organization_id INTO tol, org FROM app.workspaces AS w WHERE w.id = p_ws;
-    IF p_kind = 'supersede' OR (p_kind = 'publish_late' AND st = 'missed') THEN
+    IF p_again OR p_kind = 'supersede' OR (p_kind = 'publish_late' AND st = 'missed') THEN
       PERFORM app.operation_media_lock(p_ws, seen.frozen_version_id, p_op);
     END IF;
     IF p_kind IN ('attest_published', 'attest_not_executed', 'confirm_removed') THEN
@@ -1966,7 +2011,17 @@ BEGIN
         note)
       VALUES (p_ws, p_op, p_kind, who, ack, CASE WHEN stepped THEN clock_timestamp() END,
         (p_args ->> 'absence_evidence_id')::uuid, p_args ->> 'note');
-    IF p_kind = 'supersede' OR (p_kind = 'publish_late' AND st = 'missed') THEN
+    IF p_again THEN
+      -- Nothing is made here: the channel is due now again and waits for its approvers, then admission takes it.
+      UPDATE app.post_variants AS v SET schedule_state = 'scheduled', due_at = now(),
+          local_due = now() AT TIME ZONE coalesce(w.default_tz, 'UTC'), due_tz = coalesce(w.default_tz, 'UTC'),
+          due_disambiguation = NULL, publish_now = true, admit_skip_until = NULL, updated_at = clock_timestamp()
+        FROM app.workspaces AS w WHERE w.id = p_ws AND v.workspace_id = p_ws AND v.id = seen.variant_id;
+      UPDATE app.posts AS p SET status = 'scheduled', updated_at = clock_timestamp()
+        WHERE p.workspace_id = p_ws AND p.id = seen.post_id AND p.status <> 'archived';
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        VALUES (p_ws, 'post.rescheduled', jsonb_build_object('variant_id', seen.variant_id));
+    ELSIF p_kind = 'supersede' OR (p_kind = 'publish_late' AND st = 'missed') THEN
       made := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
         'variant_id', seen.variant_id, 'channel_id', seen.channel_id, 'provider_id', seen.provider_id,
         'queue', 'publish.' || seen.provider_id, 'kind', seen.kind, 'part_index', seen.part_index, 'state', 'pending',
@@ -2001,7 +2056,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) OWNER TO shoutory_definer;
+ALTER FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb, p_again boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) RETURNS TABLE(outcome text, variant_id uuid, locale text, next_part_index integer)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2884,6 +2939,8 @@ REVOKE ALL ON FUNCTION app.ledger_settled_guard() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.ledger_skip(p_ws uuid, p_op uuid, p_state text, p_token bigint) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.ledger_window_start(p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.ledger_state_counts() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.ledger_state_counts() TO shoutory_app;
 
@@ -2926,7 +2983,7 @@ GRANT ALL ON FUNCTION app.record_evidence(workspace_id uuid, operation_id uuid, 
 REVOKE ALL ON FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.resolve_operation(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.resolve_operation_core(p_ws uuid, p_op uuid, p_kind text, p_args jsonb, p_again boolean) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.resume_target_parts(p_ws uuid, p_post uuid, p_channel uuid) TO shoutory_app;

@@ -129,7 +129,16 @@ export function targetsWithActions(
     const { provider_id: _providerId, ...target } = raw;
     const actionFacts = actionFactsOf(raw, facts);
     const op = target.operation;
-    const operation = op === null ? null : { ...op, resolutions: resolutionsOf(op, mayResolve(actionFacts)) };
+    const operation =
+      op === null
+        ? null
+        : {
+            ...op,
+            resolutions: resolutionsOf(
+              { ...op, schedule_state: raw.schedule_state },
+              mayResolve(actionFacts),
+            ),
+          };
     const manifest = manifestOf(raw, facts);
     return {
       ...target,

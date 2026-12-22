@@ -77,8 +77,8 @@ const EDIT_UNCLEAR = held({
   resolutions: listed(...UNCLEAR_KINDS),
 });
 
-const done = (kind: string, made: string | null = null) =>
-  json({ data: { operation_id: OPERATION, kind, new_operation_id: made } });
+const done = (kind: string, waits = false) =>
+  json({ data: { operation_id: OPERATION, kind, new_operation_id: null, awaiting_approval: waits } });
 const answers = (...targets: unknown[]): PostApi => ({ postDetail: () => detailAnswer(targets) });
 
 async function visit(api: PostApi) {
@@ -491,6 +491,77 @@ describe("a refused choice", () => {
     await open(answers({ ...UNCLEAR, evidence: evidence("javascript:alert(1)") }));
     expect(byId("target-link")?.tagName).not.toBe("A");
     expect(dialog()?.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+});
+
+const asks = () => refusal("conflict", 409, { reason: "approval_reset_needs_confirm" });
+const sent = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body)) as object;
+
+describe("a choice that would ask for approval again", () => {
+  const fill: Record<string, () => void> = {
+    publish_late: () => undefined,
+    reschedule: () => {
+      typeInto("resolve-date", "2099-01-01");
+      typeInto("resolve-time", "10:00");
+    },
+    supersede: () => typeInto("resolve-ack", ACK_REPLACE),
+  };
+  const ONCE = "Sent for approval. It goes out once approved.";
+  const AT_TIME = "Sent for approval. It goes out at the new time once approved.";
+
+  // [kind, its state, whether the answer says the channel waits, the line shown]
+  it.each<[string, unknown, boolean, string]>([
+    ["publish_late", PAST_DUE, true, ONCE],
+    ["reschedule", PAST_DUE, true, AT_TIME],
+    ["supersede", UNCLEAR, true, ONCE],
+    ["publish_late", PAST_DUE, false, "Sending it now."],
+  ])("asks before %s, then sends it with the confirm (case %#)", async (kind, row, waits, line) => {
+    let calls = 0;
+    const { stub } = await open({
+      ...answers(row),
+      resolve: () => (++calls === 1 ? asks() : done(kind, waits)),
+    });
+    choose(kind);
+    fill[kind]?.();
+    await submit();
+    expect(byId("approval-reset-note")?.textContent).toMatch(/ask for approval again/);
+    expect(byId("resolve-error")).toBeNull();
+    await submit();
+    expect(posts(stub, "/resolutions").map(sent)).toEqual([
+      expect.not.objectContaining({ confirm_approval_reset: true }),
+      expect.objectContaining({ kind, confirm_approval_reset: true }),
+    ]);
+    expect(byId("resolve-result")?.textContent).toBe(line);
+  });
+});
+
+describe("leaving the question about approval", () => {
+  it("drops the question when the choice changes, and sends no confirm", async () => {
+    let calls = 0;
+    const { stub } = await open({
+      ...answers(PAST_DUE),
+      resolve: () => (++calls === 1 ? asks() : done("drop")),
+    });
+    choose("publish_late");
+    await submit();
+    choose("drop");
+    await settle();
+    expect(byId("approval-reset-note")).toBeNull();
+    await submit();
+    expect(posts(stub, "/resolutions").map(sent).at(-1)).toEqual({ kind: "drop" });
+  });
+
+  it("sends nothing and forgets the confirm after Cancel on the question", async () => {
+    const { stub } = await open({ ...answers(PAST_DUE), resolve: asks });
+    choose("publish_late");
+    await submit();
+    click(byId("approval-reset-cancel") as HTMLElement);
+    await settle();
+    expect(byId("approval-reset-note")).toBeNull();
+    expect(document.activeElement).toBe(byId("resolve-submit"));
+    expect(posts(stub, "/resolutions")).toHaveLength(1);
+    await submit();
+    expect(posts(stub, "/resolutions").map(sent).at(-1)).toEqual({ kind: "publish_late" });
   });
 });
 

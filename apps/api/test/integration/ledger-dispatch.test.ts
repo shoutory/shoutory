@@ -431,6 +431,13 @@ const plantHeldEdit = (root: string): Promise<string> =>
     await client.query("COMMIT");
     return made.rows[0].id as string;
   });
+
+const memberCtx = (ws: string, user: unknown) => ({
+  principalKind: "user" as const,
+  principalId: String(user),
+  workspaceIds: [ws],
+});
+
 // What the owner's reschedule answers: the error, or undefined when it was accepted.
 async function rescheduleSoon(ws: string, operation: string): Promise<unknown> {
   const [owner] = await rows("SELECT user_id FROM app.workspace_members WHERE workspace_id = $1 LIMIT 1", [
@@ -438,7 +445,7 @@ async function rescheduleSoon(ws: string, operation: string): Promise<unknown> {
   ]);
   const soon = new Date(Date.now() + 5000);
   const time = { local_due: soon.toISOString().slice(0, 16), due_tz: "UTC", due_at: soon.toISOString() };
-  return withTenant(appPool(), { principalKind: "user", principalId: String(owner?.user_id) }, (tx) =>
+  return withTenant(appPool(), memberCtx(ws, owner?.user_id), (tx) =>
     tx.query("SELECT * FROM app.resolve_operation($1, $2, 'reschedule', $3::jsonb)", [
       ws,
       operation,
@@ -482,6 +489,79 @@ describe("a reschedule of an edit after the post went out (floor)", () => {
       await e.close();
     }
   }, 60_000);
+});
+
+const sendNow = async (ws: string, operation: string): Promise<unknown> => {
+  const [owner] = await rows("SELECT user_id FROM app.workspace_members WHERE workspace_id = $1 LIMIT 1", [
+    ws,
+  ]);
+  return withTenant(appPool(), memberCtx(ws, owner?.user_id), (tx) =>
+    tx.query("SELECT * FROM app.resolve_operation($1, $2, 'publish_late', '{}'::jsonb)", [ws, operation]),
+  ).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+};
+
+interface Missed {
+  env: Awaited<ReturnType<typeof makeEnv>>;
+  ws: string;
+  variant: string;
+  operation: string;
+}
+async function missedPost(e: Missed["env"]): Promise<Missed> {
+  const operation = await plant(e, { state: "missed" });
+  const [found] = await rows("SELECT workspace_id, variant_id FROM app.operations WHERE id = $1", [
+    operation,
+  ]);
+  const missed = { env: e, ws: String(found?.workspace_id), variant: String(found?.variant_id), operation };
+  await rows("UPDATE app.post_variants SET schedule_state = 'settled' WHERE id = $1", [missed.variant]);
+  return missed;
+}
+
+// [how the post already went out before the old dialog asks for it again]
+const SENT_ALREADY: [string, (missed: Missed) => Promise<void>][] = [
+  [
+    "Publish now sent it",
+    async (missed) => {
+      expect(await sendNow(missed.ws, missed.operation)).toBeUndefined();
+      await missed.env.turn();
+    },
+  ],
+  [
+    "a new time sent it",
+    async (missed) => {
+      expect(await rescheduleSoon(missed.ws, missed.operation)).toBeUndefined();
+      await rows(
+        `UPDATE app.post_variants SET due_at = now() - interval '1 minute',
+           frozen_version_id = (SELECT frozen_version_id FROM app.operations WHERE id = $2) WHERE id = $1`,
+        [missed.variant, missed.operation],
+      );
+      await queueOf().createQueue(missed.env.queueName, { policy: "short", retryLimit: 0 });
+      await missed.env.tick();
+      await missed.env.turn();
+    },
+  ],
+];
+describe("a second Publish now on a missed post (floor)", () => {
+  it.each(SENT_ALREADY)(
+    "creates nothing more at the provider after %s",
+    async (_name, publish) => {
+      const e = await makeEnv();
+      try {
+        const missed = await missedPost(e);
+        await publish(missed);
+        expect(e.sim.effects()).toBe(1);
+        expect(await sendNow(missed.ws, missed.operation)).toMatchObject({ code: "SH409" });
+        // A second send is settled against the unique index only after it went out, which fails the turn.
+        await e.turn();
+        expect(e.sim.effects()).toBe(1);
+      } finally {
+        await e.close();
+      }
+    },
+    60_000,
+  );
 });
 
 describe("a lease lost during the call", () => {

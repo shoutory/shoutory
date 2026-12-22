@@ -398,8 +398,10 @@ describe("one operation per target", () => {
     for (const state of TERMINAL_STATES) {
       const variant = await newVariant();
       await plant({ variant, state });
+      // A published part is never sent again, so what follows it is the next part.
+      const part = state === "published" ? 1 : 0;
       await expect(
-        insert({ variant, state: "pending", actor: "S" }),
+        insert({ variant, state: "pending", actor: "S", part }),
         `${state} frees the slot`,
       ).resolves.toBeTruthy();
     }
@@ -661,6 +663,7 @@ const POLICIES = [
   "operation_media_pin_select on operations",
   "operation_media_pin_select on post_variants",
   "ledger_guard_select on ledger_transitions",
+  "ledger_guard_select on operations",
   "ledger_guard_select on post_variants",
   "operation_cancel_insert on outbox",
   "operation_cancel_select on operations",

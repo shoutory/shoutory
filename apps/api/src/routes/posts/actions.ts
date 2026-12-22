@@ -73,6 +73,8 @@ export interface ResolutionFacts {
   readonly reason_code: string | null;
   readonly effect: string;
   readonly part_index: number;
+  /** Of the channel's target, not of the operation. */
+  readonly schedule_state: string;
 }
 
 export interface Resolution {
@@ -86,7 +88,12 @@ export interface Resolution {
 const rootOnly = (kinds: readonly string[], op: ResolutionFacts): readonly string[] =>
   op.kind === "publish" && op.part_index === 0 ? kinds : kinds.filter((kind) => kind !== "reschedule");
 
+// A missed operation is history once its channel was planned again or waits for approval.
+const passedOver = (state: string, scheduleState: string) =>
+  state === "missed" && scheduleState !== "settled";
+
 function resolutionKinds(op: ResolutionFacts): readonly string[] {
+  if (passedOver(op.state, op.schedule_state)) return [];
   const unsent = op.effect === "none";
   if (op.state === "missed") return unsent ? rootOnly(["publish_late", "reschedule"], op) : [];
   if (op.state === "unverified") return op.kind === "delete" ? [] : ["attest_published", "supersede"];
@@ -110,7 +117,7 @@ function operationActions(facts: ActionFacts, mayAct: boolean): TargetAction[] {
   const op = facts.operation;
   if (op === null || !mayAct) return [];
   if (WAITING.has(op.state) && op.effect === "none") return ["cancel"];
-  return NEEDS_PERSON.has(op.state) ? ["resolve"] : [];
+  return NEEDS_PERSON.has(op.state) && !passedOver(op.state, facts.scheduleState) ? ["resolve"] : [];
 }
 
 // The cancel and resolve rules are the Owner's and Admin's, or the author's own.

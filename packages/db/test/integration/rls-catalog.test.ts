@@ -1303,7 +1303,11 @@ const DEFINERS: Definer[] = [
     args: "p_ws uuid, p_post uuid, p_locked uuid[], p_moved uuid[], p_reason text",
     callers: [],
   },
-  { name: "resolve_operation_core", args: "p_ws uuid, p_op uuid, p_kind text, p_args jsonb", callers: [] },
+  {
+    name: "resolve_operation_core",
+    args: "p_ws uuid, p_op uuid, p_kind text, p_args jsonb, p_again boolean",
+    callers: [],
+  },
   { name: "approval_step_candidates", args: "p_ws uuid, p_step jsonb", callers: [] },
   { name: "approval_barred", args: "p_ws uuid, p_post uuid, p_second uuid, p_agent boolean", callers: [] },
   {
@@ -1760,6 +1764,12 @@ const DEFINERS: Definer[] = [
   { name: "sweep_blocked_moves", args: "", callers: ["shoutory_worker"] },
   { name: "ledger_due_move", args: "p_ws uuid, p_id uuid", callers: [], helper: true },
   { name: "ledger_prelock", args: "p_ws uuid, p_op uuid", callers: [], helper: true },
+  {
+    name: "ledger_window_start",
+    args: "p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean",
+    callers: [],
+    helper: true,
+  },
   {
     name: "ledger_skip",
     args: "p_ws uuid, p_op uuid, p_state text, p_token bigint",

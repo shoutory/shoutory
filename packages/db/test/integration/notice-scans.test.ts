@@ -286,18 +286,46 @@ describe("the step of an escalation and when it stops", () => {
   });
 });
 
-describe("held media candidates use the one held-media predicate", () => {
-  const asset = async (state: string) => {
-    const id = randomUUID();
-    await rows(
-      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, created_by, state, sha256)
-       VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'held.mp4', 'video/mp4',
-         'upload', $3::uuid, $4, decode(md5($1::text) || md5($2::text), 'hex'))`,
-      [id, WA, U.editor, state],
-    );
-    return id;
-  };
+const asset = async (state: string) => {
+  const id = randomUUID();
+  await rows(
+    `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, created_by, state, sha256)
+     VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'held.mp4', 'video/mp4',
+       'upload', $3::uuid, $4, decode(md5($1::text) || md5($2::text), 'hex'))`,
+    [id, WA, U.editor, state],
+  );
+  return id;
+};
 
+describe("the held-media window of a post published now", () => {
+  it("opens at the approval: three hours late it is still noticed, once", async () => {
+    const planted = await plantTarget({
+      schedule: "scheduled",
+      dueAgo: "3 hours",
+      media: await asset("processing"),
+    });
+    await rows("UPDATE app.post_variants SET publish_now = true WHERE id = $1", [planted.variant]);
+    await admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.approval_grants (workspace_id, variant_id, request_id, kind, fingerprint, manifest_digest)
+         VALUES ($1, $2, $3, 'publish', 'fp', 'digest')`,
+        [WA, planted.variant, randomUUID()],
+      );
+      await client.query("COMMIT");
+    });
+    expect(await levelsOf(planted.variant)).toEqual(["held"]);
+    await run("SELECT app.notice_create($1, $2, 'held_media', $3, 'held', '{}'::jsonb)", [
+      WA,
+      U.editor,
+      planted.variant,
+    ]);
+    expect(await levelsOf(planted.variant)).toEqual([]);
+  });
+});
+
+describe("held media candidates use the one held-media predicate", () => {
   it.each([
     ["processing", "1 minute", true],
     ["rejected", "1 minute", true],

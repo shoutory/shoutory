@@ -96,8 +96,8 @@ async function plantOp(o: Plant): Promise<string> {
       [home, o.author],
     );
     const variant = await client.query(
-      "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, 'in_progress') RETURNING id",
-      [home, made.rows[0].id, channel],
+      "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, $4) RETURNING id",
+      [home, made.rows[0].id, channel, state === "missed" ? "settled" : "in_progress"],
     );
     const frozen = await seedFrozenVersion(client, home, made.rows[0].id, channel);
     await client.query("BEGIN");
@@ -176,7 +176,12 @@ describe("who may resolve an operation", () => {
       expect((await post(user("owner"), path, { kind })).status).toBe(200);
       return;
     }
-    expect(answered.data).toEqual({ operation_id: op, kind, new_operation_id: null });
+    expect(answered.data).toEqual({
+      operation_id: op,
+      kind,
+      new_operation_id: null,
+      awaiting_approval: false,
+    });
     expect([await stateOf(op), await resolutions(op), await audits(op)]).toEqual([after, 1, 1]);
   });
 });
@@ -373,7 +378,12 @@ describe("a resolution and its audit row", () => {
       }),
     );
     const made = done.data?.new_operation_id as string;
-    expect(done.data).toEqual({ operation_id: op, kind: "supersede", new_operation_id: made });
+    expect(done.data).toEqual({
+      operation_id: op,
+      kind: "supersede",
+      new_operation_id: made,
+      awaiting_approval: false,
+    });
     const links = await fx.admin((client) =>
       client.query(
         `SELECT (SELECT superseded_by_operation_id FROM app.operations WHERE id = $1) AS forward,
@@ -647,5 +657,50 @@ describe("the time of a reschedule", () => {
     expect((await answer(await post(user(who), routeB(ws, op), body))).status).toBe(status);
     await untouched(op);
     expect(await variantOf(op)).toEqual(before);
+  });
+});
+
+// The post was sent for approval by its author, and a policy of the workspace now holds it.
+const coveredOp = async (o: Partial<Plant>) => {
+  const op = await plantOp({ author: user("writer").id, ...o });
+  await fx.admin(async (client) => {
+    await client.query(
+      `WITH policy AS (INSERT INTO app.approval_policies (workspace_id) SELECT $1::uuid
+           WHERE NOT EXISTS (SELECT 1 FROM app.approval_policies WHERE workspace_id = $1 AND active) RETURNING id),
+         step AS (INSERT INTO app.approval_policy_steps (workspace_id, policy_id, step_no, kind, min_approvals)
+           SELECT $1::uuid, id, 1, 'members', 1 FROM policy RETURNING id)
+       INSERT INTO app.approval_step_approvers (workspace_id, step_id, user_id) SELECT $1::uuid, id, $2 FROM step`,
+      [ws, user("approver").id],
+    );
+    await client.query(
+      `UPDATE app.post_variants v SET frozen_version_id = o.frozen_version_id
+         FROM app.operations o WHERE o.id = $1 AND v.id = o.variant_id`,
+      [op],
+    );
+    await client.query(
+      `UPDATE app.posts p SET approval_asked_by = p.author_id, current_version_id = v.frozen_version_id
+         FROM app.operations o JOIN app.post_variants v ON v.id = o.variant_id
+         WHERE o.id = $1 AND p.id = v.post_id`,
+      [op],
+    );
+  });
+  return op;
+};
+
+describe("a resolution of a covered post", () => {
+  it.each<[string, typeof routeA, Partial<Plant>, Record<string, unknown>]>([
+    ["publish_late", routeB, { state: "missed", effect: "none" }, {}],
+    ["supersede", routeA, {}, { ack_text: "again" }],
+    ["reschedule", routeB, { state: "missed", effect: "none" }, { local_due: "2099-01-01T09:00" }],
+  ])("%s asks before it sends the post to approval", async (kind, route, planted, body) => {
+    const op = await coveredOp(planted);
+    const send = (more: Record<string, unknown>) =>
+      post(user("admin"), route(ws, op), { kind, ...body, ...more }).then(answer);
+    const asked = await send({});
+    expect([asked.status, asked.error?.details?.reason]).toEqual([409, "approval_reset_needs_confirm"]);
+    const confirmed = await send({ confirm_approval_reset: true });
+    expect([confirmed.status, confirmed.data?.new_operation_id]).toEqual([200, null]);
+    expect(confirmed.data?.awaiting_approval).toBe(true);
+    expect((await variantOf(op))?.schedule_state).toBe("needs_approval");
   });
 });

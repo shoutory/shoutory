@@ -1066,6 +1066,7 @@ CREATE FUNCTION app.user_access(who uuid, ws uuid DEFAULT NULL) RETURNS TABLE(wo
   )
   SELECT x.wid, x.org, x.rkey, x.rname, coalesce(c.perms, ARRAY[]::text[]), x.wstate
     FROM winner AS x LEFT JOIN codes AS c ON c.wid = x.wid
+    WHERE NOT app.user_suspended(who)
 $$;
 
 ALTER FUNCTION app.user_access(who uuid, ws uuid) OWNER TO shoutory_definer;

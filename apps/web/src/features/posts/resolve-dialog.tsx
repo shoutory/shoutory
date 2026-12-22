@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { z } from "zod";
 import { useAction } from "../../auth/auth-frame";
@@ -12,6 +12,7 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { TextField } from "../../ui/text-field";
 import { useSignIn } from "../channels/channels-hub";
+import { ResetPrompt } from "../composer/reset-prompt";
 import type { Place } from "./post-effects";
 import {
   type Flavour,
@@ -24,7 +25,7 @@ import {
 import type { Names } from "./post-names";
 import { PostLink, refusalWords } from "./post-words";
 
-const answerSchema = z.looseObject({ operation_id: z.string() });
+const answerSchema = z.looseObject({ operation_id: z.string(), awaiting_approval: z.boolean() });
 const profileSchema = z.object({ default_tz: z.string() });
 
 function useSentences() {
@@ -118,8 +119,22 @@ function Option({ kind }: { kind: Resolution }) {
   );
 }
 
-function ResultLine({ kind }: { kind: Resolution }) {
-  const words: Record<Resolution, ReactNode> = {
+/** How the dialog ended: the choice that was taken, or a post that went back to its approvers. */
+export type Done = Resolution | "approval" | "approval_at_time";
+
+const doneOf = (kind: Resolution, waits: boolean): Done => {
+  if (!waits) return kind;
+  return kind === "reschedule" ? "approval_at_time" : "approval";
+};
+
+function ResultLine({ kind }: { kind: Done }) {
+  const words: Record<Done, ReactNode> = {
+    approval: <Trans id="posts.resolve.done.approval">Sent for approval. It goes out once approved.</Trans>,
+    approval_at_time: (
+      <Trans id="posts.resolve.done.approval_at_time">
+        Sent for approval. It goes out at the new time once approved.
+      </Trans>
+    ),
     attest_published: (
       <Trans id="posts.resolve.done.published">Recorded as published. It shows as confirmed by you.</Trans>
     ),
@@ -252,9 +267,10 @@ function problemOf(kind: Resolution | "", fields: Fields, sentence: string | und
   return kind === "reschedule" && (fields.date === "" || fields.time === "") ? "missing" : null;
 }
 
-function bodyOf(kind: Resolution, fields: Fields, sentence: string | undefined) {
+function bodyOf(kind: Resolution, fields: Fields, sentence: string | undefined, confirmed: boolean) {
   return {
     kind,
+    ...(confirmed ? { confirm_approval_reset: true } : {}),
     ...(sentence === undefined ? {} : { ack_text: fields.ack.trim() }),
     ...(kind === "attest_published" && fields.link.trim() !== "" ? { permalink: fields.link.trim() } : {}),
     ...(kind === "reschedule" ? { local_due: `${fields.date}T${fields.time}` } : {}),
@@ -262,15 +278,30 @@ function bodyOf(kind: Resolution, fields: Fields, sentence: string | undefined) 
   };
 }
 
+// The server refuses a choice that would end an approval until the person has agreed to that; the question stays up
+// until the choice changes or is cancelled, and the next press carries the agreement.
+function useApprovalQuestion() {
+  const [asked, setAsked] = useState(false);
+  const submit = useRef<HTMLButtonElement>(null);
+  const cancel = () => {
+    setAsked(false);
+    submit.current?.focus();
+  };
+  return { asked, setAsked, cancel, submit };
+}
+
+const asksAgain = (error: ApiError) => error.details?.reason === "approval_reset_needs_confirm";
+
 function useResolve(
   place: Place,
   target: Target,
   stepUps: ReadonlySet<Resolution>,
-  onDone: (kind: Resolution) => void,
+  onDone: (kind: Done) => void,
 ) {
   const stepUp = useStepUp();
   const signIn = useSignIn();
   const sentences = useSentences();
+  const question = useApprovalQuestion();
   const [post] = useState(keyedPost);
   const [kind, setKind] = useState<Resolution | "">("");
   const [fields, setFields] = useState<Fields>({ ack: "", link: "", date: "", time: "", fold: null });
@@ -281,14 +312,15 @@ function useResolve(
       if (kind === "") return;
       const path = `/api/v1/workspaces/${place.ws}/operations/${target.operation?.id}/resolutions`;
       const stepped = stepUps.has(kind);
-      const go = () =>
-        post(answerSchema, stepped ? `${path}/confirmed` : path, bodyOf(kind, fields, sentence));
-      await (stepped ? stepUp(go) : go());
+      const body = bodyOf(kind, fields, sentence, question.asked);
+      const go = () => post(answerSchema, stepped ? `${path}/confirmed` : path, body);
+      const answer = await (stepped ? stepUp(go) : go());
       place.refresh();
-      onDone(kind);
+      onDone(doneOf(kind, answer.awaiting_approval));
     },
     (error) => {
       if (error.state === "session_expired") return signIn();
+      if (asksAgain(error)) return question.setAsked(true);
       const reason = TIME_REASONS[error.details?.reason ?? ""];
       setProblem(reason !== undefined && kind === "reschedule" ? (reason as Problem) : null);
       if (error.status === 409 || error.status === 412) place.refresh();
@@ -303,7 +335,7 @@ function useResolve(
     setFields((now) => ({ ...now, ...change }));
     setProblem(null);
   };
-  return { kind, setKind, fields, edit, problem, sentence, action, submit };
+  return { kind, setKind, fields, edit, problem, sentence, action, submit, question };
 }
 
 function failureWords(error: ApiError, channel: string) {
@@ -467,6 +499,7 @@ function ChoiceList({ r, kinds }: { r: ReturnType<typeof useResolve>; kinds: Res
       value={r.kind}
       onChange={(next) => {
         r.setKind(kinds.find((one) => one === next) ?? "");
+        r.question.setAsked(false);
         r.edit({});
       }}
     >
@@ -479,10 +512,11 @@ function ChoiceList({ r, kinds }: { r: ReturnType<typeof useResolve>; kinds: Res
   );
 }
 
-function Submit({ r }: { r: ReturnType<typeof useResolve> }) {
+function Submit({ r, at }: { r: ReturnType<typeof useResolve>; at: RefObject<HTMLButtonElement | null> }) {
   const { t } = useLingui();
   return (
     <Button
+      ref={at}
       type="submit"
       data-testid="resolve-submit"
       busy={r.action.pending}
@@ -514,7 +548,10 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
       {address === null ? null : <PostLink address={address} provider={named.provider} />}
       <ChoiceList r={r} kinds={kinds} />
       <Extras r={r} zone={zone} />
-      {r.action.failure && !(r.problem !== null && r.kind === "reschedule") ? (
+      {r.question.asked ? <ResetPrompt onCancel={r.question.cancel} /> : null}
+      {r.action.failure &&
+      !asksAgain(r.action.failure) &&
+      !(r.problem !== null && r.kind === "reschedule") ? (
         <div data-testid="resolve-error">
           <ErrorPanel
             focusOnMount
@@ -523,7 +560,7 @@ function Body({ place, target, named, flavour, kinds, stepUps, onDone }: BodyPro
           />
         </div>
       ) : null}
-      {kinds.length === 0 ? null : <Submit r={r} />}
+      {kinds.length === 0 ? null : <Submit r={r} at={r.question.submit} />}
     </Form>
   );
 }
@@ -536,7 +573,7 @@ interface BodyProps {
   kinds: Resolution[];
   /** The kinds the server asks a fresh password for. */
   stepUps: ReadonlySet<Resolution>;
-  onDone: (kind: Resolution) => void;
+  onDone: (kind: Done) => void;
 }
 
 interface ButtonProps {
@@ -544,8 +581,8 @@ interface ButtonProps {
   target: Target;
   named: Names;
   /** Kept by the row, so the answer stays on screen after the server stops listing the action. */
-  done: Resolution | null;
-  onDone: (kind: Resolution | null) => void;
+  done: Done | null;
+  onDone: (kind: Done | null) => void;
 }
 
 export function ResolveButton({ place, target, named, done, onDone: setDone }: ButtonProps) {

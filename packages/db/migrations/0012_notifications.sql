@@ -191,7 +191,8 @@ BEGIN
       JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
       WHERE w.archived_at IS NULL AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL
-        AND v.due_at <= clock_timestamp() AND clock_timestamp() <= v.due_at + w.lateness_tolerance
+        AND v.due_at <= clock_timestamp()
+        AND clock_timestamp() <= app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
         AND p.deleted_at IS NULL AND p.status <> 'archived' AND v.frozen_version_id IS NOT NULL
         AND p.author_kind = 'user'
         AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id

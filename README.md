@@ -146,6 +146,11 @@ parameters inside `options` are "ignored"), so the two timeouts do not apply. Se
 and the same two for `shoutory_worker` and `shoutory_auth`. The live-updates listener and `shoutory migrate` hold a session across
 transactions (`LISTEN`, an advisory lock), so point them at PostgreSQL directly.
 
+### Suspending an account
+
+Suspending an account stops its sign-ins, API keys and connected apps at once, but posts it had already scheduled still go
+out; to stop a workspace's posts as well, archive the workspace.
+
 ### Backup and restore
 
 What to keep, how to dump and restore, and how to test your backups: [docs/self-host/backup-restore.md](docs/self-host/backup-restore.md).

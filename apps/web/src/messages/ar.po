@@ -3101,6 +3101,14 @@ msgid "posts.resolve.done.late"
 msgstr "نرسله الآن."
 
 #. js-lingui-explicit-id
+msgid "posts.resolve.done.approval"
+msgstr "أُرسل للموافقة، ويُنشر بعد اعتماده."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.done.approval_at_time"
+msgstr "أُرسل للموافقة، ويُنشر في الموعد الجديد بعد اعتماده."
+
+#. js-lingui-explicit-id
 msgid "composer.publish.sent"
 msgstr "أُرسل إلى قائمة النشر"
 

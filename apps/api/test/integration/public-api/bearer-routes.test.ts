@@ -459,10 +459,15 @@ describe("the buckets of a key", () => {
     const from = peer();
     await freeze("api_key", id, 100);
     await freeze("api_user", owner.id, 0);
+    const started = performance.now();
     const answer = await fx.request(item(ws), { peer: from, headers: bearer(key) });
+    const elapsed = (performance.now() - started) / 1000;
     expect(answer.status).toBe(429);
-    // The returned token lands on a bucket that kept refilling for a few milliseconds, so the whole tokens are compared.
-    expect(Math.floor(await stored("api_key", id, 600))).toBe(100);
+    // The bucket refills 600 a minute between the take and the return, for no longer than the request lasted.
+    // With no return the take is the last write, so it stays at 99.
+    const left = await stored("api_key", id, 600);
+    expect(left).toBeGreaterThanOrEqual(100);
+    expect(left).toBeLessThanOrEqual(100 + (elapsed * 600) / 60);
     expect(await stored("ip", ipSubject(from), 300)).toBe(299);
   });
 

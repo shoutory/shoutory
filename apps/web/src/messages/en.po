@@ -3101,6 +3101,14 @@ msgid "posts.resolve.done.late"
 msgstr "Sending it now."
 
 #. js-lingui-explicit-id
+msgid "posts.resolve.done.approval"
+msgstr "Sent for approval. It goes out once approved."
+
+#. js-lingui-explicit-id
+msgid "posts.resolve.done.approval_at_time"
+msgstr "Sent for approval. It goes out at the new time once approved."
+
+#. js-lingui-explicit-id
 msgid "composer.publish.sent"
 msgstr "Sent to the queue"
 

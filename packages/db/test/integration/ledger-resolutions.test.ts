@@ -27,7 +27,7 @@ const job = (purpose?: string): TenantCtx => ({
 });
 const WORKER = job();
 const LEDGER = job("ledger");
-const OWNER = asUser(U.owner);
+const OWNER = { ...asUser(U.owner), workspaceIds: [WA] };
 type Pool = "app" | "worker";
 const poolOf = (ctx: TenantCtx): Pool => (ctx.principalKind === "job" ? "worker" : "app");
 
@@ -534,6 +534,12 @@ describe("resolve_operation", () => {
     "%s on %s (%s operation) ends in %s",
     async (kind, from, opKind, after, stepUp, effect) => {
       const planted = await plant({ state: from, kind: opKind, effect });
+      // A missed post has ended for its channel, which is what Publish now asks for.
+      if (from === "missed") {
+        await rows("UPDATE app.post_variants SET schedule_state = 'settled' WHERE id = $1", [
+          planted.variant,
+        ]);
+      }
       const answer = await resolve(planted.id, kind, ACK);
       const [resolution] = await rows(
         "SELECT kind, actor, step_up_at IS NOT NULL AS stepped FROM app.operation_resolutions WHERE operation_id = $1",
@@ -679,6 +685,91 @@ describe("the time of a reschedule", () => {
     expect(await opOf(old.id)).toMatchObject({ state: "missed", resolutions: 0 });
     const [variant] = await rows("SELECT schedule_state FROM app.post_variants WHERE id = $1", [old.variant]);
     expect(variant?.schedule_state).toBe("in_progress");
+  });
+});
+
+// [what made the missed operation old, the newer operation's state or none when the post only got a new time]
+const OUTDATED: [string, string | null][] = [
+  ["a newer operation waits to be sent", "pending"],
+  ["a newer operation was cancelled", "cancelled"],
+  ["a newer operation failed", "failed"],
+  ["the post was given a new time", null],
+];
+describe("Publish now from an old missed operation (floor)", () => {
+  it.each(OUTDATED)("is refused with SH409 once %s", async (_name, newer) => {
+    const old = await plant({ state: "missed", effect: "none" });
+    await rows("UPDATE app.post_variants SET schedule_state = $2 WHERE id = $1", [
+      old.variant,
+      newer === null ? "scheduled" : "settled",
+    ]);
+    if (newer !== null) await plant({ state: newer, of: old });
+    const answer = await resolve(old.id, "publish_late");
+    expect(answer.error?.code).toBe("SH409");
+    expect(await opOf(old.id)).toMatchObject({ state: "missed", resolutions: 0 });
+  });
+});
+
+describe("a part that is already published (floor)", () => {
+  it.each([
+    ["an operation that replaces an earlier one", true],
+    ["an operation with no link to an earlier one", false],
+  ])("is never given another publish operation: %s", async (_name, linked) => {
+    const sent = await plant({ state: "published", effect: "confirmed" });
+    const inserted = await admin((client) =>
+      client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state,
+           last_actor, due_at, lateness_deadline, idempotency_marker, requested_by, supersedes_operation_id)
+         SELECT workspace_id, variant_id, channel_id, provider_id, queue, 'publish', 'pending', 'U', now(),
+           now() + interval '2 hours', $2, requested_by, CASE WHEN $3 THEN id END
+         FROM app.operations WHERE id = $1`,
+        [sent.id, `again-${randomUUID()}`, linked],
+      ),
+    ).then(
+      () => undefined,
+      (error: { code?: string }) => error.code,
+    );
+    expect(inserted).toBe("SH409");
+  });
+});
+
+describe("a new time and Publish now on one missed post at the same moment (floor)", () => {
+  it.each([
+    ["the new time", true],
+    ["Publish now", false],
+  ])("leaves the new time as the only sending when %s gets there first", async (_name, timeFirst) => {
+    const old = await plant({ state: "missed", effect: "none" });
+    await rows("UPDATE app.post_variants SET schedule_state = 'settled' WHERE id = $1", [old.variant]);
+    const newTime: [string, unknown[]] = [
+      "SELECT * FROM app.post_reschedule($1, $2, $3::jsonb)",
+      [WA, old.variant, JSON.stringify({ variant_id: old.variant, ...LATER })],
+    ];
+    const now: [string, unknown[]] = [RESOLVE, [WA, old.id, "publish_late", "{}"]];
+    const seated: TenantCtx = { ...OWNER, workspaceIds: [WA] };
+    const sessions = await Promise.all([openTx(db.pool("app"), seated), openTx(db.pool("app"), seated)]);
+    await admin(async (holder) => {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM app.posts WHERE id = $1 FOR UPDATE", [old.post]);
+      const ran = (timeFirst ? [newTime, now] : [now, newTime]).map(async ([sql, values], at) => {
+        await sleep(at * 300);
+        const session = sessions[at] as (typeof sessions)[number];
+        const failed = await session.query(sql, values).then(
+          () => false,
+          () => true,
+        );
+        await session.query(failed ? "ROLLBACK" : "COMMIT");
+        session.release();
+      });
+      await sleep(700);
+      await holder.query("COMMIT");
+      await Promise.all(ran);
+    });
+    const [left] = await rows(
+      `SELECT v.schedule_state, (SELECT count(*)::int FROM app.operations
+           WHERE variant_id = v.id AND state = 'pending') AS waiting
+         FROM app.post_variants v WHERE v.id = $1`,
+      [old.variant],
+    );
+    expect(left).toEqual({ schedule_state: "scheduled", waiting: 0 });
   });
 });
 

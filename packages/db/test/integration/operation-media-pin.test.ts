@@ -491,7 +491,10 @@ async function plantDraftVariant(channel: string): Promise<string> {
 }
 
 async function plantOperation(target: Planted, state: string, effect: string): Promise<string> {
-  await rows("UPDATE app.post_variants SET schedule_state = 'in_progress' WHERE id = $1", [target.variant]);
+  await rows("UPDATE app.post_variants SET schedule_state = $2 WHERE id = $1", [
+    target.variant,
+    state === "missed" ? "settled" : "in_progress",
+  ]);
   return admin(async (client) => {
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
@@ -517,7 +520,7 @@ async function plantOperation(target: Planted, state: string, effect: string): P
   });
 }
 async function resolve(operation: string, kind: string) {
-  const client = await openTx(db.pool("app"), asUser(U.owner));
+  const client = await openTx(db.pool("app"), { ...asUser(U.owner), workspaceIds: [WA] });
   try {
     const answer = await client.query("SELECT * FROM app.resolve_operation($1, $2, $3, $4::jsonb)", [
       WA,

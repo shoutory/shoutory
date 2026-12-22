@@ -36,6 +36,8 @@ const detail = {
   // Only a reschedule takes a new local time; a fold in it needs the person's choice.
   local_due: z.string().max(32).optional(),
   fold: z.enum(["earlier", "later"]).optional(),
+  // A choice that would send a covered post again ends its approval; the person says they know.
+  confirm_approval_reset: z.boolean().optional(),
 };
 const bodyOf = <K extends readonly [string, ...string[]]>(kinds: K) =>
   z
@@ -57,8 +59,16 @@ function unknownEvidence(error: unknown): Refusal | undefined {
     : undefined;
 }
 
-const OPERATION =
-  "SELECT state, kind, reason_code, effect, part_index FROM app.operations WHERE workspace_id = $1 AND id = $2";
+const OPERATION = `SELECT o.state, o.kind, o.reason_code, o.effect, o.part_index, v.schedule_state
+  FROM app.operations AS o
+  JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+  WHERE o.workspace_id = $1 AND o.id = $2`;
+
+// What the screen says next: a resolution can hand the channel back to its approvers instead of sending.
+async function awaitingApproval(tx: TenantTx, workspaceId: string, operationId: string): Promise<boolean> {
+  const { rows } = await tx.query<ResolutionFacts>(OPERATION, [workspaceId, operationId]);
+  return rows[0]?.schedule_state === "needs_approval";
+}
 
 // The route answers only what the screen offers for the operation. A drop or a reschedule that names absence evidence
 // is the definer's to judge, since the screen offers none.
@@ -162,7 +172,8 @@ function registerResolve<K extends readonly [string, ...string[]]>(
           ipHmac(clientAddress),
           JSON.stringify({ kind, new_operation_id: made }),
         ]);
-        return { operation_id: ids.operation_id, kind, new_operation_id: made };
+        const waiting = await awaitingApproval(tx, scope.workspaceId, ids.operation_id);
+        return { operation_id: ids.operation_id, kind, new_operation_id: made, awaiting_approval: waiting };
       } catch (error) {
         throw definerRefusal(error) ?? unknownEvidence(error) ?? error;
       }

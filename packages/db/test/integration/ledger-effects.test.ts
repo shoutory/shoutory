@@ -26,7 +26,7 @@ const ctxOf = (purpose?: string): TenantCtx => ({
 });
 const WORKER = ctxOf();
 const LEDGER = ctxOf("ledger");
-const OWNER = asUser(U.owner);
+const OWNER = { ...asUser(U.owner), workspaceIds: [WA] };
 
 const channel: Record<string, string> = {};
 beforeAll(async () => {
@@ -64,8 +64,8 @@ async function plant(o: Plant = {}): Promise<Planted> {
   );
   const chosen = channel[o.channel ?? "connected"];
   const [variant] = await rows(
-    "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, 'in_progress') RETURNING id",
-    [WA, post?.id, chosen],
+    "INSERT INTO app.post_variants (workspace_id, post_id, channel_id, schedule_state) VALUES ($1, $2, $3, $4) RETURNING id",
+    [WA, post?.id, chosen, o.state === "missed" ? "settled" : "in_progress"],
   );
   const state = o.state ?? "pending";
   const leased = ["claimed", "dispatching", "reconciling"].includes(state);

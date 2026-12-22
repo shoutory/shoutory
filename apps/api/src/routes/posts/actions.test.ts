@@ -69,6 +69,16 @@ const CASES: [string, ActionFacts, string[]][] = [
     base("admin", { scheduleState: "in_progress", operation: { state: "needs_human", effect: "possible" } }),
     ["resolve", "duplicate"],
   ],
+  [
+    "a missed operation whose channel has ended",
+    base("admin", { scheduleState: "settled", operation: { state: "missed", effect: "none" } }),
+    ["resolve", "duplicate"],
+  ],
+  [
+    "a missed operation whose channel now waits for approval",
+    base("admin", { scheduleState: "needs_approval", operation: { state: "missed", effect: "none" } }),
+    ["edit", "schedule", "unschedule", "duplicate"],
+  ],
   ["a published target", published(), ["edit", "delete", "duplicate"]],
   [
     "a published target after the edit window",
@@ -149,6 +159,7 @@ const op = (state: string, over: Partial<ResolutionFacts> = {}): ResolutionFacts
   reason_code: null,
   effect: "possible",
   part_index: 0,
+  schedule_state: "settled",
   ...over,
 });
 const STEPPED = (kind: string) => ({ kind, step_up: true });
@@ -206,6 +217,12 @@ const RESOLUTIONS: [string, ResolutionFacts, boolean, { kind: string; step_up: b
     op("missed", { effect: "none" }),
     true,
     [PLAIN("publish_late"), PLAIN("reschedule")],
+  ],
+  [
+    "a missed operation whose channel was planned again",
+    op("missed", { effect: "none", schedule_state: "needs_approval" }),
+    true,
+    [],
   ],
   [
     "an unclear delete",

@@ -3,9 +3,9 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { DeleteButton } from "./delete-dialog";
 import { accepted, EffectButton, LINK, type Place, Refusal, useEffectCall } from "./post-effects";
-import type { Resolution, Target } from "./post-facts";
+import type { Target } from "./post-facts";
 import type { Names } from "./post-names";
-import { ResolveButton } from "./resolve-dialog";
+import { type Done, ResolveButton } from "./resolve-dialog";
 
 function CancelButton({ place, target }: { place: Place; target: Target }) {
   const call = useEffectCall(
@@ -61,7 +61,7 @@ interface Props {
 
 /** The buttons of one target, exactly the ones the server listed for it. */
 export function TargetActions({ place, target, named, parts }: Props) {
-  const [resolved, setResolved] = useState<Resolution | null>(null);
+  const [resolved, setResolved] = useState<Done | null>(null);
   const [deleting, setDeleting] = useState(false);
   const listed = (name: string) => target.actions.includes(name);
   return (

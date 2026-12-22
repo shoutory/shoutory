@@ -27,8 +27,10 @@ afterAll(() => w.fx.close());
 type Names = Record<string, string>;
 const sql = (text: string, params: unknown[] = []) => w.fx.admin((a) => a.query(text, params));
 const asOwner = (text: string, params: unknown[]) =>
-  withTenant(w.fx.db.pool("app"), { principalKind: "user", principalId: w.owner.id }, (tx) =>
-    tx.query(text, params),
+  withTenant(
+    w.fx.db.pool("app"),
+    { principalKind: "user", principalId: w.owner.id, workspaceIds: [w.ws] },
+    (tx) => tx.query(text, params),
   );
 // The dispatcher's context: a ledger job of the one workspace it is working on.
 const asLedger = (text: string, params: unknown[] = []) =>
