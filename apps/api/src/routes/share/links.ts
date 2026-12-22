@@ -1,9 +1,10 @@
 import { normalizeInstanceHost } from "@shoutory/core/connect/host";
+import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import { z } from "zod";
-import type { AuthService } from "../../auth/auth.js";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
 import { digestOfSecret, newSecret } from "../../portal/session.js";
+import { linkBaseOf } from "../../security/origin-policy.js";
 import { type App, defineRoute } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
 import { pageAnswer, pageQuery } from "../input.js";
@@ -76,7 +77,13 @@ function linkHostOf(provider: HealthProvider, typed: string | undefined): string
   return host ?? null;
 }
 
-export function registerShareLinks(app: App, auth: AuthService, providers: Providers): void {
+// A connect link finishes on the app host: the provider redirects there and the portal cookie is host-only.
+function shareUrl(policy: OriginPolicy, organizationId: string, kind: string, token: string): string {
+  const base = linkBaseOf(policy, kind === "connect" ? "app" : "portal", organizationId);
+  return `${base}/share/${kind}#token=${token}`;
+}
+
+export function registerShareLinks(app: App, providers: Providers, policy: OriginPolicy): void {
   defineRoute(app, {
     method: "get",
     path: BASE,
@@ -120,7 +127,7 @@ export function registerShareLinks(app: App, auth: AuthService, providers: Provi
           ...connectFacts(body, providers),
         ],
       );
-      return { url: `${auth.publicOrigin}/share/${body.kind}#token=${token}` };
+      return { url: shareUrl(policy, scope.organizationId, body.kind, token) };
     },
   });
   defineRoute(app, {

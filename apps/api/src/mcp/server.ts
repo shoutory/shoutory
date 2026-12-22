@@ -1,14 +1,10 @@
-import {
-  createMcpHandler,
-  McpServer,
-  originValidationResponse,
-  type StandardSchemaWithJSON,
-} from "@modelcontextprotocol/server";
+import { createMcpHandler, McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { challengesOf } from "../auth/oauth-provider/verify.js";
 import { Refusal, toRefusal } from "../errors/refusal.js";
 import { type App, type AppEnv, defineEndpoint, type Endpoint } from "../routes/define-route.js";
+import { originAllowed } from "../security/origin-policy.js";
 import { Call, failureOfRefusal, type McpDeps } from "./call.js";
 import { registerPrompts } from "./prompts.js";
 import { failure, ok, ToolFailure } from "./result.js";
@@ -112,13 +108,47 @@ function buildServer(call: Call, endpoint: Endpoint): McpServer {
   return server;
 }
 
-// The one hostname this server answers for; an Origin or a Host of any other is a browser page or a rebinding attack.
-function guarded(request: Request, origin: string): Response | undefined {
-  const { hostname, host } = new URL(origin);
-  const named = request.headers.get("host") ?? host;
-  if (named.replace(/:\d+$/, "").toLowerCase() !== hostname.toLowerCase())
-    return Response.json({ error: { code: "forbidden", message: "unknown host" } }, { status: 403 });
-  return originValidationResponse(request, [hostname]);
+const refused = (message: string): Response =>
+  Response.json({ error: { code: "forbidden", message } }, { status: 403 });
+
+// The exact origin of a Host header, with the scheme this server is served under; any other spelling is not an origin.
+function hostOrigin(host: string, publicOrigin: string): string | undefined {
+  try {
+    const named = new URL(`${new URL(publicOrigin).protocol}//${host}`);
+    return named.origin === `${named.protocol}//${host.toLowerCase()}` ? named.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const isOrigin = (value: string): boolean => {
+  try {
+    return new URL(value).origin === value;
+  } catch {
+    return false;
+  }
+};
+
+// A Host or an Origin the policy does not allow is a browser page or a rebinding attack: both are asked, scheme and
+// port included, and `null` or an unparseable Origin is never asked. A policy that fails answers 503.
+async function guarded(request: Request, endpoint: Endpoint): Promise<Response | undefined> {
+  const named = request.headers.get("host") ?? new URL(endpoint.publicOrigin).host;
+  const host = hostOrigin(named, endpoint.publicOrigin);
+  const origin = request.headers.get("origin");
+  if (origin !== null && !isOrigin(origin)) return refused("unknown origin");
+  try {
+    if (host === undefined || !(await originAllowed(endpoint.originPolicy, host, "app")))
+      return refused("unknown host");
+    if (origin !== null && !(await originAllowed(endpoint.originPolicy, origin, "app")))
+      return refused("unknown origin");
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return Response.json(
+      { error: { code: "service_unavailable", message: "The service is not available right now." } },
+      { status: 503 },
+    );
+  }
+  return undefined;
 }
 
 // A JSON-RPC batch is an array, so its first character says it; only the first chunk of the body is read.
@@ -149,7 +179,7 @@ export const registerMcp = (app: App, deps: McpDeps): void => defineEndpoint(app
 // Streamable HTTP, stateless, a fresh server for each request.
 function mcpServe(deps: McpDeps): (endpoint: Endpoint) => MiddlewareHandler<AppEnv> {
   return (endpoint) => async (c) => {
-    const rejected = guarded(c.req.raw, endpoint.publicOrigin);
+    const rejected = await guarded(c.req.raw, endpoint);
     if (rejected) return rejected;
     const door = await endpoint.door(c.req.raw.headers);
     const call = new Call(c, endpoint, door, deps);

@@ -1,3 +1,4 @@
+import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
@@ -71,10 +72,12 @@ type Issued = { readonly id: string };
 // The grant and its mail are one transaction: a rollback sends nothing, and a commit loses nothing.
 async function issueAndMail(
   auth: AuthService,
+  policy: OriginPolicy,
   tx: TenantTx,
-  workspace: string,
+  scope: { readonly workspaceId: string; readonly organizationId: string },
   contact: string,
 ): Promise<Issued> {
+  const workspace = scope.workspaceId;
   const token = newSecret();
   const made = await callDefiner<Issued>(
     tx,
@@ -87,11 +90,11 @@ async function issueAndMail(
   );
   const row = found.rows[0];
   if (!row) throw new Error("the contact of an issued grant is missing");
-  await queueReviewMail(tx, auth, { workspaceId: workspace, ...row }, token);
+  await queueReviewMail(tx, auth, policy, { ...scope, ...row }, token);
   return made;
 }
 
-function registerGrants(app: App, auth: AuthService): void {
+function registerGrants(app: App, auth: AuthService, policy: OriginPolicy): void {
   defineRoute(app, {
     method: "get",
     path: `${BASE}/grants`,
@@ -117,13 +120,13 @@ function registerGrants(app: App, auth: AuthService): void {
     body: issueBody,
     handler: async ({ c, tx, scope, body }) => {
       await auth.throttle.spend("portal_mail", c.get("session").userId);
-      return issueAndMail(auth, tx, scope.workspaceId, body.contact_id);
+      return issueAndMail(auth, policy, tx, scope, body.contact_id);
     },
   });
 }
 
 // A grant holds only the digest of its token, so a resend is a new grant for the same contact, which ends the old one.
-function registerGrantActions(app: App, auth: AuthService): void {
+function registerGrantActions(app: App, auth: AuthService, policy: OriginPolicy): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/grants/{grant_id}/resend`,
@@ -141,7 +144,7 @@ function registerGrantActions(app: App, auth: AuthService): void {
       if (grant.scope !== "workspace_review_scope") {
         throw new Refusal("unprocessable_content", "only a review grant can be sent again");
       }
-      return issueAndMail(auth, tx, scope.workspaceId, grant.portal_contact_id);
+      return issueAndMail(auth, policy, tx, scope, grant.portal_contact_id);
     },
   });
   defineRoute(app, {
@@ -157,8 +160,8 @@ function registerGrantActions(app: App, auth: AuthService): void {
   });
 }
 
-export function registerPortalContacts(app: App, auth: AuthService): void {
+export function registerPortalContacts(app: App, auth: AuthService, policy: OriginPolicy): void {
   registerContacts(app);
-  registerGrants(app, auth);
-  registerGrantActions(app, auth);
+  registerGrants(app, auth, policy);
+  registerGrantActions(app, auth, policy);
 }

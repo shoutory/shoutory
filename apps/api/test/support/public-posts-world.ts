@@ -43,6 +43,7 @@ export async function startWorld(
     plainLinkCounting?: boolean;
     /** The clock the app reads; absent, the real one. */
     now?: () => number;
+    originPolicy?: FixtureOptions["originPolicy"];
   } = {},
 ): Promise<World> {
   const channelManifest = o.plainLinkCounting
@@ -50,6 +51,7 @@ export async function startWorld(
     : manifest;
   const fx = await startFixture({
     ...(o.now ? { now: o.now } : {}),
+    ...(o.originPolicy ? { originPolicy: o.originPolicy } : {}),
     ...(o.shortenerFetch ? { shortenerFetch: o.shortenerFetch } : {}),
     ...(o.storage ? { storage: o.storage } : {}),
     ...(o.multipart ? { multipart: o.multipart } : {}),

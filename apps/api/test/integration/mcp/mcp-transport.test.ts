@@ -89,15 +89,21 @@ describe("the transport guards of /mcp", () => {
     expect([answer.status, stream]).toEqual([405, false]);
   });
 
-  it("refuses a foreign Origin and an unknown Host, and never sends a wildcard CORS header", async () => {
-    const asked = (headers: Record<string, string>) => rpc(w, "tools/list", {}, { auth: reader, headers });
-    const foreign = await asked({ origin: "https://evil.example.test" });
-    const host = await asked({ host: "evil.example.test" });
-    const fine = await asked({ origin: "https://app.example.test" });
-    expect([foreign.status, host.status, fine.status]).toEqual([403, 403, 200]);
-    for (const answer of [foreign, host, fine]) {
-      expect(answer.headers.get("access-control-allow-origin")).not.toBe("*");
-    }
+  it.each([
+    ["a foreign Origin", { origin: "https://evil.example.test" }, 403],
+    ["an unknown Host", { host: "evil.example.test" }, 403],
+    ["Origin null", { origin: "null" }, 403],
+    ["another scheme", { origin: "http://app.example.test" }, 403],
+    ["another port", { origin: "https://app.example.test:8443" }, 403],
+    ["a look-alike suffix", { origin: "https://app.example.test.evil.test" }, 403],
+    ["a trailing-dot Host", { host: "app.example.test." }, 403],
+    ["an Origin with a path", { origin: "https://app.example.test/x" }, 403],
+    ["the app Host and no Origin", { host: "app.example.test" }, 200],
+    ["the exact Origin", { origin: "https://app.example.test" }, 200],
+  ])("answers %s with %i and never a wildcard CORS header", async (_name, headers, status) => {
+    const answer = await rpc(w, "tools/list", {}, { auth: reader, headers });
+    expect(answer.status).toBe(status);
+    expect(answer.headers.get("access-control-allow-origin")).not.toBe("*");
   });
 
   it("refuses a body of 1 MiB + 1 byte before it is parsed, and keeps one of 1 MiB to the parser", async () => {

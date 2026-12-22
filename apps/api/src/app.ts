@@ -3,6 +3,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { type AuditKeys, parseAuditKeys } from "@shoutory/core/audit/signing";
 import type { SealedSecret } from "@shoutory/core/crypto";
 import { type Entitlements, entitlements as selfHost } from "@shoutory/core/entitlements";
+import { defaultOriginPolicy, type OriginPolicy } from "@shoutory/core/http/origin-policy";
 import type { KeyProvider } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
@@ -102,6 +103,8 @@ import type { S3Multipart, S3Presigner } from "./storage/s3-driver.js";
 export interface AppOptions {
   /** The exact origin the web app is served from; CSRF compares `Origin` with it. */
   readonly publicOrigin: string;
+  /** Judges request origins and builds link bases; absent, only `publicOrigin` is allowed and every link uses it. */
+  readonly originPolicy?: OriginPolicy;
   /** CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed; empty trusts nobody. */
   readonly trustedProxies: readonly string[];
   readonly pool: AppPool;
@@ -281,6 +284,7 @@ function registerPlanningRoutes(
   app: App,
   providers: Readonly<Record<string, HealthProvider>>,
   options: AppOptions,
+  originPolicy: OriginPolicy,
 ): void {
   const links = options.shortenerFetch
     ? { fetch: options.shortenerFetch, keys: options.keys, logger: options.logger }
@@ -304,13 +308,13 @@ function registerPlanningRoutes(
   registerApprovalPolicy(app, options.auth);
   registerApprovalRequests(app, options.auth, providers);
   registerAgentPolicies(app, options.auth, options.now ?? Date.now);
-  registerPortalOpen(app, options.auth, options.pool);
+  registerPortalOpen(app, options.auth, options.pool, originPolicy);
   registerShareOpen(app, options.auth, options.pool);
   registerShareView(app, options.pool);
   registerSharePreview(app, options.auth, options.pool, options.commentChallenge);
   registerShareBranding(app, options.pool);
-  registerShareLinks(app, options.auth, providers);
-  registerPortalContacts(app, options.auth);
+  registerShareLinks(app, providers, originPolicy);
+  registerPortalContacts(app, options.auth, originPolicy);
   registerPortalReview(app, options.auth, options.pool, providers, options.logger);
   registerPortalComments(app, options.auth, options.pool, options.commentChallenge);
   registerComments(app, providers, options);
@@ -364,6 +368,13 @@ function registerAccessRoutes(app: App, auth: AppOptions["auth"]): void {
   registerOAuthApps(app, auth);
 }
 
+function initRouteState(app: App, options: AppOptions): OriginPolicy {
+  const originPolicy = options.originPolicy ?? defaultOriginPolicy(options.publicOrigin);
+  const { publicOrigin, auth, pool, logger } = options;
+  initRoutes(app, publicOrigin, auth, pool, logger, originPolicy, cursorsOf(options));
+  return originPolicy;
+}
+
 export function createApp(options: AppOptions): App {
   // Read once, first: a shell that cannot be hashed refuses the start, and the copy hashed here is the one served.
   const shell = options.webRoot ? readShell(options.webRoot) : undefined;
@@ -378,7 +389,7 @@ export function createApp(options: AppOptions): App {
       }
     },
   });
-  initRoutes(app, options.publicOrigin, options.auth, options.pool, options.logger, cursorsOf(options));
+  const originPolicy = initRouteState(app, options);
   app.use("*", requestContext(options.logger));
   sandboxDownloads(app); // before secureHeaders: it sets the page policy after the handler, this must come after it
   app.use("*", secureHeaders({ contentSecurityPolicy: cspFor(scriptSources), xFrameOptions: "DENY" }));
@@ -392,7 +403,7 @@ export function createApp(options: AppOptions): App {
   const channelRoutes = channelServices(options);
   registerChannels(app, options.auth.ipHmac, channelRoutes?.check);
   const providers = channelRoutes?.check.providers ?? {};
-  registerPlanningRoutes(app, providers, options);
+  registerPlanningRoutes(app, providers, options, originPolicy);
   registerCalendar(app, providers, options);
   registerBoard(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes);

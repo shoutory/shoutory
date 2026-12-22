@@ -2149,7 +2149,7 @@ $$;
 
 ALTER FUNCTION app.portal_open(p_token bytea, p_device bytea, p_current bytea, p_request_id text, p_ip bytea, p_drained boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.portal_request_new_link(p_token bytea, p_new_hash bytea, p_request_id text, p_ip bytea) RETURNS TABLE(grant_id uuid, workspace_id uuid, contact_email text, contact_locale text)
+CREATE FUNCTION app.portal_request_new_link(p_token bytea, p_new_hash bytea, p_request_id text, p_ip bytea) RETURNS TABLE(grant_id uuid, workspace_id uuid, organization_id uuid, contact_email text, contact_locale text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -2192,7 +2192,7 @@ BEGIN
     PERFORM app.audit_append(old.workspace_id, org, 'portal', old.portal_contact_id::text,
       'portal.new_link_requested', 'portal_grant', made::text, p_request_id, p_ip,
       jsonb_build_object('previous_grant_id', old.id));
-    RETURN QUERY SELECT made, old.workspace_id, c.email, c.locale FROM app.portal_contacts AS c
+    RETURN QUERY SELECT made, old.workspace_id, org, c.email, c.locale FROM app.portal_contacts AS c
       WHERE c.workspace_id = old.workspace_id AND c.id = old.portal_contact_id;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);

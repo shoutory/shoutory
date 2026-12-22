@@ -1,3 +1,4 @@
+import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
@@ -36,6 +37,7 @@ interface Opening {
 interface Deps {
   readonly auth: AuthService;
   readonly pool: AppPool;
+  readonly policy: OriginPolicy;
 }
 
 // The lockout notice goes only to the contact the link belongs to, names no link, and is bounded to one a day per link.
@@ -126,21 +128,29 @@ function registerNewLink(app: App, deps: Deps): void {
       await throttle.spend("portal_new_link", body.token);
       const fresh = newSecret();
       await withSystem(deps.pool, "portal_link", async (tx) => {
-        const found = await tx.query<{ workspace_id: string; contact_email: string; contact_locale: string }>(
-          "SELECT * FROM app.portal_request_new_link($1, $2, $3, $4)",
-          [
-            digestOfSecret(body.token),
-            digestOfSecret(fresh),
-            c.get("requestId"),
-            deps.auth.ipHmac(clientAddress),
-          ],
-        );
+        const found = await tx.query<{
+          workspace_id: string;
+          organization_id: string;
+          contact_email: string;
+          contact_locale: string;
+        }>("SELECT * FROM app.portal_request_new_link($1, $2, $3, $4)", [
+          digestOfSecret(body.token),
+          digestOfSecret(fresh),
+          c.get("requestId"),
+          deps.auth.ipHmac(clientAddress),
+        ]);
         const row = found.rows[0];
         if (!row) return;
         await queueReviewMail(
           tx,
           deps.auth,
-          { workspaceId: row.workspace_id, email: row.contact_email, locale: row.contact_locale },
+          deps.policy,
+          {
+            workspaceId: row.workspace_id,
+            organizationId: row.organization_id,
+            email: row.contact_email,
+            locale: row.contact_locale,
+          },
           fresh,
         );
       });
@@ -164,8 +174,8 @@ function registerSession(app: App): void {
   });
 }
 
-export function registerPortalOpen(app: App, auth: AuthService, pool: AppPool): void {
-  const deps = { auth, pool };
+export function registerPortalOpen(app: App, auth: AuthService, pool: AppPool, policy: OriginPolicy): void {
+  const deps = { auth, pool, policy };
   registerLinkPage(app, auth, "/api/portal/page");
   registerOpen(app, deps);
   registerNewLink(app, deps);

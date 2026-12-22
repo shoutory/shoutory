@@ -161,6 +161,10 @@
       "source": "./src/errors/codes.ts",
       "default": "./dist/errors/codes.js"
     },
+    "./http/origin-policy": {
+      "source": "./src/http/origin-policy.ts",
+      "default": "./dist/http/origin-policy.js"
+    },
     "./import/columns": {
       "source": "./src/import/columns.ts",
       "default": "./dist/import/columns.js"

@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { assertUtc, type Config, databaseUrlOf, parseEnv, parseEnvWithoutKeys } from "@shoutory/core/config";
+import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import { assertKeyIdsLoaded } from "@shoutory/core/keys";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { type AppPool, createAppPool, createAuthDb, WORKER_POOL_MAX } from "@shoutory/db/pool";
@@ -68,6 +69,8 @@ export interface Composition {
   readonly routes: NonNullable<AppOptions["routes"]>;
   /** Supplies the key ring once at start; when set, no SHOUTORY_KEK_ variable is accepted. */
   readonly keys?: KeyLoader;
+  /** Judges request origins and builds link bases; without it only the public origin is allowed. */
+  readonly originPolicy?: OriginPolicy;
 }
 
 const EXIT_FAILED = 1;
@@ -283,6 +286,7 @@ async function startServer(
       ...stores,
       ...appSettingsOf(config),
       ...(composition === undefined ? {} : { routes: composition.routes }),
+      ...(composition?.originPolicy === undefined ? {} : { originPolicy: composition.originPolicy }),
     });
     const server = await listen(app.fetch, config.port, config.host);
     logger.info({ port: server.port, role: config.role }, "listening");

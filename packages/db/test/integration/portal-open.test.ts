@@ -236,8 +236,15 @@ describe("portal_request_new_link", () => {
       const fresh = digest(`new-token-${randomUUID()}`);
       const answer = await ask(w, fresh);
       expect(answer.error).toBeUndefined();
+      const [home] = await t.rows("SELECT organization_id FROM app.workspaces WHERE id = $1", [w.ws]);
+      expect(home?.organization_id).toEqual(expect.any(String));
       expect(answer.rows).toEqual([
-        expect.objectContaining({ workspace_id: w.ws, contact_email: w.email, contact_locale: "en" }),
+        expect.objectContaining({
+          workspace_id: w.ws,
+          organization_id: home?.organization_id,
+          contact_email: w.email,
+          contact_locale: "en",
+        }),
       ]);
       const grants = await grantsOf(w.contact);
       expect(grants).toHaveLength(2);

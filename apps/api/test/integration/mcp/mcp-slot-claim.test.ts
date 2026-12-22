@@ -4,16 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { argsFor, call, idemKey, keyFor, type McpWorld, startMcpWorld } from "../../support/mcp-world.js";
 import { bearer, errorOf, postsPath, send } from "../../support/public-posts-world.js";
 
-// The app's clock starts at 05:00 UTC tomorrow and runs at the real pace, so the queue's daily 09:00 slot is always
-// the next one, whatever the time of day the suite runs at. The database still reads the real clock, and tomorrow's
-// slot is in its future and inside the days ahead a claim may reach.
-const STARTED = Date.now();
-const ANCHOR = (() => {
-  const day = new Date(STARTED + 86_400_000);
-  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 5);
-})();
-const clock = () => ANCHOR + (Date.now() - STARTED);
-const nextNine = (skip = 0): string => new Date(ANCHOR + 4 * 3_600_000 + skip * 86_400_000).toISOString();
+// The queue's one daily slot is two hours from now on the real clock, which the app and the database share. It is
+// past the dispatch margin, and the furthest slot listed stays inside the days ahead the database accepts.
+const MINUTE_MS = 60_000;
+const FIRST_SLOT = Math.ceil(Date.now() / MINUTE_MS + 120) * MINUTE_MS;
+const SLOT_TIME = new Date(FIRST_SLOT).toISOString().slice(11, 16);
+const slotAt = (skip = 0): string => new Date(FIRST_SLOT + skip * 86_400_000).toISOString();
 
 let w: McpWorld;
 let writer: string;
@@ -46,7 +42,7 @@ const unconfigure = () =>
   });
 
 beforeAll(async () => {
-  w = await startMcpWorld({ shortenerFetch, plainLinkCounting: true, now: clock });
+  w = await startMcpWorld({ shortenerFetch, plainLinkCounting: true });
   writer = (await keyFor(w, ["posts:read", "posts:schedule", "drafts:create", "channels:read"])).key;
   queue = (
     await w.fx.admin((c) =>
@@ -54,9 +50,9 @@ beforeAll(async () => {
         `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, 'slot-claim-queue', 'UTC') RETURNING id),
          linked AS (INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM made),
          slots AS (INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
-           SELECT $1, id, d, '09:00' FROM made, generate_series(1, 7) AS d)
+           SELECT $1, id, d, $3::time FROM made, generate_series(1, 7) AS d)
          SELECT id FROM made`,
-        [w.ws, w.channel],
+        [w.ws, w.channel, SLOT_TIME],
       ),
     )
   ).rows[0]?.id as string;
@@ -113,7 +109,7 @@ const queueClaims = async () =>
   ).rows[0].n as number;
 
 describe("the next free slot", () => {
-  it("claims the next 09:00 slot for each of two sequential schedules, names the zone, and frees it on unschedule", async () => {
+  it("claims the next daily slot for each of two sequential schedules, names the zone, and frees it on unschedule", async () => {
     const [{ post: one }, { post: two }] = [await draftOf("first in line"), await draftOf("second in line")];
     const first = await call(w, writer, "schedule_post", slotArgs(one));
     const second = await call(w, writer, "schedule_post", slotArgs(two));
@@ -123,7 +119,7 @@ describe("the next free slot", () => {
       "scheduled",
     ]);
     expect([(await dueOf(one)).toISOString(), (await dueOf(two)).toISOString(), await queueClaims()]).toEqual(
-      [nextNine(), nextNine(1), 2],
+      [slotAt(), slotAt(1), 2],
     );
     await call(w, writer, "unschedule_post", {
       ...argsFor("unschedule_post", w.ws, w.channel),

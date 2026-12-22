@@ -45,7 +45,7 @@ const decidesByName = (base) =>
 // The map the link creation reads and the one the connect service reads are the one `providers` of the channel wiring.
 function sameRegistry(base) {
   const app = read(base, APP);
-  const toLinks = /registerShareLinks\(\s*app,\s*[^,]+,\s*(\w+)\s*\)/.exec(app)?.[1];
+  const toLinks = /registerShareLinks\(\s*app,\s*(\w+),/.exec(app)?.[1];
   const toConnect = /createConnectService\(\{[\s\S]*?\bproviders,/.test(app);
   return toLinks === "providers" && toConnect;
 }
@@ -85,7 +85,7 @@ test("a planted provider id, a decision by id and a second registry are each cau
   });
   assert.deepEqual(decidesByName(byId), ["linkable"]);
   const split = plant({
-    [APP]: "registerShareLinks(app, options.auth, other);\ncreateConnectService({\n  providers,\n});\n",
+    [APP]: "registerShareLinks(app, other, originPolicy);\ncreateConnectService({\n  providers,\n});\n",
   });
   assert.equal(sameRegistry(split), false);
 });

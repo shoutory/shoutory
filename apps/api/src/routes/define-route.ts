@@ -4,6 +4,7 @@ import { PERMISSIONS, type Permission } from "@shoutory/core/authz";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { expandScopes, type Scope } from "@shoutory/core/authz/scopes";
 import type { ErrorCode } from "@shoutory/core/errors";
+import type { OriginPolicy } from "@shoutory/core/http/origin-policy";
 import { requestHash } from "@shoutory/core/idempotency/request-hash";
 import type { TenantTx } from "@shoutory/db/context";
 import {
@@ -236,6 +237,7 @@ export interface RouteSpec<
 
 interface RouteState {
   readonly publicOrigin: string;
+  readonly originPolicy: OriginPolicy;
   readonly auth: RouteAuth;
   readonly pool: AppPool;
   readonly logger: Logger;
@@ -274,10 +276,12 @@ export function initRoutes(
   auth: RouteAuth,
   pool: AppPool,
   logger: Logger,
+  originPolicy: OriginPolicy,
   cursors?: CursorCodec,
 ): void {
   states.set(app, {
     publicOrigin,
+    originPolicy,
     auth,
     pool,
     logger,
@@ -891,6 +895,11 @@ const csrfUnlessKey =
   (c, next) =>
     c.req.header("authorization") !== undefined ? next() : check(c, next);
 
+function csrfOf(state: RouteState, spec: AnySpec): MiddlewareHandler {
+  const check = csrf(state.originPolicy, spec.policy === "portal" ? "portal" : "app");
+  return spec.policy === "either" ? csrfUnlessKey(check) : check;
+}
+
 // The address bucket comes first on a publicApi route, so it is spent whatever else refuses the request.
 function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
   const middleware: MiddlewareHandler[] = [
@@ -906,13 +915,7 @@ function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
     ...(spec.cookieOnly || COOKIE_POLICIES.has(spec.policy) ? [refuseAuthorization] : []),
     // A bearer route reads no cookie, so there is nothing for a forged request to ride on; an either route reads none
     // either when it carries a key.
-    ...(spec.csrf !== undefined || spec.policy === "bearer"
-      ? []
-      : [
-          unlessInternal(
-            spec.policy === "either" ? csrfUnlessKey(csrf(state.publicOrigin)) : csrf(state.publicOrigin),
-          ),
-        ]),
+    ...(spec.csrf !== undefined || spec.policy === "bearer" ? [] : [unlessInternal(csrfOf(state, spec))]),
   ];
   if (spec.body) middleware.push(...jsonBodyGuards(spec.optionalBody === true));
   if (spec.formBody) {
@@ -1014,6 +1017,7 @@ export interface RouteAnswer {
 /** What a bearer endpoint outside the route table (the MCP endpoint) gets of the server's shared parts. */
 export interface Endpoint {
   readonly publicOrigin: string;
+  readonly originPolicy: OriginPolicy;
   readonly pool: AppPool;
   readonly logger: Logger;
   /** The keyed digest a stored credential is kept as. */
@@ -1039,6 +1043,7 @@ export function defineEndpoint(
   if (!state) throw new Error("createApp must run before defineEndpoint");
   const endpoint: Endpoint = {
     publicOrigin: state.publicOrigin,
+    originPolicy: state.originPolicy,
     pool: state.pool,
     logger: state.logger,
     digest: state.auth.keyDigest,

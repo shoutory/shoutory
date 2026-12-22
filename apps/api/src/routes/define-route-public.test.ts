@@ -1,5 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { settingsSchema } from "@shoutory/core/content";
+import { defaultOriginPolicy } from "@shoutory/core/http/origin-policy";
 import type { AppPool } from "@shoutory/db/pool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -22,6 +23,7 @@ function newApp(): App {
     },
     {} as AppPool,
     createLogger({ secrets: [], stream }),
+    defaultOriginPolicy("https://app.example.test"),
   );
   return app;
 }

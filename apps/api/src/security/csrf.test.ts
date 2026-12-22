@@ -1,11 +1,15 @@
+import type { OriginPolicy, RouteClass } from "@shoutory/core/http/origin-policy";
 import { EnvKeyProvider } from "@shoutory/core/keys";
 import { createAppPool } from "@shoutory/db/pool";
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { testAuth } from "../../test/support/auth.js";
 import { createApp } from "../app.js";
+import { Refusal } from "../errors/refusal.js";
 import { createLogger } from "../logging/logger.js";
 import { defineRoute } from "../routes/define-route.js";
+import { csrf } from "./csrf.js";
 
 const ORIGIN = "https://app.example.test";
 const testKeys = new EnvKeyProvider({
@@ -97,5 +101,82 @@ describe("CSRF on unsafe methods", () => {
     expect((await send(method, { "sec-fetch-site": "cross-site", ...CLIENT })).status).toBe(403);
     expect((await send(method, { "sec-fetch-site": "same-origin", ...CLIENT })).status).toBe(200);
     expect(calls()).toBe(1);
+  });
+});
+
+const PORTAL = "https://portal.example.test";
+
+const policyOf = (allowed: Record<RouteClass, readonly string[]>): OriginPolicy => ({
+  isAllowed: async (origin, routeClass) => allowed[routeClass].includes(origin),
+  linkBase: () => ORIGIN,
+});
+const split = policyOf({ app: [ORIGIN], portal: [ORIGIN, PORTAL] });
+
+function guarded(origins: OriginPolicy, routeClass: RouteClass) {
+  const app = new Hono();
+  let calls = 0;
+  app.onError((error, c) => {
+    if (!(error instanceof Refusal)) return c.json({ code: "internal_error" }, 500);
+    return c.json({ code: error.code }, error.code === "csrf_rejected" ? 403 : 503);
+  });
+  app.post("/x", csrf(origins, routeClass), (c) => {
+    calls += 1;
+    return c.json({ ok: true });
+  });
+  const send = (headers: Record<string, string>) => app.request("/x", { method: "POST", headers });
+  return { send, calls: () => calls };
+}
+
+describe("CSRF through the origin policy", () => {
+  it.each([
+    ["app", "a foreign origin", "https://evil.example.test"],
+    ["portal", "a foreign origin", "https://evil.example.test"],
+  ] as const)(
+    "on the %s class, %s is refused even with Sec-Fetch-Site same-origin, and the handler never runs",
+    async (routeClass, _kind, origin) => {
+      const { send, calls } = guarded(split, routeClass);
+      const response = await send({ origin, "sec-fetch-site": "same-origin", ...CLIENT });
+      expect(response.status).toBe(403);
+      expect(calls()).toBe(0);
+    },
+  );
+
+  it("a portal origin passes on a portal route and is refused on an app route", async () => {
+    const onPortal = guarded(split, "portal");
+    const onApp = guarded(split, "app");
+    const headers = { origin: PORTAL, "sec-fetch-site": "same-origin", ...CLIENT };
+    expect((await onPortal.send(headers)).status).toBe(200);
+    expect((await onApp.send(headers)).status).toBe(403);
+    expect(onApp.calls()).toBe(0);
+  });
+
+  it.each([
+    ["Sec-Fetch-Site same-origin alone", { "sec-fetch-site": "same-origin", ...CLIENT }, 200],
+    ["neither header", { ...CLIENT }, 403],
+    ["Sec-Fetch-Site cross-site alone", { "sec-fetch-site": "cross-site", ...CLIENT }, 403],
+  ] as const)("with no Origin, %s answers %i", async (_name, headers, status) => {
+    const { send } = guarded(split, "portal");
+    expect((await send(headers)).status).toBe(status);
+  });
+
+  it("a policy that fails answers 503 and the handler never runs", async () => {
+    const failing = { isAllowed: () => Promise.reject(new Error("lookup failed")), linkBase: () => ORIGIN };
+    const { send, calls } = guarded(failing, "app");
+    expect((await send({ origin: ORIGIN, ...CLIENT })).status).toBe(503);
+    expect(calls()).toBe(0);
+  });
+
+  it("a request without the client header is refused before the policy is asked", async () => {
+    let asked = 0;
+    const counting = {
+      isAllowed: async () => {
+        asked += 1;
+        return true;
+      },
+      linkBase: () => ORIGIN,
+    };
+    const { send } = guarded(counting, "app");
+    expect((await send({ origin: ORIGIN, "sec-fetch-site": "same-origin" })).status).toBe(403);
+    expect(asked).toBe(0);
   });
 });

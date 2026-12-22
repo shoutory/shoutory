@@ -335,6 +335,8 @@ export interface FixtureOptions {
   readonly scratchDir?: string;
   /** Routes a test registers over the framework, in the test app only. */
   readonly routes?: AppOptions["routes"];
+  /** The origin policy of the app; absent, only the public origin is allowed. */
+  readonly originPolicy?: AppOptions["originPolicy"];
   /** Proxies whose forwarded address is believed; absent, none is. */
   readonly trustedProxies?: readonly string[];
   /** The limiter of the public API in place of the one on the sign-in pool, for an outage of its own. */
@@ -438,6 +440,7 @@ function egressOptions(options: FixtureOptions) {
     ...(options.shortenerFetch ? { shortenerFetch: options.shortenerFetch } : {}),
     ...(options.targetFetch ? { targetFetch: options.targetFetch } : {}),
     ...(options.mail ? { mail: options.mail } : {}),
+    ...(options.originPolicy ? { originPolicy: options.originPolicy } : {}),
   };
 }
 
