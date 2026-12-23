@@ -1,4 +1,5 @@
 import { CLIENT_ID, discover, pollToken, requestCode, revoke } from "../auth/device.js";
+import { environmentOf, KEY_VARIABLE } from "../auth/environment.js";
 import { claimToken, fromTheStore, type Holding, stillIs, unsent } from "../auth/refresh.js";
 import {
   type Credential,
@@ -183,7 +184,7 @@ async function forget(context: Context): Promise<Answer> {
   return answer(false, `Removed the stored sign-in, which could not be read or updated. ${LISTED}`);
 }
 
-async function runLogout(_input: Input, context: Context): Promise<Answer> {
+async function endStored(context: Context): Promise<Answer> {
   try {
     return await fromTheStore(context, async (holding) => {
       await removeLeftovers(context);
@@ -193,6 +194,16 @@ async function runLogout(_input: Input, context: Context): Promise<Answer> {
     if (!storeFailed(error)) throw error;
     return forget(context);
   }
+}
+
+async function runLogout(_input: Input, context: Context): Promise<Answer> {
+  const ended = await endStored(context);
+  // Not read through environmentOf: a value it refuses must not fail a sign-out that has already happened.
+  if (!context.env[KEY_VARIABLE]?.trim()) return ended;
+  return {
+    json: { ...(ended.json as object), environmentKey: true },
+    lines: [...ended.lines, `${KEY_VARIABLE} is still set, and commands go on using it.`],
+  };
 }
 
 export const logout: Command = {
@@ -207,10 +218,12 @@ export const logout: Command = {
 async function runWhoami(_input: Input, context: Context) {
   const api = await signedInApi(context);
   const reached = await readPrincipal(api);
-  const file = credentialPath(context);
+  const named = environmentOf(context.env).key !== undefined;
+  const file = named ? null : credentialPath(context);
+  const source = named ? `The key comes from ${KEY_VARIABLE}.` : `The sign-in is stored in ${file}`;
   return {
     json: { server: api.server.origin, ...reached, credentialFile: file },
-    lines: [`Server: ${api.server.origin}`, ...principalLines(reached), `The sign-in is stored in ${file}`],
+    lines: [`Server: ${api.server.origin}`, ...principalLines(reached), source],
   };
 }
 

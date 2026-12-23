@@ -16,6 +16,11 @@ mode under workspace Settings > Agents.
 The command says that the post waits for approval. Tell the person; do not schedule a copy, move it to another day
 or use another sign-in to get round the rule. The command line cannot approve.
 
+## Publishing at once
+
+`posts publish` is refused unless an Owner or Admin has allowed this sign-in to publish now, under workspace
+Settings > Agents. A post the approval rules cover waits there instead, and the command says it is not published.
+
 ## Deleting
 
 Deletion needs two things: the sign-in must have asked for it (`shoutory-cli login --server <url>

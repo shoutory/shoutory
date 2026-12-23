@@ -618,6 +618,23 @@ const ACTIONS: [string, (post: string) => Promise<Response> | Response][] = [
   ["queue add", addToQueue],
 ];
 
+describe("publish now of the version the sender read", () => {
+  it("S publish with an old If-Match answers 412 before a link is shortened; the current one passes", async () => {
+    await configure();
+    const { post, version } = await plantPost();
+    const publish = (etag: string) =>
+      send(user("editor"), "POST", `${POSTS(ws)}/${post}/publish`, {}, { ...key(), "if-match": `"${etag}"` });
+    const stale = await publish("00000000-0000-7000-8000-000000000000");
+    expect([stale.status, calls.length, (await resolvedTexts(post)).status]).toEqual([412, 0, "draft"]);
+    const sent = await publish(version);
+    expect([sent.status, calls.length, (await resolvedTexts(post)).resolved]).toEqual([
+      200,
+      1,
+      `Read ${SHORT_URL} now`,
+    ]);
+  });
+});
+
 describe("every way of scheduling shortens the same way", () => {
   it.each(ACTIONS)("%s: a success shortens the frozen text only and records one row", async (_name, act) => {
     await configure();

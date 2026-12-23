@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { TenantCtx } from "../../src/context/with-tenant.js";
+import { plantAgent } from "../support/agent-seed.js";
 import { approvalDb, LEDGER } from "../support/approval-db.js";
 import {
   freshWorkspace,
@@ -199,6 +200,38 @@ describe("a withdrawal names who made it, and the author is told only when someo
     const payload = { request_id: made.request, post_id: made.post, reason: "withdrawn", ...actor };
     const answer = await fanOut("approval.withdrawn", randomUUID(), ws, payload);
     expect([answer.error, answer.rows[0]?.written]).toEqual([undefined, told]);
+  });
+
+  it.each([
+    { asked: "editor", by: "owner", kind: "edit", told: [U.admin, U.editor] },
+    { asked: "editor", by: "editor", kind: "edit", told: [U.admin] },
+    { asked: "editor", by: "agent", kind: "edit", told: [U.admin] },
+    { asked: "agent", by: "owner", kind: "edit", told: [U.admin, U.editor] },
+    { asked: "agent", by: "editor", kind: "edit", told: [U.admin] },
+    { asked: "editor", by: "owner", kind: "publish", told: [U.admin] },
+    { asked: "editor", by: "agent", kind: "edit", author: "editor", told: [] },
+    { asked: "editor", by: "editor", kind: "edit", author: "editor", told: [] },
+  ] as const)("the $kind request of $asked, withdrawn by $by", async (row) => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const { payload, request } = await t.admin(async (client) => {
+      const agent = (await plantAgent(client, { ws, createdBy: U.editor, scopes: ["posts:create"] })).key;
+      const person = { editor: U.editor, owner: U.owner, agent };
+      const { policy, plan } = await plantPolicy(client, ws, {});
+      const author = "author" in row ? person[row.author] : U.admin;
+      const planted = await plantPost(client, ws, { author });
+      const made = await plantRequest(client, ws, {
+        planted,
+        policy,
+        plan,
+        kind: row.kind,
+        requestedBy: person[row.asked],
+      });
+      const facts = { request_id: made, post_id: planted.post, reason: "superseded_by_new_version" };
+      return { request: made, payload: { ...facts, actor_id: person[row.by] } };
+    });
+    const answer = await fanOut("approval.withdrawn", randomUUID(), ws, payload);
+    expect(answer.error).toBeUndefined();
+    expect((await forSubject(request)).map((told) => told.user_id)).toEqual(sorted([...row.told]));
   });
 });
 

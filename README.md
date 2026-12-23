@@ -275,7 +275,7 @@ aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-confi
 
 `shoutory storage check` reads the bucket's rules (it never writes one) and warns when none does this.
 
-A member who may edit the library can also import one image or video by URL: `POST /api/v1/workspaces/{workspace_id}/media/import`
+A member who may edit the library, or a key or app with `drafts:create`, can also import one image or video by URL: `POST /api/v1/workspaces/{workspace_id}/media/import`
 with `{ "url": "https://…", "file_name": "optional" }` answers `201 { id }`. The server fetches the URL itself, through the
 same network policy as every outbound request: https on port 443 only, no user name or password in the URL, no private,
 loopback, link-local or metadata address (a redirect is checked the same way, at most 3), unless the operator allows a range
@@ -290,6 +290,7 @@ means the file is over 64 MiB; `storage_full` means the workspace would pass `SH
 These are three different answers: refused, failed, and answered but not media. The same
 bytes imported twice answer the first asset. An import holds its file in memory while it runs, so a server process runs at
 most 2 at once and answers 429 with `Retry-After` beyond that (with several instances the limit is 2 for each of them).
+Keys and apps hold at most one of the two, so a program cannot keep a person from importing.
 
 A member who may edit posts can import up to 500 posts from one CSV file (`PUT …/imports`, `GET …/imports/template.csv` for the
 columns; its example row names the first connected channel of the workspace for a caller who may view channels). Besides the text and the time, a row may carry `link` (kept at the end of the text), `title`, `alt_text`,
@@ -477,15 +478,17 @@ URL or a cookie is never read. `GET /api/v1/me` tells a caller which workspaces 
 `media:read` reads the media library, one medium included.
 The routes for posts, channels, media and scheduling serve both callers: a request with an `Authorization` header is the key
 alone (no cookie, no CSRF check), and a request without one is the signed-in session, with its CSRF check; every answer carries
-`Cache-Control: no-store` and `Vary: Authorization`. These eight calls need an `Idempotency-Key`: create a post, schedule,
-publish now, unschedule, resume, delete, register an upload and complete an upload. A retry of the first six with the same key
-answers the first result. A register answers with a one-time upload address, so none is kept: the same key sent again
-answers 409. When the storage call of a large-file register fails after the upload was recorded, the key stays held until its
+`Cache-Control: no-store` and `Vary: Authorization`. Among the calls for posts and media, each one that creates, sends or
+removes something needs an `Idempotency-Key`, the import and the edit of a published post included, and the OpenAPI document
+marks each. A retry with the same key answers the first result, except of a register: it answers with a one-time upload
+address, so none is kept, and the same key sent again answers 409. Publish now also takes an `If-Match` with the version you
+read, and then answers 412 for a post that changed since; it may be left out. When the storage call of a large-file register fails after the upload was recorded, the key stays held until its
 lease ends, so the same key answers 409 with `Retry-After`; send the register again after that wait, or with a new key. The
 raw upload `PUT`s and the validation call take no key. The scopes of a key are `posts:read`, `posts:create`, `posts:schedule`,
 `posts:delete`, `drafts:create`, `channels:read`, `channels:manage`, `webhooks:manage`, `requests:read`, `inbox:read`,
 `inbox:read_dm`, `analytics:read` and `approvals:decide`. `posts:create` holds `drafts:create` and `channels:read`, and `posts:schedule` holds
-`channels:read`; a draft and an upload need `drafts:create`, schedule, publish now, unschedule and resume need `posts:schedule`,
+`channels:read`; a draft, an upload and an import need `drafts:create`; schedule, publish now, unschedule, resume and the edit
+of a published post need `posts:schedule`,
 and delete needs `posts:delete`. A key is shown once, when it is
 created; only a keyed hash of it is stored. A key acts for the person who created it, so it reaches only the workspaces that
 person still belongs to, never holds more than that person's role gives, and is narrowed again by its scopes. When its creator

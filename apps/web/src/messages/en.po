@@ -693,6 +693,18 @@ msgid "shell.nav.channels"
 msgstr "Channels"
 
 #. js-lingui-explicit-id
+msgid "composer.picker.locked"
+msgstr "The channels cannot be changed, because this post is already live."
+
+#. js-lingui-explicit-id
+msgid "composer.edit.waiting"
+msgstr "Waiting for approval. The post stays as it was until an approver agrees."
+
+#. js-lingui-explicit-id
+msgid "composer.language.live"
+msgstr "Languages cannot be added, removed or changed, because this post is already live."
+
+#. js-lingui-explicit-id
 msgid "composer.picker.title"
 msgstr "Channels"
 
@@ -9080,7 +9092,7 @@ msgstr "This post is already waiting for approval"
 
 #. js-lingui-explicit-id
 msgid "composer.refused.request_open.meaning"
-msgstr "Another request for it is open. Reload to see its state. Nothing was changed."
+msgstr "Another request for it is open. Reload to see its state. Withdraw it, or have it decided, then try again. Nothing was changed."
 
 #. js-lingui-explicit-id
 msgid "calendar.reschedule.approval"
@@ -10908,7 +10920,7 @@ msgstr "A channel changed what it accepts, so a post needs approval again."
 
 #. js-lingui-explicit-id
 msgid "notices.approval_withdrawn"
-msgstr "Your approval request was withdrawn."
+msgstr "An approval request on a post you wrote or asked to change was withdrawn."
 
 #. js-lingui-explicit-id
 msgid "notices.approval_no_approver"

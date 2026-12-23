@@ -191,6 +191,19 @@ describe("an upload the server settles differently", () => {
     return json({ error: { code: "conflict", message: "It conflicts.", details } }, 409);
   };
 
+  it("S registers with a new key when a lost try is followed by a used-up key", async () => {
+    let tries = 0;
+    const run = await runSignedIn(home, ["media", "upload", await file("a.png")], {
+      ...single,
+      [`POST ${base}`]: () => {
+        tries += 1;
+        if (tries === 1) throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+        return (tries === 2 ? consumed() : single[`POST ${base}`]?.()) ?? consumed();
+      },
+    });
+    expect([run.exit, tries]).toEqual([0, 3]);
+  });
+
   it.each([
     ["once, and the upload goes on", 1, 0, 2],
     ["twice, and the upload is given up", 2, 6, 2],

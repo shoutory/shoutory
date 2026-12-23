@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import type { Deps } from "./cli.js";
-import { CliError, EXIT } from "./errors.js";
+import { CliError, EXIT, type ExitCode } from "./errors.js";
 
 type Option = { readonly type: "string" | "boolean"; readonly multiple?: boolean };
 
@@ -12,6 +12,8 @@ export interface Input {
 export interface Context extends Deps {
   /** Progress for the person, kept off standard output when that carries a JSON document. */
   readonly say: (line: string) => void;
+  /** The server named with `--server`, for a run that signs in with a key from the environment. */
+  readonly server?: string;
 }
 
 export interface Answer {
@@ -19,6 +21,8 @@ export interface Answer {
   readonly json: unknown;
   /** What is printed otherwise, one entry per line. */
   readonly lines: readonly string[];
+  /** The exit code of an answer that was given and is not a success; 0 when absent. */
+  readonly exit?: ExitCode;
 }
 
 export interface Command {
@@ -54,7 +58,7 @@ function parsed(command: Command, rest: readonly string[]): Input {
   try {
     const { values, positionals } = parseArgs({
       args: [...rest],
-      options: { ...command.options, json: { type: "boolean" } },
+      options: { ...command.options, json: { type: "boolean" }, server: { type: "string" } },
       allowPositionals: command.args.length > 0,
       strict: true,
     });

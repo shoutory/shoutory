@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { environmentOf, KEY_VARIABLE, SERVER_VARIABLE } from "../auth/environment.js";
 import { currentSignIn } from "../auth/refresh.js";
+import { readCredential } from "../auth/store.js";
 import { type Context, type Input, textFlag } from "../command.js";
 import { CliError, EXIT } from "../errors.js";
 import { type Api, answerOf, parseServerUrl, send } from "../http.js";
@@ -36,10 +38,36 @@ export function principalLines({ principal, workspaces }: Principal): string[] {
   ];
 }
 
-/** The server of the stored sign-in, with a token that is good now. */
+// A stored sign-in goes to the server it was made on and to no other.
+async function sameServer(context: Context, named: string): Promise<void> {
+  const stored = await readCredential(context);
+  if (stored === undefined || parseServerUrl(named).origin === parseServerUrl(stored.server).origin) return;
+  throw new CliError(
+    EXIT.usage,
+    `${SERVER_VARIABLE} names another server than the stored sign-in; set ${KEY_VARIABLE} too, or unset it`,
+  );
+}
+
+/**
+ * Where to send and what to sign with: the key of the environment and the server named beside it, else the stored
+ * sign-in on its own server, with a token that is good now.
+ */
 export async function signedInApi(context: Context): Promise<Api & { readonly token: string }> {
+  const named = environmentOf(context.env);
+  const { transport } = context;
+  if (named.key !== undefined) {
+    const server = context.server ?? named.server;
+    if (server === undefined) {
+      throw new CliError(EXIT.usage, `${KEY_VARIABLE} needs ${SERVER_VARIABLE} or --server`);
+    }
+    return { server: parseServerUrl(server), transport, token: named.key };
+  }
+  if (context.server !== undefined) {
+    throw new CliError(EXIT.usage, `--server goes with ${KEY_VARIABLE}; a sign-in is used on its own server`);
+  }
+  if (named.server !== undefined) await sameServer(context, named.server);
   const { server, token } = await currentSignIn(context);
-  return { server: parseServerUrl(server), transport: context.transport, token };
+  return { server: parseServerUrl(server), transport, token };
 }
 
 // An id goes into a path, so nothing else is taken for one.

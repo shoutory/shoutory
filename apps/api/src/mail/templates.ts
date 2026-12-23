@@ -338,9 +338,9 @@ const EVENT_TEMPLATES = {
   approval_withdrawn: event(
     [
       "An approval request was withdrawn",
-      "The approval request of a post of yours was withdrawn. Open the post to see why.",
+      "An approval request on a post you wrote or asked to change was withdrawn. Open the post to see why.",
     ],
-    ["سُحب طلب اعتماد", "سُحب طلب اعتماد أحد منشوراتك. افتح المنشور لترى السبب."],
+    ["سُحب طلب اعتماد", "سُحب طلب اعتماد على منشور كتبته أو طلبت تغييره. افتح المنشور لترى السبب."],
   ),
   operation_failed: event(
     [

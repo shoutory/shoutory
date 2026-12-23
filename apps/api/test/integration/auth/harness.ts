@@ -238,7 +238,7 @@ type RequestInitLike = Parameters<Fixture["request"]>[1];
 // A web write that the server runs once per key carries one, as the web client does; a test of the public API names
 // `keyless` and sends its own keys, or none.
 const KEYED_WRITES =
-  /\/workspaces\/[^/]+\/(posts|media|media\/[^/]+\/complete|webhook-endpoints(\/[^/]+(\/rotate-secret)?)?)$/;
+  /\/workspaces\/[^/]+\/(posts|media(\/import|\/[^/]+\/complete)?|webhook-endpoints(\/[^/]+(\/rotate-secret)?)?)$/;
 const keyOf = (path: string, init: NonNullable<RequestInitLike>): Record<string, string> =>
   !init.keyless &&
   !Object.keys(init.headers ?? {}).some((name) => name.toLowerCase() === "idempotency-key") &&

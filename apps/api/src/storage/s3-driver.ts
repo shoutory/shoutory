@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIPv4 } from "node:net";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -242,10 +243,18 @@ function checksumOf(contentLength: number, sha256: string): string {
   return Buffer.from(sha256, "hex").toString("base64");
 }
 
+// Without path style the bucket is part of the host of a signed address. An IP address takes no name in front of it (an
+// IPv6 one is read back in brackets), and there the SDK writes the bucket into the path.
+function signedOrigins(config: S3Config): string[] {
+  const { origin, protocol, host, hostname } = new URL(config.publicEndpoint);
+  if (config.forcePathStyle || isIPv4(hostname) || hostname.startsWith("[")) return [origin];
+  return [origin, new URL(`${protocol}//${config.bucket}.${host}`).origin];
+}
+
 // The presigner holds its own client on the public endpoint, because the URL carries the host of the client that signs
 // it. The declared length is signed (`content-length`), so a body of another length is refused by the server.
+// No default checksum parameter is signed into the URL: a browser would have to send it too.
 export function createS3Presigner(config: S3Config) {
-  // No default checksum parameter is signed into the URL: a browser would have to send it too.
   const client = clientFor(config, config.publicEndpoint, { requestChecksumCalculation: "WHEN_REQUIRED" });
   // The presigner moves `x-amz-` headers into the query string, where S3-compatible servers may ignore the checksum and
   // store wrong bytes. Kept a signed header, a body that does not match is refused (BadDigest).
@@ -255,6 +264,7 @@ export function createS3Presigner(config: S3Config) {
     unhoistableHeaders: new Set(["x-amz-checksum-sha256"]),
   });
   return {
+    origins: signedOrigins(config),
     // Parts are signed one by one because each carries its own digest, which only the browser that holds the bytes knows.
     async presignPart(
       key: string,

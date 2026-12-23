@@ -33,7 +33,7 @@ function expectManifest(dir: string): void {
   expect(manifest.bin).toEqual({ "shoutory-cli": "./dist/main.js" });
   expect(manifest).not.toHaveProperty("private");
   // Nothing of the AGPL packages comes with an install.
-  expect(Object.keys(manifest.dependencies).sort()).toEqual(["smol-toml", "zod"]);
+  expect(Object.keys(manifest.dependencies).sort()).toEqual(["jsonc-parser", "smol-toml", "zod"]);
 }
 
 function expectFiles(dir: string): void {

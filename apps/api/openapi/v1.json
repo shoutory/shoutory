@@ -1791,6 +1791,207 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/media/import": {
+      "post": {
+        "operationId": "importMedia",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file_name": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}]+$/u",
+                    "type": "string"
+                  },
+                  "url": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["url"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "duplicate": {
+                          "type": "boolean"
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "duplicate"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/media/{media_id}": {
       "get": {
         "operationId": "getMedia",
@@ -5260,6 +5461,318 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/posts/{post_id}/edit": {
+      "post": {
+        "operationId": "editPublishedPost",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "draft": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "variants": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "channel_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "locale": {
+                              "type": ["string", "null"]
+                            },
+                            "media": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "alt_text": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "crop": {
+                                    "type": ["object", "null"]
+                                  },
+                                  "media_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["media_id", "alt_text", "crop"],
+                                "type": "object"
+                              },
+                              "maxItems": 32,
+                              "type": "array"
+                            },
+                            "parts": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "enum": ["thread_reply", "first_comment"],
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "text"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "post_type": {
+                              "enum": [
+                                "text",
+                                "image",
+                                "multi_image",
+                                "video",
+                                "document",
+                                "article",
+                                "reel",
+                                "story",
+                                "event",
+                                "offer"
+                              ],
+                              "type": "string"
+                            },
+                            "settings": {
+                              "type": "object"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "channel_id",
+                            "locale",
+                            "post_type",
+                            "text",
+                            "parts",
+                            "settings",
+                            "media"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 100,
+                        "type": "array"
+                      }
+                    },
+                    "required": ["variants"],
+                    "type": "object"
+                  }
+                },
+                "required": ["draft"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "operation_ids": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "outcome": {
+                          "enum": ["ok", "needs_approval"],
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": ["string", "null"]
+                        },
+                        "version_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "version_id", "operation_ids", "outcome", "request_id"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}/publish": {
       "post": {
         "operationId": "publishPost",
@@ -5286,6 +5799,14 @@
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
             "schema": {
               "type": "string"
             }

@@ -10,6 +10,10 @@ const DOCUMENT = "apps/api/openapi/v1.json";
 const NODE_OUTPUT = "packages/sdk-node/src/generated.ts";
 const PYTHON_OUTPUT = "packages/sdk-python/src/shoutory/_generated.py";
 
+// Seconds for a call the server may rightly take longer over than the clients' own limit: an import may run a minute,
+// and a limit of 30 seconds would call a good one unknown.
+const LIMITS = { importMedia: 90 };
+
 // A keyword outside these would be dropped in silence and leave a wrong type, so it stops the run.
 const SHAPING = ["type", "enum", "const", "anyOf", "properties", "additionalProperties", "items", "required"];
 const SAYING = [
@@ -127,6 +131,13 @@ const pascal = (name) =>
 
 const jsonSchemaOf = (content) => content?.content?.["application/json"]?.schema;
 
+/** `true` for a version the call must give, `"optional"` for one it may. */
+function ifMatchOf(headers) {
+  const found = headers.find((one) => one.name === "If-Match");
+  if (!found) return false;
+  return found.required === false ? "optional" : true;
+}
+
 /** One operation as both outputs read it; the uploads of raw bytes have no method, `upload` replaces them. */
 function operationOf(path, method, raw) {
   assertWritable(raw);
@@ -143,17 +154,21 @@ function operationOf(path, method, raw) {
     inputs: [...named("path"), ...named("query")],
     query: named("query").map((one) => one.name),
     keyed: headers.has("Idempotency-Key"),
-    ifMatch: headers.has("If-Match"),
+    ifMatch: ifMatchOf(named("header")),
     body: jsonSchemaOf(raw.requestBody),
     answers,
   };
 }
 
-const operationsOf = (document) =>
-  Object.entries(document.paths)
+function operationsOf(document, limits) {
+  const operations = Object.entries(document.paths)
     .flatMap(([path, item]) => Object.entries(item).map(([method, raw]) => [path, method, raw]))
     .filter(([, , raw]) => !raw.requestBody?.content?.["application/octet-stream"])
     .map(([path, method, raw]) => operationOf(path, method, raw));
+  const unused = Object.keys(limits).filter((id) => !operations.some((one) => one.id === id));
+  if (unused.length > 0) throw new Error(`a time limit names no operation: ${unused.join(", ")}`);
+  return operations.map((one) => ({ ...one, limit: limits[one.id] }));
+}
 
 function tsAnswer(operation) {
   const members = operation.answers.map(({ schema }) => (schema ? tsType(schema, true) : "undefined"));
@@ -164,10 +179,10 @@ function tsInput(operation) {
   const fields = operation.inputs.map(
     ({ name, required, schema }) => `${keyOf(name)}${required ? "" : "?"}: ${tsType(schema, false)}`,
   );
-  if (operation.ifMatch) fields.push("if_match: string | number");
+  if (operation.ifMatch) fields.push(`if_match${operation.ifMatch === true ? "" : "?"}: string | number`);
   if (operation.body) fields.push(`body: ${pascal(operation.id)}Body`);
   if (fields.length === 0) return "input?: Record<string, never>";
-  const needed = operation.ifMatch || operation.body || operation.inputs.some((one) => one.required);
+  const needed = operation.ifMatch === true || operation.body || operation.inputs.some((one) => one.required);
   return `input${needed ? "" : "?"}: { ${fields.join("; ")} }`;
 }
 
@@ -178,8 +193,9 @@ function tsMethod(operation) {
     `path: ${JSON.stringify(operation.path)}`,
     `query: [${operation.query.map((one) => JSON.stringify(one)).join(", ")}]`,
     `keyed: ${operation.keyed}`,
-    ...(operation.ifMatch ? ["ifMatch: true"] : []),
+    ...(operation.ifMatch ? [`ifMatch: ${JSON.stringify(operation.ifMatch)}`] : []),
     ...(operation.body ? ["body: true"] : []),
+    ...(operation.limit ? [`limitMs: ${operation.limit * 1000}`] : []),
   ].join(", ");
   return [
     `  ${operation.id}(${tsInput(operation)}, options?: CallOptions): Promise<${name}Answer> {`,
@@ -308,17 +324,20 @@ function pyCall(operation) {
     JSON.stringify(operation.path),
     pyDict(paths),
     pyDict(operation.query),
-    ...(operation.ifMatch ? ["if_match=if_match"] : []),
+    ...(operation.ifMatch === true ? ["if_match=if_match"] : []),
+    ...(operation.ifMatch === "optional" ? ["if_match=... if if_match is None else if_match"] : []),
     ...(operation.body ? ["body=body"] : []),
     ...(operation.keyed ? ["keyed=True", "idempotency_key=idempotency_key"] : []),
     "timeout=timeout",
+    ...(operation.limit ? [`own_limit=${operation.limit}`] : []),
   ];
 }
 
 function pyMethod(operation) {
   const given = [
     ...operation.inputs.map(pyParameter),
-    ...(operation.ifMatch ? ["if_match: str | int"] : []),
+    ...(operation.ifMatch === true ? ["if_match: str | int"] : []),
+    ...(operation.ifMatch === "optional" ? ["if_match: str | int | None = None"] : []),
     ...(operation.body ? [`body: ${pascal(operation.id)}Body`] : []),
     ...(operation.keyed ? ["idempotency_key: str | None = None"] : []),
     "timeout: float | None = None",
@@ -352,6 +371,7 @@ const PY_BASE = `class Operations:
         keyed: bool = False,
         idempotency_key: str | None = None,
         timeout: float | None = None,
+        own_limit: float | None = None,
     ) -> object:
         raise NotImplementedError`;
 
@@ -388,8 +408,8 @@ function typescriptOf(operations) {
   ].join("\n\n");
 }
 
-export function generate(document) {
-  const operations = operationsOf(document);
+export function generate(document, limits = {}) {
+  const operations = operationsOf(document, limits);
   return { typescript: typescriptOf(operations), python: pythonOf(operations) };
 }
 
@@ -407,7 +427,7 @@ function formatted(path, text) {
 }
 
 function outputs(document) {
-  const { typescript, python } = generate(document);
+  const { typescript, python } = generate(document, LIMITS);
   return [
     [NODE_OUTPUT, formatted(NODE_OUTPUT, typescript)],
     [PYTHON_OUTPUT, python],

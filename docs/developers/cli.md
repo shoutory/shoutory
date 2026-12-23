@@ -41,6 +41,14 @@ printf '%s' "$SHOUTORY_KEY" | shoutory-cli login --server https://social.example
 A key is never taken from the command line, where it would stay in the shell history. `logout` removes the stored
 copy; the key stays live until you revoke it.
 
+### A key from the environment
+
+For a CI job, set `SHOUTORY_API_KEY` and name the server with `SHOUTORY_SERVER` or `--server`; no login is needed
+and nothing is stored. The key in the environment wins over a stored sign-in, and each command says so on standard
+error. It goes only to the server named beside it, and a stored sign-in only to its own server. `whoami` says which
+one is in use; `logout` removes the stored sign-in and says that the variable is still set. Programs the command
+line starts are not given the key.
+
 ### Where the sign-in is stored
 
 One file, `credentials.json`, in `$XDG_CONFIG_HOME/shoutory` or `~/.config/shoutory`, on Windows in
@@ -73,6 +81,36 @@ marked as used, and you sign in again; if the server refuses the token, the copy
 | 6 | not valid, or a conflict |
 | 7 | too many requests |
 
+## Checking and drafting from a file
+
+`posts validate` takes what `posts create` takes and saves nothing: it exits 0 when every channel accepts the draft
+and 6 when one does not, saying why. Both take `--file <path>` with the request body of the public API
+(`{"draft": {"variants": [...]}}`, at most 4 MiB) instead of `--channel`, `--text` and `--media`.
+
+## Importing a file from the web
+
+`media import https://...` has the server fetch the file into the media library and waits until it is ready. The
+address must be public: the server refuses private and local ones.
+
+## Publishing now
+
+`posts publish` shows what goes out on each channel (language, text, thread replies, first comment and files), asks
+you to type the post's id (with no terminal it needs `--yes`) and publishes the version it showed. It answers that
+the post is queued or waits for approval; `posts status` says when it is out.
+An agent may publish now only where an Owner or Admin has allowed it, under workspace Settings > Agents.
+
+`posts unschedule` takes a scheduled post off the schedule.
+
+## Editing
+
+`posts edit <id> --text "..."` or `--media <id>` changes every channel of the version the command has just read.
+To change more, take `posts status <id> --json`, edit its `variants` and pass the file with `--file` and
+`--if-version <current_version_id>`. The answer says what happened:
+
+- not published yet: saved, and nothing is sent; a scheduled post keeps the old text until you schedule it again;
+- published somewhere: the networks are being changed, on the channels that can be edited, or the change waits for
+  approval. While another change waits, withdraw it in the web app or have it decided, then try again.
+
 ## Deleting posts
 
 `posts delete` asks you to type the post's id; with no terminal it needs `--yes`. A sign-in may delete only when
@@ -89,7 +127,7 @@ An agent's default policy is three posts a day, drafts and scheduling only. See
 ## Adding the server to an AI client
 
 ```
-shoutory-cli mcp connect --client <name> [--server <url>] [--dry-run] [--remove] [--force]
+shoutory-cli mcp connect (--client <name> | --all) [--server <url>] [--dry-run] [--remove] [--force]
 ```
 
 It writes one entry, `shoutory`, with the address `<server>/mcp`. No key or token is written; the client signs in
@@ -101,9 +139,18 @@ itself on first use. `--server` is needed only when you are not signed in.
 | `cursor` | `~/.cursor/mcp.json` |
 | `codex` | `$CODEX_HOME/config.toml`, else `~/.codex/config.toml` |
 | `gemini` | `.gemini/settings.json` under `GEMINI_CLI_HOME`, else under your home folder |
+| `devin` (or `windsurf`) | `.config/devin/mcp_config.json`, on Windows `%APPDATA%\devin\mcp_config.json` |
+| `cline` | `.cline/data/settings/cline_mcp_settings.json`; with a `CLINE_` path variable set, the steps are printed |
+| `zed` | `.config/zed/settings.json` (`XDG_CONFIG_HOME` on Linux), on Windows `%APPDATA%\Zed\settings.json` |
 | `claude-desktop` | none: the command prints the steps to add it in the app |
 
-- A file that does not parse is left as it is. Everything else in it is kept, TOML comments included.
+- `--all` writes each tool it finds, by what that tool itself leaves behind, under the same variables as its file:
+  Claude Code `~/.claude.json` or `~/.claude`; Cursor `~/.cursor`; Codex `~/.codex`; Gemini CLI its `settings.json`,
+  since other programs use `.gemini` too; Devin, Cline and Zed their config folder. Nothing found is not an error. A
+  tool that fails does not stop the others, and the exit code is then not 0.
+- A file that does not parse, or that names the server list or our entry twice, is left as it is. Everything else in
+  it is kept, comments and trailing commas included; a comment on the same line as what was the last server ends up
+  after our entry. An edit that would change anything but our entry is refused.
 - A `shoutory` entry that differs is replaced only with `--force`.
 - The file as it was is kept beside it as `<file>.shoutory-backup`, readable by the same people as the original,
   on Windows by you alone. It holds whatever secrets the client keeps there. On Windows the rewritten file takes

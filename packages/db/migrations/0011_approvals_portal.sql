@@ -52,6 +52,7 @@ DECLARE
   shown text;
   written record;
   closed integer;
+  locked uuid[];
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_save', true);
   PERFORM app.media_caller(p_ws, 3, false);
@@ -61,6 +62,8 @@ BEGIN
     RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.job_purpose', 'post_save', true);
+  -- Requests are locked before the post, the order every approval takes them in.
+  locked := app.approval_lock_open(p_ws, home);
   SELECT p.current_version_id INTO live FROM app.posts AS p
     WHERE p.workspace_id = p_ws AND p.id = home AND p.deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN
@@ -88,6 +91,7 @@ BEGIN
     RAISE EXCEPTION 'comment: anchor_moved' USING ERRCODE = 'SH409';
   END IF;
   SELECT w.* INTO written FROM app.post_write_version(p_ws, home, p_expected, p_snapshot, p_hash, 'save') AS w;
+  PERFORM app.approval_edit_supersede(p_ws, home, locked);
   PERFORM set_config('app.job_purpose', 'comment_apply', true);
   UPDATE app.content_comments AS c SET applied_version_id = written.version_id, resolved_at = clock_timestamp()
     WHERE c.workspace_id = p_ws AND c.id = p_comment AND c.applied_version_id IS NULL AND c.resolved_at IS NULL;
@@ -1609,6 +1613,52 @@ $$;
 
 ALTER FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean) OWNER TO shoutory_definer;
 
+-- Asked once the post is locked: a request that opened after the caller took its request locks can no longer be
+-- locked in order, so the write is refused.
+CREATE FUNCTION app.approval_require_locked(p_ws uuid, p_post uuid, p_locked uuid[]) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  IF EXISTS (SELECT 1 FROM app.approval_requests AS x WHERE x.workspace_id = p_ws AND x.post_id = p_post
+      AND x.state = 'open' AND x.id <> ALL (p_locked)) THEN
+    RAISE EXCEPTION 'approval: request_already_open' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.approval_require_locked(p_ws uuid, p_post uuid, p_locked uuid[]) OWNER TO shoutory_definer;
+
+-- Ends the caller's own waiting edit, in the transaction that has written the new version. The asker is the person
+-- with their agents; anyone else's waiting edit refuses the write.
+CREATE FUNCTION app.approval_edit_supersede(p_ws uuid, p_post uuid, p_locked uuid[]) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  r record;
+BEGIN
+  PERFORM app.approval_require_locked(p_ws, p_post, p_locked);
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  FOR r IN SELECT x.requested_by FROM app.approval_requests AS x
+    WHERE x.workspace_id = p_ws AND x.post_id = p_post AND x.kind = 'edit' AND x.state = 'open'
+  LOOP
+    IF app.acting_user(r.requested_by) IS DISTINCT FROM app.acting_user(app.principal_id()) THEN
+      RAISE EXCEPTION 'approval: request_already_open' USING ERRCODE = 'SH409';
+    END IF;
+  END LOOP;
+  PERFORM app.approval_supersede(p_ws, p_post, p_locked, 'superseded_by_new_version', 'edit');
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.approval_edit_supersede(p_ws uuid, p_post uuid, p_locked uuid[]) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.approval_supersede(p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text DEFAULT NULL::text) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1632,7 +1682,7 @@ BEGIN
     -- Events no person causes are joined from two parts, so the audit-code scan does not mistake them for actions.
     INSERT INTO app.outbox (workspace_id, type, payload)
       VALUES (p_ws, 'approval.withdrawn',
-        jsonb_build_object('request_id', r.id, 'post_id', p_post, 'reason', p_reason));
+        jsonb_build_object('request_id', r.id, 'post_id', p_post, 'reason', p_reason, 'actor_id', app.principal_id()));
   END LOOP;
   UPDATE app.approval_grants AS g SET revoked_at = clock_timestamp(), revoke_reason = p_reason
     WHERE g.workspace_id = p_ws AND g.request_id = ANY (ended) AND g.consumed_at IS NULL AND g.revoked_at IS NULL;
@@ -4306,6 +4356,10 @@ REVOKE ALL ON FUNCTION app.approval_scope_rows(p_ws uuid, p_post uuid, p_version
 REVOKE ALL ON FUNCTION app.approval_step_candidates(p_ws uuid, p_step jsonb) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uuid, p_kind text, p_variants uuid[], p_requested_by uuid, p_budgeted boolean) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.approval_edit_supersede(p_ws uuid, p_post uuid, p_locked uuid[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.approval_require_locked(p_ws uuid, p_post uuid, p_locked uuid[]) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_supersede(p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text) FROM PUBLIC;
 

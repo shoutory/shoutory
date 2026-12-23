@@ -531,7 +531,8 @@ function approvalWords(reason: string | undefined): { what: ReactNode; meaning: 
         ),
         meaning: (
           <Trans id="composer.refused.request_open.meaning">
-            Another request for it is open. Reload to see its state. Nothing was changed.
+            Another request for it is open. Reload to see its state. Withdraw it, or have it decided, then try
+            again. Nothing was changed.
           </Trans>
         ),
       };
@@ -608,6 +609,10 @@ export function refusalWords(error: ApiError): { what: ReactNode; meaning: React
     meaning: <Trans id="posts.refused.failed.meaning">Nothing was changed. Try again.</Trans>,
   };
 }
+
+/** The words for a save held back by a waiting change, for the places that otherwise say only that they failed. */
+export const openRequestWords = (error: ApiError) =>
+  error.details?.reason === "request_already_open" ? refusalWords(error) : undefined;
 
 /** The stored address of a post: a link only for http and https, text for anything else. */
 export function PostLink({ address, provider }: { address: string; provider: string }) {

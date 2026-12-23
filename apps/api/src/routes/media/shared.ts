@@ -78,6 +78,7 @@ export async function callDefiner<T extends Record<string, unknown>>(
 export type Scope = <T>(
   write: boolean,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
+  options?: { readonly answer: true },
 ) => Promise<T>;
 
 export const conflict = (reason: string) =>
@@ -115,7 +116,8 @@ export async function settled(
 
 /**
  * Marks a pending upload uploaded with the digest and size it is given. When a complete that ran at the same time
- * finished it first, the definer refuses with a conflict and this answers what that one settled, once.
+ * finished it first, the definer refuses with a conflict and this answers what that one settled, once. A route whose
+ * answer this is passes `last`, so its idempotency key is finished in the same transaction.
  */
 export async function markUploaded(
   storage: StorageDriver,
@@ -123,21 +125,27 @@ export async function markUploaded(
   asset: Asset,
   scoped: Scope,
   proved: { sha256: string; size: number },
+  last?: { readonly answer: true },
 ): Promise<Settled> {
   try {
-    const done = await scoped(true, (tx, scope) =>
-      callDefiner<{ outcome: string; live_id: string }>(
-        tx,
-        "SELECT * FROM app.media_mark_uploaded($1, $2, decode($3, 'hex'), $4, $5)",
-        [scope.workspaceId, asset.id, proved.sha256, proved.size, asset.mime ?? "application/octet-stream"],
-      ),
+    return await scoped(
+      true,
+      async (tx, scope) => {
+        const done = await callDefiner<{ outcome: string; live_id: string }>(
+          tx,
+          "SELECT * FROM app.media_mark_uploaded($1, $2, decode($3, 'hex'), $4, $5)",
+          [scope.workspaceId, asset.id, proved.sha256, proved.size, asset.mime ?? "application/octet-stream"],
+        );
+        return settledAs(asset.id, done.live_id);
+      },
+      last,
     );
-    return settledAs(asset.id, done.live_id);
   } catch (error) {
     if (!(error instanceof Refusal) || error.code !== "conflict") throw error;
     const now = await scoped(false, (tx, scope) => assetOf(tx, scope.workspaceId, asset.id));
     if (now.state === "pending_upload") throw error;
-    return settled(storage, workspaceId, now, scoped);
+    const other = await settled(storage, workspaceId, now, scoped);
+    return last ? scoped(true, async () => other, last) : other;
   }
 }
 

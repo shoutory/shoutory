@@ -1079,6 +1079,57 @@ describe("the strict check at an edit", () => {
   });
 });
 
+describe("an edit of a post with two published targets", () => {
+  // Both targets are published; the second one's stored text is empty, which the strict check would refuse today.
+  async function twoTargets() {
+    const second = await seedChannel(fx, ws, "connected", `pub-two-${++keyNo}`, "fixture_oauth");
+    const p = await plant("published");
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, text, schedule_state, frozen_version_id,
+           external_id, presence, published_at)
+         VALUES ($1, $2, $3, '', 'settled', $4, 'remote-2', 'present', now() - interval '5 minutes')`,
+        [ws, p.post, second, p.version],
+      );
+      await client.query("COMMIT");
+    });
+    return { p, second };
+  }
+  const editOf = (p: Planted, variants: unknown[]) =>
+    send(
+      user("owner"),
+      "POST",
+      `${base(ws)}/${p.post}/edit`,
+      { draft: { variants } },
+      {
+        "idempotency-key": key(),
+        ...ifMatch(p),
+      },
+    );
+
+  it("an edit that leaves a target out answers 409 targets_missing and changes nothing", async () => {
+    const { p } = await twoTargets();
+    const before = await stateOf(p);
+    const answered = await editOf(p, [variantOf(p.channel, "edited")]);
+    const error = await errorOf(answered);
+    expect([answered.status, error?.code, error?.details?.reason]).toEqual([
+      409,
+      "conflict",
+      "targets_missing",
+    ]);
+    expect(await stateOf(p)).toEqual(before);
+  });
+
+  it("only the changed target is checked and sent", async () => {
+    const { p, second } = await twoTargets();
+    const answered = await editOf(p, [variantOf(p.channel, "edited"), variantOf(second, "")]);
+    expect(answered.status).toBe(200);
+    expect((await dataOf(answered)).operation_ids).toHaveLength(1);
+  });
+});
+
 describe("a version that changes between the check and the write", () => {
   it.each(["schedule", "publish"])(
     "%s answers 409 conflict version_changed and changes nothing",

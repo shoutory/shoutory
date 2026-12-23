@@ -176,6 +176,24 @@ test("an enum that lists null first keeps its kind, and one of null alone is nul
   has(python, typed("UpdateThingAnswer", ['"size": Literal[1, 2] | int | None', '"gone": None']));
 });
 
+test("a time limit of an operation reaches both clients, and a name without an operation stops the run", () => {
+  const { typescript, python } = generate(DOCUMENT, { updateThing: 90 });
+  has(typescript, "body: true, limitMs: 90000 }");
+  has(python, "timeout=timeout,\n            own_limit=90,");
+  assert.throws(() => generate(DOCUMENT, { gone: 90 }), /gone/);
+});
+
+test("a version the call may leave out is optional in both clients", () => {
+  const changed = structuredClone(DOCUMENT);
+  const header = changed.paths["/things/{thing_id}"].patch.parameters.find((one) => one.name === "If-Match");
+  header.required = false;
+  const { typescript, python } = generate(changed);
+  has(typescript, "if_match?: string | number; body: UpdateThingBody }");
+  has(typescript, 'ifMatch: "optional"');
+  has(python, "if_match: str | int | None = None,");
+  has(python, "if_match=... if if_match is None else if_match,");
+});
+
 const body = (schema) => (operation) => {
   operation.requestBody = json(schema);
 };

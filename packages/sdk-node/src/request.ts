@@ -47,8 +47,11 @@ export interface Spec {
   readonly path: string;
   readonly query: readonly string[];
   readonly keyed: boolean;
-  readonly ifMatch?: boolean;
+  /** `"optional"`: the version is sent only when the call gives one. */
+  readonly ifMatch?: boolean | "optional";
   readonly body?: boolean;
+  /** The limit of this operation when the call gives none, longer than the client's own may be. */
+  readonly limitMs?: number;
 }
 
 interface Prepared {
@@ -309,7 +312,8 @@ export class Transport {
     const headers = new Headers({ authorization: `Bearer ${this.#key}`, "user-agent": USER_AGENT });
     const key = keyOf(spec, options.idempotencyKey);
     if (key !== undefined) headers.set("idempotency-key", key);
-    if (spec.ifMatch) headers.set("if-match", `"${versionOf(input.if_match)}"`);
+    const unsent = spec.ifMatch === "optional" && input.if_match === undefined;
+    if (spec.ifMatch && !unsent) headers.set("if-match", `"${versionOf(input.if_match)}"`);
     const body = input.body === undefined ? undefined : JSON.stringify(input.body);
     if (body !== undefined) headers.set("content-type", "application/json");
     // A followed redirect could carry the key elsewhere, and "error" would look like a lost answer and be retried.
@@ -319,7 +323,7 @@ export class Transport {
 
   protected async send<Answer>(spec: Spec, input: object = {}, options: CallOptions = {}): Promise<Answer> {
     const request = this.#prepare(spec, input as Record<string, unknown>, options);
-    const timeoutMs = limitOf(options.timeoutMs ?? this.#timeoutMs, UNSENT);
+    const timeoutMs = limitOf(options.timeoutMs ?? spec.limitMs ?? this.#timeoutMs, UNSENT);
     return (await exchange(request, timeoutMs, options.signal)) as Answer;
   }
 

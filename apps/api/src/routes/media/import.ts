@@ -145,8 +145,27 @@ async function register(
   ).id;
 }
 
-// An import holds its file (up to 64 MiB, about twice that while it is read) for its whole run.
-const takeSlot = inFlightLimit(2, "too many imports are running");
+// An import holds its file (up to 64 MiB, about twice that while it is read) for its whole run. A key or an app holds at
+// most one of the two places, so a program cannot keep a person from importing.
+const BUSY = "too many imports are running";
+const takeSlot = inFlightLimit(2, BUSY);
+const takeProgramSlot = inFlightLimit(1, BUSY);
+
+async function inSlot<T>(program: boolean, run: () => Promise<T>): Promise<T> {
+  const own = program ? takeProgramSlot() : undefined;
+  try {
+    const release = takeSlot();
+    try {
+      return await run();
+    } finally {
+      release();
+    }
+  } finally {
+    own?.();
+  }
+}
+
+const importOutput = z.object({ id: z.string(), duplicate: z.boolean() });
 
 export function registerImport(
   app: App,
@@ -156,7 +175,11 @@ export function registerImport(
   defineRoute(app, {
     method: "post",
     path: `${BASE}/import`,
-    policy: "session",
+    policy: "either",
+    scope: "drafts:create",
+    publicApi: true,
+    idempotent: "store",
+    output: importOutput,
     access: EDIT_SPLIT,
     params: workspaceParams,
     body: importBody,
@@ -164,14 +187,13 @@ export function registerImport(
     handler: async ({ c, scoped, body }) => {
       // The first scoped call is the authorization: nothing is fetched for a caller who may not import or for an
       // archived workspace.
-      const workspaceId = await scoped(true, async (_tx, scope) => scope.workspaceId);
-      const release = takeSlot();
-      try {
+      const workspaceId = await scoped(true, async (_tx, scope) => scope.workspaceId, {
+        writesNothing: true,
+      });
+      return inSlot(c.get("apiKey") !== undefined, () => {
         const on = { storage, getFile, logger, cap, scoped, workspaceId, signal: c.req.raw.signal };
-        return await importOne(on, body);
-      } finally {
-        release();
-      }
+        return importOne(on, body);
+      });
     },
   });
 }
@@ -197,7 +219,8 @@ async function importOne(
   await storage.put(originalKey(workspaceId, id), streamOf(bytes), bytes.length, { ifAbsent: true });
   const asset = { id, state: "pending_upload", created_at: new Date(), mime, byte_size: null, sha256: null };
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const live = await markUploaded(storage, workspaceId, asset, scoped, { sha256, size: bytes.length });
+  const proved = { sha256, size: bytes.length };
+  const live = await markUploaded(storage, workspaceId, asset, scoped, proved, { answer: true });
   logger.info({ mediaId: live.id }, "a file was imported");
   return live;
 }

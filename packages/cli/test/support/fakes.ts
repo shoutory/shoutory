@@ -31,7 +31,8 @@ export function fakeTransport(answer: (sent: Sent) => Response | Promise<Respons
   return { transport, requests };
 }
 
-export const json = (body: unknown, status = 200): Response => Response.json(body, { status });
+export const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
+  Response.json(body, { status, headers });
 
 export const temporaryDirectory = (): Promise<string> => mkdtemp(join(tmpdir(), "shoutory-cli-"));
 

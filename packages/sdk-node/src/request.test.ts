@@ -245,6 +245,37 @@ describe("the limit of one call", () => {
     expect(performance.now() - started).toBeLessThan(5000);
     expect(error.outcome).toBe("unknown");
   });
+
+  it("an import waits past the client's own limit", { timeout: 20_000 }, async () => {
+    const server = await serve("hang");
+    const client = await clientFor(server.url, KEY, 200);
+    const given = { workspace_id: "w1", body: { url: "https://example.test/a.png" } };
+    const started = performance.now();
+    await failureOf(call(client, "importMedia", given, { signal: AbortSignal.timeout(1000) }));
+    expect(performance.now() - started).toBeGreaterThanOrEqual(900);
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it("a limit given on an import replaces the import's own", { timeout: 20_000 }, async () => {
+    const server = await serve("hang");
+    const client = await clientFor(server.url);
+    const given = { workspace_id: "w1", body: { url: "https://example.test/a.png" } };
+    const started = performance.now();
+    await failureOf(call(client, "importMedia", given, { timeoutMs: 300 }));
+    // Three attempts and the two waits between them; on the import's own limit each would last until the hang ends.
+    expect(performance.now() - started).toBeLessThan(6000);
+  });
+});
+
+describe("a version the call may leave out", () => {
+  it.each([
+    ["given", { if_match: "7" }, '"7"'],
+    ["left out", {}, undefined],
+  ])("is sent only when %s", async (_name, version, header) => {
+    const server = await serve(ok);
+    await call(await clientFor(server.url), "publishPost", { ...ids, ...version, body: {} });
+    expect(server.seen[0]?.headers["if-match"]).toBe(header);
+  });
 });
 
 describe("what a method takes", () => {

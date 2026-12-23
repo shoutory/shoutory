@@ -40,7 +40,7 @@ export interface BoardPlanted {
 type Db = Parameters<Parameters<Fixture["admin"]>[0]>[0];
 
 // A workspace holds one active policy, so the posts of a test share it.
-async function plantPolicy(client: Db, ws: string, approver: string): Promise<string> {
+export async function plantPolicy(client: Db, ws: string, approver: string): Promise<string> {
   const active = await client.query(
     "SELECT id FROM app.approval_policies WHERE workspace_id = $1 AND active",
     [ws],

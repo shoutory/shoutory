@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { dirname, isAbsolute, win32 } from "node:path";
+import { withoutKey } from "./auth/environment.js";
 import { CliError, EXIT } from "./errors.js";
 
 const ANSWER_TIMEOUT_MS = 30_000;
@@ -23,7 +24,9 @@ export interface System {
 
 const started = (file: string, args: readonly string[]): Promise<Outcome> =>
   new Promise((resolve) => {
-    const child = spawn(file, args, { cwd: dirname(file), detached: true, stdio: "ignore", shell: false });
+    const env = withoutKey(process.env);
+    const options = { cwd: dirname(file), env, detached: true, stdio: "ignore", shell: false } as const;
+    const child = spawn(file, args, options);
     child.once("error", () => resolve({ code: 1, stdout: "" }));
     child.once("spawn", () => {
       child.unref();
@@ -33,7 +36,8 @@ const started = (file: string, args: readonly string[]): Promise<Outcome> =>
 
 const answered = (file: string, args: readonly string[]): Promise<Outcome> =>
   new Promise((resolve) => {
-    const options = { cwd: dirname(file), windowsHide: true, shell: false, timeout: ANSWER_TIMEOUT_MS };
+    const where = { cwd: dirname(file), env: withoutKey(process.env) };
+    const options = { ...where, windowsHide: true, shell: false, timeout: ANSWER_TIMEOUT_MS };
     execFile(file, [...args], options, (error, stdout) => {
       const code = typeof error?.code === "number" ? error.code : 1;
       resolve({ code: error === null ? 0 : code, stdout });

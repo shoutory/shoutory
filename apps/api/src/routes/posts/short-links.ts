@@ -13,7 +13,7 @@ import {
 import type { Logger } from "../../logging/logger.js";
 import type { Scoped } from "../define-route.js";
 import { callDefiner, definerRefusal } from "../definer-refusal.js";
-import { livePost } from "./preconditions.js";
+import { livePost, staleRefusal } from "./preconditions.js";
 import {
   checkForSchedule,
   type Providers,
@@ -113,7 +113,7 @@ async function planOf(
   const { workspaceId } = scope;
   await livePost(tx, scope, input.postId);
   await requireSchedulable(tx, workspaceId, input.postId, input.variantIds);
-  const version = await checkForSchedule(tx, workspaceId, input.postId, input.variantIds, input.providers);
+  const version = await versionToSchedule(tx, workspaceId, input);
   await input.precheck?.(tx, scope);
   const opened = await openShortener(tx, deps.keys, workspaceId);
   if (opened.state === "none") return null;
@@ -180,6 +180,15 @@ interface Input {
   readonly now: () => Date;
   /** What the write itself would refuse before it changes anything (a due time), asked before any outbound call. */
   readonly precheck?: (tx: TenantTx, scope: AuthorizedScope) => Promise<void>;
+  /** The version the sender read, when they sent one: another one is a 412, before any link is shortened. */
+  readonly sent?: string | undefined;
+}
+
+// The version to schedule, refused when it is not the one the sender read.
+async function versionToSchedule(tx: TenantTx, workspaceId: string, input: Input): Promise<string> {
+  const version = await checkForSchedule(tx, workspaceId, input.postId, input.variantIds, input.providers);
+  if (input.sent !== undefined && version !== input.sent) throw staleRefusal(version);
+  return version;
 }
 
 async function recordLinks(
@@ -276,13 +285,7 @@ export async function withShortLinks<T>(
       true,
       async (tx, scope) => {
         await livePost(tx, scope, input.postId);
-        const version = await checkForSchedule(
-          tx,
-          scope.workspaceId,
-          input.postId,
-          input.variantIds,
-          input.providers,
-        );
+        const version = await versionToSchedule(tx, scope.workspaceId, input);
         return write(tx, scope, version, []);
       },
       options,
@@ -300,13 +303,7 @@ export async function withShortLinks<T>(
   const result = await scoped(
     true,
     async (tx, scope) => {
-      const current = await checkForSchedule(
-        tx,
-        scope.workspaceId,
-        input.postId,
-        input.variantIds,
-        input.providers,
-      );
+      const current = await versionToSchedule(tx, scope.workspaceId, input);
       if (current !== plan.version) throw versionChanged();
       // The post row lock comes first, with the version write, then the link rows, then the schedule.
       const version = await shortenedVersion(tx, scope, input, plan, outcome);

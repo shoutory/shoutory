@@ -6,6 +6,7 @@ import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
+import { openRequestWords } from "../posts/post-words";
 import type { Buffered, SaveState } from "./composer-save";
 
 export function SaveIndicator({
@@ -100,12 +101,14 @@ export function SaveFailure({ error, onRetry }: { error: ApiError; onRetry: () =
     <div className="flex flex-col items-start gap-3" data-testid="save-failure">
       <ErrorPanel
         error={error}
-        what={<Trans id="composer.save.failed.what">We could not save your changes</Trans>}
-        meaning={
-          <Trans id="composer.save.failed.meaning">
-            Your changes are kept on this device. Try saving again.
-          </Trans>
-        }
+        {...(openRequestWords(error) ?? {
+          what: <Trans id="composer.save.failed.what">We could not save your changes</Trans>,
+          meaning: (
+            <Trans id="composer.save.failed.meaning">
+              Your changes are kept on this device. Try saving again.
+            </Trans>
+          ),
+        })}
       />
       <Button onPress={onRetry}>
         <Trans id="composer.save.retry">Save again</Trans>

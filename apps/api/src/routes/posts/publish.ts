@@ -1,5 +1,5 @@
 import { POST_STATUSES } from "@shoutory/core/board";
-import { draftSchema } from "@shoutory/core/content";
+import { type Draft, draftSchema, targetOf } from "@shoutory/core/content";
 import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
@@ -8,9 +8,8 @@ import { Refusal } from "../../errors/refusal.js";
 import { Answered } from "../../public/v1/envelope.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner, definerRefusal } from "../definer-refusal.js";
-import { requireIdempotencyKey } from "../idempotency-key.js";
 import { workspaceDue } from "../operations/operations.js";
-import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
+import { expectedVersion, livePost, sentVersion, staleRefusal } from "./preconditions.js";
 import { checkVariants, resolveDraft } from "./resolve.js";
 import { type LinkDeps, type LinkWarning, post, withShortLinks } from "./short-links.js";
 
@@ -235,12 +234,14 @@ function registerPublishNow(app: App, deps: Deps, ipHmac: IpHmac): void {
     scope: "posts:schedule",
     publicApi: true,
     idempotent: "store",
+    ifMatch: "optional",
     output: publishedOutput,
     access: EDIT_SPLIT,
     params: postParams,
     body: publishBody,
     handler: async ({ c, scoped, params, body, clientAddress }) => {
-      const input = { postId: params.post_id, variantIds: body.variant_ids, ...deps };
+      const sent = sentVersion(c);
+      const input = { postId: params.post_id, variantIds: body.variant_ids, sent, ...deps };
       const { result } = await withShortLinks(
         scoped,
         deps.links,
@@ -442,28 +443,59 @@ interface Deps {
 export const factsOf = (providers: Providers): string =>
   JSON.stringify(providersArgument(Object.values(providers).map((provider) => provider.manifest)));
 
+// The part of the draft the edit changes, so only that is held to the strict checks. The definer takes the edit's locks
+// and keeps them, so the set cannot change before the write.
+async function changedTargets(
+  tx: TenantTx,
+  at: { workspaceId: string; postId: string; expected: string },
+  draft: Draft,
+  snapshot: unknown,
+): Promise<Draft> {
+  const found = await tx
+    .query<{ channel_id: string; locale: string | null }>(
+      "SELECT * FROM app.post_changed_targets($1, $2, $3, $4::jsonb)",
+      [at.workspaceId, at.postId, at.expected, JSON.stringify(snapshot)],
+    )
+    .catch((error: unknown) => {
+      throw definerRefusal(error) ?? error;
+    });
+  const changed = new Set(found.rows.map(targetOf));
+  return { variants: draft.variants.filter((variant) => changed.has(targetOf(variant))) };
+}
+
+// The draft as the edit stores it, with the changed targets held to the strict checks.
+async function resolveEdit(
+  tx: TenantTx,
+  deps: Deps,
+  at: { workspaceId: string; postId: string; expected: string },
+  draft: Draft,
+) {
+  const resolved = await resolveDraft(tx, at.workspaceId, draft, deps.providers, deps.now());
+  const changed = await changedTargets(tx, at, draft, resolved.snapshot);
+  await checkVariants(tx, at.workspaceId, changed, deps.providers);
+  return resolved;
+}
+
 // An edit writes the new version of a published post and admits one edit operation per changed target; the path and
 // the definer, never a value the client sent, decide that it is an edit.
 function registerEdit(app: App, deps: Deps, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
     path: `${BASE}/edit`,
-    policy: "session",
+    policy: "either",
+    scope: "posts:schedule",
+    publicApi: true,
+    idempotent: "store",
+    ifMatch: true,
+    output: editedOutput,
     access: EDIT,
     params: postParams,
     body: draftBody,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
-      requireIdempotencyKey(c);
       const expected = expectedVersion(c);
       await livePost(tx, scope, params.post_id);
-      const { snapshot, hash } = await resolveDraft(
-        tx,
-        scope.workspaceId,
-        body.draft,
-        deps.providers,
-        deps.now(),
-      );
-      await checkVariants(tx, scope.workspaceId, body.draft, deps.providers);
+      const at = { workspaceId: scope.workspaceId, postId: params.post_id, expected };
+      const { snapshot, hash } = await resolveEdit(tx, deps, at, body.draft);
       const done = await tx
         .query<EditOrDelete>("SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)", [
           scope.workspaceId,
@@ -485,10 +517,12 @@ function registerEdit(app: App, deps: Deps, ipHmac: IpHmac): void {
         requestId: c.get("requestId"),
         ip: ipHmac(clientAddress),
       });
-      c.header("ETag", `"${row.version_id}"`);
+      // A waiting edit has not replaced anything, so the version to send next is still the one the caller read.
+      const current = row.outcome === "needs_approval" ? expected : row.version_id;
+      c.header("ETag", `"${current}"`);
       return {
         id: params.post_id,
-        version_id: row.version_id,
+        version_id: current,
         operation_ids: row.operation_ids,
         outcome: row.outcome,
         request_id: row.approval_request_id,
@@ -555,6 +589,14 @@ function registerDelete(app: App, deps: Deps, ipHmac: IpHmac): void {
     },
   });
 }
+
+const editedOutput = z.object({
+  id: z.string(),
+  version_id: z.string(),
+  operation_ids: z.array(z.string()),
+  outcome: z.enum(["ok", "needs_approval"]),
+  request_id: z.string().nullable(),
+});
 
 const deletedOutput = z.object({
   post_id: z.string(),

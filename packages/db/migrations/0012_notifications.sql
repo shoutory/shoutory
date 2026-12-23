@@ -762,9 +762,22 @@ BEGIN
       WHERE m.workspace_id = p_ws AND m.user_id = author AND m.status = 'active');
     to_author := NOT to_admins;
   END IF;
+  -- For a waiting edit, a person and their agents are one: what their agent ended, they ended.
+  IF p_type = 'approval.withdrawn' THEN
+    IF req.kind = 'edit' THEN
+      actor_id := app.acting_user(actor_id);
+    END IF;
+  END IF;
   IF to_author AND author IS NOT NULL AND (p_type <> 'approval.withdrawn' OR actor_id IS DISTINCT FROM author) THEN
     recipients := ARRAY[author];
-  ELSIF to_admins THEN
+  END IF;
+  -- A withdrawn edit is also told to the person who asked for it, unless they or their agent ended it.
+  IF p_type = 'approval.withdrawn' THEN
+    IF req.kind = 'edit' AND app.acting_user(req.requested_by) IS DISTINCT FROM actor_id THEN
+      recipients := recipients || app.acting_user(req.requested_by);
+    END IF;
+  END IF;
+  IF to_admins THEN
     recipients := ARRAY(SELECT m.user_id FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
       WHERE m.workspace_id = p_ws AND m.status = 'active'
         AND (CASE WHEN grouped.event_group = 'channel_access' THEN 'channels.manage' ELSE 'settings.manage' END)

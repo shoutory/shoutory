@@ -1,6 +1,6 @@
 ---
 name: shoutory
-description: Draft, schedule and check social media posts on a Shoutory server from the terminal with shoutory-cli. Use when asked to write, schedule, list, check, resume or delete posts, upload media, or connect a channel in Shoutory. Not for reading analytics, replying to comments or publishing at once.
+description: Draft, schedule, publish and check social media posts on a Shoutory server from the terminal with shoutory-cli. Use when asked to write, schedule, publish, list, check, resume or delete posts, upload media, or connect a channel in Shoutory. Not for reading analytics or replying to comments.
 license: Apache-2.0
 ---
 
@@ -33,7 +33,8 @@ an upload in the media library, before trying again. Repeating it could make a s
 
 ## Limits and approval
 
-- By default an agent may make drafts and schedule posts, 3 posts a day. It may not delete.
+- By default an agent may make drafts and schedule posts, 3 posts a day. It may not delete or publish at once.
+- Publish only when the person asks for it now; a queued post is not yet published.
 - A new approval replaces what earlier command line logins may do in that workspace: a login without
   `--allow-delete` takes the right to delete from the other machines too. Only an Owner or Admin can approve
   `--allow-delete`; anyone else runs the login command again without it.

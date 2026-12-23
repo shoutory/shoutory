@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { truncate, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { processAsset } from "../../../src/jobs/media/pipeline.js";
+import { plantPolicy } from "../../support/board-plant.js";
 import {
   buildCli,
   type CliWorld,
@@ -58,6 +61,13 @@ const signedInMachine = async (flags: string[] = []): Promise<Machine> => {
   const on = await machine(cli);
   await login(cli, on, owner(), flags);
   return on;
+};
+// The server limits how often one address may start a sign-in (a person's approval costs nothing unless the code is
+// wrong), so the tests that only act as the owner share one machine.
+let shared: Promise<Machine> | undefined;
+const writer = () => {
+  shared ??= signedInMachine();
+  return shared;
 };
 const revokeTheApp = async () => {
   const headers = { cookie: owner().cookie };
@@ -149,7 +159,7 @@ const assetState = async (id: string) =>
 describe("media upload", () => {
   let on: Machine;
   beforeAll(async () => {
-    on = await signedInMachine();
+    on = await writer();
     const deps = { pool: cli.w.fx.db.pool("worker"), storage: cli.storage, scratchDir: tmpdir() };
     const video = { ffprobe: process.execPath, ffmpeg: process.execPath };
     cli.processUpload = async (workspace, id) => {
@@ -212,7 +222,7 @@ async function partial(): Promise<Planted> {
 describe("posts resume", () => {
   it("says which part each target goes on from, and sends no published part again", async () => {
     const post = await partial();
-    const on = await signedInMachine();
+    const on = await writer();
     const ran = await on.run(["posts", "resume", post.post, "--channel", cli.w.channel]);
     expect([ran.exit, ran.stderr]).toEqual([0, ""]);
     expect(ran.stdout).toContain("  default: goes on from part 2\n");
@@ -227,6 +237,128 @@ describe("posts resume", () => {
       [1, "failed"],
       [1, "pending"],
     ]);
+  }, 120_000);
+});
+
+describe("posts edit and posts unschedule", () => {
+  const clean = (ran: Ran) => expect([ran.exit, ran.stderr]).toEqual([0, ""]);
+
+  it("takes the draft as posts status printed it, then changes a scheduled post and takes it off", async () => {
+    const post = await plantPost(cli.w, "draft");
+    const on = await writer();
+    const shown = JSON.parse((await on.run(["posts", "status", post.post, "--json"])).stdout);
+    const file = join(on.home, "draft.json");
+    await writeFile(file, JSON.stringify(shown));
+    const version = shown.current_version_id as string;
+    clean(await on.run(["posts", "edit", post.post, "--file", file, "--if-version", version]));
+    clean(await on.run(["posts", "schedule", post.post, "--at", "2099-01-05T09:30"]));
+    const edited = await on.run(["posts", "edit", post.post, "--text", "changed words"]);
+    clean(edited);
+    expect(edited.stdout).toContain("the old text still goes out until you schedule it again");
+    const off = await on.run(["posts", "unschedule", post.post]);
+    clean(off);
+    expect(off.stdout).toContain("is off the schedule");
+    expect(await stateOf(post.post)).toBe("draft");
+  }, 120_000);
+});
+
+// Passes everything on to the server and loses the answer of the first publish.
+async function losingProxy() {
+  const published: string[] = [];
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const headers = { ...(request.headers as Record<string, string>) };
+    delete headers.host;
+    delete headers.connection;
+    const body = chunks.length === 0 ? null : Buffer.concat(chunks);
+    const answer = await fetch(`${cli.origin}${request.url}`, {
+      method: request.method ?? "GET",
+      headers,
+      body,
+    });
+    const bytes = Buffer.from(await answer.arrayBuffer());
+    if (request.url?.endsWith("/publish")) published.push(String(request.headers["idempotency-key"]));
+    if (published.length === 1 && request.url?.endsWith("/publish")) return void request.socket.destroy();
+    const kept = ["content-type", "etag"].flatMap((name) => {
+      const value = answer.headers.get(name);
+      return value === null ? [] : [[name, value] as const];
+    });
+    response.writeHead(answer.status, Object.fromEntries(kept));
+    response.end(bytes);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, published, close: () => server.close() };
+}
+
+const mayPublish = (change: "array_append" | "array_remove") =>
+  cli.w.fx.admin((a) =>
+    a.query(
+      `UPDATE app.agent_policies SET allowed_kinds = ${change}(allowed_kinds, 'publish_now') WHERE workspace_id = $1`,
+      [cli.w.ws],
+    ),
+  );
+// How each publish of the post ended, as the server recorded it. The send itself is the worker's, which does not run
+// here, so counting sends would show nothing.
+const publishesOf = async (post: Planted) =>
+  (
+    await cli.w.fx.admin((a) =>
+      a.query(
+        "SELECT metadata->>'outcome' AS outcome FROM app.audit_logs WHERE action = 'post.publish_now' AND resource_id = $1",
+        [post.post],
+      ),
+    )
+  ).rows.map((row) => row.outcome as string);
+
+describe("posts publish", () => {
+  const publish = (on: Machine, post: Planted) => on.run(["posts", "publish", post.post, "--yes"]);
+
+  it("S says where to allow it when the policy refuses", async () => {
+    const post = await plantPost(cli.w, "draft");
+    const on = await writer();
+    await mayPublish("array_remove");
+    const refused = await publish(on, post);
+    expect(refused.stderr).toContain("Settings > Agents");
+    expect([refused.exit, await publishesOf(post)]).toEqual([4, []]);
+  }, 120_000);
+
+  it("S schedules once when the answer is lost and the call is sent again", async () => {
+    const post = await plantPost(cli.w, "draft");
+    const on = await writer();
+    await mayPublish("array_append");
+    const proxy = await losingProxy();
+    const kept = await stored(on);
+    try {
+      await store(on, { ...kept, server: proxy.url });
+      expect((await on.run(["whoami"])).exit, "through the proxy").toBe(0);
+      const ran = await publish(on, post);
+      expect([ran.exit, new Set(proxy.published).size, proxy.published.length]).toEqual([0, 1, 2]);
+      expect(await publishesOf(post)).toHaveLength(1);
+    } finally {
+      proxy.close();
+      await store(on, kept);
+    }
+  }, 120_000);
+
+  it("S prints not published when the post waits for approval", async () => {
+    await cli.w.fx.admin((a) => plantPolicy(a, cli.w.ws, cli.w.owner.id));
+    const post = await plantPost(cli.w, "draft");
+    const on = await writer();
+    await mayPublish("array_append");
+    const mode = (value: "supervised" | "bounded") =>
+      cli.w.fx.admin((a) =>
+        a.query("UPDATE app.agent_policies SET mode = $2 WHERE workspace_id = $1", [cli.w.ws, value]),
+      );
+    await mode("supervised");
+    try {
+      const ran = await publish(on, post);
+      expect([ran.exit, await publishesOf(post)]).toEqual([0, ["needs_approval"]]);
+      // The queued answer also says "not published", so the whole sentence is what tells them apart.
+      expect(ran.stdout).toContain("waits for approval; it is not published");
+    } finally {
+      await mode("bounded");
+    }
   }, 120_000);
 });
 

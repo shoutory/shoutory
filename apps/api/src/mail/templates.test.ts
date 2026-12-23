@@ -16,6 +16,17 @@ describe("verify_email copy", () => {
   });
 });
 
+describe("the withdrawn approval mail", () => {
+  // It reaches the writer and whoever asked for the change, so it cannot call the post theirs.
+  it.each([
+    ["en", "on a post you wrote or asked to change"],
+    ["ar", "على منشور كتبته أو طلبت تغييره"],
+  ] as const)("is true for both readers in %s", (locale, words) => {
+    const { text } = TEMPLATES.approval_withdrawn.render(locale, LINK, { level: "withdrawn" });
+    expect(text).toContain(words);
+  });
+});
+
 describe("the digest mail", () => {
   const vars = { total: 5, groups: { post_failed: 2, approval_requests: 3 } };
 

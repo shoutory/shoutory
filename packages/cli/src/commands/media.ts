@@ -253,6 +253,48 @@ async function run(input: Input, context: Context) {
   return { json: kept, lines: [`Uploaded ${kept.id}${note}`] };
 }
 
+// The server answers only once it has fetched the file, which may take a minute.
+const IMPORT_TIMEOUT_MS = 90_000;
+
+const imported = z.object({ data: z.object({ id: z.string(), duplicate: z.boolean() }) });
+
+/** The address is not repeated: it may carry a signature that lets anyone read the file. */
+function sourceOf(value: string): string {
+  if (URL.canParse(value) && new URL(value).protocol === "https:") return value;
+  throw new CliError(EXIT.usage, "give an https address for the server to fetch");
+}
+
+async function runImport(input: Input, context: Context) {
+  const url = sourceOf(input.args[0] ?? "");
+  const api = await signedInApi(context);
+  const workspace = await workspaceOf(input, api);
+  const path = `/api/v1/workspaces/${workspace}/media`;
+  const request = {
+    method: "POST",
+    path: `${path}/import`,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url }),
+    timeoutMs: IMPORT_TIMEOUT_MS,
+  };
+  const response = await sendWrite(api, request, { sleep: context.sleep, look: IN_MEDIA });
+  const { data } = await answerOf(response, imported, [api.token, url]);
+  if (!data.duplicate) await settle(context, `${path}/${data.id}`, data.id);
+  const note = data.duplicate ? " (the workspace already had this file)" : "";
+  return { json: data, lines: [`Imported ${data.id}${note}`] };
+}
+
+export const mediaImport: Command = {
+  name: "media import",
+  usage: "media import <https url> [--workspace <id>]",
+  options: { workspace: { type: "string" } },
+  args: ["https url"],
+  routes: [
+    "POST /api/v1/workspaces/{workspace_id}/media/import",
+    "GET /api/v1/workspaces/{workspace_id}/media/{media_id}",
+  ],
+  run: runImport,
+};
+
 export const mediaUpload: Command = {
   name: "media upload",
   usage: "media upload <file> [--workspace <id>]",

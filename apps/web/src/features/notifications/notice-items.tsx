@@ -159,7 +159,10 @@ function useRequestSentence() {
           message: "A channel changed what it accepts, so a post needs approval again.",
         });
       case "approval_withdrawn":
-        return t({ id: "notices.approval_withdrawn", message: "Your approval request was withdrawn." });
+        return t({
+          id: "notices.approval_withdrawn",
+          message: "An approval request on a post you wrote or asked to change was withdrawn.",
+        });
       case "approval_no_approver":
         return t({
           id: "notices.approval_no_approver",

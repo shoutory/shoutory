@@ -53,7 +53,7 @@ describe("media route registration", () => {
   it("the upload routes take a key or a session, the library routes a session, all with a library permission; the PUT exists only without a presigner", () => {
     const storage = createFsDriver(".");
     const signed = async () => ({ url: "", headers: {} });
-    const presigner = { presignPut: signed, presignPart: signed };
+    const presigner = { origins: [], presignPut: signed, presignPart: signed };
     const mediaOf = (app: ReturnType<typeof createApp>) =>
       registeredRoutes(app)
         .filter((route) => route.path.startsWith("/api/v1/") && route.path.includes("/media"))

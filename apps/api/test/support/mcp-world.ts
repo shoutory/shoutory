@@ -173,6 +173,7 @@ export interface Item {
   warnings?: unknown;
   reconnect_link?: string;
   file_name?: string;
+  fix_hint?: string;
 }
 export interface ToolError {
   code?: string;

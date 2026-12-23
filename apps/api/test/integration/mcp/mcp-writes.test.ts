@@ -220,6 +220,26 @@ describe("update_post and unschedule_post answer where the post stands now", () 
   });
 });
 
+describe("media by address on a server without the import", () => {
+  it("says so in words and writes no post", async () => {
+    const before = await w.fx.admin(
+      async (c) => (await c.query("SELECT count(*) FROM app.posts")).rows[0].count,
+    );
+    const answer = await call(w, writer, "create_draft", {
+      ...draft("no import here"),
+      media_urls: [{ url: "https://media.example.test/a.png" }],
+    });
+    expect([answer.error?.code, (answer.error as { message?: string } | undefined)?.message]).toEqual([
+      "unavailable",
+      "Importing media from an address is turned off on this server.",
+    ]);
+    const after = await w.fx.admin(
+      async (c) => (await c.query("SELECT count(*) FROM app.posts")).rows[0].count,
+    );
+    expect(after).toBe(before);
+  });
+});
+
 describe("a client key that starts with fb:", () => {
   it("is refused on MCP and on REST, since that prefix names the server's own content keys", async () => {
     const mcp = await call(w, writer, "create_draft", {

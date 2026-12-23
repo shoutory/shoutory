@@ -44,7 +44,7 @@ function describeCalls(app: App, document: Document & { paths?: Record<string, R
     const headers = route.headers.map((name) => ({
       name,
       in: "header",
-      required: true,
+      required: !(name === "If-Match" && route.optionalIfMatch),
       schema: { type: "string" },
     }));
     operation.parameters = [...(operation.parameters ?? []), ...headers];

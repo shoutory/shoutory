@@ -29,6 +29,10 @@ export function expectedVersion(c: Context<AppEnv>): string {
   return (found[1] as string).toLowerCase();
 }
 
+/** For a write that compares the version only when the caller sends one. */
+export const sentVersion = (c: Context<AppEnv>): string | undefined =>
+  c.req.header("if-match") === undefined ? undefined : expectedVersion(c);
+
 const QUOTED_NUMBER = /^"([1-9][0-9]{0,8})"$/;
 
 // The version a queue or a rule was read at, as a quoted whole number.

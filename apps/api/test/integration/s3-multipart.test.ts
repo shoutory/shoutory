@@ -60,6 +60,21 @@ describe("an upload goes part by part through presigned URLs", () => {
   });
 });
 
+describe("without path style on an IP endpoint", () => {
+  // Signing sends nothing, so no server has to answer at these addresses.
+  it.each(["http://127.0.0.1:9000", "http://[::1]:9000"])(
+    "signs on %s itself, with the bucket in the path",
+    async (endpoint) => {
+      const env = s3Env(BUCKET, { SHOUTORY_S3_ENDPOINT: endpoint, SHOUTORY_S3_FORCE_PATH_STYLE: "false" });
+      const signer = createS3Presigner(parseStorageEnv(env) as Extract<StorageConfig, { driver: "s3" }>);
+      const signed = await signer.presignPut(keyOf(), 1, hex(filled(1, "x")));
+      const url = new URL(signed.url);
+      expect([signer.origins, url.origin]).toEqual([[endpoint], endpoint]);
+      expect(url.pathname.startsWith(`/${BUCKET}/ws/`)).toBe(true);
+    },
+  );
+});
+
 describe("complete never replaces an original and never accepts a size it was not told", () => {
   it("answers exists for a key that holds an object, and the first bytes stay (floor)", async () => {
     const key = keyOf();

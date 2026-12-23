@@ -1,48 +1,22 @@
 import { z } from "zod";
-import { type Command, type Context, type Input, textFlag, textFlags } from "../command.js";
+import { type Command, type Context, type Input, textFlag } from "../command.js";
 import { CliError, EXIT } from "../errors.js";
 import { type Api, ApiError, answerOf, IN_POSTS, send, sendWrite } from "../http.js";
+import { confirmed, mayConfirm } from "./confirm.js";
+import { DRAFT_OPTIONS, DRAFT_USAGE, draftSource } from "./draft-input.js";
 import { idOf, read, signedInApi, workspaceOf } from "./signed-in.js";
 
-const medium = z.object({ data: z.object({ mime: z.string().nullable() }) });
 const made = z.object({ data: z.looseObject({ id: z.string(), state: z.string() }) });
 
-/** The kind of post follows the files attached, read from their recorded types. */
-async function postType(api: Api & { token: string }, workspace: string, media: string[]): Promise<string> {
-  if (media.length === 0) return "text";
-  const types = await Promise.all(
-    media.map(async (id) => {
-      const { data } = await read(api, `/api/v1/workspaces/${workspace}/media/${id}`, medium);
-      return data.mime ?? "";
-    }),
-  );
-  if (types.every((mime) => mime.startsWith("image/"))) return types.length === 1 ? "image" : "multi_image";
-  if (types.length === 1 && types[0]?.startsWith("video/")) return "video";
-  throw new CliError(EXIT.invalid, "attach one video, or one or more images");
-}
-
-const ids = (input: Input, name: string, what: string) => [
-  ...new Set(textFlags(input, name).map((value) => idOf(value, what))),
-];
-
 async function runCreate(input: Input, context: Context) {
-  const channels = ids(input, "channel", "--channel");
-  const media = ids(input, "media", "--media");
-  const text = textFlag(input, "text") ?? "";
-  if (channels.length === 0) throw new CliError(EXIT.usage, "name a channel with --channel <id>");
-  if (text === "" && media.length === 0) throw new CliError(EXIT.usage, "give --text or --media");
+  const source = await draftSource(input);
   const api = await signedInApi(context);
   const workspace = await workspaceOf(input, api);
-  const kind = await postType(api, workspace, media);
-  const files = media.map((media_id) => ({ media_id, alt_text: null, crop: null }));
-  const variants = channels.map((channel_id) => {
-    return { channel_id, locale: null, post_type: kind, text, parts: [], settings: {}, media: files };
-  });
   const request = {
     method: "POST",
     path: `/api/v1/workspaces/${workspace}/posts`,
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ draft: { variants } }),
+    body: JSON.stringify(await source(api, workspace)),
   };
   const response = await sendWrite(api, request, { sleep: context.sleep, look: IN_POSTS });
   const { data } = await answerOf(response, made, [api.token]);
@@ -51,13 +25,8 @@ async function runCreate(input: Input, context: Context) {
 
 export const postsCreate: Command = {
   name: "posts create",
-  usage: "posts create --channel <id>... [--text <text>] [--media <id>...] [--workspace <id>]",
-  options: {
-    channel: { type: "string", multiple: true },
-    text: { type: "string" },
-    media: { type: "string", multiple: true },
-    workspace: { type: "string" },
-  },
+  usage: `posts create ${DRAFT_USAGE} [--workspace <id>]`,
+  options: DRAFT_OPTIONS,
   args: [],
   routes: [
     "GET /api/v1/workspaces/{workspace_id}/media/{media_id}",
@@ -204,15 +173,7 @@ export const postsStatus: Command = {
 const current = z.object({ data: z.looseObject({ id: z.string(), state: z.string() }) });
 const removed = z.object({ data: z.looseObject({ state: z.string(), outcome: z.string() }) });
 
-/** Typed back by the person, or `--yes` where there is nobody to type it. */
-async function confirmed(input: Input, context: Context, id: string): Promise<void> {
-  if (input.flags.yes === true) return;
-  if (context.ask === undefined) {
-    throw new CliError(EXIT.usage, "there is nobody to confirm with; add --yes to delete");
-  }
-  const typed = await context.ask(`Type ${id} to delete this post: `);
-  if (typed.trim() !== id) throw new CliError(EXIT.usage, "that is not the post id; nothing was deleted");
-}
+const DELETE = { verb: "delete", done: "deleted" } as const;
 
 /** The version the deletion is for, so a post changed meanwhile is not deleted. */
 async function versionOf(api: Api & { token: string }, path: string): Promise<string> {
@@ -237,11 +198,11 @@ function mayNotDelete(error: unknown, server: URL): never {
 
 async function runDelete(input: Input, context: Context) {
   const id = idOf(input.args[0], "the post");
-  if (input.flags.yes !== true && context.ask === undefined) await confirmed(input, context, id);
+  mayConfirm(input, context, DELETE);
   const api = await signedInApi(context);
   const path = `/api/v1/workspaces/${await workspaceOf(input, api)}/posts/${id}`;
   const version = await versionOf(api, path);
-  await confirmed(input, context, id);
+  await confirmed(input, context, id, DELETE);
   const request = { method: "DELETE", path, headers: { "if-match": version } };
   const response = await sendWrite(api, request, { sleep: context.sleep, look: IN_POSTS });
   if (response.status === 204) return { json: { id, deleted: true }, lines: [`Deleted post ${id}.`] };

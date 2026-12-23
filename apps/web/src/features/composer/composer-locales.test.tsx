@@ -215,6 +215,39 @@ describe("removing one language variant", () => {
   });
 });
 
+describe("the languages of a live post", () => {
+  const live = () =>
+    apart({
+      schedule_state: "settled",
+      published_at: "2026-11-28T08:00:00.000Z",
+      actions: ["edit", "duplicate"],
+    });
+  const reasonOf = (element: HTMLElement) =>
+    document.getElementById(element.getAttribute("aria-describedby") ?? "")?.textContent;
+
+  it.each([
+    ["en", "Languages cannot be added, removed or changed, because this post is already live."],
+    ["ar", "لا يمكن إضافة اللغات أو إزالتها أو تغييرها لأن المنشور نُشر بالفعل."],
+  ] as const)("are fixed on every tab, reachable and explained in %s", async (language, words) => {
+    await open(language, live(), undefined, APART);
+    for (const at of [0, 1]) {
+      await tab(at);
+      expect(field("variant-locale").readOnly).toBe(true);
+      for (const id of ["variant-locale", "add-language-input", "add-language", "variant-remove"]) {
+        const control = byId(id) as HTMLInputElement;
+        expect(control.getAttribute("aria-disabled")).toBe("true");
+        expect(control.disabled).toBe(false);
+        expect(reasonOf(control)).toBe(words);
+      }
+      await click(byId("add-language") as HTMLElement);
+      await click(byId("variant-remove") as HTMLElement);
+      await settle();
+      expect(allById("tab-channel")).toHaveLength(2);
+      expect(byId("variant-remove-impact")).toBeNull();
+    }
+  });
+});
+
 describe("a refusal that is not about a language", () => {
   it("shows the normal save failure with a retry when a channel was removed and the server names a posting record", async () => {
     await open("en", apart(), () => refusal("conflict", 409, { reason: "variant_has_history" }), APART);

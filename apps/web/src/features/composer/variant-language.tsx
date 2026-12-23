@@ -25,7 +25,11 @@ interface Props {
   onDoc: (doc: Doc) => void;
   onTab: (tab: string) => void;
   readOnly: boolean;
+  /** The id of the words that say why the languages of the post are fixed; null while they can change. */
+  fixed: string | null;
 }
+
+const describedBy = (id: string | null) => (id === null ? {} : { "aria-describedby": id });
 
 type Problem = "invalid" | "taken" | null;
 
@@ -68,7 +72,8 @@ function Suggestions() {
 
 /** The language of one variant: free while the variant has no posting record, fixed once it has one. */
 export function VariantLanguage(props: Props & { locked: boolean; refused: boolean }) {
-  const { variant, doc, onDoc, onTab, readOnly, locked, refused } = props;
+  const { variant, doc, onDoc, onTab, readOnly, locked, refused, fixed } = props;
+  const held = locked || fixed !== null;
   const { t } = useLingui();
   const words = useProblemWords();
   const [text, setText] = useState(variant.locale ?? "");
@@ -95,7 +100,7 @@ export function VariantLanguage(props: Props & { locked: boolean; refused: boole
       <TextField
         value={text}
         onChange={change}
-        isReadOnly={locked || readOnly}
+        isReadOnly={held || readOnly}
         isInvalid={message !== undefined}
         className="flex flex-col gap-2"
       >
@@ -104,7 +109,8 @@ export function VariantLanguage(props: Props & { locked: boolean; refused: boole
         </Label>
         <Input
           data-testid="variant-locale"
-          aria-disabled={locked || undefined}
+          aria-disabled={held || undefined}
+          {...describedBy(fixed)}
           dir="ltr"
           list={SUGGESTIONS_ID}
           onBlur={commit}
@@ -117,7 +123,7 @@ export function VariantLanguage(props: Props & { locked: boolean; refused: boole
         <FieldError className="text-sm text-danger">{message}</FieldError>
       </TextField>
       <Suggestions />
-      {locked ? (
+      {locked && fixed === null ? (
         <p className="text-sm text-text-muted" data-testid="variant-locale-locked">
           <Trans id="composer.language.locked">
             This variant has a posting record, so its language cannot change.
@@ -136,7 +142,7 @@ export function VariantLanguage(props: Props & { locked: boolean; refused: boole
 }
 
 /** Another language for the same channel: a new variant that follows the base until it is edited. */
-export function AddLanguage({ variant, doc, onDoc, onTab, readOnly }: Props) {
+export function AddLanguage({ variant, doc, onDoc, onTab, readOnly, fixed }: Props) {
   const { t } = useLingui();
   const words = useProblemWords();
   const free = SUGGESTED.find(
@@ -148,7 +154,7 @@ export function AddLanguage({ variant, doc, onDoc, onTab, readOnly }: Props) {
   const full = doc.variants.length >= MAX_VARIANTS;
   const empty = text.trim() === "";
   const problem = empty ? null : judged.problem;
-  const blocked = full || empty || problem !== null;
+  const blocked = fixed !== null || full || empty || problem !== null;
   const add = () => {
     if (blocked || judged.locale === null) return;
     onDoc(withLanguage(doc, variantKey(variant), judged.locale));
@@ -156,20 +162,29 @@ export function AddLanguage({ variant, doc, onDoc, onTab, readOnly }: Props) {
     setText("");
   };
   const cap = MAX_VARIANTS;
-  const reason = full
-    ? t({
-        id: "composer.language.full",
-        message: `A post holds at most ${cap} variants, so no language can be added.`,
-      })
-    : undefined;
+  const reason =
+    full && fixed === null
+      ? t({
+          id: "composer.language.full",
+          message: `A post holds at most ${cap} variants, so no language can be added.`,
+        })
+      : undefined;
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <TextField value={text} onChange={setText} isInvalid={problem !== null} className="flex flex-col gap-2">
+      <TextField
+        value={text}
+        onChange={setText}
+        isReadOnly={fixed !== null}
+        isInvalid={problem !== null}
+        className="flex flex-col gap-2"
+      >
         <Label className="text-sm font-medium">
           <Trans id="composer.language.add_label">New language</Trans>
         </Label>
         <Input
           data-testid="add-language-input"
+          aria-disabled={fixed !== null || undefined}
+          {...describedBy(fixed)}
           placeholder={t({ id: "composer.ph.add_language", message: "ar" })}
           dir="ltr"
           list={SUGGESTIONS_ID}
@@ -180,6 +195,7 @@ export function AddLanguage({ variant, doc, onDoc, onTab, readOnly }: Props) {
       <Button
         data-testid="add-language"
         aria-disabled={blocked}
+        {...describedBy(fixed)}
         {...(reason === undefined ? {} : { reason })}
         onPress={add}
       >
@@ -195,6 +211,7 @@ interface RemoveProps {
   /** What the server holds for the variant: its schedule and whether it has a posting record. */
   target: Target | undefined;
   readOnly: boolean;
+  fixed: string | null;
   onRemove: () => void;
 }
 
@@ -230,7 +247,9 @@ export function RemoveLanguage(props: RemoveProps) {
   const [asking, setAsking] = useState(false);
   const { variant, target, readOnly } = props;
   if (variant.locale === null || readOnly) return null;
-  const locked = target !== undefined && hasRecord(target);
+  const { fixed } = props;
+  const recorded = target !== undefined && hasRecord(target);
+  const locked = fixed !== null || recorded;
   if (asking && !locked) {
     return (
       <div className="flex flex-col items-start gap-2">
@@ -255,7 +274,8 @@ export function RemoveLanguage(props: RemoveProps) {
     <Button
       data-testid="variant-remove"
       aria-disabled={locked}
-      {...(locked
+      {...describedBy(fixed)}
+      {...(recorded && fixed === null
         ? {
             reason: t({
               id: "composer.language.remove_locked",

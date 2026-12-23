@@ -184,6 +184,10 @@ export type CreateMediaAnswer = {
   };
 };
 
+export type ImportMediaBody = { file_name?: string; url: string };
+
+export type ImportMediaAnswer = { data: { duplicate: boolean; id: string } };
+
 export type GetMediaAnswer = {
   data: {
     actions: Array<"edit" | "delete" | (string & {})>;
@@ -573,6 +577,40 @@ export type UpdatePostBody = {
 };
 
 export type UpdatePostAnswer = { data: { id: string; pending_changes: Array<string>; version_id: string } };
+
+export type EditPublishedPostBody = {
+  draft: {
+    variants: Array<{
+      channel_id: string;
+      locale: string | null;
+      media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
+      parts: Array<{ kind: "thread_reply" | "first_comment"; text: string }>;
+      post_type:
+        | "text"
+        | "image"
+        | "multi_image"
+        | "video"
+        | "document"
+        | "article"
+        | "reel"
+        | "story"
+        | "event"
+        | "offer";
+      settings: Record<string, unknown>;
+      text: string;
+    }>;
+  };
+};
+
+export type EditPublishedPostAnswer = {
+  data: {
+    id: string;
+    operation_ids: Array<string>;
+    outcome: "ok" | "needs_approval" | (string & {});
+    request_id: string | null;
+    version_id: string;
+  };
+};
 
 export type PublishPostBody = { require_approval?: boolean; variant_ids?: Array<string> };
 
@@ -982,6 +1020,24 @@ export class Shoutory extends Transport {
     );
   }
 
+  importMedia(
+    input: { workspace_id: string; body: ImportMediaBody },
+    options?: CallOptions,
+  ): Promise<ImportMediaAnswer> {
+    return this.send<ImportMediaAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/media/import",
+        query: [],
+        keyed: true,
+        body: true,
+        limitMs: 90000,
+      },
+      input,
+      options,
+    );
+  }
+
   getMedia(
     input: { workspace_id: string; media_id: string },
     options?: CallOptions,
@@ -1151,8 +1207,26 @@ export class Shoutory extends Transport {
     );
   }
 
+  editPublishedPost(
+    input: { workspace_id: string; post_id: string; if_match: string | number; body: EditPublishedPostBody },
+    options?: CallOptions,
+  ): Promise<EditPublishedPostAnswer> {
+    return this.send<EditPublishedPostAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/edit",
+        query: [],
+        keyed: true,
+        ifMatch: true,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
   publishPost(
-    input: { workspace_id: string; post_id: string; body: PublishPostBody },
+    input: { workspace_id: string; post_id: string; if_match?: string | number; body: PublishPostBody },
     options?: CallOptions,
   ): Promise<PublishPostAnswer> {
     return this.send<PublishPostAnswer>(
@@ -1161,6 +1235,7 @@ export class Shoutory extends Transport {
         path: "/api/v1/workspaces/{workspace_id}/posts/{post_id}/publish",
         query: [],
         keyed: true,
+        ifMatch: "optional",
         body: true,
       },
       input,

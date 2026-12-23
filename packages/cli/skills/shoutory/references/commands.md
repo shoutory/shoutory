@@ -2,6 +2,9 @@
 
 Every command takes `--json`. `--workspace <id>` is needed only when the sign-in reaches more than one workspace.
 
+On a machine with no login, `SHOUTORY_API_KEY` with `SHOUTORY_SERVER` (or `--server <url>`) signs every command.
+Never print the key or put it on the command line.
+
 ## login
 
 ```
@@ -56,12 +59,24 @@ Not for: connecting without the person; they sign in to the network themselves.
 ## posts create
 
 ```
-shoutory-cli posts create --channel <id>... [--text <text>] [--media <id>...] [--workspace <id>]
+shoutory-cli posts create (--channel <id>... [--text <text>] [--media <id>...] | --file <path>) [--workspace <id>]
 ```
 
-Makes a draft for one or more channels, with the same text. Media is one video, or one or more images.
+Makes a draft for one or more channels, with the same text. Media is one video, or one or more images. `--file`
+takes the request body of the public API (`{"draft": {"variants": [...]}}`), for a text per channel or threads.
 
 Not for: publishing or scheduling; a draft stays a draft until it is scheduled.
+
+## posts validate
+
+```
+shoutory-cli posts validate (--channel <id>... [--text <text>] [--media <id>...] | --file <path>) [--workspace <id>]
+```
+
+Checks a draft against each channel's rules without saving it. Exit code 0 means valid, 6 not valid, with each
+problem and how to fix it.
+
+Not for: checking a post that is already saved; give the draft itself.
 
 ## posts schedule
 
@@ -115,6 +130,41 @@ Goes on with a thread that stopped part way; parts already published are not sen
 
 Not for: retrying a post that was refused, or one that has not started.
 
+## posts publish
+
+```
+shoutory-cli posts publish <post-id> [--yes] [--workspace <id>]
+```
+
+Publishes a draft now, after the person types its id; `--yes` where nobody can. It sends the version it read, so a
+post changed meanwhile is not published. The answer says the post is queued or waits for approval, never that it is
+published: see `posts status`.
+
+Not for: publishing anything the person has not asked to go out now. Off by default: see [approval.md](approval.md).
+
+## posts unschedule
+
+```
+shoutory-cli posts unschedule <post-id> [--workspace <id>]
+```
+
+Takes a scheduled post off the schedule, so it does not go out at its time.
+
+Not for: a post that is already sending or published.
+
+## posts edit
+
+```
+shoutory-cli posts edit <post-id> ([--text <text>] [--media <id>...] | --file <path> --if-version <version>) [--workspace <id>]
+```
+
+Changes the text or files of a post on every channel. `--file` takes the draft as `posts status --json` prints it,
+and `--if-version` is the `current_version_id` it was made from, so an old file cannot undo a newer save. A post
+that is published somewhere is changed on the networks, only on the channels that allow it, or waits for approval.
+A scheduled post keeps sending the old text until it is scheduled again.
+
+Not for: changing the time of a post, or adding a channel to a published one.
+
 ## media upload
 
 ```
@@ -126,13 +176,25 @@ a video at most 5 GiB.
 
 Not for: attaching the file to a post; give the id it prints to `posts create --media`.
 
+## media import
+
+```
+shoutory-cli media import <https url> [--workspace <id>]
+```
+
+Has the server fetch a file from a public https address into the media library, waits until it is ready and prints
+its id.
+
+Not for: a file on this computer (`media upload`), or a page that only shows a picture.
+
 ## mcp connect
 
 ```
-shoutory-cli mcp connect --client <name> [--server <url>] [--remove] [--dry-run] [--force]
+shoutory-cli mcp connect (--client <name> | --all) [--server <url>] [--remove] [--dry-run] [--force]
 ```
 
-Adds the server's MCP address to the settings of `claude-code`, `cursor`, `codex` or `gemini`, and prints the steps
-for `claude-desktop`.
+Adds the server's MCP address to the settings of `claude-code`, `cursor`, `codex`, `gemini`, `devin` (also
+`windsurf`), `cline` or `zed`, and prints the steps for `claude-desktop`. `--all` does this for every one of these
+tools found on the computer, except `claude-desktop`.
 
 Not for: signing that client in; it asks the person itself on first use.

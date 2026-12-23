@@ -12,6 +12,8 @@ __all__ = [
     "UpdateChannelAnswer",
     "CreateMediaBody",
     "CreateMediaAnswer",
+    "ImportMediaBody",
+    "ImportMediaAnswer",
     "GetMediaAnswer",
     "CompleteMediaAnswer",
     "ListMediaPartsAnswer",
@@ -27,6 +29,8 @@ __all__ = [
     "GetPostAnswer",
     "UpdatePostBody",
     "UpdatePostAnswer",
+    "EditPublishedPostBody",
+    "EditPublishedPostAnswer",
     "PublishPostBody",
     "PublishPostAnswer",
     "ResumeThreadBody",
@@ -262,6 +266,29 @@ CreateMediaAnswer = TypedDict(
     "CreateMediaAnswer",
     {
         "data": CreateMediaAnswerData,
+    },
+)
+
+ImportMediaBody = TypedDict(
+    "ImportMediaBody",
+    {
+        "file_name": NotRequired[str],
+        "url": str,
+    },
+)
+
+ImportMediaAnswerData = TypedDict(
+    "ImportMediaAnswerData",
+    {
+        "duplicate": bool,
+        "id": str,
+    },
+)
+
+ImportMediaAnswer = TypedDict(
+    "ImportMediaAnswer",
+    {
+        "data": ImportMediaAnswerData,
     },
 )
 
@@ -874,6 +901,68 @@ UpdatePostAnswer = TypedDict(
     },
 )
 
+EditPublishedPostBodyDraftVariantsItemMediaItem = TypedDict(
+    "EditPublishedPostBodyDraftVariantsItemMediaItem",
+    {
+        "alt_text": str | None,
+        "crop": dict[str, object] | None,
+        "media_id": str,
+    },
+)
+
+EditPublishedPostBodyDraftVariantsItemPartsItem = TypedDict(
+    "EditPublishedPostBodyDraftVariantsItemPartsItem",
+    {
+        "kind": Literal["thread_reply", "first_comment"],
+        "text": str,
+    },
+)
+
+EditPublishedPostBodyDraftVariantsItem = TypedDict(
+    "EditPublishedPostBodyDraftVariantsItem",
+    {
+        "channel_id": str,
+        "locale": str | None,
+        "media": list[EditPublishedPostBodyDraftVariantsItemMediaItem],
+        "parts": list[EditPublishedPostBodyDraftVariantsItemPartsItem],
+        "post_type": Literal["text", "image", "multi_image", "video", "document", "article", "reel", "story", "event", "offer"],
+        "settings": dict[str, object],
+        "text": str,
+    },
+)
+
+EditPublishedPostBodyDraft = TypedDict(
+    "EditPublishedPostBodyDraft",
+    {
+        "variants": list[EditPublishedPostBodyDraftVariantsItem],
+    },
+)
+
+EditPublishedPostBody = TypedDict(
+    "EditPublishedPostBody",
+    {
+        "draft": EditPublishedPostBodyDraft,
+    },
+)
+
+EditPublishedPostAnswerData = TypedDict(
+    "EditPublishedPostAnswerData",
+    {
+        "id": str,
+        "operation_ids": list[str],
+        "outcome": Literal["ok", "needs_approval"] | str,
+        "request_id": str | None,
+        "version_id": str,
+    },
+)
+
+EditPublishedPostAnswer = TypedDict(
+    "EditPublishedPostAnswer",
+    {
+        "data": EditPublishedPostAnswerData,
+    },
+)
+
 PublishPostBody = TypedDict(
     "PublishPostBody",
     {
@@ -1391,6 +1480,7 @@ class Operations:
         keyed: bool = False,
         idempotency_key: str | None = None,
         timeout: float | None = None,
+        own_limit: float | None = None,
     ) -> object:
         raise NotImplementedError
 
@@ -1506,6 +1596,26 @@ class Operations:
             keyed=True,
             idempotency_key=idempotency_key,
             timeout=timeout,
+        ))
+
+    def import_media(
+        self,
+        *,
+        workspace_id: str,
+        body: ImportMediaBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> ImportMediaAnswer:
+        return cast("ImportMediaAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/media/import",
+            {"workspace_id": workspace_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+            own_limit=90,
         ))
 
     def get_media(
@@ -1685,11 +1795,34 @@ class Operations:
             timeout=timeout,
         ))
 
+    def edit_published_post(
+        self,
+        *,
+        workspace_id: str,
+        post_id: str,
+        if_match: str | int,
+        body: EditPublishedPostBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> EditPublishedPostAnswer:
+        return cast("EditPublishedPostAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/posts/{post_id}/edit",
+            {"workspace_id": workspace_id, "post_id": post_id},
+            {},
+            if_match=if_match,
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
+            timeout=timeout,
+        ))
+
     def publish_post(
         self,
         *,
         workspace_id: str,
         post_id: str,
+        if_match: str | int | None = None,
         body: PublishPostBody,
         idempotency_key: str | None = None,
         timeout: float | None = None,
@@ -1699,6 +1832,7 @@ class Operations:
             "/api/v1/workspaces/{workspace_id}/posts/{post_id}/publish",
             {"workspace_id": workspace_id, "post_id": post_id},
             {},
+            if_match=... if if_match is None else if_match,
             body=body,
             keyed=True,
             idempotency_key=idempotency_key,

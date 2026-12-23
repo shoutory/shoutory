@@ -8,6 +8,7 @@ import { zoneOf } from "../routes/operations/operations.js";
 import { activitySchema } from "../routes/posts/activity.js";
 import type { LinkWarning } from "../routes/posts/short-links.js";
 import type { Call } from "./call.js";
+import { files, importItems, itemLimit, itemsOutput, mediaUrls, wantedOf } from "./media-items.js";
 import { type OutcomeTarget, outcomeOfPost } from "./outcome.js";
 import {
   asRecord,
@@ -53,26 +54,23 @@ interface Draftable {
   readonly media_ids?: string[] | undefined;
 }
 
-// The kind of post follows the files attached, read from their recorded types.
+// The kind of post follows the files attached, read from their recorded types. A tool that writes asks for the right
+// it attaches under, which a key that may only draft holds; checking a post asks only to view.
 async function postTypeOf(
   call: Call,
   key: ResolvedKey,
   workspace: string,
   media: readonly string[],
+  permission: "library.view" | "library.edit",
 ): Promise<string> {
   if (media.length === 0) return "text";
-  const types = await call.scoped(
-    key,
-    workspace,
-    { write: false, permission: "library.view" },
-    async (tx) => {
-      const found = await tx.query<{ mime: string | null }>(
-        "SELECT mime FROM app.media_assets WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND state <> 'deleted'",
-        [workspace, media],
-      );
-      return found.rows.map((row) => row.mime ?? "");
-    },
-  );
+  const types = await call.scoped(key, workspace, { write: false, permission }, async (tx) => {
+    const found = await tx.query<{ mime: string | null }>(
+      "SELECT mime FROM app.media_assets WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND state <> 'deleted'",
+      [workspace, media],
+    );
+    return found.rows.map((row) => row.mime ?? "");
+  });
   if (types.length !== new Set(media).size) throw notFound();
   if (types.every((mime) => mime.startsWith("image/"))) return types.length === 1 ? "image" : "multi_image";
   if (types.length === 1 && types[0]?.startsWith("video/")) return "video";
@@ -83,9 +81,15 @@ async function postTypeOf(
   );
 }
 
-async function draftOf(call: Call, key: ResolvedKey, workspace: string, input: Draftable) {
+async function draftOf(
+  call: Call,
+  key: ResolvedKey,
+  workspace: string,
+  input: Draftable,
+  permission: "library.view" | "library.edit" = "library.edit",
+) {
   const media = [...new Set((input.media_ids ?? []).map(lower))];
-  const kind = await postTypeOf(call, key, workspace, media);
+  const kind = await postTypeOf(call, key, workspace, media, permission);
   return {
     draft: {
       variants: [...new Set(input.channel_ids.map(lower))].map((channel) => ({
@@ -211,17 +215,53 @@ const draftInput = {
   campaign: z.string().min(1).max(80).optional().describe("The name of an existing campaign."),
 };
 
+const draftShape = z.strictObject({ ...draftInput, media_urls: mediaUrls, files }).refine(...itemLimit);
+
+const FOLLOW_HINTS = "Do as each item's fix_hint says.";
+const NOT_READY = `${FOLLOW_HINTS} Nothing was created.`;
+
+async function draftWith(
+  call: Call,
+  key: ResolvedKey,
+  workspace: string,
+  args: z.infer<typeof draftShape>,
+  names: { labelIds: string[]; campaignId: string | null },
+): Promise<Record<string, unknown>> {
+  const items = await importItems(call, key, workspace, args.idempotency_key, wantedOf(args));
+  if (items.some((item) => item.state !== "ready")) {
+    return { outcome: "refused", reason: "media_not_ready", items, next_step: NOT_READY };
+  }
+  const media_ids = [...(args.media_ids ?? []), ...items.flatMap((item) => item.media_id ?? [])];
+  const answer = await call.rest(key, {
+    method: "POST",
+    path: postsPath(workspace),
+    body: await draftOf(call, key, workspace, { ...args, media_ids }),
+    idempotencyKey: args.idempotency_key,
+  });
+  const post = created(answer);
+  await attach(call, key, workspace, post.post_id, names);
+  return {
+    post_id: post.post_id,
+    outcome: "drafted",
+    next_step: "Use schedule_post with this post_id to give it a time.",
+  };
+}
+
 const createDraft = tool({
   name: "create_draft",
+  openWorld: true,
+  fileParams: ["files"],
   title: "Create a draft",
   description:
-    "Creates a draft post for one or more channels, with optional media, existing labels and an existing campaign by name. The draft is not scheduled. Send the same idempotency_key to repeat a call safely. Use schedule_post next to give it a time. Not for publishing at once and not for editing a post (use update_post).",
+    "Creates a draft post for one or more channels, with optional media (media_ids, media_urls to import, or files from the chat, at most 4 of the last two), existing labels and an existing campaign by name. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. The draft is not scheduled. Send the same idempotency_key to repeat a call safely. Use schedule_post next to give it a time. Not for publishing at once and not for editing a post (use update_post).",
   scope: "drafts:create",
   kind: "create",
-  input: z.strictObject(draftInput),
+  input: draftShape,
   output: z.object({
-    post_id: z.string(),
-    outcome: z.literal("drafted"),
+    post_id: z.string().optional(),
+    outcome: z.enum(["drafted", "refused"]),
+    reason: z.literal("media_not_ready").optional(),
+    items: itemsOutput,
     deduplicated: z.boolean().optional(),
     next_step: z.string(),
   }),
@@ -237,29 +277,14 @@ const createDraft = tool({
       args.media_ids ?? [],
       args.labels ?? [],
       args.campaign ?? null,
+      ...wantedOf(args).map((one) => [one.identity, one.tags]),
     );
-    const made = await call.once(
+    return call.once(
       key,
       workspace,
       { name: content, input: content, callKey: args.idempotency_key, fallback: true },
-      async () => {
-        const body = await draftOf(call, key, workspace, args);
-        const answer = await call.rest(key, {
-          method: "POST",
-          path: postsPath(workspace),
-          body,
-          idempotencyKey: args.idempotency_key,
-        });
-        const post = created(answer);
-        await attach(call, key, workspace, post.post_id, names);
-        return {
-          post_id: post.post_id,
-          outcome: "drafted",
-          next_step: "Use schedule_post with this post_id to give it a time.",
-        };
-      },
+      () => draftWith(call, key, workspace, args, names),
     );
-    return made;
   },
 });
 
@@ -552,7 +577,7 @@ const validatePost = tool({
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
     call.need(key, "posts:read");
-    const body = await draftOf(call, key, workspace, args);
+    const body = await draftOf(call, key, workspace, args, "library.view");
     const verdict = dataOf(
       await call.rest(key, { method: "POST", path: `${postsPath(workspace)}/validate`, body }),
     );
@@ -597,25 +622,106 @@ const resumePostParts = tool({
   },
 });
 
-const updatePost = tool({
-  name: "update_post",
-  openWorld: true,
-  title: "Edit a draft's text",
-  description:
-    "Replaces the text of a draft or scheduled post's variants. Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording. Not for a post that is already published, and not for changing its time (use schedule_post).",
-  scope: "drafts:create",
-  kind: "write",
-  input: z.strictObject({
+const revision = z
+  .strictObject({
     workspace_id: workspaceId,
     idempotency_key: idempotencyKey,
     post_id: postId,
     version_id: z.uuid(),
     text,
-  }),
+    media_ids: mediaIds,
+    media_urls: mediaUrls,
+    files,
+  })
+  .refine(...itemLimit);
+type Revision = z.infer<typeof revision>;
+
+const recordsOf = (value: unknown) => (Array.isArray(value) ? value.map(asRecord) : []);
+
+// The variants as they stand with the new text. New media replaces each variant's own; a file that stays on a variant
+// keeps its description and crop there.
+function revised(
+  current: Record<string, unknown>,
+  text: string,
+  replaced: { ids: string[]; postType: string } | undefined,
+) {
+  return recordsOf(current.variants).map((variant) => {
+    const had = recordsOf(variant.media).map((medium) => ({
+      media_id: medium.media_id,
+      alt_text: medium.alt_text,
+      crop: medium.crop,
+    }));
+    const kept = new Map(had.map((medium) => [medium.media_id, medium]));
+    return {
+      channel_id: variant.channel_id,
+      locale: variant.locale,
+      post_type: replaced?.postType ?? variant.post_type,
+      text,
+      parts: variant.parts,
+      settings: variant.settings,
+      media: replaced
+        ? replaced.ids.map((id) => kept.get(id) ?? { media_id: id, alt_text: null, crop: null })
+        : had,
+    };
+  });
+}
+
+async function revise(
+  call: Call,
+  key: ResolvedKey,
+  workspace: string,
+  args: Revision,
+): Promise<Record<string, unknown>> {
+  const path = `${postsPath(workspace)}/${lower(args.post_id)}`;
+  const current = dataOf(await call.rest(key, { method: "GET", path }));
+  const items = await importItems(call, key, workspace, args.idempotency_key, wantedOf(args));
+  if (items.some((item) => item.state !== "ready")) {
+    return {
+      post_id: args.post_id,
+      outcome: "refused",
+      reason: "media_not_ready",
+      items,
+      next_step: `${FOLLOW_HINTS} Nothing was changed.`,
+    };
+  }
+  let replaced: { ids: string[]; postType: string } | undefined;
+  if (args.media_ids || items.length > 0) {
+    const added = [...(args.media_ids ?? []), ...items.flatMap((item) => item.media_id ?? [])];
+    const ids = [...new Set(added.map(lower))];
+    replaced = { ids, postType: await postTypeOf(call, key, workspace, ids, "library.edit") };
+  }
+  const saved = dataOf(
+    await call.rest(key, {
+      method: "PATCH",
+      path,
+      body: { draft: { variants: revised(current, args.text, replaced) } },
+      ifMatch: `"${lower(args.version_id)}"`,
+      idempotencyKey: args.idempotency_key,
+    }),
+  );
+  return {
+    ...(await standing(call, key, workspace, args.post_id)),
+    version_id: String(saved.version_id),
+    ...(await dailyCap(call, key, workspace)),
+  };
+}
+
+const updatePost = tool({
+  name: "update_post",
+  openWorld: true,
+  fileParams: ["files"],
+  title: "Edit a draft's text and media",
+  description:
+    "Replaces the text of a draft or scheduled post's variants and, when media_ids, media_urls or files are given, the media on every variant (at most 4 addresses and files). Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording or swap media. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. Not for a post that is already published, and not for changing its time (use schedule_post).",
+  scope: "drafts:create",
+  kind: "write",
+  input: revision,
   output: z.object({
     post_id: z.string(),
-    version_id: z.string(),
+    version_id: z.string().optional(),
     outcome: outcomes,
+    reason: z.string().optional(),
+    items: itemsOutput,
     next_step: z.string(),
     ...capOutput,
   }),
@@ -623,37 +729,20 @@ const updatePost = tool({
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
     call.need(key, "drafts:create");
-    const path = `${postsPath(workspace)}/${lower(args.post_id)}`;
-    const current = dataOf(await call.rest(key, { method: "GET", path }));
-    const variants = (Array.isArray(current.variants) ? current.variants.map(asRecord) : []).map(
-      (variant) => ({
-        channel_id: variant.channel_id,
-        locale: variant.locale,
-        post_type: variant.post_type,
-        text: args.text,
-        parts: variant.parts,
-        settings: variant.settings,
-        media: (Array.isArray(variant.media) ? variant.media.map(asRecord) : []).map((medium) => ({
-          media_id: medium.media_id,
-          alt_text: medium.alt_text,
-          crop: medium.crop,
-        })),
-      }),
-    );
-    const saved = dataOf(
-      await call.rest(key, {
-        method: "PATCH",
-        path,
-        body: { draft: { variants } },
-        ifMatch: `"${lower(args.version_id)}"`,
-        idempotencyKey: args.idempotency_key,
-      }),
-    );
-    return {
-      ...(await standing(call, key, workspace, args.post_id)),
-      version_id: String(saved.version_id),
-      ...(await dailyCap(call, key, workspace)),
+    const spec = {
+      name: fingerprint("update_post", workspace, args.idempotency_key),
+      input: fingerprint(
+        lower(args.post_id),
+        lower(args.version_id),
+        args.text,
+        args.media_ids ?? null,
+        wantedOf(args).map((one) => [one.identity, one.tags]),
+      ),
+      callKey: args.idempotency_key,
+      fallback: false,
+      keep: (made: Record<string, unknown>) => typeof made.version_id === "string",
     };
+    return call.once(key, workspace, spec, () => revise(call, key, workspace, args));
   },
 });
 

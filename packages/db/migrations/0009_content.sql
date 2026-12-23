@@ -2148,12 +2148,18 @@ CREATE FUNCTION app.post_autosave(workspace_id uuid, post_id uuid, expected_vers
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  locked uuid[];
+  written record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_autosave', true);
   PERFORM app.media_caller(post_autosave.workspace_id, 3, false);
-  RETURN QUERY SELECT w.outcome, w.version_id, w.pending_changes FROM app.post_write_version(
-    post_autosave.workspace_id, post_autosave.post_id, post_autosave.expected_version, post_autosave.snapshot,
-    post_autosave.snapshot_hash, 'autosave') AS w;
+  locked := app.approval_lock_open(post_autosave.workspace_id, post_autosave.post_id);
+  SELECT w.* INTO written FROM app.post_write_version(post_autosave.workspace_id, post_autosave.post_id,
+    post_autosave.expected_version, post_autosave.snapshot, post_autosave.snapshot_hash, 'autosave') AS w;
+  IF written.outcome = 'ok' THEN
+    PERFORM app.approval_edit_supersede(post_autosave.workspace_id, post_autosave.post_id, locked);
+  END IF;
+  RETURN QUERY SELECT written.outcome, written.version_id, written.pending_changes;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2386,6 +2392,54 @@ $$;
 
 ALTER FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) OWNER TO shoutory_definer;
 
+-- The targets an edit of a published post changes. Every target of the post has to be named, so none is left out
+-- unnoticed. It takes the edit's locks and keeps them: approval changes live text without moving the version.
+CREATE FUNCTION app.post_changed_targets(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb) RETURNS TABLE(channel_id uuid, locale text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  current_id uuid;
+  locked uuid[];
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_edit', true);
+  PERFORM app.media_caller(post_changed_targets.workspace_id, 3, false);
+  locked := app.approval_lock_open(post_changed_targets.workspace_id, post_changed_targets.post_id);
+  SELECT p.current_version_id INTO current_id FROM app.posts AS p
+    WHERE p.workspace_id = post_changed_targets.workspace_id AND p.id = post_changed_targets.post_id
+      AND p.deleted_at IS NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM app.approval_require_locked(post_changed_targets.workspace_id, post_changed_targets.post_id, locked);
+  -- A stale caller gets no row; the write that follows reports the newer version.
+  IF current_id IS NOT DISTINCT FROM post_changed_targets.expected_version THEN
+    PERFORM 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = post_changed_targets.workspace_id AND v.post_id = post_changed_targets.post_id
+      ORDER BY v.id FOR NO KEY UPDATE;
+    IF EXISTS (SELECT 1 FROM app.post_variants AS v
+        WHERE v.workspace_id = post_changed_targets.workspace_id AND v.post_id = post_changed_targets.post_id
+          AND NOT EXISTS (SELECT 1
+            FROM jsonb_array_elements(post_changed_targets.snapshot -> 'draft' -> 'variants') AS e (value)
+            WHERE (e.value ->> 'channel_id')::uuid = v.channel_id
+              AND e.value ->> 'locale' IS NOT DISTINCT FROM v.locale)) THEN
+      RAISE EXCEPTION 'post: targets_missing' USING ERRCODE = 'SH409';
+    END IF;
+    RETURN QUERY SELECT v.channel_id, v.locale
+      FROM jsonb_array_elements(post_changed_targets.snapshot -> 'draft' -> 'variants') AS e (value)
+      JOIN app.post_variants AS v ON v.workspace_id = post_changed_targets.workspace_id
+        AND v.post_id = post_changed_targets.post_id AND v.channel_id = (e.value ->> 'channel_id')::uuid
+        AND v.locale IS NOT DISTINCT FROM (e.value ->> 'locale')
+      WHERE app.post_variant_body(e.value) IS DISTINCT FROM app.post_variant_stored(v.workspace_id, v.id);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.post_changed_targets(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea) RETURNS TABLE(outcome text, version_id uuid, operation_ids uuid[], approval_request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -2404,6 +2458,7 @@ DECLARE
   locked uuid[];
   covered boolean;
   changed uuid[] := '{}';
+  differing jsonb;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_edit', true);
   PERFORM app.media_caller(post_edit.workspace_id, 3, false);
@@ -2418,6 +2473,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
+  PERFORM app.approval_require_locked(post_edit.workspace_id, post_edit.post_id, locked);
   IF current_id IS DISTINCT FROM post_edit.expected_version THEN
     outcome := 'stale'; version_id := current_id; operation_ids := '{}'; approval_request_id := NULL;
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -2428,8 +2484,8 @@ BEGIN
     RAISE EXCEPTION 'post: post_archived' USING ERRCODE = 'SH409';
   END IF;
   covered := app.approval_coverage(post_edit.workspace_id, post_edit.post_id, 'edit', who) <> 'none';
-  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = post_edit.workspace_id AND v.post_id = post_edit.post_id
-    ORDER BY v.id FOR NO KEY UPDATE;
+  SELECT coalesce(jsonb_agg(to_jsonb(d)), '[]') INTO differing FROM app.post_changed_targets(post_edit.workspace_id,
+    post_edit.post_id, post_edit.expected_version, post_edit.snapshot) AS d;
   INSERT INTO app.post_versions (id, workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
     SELECT new_version, post_edit.workspace_id, post_edit.post_id, coalesce(max(v.version_no), 0) + 1, 'save',
       post_edit.snapshot, post_edit.snapshot_hash, who
@@ -2439,7 +2495,7 @@ BEGIN
     SELECT v.id, v.channel_id, c.provider_id, v.published_at, v.schedule_state, v.presence, e.value AS element,
         EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
           AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')) AS busy,
-        app.post_variant_body(e.value) IS DISTINCT FROM app.post_variant_stored(v.workspace_id, v.id) AS changed
+        differing @> jsonb_build_array(jsonb_build_object('channel_id', v.channel_id, 'locale', v.locale)) AS changed
       FROM jsonb_array_elements(post_edit.snapshot -> 'draft' -> 'variants') AS e (value)
       JOIN app.post_variants AS v ON v.workspace_id = post_edit.workspace_id AND v.post_id = post_edit.post_id
         AND v.channel_id = (e.value ->> 'channel_id')::uuid AND v.locale IS NOT DISTINCT FROM (e.value ->> 'locale')
@@ -2449,6 +2505,8 @@ BEGIN
     matched := matched + 1;
     IF r.busy OR r.schedule_state IN ('held', 'in_progress') THEN
       RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
+    ELSIF NOT r.changed THEN
+      CONTINUE;
     ELSIF r.published_at IS NULL OR r.presence <> 'present' THEN
       RAISE EXCEPTION 'post: not_published' USING ERRCODE = 'SH409';
     END IF;
@@ -2459,9 +2517,6 @@ BEGIN
     window_secs := (post_edit.providers -> r.provider_id ->> 'edit_window_seconds')::integer;
     IF window_secs IS NOT NULL AND clock_timestamp() > r.published_at + make_interval(secs => window_secs) THEN
       RAISE EXCEPTION 'post: edit_window_closed' USING ERRCODE = 'SH409';
-    END IF;
-    IF NOT r.changed THEN
-      CONTINUE;
     END IF;
     changed := changed || r.id;
     IF NOT covered THEN
@@ -2479,13 +2534,15 @@ BEGIN
     RAISE EXCEPTION 'post: the draft changes nothing' USING ERRCODE = '22023';
   END IF;
   IF covered THEN
-    PERFORM app.approval_supersede(post_edit.workspace_id, post_edit.post_id, locked, 'superseded_by_new_version',
-      'edit');
+    PERFORM app.approval_edit_supersede(post_edit.workspace_id, post_edit.post_id, locked);
     PERFORM app.approval_revoke_live(post_edit.workspace_id, changed, 'edit', 'resubmitted');
     approval_request_id := app.approval_submit(post_edit.workspace_id, post_edit.post_id, new_version, 'edit',
       changed, who);
     outcome := 'needs_approval';
   ELSE
+    -- A change that applies at once ends any waiting edit, whoever asked: approving it would send older text.
+    PERFORM app.approval_supersede(post_edit.workspace_id, post_edit.post_id, locked, 'superseded_by_new_version',
+      'edit');
     UPDATE app.posts AS p SET current_version_id = new_version, updated_at = clock_timestamp()
       WHERE p.workspace_id = post_edit.workspace_id AND p.id = post_edit.post_id;
   END IF;
@@ -2715,6 +2772,8 @@ CREATE FUNCTION app.post_restore(workspace_id uuid, post_id uuid, expected_versi
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   old record;
+  locked uuid[];
+  written record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_restore', true);
   PERFORM app.media_caller(post_restore.workspace_id, 3, false);
@@ -2725,9 +2784,13 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
-  RETURN QUERY SELECT w.outcome, w.version_id, w.pending_changes FROM app.post_write_version(
-    post_restore.workspace_id, post_restore.post_id, post_restore.expected_version, old.snapshot, old.snapshot_hash,
-    'save') AS w;
+  locked := app.approval_lock_open(post_restore.workspace_id, post_restore.post_id);
+  SELECT w.* INTO written FROM app.post_write_version(post_restore.workspace_id, post_restore.post_id,
+    post_restore.expected_version, old.snapshot, old.snapshot_hash, 'save') AS w;
+  IF written.outcome = 'ok' THEN
+    PERFORM app.approval_edit_supersede(post_restore.workspace_id, post_restore.post_id, locked);
+  END IF;
+  RETURN QUERY SELECT written.outcome, written.version_id, written.pending_changes;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2740,11 +2803,18 @@ CREATE FUNCTION app.post_save(workspace_id uuid, post_id uuid, expected_version 
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
+  locked uuid[];
+  written record;
 BEGIN
   PERFORM set_config('app.job_purpose', 'post_save', true);
   PERFORM app.media_caller(post_save.workspace_id, 3, false);
-  RETURN QUERY SELECT w.outcome, w.version_id, w.pending_changes FROM app.post_write_version(post_save.workspace_id,
-    post_save.post_id, post_save.expected_version, post_save.snapshot, post_save.snapshot_hash, 'save') AS w;
+  locked := app.approval_lock_open(post_save.workspace_id, post_save.post_id);
+  SELECT w.* INTO written FROM app.post_write_version(post_save.workspace_id, post_save.post_id,
+    post_save.expected_version, post_save.snapshot, post_save.snapshot_hash, 'save') AS w;
+  IF written.outcome = 'ok' THEN
+    PERFORM app.approval_edit_supersede(post_save.workspace_id, post_save.post_id, locked);
+  END IF;
+  RETURN QUERY SELECT written.outcome, written.version_id, written.pending_changes;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -5930,6 +6000,9 @@ GRANT ALL ON FUNCTION app.post_delete(workspace_id uuid, post_id uuid, expected_
 
 REVOKE ALL ON FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.post_changed_targets(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_changed_targets(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_edit(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, providers jsonb, request_id text, ip_hmac bytea) TO shoutory_app;

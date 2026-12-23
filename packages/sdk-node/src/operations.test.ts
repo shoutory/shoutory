@@ -40,8 +40,8 @@ const callable = operations.filter(({ path, method }) => !(method === "PUT" && B
 
 const NAMES =
   `getMe getAgentBudget decideApprovalRequest listChannels getChannel updateChannel createMedia getMedia
-  completeMedia uploadMediaOriginal listMediaParts createMediaPartUrls uploadMediaPart listPosts createPost
-  validatePost getPost updatePost deletePost publishPost schedulePost unschedulePost resumeThread listRequests
+  completeMedia uploadMediaOriginal listMediaParts createMediaPartUrls uploadMediaPart importMedia listPosts createPost
+  validatePost getPost updatePost deletePost publishPost editPublishedPost schedulePost unschedulePost resumeThread listRequests
   listWebhookEndpoints createWebhookEndpoint getWebhookEndpoint updateWebhookEndpoint deleteWebhookEndpoint
   listWebhookDeliveries redeliverWebhook rotateWebhookSecret testWebhookEndpoint listWebhookEventTypes`.split(
     /\s+/,

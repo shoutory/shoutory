@@ -18,6 +18,9 @@ Every operation of the API document is a method that takes one object: `createPo
 `getPost({ workspace_id, post_id })`. `upload(target, bytes)` sends a file's bytes to the address a register or
 part-URL call answered. `if_match` takes the bare version number.
 
+One attempt has 30 seconds, or the client's `timeoutMs`. `importMedia` has 90 seconds whatever the client's limit
+is, because the server may take a minute to fetch the file; `timeoutMs` given with the call replaces it.
+
 ## Retries and failures
 
 A call is tried at most three times, with the same idempotency key, and only where repeating is safe. Every failure

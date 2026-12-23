@@ -23,6 +23,10 @@ export interface McpDeps {
   /** The keyed digest an audit row keeps of the caller's address. */
   readonly ipHmac: (address: string) => Buffer;
   readonly now: () => Date;
+  /** False when the server runs without the import of media from an address. */
+  readonly imports: boolean;
+  /** The origins of this server and of its storage, whose files are named by id and never fetched. */
+  readonly ownOrigins: readonly string[];
 }
 
 const REFUSAL_CODE: Readonly<Record<string, ErrorCode>> = {
@@ -234,7 +238,14 @@ export class Call {
   async once(
     key: ResolvedKey,
     workspaceId: string,
-    spec: { name: string; input: string; callKey: string; fallback: boolean },
+    spec: {
+      name: string;
+      input: string;
+      callKey: string;
+      fallback: boolean;
+      /** Which answers are stored for replay; by default only a final one. */
+      keep?: (made: Record<string, unknown>) => boolean;
+    },
     make: () => Promise<Record<string, unknown>>,
   ): Promise<Record<string, unknown>> {
     const hash = createHash("sha256").update(spec.input).digest();
@@ -260,7 +271,7 @@ export class Call {
     try {
       const made = await make();
       // Only a final answer is kept for replay; a refused or partial one frees its name, so a retry runs again.
-      if (isFinal(made)) {
+      if ((spec.keep ?? isFinal)(made)) {
         await this.finish(key, workspaceId, spec.name, hash, begun.holder, { ...made, by_key: spec.callKey });
       } else {
         await this.release(key, workspaceId, spec.name, begun.holder);

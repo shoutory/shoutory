@@ -11,7 +11,9 @@ import { offlineApp } from "../support/offline-app.js";
 const ITEM = z.object({ id: z.string(), title: z.string() });
 // Routes that need a collaborator are registered only when it is given, so the document app gives them all.
 const webhooks = { fetch: () => Promise.reject(new Error("unused")), lookup: () => Promise.resolve([]) };
-const documentApp = () => offlineApp({ storage: createFsDriver(tmpdir()), webhooks });
+// The import route exists only with a fetch; the document never runs it.
+const mediaImportFetch = () => Promise.reject(new Error("the document fetches nothing"));
+const documentApp = () => offlineApp({ storage: createFsDriver(tmpdir()), webhooks, mediaImportFetch });
 
 // Regenerate the checked-in file with `pnpm --filter @shoutory/api openapi:write` after a deliberate change.
 describe("the public API document", () => {

@@ -46,6 +46,8 @@ export async function startWorld(
     originPolicy?: FixtureOptions["originPolicy"];
     webhooks?: FixtureOptions["webhooks"];
     publicOrigin?: string;
+    mediaImportFetch?: FixtureOptions["mediaImportFetch"];
+    presigner?: FixtureOptions["presigner"];
   } = {},
 ): Promise<World> {
   const channelManifest = o.plainLinkCounting
@@ -59,6 +61,8 @@ export async function startWorld(
     ...(o.multipart ? { multipart: o.multipart } : {}),
     ...(o.webhooks ? { webhooks: o.webhooks } : {}),
     ...(o.publicOrigin ? { publicOrigin: o.publicOrigin } : {}),
+    ...(o.mediaImportFetch ? { mediaImportFetch: o.mediaImportFetch } : {}),
+    ...(o.presigner ? { presigner: o.presigner } : {}),
     channels: {
       providers: {
         fixture_oauth: {

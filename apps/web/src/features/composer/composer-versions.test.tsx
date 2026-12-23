@@ -116,6 +116,16 @@ describe("version history", () => {
     expect(byId("version-failure")?.textContent).toContain("Nothing was changed");
     expect(field("composer-base").value).toBe("Current words");
   });
+
+  it("a restore refused for a waiting change says the way out", async () => {
+    await open({ restore: () => refusal("conflict", 409, { reason: "request_already_open" }) });
+    await click(allById("version-restore")[1] as HTMLElement);
+    await settle();
+    expect(byId("version-failure")?.textContent).toContain("already waiting for approval");
+    expect(byId("version-failure")?.textContent).toContain(
+      "Withdraw it, or have it decided, then try again.",
+    );
+  });
 });
 
 describe("the cursor of the version list", () => {

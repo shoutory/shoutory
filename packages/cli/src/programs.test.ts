@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { removeDirectory, temporaryDirectory } from "../test/support/fakes.js";
 import { lockDownDirectory, openBrowser, runProgram, type System } from "./programs.js";
 
 const address = "https://example.test/device";
@@ -15,6 +18,47 @@ function recording(platform: NodeJS.Platform, stdout = "") {
   };
   return { system, calls };
 }
+
+// A program nobody waits for has no output to read, so it leaves what it saw in a file.
+async function seenDetached(): Promise<string> {
+  const folder = await temporaryDirectory();
+  const file = join(folder, "seen");
+  const script = "require('node:fs').writeFileSync(process.argv[1], process.env.SHOUTORY_API_KEY ?? 'none')";
+  try {
+    await runProgram(process.execPath, ["-e", script, file], { detached: true });
+    return await vi.waitFor(
+      async () => {
+        const seen = await readFile(file, "utf8");
+        expect(seen).not.toBe("");
+        return seen;
+      },
+      { timeout: 10_000 },
+    );
+  } finally {
+    await removeDirectory(folder);
+  }
+}
+
+const seenAnswered = async () => {
+  const script = "process.stdout.write(process.env.SHOUTORY_API_KEY ?? 'none')";
+  return (await runProgram(process.execPath, ["-e", script])).stdout;
+};
+
+describe("S a key from the environment and another program", () => {
+  it.each([
+    ["waited for", seenAnswered],
+    ["only started", seenDetached],
+  ])("S is not inherited by a program that is %s", async (_name, seen) => {
+    const before = process.env.SHOUTORY_API_KEY;
+    process.env.SHOUTORY_API_KEY = "shy_envkey1";
+    try {
+      await expect(seen()).resolves.toBe("none");
+    } finally {
+      if (before === undefined) delete process.env.SHOUTORY_API_KEY;
+      else process.env.SHOUTORY_API_KEY = before;
+    }
+  });
+});
 
 describe("running another program", () => {
   it("takes only a full path", async () => {

@@ -69,6 +69,9 @@ class Recorder:
         if reply == "hang":
             time.sleep(1.5)
             return
+        if reply == "late":
+            time.sleep(0.6)
+            reply = OK
         if reply in ("drip", "cut chunked"):
             self.stream(handler, reply)
             return
@@ -521,6 +524,15 @@ class TheTimeLimit(Case):
         post = {"workspace_id": "w1", "post_id": "p1", "if_match": "1", "body": {}}
         error = self.failure(lambda: made.update_post(**post, timeout=0.3))
         self.assertLess(time.monotonic() - started, 1.2)
+        self.assertEqual(error.outcome, "unknown")
+
+    def test_an_import_waits_past_the_clients_limit_unless_the_call_gives_one(self):
+        server = Recorder(self, "late")
+        made = client(server.url, timeout=0.2)
+        given = {"workspace_id": "w1", "body": {"url": "https://example.test/a.png"}}
+        made.import_media(**given)
+        self.assertEqual(len(server.seen), 1)
+        error = self.failure(lambda: made.import_media(**given, timeout=0.2))
         self.assertEqual(error.outcome, "unknown")
 
     def test_a_connection_made_after_the_limit_sends_nothing(self):

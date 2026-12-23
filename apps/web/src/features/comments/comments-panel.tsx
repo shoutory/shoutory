@@ -11,6 +11,7 @@ import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
+import { openRequestWords } from "../posts/post-words";
 import { CommentButton } from "./comment-compose";
 import { type Comment, canApply, commentList, type Visibility } from "./comment-data";
 
@@ -98,8 +99,10 @@ function Failure({ error }: { error: ApiError }) {
     <ErrorPanel
       focusOnMount
       error={error}
-      what={<Trans id="comments.act.failed.what">We could not do that</Trans>}
-      meaning={meaning}
+      {...(openRequestWords(error) ?? {
+        what: <Trans id="comments.act.failed.what">We could not do that</Trans>,
+        meaning,
+      })}
     />
   );
 }

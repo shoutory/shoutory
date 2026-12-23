@@ -10,6 +10,7 @@ import { processAsset } from "../../src/jobs/media/pipeline.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
 import { png } from "../support/images.js";
+import { type Minted, mintKey } from "../support/public-posts-world.js";
 import {
   addWorkspaceMember,
   seedFilledWorkspace,
@@ -28,6 +29,7 @@ let fx: Fixture;
 let dir: string;
 let storage: ReturnType<typeof createFsDriver>;
 let ws: string;
+let org: string;
 let other: string;
 let server: Server;
 let port = 0;
@@ -75,7 +77,8 @@ beforeAll(async () => {
   storage = createFsDriver(dir);
   fx = await startFixture({ storage, mediaImportFetch: fetchOf, mediaWorkspaceMaxBytes: CAP });
   const founder = await signedUser(fx, "import-org");
-  ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  org = await seedOrganization(fx, founder.id);
+  ws = await seedWorkspace(fx, org);
   for (const name of [...SEATS, "outsider", "foreign"]) users[name] = await signedUser(fx, `import-${name}`);
   for (const seat of SEATS) await addWorkspaceMember(fx, ws, user(seat).id, seat);
   other = await seedWorkspace(fx, await seedOrganization(fx, user("foreign").id));
@@ -357,6 +360,119 @@ describe("who may import, and into which workspace (floor)", () => {
     ];
     for (const [who, answer, status] of refused) expect(answer.status, who).toBe(status);
     await expectNothing(before);
+  });
+});
+
+const KEY_REFUSED: [string, () => OperatorPolicy, () => string, string, number][] = [
+  [
+    "a private address",
+    () => policy({ allow: [] }),
+    () => `http://10.0.0.5:${port}/a.png`,
+    "address_not_allowed",
+    0,
+  ],
+  [
+    "a link-local address",
+    () => policy({ allow: [] }),
+    () => `http://169.254.10.10:${port}/a.png`,
+    "address_not_allowed",
+    0,
+  ],
+  [
+    "an address that is not https",
+    () => policy({ schemes: ["https:"] }),
+    () => at("/a.png"),
+    "address_not_allowed",
+    0,
+  ],
+  ["a redirect to the metadata address", () => policy(), () => at("/hop"), "address_not_allowed", 1],
+  ["a body over the size limit", () => policy(), () => at("/big.png"), "too_large", 1],
+  ["a page that claims to be an image", () => policy(), () => at("/page.png"), "unsupported_type", 1],
+];
+
+function serveRefused() {
+  routes.set("/hop", (_req, res) => {
+    res.writeHead(302, { location: `http://169.254.169.254:${port}/latest/meta-data/` });
+    res.end();
+  });
+  routes.set("/big.png", (_req, res) => {
+    res.writeHead(200, { "content-type": "image/png", "content-length": String(64 * MIB + 1) });
+    res.flushHeaders();
+    res.on("error", () => undefined);
+  });
+  serve("/page.png", "<html><body>not an image</body></html>");
+}
+
+describe("S a key imports by address through the same guard (floor)", () => {
+  let writer: Minted;
+  let reader: Minted;
+  beforeAll(async () => {
+    const holder = { fx, org, ws, owner: user("owner") };
+    writer = await mintKey(holder, ["drafts:create"]);
+    reader = await mintKey(holder, ["posts:read"]);
+  });
+  let sent = 0;
+  const byKey = (k: Minted, url: string, workspace = ws) =>
+    fx.request(`${base(workspace)}/import`, {
+      method: "POST",
+      keyless: true,
+      headers: { authorization: `Bearer ${k.key}`, "idempotency-key": `import-by-key-${++sent}` },
+      body: { url },
+    });
+
+  it("S a key with drafts:create imports an image", async () => {
+    serve("/keyed.png", await png(14, 14));
+    expect((await byKey(writer, at("/keyed.png"))).status).toBe(201);
+    expectNoSession();
+  });
+
+  it.each(KEY_REFUSED)(
+    "S by key, %s is refused and nothing is stored",
+    async (_row, policyOf, urlOf, reason, hits) => {
+      serveRefused();
+      operator = policyOf();
+      const before = await snapshot();
+      expect(await refusal(await byKey(writer, urlOf()))).toEqual([422, "unprocessable_content", reason]);
+      await expectNothing(before, hits);
+    },
+  );
+
+  it("S a key without drafts:create, and another workspace, reach nothing", async () => {
+    serve("/a.png", await png());
+    const before = await snapshot();
+    expect((await byKey(reader, at("/a.png"))).status).toBe(403);
+    expect((await byKey(writer, at("/a.png"), other)).status).toBe(404);
+    await expectNothing(before);
+  });
+});
+
+describe("the permission check of an import writes nothing", () => {
+  it("answers a refused import afresh when its Idempotency-Key is sent again", async () => {
+    const writer = await mintKey({ fx, org, ws, owner: user("owner") }, ["drafts:create"]);
+    const again = () =>
+      fx.request(`${base(ws)}/import`, {
+        method: "POST",
+        keyless: true,
+        headers: { authorization: `Bearer ${writer.key}`, "idempotency-key": "import-again-1" },
+        body: { url: at("/later.png") },
+      });
+    expect(await refusal(await again())).toEqual([422, "unprocessable_content", "fetch_failed"]);
+    serve("/later.png", await png(15, 15));
+    expect((await again()).status).toBe(201);
+  });
+
+  it("refuses an import into an archived workspace before anything is fetched", async () => {
+    serve("/shut.png", await png());
+    const before = await snapshot();
+    const archive = (at: string) =>
+      fx.admin((a) => a.query(`UPDATE app.workspaces SET archived_at = ${at} WHERE id = $1`, [ws]));
+    await archive("now()");
+    try {
+      expect((await importUrl(user("editor"), at("/shut.png"))).status).toBe(409);
+      await expectNothing(before);
+    } finally {
+      await archive("NULL");
+    }
   });
 });
 

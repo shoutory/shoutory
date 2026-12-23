@@ -1449,6 +1449,8 @@ const DEFINERS: Definer[] = [
     args: "p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text",
     callers: [],
   },
+  { name: "approval_edit_supersede", args: "p_ws uuid, p_post uuid, p_locked uuid[]", callers: [] },
+  { name: "approval_require_locked", args: "p_ws uuid, p_post uuid, p_locked uuid[]", callers: [] },
   {
     name: "approval_revoke_live",
     args: "p_ws uuid, p_variants uuid[], p_kind text, p_reason text",
@@ -1472,6 +1474,11 @@ const DEFINERS: Definer[] = [
   {
     name: "post_reschedule",
     args: "p_ws uuid, p_variant uuid, p_args jsonb",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "post_changed_targets",
+    args: "workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb",
     callers: ["shoutory_app"],
   },
   {

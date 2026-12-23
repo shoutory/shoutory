@@ -173,6 +173,15 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 
 - `apps/api` now declares `zod` 4.6.7 too: its route schemas are `z.strictObject`. The card above holds the evaluation.
 
+## jsonc-parser 3.3.1
+
+- Used for: `shoutory-cli mcp connect` (`packages/cli`) reads and edits the JSON settings files of AI clients, which may
+  hold comments and trailing commas, changing only the lines of its own entry.
+- Licence: MIT. Published 2024-06-24, more than 14 days before adoption. No runtime dependencies. Maintained by
+  Microsoft, repository `microsoft/node-jsonc-parser`.
+- Advisories: none listed for this version by OSV on 2026-12-23.
+- Rejected: parsing with `JSON.parse` and writing the file again (refuses comments and rewrites every line).
+
 ## smol-toml 1.9.1
 
 - Used for: `shoutory-cli mcp connect` (`packages/cli`) reads Codex's `config.toml` before and after it edits its own

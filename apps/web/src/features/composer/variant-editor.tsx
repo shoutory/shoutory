@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
@@ -11,6 +11,7 @@ import {
   type Doc,
   hasRecord,
   type Issue,
+  isLive,
   type PostType,
   type Provider,
   postTypesOf,
@@ -148,9 +149,18 @@ function LanguageRow({ variant, props }: { variant: VariantDoc; props: EditorPro
   const target = props.targets.find(
     (one) => variantKey({ channelId: one.channel_id, locale: one.locale }) === key,
   );
-  const language = { variant, doc, onDoc, onTab, readOnly };
+  const fixedId = useId();
+  const fixed = isLive(props.targets) ? fixedId : null;
+  const language = { variant, doc, onDoc, onTab, readOnly, fixed };
   return (
     <>
+      {fixed === null ? null : (
+        <p id={fixed} className="text-sm text-text-muted" data-testid="languages-fixed">
+          <Trans id="composer.language.live">
+            Languages cannot be added, removed or changed, because this post is already live.
+          </Trans>
+        </p>
+      )}
       <VariantLanguage
         {...language}
         locked={target !== undefined && hasRecord(target)}
@@ -162,6 +172,7 @@ function LanguageRow({ variant, props }: { variant: VariantDoc; props: EditorPro
         doc={doc}
         target={target}
         readOnly={readOnly}
+        fixed={fixed}
         onRemove={() => props.onRemoveLanguage(key)}
       />
     </>

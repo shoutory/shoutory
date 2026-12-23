@@ -18,35 +18,9 @@ import {
 } from "../support/approval-seed.js";
 import { keySeat } from "../support/key-seed.js";
 import { U } from "../support/members-seed.js";
+import { publishTarget } from "../support/published-seed.js";
 
 const t = approvalDb();
-
-// Settles a target as published, with one published operation per part.
-async function publishTarget(
-  client: Client,
-  o: { ws: string; post: string; version: string; variant: string; channel: string; parts: number },
-) {
-  await client.query("BEGIN");
-  await client.query("SET LOCAL session_replication_role = replica");
-  await client.query(
-    `UPDATE app.post_variants SET schedule_state = 'settled', presence = 'present', external_id = 'remote-1',
-       published_at = now() - interval '5 minutes' WHERE id = $1`,
-    [o.variant],
-  );
-  await client.query("UPDATE app.posts SET status = 'published' WHERE id = $1", [o.post]);
-  for (let part = 0; part < o.parts; part++) {
-    await client.query(
-      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
-         last_actor, due_at, next_attempt_at, lateness_deadline, idempotency_marker, frozen_version_id,
-         frozen_snapshot_hash, requested_by, lease_seconds, fencing_token, part_index)
-       VALUES ($1, $2, $3, 'approval-floor', 'publish.approval-floor', 'publish', 'published', 'confirmed', 'S',
-         now() - interval '2 minutes', now() - interval '1 minute', now() + interval '2 hours', $4, $5,
-         decode(repeat('ab', 32), 'hex'), $6, 60, 1, $7)`,
-      [o.ws, o.variant, o.channel, `pub-${randomBytes(6).toString("hex")}`, o.version, U.editor, part],
-    );
-  }
-  await client.query("COMMIT");
-}
 
 // A published post of an editor under a policy; `deletes` says whether the policy asks approval for deletes.
 async function publishedPost(deletes: boolean, parts = 1, marked = true) {
@@ -70,11 +44,15 @@ type Published = Awaited<ReturnType<typeof publishedPost>>;
 
 const EDIT = "SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)";
 const DELETE = "SELECT * FROM app.post_delete($1, $2, $3, NULL::uuid[], $4::jsonb, $5, $6)";
-const editArgs = (p: Published, text: string, facts: string) => [
+const element = (channel_id: string, text: string) => ({ channel_id, post_type: "text", text });
+// Every target of the post has to be named; the others stay as they are.
+const editArgs = (p: Published, text: string, facts: string, others: string[] = []) => [
   p.ws,
   p.post,
   p.version,
-  JSON.stringify({ draft: { variants: [{ channel_id: p.channel, post_type: "text", text }] } }),
+  JSON.stringify({
+    draft: { variants: [element(p.channel, text), ...others.map((channel) => element(channel, ""))] },
+  }),
   randomBytes(32),
   facts,
   requestId(),
@@ -170,6 +148,7 @@ async function approvedBudget(
     .rows[0].current_version_id as string;
   const planted = { post, version, variants: [variant], channels: [channel] };
   await plantRequest(client, ws, { planted, ...made, kind: "budget", state: "approved" });
+  return channel;
 }
 
 // A published post as the row describes it, not yet settled.
@@ -210,20 +189,20 @@ async function changed(row: Change) {
       channel: planted.channels[0] as string,
     };
     await publishTarget(client, { ...target, parts: 1 });
-    if (row.budget) await approvedBudget(client, ws, planted.post, made);
+    const others = row.budget ? [await approvedBudget(client, ws, planted.post, made)] : [];
     if (row.asker === "marked" || row.asker === "agent of marked")
       await markNeedsApproval(client, ws, U.editor);
-    return { target, key: asker.key };
+    return { target, others, key: asker.key };
   });
 }
 
 describe("a change to a published post waits by who asks and who wrote it, and every wait has a request", () => {
   it.each(CHANGES)("$act by $asker of $post post, policy $policy: waits is $waits", async (row) => {
-    const { target, key } = await changed(row);
+    const { target, others, key } = await changed(row);
     const ctx = key ? keySeat(key, target.ws) : seat(U.editor, target.ws);
     const answer =
       row.act === "edit"
-        ? await t.exec(ctx, EDIT, editArgs(target, "a changed text", FACTS))
+        ? await t.exec(ctx, EDIT, editArgs(target, "a changed text", FACTS, others))
         : await t.exec(ctx, DELETE, deleteArgs(target, FACTS));
     expect(answer.error).toBeUndefined();
     const open = await t.rows(

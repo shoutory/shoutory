@@ -108,11 +108,12 @@ export const EDIT = { workspace: "workspace_id", permission: "posts.edit" } as c
 // Each call is its own short scoped transaction, so the handler may call outside the database between them (no
 // external call inside a transaction).
 // On an idempotent route, the call marked `answer` is the last write: its result is the answer of the request, and the
-// request's key is finished in that call's transaction.
+// request's key is finished in that call's transaction. A write call that only asks whether the caller may write is
+// marked `writesNothing`, so a later refusal gives the key back.
 export type Scoped = <T>(
   write: boolean,
   run: (tx: TenantTx, scope: AuthorizedScope) => Promise<T>,
-  options?: { readonly answer: true },
+  options?: { readonly answer?: true; readonly writesNothing?: true },
 ) => Promise<T>;
 
 export interface RegisteredRoute {
@@ -132,6 +133,7 @@ export interface RegisteredRoute {
   readonly documentPath: string;
   /** The route reads these headers, which the document lists as parameters. */
   readonly headers: readonly ("Idempotency-Key" | "If-Match")[];
+  readonly optionalIfMatch?: true;
   readonly deprecation?: Deprecation;
 }
 
@@ -237,8 +239,11 @@ export interface RouteSpec<
   readonly idempotent?: "store" | "no_answer";
   /** A public POST or DELETE that changes nothing (a validation call) says so; any other one must be `idempotent`. */
   readonly effect?: false;
-  /** The route requires `If-Match`, which the document lists as a header parameter. */
-  readonly ifMatch?: true;
+  /**
+   * The route requires `If-Match`, which the document lists as a header parameter; `optional` is a route that compares
+   * it only when it is sent.
+   */
+  readonly ifMatch?: true | "optional";
   /** The success answers besides `status`, which the document describes: `204` has no body, `200` has the output. */
   readonly responses?: Readonly<Partial<Record<200 | 204, string>>>;
   /** A call with a bucket of its own, spent after the principal's: it is the one thing that spends it. */
@@ -794,7 +799,7 @@ function runKeyed(
                 if (options?.answer) await finish(tx, answer(made));
                 return made;
               });
-              if (write) committed();
+              if (write && !options?.writesNothing) committed();
               return value;
             };
             return Promise.resolve(
@@ -1057,6 +1062,7 @@ export function defineRoute<
     publicApi: spec.publicApi === true,
     documentPath: spec.path,
     headers: headersOf(spec as never),
+    ...(spec.ifMatch === "optional" ? { optionalIfMatch: true } : {}),
     ...(spec.deprecation ? { deprecation: spec.deprecation } : {}),
   });
 }

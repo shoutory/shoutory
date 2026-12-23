@@ -106,7 +106,10 @@ function buildServer(call: Call, endpoint: Endpoint): McpServer {
         inputSchema: advertised(def.input, "input"),
         outputSchema: advertised(def.output, "output"),
         annotations: def.annotations,
-        _meta: { securitySchemes: [{ type: "oauth2", scopes: [def.scope] }] },
+        _meta: {
+          securitySchemes: [{ type: "oauth2", scopes: [def.scope] }],
+          ...(def.fileParams ? { "openai/fileParams": def.fileParams } : {}),
+        },
       },
       (args: unknown) => runTool(def, args, call, endpoint),
     );

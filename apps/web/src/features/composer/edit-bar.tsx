@@ -7,19 +7,53 @@ import { type ApiError, keyedPost } from "../../http/client";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
-import { type Doc, type Issue, substitute, type Target, toDraft } from "./composer-data";
+import { type Doc, type Issue, substitute, type Target, toDraft, variantKey } from "./composer-data";
 import { useValues } from "./helpers/variables-context";
 import { PublishRefusal } from "./publish-refusal";
 
-const answerSchema = z.object({ id: z.string(), operation_ids: z.array(z.string()) });
+const answerSchema = z.object({
+  id: z.string(),
+  operation_ids: z.array(z.string()),
+  outcome: z.string().optional(),
+});
 
-// Only the channels that list an edit are sent: the server refuses an edit that names any other channel of the post.
-function editableDraft(doc: Doc, targets: readonly Target[]) {
-  const editable = new Set(
-    targets.filter((target) => target.actions.includes("edit")).map((target) => target.channel_id),
+const keyOf = (channelId: string, locale: string | null | undefined) =>
+  variantKey({ channelId: channelId.toLowerCase(), locale: locale ?? null });
+
+const editableKeys = (targets: readonly Target[]) =>
+  new Set(
+    targets
+      .filter((target) => target.actions.includes("edit"))
+      .map((target) => keyOf(target.channel_id, target.locale)),
   );
-  const draft = toDraft(doc);
-  return { variants: draft.variants.filter((variant) => editable.has(variant.channel_id.toLowerCase())) };
+
+// The server refuses an edit that leaves a target out, so each one is sent. One that lists no edit goes as it was
+// loaded, so the shared text and the variables cannot change it.
+function editDraft(shown: Doc, loaded: Doc, editable: ReadonlySet<string>) {
+  const now = new Map(toDraft(shown).variants.map((one) => [keyOf(one.channel_id, one.locale), one]));
+  const variants = toDraft(loaded).variants.map((one) => {
+    const key = keyOf(one.channel_id, one.locale);
+    return (editable.has(key) ? now.get(key) : undefined) ?? one;
+  });
+  return { variants };
+}
+
+// What would be sent, whether it differs from what was loaded, and how many checks stand in the way.
+function useEdit(props: EditProps) {
+  const values = useValues();
+  const editable = editableKeys(props.targets);
+  const draftOf = (doc: Doc) => editDraft(doc, props.loaded, editable);
+  const channels = new Set(
+    props.targets
+      .filter((target) => target.actions.includes("edit"))
+      .map((target) => target.channel_id.toLowerCase()),
+  );
+  return {
+    // The checks ran on the text with its variables written in, so that is the text the edit sends.
+    sending: draftOf(substitute(props.doc, values)),
+    changed: JSON.stringify(draftOf(props.doc)) !== JSON.stringify(draftOf(props.loaded)),
+    blocking: props.issues.filter((issue) => channels.has(issue.channelId.toLowerCase())).length,
+  };
 }
 
 export interface EditProps {
@@ -35,20 +69,40 @@ export interface EditProps {
   onReload: () => void;
 }
 
+// Queued for the channels, or held until an approver agrees; nothing before an answer.
+type Sent = "queued" | "waiting" | null;
+
+function Answer({ sent, open }: { sent: Sent; open: () => void }) {
+  if (sent === null) return null;
+  return (
+    <Banner tone="info" announce={false}>
+      <div
+        data-testid={sent === "waiting" ? "edit-waiting" : "edit-sent"}
+        className="flex flex-wrap items-center gap-3"
+      >
+        {sent === "waiting" ? (
+          <Trans id="composer.edit.waiting">
+            Waiting for approval. The post stays as it was until an approver agrees.
+          </Trans>
+        ) : (
+          <Trans id="composer.publish.sent">Sent to the queue</Trans>
+        )}
+        <Button data-testid="edit-open" onPress={open}>
+          <Trans id="composer.publish.open">Open post</Trans>
+        </Button>
+      </div>
+    </Banner>
+  );
+}
+
 /** Sends a change to a post that is already live, as an edit of what each channel shows. */
 export function EditBar(props: EditProps) {
   const { t } = useLingui();
   const navigate = useNavigate();
   const call = useActions();
   const [post] = useState(keyedPost);
-  const [sent, setSent] = useState(false);
-  const values = useValues();
-  const draft = editableDraft(props.doc, props.targets);
-  // The checks ran on the text with its variables written in, so that is the text the edit sends.
-  const sending = editableDraft(substitute(props.doc, values), props.targets);
-  const changed = JSON.stringify(draft) !== JSON.stringify(editableDraft(props.loaded, props.targets));
-  const channels = new Set(draft.variants.map((variant) => variant.channel_id.toLowerCase()));
-  const blocking = props.issues.filter((issue) => channels.has(issue.channelId)).length;
+  const [sent, setSent] = useState<Sent>(null);
+  const { sending, changed, blocking } = useEdit(props);
   const reason = !props.online
     ? t({ id: "auth.offline", message: "You are offline. This needs the server." })
     : blocking > 0
@@ -63,8 +117,9 @@ export function EditBar(props: EditProps) {
   const submit = () =>
     call.run("edit", async () => {
       const path = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}/edit`;
-      await post(answerSchema, path, { draft: sending }, { headers: { "If-Match": `"${props.version()}"` } });
-      setSent(true);
+      const headers = { "If-Match": `"${props.version()}"` };
+      const done = await post(answerSchema, path, { draft: sending }, { headers });
+      setSent(done.outcome === "needs_approval" ? "waiting" : "queued");
     });
   return (
     <section aria-labelledby="composer-edit" className="flex flex-col gap-4">
@@ -78,18 +133,9 @@ export function EditBar(props: EditProps) {
         </Trans>
       </p>
       <div role="status" data-testid="edit-live">
-        {sent ? (
-          <Banner tone="info" announce={false}>
-            <div data-testid="edit-sent" className="flex flex-wrap items-center gap-3">
-              <Trans id="composer.publish.sent">Sent to the queue</Trans>
-              <Button data-testid="edit-open" onPress={open}>
-                <Trans id="composer.publish.open">Open post</Trans>
-              </Button>
-            </div>
-          </Banner>
-        ) : null}
+        <Answer sent={sent} open={open} />
       </div>
-      {sent ? null : (
+      {sent !== null ? null : (
         <div>
           <Button
             data-testid="edit-submit"

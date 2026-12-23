@@ -1,8 +1,20 @@
+import { createContext, useContext } from "react";
+
+const OPEN =
+  "border-border-control bg-surface group-data-selected:bg-primary group-data-selected:text-on-primary";
+const LOCKED =
+  "border-border bg-border group-data-selected:border-text-muted group-data-selected:bg-text-muted group-data-selected:text-surface";
+
+/** Set around checkboxes that cannot be changed, so their boxes are drawn muted. */
+export const BoxLocked = createContext(false);
+
 export function Box() {
+  const locked = useContext(BoxLocked);
   return (
     <span
       aria-hidden="true"
-      className="flex size-5 shrink-0 items-center justify-center rounded-sm border-2 border-border-control bg-surface text-sm group-data-selected:bg-primary group-data-selected:text-on-primary group-data-focus-visible:outline-2 group-data-focus-visible:outline-offset-2 group-data-focus-visible:outline-focus"
+      data-locked={locked || undefined}
+      className={`flex size-5 shrink-0 items-center justify-center rounded-sm border-2 text-sm group-data-focus-visible:outline-2 group-data-focus-visible:outline-offset-2 group-data-focus-visible:outline-focus ${locked ? LOCKED : OPEN}`}
     >
       {/* Drawn, not typed, so the label's text stays the checkbox's words. */}
       <svg

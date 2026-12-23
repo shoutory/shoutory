@@ -1,8 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useId } from "react";
+import { createContext, useContext, useEffect, useId, useRef } from "react";
 import { Checkbox, CheckboxGroup } from "react-aria-components";
 import { Link, useNavigate } from "react-router";
-import { Box } from "../../ui/box";
+import { Box, BoxLocked } from "../../ui/box";
 import { DirText } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { CapabilityChips, type Channel, RECONNECTABLE, useWords } from "../channels/channel-facts";
@@ -38,14 +38,20 @@ function ChannelState({ channel, id }: { channel: Channel; id: string }) {
   );
 }
 
+// The id of the words that say why the channels are locked, for each box to be described by.
+const LockedReason = createContext<string | null>(null);
+const describedBy = (id: string | null) => (id === null ? {} : { "aria-describedby": id });
+
 function ChannelRow({ channel, workspace }: { channel: Channel; workspace: string }) {
   const [nameId, stateId] = [useId(), useId()];
+  const lockedId = useContext(LockedReason);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <Checkbox
         value={channel.id}
         data-testid="picker-channel"
         aria-labelledby={`${nameId} ${stateId}`}
+        {...describedBy(lockedId)}
         className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
       >
         <Box />
@@ -112,6 +118,38 @@ function groupsOf(channels: readonly Channel[]): Channel[][] {
   return [...groups.values()];
 }
 
+// React Aria does not pass `aria-disabled` on, so it is set on each box's own input.
+function useLock(locked: boolean, channels: number) {
+  const reasonId = useId();
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!locked || channels === 0) return;
+    const boxes = [...(section.current?.querySelectorAll('input[type="checkbox"]') ?? [])];
+    for (const box of boxes) box.setAttribute("aria-disabled", "true");
+    return () => {
+      for (const box of boxes) box.removeAttribute("aria-disabled");
+    };
+  }, [locked, channels]);
+  return { reasonId: locked ? reasonId : null, section };
+}
+
+function Heading({ lockedId }: { lockedId: string | null }) {
+  return (
+    <>
+      <h2 id="composer-channels" className="font-heading text-xl">
+        <Trans id="composer.picker.title">Channels</Trans>
+      </h2>
+      {lockedId === null ? null : (
+        <p id={lockedId} data-testid="picker-locked" className="text-sm text-text-muted">
+          <Trans id="composer.picker.locked">
+            The channels cannot be changed, because this post is already live.
+          </Trans>
+        </p>
+      )}
+    </>
+  );
+}
+
 export function ChannelPicker({
   workspace,
   channels,
@@ -119,6 +157,7 @@ export function ChannelPicker({
   selected,
   onChange,
   readOnly,
+  locked,
 }: {
   workspace: string;
   channels: readonly Channel[];
@@ -126,8 +165,12 @@ export function ChannelPicker({
   selected: readonly string[];
   onChange: (ids: string[]) => void;
   readOnly: boolean;
+  /** Set for a post that is live: its channels are the ones it went to. */
+  locked: boolean;
 }) {
   const { t } = useLingui();
+  const { reasonId, section } = useLock(locked, channels.length);
+  const held = readOnly || locked;
   const navigate = useNavigate();
   if (channels.length === 0) {
     return (
@@ -147,37 +190,40 @@ export function ChannelPicker({
   const all = channels.map((channel) => channel.id);
   const everything = all.every((id) => selected.includes(id));
   return (
-    <section aria-labelledby="composer-channels" className="flex flex-col gap-3">
-      <h2 id="composer-channels" className="font-heading text-xl">
-        <Trans id="composer.picker.title">Channels</Trans>
-      </h2>
-      <Checkbox
-        data-testid="picker-all"
-        isSelected={everything}
-        isIndeterminate={!everything && selected.length > 0}
-        isReadOnly={readOnly}
-        onChange={(on) => onChange(on ? all : [])}
-        className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
-      >
-        <Box />
-        <Trans id="composer.picker.all">Select all</Trans>
-      </Checkbox>
-      <CheckboxGroup
-        aria-labelledby="composer-channels"
-        value={[...selected]}
-        onChange={onChange}
-        isReadOnly={readOnly}
-        className="flex flex-col gap-3"
-      >
-        {groupsOf(channels).map((group) => (
-          <Group
-            key={group[0]?.provider_id}
-            channels={group}
-            provider={providers.get(group[0]?.provider_id ?? "")}
-            workspace={workspace}
-          />
-        ))}
-      </CheckboxGroup>
-    </section>
+    <BoxLocked value={reasonId !== null}>
+      <section ref={section} aria-labelledby="composer-channels" className="flex flex-col gap-3">
+        <Heading lockedId={reasonId} />
+        <Checkbox
+          {...describedBy(reasonId)}
+          data-testid="picker-all"
+          isSelected={everything}
+          isIndeterminate={!everything && selected.length > 0}
+          isReadOnly={held}
+          onChange={(on) => onChange(on ? all : [])}
+          className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
+        >
+          <Box />
+          <Trans id="composer.picker.all">Select all</Trans>
+        </Checkbox>
+        <CheckboxGroup
+          aria-labelledby="composer-channels"
+          value={[...selected]}
+          onChange={onChange}
+          isReadOnly={held}
+          className="flex flex-col gap-3"
+        >
+          <LockedReason value={reasonId}>
+            {groupsOf(channels).map((group) => (
+              <Group
+                key={group[0]?.provider_id}
+                channels={group}
+                provider={providers.get(group[0]?.provider_id ?? "")}
+                workspace={workspace}
+              />
+            ))}
+          </LockedReason>
+        </CheckboxGroup>
+      </section>
+    </BoxLocked>
   );
 }

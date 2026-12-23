@@ -27,7 +27,8 @@ let w: World;
 let dir: string;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "shoutory-public-access-"));
-  w = await startWorld({ storage: createFsDriver(dir) });
+  const mediaImportFetch = () => Promise.reject(new Error("no address is fetched here"));
+  w = await startWorld({ storage: createFsDriver(dir), mediaImportFetch });
 }, 120_000);
 afterAll(async () => {
   await w.fx.close();
@@ -64,6 +65,7 @@ const ROUTES: Row[] = [
   ],
   ["unschedule post", "POST", post(`/${ANY}/unschedule`), none, "drafts:create"],
   ["publish post", "POST", post(`/${ANY}/publish`), none, "drafts:create"],
+  ["edit published post", "POST", post(`/${ANY}/edit`), draft, "drafts:create"],
   ["resume post", "POST", post(`/${ANY}/resume`), (channel) => ({ channel_id: channel }), "drafts:create"],
   ["delete post", "DELETE", post(`/${ANY}`), null, "posts:schedule"],
   [
@@ -74,6 +76,13 @@ const ROUTES: Row[] = [
     "posts:read",
   ],
   ["complete media", "POST", (ws) => media(ws, `/${ANY}/complete`), none, "posts:read"],
+  [
+    "import media",
+    "POST",
+    (ws) => media(ws, "/import"),
+    () => ({ url: "https://example.test/a.png" }),
+    "posts:read",
+  ],
 ];
 const DATABASE_WORK = /app\.(post|media|channel|operation|approval|resume)\w*/i;
 

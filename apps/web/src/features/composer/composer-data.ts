@@ -64,6 +64,10 @@ export type Target = z.infer<typeof target>;
 /** Whether the server holds a posting record for the target: a sending was made, or the post went out. */
 export const hasRecord = (one: Target): boolean => one.operation !== null || one.published_at !== null;
 
+/** Some of the post went out, and the server lists an edit of it: its channels and languages are fixed. */
+export const isLive = (targets: readonly Target[]): boolean =>
+  targets.some((target) => target.published_at !== null && target.actions.includes("edit"));
+
 export const profileSchema = z.object({ default_tz: z.string() });
 
 /** A wall-clock time as `YYYY-MM-DDTHH:mm` in a zone, the form the schedule takes; read, never computed with. */

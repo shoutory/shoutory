@@ -330,6 +330,7 @@ describe("a suggestion", () => {
   it.each([
     ["anchor_moved", "The text changed, so this suggestion cannot be applied."],
     ["not_open_suggestion", "Someone already applied or resolved this suggestion."],
+    ["request_already_open", "Withdraw it, or have it decided, then try again."],
   ])("explains a refusal of %s", async (reason, words) => {
     await visit((call) => {
       if (call.method === "POST") return refusal("conflict", 409, { reason });

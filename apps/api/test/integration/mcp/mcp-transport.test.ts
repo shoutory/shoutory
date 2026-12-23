@@ -244,6 +244,7 @@ describe("the tool registry", () => {
     const listed = await tools();
     const open = listed.filter((tool) => tool.annotations?.openWorldHint === true);
     expect(names(open).sort()).toEqual([
+      "create_draft",
       "create_posts",
       "decide_approval",
       "resume_post_parts",
@@ -256,6 +257,18 @@ describe("the tool registry", () => {
 });
 
 describe("the tool descriptions and shapes", () => {
+  it("names the inputs ChatGPT fills with the files of the chat", async () => {
+    const listed = await tools();
+    const filled = listed.flatMap((tool) => {
+      const params = (tool._meta as Record<string, unknown> | undefined)?.["openai/fileParams"];
+      return params ? [[tool.name, params]] : [];
+    });
+    expect(filled.sort()).toEqual([
+      ["create_draft", ["files"]],
+      ["update_post", ["files"]],
+    ]);
+  });
+
   it("names a required workspace_id and a not-for clause, takes no confirm, and refuses an extra property", async () => {
     const listed = await tools();
     expect(listed).toHaveLength(TOOLS.length);

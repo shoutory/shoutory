@@ -402,6 +402,7 @@ class Shoutory(Operations):
         keyed: bool = False,
         idempotency_key: str | None = None,
         timeout: float | None = None,
+        own_limit: float | None = None,
     ) -> object:
         url = self._origin + _path_of(path, path_values) + _query_of(query)
         headers = {"user-agent": _USER_AGENT}
@@ -419,7 +420,8 @@ class Shoutory(Operations):
             data = json.dumps(body, allow_nan=False).encode()
             headers["content-type"] = "application/json"
         request = _Request(method, url, headers, data, method != "GET", key, self._bearer)
-        return _exchange(request, self._timeout if timeout is None else _limit_of(timeout, "none"))
+        unset = self._timeout if own_limit is None else own_limit
+        return _exchange(request, unset if timeout is None else _limit_of(timeout, "none"))
 
     def upload(self, target: Mapping[str, object], data: bytes) -> None:
         """Sends a file's bytes where a register or part-URL call said. The key goes to the client's own server only."""

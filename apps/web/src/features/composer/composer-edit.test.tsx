@@ -40,6 +40,10 @@ interface Setup {
   waiting?: boolean;
   state?: unknown;
   variables?: unknown[];
+  /** One text for both targets, so the composer shows it as the shared text. */
+  same?: string;
+  patch?: (call: Call) => Response;
+  locale?: "en" | "ar";
 }
 
 // A post that waits for approval: the server lists Edit for it, but nothing went out.
@@ -48,9 +52,21 @@ const waitingForApproval = () => {
   return { ...part, target: { ...part.target, schedule_state: "needs_approval", published_at: null } };
 };
 
+// The writes a composer may send for the post.
+function written(setup: Setup, call: Call): Response | undefined {
+  if (call.method === "PATCH" && call.path === `posts/${POST}`) return setup.patch?.(call);
+  if (call.method === "POST" && call.path === `posts/${POST}/edit`) {
+    return setup.edit?.(call) ?? json({ data: { id: POST, version_id: VERSION_1, operation_ids: ["x"] } });
+  }
+  if (call.method === "POST" && call.path === `posts/${POST}/duplicate`)
+    return json({ data: { id: NEW_POST, version_id: VERSION_1, dropped: [] } }, 201);
+  return undefined;
+}
+
 async function open(setup: Setup = {}) {
-  const parts = [setup.waiting ? waitingForApproval() : live(CH.short, "Live words", ["edit", "duplicate"])];
-  if (setup.both) parts.push(live(CH.thread, "Other words", ["duplicate"]));
+  const first = live(CH.short, setup.same ?? "Live words", ["edit", "duplicate"]);
+  const parts = [setup.waiting ? waitingForApproval() : first];
+  if (setup.both) parts.push(live(CH.thread, setup.same ?? "Other words", ["duplicate"]));
   const stub = stubComposerApi({
     answer: (call) => {
       if (call.method === "GET" && call.path === "snippets" && setup.variables) {
@@ -67,17 +83,10 @@ async function open(setup: Setup = {}) {
           },
         });
       }
-      if (call.method === "POST" && call.path === `posts/${POST}/edit`) {
-        return (
-          setup.edit?.(call) ?? json({ data: { id: POST, version_id: VERSION_1, operation_ids: ["x"] } })
-        );
-      }
-      if (call.method === "POST" && call.path === `posts/${POST}/duplicate`)
-        return json({ data: { id: NEW_POST, version_id: VERSION_1, dropped: [] } }, 201);
-      return undefined;
+      return written(setup, call);
     },
   });
-  const opened = await openApp(`/w/w1/posts/${POST}/edit`, "en", setup.state);
+  const opened = await openApp(`/w/w1/posts/${POST}/edit`, setup.locale ?? "en", setup.state);
   await settle();
   return { stub, ...opened };
 }
@@ -114,9 +123,26 @@ describe("editing a post that is live", () => {
     const body = call?.body as { draft: { variants: { channel_id: string; text: string }[] } };
     expect(body.draft.variants.map((one) => [one.channel_id, one.text])).toEqual([
       [CH.short, "Better words"],
+      [CH.thread, "Other words"],
     ]);
     expect(byId("edit-sent")?.textContent).toContain("Sent to the queue");
     expect(document.body.textContent).not.toContain("Published");
+  });
+
+  it("sends a target it may not edit as it was loaded, whatever the shared text and the variables say", async () => {
+    const { stub } = await open({
+      both: true,
+      same: "Hi {{shop}}",
+      variables: [{ id: "v1", kind: "variable", name: "shop", body_preview: "Joe", version: 1 }],
+    });
+    await change("Bye {{shop}}");
+    await save();
+    const [call] = callsOf(stub, "POST", `/posts/${POST}/edit`);
+    const body = call?.body as { draft: { variants: { channel_id: string; text: string }[] } };
+    expect(body.draft.variants.map((one) => [one.channel_id, one.text])).toEqual([
+      [CH.short, "Bye Joe"],
+      [CH.thread, "Hi {{shop}}"],
+    ]);
   });
 
   it("sends a variable with its value written in, as the checks counted it", async () => {
@@ -235,6 +261,91 @@ describe("what the server refuses to edit", () => {
     const body = made?.body as { draft: { variants: { text: string }[] } };
     expect(body.draft.variants[0]?.text).toBe("Better words");
     expect(router.state.location.pathname).toBe(`/w/w1/posts/${NEW_POST}/edit`);
+  });
+});
+
+describe("the channel picker of a live post", () => {
+  const boxes = () =>
+    [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter(
+      (box) => box.closest('[data-testid="picker-all"], [data-testid="picker-channel"]') !== null,
+    );
+  const reasonOf = (box: Element) =>
+    (box.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+
+  it.each([
+    ["en", "The channels cannot be changed, because this post is already live."],
+    ["ar", "لا يمكن تغيير القنوات لأن المنشور نُشر بالفعل."],
+  ] as const)("is locked, stays reachable and says why in %s", async (locale, words) => {
+    await open({ locale });
+    expect(boxes().length).toBeGreaterThan(1);
+    for (const box of boxes()) {
+      expect(box.getAttribute("aria-disabled")).toBe("true");
+      expect(box.disabled).toBe(false);
+      expect(reasonOf(box)).toContain(words);
+      expect(box.closest("label")?.querySelector("[data-locked]")).not.toBeNull();
+    }
+    const before = boxes().map((box) => box.checked);
+    for (const box of boxes()) await click(box);
+    expect(boxes().map((box) => box.checked)).toEqual(before);
+  });
+
+  it("is not locked while nothing went out", async () => {
+    await open({ waiting: true });
+    for (const box of boxes()) expect(box.getAttribute("aria-disabled")).toBeNull();
+  });
+});
+
+describe("an edit that waits for approval", () => {
+  const waits = () =>
+    json({
+      data: {
+        id: POST,
+        version_id: VERSION_1,
+        operation_ids: [],
+        outcome: "needs_approval",
+        request_id: "q",
+      },
+    });
+
+  it.each([
+    ["en", "Waiting for approval. The post stays as it was until an approver agrees."],
+    ["ar", "بانتظار الموافقة. يبقى المنشور كما هو حتى تتم الموافقة."],
+  ] as const)("says so in %s and not that it went to the queue", async (locale, words) => {
+    await open({ edit: waits, locale });
+    await change("Better words");
+    await save();
+    expect(byId("edit-live")?.contains(byId("edit-waiting"))).toBe(true);
+    expect(byId("edit-waiting")?.textContent).toContain(words);
+    expect(byId("edit-sent")).toBeNull();
+    expect(byId("edit-open")).not.toBeNull();
+    expect(byId("edit-submit")).toBeNull();
+  });
+});
+
+describe("a change refused because another one waits for approval", () => {
+  const open409 = () => refusal("conflict", 409, { reason: "request_already_open" });
+  const way = "Withdraw it, or have it decided, then try again.";
+
+  it("says the way out after sending an edit", async () => {
+    await open({ edit: open409 });
+    await change("Better words");
+    await save();
+    expect(byId("edit-failure")?.textContent).toContain(way);
+  });
+
+  it("says the way out after a save, not only that the save failed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await open({ waiting: true, patch: open409 });
+    await change("Better words");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await settle();
+    expect(byId("save-failure")?.textContent).toContain("already waiting for approval");
+    expect(byId("save-failure")?.textContent).toContain(way);
   });
 });
 

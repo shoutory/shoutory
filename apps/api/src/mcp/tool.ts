@@ -41,6 +41,7 @@ export interface ToolDef {
   };
   readonly input: z.ZodObject;
   readonly output: z.ZodObject;
+  readonly fileParams: readonly string[] | undefined;
   /** Checks the input, then runs the tool; the answer is the data of a success, a refusal throws a `ToolFailure`. */
   readonly invoke: (raw: unknown, call: Call) => Promise<Record<string, unknown>>;
 }
@@ -54,6 +55,8 @@ interface Spec<I extends z.ZodObject> {
   readonly kind: "read" | "write" | "create";
   /** The tool can publish to a network or send outside the workspace; a hint for the client, never enforcement. */
   readonly openWorld?: true;
+  /** The inputs ChatGPT fills with the files of the chat. */
+  readonly fileParams?: readonly string[];
   readonly input: I;
   readonly output: z.ZodObject;
   readonly run: (args: z.infer<I>, call: Call) => Promise<Record<string, unknown>>;
@@ -91,6 +94,7 @@ export function tool<I extends z.ZodObject>(spec: Spec<I>): ToolDef {
     annotations: { ...HINTS[spec.kind], openWorldHint: spec.openWorld === true },
     input: spec.input,
     output: spec.output,
+    fileParams: spec.fileParams,
     invoke: async (raw, call) => {
       call.tool = spec.name;
       if (present(raw, "confirm")) {

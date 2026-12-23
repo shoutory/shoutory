@@ -1,7 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { parse, TomlError } from "smol-toml";
 import { CliError, EXIT } from "../errors.js";
-import { type Change, ENTRY, isTable, needed } from "./entry.js";
+import { type Change, ENTRY, needed } from "./entry.js";
+
+const isTable = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const OURS = /^\s*\[\s*mcp_servers\s*\.\s*(?:shoutory|"shoutory")\s*(?:\.[^\]]*)?\]\s*(?:#.*)?$/;
 const TABLE = /^\s*\[/;

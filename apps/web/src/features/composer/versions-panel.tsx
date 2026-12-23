@@ -8,6 +8,7 @@ import { ApiError, request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
+import { openRequestWords } from "../posts/post-words";
 import { type Doc, fromDraft } from "./composer-data";
 import { DraftView } from "./conflict-dialog";
 
@@ -178,8 +179,10 @@ function Sheet({ props, onClose }: { props: Props; onClose: () => void }) {
             <div data-testid="version-failure">
               <ErrorPanel
                 error={failure}
-                what={<Trans id="composer.versions.failed.what">We could not restore this version</Trans>}
-                meaning={<Trans id="composer.versions.failed.meaning">Nothing was changed.</Trans>}
+                {...(openRequestWords(failure) ?? {
+                  what: <Trans id="composer.versions.failed.what">We could not restore this version</Trans>,
+                  meaning: <Trans id="composer.versions.failed.meaning">Nothing was changed.</Trans>,
+                })}
               />
             </div>
           ) : null}

@@ -305,6 +305,8 @@ function registerPlanningRoutes(
     links,
     ipHmac: options.auth.ipHmac,
     now: () => new Date(options.now?.() ?? Date.now()),
+    imports: options.storage !== undefined && options.mediaImportFetch !== undefined,
+    ownOrigins: [new URL(options.publicOrigin).origin, ...(options.presigner?.origins ?? [])],
   });
   registerQueues(app, providers, options);
   registerWorkspaceContext(app, providers, options);

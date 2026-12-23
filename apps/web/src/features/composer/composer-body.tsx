@@ -18,6 +18,7 @@ import {
   type HashtagWarning,
   hashtagWarningsOf,
   type Issue,
+  isLive,
   issuesOf,
   localeOnlyChange,
   type Provider,
@@ -195,9 +196,7 @@ function useDraft(args: {
   const navigate = useNavigate();
   const [doc, setDoc] = useState(args.initial.doc);
   // A post that is live is changed by an edit the person sends, never by a draft saved as they type.
-  const editing = args.targets.some(
-    (target) => target.published_at !== null && target.actions.includes("edit"),
-  );
+  const editing = isLive(args.targets);
   const saver = useSaver({
     workspace: args.workspace,
     postId: args.initial.postId,
@@ -274,6 +273,7 @@ function Fields({
           selected={doc.variants.map((variant) => variant.channelId)}
           onChange={onChannels}
           readOnly={readOnly}
+          locked={isLive(targets)}
         />
         <HelpersBar
           workspace={workspace}
