@@ -135,7 +135,7 @@ const WORDS: [string, Record<string, unknown>, string, string, string][] = [
     inState("superseded_after_unknown_outcome", {}, "possible"),
     "Replaced after an unclear result",
     "استُبدل بعد نتيجة غير واضحة",
-    "we are still watching for the old one",
+    "We no longer look for the first post: look at the channel, and delete one if both are there",
   ],
   [
     "an edit being sent",

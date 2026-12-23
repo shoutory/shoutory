@@ -1,5 +1,4 @@
 import { type Health, healthOf } from "@shoutory/core/channels/health";
-import type { SealedSecret } from "@shoutory/core/crypto";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { type ChannelProvider, CredentialError, type CredentialService } from "./credentials.js";
@@ -24,25 +23,6 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
       : { ...snapshot, limits: { ...snapshot.limits, ...result.limits } };
   };
 
-  async function inspect(
-    workspaceId: string,
-    channelId: string,
-    provider: HealthProvider,
-    token: { accessToken: SealedSecret; dpopKey: SealedSecret | undefined },
-  ): Promise<ProviderResult> {
-    const egress = await deps.credentials.egressFor(workspaceId, channelId, provider);
-    const { providerAccountId } = await deps.credentials.channelFactsOf(workspaceId, channelId);
-    return provider.adapter.inspect(
-      { fetch: egress.fetch, now: deps.now, resolveTxt: egress.resolveTxt },
-      {
-        accessToken: token.accessToken,
-        ...(egress.instanceHost === undefined ? {} : { instanceHost: egress.instanceHost }),
-        ...(providerAccountId === undefined ? {} : { providerAccountId }),
-        ...(token.dpopKey === undefined ? {} : { dpopKey: token.dpopKey }),
-      },
-    );
-  }
-
   async function observe(workspaceId: string, channelId: string, provider: HealthProvider) {
     try {
       let token = await deps.credentials.open(workspaceId, channelId);
@@ -52,7 +32,7 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
         if (outcome.kind !== "refreshed" && outcome.kind !== "lost_race") return failing(provider, "failing");
         token = await deps.credentials.open(workspaceId, channelId);
       }
-      const result = await inspect(workspaceId, channelId, provider, token);
+      const result = await deps.credentials.inspectChannel(workspaceId, channelId, provider, token);
       return { health: healthOf(result), snapshot: snapshotWith(provider, result) };
     } catch (error) {
       // A channel with no usable credential cannot be read: that is a failing channel, not a fault of the request.

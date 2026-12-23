@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { Link, useNavigate, useRouteLoaderData } from "react-router";
 import { z } from "zod";
+import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
 import { SESSION_ROUTE_ID, type Session } from "../session/session";
 import { Button } from "../ui/button";
@@ -14,6 +15,7 @@ import { ShortcutsDialog } from "./shortcuts";
 
 function useSignOut() {
   const navigate = useNavigate();
+  const session = useRouteLoaderData(SESSION_ROUTE_ID) as Session | undefined;
   const [signingOut, setSigningOut] = useState(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
 
@@ -38,6 +40,7 @@ function useSignOut() {
     }
     if (signedOut) {
       forgetWorkspace();
+      forgetKeptWords(session?.user.id);
       await navigate("/sign-in");
     }
   }
@@ -67,7 +70,11 @@ export function AccountMenu() {
             aria-label={t({ id: "shell.account", message: "Account" })}
             className="flex flex-col gap-3 outline-none"
           >
-            {session ? <DirText dir="ltr">{session.user.email}</DirText> : null}
+            {session ? (
+              <span>
+                <DirText dir="ltr">{session.user.email}</DirText>
+              </span>
+            ) : null}
             <Link to="/account/profile" onClick={() => setOpen(false)} className="text-link underline">
               <Trans id="shell.profile">Profile</Trans>
             </Link>

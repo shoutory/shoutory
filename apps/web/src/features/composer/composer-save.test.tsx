@@ -1,6 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { click, closeApp, json, openApp, refusal, settle } from "../../../test/support/app";
+import { byText, click, closeApp, json, openApp, refusal, SESSION, settle } from "../../../test/support/app";
 import {
   allById,
   byId,
@@ -154,7 +154,7 @@ describe("the key of the create", () => {
 });
 
 describe("offline", () => {
-  const BUFFER = "shoutory.composer.w1.new";
+  const BUFFER = `shoutory.draft.${SESSION.data.user.id}.w1.new`;
 
   it("keeps the words on this device and says they are not on the server", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -203,6 +203,63 @@ describe("offline", () => {
     await pickShort();
     await write("Still works");
     expect(field("composer-base").value).toBe("Still works");
+  });
+});
+
+// Writes while offline, so the words are kept on the device, then closes the app and leaves the storage as it was.
+async function keepWordsAndClose() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await open(() => undefined);
+  await pickShort();
+  await write("Private words");
+  await after(3000);
+  const kept = Object.entries({ ...localStorage });
+  offline.mockRestore();
+  closeApp();
+  for (const [key, value] of kept) localStorage.setItem(key, value);
+}
+const keptWords = () => Object.values({ ...localStorage }).filter((value) => value.includes("Private words"));
+
+const INVITE = `/invite/invitetoken${"a".repeat(32)}`;
+const another = () => refusal("forbidden", 403, { reason: "email_mismatch" });
+
+describe("the words kept on the device belong to the person who wrote them", () => {
+  it("are not offered to another member of the same browser", async () => {
+    await keepWordsAndClose();
+    stubComposerApi({
+      session: () => json({ data: { ...SESSION.data, user: { ...SESSION.data.user, id: "u-other" } } }),
+    });
+    await openApp("/w/w1/posts/new");
+    await settle();
+    expect(field("composer-base").value).toBe("");
+    expect(byId("restore-offer")).toBeNull();
+  });
+
+  it("are gone after a sign out from the account menu", async () => {
+    await keepWordsAndClose();
+    // One copy from before the keys named their writer, and one of another person.
+    localStorage.setItem("shoutory.composer.w1.new", "Private words, unowned");
+    localStorage.setItem("shoutory.draft.u-other.w1.new", "Their words");
+    stubComposerApi();
+    const { host } = await openApp("/w/w1");
+    expect(keptWords()).toHaveLength(2);
+    await click(byText(host, "button", "Account"));
+    await click(byText(document.body, "button", "Sign out"));
+    await settle();
+    expect(keptWords()).toEqual([]);
+    expect(localStorage.getItem("shoutory.draft.u-other.w1.new")).toBe("Their words");
+  });
+
+  it("are gone after the sign out an invitation for another address offers", async () => {
+    await keepWordsAndClose();
+    stubComposerApi({ acceptInvitation: another });
+    const { host } = await openApp(INVITE);
+    await click(byText(host, "button", "Accept invitation"));
+    await settle();
+    await click(byText(host, "button", "Sign out"));
+    await settle();
+    expect(keptWords()).toEqual([]);
   });
 });
 

@@ -33,7 +33,11 @@ BEGIN
   open_now := NOT EXISTS (SELECT 1 FROM app.instance_admins AS a)
     OR EXISTS (SELECT 1 FROM app.instance_settings AS s WHERE s.key = 'signup_enabled' AND s.value = 'true'::jsonb)
     OR EXISTS (SELECT 1 FROM app.invitations AS i WHERE i.email = lower(signup_gate.email)
-      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp());
+      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
+      AND NOT app.user_suspended(i.invited_by))
+    OR EXISTS (SELECT 1 FROM app.organization_invitations AS i WHERE i.email = lower(signup_gate.email)
+      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
+      AND NOT app.user_suspended(i.invited_by));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN open_now;
 END

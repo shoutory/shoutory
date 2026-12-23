@@ -41,6 +41,11 @@ describe("a key or token without the tool's scope", () => {
       expect(answer.challenge).toContain('error="insufficient_scope"');
       expect(answer.challenge).toContain(`scope="${missing}"`);
       expect(answer.challenge).toContain("resource_metadata=");
+      // The same challenge in the result itself, which is what some clients read to ask for the scope.
+      const said = JSON.parse(answer.body) as { result?: { _meta?: Record<string, unknown> } };
+      const challenge = [said.result?._meta?.["mcp/www_authenticate"]].flat().join(" ");
+      expect(challenge).toContain('error="insufficient_scope"');
+      expect(challenge).toContain("error_description=");
     },
   );
 
@@ -194,6 +199,7 @@ describe("the shared limiter", () => {
     expect(limited.error?.code).toBe("rate_limited");
     expect(limited.error?.retry_after_seconds).toBeGreaterThanOrEqual(1);
     expect(limited.error?.next_step).toBeTruthy();
+    expect(limited.data).toBeUndefined();
   });
 });
 

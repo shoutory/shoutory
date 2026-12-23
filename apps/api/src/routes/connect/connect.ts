@@ -50,6 +50,8 @@ function registerStart(app: App, auth: AuthService, connect: ConnectService): vo
     policy: "session",
     // Split: the registration of an app on an instance is an outbound call, which never runs inside a transaction.
     access: { workspace: "workspace_id", permission: "channels.manage", split: true },
+    // A second press would register with the provider again and leave a second sign-in behind.
+    idempotent: "no_answer",
     params: z.strictObject({ workspace_id: uuid, provider_id: providerId }),
     body: z.strictObject({
       instance_host: typedHost.optional(),
@@ -58,14 +60,13 @@ function registerStart(app: App, auth: AuthService, connect: ConnectService): vo
     }),
     handler: async ({ c, scoped, params, body }) => {
       await auth.throttle.spend("connect_start", c.get("session").userId);
-      const authorizeUrl = await connect.start(scoped, {
+      return connect.start(scoped, {
         workspaceId: params.workspace_id,
         providerId: params.provider_id,
         instanceHost: body.instance_host,
         channelId: body.channel_id,
         loginHint: body.login_hint,
       });
-      return { authorize_url: authorizeUrl };
     },
   });
 }

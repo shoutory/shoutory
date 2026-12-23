@@ -27,11 +27,13 @@ export interface SsoSweepResult {
   readonly ended: number;
 }
 
-// A run takes at most this many sessions, each held under a lease so two workers never ask the provider for one. The
-// lease outlasts the worst case of a run: 20 sessions, each with a discovery call and a token call of 10 seconds.
+// Sessions are claimed this many at a time, each held under a lease so two workers never ask the provider for one. The
+// lease outlasts the worst case of one claim: 20 sessions, each with a discovery call and a token call of 10 seconds.
 const BATCH = 20;
 const ENDED_BATCH = 100;
 const LEASE = "10 minutes";
+// A run claims again until nothing is due, but not after this long; the next run takes up the rest.
+const RUN_MS = 10 * 60_000;
 
 const row = z.object({
   session_id: z.uuid(),
@@ -178,8 +180,7 @@ async function endMarked(deps: SsoSweepDeps): Promise<number> {
   return marked.rows.length;
 }
 
-/** Asks each provider whether the person it signed in still has access; only a confirmed refusal ends the session. */
-export async function sweepSsoSessions(deps: SsoSweepDeps): Promise<SsoSweepResult> {
+async function checkClaimed(deps: SsoSweepDeps): Promise<SsoSweepResult> {
   const found = await withSystem(deps.pool, "sso_sweep", (tx) =>
     tx.query("SELECT * FROM app.sso_sweep_claim($1, $2::interval)", [BATCH, LEASE]),
   );
@@ -193,5 +194,19 @@ export async function sweepSsoSessions(deps: SsoSweepDeps): Promise<SsoSweepResu
       ended += 1;
     }
   }
-  return { checked: found.rows.length, ended: ended + (await endMarked(deps)) };
+  return { checked: found.rows.length, ended };
+}
+
+/** Asks each provider whether the person it signed in still has access; only a confirmed refusal ends the session. */
+export async function sweepSsoSessions(deps: SsoSweepDeps): Promise<SsoSweepResult> {
+  const until = deps.now() + RUN_MS;
+  let checked = 0;
+  let ended = 0;
+  while (deps.now() < until) {
+    const claimed = await checkClaimed(deps);
+    if (claimed.checked === 0) break;
+    checked += claimed.checked;
+    ended += claimed.ended;
+  }
+  return { checked, ended: ended + (await endMarked(deps)) };
 }

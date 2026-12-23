@@ -27,10 +27,11 @@ const STATUS_OUTCOME: Readonly<Record<string, readonly [Outcome, string]>> = {
 };
 
 /** The first line of a post as a title: white space folded, cut at `max` code points. */
-export const titleOf = (text: unknown, max: number): string =>
-  typeof text === "string" && text.trim() !== ""
-    ? Array.from(text.trim().replaceAll(/\s+/g, " ")).slice(0, max).join("")
-    : "(no text)";
+export const titleOf = (text: unknown, max: number): string => {
+  // Trimming first leaves the first line that says something at the front.
+  const line = typeof text === "string" ? text.trim().split("\n", 1)[0] : undefined;
+  return line ? Array.from(line.trim().replaceAll(/\s+/g, " ")).slice(0, max).join("") : "(no text)";
+};
 
 /** What a post's state and its sends mean for an agent; "published" only when every send has a read-back. */
 export function outcomeOfPost(

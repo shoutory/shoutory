@@ -13,6 +13,7 @@ const DISPLAY = {
   name: "Claude Desktop",
   publisher_host: "claude.example.test",
   redirect_host: "client.example.test",
+  redirect_local: false,
   verified: false,
   scopes: ["posts:read", "posts:create"],
 };
@@ -61,7 +62,8 @@ for (const [locale, words] of [
     page,
   }) => {
     await setPreferences(page, locale, "light");
-    await stubConsent(page, { ...DISPLAY, publisher_host: null, redirect_host: "127.0.0.1" });
+    const loopback = { publisher_host: null, redirect_host: "127.0.0.1", redirect_local: true };
+    await stubConsent(page, { ...DISPLAY, ...loopback });
     await page.goto(`/oauth/consent?${SIGNED}`);
     await expect(page.getByTestId("consent-callback")).toContainText(
       locale === "en" ? "runs on your own computer" : "يعمل على جهازك",

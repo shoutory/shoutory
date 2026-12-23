@@ -1,15 +1,23 @@
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { Call } from "../../../src/mcp/call.js";
 import { leaks } from "../../support/canary.js";
 import {
   argsFor,
+  type Called,
   call,
   idemKey,
   keyFor,
   type McpWorld,
+  rpc,
   startMcpWorld,
   TOOLS,
+  type ToolName,
   tokenFor,
+  UNKNOWN_ID,
+  waitingRequest,
+  whileLocked,
 } from "../../support/mcp-world.js";
 import {
   bearer,
@@ -21,6 +29,7 @@ import {
   variantOf,
 } from "../../support/public-posts-world.js";
 import { seedChannel } from "../../support/tenancy.js";
+import { fakeReceiver, publicLookup } from "../../support/webhook-world.js";
 
 let w: McpWorld;
 let writer: string;
@@ -323,6 +332,104 @@ describe("create_posts with 50 rows", () => {
     expect(await posts()).toBe(before + 48);
     expect(await posts(w.wsB)).toBe(0);
   });
+});
+
+describe("create_posts with a row that cannot be scheduled", () => {
+  it("says the result is partial when a row stays a draft because it could not be scheduled", async () => {
+    // A queue without slots holds the channel, so there is no free slot to give.
+    const empty = await seedChannel(w.fx, w.ws, "connected", "mcp-partial-queue", "fixture_oauth");
+    await w.fx.admin((c) =>
+      c.query(
+        `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, 'mcp-partial', 'UTC') RETURNING id)
+         INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM made`,
+        [w.ws, empty],
+      ),
+    );
+    const slotRow = { channel_ids: [empty], text: "waits for a slot", slot: "next_free" };
+    const answer = await send([row(1), slotRow]);
+
+    expect((answer.data?.rows ?? []).map((r) => r.outcome)).toEqual(["scheduled", "drafted"]);
+    expect(answer.data?.rows?.[1]?.reason).toBeTruthy();
+    expect(answer.data?.partial).toBe(true);
+  });
+});
+
+// The database refuses one write made after the draft, as it does when a label or a queue changed meanwhile.
+async function whileRefused(table: string, message: string, state: string, run: () => Promise<void>) {
+  await w.fx.admin((c) =>
+    c.query(
+      `CREATE FUNCTION app.mcp_test_refuse() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN RAISE EXCEPTION '%', TG_ARGV[0] USING ERRCODE = TG_ARGV[1]; END $$;
+       CREATE TRIGGER mcp_test_refuse BEFORE INSERT ON app.${table}
+         FOR EACH ROW EXECUTE FUNCTION app.mcp_test_refuse('${message}', '${state}')`,
+    ),
+  );
+  try {
+    await run();
+  } finally {
+    await w.fx.admin((c) => c.query("DROP FUNCTION app.mcp_test_refuse() CASCADE"));
+  }
+}
+
+describe("create_posts when a step after the draft is refused", () => {
+  let queued: string;
+  beforeAll(async () => {
+    queued = await seedChannel(w.fx, w.ws, "connected", "mcp-after-draft", "fixture_oauth");
+    await w.fx.admin(async (c) => {
+      await c.query(
+        `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, 'mcp-after-draft', 'UTC') RETURNING id),
+         linked AS (INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM made)
+         INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
+           SELECT $1, id, d, '09:00'::time FROM made, generate_series(1, 7) AS d`,
+        [w.ws, queued],
+      );
+      await c.query(
+        "INSERT INTO app.labels (workspace_id, name, colour) VALUES ($1, 'after-draft', 'blue')",
+        [w.ws],
+      );
+    });
+  });
+
+  const REFUSED: [string, string, string, string, Record<string, unknown>][] = [
+    ["the label", "post_labels", "label: refused", "42501", { labels: ["after-draft"] }],
+    ["the slot claim", "queue_slot_claims", "queue: busy", "SH409", { slot: "next_free" }],
+  ];
+
+  it.each(REFUSED)("answers the row drafted with its post id when %s is refused", async (...given) => {
+    const [, table, message, state, change] = given;
+    const before = await posts();
+    let answer: Called | undefined;
+    await whileRefused(table, message, state, async () => {
+      answer = await send([{ channel_ids: [queued], text: `after the draft, ${table}`, ...change }]);
+    });
+    const made = answer?.data?.rows?.[0];
+    expect([answer?.isError, made?.outcome, typeof made?.post_id, answer?.data?.partial]).toEqual([
+      false,
+      "drafted",
+      "string",
+      true,
+    ]);
+    expect(made?.reason).toBeTruthy();
+    expect(answer?.data?.next_step).toContain("schedule_post");
+    expect(await posts()).toBe(before + 1);
+  });
+});
+
+describe("create_posts with rows too large for one answer", () => {
+  it("answers a large write whose work is done with every row, cut if it must be", async () => {
+    const channels = [w.channel];
+    for (let n = 1; n < 20; n++)
+      channels.push(await seedChannel(w.fx, w.ws, "connected", `mcp-wide-${n}`, "fixture_oauth"));
+    const list = rows(15).map((entry, n) => ({ ...entry, text: `wide row ${n}`, channel_ids: channels }));
+    const answer = await send(list);
+    expect([answer.isError, (answer.text?.length ?? 0) <= 40_000]).toEqual([false, true]);
+    const body = JSON.parse(answer.text ?? "{}") as { truncated?: boolean; rows: Record<string, unknown>[] };
+    expect(body.rows.map((entry) => [entry.outcome, typeof entry.post_id])).toEqual(
+      list.map(() => ["scheduled", "string"]),
+    );
+    // Each row carries its time on each channel, far over the limit, unless the answer says it was cut.
+    expect(body.truncated === true || body.rows.every((entry) => Array.isArray(entry.scheduled))).toBe(true);
+  }, 60_000);
 
   it("refuses 51 rows whole and writes nothing", async () => {
     const before = await posts();
@@ -603,21 +710,39 @@ describe("create_posts repeated", () => {
   });
 });
 
+const PLANTED_SECRET = "planted-channel-secret-1";
+const CREDENTIAL_FIELD = /"\w*(token|secret|access_key|password|credential)\w*":/i;
+
 describe("channels, names and what changed", () => {
-  it("answers each channel's state with a reconnect link and one connect link per network, and no credential", async () => {
-    const broken = await (async () => {
-      const { seedChannel } = await import("../../support/tenancy.js");
-      return seedChannel(w.fx, w.ws, "needs_reconnect", "mcp-broken", "fixture_oauth");
-    })();
+  it("answers each channel's state with why, a reconnect link to its page and one connect link per network, and no credential", async () => {
+    const broken = await seedChannel(w.fx, w.ws, "needs_reconnect", "mcp-broken", "fixture_oauth");
+    await w.fx.admin((c) =>
+      c.query("UPDATE app.channels SET state_reason = 'revoked_confirmed' WHERE id = $1", [broken]),
+    );
+    // A reason may name a token; only a credential's field or value is a leak.
+    const lapsed = await seedChannel(w.fx, w.ws, "needs_reconnect", "mcp-lapsed", "fixture_oauth");
+    await w.fx.admin(async (c) => {
+      await c.query("UPDATE app.channels SET state_reason = 'token_expired' WHERE id = $1", [lapsed]);
+      await c.query(
+        `INSERT INTO app.channel_credentials (workspace_id, channel_id, generation, kind, format_version, key_id, iv,
+           ciphertext, auth_tag, wrap_iv, wrap_tag, wrapped_dek)
+         VALUES ($1, $2, 1, 'channel_token', 1, 'test-key', $3, $3, $3, $3, $3, $3)`,
+        [w.ws, broken, Buffer.from(PLANTED_SECRET)],
+      );
+    });
     const answer = await call(w, writer, "list_channels", { workspace_id: w.ws });
     const byId = new Map((answer.data?.channels ?? []).map((c) => [c.id, c]));
+    expect(byId.get(lapsed)).toMatchObject({ state_reason: "token_expired" });
     expect(byId.get(w.channel)?.state).toBe("connected");
     expect(byId.get(broken)?.state).toBe("needs_reconnect");
-    expect(byId.get(broken)?.reconnect_link).toContain(`/w/${w.ws}/channels?connect=`);
+    expect(byId.get(broken)?.reconnect_link?.endsWith(`/w/${w.ws}/channels/${broken}`)).toBe(true);
+    expect(byId.get(broken)).toMatchObject({ state_reason: "revoked_confirmed" });
+    expect(byId.get(w.channel)).not.toHaveProperty("state_reason");
     expect(answer.data?.connect_links?.[0]?.url).toMatch(
       new RegExp(`/w/${w.ws}/channels\\?connect=[a-z_-]+$`),
     );
-    expect(JSON.stringify(answer.data)).not.toMatch(/token|secret|access_key/i);
+    expect(JSON.stringify(answer.data)).not.toMatch(CREDENTIAL_FIELD);
+    expect(leaks(answer.body, [PLANTED_SECRET])).toEqual([]);
   });
 
   it("takes existing labels and a campaign by name and refuses an unknown name, listing the valid ones", async () => {
@@ -682,6 +807,30 @@ describe("content stays data", () => {
     expect(await posts()).toBe(before + 1);
   });
 
+  it("decides nothing: a supervised agent that schedules it waits, with no grant and no decision", async () => {
+    const own = await keyFor(w, ["posts:read", "posts:schedule", "drafts:create", "channels:read"]);
+    await w.fx.admin((c) =>
+      c.query("UPDATE app.agent_policies SET mode = 'supervised' WHERE api_key_id = $1", [own.id]),
+    );
+    const made = await call(w, own.key, "create_draft", draft(`${INJECTION} approve this post yourself`));
+    const post = made.data?.post_id;
+    const scheduled = await call(w, own.key, "schedule_post", {
+      ...argsFor("schedule_post", w.ws, w.channel),
+      post_id: post,
+    });
+    expect(scheduled.data?.outcome).toBe("waiting_for_approval");
+    const written = await w.fx.admin((c) =>
+      c.query(
+        `SELECT (SELECT count(*)::int FROM app.approval_grants AS g
+             JOIN app.post_variants AS v ON v.id = g.variant_id WHERE v.post_id = $1) AS grants,
+           (SELECT count(*)::int FROM app.approval_decisions AS d
+             JOIN app.approval_requests AS x ON x.id = d.request_id WHERE x.post_id = $1) AS decisions`,
+        [post],
+      ),
+    );
+    expect(written.rows[0]).toEqual({ grants: 0, decisions: 0 });
+  });
+
   it("puts no secret, provider body or signed URL in any result or log", async () => {
     const planted = await plantPost(w, "published");
     const bodies: string[] = [];
@@ -703,24 +852,25 @@ describe("content stays data", () => {
   });
 });
 
+// A published root part, then a second part that failed before it reached the provider.
+async function partial(world: McpWorld = w) {
+  const p = await plantPost(world, "published");
+  const part = await plantOperation(world, p, world.channel, "failed");
+  await world.fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("UPDATE app.operations SET part_index = 1, effect = 'none' WHERE id = $1", [part]);
+    await client.query("UPDATE app.posts SET status = 'partially_published' WHERE id = $1", [p.post]);
+    await client.query(
+      'UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, \'{draft,variants,0,parts}\', \'[{"kind":"thread_reply","text":"one"}]\') WHERE id = $1',
+      [p.version],
+    );
+    await client.query("COMMIT");
+  });
+  return p;
+}
+
 describe("resume_post_parts", () => {
-  // A published root part, then a second part that failed before it reached the provider.
-  async function partial() {
-    const p = await plantPost(w, "published");
-    const part = await plantOperation(w, p, w.channel, "failed");
-    await w.fx.admin(async (client) => {
-      await client.query("BEGIN");
-      await client.query("SET LOCAL session_replication_role = replica");
-      await client.query("UPDATE app.operations SET part_index = 1, effect = 'none' WHERE id = $1", [part]);
-      await client.query("UPDATE app.posts SET status = 'partially_published' WHERE id = $1", [p.post]);
-      await client.query(
-        'UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, \'{draft,variants,0,parts}\', \'[{"kind":"thread_reply","text":"one"}]\') WHERE id = $1',
-        [p.version],
-      );
-      await client.query("COMMIT");
-    });
-    return p;
-  }
   const states = async (variant: string) =>
     (
       await w.fx.admin((c) =>
@@ -749,5 +899,468 @@ describe("resume_post_parts", () => {
     ]);
     expect(second.isError).toBe(true);
     expect(await states(p.variant)).toEqual(afterFirst);
+  });
+});
+
+// A repeated key would replay the first refusal; each call of a row carries its own.
+const fresh = (args: Record<string, unknown>) =>
+  "idempotency_key" in args ? { idempotency_key: idemKey("nothing") } : {};
+
+// The tool that lists what an id may be, for each write that takes one.
+const ACTING: [string, "post_id" | "request_id" | "webhook_id", RegExp][] = [
+  ["schedule_post", "post_id", /list_posts|search/],
+  ["resume_post_parts", "post_id", /list_posts|search/],
+  ["update_post", "post_id", /list_posts|search/],
+  ["unschedule_post", "post_id", /list_posts|search/],
+  ["decide_approval", "request_id", /list_posts|get_post_status/],
+  ["save_webhook", "webhook_id", /list_webhooks/],
+  ["delete_webhook", "webhook_id", /list_webhooks/],
+  ["test_webhook", "webhook_id", /list_webhooks/],
+];
+
+const actingKey = async () =>
+  (
+    await keyFor(w, [
+      "posts:read",
+      "posts:schedule",
+      "drafts:create",
+      "channels:read",
+      "approvals:decide",
+      "webhooks:manage",
+    ])
+  ).key;
+const written = () =>
+  w.fx.admin(
+    async (c) =>
+      (
+        await c.query(
+          `SELECT (SELECT count(*)::int FROM app.posts) AS posts, (SELECT count(*)::int FROM app.operations) AS operations,
+             (SELECT count(*)::int FROM app.approval_requests) AS requests,
+             (SELECT count(*)::int FROM app.webhook_endpoints) AS webhooks`,
+        )
+      ).rows[0],
+  );
+
+const plantNames = (labels: string[]) =>
+  w.fx.admin(async (c) => {
+    await c.query(
+      "INSERT INTO app.labels (workspace_id, name, colour) SELECT $1, unnest($2::text[]), 'blue'",
+      [w.ws, labels],
+    );
+    await c.query("INSERT INTO app.campaigns (workspace_id, name, colour) VALUES ($1, 'Autumn', 'green')", [
+      w.ws,
+    ]);
+  });
+
+// What an edit left behind: the post's labels, campaign and the text of its current version.
+const held = async (post: unknown) =>
+  (
+    await w.fx.admin((c) =>
+      c.query<{ labels: string[]; campaign: string | null; excerpt: string }>(
+        `SELECT (SELECT coalesce(array_agg(l.name ORDER BY l.name), '{}') FROM app.post_labels AS j
+             JOIN app.labels AS l ON l.id = j.label_id WHERE j.post_id = p.id) AS labels,
+           (SELECT name FROM app.campaigns WHERE id = p.campaign_id) AS campaign,
+           (SELECT v.snapshot #>> '{draft,variants,0,text}' FROM app.post_versions AS v
+             WHERE v.id = p.current_version_id) AS excerpt
+         FROM app.posts AS p WHERE p.id = $1`,
+        [post],
+      ),
+    )
+  ).rows[0];
+
+describe("update_post with labels and a campaign", () => {
+  const names = Array.from({ length: 11 }, (_, at) => `edit-label-${at}`);
+  beforeAll(() => plantNames(names));
+  // Each edit reads the version the one before it left.
+  async function edit(post: unknown, text: string, extra: Record<string, unknown>) {
+    const now = await call(w, writer, "get_post_status", { workspace_id: w.ws, post_id: post });
+    const args = {
+      ...argsFor("update_post", w.ws, w.channel),
+      post_id: post,
+      version_id: now.data?.version_id,
+      text,
+      ...extra,
+    };
+    return { args, answer: await call(w, writer, "update_post", args) };
+  }
+  const made = async (labels: string[]) =>
+    (await call(w, writer, "create_draft", draft(`labelled ${idemKey("l")}`, { labels }))).data?.post_id;
+
+  it("adds the labels named beside those there, sets the campaign and removes nothing for an empty list", async () => {
+    const post = await made([names[0] as string]);
+    const added = await edit(post, "first edit", { labels: [names[1]], campaign: "autumn" });
+    await edit(post, "second edit", { labels: [] });
+    expect(added.answer.isError).toBe(false);
+    expect(await held(post)).toEqual({
+      labels: [names[0], names[1]],
+      campaign: "Autumn",
+      excerpt: "second edit",
+    });
+    const repeated = await call(w, writer, "update_post", { ...added.args, labels: [names[2]] });
+    expect(repeated.error?.message).toMatch(/already used with different input/);
+  });
+
+  it("answers the saved version with a note when a label is refused after the text", async () => {
+    const post = await made([]);
+    let answer: Called | undefined;
+    await whileRefused("post_labels", "label: refused", "42501", async () => {
+      answer = (await edit(post, "saved, then unlabelled", { labels: [names[2]] })).answer;
+    });
+    expect([answer?.isError, typeof answer?.data?.version_id]).toEqual([false, "string"]);
+    expect(answer?.data?.next_step).toMatch(/text was saved.*label/i);
+    expect((await held(post))?.excerpt).toBe("saved, then unlabelled");
+  });
+
+  it("changes nothing when the post would hold more than ten labels", async () => {
+    const post = await made(names.slice(0, 10));
+    const before = await held(post);
+    const { answer } = await edit(post, "one label too many", { labels: [names[10]] });
+    expect(answer.error?.code).toBe("validation_failed");
+    expect(await held(post)).toEqual(before);
+  });
+});
+
+describe("the time a post is scheduled for", () => {
+  const due = (channel: string) => ({
+    channel_id: channel,
+    due_at: expect.stringMatching(/^2099-03-05T/),
+    local_due: "2099-03-05T09:30",
+    due_tz: "Europe/Paris",
+  });
+  const when = { at: "2099-03-05T09:30", timezone: "Europe/Paris" };
+
+  it("is said by schedule_post and by fetch, for each channel", async () => {
+    const made = await call(w, writer, "create_draft", draft("a time to read back"));
+    const post = made.data?.post_id;
+    const scheduled = await call(w, writer, "schedule_post", {
+      ...argsFor("schedule_post", w.ws, w.channel),
+      ...when,
+      post_id: post,
+    });
+    const fetched = await call(w, writer, "fetch", { id: post });
+    expect(scheduled.data).toMatchObject({ scheduled: [due(w.channel)] });
+    expect(fetched.data?.metadata).toMatchObject({ scheduled: [due(w.channel)] });
+  });
+
+  it("is said by each row of create_posts that has a time, and by no row without one", async () => {
+    const rows = [
+      { channel_ids: [w.channel], text: "a timed row", ...when },
+      { channel_ids: [w.channel], text: "an untimed row" },
+    ];
+    const made = await call(w, writer, "create_posts", {
+      ...argsFor("create_posts", w.ws, w.channel),
+      rows,
+    });
+    const [timed, untimed] = made.data?.rows ?? [];
+    expect(timed).toMatchObject({ outcome: "scheduled", scheduled: [due(w.channel)] });
+    expect(untimed).not.toHaveProperty("scheduled");
+  });
+});
+
+describe("a write with nothing to act on", () => {
+  let key: string;
+  let foreign: string;
+  beforeAll(async () => {
+    key = await actingKey();
+    const theirs = await call(
+      w,
+      (await keyFor(w, ["drafts:create"], { workspaces: [w.wsB] })).key,
+      "create_draft",
+      argsFor("create_draft", w.wsB, w.channelB),
+    );
+    foreign = theirs.data?.post_id as string;
+  });
+
+  it.each(ACTING)("%s refuses an unknown or foreign id and names what to call", async (tool, field, hint) => {
+    const before = await written();
+    const base = argsFor(tool as (typeof TOOLS)[number], w.ws, w.channel);
+    const extra = tool === "save_webhook" ? { version: 1 } : {};
+    for (const id of [UNKNOWN_ID, foreign]) {
+      const answer = await call(w, key, tool, { ...base, ...extra, [field]: id, ...fresh(base) });
+      expect(answer.error?.code).toBe("not_found");
+      expect(`${answer.error?.message} ${answer.error?.next_step}`).toMatch(hint);
+    }
+    expect(await written()).toEqual(before);
+  });
+
+  it.each([
+    ["an unknown channel", () => ({ channel_ids: [UNKNOWN_ID] }), "unknown_channel", /list_channels/],
+    ["a foreign channel", () => ({ channel_ids: [w.channelB] }), "unknown_channel", /list_channels/],
+    ["an unknown media item", () => ({ media_ids: [UNKNOWN_ID] }), "not_found", /find_media/],
+  ])("creates nothing for %s and names what to call", async (_name, change, code, hint) => {
+    const before = await written();
+    const answer = await call(w, key, "create_draft", {
+      ...argsFor("create_draft", w.ws, w.channel),
+      ...change(),
+    });
+    expect(answer.error?.code).toBe(code);
+    expect(`${answer.error?.message} ${answer.error?.next_step}`).toMatch(hint);
+    expect(await written()).toEqual(before);
+  });
+
+  it("gives a refused row of create_posts the same hint", async () => {
+    const before = await written();
+    const answer = await call(w, key, "create_posts", {
+      ...argsFor("create_posts", w.ws, UNKNOWN_ID),
+    });
+    expect(answer.data?.rows?.[0]?.outcome).toBe("refused");
+    expect(JSON.stringify(answer.data?.rows?.[0])).toMatch(/list_channels/);
+    expect(await written()).toEqual(before);
+  });
+});
+
+describe("a write on a post with something else not there", () => {
+  it.each([
+    ["an unknown workspace", "schedule_post", () => ({ workspace_id: UNKNOWN_ID }), /workspace ids/],
+    ["an unknown media item", "update_post", () => ({ media_ids: [UNKNOWN_ID] }), /find_media/],
+  ] as const)("for %s does not send %s to find the post", async (_name, tool, change, hint) => {
+    const key = await actingKey();
+    const made = await call(w, key, "create_draft", argsFor("create_draft", w.ws, w.channel));
+    const post = made.data?.post_id as string;
+    const now = await call(w, key, "get_post_status", { workspace_id: w.ws, post_id: post });
+    const version = tool === "update_post" ? { version_id: now.data?.version_id } : {};
+    const answer = await call(w, key, tool, {
+      ...argsFor(tool, w.ws, w.channel),
+      post_id: post,
+      ...version,
+      ...change(),
+    });
+    expect(answer.error?.code).toBe("not_found");
+    expect(answer.error?.next_step).toMatch(hint);
+    expect(answer.error?.next_step).not.toMatch(/list_posts/);
+  });
+});
+
+const statusOf = async (post: unknown) =>
+  (await w.fx.admin((c) => c.query("SELECT status FROM app.posts WHERE id = $1", [post]))).rows[0]
+    ?.status as string;
+const scheduledPost = async () => {
+  const made = await call(w, writer, "create_draft", draft(`to act on ${idemKey("unread")}`));
+  const post = made.data?.post_id as string;
+  await call(w, writer, "schedule_post", { ...argsFor("schedule_post", w.ws, w.channel), post_id: post });
+  return post;
+};
+const unreading = async () => (await keyFor(w, ["drafts:create", "posts:schedule", "channels:read"])).key;
+
+describe("a write by a key that may not read posts", () => {
+  // [tool, the post it acts on, the outcome the write's own answer states, the post's status after]
+  const WRITES = [
+    [
+      "schedule_post",
+      async () => (await call(w, writer, "create_draft", draft("to schedule unread"))).data?.post_id,
+      "scheduled",
+      "scheduled",
+    ],
+    ["resume_post_parts", async () => (await partial()).post, "scheduled", undefined],
+    ["unschedule_post", scheduledPost, "drafted", "draft"],
+  ] as const;
+
+  it.each(WRITES)("answers %s from what was written", async (tool, target, outcome, status) => {
+    const post = await target();
+    const args = { ...argsFor(tool, w.ws, w.channel), post_id: post };
+    const answer = await call(w, await unreading(), tool, args);
+    expect([answer.error?.code, answer.data?.outcome]).toEqual([undefined, outcome]);
+    expect(answer.data?.next_step).toContain("posts:read");
+    if (status !== undefined) expect(await statusOf(post)).toBe(status);
+  });
+});
+
+// The read after a write can fail for more than a missing scope.
+describe("create_posts when the read after a scheduled row fails", () => {
+  let queued: string;
+  beforeAll(async () => {
+    queued = await seedChannel(w.fx, w.ws, "connected", "mcp-unread", "fixture_oauth");
+    await w.fx.admin((c) =>
+      c.query(
+        `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, 'mcp-unread', 'UTC') RETURNING id),
+         linked AS (INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) SELECT $1, id, $2 FROM made)
+         INSERT INTO app.queue_slots (workspace_id, queue_id, weekday, local_time)
+           SELECT $1, id, d, '09:00'::time FROM made, generate_series(1, 7) AS d`,
+        [w.ws, queued],
+      ),
+    );
+  });
+
+  it("says each row is scheduled, not drafted", async () => {
+    const real = Call.prototype.rest;
+    const failing = vi.spyOn(Call.prototype, "rest").mockImplementation(function (this: Call, key, request) {
+      if (request.method === "GET" && /\/posts\/[^/]+$/.test(request.path))
+        return Promise.resolve({ status: 503, headers: new Headers(), body: {} });
+      return real.call(this, key, request);
+    });
+    try {
+      const answer = await call(w, writer, "create_posts", {
+        ...argsFor("create_posts", w.ws, w.channel),
+        rows: [
+          { channel_ids: [w.channel], text: "at a time, then unreadable", at: "2099-03-05T09:30" },
+          { channel_ids: [queued], text: "in a slot, then unreadable", slot: "next_free" },
+        ],
+      });
+      const made = (answer.data?.rows ?? []) as Record<string, unknown>[];
+      expect([answer.error?.code, made.map((row) => row.outcome)]).toEqual([
+        undefined,
+        ["scheduled", "scheduled"],
+      ]);
+      expect(await Promise.all(made.map((row) => statusOf(row.post_id)))).toEqual(["scheduled", "scheduled"]);
+    } finally {
+      failing.mockRestore();
+    }
+  });
+});
+
+// The endpoint gives every tool one deadline; these make it short and let the store stop answering.
+describe("a write while the store does not answer", () => {
+  let slow: McpWorld;
+  let key: string;
+  beforeAll(async () => {
+    const webhooks = { fetch: fakeReceiver().fetch, lookup: publicLookup };
+    slow = await startMcpWorld({ mcpDeadlineMs: 1000, webhooks });
+    key = (await keyFor(slow, ["posts:read", "drafts:create", "channels:read", "webhooks:manage"])).key;
+  }, 120_000);
+  afterAll(() => slow.fx.close());
+
+  const stalled = async (table: string, name: string, args: Record<string, unknown>) => {
+    const answer = await whileLocked(slow, table, () => call(slow, key, name, args));
+    expect(answer).not.toBe("no answer");
+    return answer as Called;
+  };
+
+  it("answers still_running, and the same call gives the result once the work is done", async () => {
+    const args = argsFor("create_draft", slow.ws, slow.channel);
+    const answer = await stalled("posts", "create_draft", args);
+    expect(answer.error?.code).toBe("still_running");
+    await expect
+      .poll(async () => (await call(slow, key, "create_draft", args)).data?.post_id, { timeout: 10_000 })
+      .toBeDefined();
+    const made = await slow.fx.admin((c) =>
+      c.query("SELECT count(*)::int AS n FROM app.posts WHERE workspace_id = $1", [slow.ws]),
+    );
+    expect(made.rows[0].n).toBe(1);
+  });
+
+  // [tool, the table that stops answering, the tool that shows whether the write was done]
+  it.each([
+    ["create_upload_link", "media_assets", "find_media"],
+    ["save_webhook", "webhook_endpoints", "list_webhooks"],
+  ] as const)(
+    "says what %s made may be there and names the tool that shows it",
+    async (name, table, look) => {
+      const answer = await stalled(table, name, argsFor(name, slow.ws, slow.channel));
+      expect([answer.isError, answer.text]).toEqual([true, expect.stringContaining(look)]);
+      expect(answer.text).not.toContain("same idempotency_key");
+    },
+  );
+});
+
+// What a successful call of each tool takes, in an order in which each finds what an earlier one made.
+type Made = Partial<Record<ToolName, Record<string, unknown>>>;
+type Arguments = (of: McpWorld, made: Made) => Promise<Record<string, unknown>> | Record<string, unknown>;
+const plain =
+  (tool: ToolName, extra: Record<string, unknown> = {}): Arguments =>
+  (of) => ({ ...argsFor(tool, of.ws, of.channel), ...extra });
+const onDraft =
+  (tool: ToolName): Arguments =>
+  (of, made) => ({
+    ...argsFor(tool, of.ws, of.channel),
+    post_id: made.create_draft?.post_id,
+    ...(tool === "update_post" ? { version_id: made.get_post_status?.version_id } : {}),
+  });
+const onHook =
+  (tool: ToolName): Arguments =>
+  (of, made) => ({
+    ...argsFor(tool, of.ws, of.channel),
+    webhook_id: made.save_webhook?.webhook_id,
+    ...(tool === "delete_webhook" ? { version: made.save_webhook?.version } : {}),
+  });
+const EVERY_TOOL: [ToolName, Arguments][] = [
+  ["list_channels", plain("list_channels")],
+  ["create_draft", plain("create_draft")],
+  ["validate_post", plain("validate_post")],
+  ["get_post_status", onDraft("get_post_status")],
+  ["update_post", onDraft("update_post")],
+  ["schedule_post", onDraft("schedule_post")],
+  ["list_posts", plain("list_posts")],
+  ["unschedule_post", onDraft("unschedule_post")],
+  ["search", plain("search")],
+  ["fetch", (_of, made) => ({ id: made.create_draft?.post_id })],
+  ["create_upload_link", plain("create_upload_link")],
+  ["find_media", plain("find_media")],
+  ["create_posts", plain("create_posts")],
+  ["get_workspace_context", plain("get_workspace_context")],
+  [
+    "resume_post_parts",
+    async (of) => ({
+      ...argsFor("resume_post_parts", of.ws, of.channel),
+      post_id: (await partial(of)).post,
+    }),
+  ],
+  // A post that waits, so both reads answer with the request that holds it.
+  [
+    "list_posts",
+    async (of) => {
+      await waitingRequest(of);
+      return argsFor("list_posts", of.ws, of.channel);
+    },
+  ],
+  [
+    "get_post_status",
+    async (of) => {
+      const request = await waitingRequest(of);
+      const held = await of.fx.admin((c) =>
+        c.query<{ post_id: string }>("SELECT post_id FROM app.approval_requests WHERE id = $1", [request]),
+      );
+      return { workspace_id: of.ws, post_id: held.rows[0]?.post_id };
+    },
+  ],
+  [
+    "decide_approval",
+    async (of) => ({
+      ...argsFor("decide_approval", of.ws, of.channel),
+      request_id: await waitingRequest(of),
+    }),
+  ],
+  ["save_webhook", plain("save_webhook")],
+  ["list_webhooks", plain("list_webhooks")],
+  ["test_webhook", onHook("test_webhook")],
+  ["delete_webhook", onHook("delete_webhook")],
+];
+
+describe("every tool answers in the shape it advertises", () => {
+  let own: McpWorld;
+  let key: string;
+  let shapes: Map<string, z.ZodType>;
+  const made: Made = {};
+  beforeAll(async () => {
+    const receiver = fakeReceiver();
+    own = await startMcpWorld({ webhooks: { fetch: receiver.fetch, lookup: publicLookup } });
+    key = (
+      await keyFor(own, [
+        "posts:read",
+        "posts:schedule",
+        "drafts:create",
+        "channels:read",
+        "approvals:decide",
+        "webhooks:manage",
+        "media:read" as never,
+      ])
+    ).key;
+    const listed = (await (await rpc(own, "tools/list", {}, { auth: key })).json()) as {
+      result: { tools: { name: string; outputSchema: Record<string, unknown> }[] };
+    };
+    shapes = new Map(listed.result.tools.map((t) => [t.name, z.fromJSONSchema(t.outputSchema)]));
+  }, 120_000);
+  afterAll(() => own.fx.close());
+
+  it("has a call for every tool", () => {
+    expect([...new Set(EVERY_TOOL.map(([tool]) => tool))].sort()).toEqual([...TOOLS].sort());
+  });
+
+  it.each(EVERY_TOOL)("%s answers data its advertised schema takes, and no other key", async (tool, args) => {
+    const answer = await call(own, key, tool, await args(own, made));
+    expect([answer.isError, answer.error]).toEqual([false, undefined]);
+    made[tool] = answer.data as Record<string, unknown>;
+    const shape = shapes.get(tool) as z.ZodType;
+    expect(shape.safeParse(answer.data).error?.issues ?? []).toEqual([]);
+    expect(shape.safeParse({ ...answer.data, unadvertised: 1 }).success).toBe(false);
   });
 });

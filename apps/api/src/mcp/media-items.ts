@@ -10,8 +10,8 @@ import { asRecord, dataOf, ToolFailure } from "./result.js";
 // goes into that fetch and nowhere else: not into a name, a hash, a stored answer or a file name.
 
 const MAX_ITEMS = 4;
-/** Imports, processing and the write share this; every tool answers within 30 s. */
-const BUDGET_MS = 25_000;
+/** Imports, processing and the write share this, inside the deadline of the whole tool. */
+const BUDGET_MS = 20_000;
 const POLL_MS = 250;
 const MAX_TAGS = 32;
 const UNNAMED_FILE = "chatgpt-file";
@@ -61,11 +61,19 @@ export const itemsOutput = z
       state: z.enum(["ready", "processing", "rejected", "not_started"]),
       reason: z.string().optional(),
       fix_hint: z.string().optional(),
+      /** The tags asked for that the file has no room for. */
+      tags_left_out: z.array(z.string()).optional(),
     }),
   )
   .optional();
 
 type Item = NonNullable<z.infer<typeof itemsOutput>>[number];
+
+/** For an answer that otherwise leaves the items out: the ones whose tags did not all fit. */
+export const withLeftOut = (items: readonly Item[]) => {
+  const short = items.filter((item) => item.tags_left_out !== undefined);
+  return short.length === 0 ? {} : { items: short };
+};
 
 interface Wanted {
   readonly url: string;
@@ -125,16 +133,21 @@ function within(run: Run, work: Promise<Item>): Promise<Item> {
   });
 }
 
-async function addTags(run: Run, id: string, tags: readonly string[]): Promise<void> {
-  if (tags.length === 0) return;
+// Answers the tags the file has no room for.
+async function addTags(run: Run, id: string, tags: readonly string[]): Promise<string[]> {
+  if (tags.length === 0) return [];
   const { call, key, workspace } = run;
-  await call.scoped(key, workspace, { write: true, permission: "library.edit" }, async (tx) => {
-    const had = await tx.query<{ tags: string[] }>(
+  return call.scoped(key, workspace, { write: true, permission: "library.edit" }, async (tx) => {
+    await tx.query("SELECT app.media_set_metadata($1, $2, NULL, NULL, NULL, $3::text[])", [
+      workspace,
+      id,
+      tags,
+    ]);
+    const held = await tx.query<{ tags: string[] }>(
       "SELECT tags FROM app.media_assets WHERE workspace_id = $1 AND id = $2",
       [workspace, id],
     );
-    const all = [...new Set([...(had.rows[0]?.tags ?? []), ...tags])].slice(0, MAX_TAGS);
-    await tx.query("SELECT app.media_set_metadata($1, $2, NULL, $3::text[], NULL)", [workspace, id, all]);
+    return tags.filter((tag) => !held.rows[0]?.tags.includes(tag));
   });
 }
 
@@ -161,8 +174,8 @@ async function fetchOne(run: Run, one: Wanted): Promise<Record<string, unknown>>
   const refused = refusalOf(answer);
   if (refused) return { ...refused };
   const id = String(dataOf(answer).id);
-  await addTags(run, id, one.tags);
-  return { media_id: id, state: "processing" };
+  const left = await addTags(run, id, one.tags);
+  return { media_id: id, state: "processing", ...(left.length === 0 ? {} : { tags_left_out: left }) };
 }
 
 const isOwn = (url: string, origins: readonly string[]): boolean =>
@@ -211,13 +224,16 @@ async function statesOf(run: Run, ids: readonly string[]): Promise<Map<string, S
 
 function standingOf(item: Item, stored: Stored | undefined): Item {
   if (item.media_id === undefined) return item;
-  const media_id = item.media_id;
-  if (stored?.state === "ready") return { media_id, state: "ready" };
+  const kept = {
+    media_id: item.media_id,
+    ...(item.tags_left_out === undefined ? {} : { tags_left_out: item.tags_left_out }),
+  };
+  if (stored?.state === "ready") return { ...kept, state: "ready" };
   if (!stored || stored.state === "rejected" || stored.state === "deleted") {
     const reason = stored?.reject_reason ?? "unavailable";
-    return { media_id, state: "rejected", reason, fix_hint: fixHintOf(reason) };
+    return { ...kept, state: "rejected", reason, fix_hint: fixHintOf(reason) };
   }
-  return { media_id, state: "processing", fix_hint: AGAIN };
+  return { ...kept, state: "processing", fix_hint: AGAIN };
 }
 
 async function settle(run: Run, items: readonly Item[]): Promise<Item[]> {

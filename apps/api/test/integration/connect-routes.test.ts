@@ -87,6 +87,28 @@ function refusingAdapter(providerCode: string) {
   };
 }
 
+// What the hooked provider does when a start reaches it, set by the case that uses it.
+const HOOKED = "fixture_oauth_hooked";
+let authorizing: (() => Promise<"refuse" | undefined>) | undefined;
+let hookedCalls = 0;
+function hookedAdapter() {
+  const real = adapter();
+  const connect = real.connect as Required<ConnectAdapter>;
+  return {
+    ...real,
+    connect: {
+      ...connect,
+      async authorize(context: AdapterContext, input: AuthorizeInput) {
+        hookedCalls += 1;
+        if ((await authorizing?.()) === "refuse") {
+          return errorResult({ effect: "none", errorClass: "permanent", providerCode: "login_invalid" });
+        }
+        return connect.authorize(context, input);
+      },
+    },
+  };
+}
+
 // An adapter that never names the account: its exchange answers none and it has no identity call.
 const NO_ACCOUNT = "fixture_oauth_no_account";
 function noAccountAdapter() {
@@ -104,6 +126,7 @@ beforeAll(async () => {
         [SECOND]: { adapter: adapter(), manifest: manifestOf(SECOND) },
         [EARLY]: { adapter: earlyAdapter(), manifest: manifestOf(EARLY) },
         [NO_ACCOUNT]: { adapter: noAccountAdapter(), manifest: manifestOf(NO_ACCOUNT) },
+        [HOOKED]: { adapter: hookedAdapter(), manifest: manifestOf(HOOKED) },
         ...Object.fromEntries(
           REFUSALS.map(([id, code]) => [id, { adapter: refusingAdapter(code), manifest: manifestOf(id) }]),
         ),
@@ -140,7 +163,7 @@ const inspectCalls = () => sim.requests.filter((r) => r.method === "GET" && r.pa
 const rawStartAs = (who: User | undefined, body: object = {}, ws = workspace) =>
   fx.request(`/api/v1/workspaces/${ws}/connect/${FIRST}/start`, {
     method: "POST",
-    headers: who ? { cookie: who.cookie } : {},
+    headers: { "idempotency-key": randomUUID(), ...(who ? { cookie: who.cookie } : {}) },
     body,
   });
 const rawCallbackAs = (who: User | undefined, params: URLSearchParams, provider = FIRST) =>
@@ -303,7 +326,7 @@ describe("start", () => {
       const before = await flows();
       const answer = await fx.request(`/api/v1/workspaces/${workspace}/connect/${provider}/start`, {
         method: "POST",
-        headers: { cookie: admin.cookie },
+        headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
         body: {},
       });
       const body = (await answer.json()) as { error: { code: string; details?: { reason?: string } } };
@@ -313,6 +336,67 @@ describe("start", () => {
     },
     60_000,
   );
+});
+
+describe("one press of Connect makes one sign-in", () => {
+  afterAll(() => {
+    authorizing = undefined;
+  });
+  const start = async (workspaceId: string, key: string | undefined) => {
+    await refill(admin, "connect_start");
+    return fx.request(`/api/v1/workspaces/${workspaceId}/connect/${HOOKED}/start`, {
+      method: "POST",
+      headers: { cookie: admin.cookie, ...(key === undefined ? {} : { "idempotency-key": key }) },
+      body: {},
+    });
+  };
+  const flowCount = async () =>
+    (await q("SELECT 1 FROM app.oauth_flows WHERE user_id = $1", [admin.id])).length;
+  const reasonOf = async (answer: Response) => {
+    const { error } = (await answer.json()) as { error: { code: string; details?: { reason?: string } } };
+    return [answer.status, error.details?.reason];
+  };
+
+  it("refuses a start with no key before the provider is asked", async () => {
+    authorizing = undefined;
+    const [flows, calls] = [await flowCount(), hookedCalls];
+    expect((await start(workspace, undefined)).status).toBe(400);
+    expect([await flowCount(), hookedCalls]).toEqual([flows, calls]);
+  });
+
+  it("answers the same key a second time without a second sign-in", async () => {
+    authorizing = undefined;
+    const key = randomUUID();
+    const flows = await flowCount();
+    expect((await start(workspace, key)).status).toBe(200);
+    const calls = hookedCalls;
+    expect(await reasonOf(await start(workspace, key))).toEqual([409, "idempotency_key_consumed"]);
+    expect([await flowCount(), hookedCalls]).toEqual([flows + 1, calls]);
+  });
+
+  it("frees the key when the provider refuses", async () => {
+    const key = randomUUID();
+    authorizing = async () => "refuse";
+    expect((await start(workspace, key)).status).toBe(422);
+    authorizing = undefined;
+    expect((await start(workspace, key)).status).toBe(200);
+  });
+
+  it.each<[string, boolean, number]>([
+    ["before the start: the provider is not asked", true, 0],
+    ["while the provider is being asked", false, 1],
+  ])("refuses a workspace archived %s", async (_name, early, asked) => {
+    const mine = await ownWorkspace();
+    const archive = async () => {
+      await q("UPDATE app.workspaces SET archived_at = now() WHERE id = $1", [mine]);
+      return undefined;
+    };
+    authorizing = early ? undefined : archive;
+    if (early) await archive();
+    const [flows, calls] = [await flowCount(), hookedCalls];
+    expect(await reasonOf(await start(mine, randomUUID()))).toEqual([409, "workspace_archived"]);
+    expect([await flowCount(), hookedCalls - calls]).toEqual([flows, asked]);
+  });
 });
 
 interface Run {
@@ -681,7 +765,7 @@ describe("an adapter that names the account at the code exchange", () => {
     const mine = await ownWorkspace();
     const started = await fx.request(`/api/v1/workspaces/${mine}/connect/${EARLY}/start`, {
       method: "POST",
-      headers: { cookie: admin.cookie },
+      headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
       body: {},
     });
     const redirect = await approved(await authorizeUrl(started));
@@ -695,7 +779,7 @@ describe("an adapter that names the account at the code exchange", () => {
     const mine = await ownWorkspace();
     const started = await fx.request(`/api/v1/workspaces/${mine}/connect/${NO_ACCOUNT}/start`, {
       method: "POST",
-      headers: { cookie: admin.cookie },
+      headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
       body: {},
     });
     const redirect = await approved(await authorizeUrl(started));
@@ -720,7 +804,7 @@ describe("an adapter that names the account at the code exchange", () => {
     const mine = await ownWorkspace();
     const started = await fx.request(`/api/v1/workspaces/${mine}/connect/${EARLY}/start`, {
       method: "POST",
-      headers: { cookie: admin.cookie },
+      headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
       body: {},
     });
     await callbackAs(admin, await approved(await authorizeUrl(started)), EARLY);

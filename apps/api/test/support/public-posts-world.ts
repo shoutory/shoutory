@@ -48,6 +48,7 @@ export async function startWorld(
     publicOrigin?: string;
     mediaImportFetch?: FixtureOptions["mediaImportFetch"];
     presigner?: FixtureOptions["presigner"];
+    mcpDeadlineMs?: FixtureOptions["mcpDeadlineMs"];
   } = {},
 ): Promise<World> {
   const channelManifest = o.plainLinkCounting
@@ -63,6 +64,7 @@ export async function startWorld(
     ...(o.publicOrigin ? { publicOrigin: o.publicOrigin } : {}),
     ...(o.mediaImportFetch ? { mediaImportFetch: o.mediaImportFetch } : {}),
     ...(o.presigner ? { presigner: o.presigner } : {}),
+    ...(o.mcpDeadlineMs ? { mcpDeadlineMs: o.mcpDeadlineMs } : {}),
     channels: {
       providers: {
         fixture_oauth: {

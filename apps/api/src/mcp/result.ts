@@ -19,6 +19,8 @@ const ERROR_CODES = [
   "agent_policy_required",
   "agent_kind_not_allowed",
   "too_large",
+  "unknown_channel",
+  "still_running",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -47,7 +49,7 @@ export class ToolFailure extends Error {
   }
 }
 
-const MAX_TEXT = 40_000;
+export const MAX_TEXT = 40_000;
 
 /** structuredContent and one text block of the same JSON. */
 export function ok(data: Record<string, unknown>): CallToolResult {
@@ -60,6 +62,7 @@ export function ok(data: Record<string, unknown>): CallToolResult {
   return { content: [{ type: "text", text }], structuredContent: data };
 }
 
+// No structuredContent: some clients hold it against the tool's shape even on an error.
 export function failure(error: ToolFailure): CallToolResult {
   const data = {
     error: {
@@ -69,15 +72,17 @@ export function failure(error: ToolFailure): CallToolResult {
       ...(error.retryAfterSeconds === undefined ? {} : { retry_after_seconds: error.retryAfterSeconds }),
     },
   };
-  return { isError: true, content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+  return { isError: true, content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
-export const notFound = () =>
-  new ToolFailure(
-    "not_found",
-    "Nothing with that id is visible to this connection.",
-    "Check the id, or list what this connection can see first.",
-  );
+export const UNNAMED_NEXT = "Check the id, or list what this connection can see first.";
+
+export const WORKSPACE_NEXT =
+  "Ask which workspace to use. list_channels needs one too; the person's workspace ids are in their Shoutory URLs.";
+
+/** `next` names the tool that lists what the id may be, where the caller knows it. */
+export const notFound = (next: string = UNNAMED_NEXT) =>
+  new ToolFailure("not_found", "Nothing with that id is visible to this connection.", next);
 
 const NEXT: Readonly<Record<string, string>> = {
   validation_failed: "Fix the input as the message says and call again.",
@@ -86,6 +91,18 @@ const NEXT: Readonly<Record<string, string>> = {
   stale_version: "Read the post again with get_post_status and use its current version_id.",
   unprocessable: "Change the content or the time as the message says.",
   unavailable: "Wait a little and call again.",
+};
+
+// Reasons of a route that are codes of their own here, each with its message and next step.
+const OWN_CODE = ["agent_policy_required", "agent_kind_not_allowed", "unknown_channel"] as const;
+const POLICY_NEXT = "Ask a workspace admin to change the agent policy of this connection.";
+const SAID: Readonly<Record<(typeof OWN_CODE)[number], readonly [message: string, next: string]>> = {
+  agent_policy_required: ["This connection has no agent policy in the workspace.", POLICY_NEXT],
+  agent_kind_not_allowed: ["This connection's agent policy does not allow that kind of action.", POLICY_NEXT],
+  unknown_channel: [
+    "A channel id is not a channel of this workspace; list_channels gives the ids.",
+    "Get the channel ids with list_channels.",
+  ],
 };
 
 const CODE_OF: Readonly<Record<number, ErrorCode>> = {
@@ -116,15 +133,8 @@ export function failureOf(answer: RouteAnswer): ToolFailure | undefined {
   const error = asRecord(asRecord(answer.body).error);
   const details = asRecord(error.details);
   const reason = typeof details.reason === "string" ? details.reason : undefined;
-  if (reason === "agent_policy_required" || reason === "agent_kind_not_allowed") {
-    return new ToolFailure(
-      reason,
-      reason === "agent_policy_required"
-        ? "This connection has no agent policy in the workspace."
-        : "This connection's agent policy does not allow that kind of action.",
-      "Ask a workspace admin to change the agent policy of this connection.",
-    );
-  }
+  const own = OWN_CODE.find((code) => code === reason);
+  if (own !== undefined) return new ToolFailure(own, ...SAID[own]);
   const code = CODE_OF[answer.status] ?? "unavailable";
   if (code === "not_found") return notFound();
   const said = typeof error.message === "string" ? error.message : "The request was refused.";

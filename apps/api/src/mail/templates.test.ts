@@ -142,6 +142,21 @@ describe("the notice mail copy", () => {
   });
 });
 
+describe("the mail about late proof", () => {
+  it("says in both languages that a replacement was stopped, and only when one was", () => {
+    const vars = { level: "late_evidence", name: "Shop Page 1" };
+    const stopped = { ...vars, replacement_stopped: true };
+    const { operation_late_evidence: mail } = TEMPLATES;
+    expect(mail.render("en", "", stopped).text).toBe(
+      "A post to \u2068Shop Page 1\u2069 was confirmed after its time. The replacement was stopped, so it is not sent twice.\n",
+    );
+    expect(mail.render("ar", "", stopped).text).toBe(
+      "تأكّد نشر منشور على القناة \u2068Shop Page 1\u2069 بعد موعده. أوقفنا النسخة البديلة حتى لا يُنشر مرتين.\n",
+    );
+    expect(mail.render("en", "", vars).text).toContain("Open the post to see what happened.");
+  });
+});
+
 describe("the invitation", () => {
   const render = (locale: "en" | "ar", role: string) =>
     TEMPLATES.invitation.render(locale, LINK, { workspaceName: "Copy Room 1", role });

@@ -118,6 +118,15 @@ const ROWS: readonly Spec[] = [
   [49, ["provider_accepted"], ["needs_human"], ["S"], "awaiting_user_timeout"],
   [50, ["none"], ["pending"], ["U"], "user_insert"],
   [51, ["claimed"], ["needs_human"], ["W"], "media_unreachable"],
+  [52, [...CANCELLABLE, "needs_human"], ["cancelled"], ["E"], "late_proof_stops_resend", ["E"]],
+  [
+    53,
+    ["superseded_after_unknown_outcome", "cancelled", "failed", "missed"],
+    ["published"],
+    ["E"],
+    "late_proof",
+    ["E"],
+  ],
 ];
 
 export const LEDGER_TRANSITIONS: readonly LedgerTransition[] = ROWS.flatMap(

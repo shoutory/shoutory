@@ -25,7 +25,11 @@ import {
 import type { Names } from "./post-names";
 import { PostLink, refusalWords } from "./post-words";
 
-const answerSchema = z.looseObject({ operation_id: z.string(), awaiting_approval: z.boolean() });
+const answerSchema = z.looseObject({
+  operation_id: z.string(),
+  awaiting_approval: z.boolean(),
+  already_published: z.boolean().optional(),
+});
 const profileSchema = z.object({ default_tz: z.string() });
 
 function useSentences() {
@@ -65,8 +69,8 @@ function Option({ kind }: { kind: Resolution }) {
         Replace it
       </Trans>,
       <Trans id="posts.resolve.replace.line" key="n">
-        We make a new post for this channel and keep watching for the first one. If it appears later you will
-        be told.
+        We make a new post for this channel and no longer look for the first one: look at the channel, and
+        delete one if both are there.
       </Trans>,
     ],
     dismiss: [
@@ -119,16 +123,20 @@ function Option({ kind }: { kind: Resolution }) {
   );
 }
 
-/** How the dialog ended: the choice that was taken, or a post that went back to its approvers. */
-export type Done = Resolution | "approval" | "approval_at_time";
+/** How the dialog ended: the choice that was taken, a post that went back to its approvers, or one already out. */
+export type Done = Resolution | "approval" | "approval_at_time" | "already";
 
-const doneOf = (kind: Resolution, waits: boolean): Done => {
-  if (!waits) return kind;
+const doneOf = (kind: Resolution, answer: z.infer<typeof answerSchema>): Done => {
+  if (answer.already_published) return "already";
+  if (!answer.awaiting_approval) return kind;
   return kind === "reschedule" ? "approval_at_time" : "approval";
 };
 
 function ResultLine({ kind }: { kind: Done }) {
   const words: Record<Done, ReactNode> = {
+    already: (
+      <Trans id="posts.resolve.done.already">This post was already published, so nothing new was sent.</Trans>
+    ),
     approval: <Trans id="posts.resolve.done.approval">Sent for approval. It goes out once approved.</Trans>,
     approval_at_time: (
       <Trans id="posts.resolve.done.approval_at_time">
@@ -145,7 +153,8 @@ function ResultLine({ kind }: { kind: Done }) {
     ),
     supersede: (
       <Trans id="posts.resolve.done.replace">
-        A new post was made. We keep watching for the first one and will tell you if it appears.
+        A new post was made. We no longer look for the first one: look at the channel, and delete one if both
+        are there.
       </Trans>
     ),
     dismiss: (
@@ -316,7 +325,7 @@ function useResolve(
       const go = () => post(answerSchema, stepped ? `${path}/confirmed` : path, body);
       const answer = await (stepped ? stepUp(go) : go());
       place.refresh();
-      onDone(doneOf(kind, answer.awaiting_approval));
+      onDone(doneOf(kind, answer));
     },
     (error) => {
       if (error.state === "session_expired") return signIn();

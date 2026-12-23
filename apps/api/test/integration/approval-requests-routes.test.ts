@@ -643,6 +643,56 @@ describe("what a decision answers", () => {
   });
 });
 
+// A budget request holds a publish, so it carries the publish fingerprint of what it holds.
+const budgetRequest = async (): Promise<Planted> => {
+  const p = await plant("needs_approval");
+  await fx.admin((client) =>
+    client.query(
+      `UPDATE app.approval_requests SET kind = 'budget', variant_fingerprints =
+         jsonb_build_object($2::text, app.approval_fingerprint_for($1, $2::uuid, 'publish', NULL))
+       WHERE id = $3`,
+      [p.ws, p.variant, p.request],
+    ),
+  );
+  return p;
+};
+
+describe("a budget request that nothing has changed under", () => {
+  // Holds already: the decision compares what the post would publish.
+  it("is approved through its own route, and the post is scheduled", async () => {
+    const p = await budgetRequest();
+    await unmarkAll(p.ws);
+
+    const answer = await send(
+      user("owner"),
+      `/api/v1/workspaces/${p.ws}/budget-requests/${p.request}/decide`,
+      {
+        decision: "approve",
+      },
+    );
+
+    expect(answer.status).toBe(200);
+    expect(await stateOf(p.request)).toBe("approved");
+    const [variant] = (
+      await fx.admin((client) =>
+        client.query("SELECT schedule_state FROM app.post_variants WHERE id = $1", [p.variant]),
+      )
+    ).rows;
+    expect(variant).toEqual({ schedule_state: "scheduled" });
+  });
+
+  it.each(["list", "detail"])("is not reported stale in the %s answer", async (route) => {
+    const p = await budgetRequest();
+
+    const response = await call(route, user("approver"), ROOT(p.ws), p.request);
+
+    expect(response.status).toBe(200);
+    const data = ((await response.json()) as Answer).data ?? {};
+    const items = (data.items ?? [data]) as { request_id: string; stale: boolean }[];
+    expect(items.find((item) => item.request_id === p.request)).toMatchObject({ stale: false });
+  });
+});
+
 describe("undoing an approval", () => {
   const approved = async () => {
     const p = await live({ author: "editor", steps: alone() });
@@ -826,7 +876,49 @@ describe("approving several requests at once", () => {
       "open",
     ]);
   });
+});
 
+describe("approving several requests of which one is already the person's", () => {
+  it("refuses only the request the approver's own app already decided", async () => {
+    const home = await plantShared({
+      mine: { author: "owner", approvers: ["approver"] },
+      other: { author: "owner", approvers: ["approver"] },
+    });
+    const { mine, other } = home.requests;
+    await fx.admin((client) =>
+      client.query(
+        `WITH k AS (
+           INSERT INTO app.api_keys (organization_id, public_id, secret_hmac, name, scopes, never_expires_reason,
+             created_by_actor_ref)
+           VALUES ($1, $2, decode(repeat('01', 32), 'hex'), 'their app', ARRAY['approvals:decide'],
+             'a key planted for a test', $3)
+           RETURNING id)
+         INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+         SELECT $4, $5, 1, 'agent', id, 'approve', 0 FROM k`,
+        [
+          orgId,
+          randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase(),
+          user("approver").id,
+          home.ws,
+          mine,
+        ],
+      ),
+    );
+
+    const answered = await send(user("approver"), `${ROOT(home.ws)}/bulk-approve`, {
+      request_ids: [mine, other],
+    });
+
+    expect(answered.status).toBe(200);
+    const { data } = (await answered.json()) as { data: { results: unknown[] } };
+    expect(data.results).toEqual([
+      { request_id: mine, outcome: "refused", reason: "one_decider" },
+      { request_id: other, outcome: "approved" },
+    ]);
+  });
+});
+
+describe("the size of a bulk approval", () => {
   it("refuses 26 requests or a repeated one before any is read", async () => {
     const p = await live({ author: "editor", steps: alone() });
     const many = Array.from({ length: 26 }, () => randomUUID());

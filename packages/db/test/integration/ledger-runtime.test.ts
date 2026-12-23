@@ -386,6 +386,7 @@ describe("admission by state", () => {
     const variant = await newTarget(p, { dueIn: -3 * 3600 });
     expect((await admit(p)).rows?.map((row) => row.state)).toEqual(["missed"]);
     expect((await opsOf(variant))[0]).toMatchObject({ state: "missed", effect: "none" });
+    expect(await outboxTypes((await opsOf(variant))[0]?.id as string)).toEqual(["operation.missed"]);
     expect(await reservationsOf(variant)).toEqual([]);
     expect(await variantState(variant)).toBe("settled");
     expect((await admit(p)).rows).toEqual([]);

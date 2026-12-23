@@ -163,6 +163,7 @@ type OAuthConnect = ConnectAdapter & Required<Pick<ConnectAdapter, "authorize" |
 const isOAuth = (connect: ConnectAdapter | undefined): connect is OAuthConnect =>
   connect?.authorize !== undefined && connect.exchangeCode !== undefined;
 
+type StartAnswer = { authorize_url: string };
 type InTx = <T>(write: boolean, run: (tx: TenantTx) => Promise<T>) => Promise<T>;
 interface AppStep {
   readonly key: AppKey;
@@ -362,16 +363,15 @@ export class ConnectService {
     return this.#appOf((write, run) => scoped(write, (tx) => run(tx)), { key, provider, connect });
   }
 
-  async start(scoped: Scoped, typed: StartInput): Promise<string> {
+  async start(scoped: Scoped, typed: StartInput): Promise<StartAnswer> {
     const provider = this.#providerOf(typed.providerId);
     const connect = provider?.adapter.connect;
     if (!provider || !isOAuth(connect)) throw new Refusal("not_found", "no connect for the provider");
-    // An archived workspace refuses here, before any call to the provider.
-    await scoped(true, async () => undefined);
+    // A closed workspace refuses before any call to the provider: entering it to write is the check, and writes nothing.
+    await scoped(true, () => Promise.resolve(), { writesNothing: true });
     const input = { ...typed, instanceHost: await reconnectHostOf(scoped, typed, connect) };
     const started = await this.#authorizeFlow(scoped, input, provider, connect);
-    await this.#putFlow(scoped, input, started.flow);
-    return started.url;
+    return this.#putFlow(scoped, input, started);
   }
 
   // The provider may push the request, an outbound call, so it runs before the flow is stored and no transaction is open.
@@ -398,12 +398,17 @@ export class ConnectService {
     return { url: answer.url, flow: { digest, object, requestUri: answer.requestUri } };
   }
 
+  // The flow and the answer of the request's key are stored in one transaction.
   async #putFlow(
     scoped: Scoped,
     input: StartInput,
-    flow: { digest: Buffer; object: FlowObject; requestUri: string | undefined },
-  ): Promise<void> {
-    await scoped(true, async (tx) => {
+    started: {
+      url: string;
+      flow: { digest: Buffer; object: FlowObject; requestUri: string | undefined };
+    },
+  ): Promise<StartAnswer> {
+    const { flow } = started;
+    const store = async (tx: TenantTx): Promise<StartAnswer> => {
       const salt = await ensureSalt(tx, input.workspaceId);
       // The flow id is read first: the owner the sealed object is bound to is the id the row will carry.
       const flowId = String((await tx.query("SELECT uuidv7() AS id")).rows[0]?.id);
@@ -423,7 +428,9 @@ export class ConnectService {
       } catch (error) {
         throw definerRefusal(error) ?? error;
       }
-    });
+      return { authorize_url: started.url };
+    };
+    return scoped(true, store, { answer: true });
   }
 
   // The live connect session behind a request's device cookie, or undefined.

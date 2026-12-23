@@ -5,6 +5,7 @@ import {
   denialMove,
   finishAttempt,
   recordProgress,
+  recordReceipt,
   startAttempt,
 } from "@shoutory/core/ledger/client";
 import {
@@ -25,6 +26,7 @@ import type {
 } from "@shoutory/provider-sdk/adapter";
 import { z } from "zod";
 import type { CredentialService } from "../../channels/credentials.js";
+import { untilReached } from "../../errors/until-reached.js";
 import type { Logger } from "../../logging/logger.js";
 import {
   type ChannelFacts,
@@ -232,7 +234,20 @@ interface Attempt {
   readonly from: string;
 }
 
-// One transaction, so a crash cannot leave a finished attempt without its move. Nothing is written when the lease is lost.
+// The provider's id of the post is logged too: if the process stops before a write lands, that line is its only trace.
+const keeping = (deps: Dispatcher, held: Held, externalId: string | undefined) => ({
+  logger: deps.logger,
+  ids: {
+    operation: held.claim.id,
+    workspace: held.claim.workspaceId,
+    ...(externalId === undefined ? {} : { externalId }),
+  },
+  closing: deps.closing,
+});
+
+// The answer of a send is written however long the database is away: by the turn while it holds the lease, and after
+// that as evidence, so a post that was made is not taken for one that may not have been. One transaction, so a crash
+// cannot leave a finished attempt without its move. Nothing is moved when the lease is lost.
 async function settle(
   deps: Dispatcher,
   held: Held,
@@ -247,22 +262,32 @@ async function settle(
     await deps.credentials.confirmRevoked(held.claim.workspaceId, held.operation.channel_id);
     if (held.signal.aborted) return lostTurn(held);
   }
-  const done = await inJob(deps.pool, held.claim.workspaceId, async (tx) => {
-    const finished = await finishAttempt(sqlOf(tx), {
-      workspaceId: held.claim.workspaceId,
-      attemptId: attempt.id,
-      token: held.claim.fencingToken,
-      result: attemptOf(result, outcome),
+  const write = () =>
+    inJob(deps.pool, held.claim.workspaceId, async (tx) => {
+      const finished = await finishAttempt(sqlOf(tx), {
+        workspaceId: held.claim.workspaceId,
+        attemptId: attempt.id,
+        token: held.claim.fencingToken,
+        result: attemptOf(result, outcome),
+      });
+      if (finished !== "finished") return false;
+      const moved = (await applyMove(tx, deps, held, attempt.from, outcome)).outcome === "moved";
+      if (moved && result.errorClass === "rate_limited" && "waitSeconds" in outcome)
+        await pauseBuckets(tx, held, channel, outcome.waitSeconds);
+      return moved;
     });
-    if (finished !== "finished") return false;
-    const moved = (await applyMove(tx, deps, held, attempt.from, outcome)).outcome === "moved";
-    if (moved && result.errorClass === "rate_limited" && "waitSeconds" in outcome)
-      await pauseBuckets(tx, held, channel, outcome.waitSeconds);
-    return moved;
-  });
-  return done
-    ? { kind: "dispatched", id: held.claim.id, to: outcome.to }
-    : { kind: "lost", id: held.claim.id };
+  const kept = keeping(deps, held, result.externalId);
+  const done = await untilReached(kept, async () => !held.signal.aborted && write());
+  if (done) return { kind: "dispatched", id: held.claim.id, to: outcome.to };
+  if (outcome.row === 17) {
+    const { workspaceId, id } = held.claim;
+    await untilReached(kept, () =>
+      inJob(deps.pool, workspaceId, (tx) =>
+        recordReceipt(sqlOf(tx), { workspaceId, operationId: id, evidence: outcome.evidence }),
+      ),
+    );
+  }
+  return lostTurn(held);
 }
 
 const lostTurn = (held: Held): TurnResult => ({ kind: "lost", id: held.claim.id });
@@ -456,8 +481,11 @@ async function commit(
   const started = await inJob(deps.pool, held.claim.workspaceId, (tx) =>
     startAttempt(sqlOf(tx), { ...call(deps, held), step: "commit", quotas: quotasOf(held) }),
   );
-  if (started.outcome === "lost_lease") return lostTurn(held);
   if (started.outcome === "quota_denied") return quotaDenied(deps, held, started.retryAfterSeconds, from);
+  // Another send of the part is proven out: this ordinary move is what stops the row and publishes that send.
+  if (started.outcome === "already_published")
+    return movedOrLost(held, "retry_wait", await move(deps.pool, held, "retry_wait", {}, from));
+  if (started.outcome === "lost_lease") return lostTurn(held);
   const result = await deps.adapter.commit(contextFor(deps, held, timeout, media.reader), {
     idempotencyKey: held.operation.idempotency_marker,
     text,
@@ -465,7 +493,6 @@ async function commit(
     account: deps.account,
     ...(media.ids.length === 0 ? {} : { mediaIds: media.ids }),
   });
-  if (held.signal.aborted) return lostTurn(held);
   return settle(deps, held, channel, { id: started.attemptId, from: "dispatching" }, result);
 }
 
@@ -564,7 +591,7 @@ async function actionTurn(
     frozen === undefined
       ? await deps.adapter.delete(context, post)
       : await deps.adapter.edit?.(context, post, { text: frozen.text, ...contentFacts(frozen) });
-  if (held.signal.aborted || result === undefined) return lostTurn(held);
+  if (result === undefined) return lostTurn(held);
   return settle(deps, held, channel, { id: started.attemptId, from: "dispatching" }, result);
 }
 

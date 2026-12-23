@@ -6,6 +6,7 @@ import { Refusal, toRefusal } from "../errors/refusal.js";
 import { type App, type AppEnv, defineEndpoint, type Endpoint } from "../routes/define-route.js";
 import { originAllowed } from "../security/origin-policy.js";
 import { Call, failureOfRefusal, type McpDeps } from "./call.js";
+import { byDeadline, DEADLINE_MS } from "./deadline.js";
 import { registerPrompts } from "./prompts.js";
 import { failure, ok, ToolFailure } from "./result.js";
 import type { ToolDef } from "./tool.js";
@@ -58,9 +59,21 @@ function advertised(schema: z.ZodObject, io: "input" | "output"): StandardSchema
   } as StandardSchemaWithJSON;
 }
 
+// Some clients ask the person for a scope only when the result itself carries the challenge.
 async function runTool(def: ToolDef, raw: unknown, call: Call, endpoint: Endpoint) {
+  const result = await answerOf(def, raw, call, endpoint);
+  if (call.missing === undefined) return result;
+  const described = `error_description="This connection has not been given the ${call.missing} scope."`;
+  const challenge = `${insufficient(endpoint.publicOrigin, call.missing)}, ${described}`;
+  return { ...result, _meta: { "mcp/www_authenticate": [challenge] } };
+}
+
+async function answerOf(def: ToolDef, raw: unknown, call: Call, endpoint: Endpoint) {
   try {
-    return ok(await def.invoke(raw, call));
+    const failedLate = (error: unknown) =>
+      endpoint.logger.warn({ err: error, tool: def.name }, "an MCP tool failed after its deadline");
+    const ms = call.deps.mcpDeadlineMs ?? DEADLINE_MS;
+    return ok(await byDeadline(def, def.invoke(raw, call), ms, failedLate));
   } catch (error) {
     if (error instanceof ToolFailure) return failure(error);
     if (error instanceof Refusal) {

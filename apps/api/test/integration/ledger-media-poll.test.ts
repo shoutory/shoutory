@@ -13,6 +13,7 @@ import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { ledgerCredentials } from "../support/ledger-credentials.js";
 import {
+  admin,
   ledger,
   newWorkspace,
   opOf,
@@ -184,12 +185,16 @@ describe("the fencing of a poll", () => {
         "SELECT count(*)::int AS n FROM app.operation_attempts WHERE operation_id = $1 AND step = 'commit'",
         [made.id],
       );
-    onPoll = async () => {
-      await rows(
-        "UPDATE app.operations SET fencing_token = fencing_token + 1, lease_owner = 'other-poller' WHERE id = $1",
-        [made.id],
-      );
-    };
+    onPoll = () =>
+      admin(async (client) => {
+        await client.query("BEGIN");
+        await client.query("SELECT set_config('app.job_purpose', 'claim_polls', true)");
+        await client.query(
+          "UPDATE app.operations SET fencing_token = fencing_token + 1, lease_owner = 'other-poller' WHERE id = $1",
+          [made.id],
+        );
+        await client.query("COMMIT");
+      });
     await poll();
     const after = (
       await rows("SELECT state, fencing_token::int AS token, lease_owner FROM app.operations WHERE id = $1", [

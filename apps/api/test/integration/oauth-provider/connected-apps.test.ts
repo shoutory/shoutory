@@ -120,6 +120,7 @@ describe("the client display", () => {
       "name",
       "publisher_host",
       "redirect_host",
+      "redirect_local",
       "registration_kind",
       "scopes",
       "verified",

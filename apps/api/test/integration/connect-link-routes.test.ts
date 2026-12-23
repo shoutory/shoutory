@@ -362,7 +362,7 @@ describe("a connect that stores nothing after the provider granted access", () =
     );
     const started = await fx.request(`/api/v1/workspaces/${workspace}/connect/${GENERIC}/start`, {
       method: "POST",
-      headers: { cookie: admin.cookie },
+      headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
       body: { channel_id: target?.id },
     });
     expect(started.status).toBe(200);

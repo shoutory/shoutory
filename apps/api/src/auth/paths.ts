@@ -243,6 +243,7 @@ export const AUTH_PATHS: readonly AuthPath[] = [
       accept: z.boolean(),
       oauth_query: z.string().min(1).max(4096),
       workspace_ids: z.array(z.uuid()).min(1).max(50).optional(),
+      decide_approvals: z.boolean().optional(),
     }),
   },
   { method: "GET", path: `${AUTH_BASE}/two-factor/status`, policy: "session", ours: true },

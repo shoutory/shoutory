@@ -305,6 +305,36 @@ const invalidated = (request: string) => ({
   reason: "policy_changed",
 });
 
+describe("the notice of late proof that stopped a replacement", () => {
+  it("carries that fact to the item and to the mail", async () => {
+    const [outbox] = await run(
+      plant("operation.late_evidence", { operation_id: world.operation, replacement_stopped: true }),
+    );
+    const item = await rows("SELECT vars FROM app.notifications WHERE source_outbox_id = $1", [outbox]);
+    expect(item[0]?.vars).toMatchObject({ replacement_stopped: true });
+    const mail = await rows(
+      "SELECT vars FROM app.email_outbox WHERE template = 'operation_late_evidence' ORDER BY id DESC LIMIT 1",
+    );
+    expect(mail[0]?.vars).toMatchObject({ replacement_stopped: true });
+  });
+});
+
+describe("a suspended person is told nothing", () => {
+  it("writes no item and no mail for a suspended author", async () => {
+    const suspend = (at: Date | null) =>
+      rows('UPDATE auth."user" SET suspended_at = $2 WHERE id = $1', [people.editor, at]);
+    await suspend(new Date("2026-11-20T10:00:00Z"));
+    try {
+      const mails = () => rows("SELECT count(*)::int AS n FROM app.email_outbox");
+      const before = await mails();
+      const [outbox] = await run(plant("approval.decided", decided("reject", "rejected")()));
+      expect([await given(outbox as string), await mails()]).toEqual([[], before]);
+    } finally {
+      await suspend(null);
+    }
+  });
+});
+
 describe("repeated events and events with nothing to say", () => {
   it("a second request on one post and two decisions on one request each give their own item", async () => {
     const [first, second] = await run(

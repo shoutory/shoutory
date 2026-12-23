@@ -100,6 +100,7 @@ const TITLES = {
   device: msg({ id: "device.page_title", message: "Terminal login" }),
   upload: msg({ id: "upload.title", message: "Upload a file" }),
   appExpired: msg({ id: "oauth.expired.page_title", message: "App link expired" }),
+  appFailed: msg({ id: "oauth.error.page_title", message: "App sign-in failed" }),
   orgMembers: msg({ id: "org.members.title", message: "Organization members" }),
   approvalPolicy: msg({ id: "approval.title", message: "Approval policy" }),
   approvals: msg({ id: "approval.inbox.title", message: "Approvals" }),
@@ -357,6 +358,11 @@ export const routes: RouteObject[] = [
         lazy: lazyPage(() => import("./auth/invite"), "OrganizationInvitePage"),
       },
       { path: "session-expired", handle: handle(TITLES.sessionExpired), element: <SessionExpiredPage /> },
+      {
+        path: "oauth/error",
+        handle: handle(TITLES.appFailed),
+        lazy: lazyPage(() => import("./features/developers/consent/expired-page"), "UnusableAppPage"),
+      },
       {
         path: "oauth/expired",
         handle: handle(TITLES.appExpired),

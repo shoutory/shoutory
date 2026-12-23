@@ -24,6 +24,7 @@ export async function makeKey(page: Page, secret: string, name: string, scope: s
   const box = page.getByTestId(`key-scope-${scope}`);
   if (!(await box.getByRole("checkbox").isChecked())) await box.click();
   await createAnsweringStepUp(page, secret);
+  await page.getByTestId("key-show").click();
   const key = (await page.getByTestId("key-secret").textContent()) ?? "";
   await page.getByTestId("key-saved").click();
   await page.getByTestId("key-done").click();

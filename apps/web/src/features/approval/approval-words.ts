@@ -78,6 +78,12 @@ export function useRefusalWord(): (reason: string | undefined) => string {
   return (reason) => {
     const known = reason === undefined ? undefined : AS_REASON[reason];
     if (known !== undefined) return reasonWord(known);
+    if (reason === "one_decider") {
+      return t({
+        id: "approval.reason.one_decider",
+        message: "You or your app already decided this request, so another approver must decide.",
+      });
+    }
     if (reason === "edit_window_closed") {
       return t({
         id: "approval.reason.window_closed",

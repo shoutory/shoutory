@@ -120,13 +120,13 @@ const reserve = (op: string) =>
     "INSERT INTO app.usage_reservations (workspace_id, organization_id, operation_id, key, amount) VALUES ($1, $2, $3, 'posts_per_month', 1)",
     [WA, OA, op],
   );
-async function attempt(op: string, effect: string, finished: boolean, quota = false): Promise<void> {
+async function attempt(op: string, effect: string, finished: boolean, quota = false, no = 1): Promise<void> {
   const [made] = await rows(
     `INSERT INTO app.operation_attempts (workspace_id, operation_id, attempt_no, step, fencing_token, started_at,
        effect_started_at, finished_at, effect)
-     VALUES ($1, $2, 1, 'commit', 1, now() - interval '5 minutes', now() - interval '5 minutes',
+     VALUES ($1, $2, $5, 'commit', 1, now() - interval '5 minutes', now() - interval '5 minutes',
        CASE WHEN $4 THEN now() - interval '4 minutes' END, $3) RETURNING id`,
-    [WA, op, effect, finished],
+    [WA, op, effect, finished, no],
   );
   if (quota) {
     await rows(
@@ -261,7 +261,33 @@ describe("usage and quota", () => {
     expect(await usageOf(op)).toEqual(usage);
     expect(await quotaOf(op)).toEqual(quotas);
   });
+});
 
+describe("the quota of a post that took more than one commit call", () => {
+  // [case, the operation when the receipt arrives, the effect of each commit call made for it, its quota rows after]
+  it.each([
+    [
+      "a send that was refused once and then published",
+      { state: "dispatching", effect: "possible" },
+      ["none", "possible"],
+      ["booked", "refunded"],
+    ],
+    ["a send given up on and proven later", { state: "failed" }, ["none"], ["booked"]],
+  ])("counts one post against the account for %s", async (_name, planted, calls, quotas) => {
+    const op = (await plant(planted)).id;
+    await reserve(op);
+    for (const [at, effect] of calls.entries()) {
+      await attempt(op, effect, at + 1 < calls.length, true, at + 1);
+      if (effect === "none") {
+        await rows("UPDATE app.provider_quota_ledger SET state = 'refunded' WHERE operation_id = $1", [op]);
+      }
+    }
+    expect((await receipt(op)).error).toBeUndefined();
+    expect((await quotaOf(op)).sort()).toEqual(quotas);
+  });
+});
+
+describe("the quota of an attempt that sent nothing", () => {
   it("refunds the quota of an attempt shown to have sent nothing and keeps the usage", async () => {
     const op = (await plant({ state: "dispatching", effect: "possible" })).id;
     await reserve(op);

@@ -64,8 +64,7 @@ describe("the authorization request and its answer", () => {
     ["a path under the audience", `${API}/workspaces`],
   ])("%s is refused and shows no consent", async (_name, resource) => {
     const answer = await authorize(w, w.owner, { clientId, resource });
-    expect(answer.status).toBe(400);
-    expect(answer.headers.get("location")).toBeNull();
+    expect([answer.status, answer.headers.get("location")]).toEqual([302, "/oauth/error"]);
   });
 
   it("the code comes back with the issuer", async () => {

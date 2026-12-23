@@ -529,7 +529,7 @@ export function createAuth(options: AuthOptions): AuthService {
   const social = createSocialCredentials(options.pool, options.keys, options.logger, now);
   const signupGate = signupGateOf(options.pool);
   const ipHmac = auditIpHmac(options.pepper);
-  const audit = registrationAudit(options.pool, ipHmac);
+  const audit = registrationAudit(options.pool, ipHmac, throttle);
   const { library, sso } = libraryWithSso(options, { effects, throttle, social, now, audit }, signupGate);
   const stepUp = createStepUp(options.pool);
   return {

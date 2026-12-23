@@ -391,6 +391,8 @@ describe("changing one medium", () => {
       undefined,
     ],
     ["refuses an empty change", {}, {}, 400, undefined],
+    ["says that a tag was new", { tags: ["a"] }, { tags: ["a", "b"] }, 200, { tags_added: true }],
+    ["says that no tag was new", { tags: ["a", "b"] }, { tags: ["b", "a"] }, 200, { tags_added: false }],
   ])("PATCH %s", async (_what, shape, body, status, expected) => {
     const id = await plant(shape);
     const answer = await send(user("editor"), "PATCH", `${base(ws)}/${id}`, body);

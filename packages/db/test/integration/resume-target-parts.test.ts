@@ -241,6 +241,22 @@ describe("a partially published target is resumed", () => {
   });
 });
 
+describe("a thread whose first post is being removed or is gone from the network", () => {
+  it.each(["removal_pending", "removal_unknown", "removed_at_provider", "removal_reported"])(
+    "is not continued under it: %s",
+    async (presence) => {
+      const w = await world();
+      await t.rows("UPDATE app.post_variants SET presence = $2 WHERE id = $1", [w.variants[0]?.id, presence]);
+      const before = await publishOps(w);
+
+      const answer = await resume(w);
+
+      expect(answer.error).toMatchObject({ code: "SH409", message: "resume_target_parts: post_removed" });
+      expect(await publishOps(w)).toHaveLength(before.length);
+    },
+  );
+});
+
 describe("a channel with several variants", () => {
   it("skips a variant that is fully published and resumes the partial one", async () => {
     const w = await world([

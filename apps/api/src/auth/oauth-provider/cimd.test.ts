@@ -9,7 +9,7 @@ const make = () => {
     fetch: vi.fn(),
     throttle: { tryTake } as unknown as Throttle,
     pool: {} as AppPool,
-    audit: { registered: vi.fn(), refused: vi.fn() },
+    audit: { registered: vi.fn(), refused: vi.fn(), paced: vi.fn() },
   });
   const gate = options.isMetadataDocumentUrlAllowed as (url: string) => Promise<boolean>;
   return { gate, tryTake };

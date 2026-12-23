@@ -28,6 +28,7 @@ afterEach(closeApp);
 const PATH = `/w/${POST_WS}/posts/${postId(1)}`;
 const ACK_NOT_THERE = "I checked and it is not there; I understand posting again could create a duplicate";
 const ACK_REPLACE = "I understand the first post may still appear and I may get a duplicate";
+const LOOK = "look at the channel, and delete one if both are there.";
 
 const held = (op: Record<string, unknown>, change: Record<string, unknown> = {}) =>
   detailTarget({
@@ -41,11 +42,8 @@ const held = (op: Record<string, unknown>, change: Record<string, unknown> = {})
 const STEPPED_KINDS = new Set(["attest_published", "attest_not_executed", "supersede", "confirm_removed"]);
 const listed = (...kinds: string[]) => kinds.map((kind) => ({ kind, step_up: STEPPED_KINDS.has(kind) }));
 const UNCLEAR_KINDS = ["attest_published", "attest_not_executed", "supersede", "dismiss"];
-const UNCLEAR = held({
-  state: "needs_human",
-  effect: "possible",
-  resolutions: listed(...UNCLEAR_KINDS),
-});
+const UNCLEAR_OP = { state: "needs_human", effect: "possible" };
+const UNCLEAR = held({ ...UNCLEAR_OP, resolutions: listed(...UNCLEAR_KINDS) });
 const PAST_DUE = held({
   state: "needs_human",
   effect: "none",
@@ -81,14 +79,14 @@ const done = (kind: string, waits = false) =>
   json({ data: { operation_id: OPERATION, kind, new_operation_id: null, awaiting_approval: waits } });
 const answers = (...targets: unknown[]): PostApi => ({ postDetail: () => detailAnswer(targets) });
 
-async function visit(api: PostApi) {
+async function visit(api: PostApi, locale: "en" | "ar" = "en") {
   const stub = stubPostApi({ workspaces: uuidWorkspaces(), ...api });
-  const opened = await openApp(PATH);
+  const opened = await openApp(PATH, locale);
   await settle();
   return { stub, ...opened };
 }
-async function open(api: PostApi) {
-  const opened = await visit(api);
+async function open(api: PostApi, locale?: "en" | "ar") {
+  const opened = await visit(api, locale);
   click(opened.host.querySelector('[data-testid="action-resolve"]') as HTMLElement);
   await settle();
   return opened;
@@ -198,13 +196,48 @@ describe("the choices of each state", () => {
       },
     });
     expect(choiceKinds()).toEqual(["supersede"]);
+    expect(dialog()?.textContent).toContain(`no longer look for the first one: ${LOOK}`);
     choose("supersede");
     typeInto("resolve-ack", ACK_REPLACE);
     await submit();
+    expect(byId("resolve-result")?.textContent).toContain(`no longer look for the first one: ${LOOK}`);
+    expect(byId("resolve-result")?.textContent).not.toMatch(/watching/);
     expect(sent).toBe(false);
     expect(posts(stub, "/resolutions/confirmed")).toHaveLength(0);
   });
+});
 
+describe("replacing a send of a post that is already out", () => {
+  it.each([
+    ["en", "This post was already published, so nothing new was sent."],
+    ["ar", "هذا المنشور منشور بالفعل، فلم يُرسل شيء جديد."],
+  ] as const)(
+    "says in %s that the post was already out when replacing made nothing",
+    async (locale, words) => {
+      const answer = {
+        operation_id: OPERATION,
+        kind: "supersede",
+        new_operation_id: null,
+        awaiting_approval: false,
+        already_published: true,
+      };
+      // The sentence is read off the screen, so it is typed in the language shown.
+      await open(
+        {
+          ...answers(held({ ...UNCLEAR_OP, resolutions: [{ kind: "supersede", step_up: false }] })),
+          resolve: () => json({ data: answer }),
+        },
+        locale,
+      );
+      choose("supersede");
+      typeInto("resolve-ack", byId("resolve-ack-sentence")?.textContent ?? "");
+      await submit();
+      expect(byId("resolve-result")?.textContent).toBe(words);
+    },
+  );
+});
+
+describe("an operation with no choice", () => {
   it("offers nothing to choose for a removal that is only unverified", async () => {
     const odd = held({ kind: "delete", state: "unverified", effect: "possible" });
     await open(answers(odd));

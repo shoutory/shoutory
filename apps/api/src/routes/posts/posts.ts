@@ -26,7 +26,7 @@ import {
 import { expectedVersion, livePost, staleRefusal } from "./preconditions.js";
 import { registerPublish } from "./publish.js";
 import { registerReschedule } from "./reschedule.js";
-import { recordedDraft, resolveDraft, verdictOf } from "./resolve.js";
+import { recordedDraft, resolveDraft, timeFields, verdictOf } from "./resolve.js";
 import type { LinkDeps } from "./short-links.js";
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
@@ -69,7 +69,7 @@ function registerCreate(app: App, providers: Providers, now: () => Date): void {
   });
 }
 
-const verdictOutput = z.object({
+export const verdictOutput = z.object({
   valid: z.boolean(),
   channels: z.array(
     z.object({
@@ -110,8 +110,8 @@ function registerValidate(app: App, providers: Providers): void {
     output: verdictOutput,
     access: VIEW,
     params: workspaceParams,
-    body: draftBody,
-    handler: ({ tx, scope, body }) => verdictOf(tx, scope.workspaceId, body.draft, providers),
+    body: draftBody.extend(z.strictObject(timeFields).partial().shape),
+    handler: ({ tx, scope, body }) => verdictOf(tx, scope.workspaceId, body.draft, providers, body),
   });
 }
 

@@ -110,6 +110,7 @@ const noticeVars = z.strictObject({
   level: z.string().min(1).max(16),
   name: z.string().min(1).max(128).optional(),
   days: z.number().int().min(1).max(365).optional(),
+  replacement_stopped: z.literal(true).optional(),
 });
 type NoticeVars = z.infer<typeof noticeVars>;
 
@@ -253,6 +254,27 @@ function event(en: readonly [string, string], ar: readonly [string, string]): Ma
   });
 }
 
+// Late proof that also stopped a waiting replacement says so in place of the usual sentence.
+function lateProof(): MailTemplate {
+  const words = {
+    en: [
+      "A post to {name} was confirmed late",
+      "A post to {name} was confirmed after its time. Open the post to see what happened.",
+      "A post to {name} was confirmed after its time. The replacement was stopped, so it is not sent twice.",
+    ],
+    ar: [
+      "تأكّد نشر منشور على القناة {name} متأخرًا",
+      "تأكّد نشر منشور على القناة {name} بعد موعده. افتح المنشور لترى ما حدث.",
+      "تأكّد نشر منشور على القناة {name} بعد موعده. أوقفنا النسخة البديلة حتى لا يُنشر مرتين.",
+    ],
+  } as const;
+  const of = (locale: MailLocale) => ({
+    subject: (v: NoticeVars) => filled(locale, words[locale][0], v),
+    text: (v: NoticeVars) => filled(locale, words[locale][v.replacement_stopped ? 2 : 1], v),
+  });
+  return notice({ en: of("en"), ar: of("ar") });
+}
+
 const EVENT_TEMPLATES = {
   approval_requested: event(
     ["A post needs your approval", "A post is waiting for your decision. Open Approvals to review it."],
@@ -352,16 +374,7 @@ const EVENT_TEMPLATES = {
       "تعذّر نشر منشور على القناة {name}. افتح المنشور لترى السبب وحاول من جديد.",
     ],
   ),
-  operation_late_evidence: event(
-    [
-      "A post to {name} was confirmed late",
-      "A post to {name} was confirmed after its time. Open the post to see what happened.",
-    ],
-    [
-      "تأكّد نشر منشور على القناة {name} متأخرًا",
-      "تأكّد نشر منشور على القناة {name} بعد موعده. افتح المنشور لترى ما حدث.",
-    ],
-  ),
+  operation_late_evidence: lateProof(),
   operation_missed: event(
     [
       "A post to {name} was missed",

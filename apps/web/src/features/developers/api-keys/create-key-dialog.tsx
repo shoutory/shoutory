@@ -14,6 +14,7 @@ import { Dialog } from "../../../ui/dialog";
 import { ErrorPanel } from "../../../ui/error-panel";
 import { Select } from "../../../ui/select";
 import { TextField } from "../../../ui/text-field";
+import { WRITING_SCOPES } from "../writing-scopes";
 import {
   createdSchema,
   createPath,
@@ -25,12 +26,6 @@ import {
   SCOPE_NAMES,
 } from "./api-keys-data";
 
-const WRITES: ReadonlySet<string> = new Set([
-  "drafts:create",
-  "posts:create",
-  "posts:schedule",
-  "posts:delete",
-]);
 const MAX_NAME = 100;
 const MAX_REASON = 500;
 
@@ -70,7 +65,7 @@ function createCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
 }
 
 function DailyLimitNote({ scopes }: { scopes: readonly string[] }) {
-  if (!scopes.some((scope) => WRITES.has(scope))) return null;
+  if (!scopes.some((scope) => WRITING_SCOPES.has(scope))) return null;
   return (
     <p className="text-sm text-text-muted" data-testid="key-limit">
       <Trans id="agents.policy.key_limit">
@@ -194,32 +189,47 @@ function ExpiryFields({ choices, set }: { choices: Choices; set: (change: Partia
   );
 }
 
-function ShownOnce({ secret, onDone }: { secret: string; onDone: () => void }) {
-  const [saved, setSaved] = useState(false);
+// What stands in for the key until the person asks to see it, so a shared screen or a picture does not carry it.
+const masked = (secret: string) => `${secret.slice(0, 4)}${"•".repeat(24)}`;
+
+function SecretKey({ secret }: { secret: string }) {
+  const [shown, setShown] = useState(false);
   const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
   const copyKey = async () => {
     try {
       await navigator.clipboard.writeText(secret);
       setCopy("done");
     } catch {
+      // A key that cannot be copied has to be readable, or it is lost.
       setCopy("failed");
+      setShown(true);
     }
   };
   return (
-    <div className="flex flex-col gap-4" data-testid="key-shown">
-      <p role="status">
-        <Trans id="api_keys.shown.intro">
-          Your key is ready. It is shown only now. Copy it and keep it somewhere safe; we cannot show it
-          again.
-        </Trans>
+    <>
+      <p className="break-all rounded-md bg-surface-muted p-3">
+        <code dir="ltr" data-testid="key-secret">
+          {shown ? secret : masked(secret)}
+        </code>
       </p>
-      <code dir="ltr" data-testid="key-secret" className="block break-all rounded-md bg-surface-muted p-3">
-        {secret}
-      </code>
       <div className="flex flex-wrap items-center gap-3">
+        <Button data-testid="key-show" onPress={() => setShown((now) => !now)}>
+          {shown ? (
+            <Trans id="api_keys.shown.hide">Hide key</Trans>
+          ) : (
+            <Trans id="api_keys.shown.show">Show key</Trans>
+          )}
+        </Button>
         <Button data-testid="key-copy" onPress={() => void copyKey()}>
           <Trans id="api_keys.shown.copy">Copy key</Trans>
         </Button>
+        <span role="status" className="sr-only">
+          {shown ? (
+            <Trans id="api_keys.shown.visible">The key is on the screen.</Trans>
+          ) : (
+            <Trans id="api_keys.shown.hidden">The key is hidden.</Trans>
+          )}
+        </span>
         <span role="status" className="text-sm" data-testid="key-copy-state">
           {copy === "done" ? <Trans id="api_keys.shown.copied">Copied.</Trans> : null}
           {copy === "failed" ? (
@@ -229,6 +239,21 @@ function ShownOnce({ secret, onDone }: { secret: string; onDone: () => void }) {
           ) : null}
         </span>
       </div>
+    </>
+  );
+}
+
+function ShownOnce({ secret, onDone }: { secret: string; onDone: () => void }) {
+  const [saved, setSaved] = useState(false);
+  return (
+    <div className="flex flex-col gap-4" data-testid="key-shown">
+      <p role="status">
+        <Trans id="api_keys.shown.intro">
+          Your key is ready. It is shown only now. Copy it and keep it somewhere safe; we cannot show it
+          again.
+        </Trans>
+      </p>
+      <SecretKey secret={secret} />
       <Checkbox
         isSelected={saved}
         onChange={setSaved}

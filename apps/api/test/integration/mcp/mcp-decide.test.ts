@@ -7,9 +7,11 @@ import {
   type McpWorld,
   rpc,
   startMcpWorld,
+  tokenFor,
   UNKNOWN_ID,
+  waitingRequest,
 } from "../../support/mcp-world.js";
-import { bearer, plantPost, postsPath, send, variantOf } from "../../support/public-posts-world.js";
+import { bearer, postsPath, send, variantOf } from "../../support/public-posts-world.js";
 
 // What an agent's policy does on the two doors, REST and MCP, and the sixteenth tool. The key is made with the real
 // definer, so its policy row is the one a new key gets; a test that needs another row changes it by SQL.
@@ -140,52 +142,145 @@ describe("the daily cap on the two doors", () => {
   });
 });
 
-// A post of the Editor that waits for the Owner's decision under an approval policy of the workspace.
-async function waiting(): Promise<string> {
-  const planted = await plantPost(w, "scheduled");
-  return w.fx.admin(async (c) => {
-    let policy = (
-      await c.query("SELECT id FROM app.approval_policies WHERE workspace_id = $1 AND active", [w.ws])
-    ).rows[0]?.id as string | undefined;
-    if (policy === undefined) {
-      policy = (
-        await c.query("INSERT INTO app.approval_policies (workspace_id) VALUES ($1) RETURNING id", [w.ws])
-      ).rows[0].id as string;
-      const step = (
-        await c.query(
-          `INSERT INTO app.approval_policy_steps (workspace_id, policy_id, step_no, kind, min_approvals)
-           VALUES ($1, $2, 1, 'members', 1) RETURNING id`,
-          [w.ws, policy],
-        )
-      ).rows[0].id as string;
-      await c.query(
-        "INSERT INTO app.approval_step_approvers (workspace_id, step_id, user_id) VALUES ($1, $2, $3)",
-        [w.ws, step, w.owner.id],
-      );
-    }
-    await c.query("UPDATE app.post_variants SET schedule_state = 'needs_approval' WHERE id = $1", [
-      planted.variant,
-    ]);
-    await c.query("UPDATE app.posts SET status = 'in_review' WHERE id = $1", [planted.post]);
-    const print = (
-      await c.query("SELECT app.approval_fingerprint_for($1, $2, 'publish', NULL) AS fp", [
-        w.ws,
-        planted.variant,
-      ])
-    ).rows[0].fp as string;
-    return (
-      await c.query(
-        `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, policy_version,
-           step_plan, variant_fingerprints, requested_by)
-         VALUES ($1, $2, $3, 'publish', $4, 1,
-           jsonb_build_array(jsonb_build_object('step_no', 1, 'kind', 'members', 'min_approvals', 1,
-             'approvers', jsonb_build_array($6::text))),
-           jsonb_build_object($5::text, $7::text), $8) RETURNING id`,
-        [w.ws, planted.post, planted.version, policy, planted.variant, w.owner.id, print, w.editor.id],
+const ownKey = () => keyFor(w, ["posts:read", "posts:schedule", "drafts:create", "channels:read"]);
+const rowsFor = (answer: { data?: unknown }) =>
+  answer.data as {
+    hold_reason?: string;
+    approval_request?: { id: string; kind: string };
+    posts?: { id: string; approval_request?: { id: string; kind: string } }[];
+  };
+
+describe("what an agent is told about the request that holds a post", () => {
+  it("says over_budget on the write that goes over the cap, names the request in both reads, and replays", async () => {
+    const own = await ownKey();
+    const policy = (await policyOf(own.id)) as { id: string };
+    await w.fx.admin((c) =>
+      c.query("UPDATE app.agent_policies SET daily_post_cap = 1 WHERE id = $1", [policy.id]),
+    );
+    const [a, b] = [await draft(own.key), await draft(own.key)];
+    const schedule = (post: string) => ({
+      ...argsFor("schedule_post", w.ws, w.channel),
+      post_id: post,
+      at: "2099-09-03T09:00:00",
+    });
+    const [under, over] = [schedule(a), schedule(b)];
+    const first = await call(w, own.key, "schedule_post", under);
+    const held = await call(w, own.key, "schedule_post", over);
+    const again = await call(w, own.key, "schedule_post", over);
+    expect(rowsFor(first).hold_reason).toBeUndefined();
+    expect(rowsFor(held).hold_reason).toBe("over_budget");
+    expect(again.data).toEqual(held.data);
+    const open = (
+      await w.fx.admin((c) =>
+        c.query("SELECT id FROM app.approval_requests WHERE post_id = $1 AND state = 'open'", [b]),
       )
     ).rows[0].id as string;
+    const status = await call(w, own.key, "get_post_status", { workspace_id: w.ws, post_id: b });
+    expect(rowsFor(status).approval_request).toMatchObject({ id: open, kind: "budget" });
+    const listed = await call(w, own.key, "list_posts", { workspace_id: w.ws, limit: 50 });
+    const entry = (post: string) => rowsFor(listed).posts?.find((one) => one.id === post);
+    expect(entry(b)?.approval_request).toMatchObject({ id: open, kind: "budget" });
+    expect(entry(a)?.approval_request).toBeUndefined();
   });
-}
+
+  it("gives the id that decide_approval takes", async () => {
+    const decider = await keyFor(w, [...DECIDING] as never);
+    const request = await waiting();
+    const post = (
+      await w.fx.admin((c) => c.query("SELECT post_id FROM app.approval_requests WHERE id = $1", [request]))
+    ).rows[0].post_id as string;
+    const status = await call(w, decider.key, "get_post_status", { workspace_id: w.ws, post_id: post });
+    const named = rowsFor(status).approval_request;
+    expect(named).toMatchObject({ id: request, kind: "publish" });
+    const decided = await call(w, decider.key, "decide_approval", {
+      workspace_id: w.ws,
+      idempotency_key: idemKey("decide-named"),
+      request_id: named?.id,
+      decision: "approve",
+    });
+    expect(decided.isError).toBe(false);
+  });
+});
+
+// Every way a decision must not happen. Each row answers the key that tries, the request and the workspace named.
+type Refused = () => Promise<{ key: string; request: string; workspace: string }>;
+const decisionsOf = async (request: string) =>
+  (
+    await w.fx.admin((c) =>
+      c.query("SELECT count(*)::int AS n FROM app.approval_decisions WHERE request_id = $1", [request]),
+    )
+  ).rows[0].n as number;
+const NOT_DECIDED: [string, Refused][] = [
+  [
+    "a request of another workspace",
+    async () => ({
+      key: (await keyFor(w, [...DECIDING] as never, { workspaces: [w.wsA, w.wsB] })).key,
+      request: await waiting(),
+      workspace: w.wsB,
+    }),
+  ],
+  [
+    "a request that is already decided",
+    async () => {
+      const { key } = await keyFor(w, [...DECIDING] as never);
+      const request = await waiting();
+      await call(w, key, "decide_approval", {
+        workspace_id: w.ws,
+        idempotency_key: idemKey("decide-first"),
+        request_id: request,
+        decision: "approve",
+      });
+      return { key, request, workspace: w.ws };
+    },
+  ],
+  [
+    "a connected app whose grant was revoked",
+    async () => {
+      const key = await tokenFor(w, w.owner, [w.ws], [...DECIDING] as never);
+      const grant = (
+        await w.fx.admin((c) => c.query("SELECT id FROM app.oauth_workspace_grants ORDER BY id DESC LIMIT 1"))
+      ).rows[0].id as string;
+      const revoked = await send(w, "DELETE", `/api/me/connected-apps/grants/${grant}`, {
+        headers: { cookie: w.owner.cookie },
+      });
+      expect(revoked.status).toBe(200);
+      return { key, request: await waiting(), workspace: w.ws };
+    },
+  ],
+  [
+    "a holder who has been demoted to a viewer",
+    async () => {
+      const { key } = await keyFor(w, [...DECIDING] as never, { creator: w.admin });
+      const request = await waiting();
+      await w.fx.admin((c) =>
+        c.query(
+          `UPDATE app.workspace_members SET role_id =
+             (SELECT id FROM app.roles WHERE key = 'viewer' AND workspace_id IS NULL)
+           WHERE workspace_id = $1 AND user_id = $2`,
+          [w.ws, w.admin.id],
+        ),
+      );
+      return { key, request, workspace: w.ws };
+    },
+  ],
+];
+
+describe("a decision that must not happen", () => {
+  it.each(NOT_DECIDED)("is refused and stores nothing: %s", async (_what, arrange) => {
+    const { key, request, workspace } = await arrange();
+    const before = await decisionsOf(request);
+    const answer = await call(w, key, "decide_approval", {
+      workspace_id: workspace,
+      idempotency_key: idemKey("decide-refused"),
+      request_id: request,
+      decision: "approve",
+    });
+    expect(answer.status >= 400 || answer.isError).toBe(true);
+    expect(await decisionsOf(request)).toBe(before);
+  });
+});
+
+const waiting = () => waitingRequest(w);
 const DECIDING = ["posts:read", "approvals:decide"] as const;
 
 describe("an agent deciding an approval request", () => {

@@ -207,9 +207,7 @@ describe("the command line's client in the browser flow", () => {
   it("is refused at /oauth2/authorize, and nothing is written", async () => {
     const before = await written();
     const answer = await authorize(w, w.owner, { clientId: CLI, scope: "posts:read" });
-    const location = answer.headers.get("location") ?? "";
-    expect(location).not.toContain("sig=");
-    expect([400, 401, 403].includes(answer.status) || location.includes("error=")).toBe(true);
+    expect([answer.status, answer.headers.get("location")]).toEqual([302, "/oauth/error"]);
     expect(await written()).toEqual(before);
   });
 });

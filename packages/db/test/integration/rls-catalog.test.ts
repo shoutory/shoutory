@@ -253,6 +253,8 @@ const DEFINERS: Definer[] = [
   { name: "marked_close_open_requests", args: "p_marked uuid[], p_user uuid", callers: [] },
   { name: "marked_stop_sources", args: "p_marked uuid[], p_user uuid", callers: [] },
   { name: "approval_variants_to_draft", args: "p_ws uuid, p_post uuid, p_variants uuid[]", callers: [] },
+  { name: "approval_release_slot", args: "p_ws uuid, p_post uuid, p_variant uuid", callers: [] },
+  { name: "approval_withdraw_variant", args: "p_ws uuid, p_post uuid, p_variant uuid", callers: [] },
   { name: "approval_request_to_draft", args: "p_ws uuid, p_request uuid", callers: [] },
   { name: "agent_budget_take", args: "p_ws uuid, p_post uuid", callers: [] },
   { name: "post_needs_approval", args: "p_ws uuid, p_post uuid", callers: [] },
@@ -702,7 +704,7 @@ const DEFINERS: Definer[] = [
   { name: "campaign_archive", args: "workspace_id uuid, campaign_id uuid", callers: ["shoutory_app"] },
   {
     name: "post_labels_set",
-    args: "workspace_id uuid, post_id uuid, label_ids uuid[]",
+    args: "workspace_id uuid, post_id uuid, label_ids uuid[], keep boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -1530,7 +1532,11 @@ const DEFINERS: Definer[] = [
     args: "p_ws uuid, p_group text, p_channel text, p_enabled boolean",
     callers: ["shoutory_app"],
   },
-  { name: "digest_due", args: "p_limit integer", callers: ["shoutory_worker"] },
+  {
+    name: "digest_due",
+    args: "p_now timestamp with time zone, p_limit integer, p_after_due timestamp with time zone, p_after_member uuid",
+    callers: ["shoutory_worker"],
+  },
   {
     name: "digest_claim",
     args: "p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone",
@@ -1705,7 +1711,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "media_set_metadata",
-    args: "workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean",
+    args: "workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]",
     callers: ["shoutory_app"],
   },
   {
@@ -1771,6 +1777,14 @@ const DEFINERS: Definer[] = [
   { name: "sweep_blocked_moves", args: "", callers: ["shoutory_worker"] },
   { name: "ledger_due_move", args: "p_ws uuid, p_id uuid", callers: [], helper: true },
   { name: "ledger_prelock", args: "p_ws uuid, p_op uuid", callers: [], helper: true },
+  { name: "ledger_part_proven", args: "p_ws uuid, p_op uuid", callers: [], helper: true },
+  { name: "ledger_lock_part", args: "p_ws uuid, p_op uuid", callers: [], helper: true },
+  {
+    name: "ledger_apply_part_proof",
+    args: "p_ws uuid, p_op uuid, p_publish boolean",
+    callers: [],
+    helper: true,
+  },
   {
     name: "ledger_window_start",
     args: "p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean",
@@ -2057,10 +2071,10 @@ const DEFINERS: Definer[] = [
   { name: "erasure_ledger_mark_written", args: "p_ledger uuid", callers: ["shoutory_worker"] },
   {
     name: "erasure_ledger_unwritten",
-    args: "p_before timestamp with time zone, p_limit integer",
+    args: "p_before timestamp with time zone, p_limit integer, p_after uuid",
     callers: ["shoutory_worker"],
   },
-  { name: "erasure_requests_queued", args: "p_limit integer", callers: ["shoutory_worker"] },
+  { name: "erasure_requests_queued", args: "p_limit integer, p_after uuid", callers: ["shoutory_worker"] },
   { name: "user_suspended", args: "p_user uuid", callers: ["shoutory_auth"] },
   { name: "user_sign_in_note", args: "p_user uuid", callers: ["shoutory_auth"] },
   { name: "instance_user_list", args: "p_after uuid, p_limit integer", callers: ["shoutory_app"] },

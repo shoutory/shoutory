@@ -462,6 +462,15 @@ describe("removing the creator", () => {
     for (const key of mine) expect((await keyRow(key.id)).revoked_at).not.toBeNull();
     expect((await keyRow(theirs.id)).revoked_at).toBeNull();
   });
+
+  it("keeps the old key of a member who is added again revoked and reaching nothing", async () => {
+    const w = await world();
+    const { id } = await mint(w, { workspaces: [w.wsA] });
+    expect((await t.exec(asUser(w.admin), LEAVE, [w.wsA, w.admin, requestId(), IP])).error).toBeUndefined();
+    await t.admin((client) => plantMember(client, w.wsA, w.admin, "admin"));
+    expect((await keyRow(id)).revoked_at).not.toBeNull();
+    expect(await reach(id)).toEqual([]);
+  });
 });
 
 describe("erasing the creator", () => {
@@ -682,35 +691,35 @@ describe("retention", () => {
   });
 });
 
-describe("what a key leaves behind in the approval history", () => {
-  // A request the key's policy raised, with one decision on it, written as the superuser.
-  async function raised(w: World, key: string, state: string): Promise<string> {
-    return t.admin(async (client) => {
-      const policy = (
-        await client.query("SELECT id FROM app.agent_policies WHERE api_key_id = $1 AND workspace_id = $2", [
-          key,
-          w.wsA,
-        ])
-      ).rows[0].id as string;
-      const { post, version } = await plantPost(client, w.wsA, { author: w.admin });
-      const request = (
-        await client.query(
-          `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
-             policy_version, step_plan, variant_fingerprints, requested_by, state)
-           VALUES ($1, $2, $3, 'budget', NULL, $4, 1,
-             '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb, '{}'::jsonb, $5, $6) RETURNING id`,
-          [w.wsA, post, version, policy, key, state],
-        )
-      ).rows[0].id as string;
+// A request the key's policy raised, with one decision on it, written as the superuser.
+async function raised(w: World, key: string, state: string): Promise<string> {
+  return t.admin(async (client) => {
+    const policy = (
+      await client.query("SELECT id FROM app.agent_policies WHERE api_key_id = $1 AND workspace_id = $2", [
+        key,
+        w.wsA,
+      ])
+    ).rows[0].id as string;
+    const { post, version } = await plantPost(client, w.wsA, { author: w.admin });
+    const request = (
       await client.query(
-        `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
-         VALUES ($1, $2, 1, 'member', $3, 'approve', 0)`,
-        [w.wsA, request, w.admin],
-      );
-      return request;
-    });
-  }
+        `INSERT INTO app.approval_requests (workspace_id, post_id, version_id, kind, policy_id, agent_policy_id,
+           policy_version, step_plan, variant_fingerprints, requested_by, state)
+         VALUES ($1, $2, $3, 'budget', NULL, $4, 1,
+           '[{"step_no":1,"kind":"owner_or_admin","min_approvals":1}]'::jsonb, '{}'::jsonb, $5, $6) RETURNING id`,
+        [w.wsA, post, version, policy, key, state],
+      )
+    ).rows[0].id as string;
+    await client.query(
+      `INSERT INTO app.approval_decisions (workspace_id, request_id, step_no, decider_kind, decider_id, decision, cycle)
+       VALUES ($1, $2, 1, 'member', $3, 'approve', 0)`,
+      [w.wsA, request, w.admin],
+    );
+    return request;
+  });
+}
 
+describe("what a key leaves behind in the approval history", () => {
   it("keeps a closed request and its decisions when the key is purged", async () => {
     const w = await world();
     const { id } = await mint(w);
@@ -734,6 +743,16 @@ describe("what a key leaves behind in the approval history", () => {
     const { id } = await mint(w);
     const open = await raised(w, id, "open");
     expect((await t.exec(asUser(w.admin), REVOKE, [id, requestId(), IP])).error).toBeUndefined();
+    expect(
+      await t.rows("SELECT state, closed_reason FROM app.approval_requests WHERE id = $1", [open]),
+    ).toEqual([{ state: "withdrawn", closed_reason: "agent_revoked" }]);
+  });
+
+  it("closes the over-budget request of a key when its creator, who needs no approval, is removed", async () => {
+    const w = await world();
+    const { id } = await mint(w, { workspaces: [w.wsA] });
+    const open = await raised(w, id, "open");
+    expect((await t.exec(asUser(w.admin), LEAVE, [w.wsA, w.admin, requestId(), IP])).error).toBeUndefined();
     expect(
       await t.rows("SELECT state, closed_reason FROM app.approval_requests WHERE id = $1", [open]),
     ).toEqual([{ state: "withdrawn", closed_reason: "agent_revoked" }]);

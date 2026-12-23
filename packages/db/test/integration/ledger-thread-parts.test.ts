@@ -408,6 +408,17 @@ describe("a follow-up that can never be inserted ends its chain (floor)", () => 
     expect(await admitOnce("{}")).toEqual([]);
   });
 
+  it("announces the part it gives up as missed, not as admitted", async () => {
+    const t = await thread({ followUps: 2, published: 1 });
+    await admitOnce("{}");
+    const sent = await rows(
+      `SELECT x.type FROM app.outbox x JOIN app.operations o ON x.payload->>'operation_id' = o.id::text
+       WHERE o.variant_id = $1 AND o.part_index = 1`,
+      [t.variant],
+    );
+    expect(sent.map((row) => row.type)).toEqual(["operation.missed"]);
+  });
+
   it("settles a thread delete as removal_unknown when its provider is not registered", async () => {
     const { t } = await requested(3);
     expect(await admitOnce("{}")).toEqual([

@@ -675,7 +675,24 @@ describe("a fill that cannot be made", () => {
     expect(await madeOf(fill)).toEqual([]);
     expect((await poolRowOf(fill.pool))?.last_fill_status).toBe("author_unavailable");
   });
+});
 
+describe("a fill for a pool whose author the server admin suspended", () => {
+  it("makes nothing and records why", async () => {
+    const fill = await plantFill();
+    const picks = await picksFor(fill, [daysFromNow(1)]);
+    await rows('UPDATE auth."user" SET suspended_at = now() WHERE id = $1', [U.editor]);
+    try {
+      expect((await apply(fill, 1, picks))[0]?.created).toBe(0);
+    } finally {
+      await rows('UPDATE auth."user" SET suspended_at = NULL WHERE id = $1', [U.editor]);
+    }
+    expect(await madeOf(fill)).toEqual([]);
+    expect((await poolRowOf(fill.pool))?.last_fill_status).toBe("author_unavailable");
+  });
+});
+
+describe("a fill that stops part way", () => {
   it("stops at an item whose medium is gone, rolls its post back and records media_unavailable", async () => {
     const queue = await plantQueue();
     const pool = await newPool(queue);

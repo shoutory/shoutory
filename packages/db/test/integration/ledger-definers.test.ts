@@ -311,8 +311,8 @@ describe("cancel and evidence raise the fencing token", () => {
 
 describe("evidence is not fenced", () => {
   it("record_evidence succeeds after the lease moved to another worker", async () => {
-    const id = await plant({ state: "processing", token: 1, lease: true });
-    await rows("UPDATE app.operations SET lease_owner = 'worker-b', fencing_token = 2 WHERE id = $1", [id]);
+    const id = await plant({ state: "processing", token: 2, lease: true });
+    await rows("UPDATE app.operations SET lease_owner = 'worker-b' WHERE id = $1", [id]);
     expect(head(await evidence(job([WA]), id, E("verified", "poll_status")))).toMatchObject({ moved: true });
     expect(await opOf(id)).toMatchObject({
       state: "published",
@@ -892,6 +892,7 @@ const WRITERS = [
   "heartbeat",
   "ledger_add_evidence",
   "ledger_admit_target",
+  "ledger_apply_part_proof",
   "ledger_due_move",
   "ledger_skip",
   "notice_escalation_advance",

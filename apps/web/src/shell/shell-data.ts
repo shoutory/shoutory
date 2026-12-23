@@ -18,6 +18,8 @@ const workspace = z.object({
   // The role's name for display, and the codes it holds: what the screens show or hide by, never the role's name.
   role_name: z.string(),
   permissions: z.array(z.string()),
+  // Whether the person's own posts here wait for approval.
+  needs_approval: z.boolean(),
   archived_at: z.string().nullable(),
   avatar: z.string().nullable(),
   // Carried on the workspace because a member of only this workspace never sees its organization.

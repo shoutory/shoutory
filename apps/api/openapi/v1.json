@@ -787,6 +787,12 @@
                           "avatar": {
                             "type": ["string", "null"]
                           },
+                          "capabilities": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "capability_epoch": {
                             "type": "integer"
                           },
@@ -820,6 +826,23 @@
                           },
                           "id": {
                             "type": "string"
+                          },
+                          "limits": {
+                            "properties": {
+                              "hashtag_max_count": {
+                                "type": "number"
+                              },
+                              "media_max_count": {
+                                "type": "number"
+                              },
+                              "text_bytes": {
+                                "type": "number"
+                              },
+                              "text_length": {
+                                "type": "number"
+                              }
+                            },
+                            "type": "object"
                           },
                           "nickname": {
                             "type": ["string", "null"]
@@ -1075,6 +1098,12 @@
                         "avatar": {
                           "type": ["string", "null"]
                         },
+                        "capabilities": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
                         "capability_epoch": {
                           "type": "integer"
                         },
@@ -1108,6 +1137,23 @@
                         },
                         "id": {
                           "type": "string"
+                        },
+                        "limits": {
+                          "properties": {
+                            "hashtag_max_count": {
+                              "type": "number"
+                            },
+                            "media_max_count": {
+                              "type": "number"
+                            },
+                            "text_bytes": {
+                              "type": "number"
+                            },
+                            "text_length": {
+                              "type": "number"
+                            }
+                          },
+                          "type": "object"
                         },
                         "nickname": {
                           "type": ["string", "null"]
@@ -1353,6 +1399,12 @@
                         "avatar": {
                           "type": ["string", "null"]
                         },
+                        "capabilities": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
                         "capability_epoch": {
                           "type": "integer"
                         },
@@ -1386,6 +1438,23 @@
                         },
                         "id": {
                           "type": "string"
+                        },
+                        "limits": {
+                          "properties": {
+                            "hashtag_max_count": {
+                              "type": "number"
+                            },
+                            "media_max_count": {
+                              "type": "number"
+                            },
+                            "text_bytes": {
+                              "type": "number"
+                            },
+                            "text_length": {
+                              "type": "number"
+                            }
+                          },
+                          "type": "object"
                         },
                         "nickname": {
                           "type": ["string", "null"]
@@ -4048,6 +4117,18 @@
                     },
                     "required": ["variants"],
                     "type": "object"
+                  },
+                  "due_tz": {
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "fold": {
+                    "enum": ["earlier", "later"],
+                    "type": "string"
+                  },
+                  "local_due": {
+                    "maxLength": 32,
+                    "type": "string"
                   }
                 },
                 "required": ["draft"],

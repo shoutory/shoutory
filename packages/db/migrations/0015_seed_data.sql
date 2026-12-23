@@ -113,6 +113,17 @@ INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, 
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (49, 'provider_accepted', 'needs_human', 'S', 'awaiting_user_timeout', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (50, 'none', 'pending', 'U', 'user_insert', false);
 INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (51, 'claimed', 'needs_human', 'W', 'media_unreachable', false);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'pending', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'claimed', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'processing', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'retry_wait', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'paused', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'blocked_reconnect', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (52, 'needs_human', 'cancelled', 'E', 'late_proof_stops_resend', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'superseded_after_unknown_outcome', 'published', 'E', 'late_proof', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'cancelled', 'published', 'E', 'late_proof', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'failed', 'published', 'E', 'late_proof', true);
+INSERT INTO app.ledger_transitions (row_no, from_state, to_state, actor, guard, bumps_fence) VALUES (53, 'missed', 'published', 'E', 'late_proof', true);
 
 ALTER TABLE ONLY app.ledger_transitions FORCE ROW LEVEL SECURITY;
 
@@ -1113,6 +1124,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('operation_attempts', 'select', 'operation_attempt_start', false),
   ('operation_attempts', 'select', 'purge_expired', false),
   ('operation_attempts', 'select', 'purge_rows', false),
+  ('operation_attempts', 'select', 'operation_usage', false),
+  ('operation_attempts', 'select', 'record_evidence', false),
   ('operation_attempts', 'select', 'resolve_operation', false),
   ('operation_attempts', 'insert', 'operation_attempt_start', false),
   ('operation_attempts', 'update', 'operation_attempt_finish', true),
@@ -1129,6 +1142,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('operation_evidence', 'select', 'resolve_operation', false),
   ('operation_evidence', 'insert', 'operation_transition', false),
   ('operation_evidence', 'insert', 'record_evidence', false),
+  ('operation_evidence', 'select', 'record_evidence', false),
   ('operation_evidence', 'insert', 'resolve_operation', false),
   ('operation_evidence', 'delete', 'purge_rows', false),
   ('operation_media', 'select', 'media_delete', false),
@@ -1241,6 +1255,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_invitations', 'select', 'organization_invitation_revoke', false),
   ('organization_invitations', 'select', 'purge_expired', false),
   ('organization_invitations', 'select', 'purge_rows', false),
+  ('organization_invitations', 'select', 'signup_gate', false),
   ('organization_invitations', 'insert', 'organization_invitation_create', false),
   ('organization_invitations', 'update', 'organization_invitation_accept', true),
   ('organization_invitations', 'update', 'organization_invitation_create', true),
@@ -1743,6 +1758,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_variants', 'select', 'post_unschedule', false),
   ('post_variants', 'select', 'purge_expired', false),
   ('post_variants', 'select', 'purge_rows', false),
+  ('post_variants', 'select', 'record_evidence', false),
   ('post_variants', 'select', 'record_feed_items', false),
   ('post_variants', 'select', 'recurrence_delete', false),
   ('post_variants', 'select', 'recurrence_expand_apply', false),
@@ -2521,6 +2537,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspace_members', 'select', 'member_needs_approval_set', false),
   ('workspace_members', 'select', 'member_role_set', false),
   ('workspace_members', 'select', 'mention_cache_put', false),
+  ('workspace_members', 'select', 'my_workspaces', false),
   ('workspace_members', 'select', 'notice_candidates', false),
   ('workspace_members', 'select', 'notice_create', false),
   ('workspace_members', 'select', 'notice_recipients', false),
@@ -2791,6 +2808,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'update', 'idea_save', true),
   ('workspaces', 'update', 'import_media_register', true),
   ('workspaces', 'update', 'import_stage', true),
+  ('workspaces', 'update', 'instance_admin', false),
   ('workspaces', 'update', 'invitation_accept', false),
   ('workspaces', 'update', 'invitation_create', false),
   ('workspaces', 'update', 'invitation_revoke', false),

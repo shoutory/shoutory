@@ -708,3 +708,42 @@ describe("the bounds of a media asset", () => {
     expect(count?.n).toBe(100);
   }, 30_000);
 });
+
+// Tags are added under the row lock, so a caller never writes back a list it read before another's change.
+describe("adding tags to an asset", () => {
+  const add = (asset: string, tags: string[]): [string, unknown[]] => [
+    "SELECT app.media_set_metadata($1, $2, NULL, NULL, NULL, $3::text[]) AS added",
+    [WA, asset, tags],
+  ];
+  const tagsOf = async (asset: string) => (await assetOf(asset))?.tags;
+
+  it("keeps the tags of two calls made at once", async () => {
+    const asset = await plantAsset({ state: "ready" });
+    const added: Record<number, unknown> = {};
+    const result = await holdThenRace(
+      rows,
+      await openTx(db.pool("app"), EDITOR),
+      await openTx(db.pool("app"), EDITOR),
+      async (client, n) => {
+        const [sql, params] = add(asset, [n === 1 ? "first" : "second"]);
+        added[n] = (await client.query(sql, params)).rows[0]?.added;
+      },
+    );
+    expect(result.secondError).toBeUndefined();
+    expect([added[1], added[2], await tagsOf(asset)]).toEqual([true, true, ["first", "second"]]);
+  }, 30_000);
+
+  it("answers false and changes nothing when the asset holds 32 tags", async () => {
+    const asset = await plantAsset({ state: "ready" });
+    const full = Array.from({ length: 32 }, (_, n) => `t${n}`);
+    await rows("UPDATE app.media_assets SET tags = $2 WHERE id = $1", [asset, full]);
+    const client = await openTx(db.pool("app"), EDITOR);
+    try {
+      expect((await client.query(...add(asset, ["more", "t3"]))).rows[0]?.added).toBe(false);
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+    expect(await tagsOf(asset)).toEqual(full);
+  });
+});

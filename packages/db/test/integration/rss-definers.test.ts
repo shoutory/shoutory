@@ -429,7 +429,40 @@ describe("a feed that has no channel or author to post for", () => {
     await mustRun(EDITOR, RESUME, [WA, feed, version]);
     expect(await stateOf(feed)).toMatchObject({ active: true, pause_reason: null, notice_streak: 1 });
   });
+});
 
+describe("a feed whose creator the server admin suspended", () => {
+  const suspended = async (run: () => Promise<void>) => {
+    await rows('UPDATE auth."user" SET suspended_at = now() WHERE id = $1', [U.editor]);
+    try {
+      await run();
+    } finally {
+      await rows('UPDATE auth."user" SET suspended_at = NULL WHERE id = $1', [U.editor]);
+    }
+  };
+
+  it("pauses a feed whose creator the server admin suspended and drafts nothing", async () => {
+    const feed = await newFeed();
+    await baselined(feed);
+    const before = await draftCount();
+    await suspended(async () => {
+      await mustRun(JOB, RECORD, [WA, feed, await claim(feed), resultOf([itemFor("barred-1")])], "worker");
+    });
+    expect(await stateOf(feed)).toMatchObject({ active: false, pause_reason: "author_unavailable" });
+    expect(await draftCount()).toBe(before);
+  });
+
+  it("sends the notice of a suspended creator's feed to the Owners and Admins instead", async () => {
+    const feed = await newFeed();
+    await suspended(async () => {
+      const told = (await mustRun(LEDGER, RECIPIENTS, [WA, feed], "worker")).map((row) => row.user_id);
+      expect(told).not.toContain(U.editor);
+      expect(told.length).toBeGreaterThanOrEqual(3);
+    });
+  });
+});
+
+describe("a feed whose creator left", () => {
   it("pauses a feed whose creator left as author_unavailable and drafts nothing", async () => {
     const feed = await newFeed();
     await baselined(feed);

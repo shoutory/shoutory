@@ -1,11 +1,21 @@
 import { isAPIError } from "better-auth/api";
+import type { Context } from "hono";
 import { z } from "zod";
+import { Refusal } from "../../errors/refusal.js";
+import type { AppEnv } from "../../routes/define-route.js";
+import type { AuthService } from "../auth.js";
 import type { Ctx, Handler } from "../forward.js";
 import { type ClientMetadata, vetDcrBody } from "./client-metadata.js";
 import { withCaller } from "./registration-audit.js";
 
-/** A registration is a few small fields; anything larger is not one. */
-export const REGISTRATION_BODY_BYTES = 8 * 1024;
+/** A registration is a few small fields; anything larger is not one, and is recorded as such. */
+export const registrationBody = (auth: AuthService) => ({
+  maxBytes: 8 * 1024,
+  onOversize: (c: Context<AppEnv>) =>
+    withCaller({ address: c.get("clientAddress"), requestId: c.get("requestId") }, () =>
+      auth.registrationAudit.paced("dcr", "too_large"),
+    ),
+});
 
 const ANSWER = z.object({
   client_id: z.string(),
@@ -55,14 +65,23 @@ async function refused(
   return refusal(error, "the registration is refused");
 }
 
-// Both buckets are spent before the body is read, so a flood is refused without parsing or writing anything.
-export const register: Handler = async (ctx) => {
-  await ctx.auth.throttle.spendIp("oauth_register_ip", ctx.ip);
-  await ctx.auth.throttle.spend("oauth_register_global", "all");
-  return withCaller({ address: ctx.ip, requestId: ctx.c.get("requestId") }, async () => {
+async function spendBuckets(ctx: Ctx): Promise<void> {
+  try {
+    await ctx.auth.throttle.spendIp("oauth_register_ip", ctx.ip);
+    await ctx.auth.throttle.spend("oauth_register_global", "all");
+  } catch (error) {
+    if (error instanceof Refusal && error.code === "too_many_requests")
+      await ctx.auth.registrationAudit.paced("dcr", "throttled");
+    throw error;
+  }
+}
+
+// Both buckets are spent before the body is read, so a flood is refused without parsing it or writing a row each time.
+export const register: Handler = async (ctx) =>
+  withCaller({ address: ctx.ip, requestId: ctx.c.get("requestId") }, async () => {
+    await spendBuckets(ctx);
     const body = await bodyOf(ctx.c.req.raw);
     const vetted = body === undefined ? undefined : vetDcrBody(body);
     if (vetted === undefined) return refused(ctx, "invalid_client_metadata");
     return vetted.ok ? registerWith(ctx, vetted.metadata) : refused(ctx, vetted.error);
   });
-};

@@ -21,6 +21,7 @@ const DISPLAY = {
   name: "Claude Desktop",
   publisher_host: "claude.example.test",
   redirect_host: "client.example.test",
+  redirect_local: false,
   verified: false,
   scopes: ["posts:read", "offline_access"],
 };
@@ -78,23 +79,34 @@ describe("the consent screen", () => {
     expect(byId("consent-unverified")?.textContent).toContain("Not verified");
     expect(byId("consent-scopes")?.textContent).toBe("Read postsStay connected until you remove it");
   });
+});
 
+describe("where the app is sent back to", () => {
   it.each([
-    ["en", "client.example.test", "It sends you back to client.example.test"],
-    ["en", "127.0.0.1", "It runs on your own computer."],
-    ["ar", "localhost", "يعمل على جهازك"],
-  ] as const)("says in %s where the app is sent back to: %s", async (locale, redirectHost, words) => {
-    stub({ display: () => json({ data: { ...DISPLAY, redirect_host: redirectHost } }) });
-    await open(QUERY, locale);
-    expect(byId("consent-callback")?.textContent).toContain(words);
-  });
+    ["en", "client.example.test", false, "It sends you back to client.example.test"],
+    ["en", "127.0.0.1", true, "It runs on your own computer."],
+    ["en", "anysphere.cursor-mcp", true, "It runs on your own computer."],
+    ["en", null, true, "It runs on your own computer."],
+    ["ar", "claude.ai", true, "يعمل على جهازك"],
+  ] as const)(
+    "says in %s where the app is sent back to: %s, on this computer: %s",
+    async (locale, redirectHost, local, words) => {
+      stub({
+        display: () => json({ data: { ...DISPLAY, redirect_host: redirectHost, redirect_local: local } }),
+      });
+      await open(QUERY, locale);
+      expect(byId("consent-callback")?.textContent).toContain(words);
+    },
+  );
 
   it("says nothing of a callback host when the answer has none", async () => {
     stub({ display: () => json({ data: { ...DISPLAY, redirect_host: null } }) });
     await open();
     expect(byId("consent-callback")).toBeNull();
   });
+});
 
+describe("what the consent screen sends", () => {
   it("sends nothing until a button is pressed, then sends the signed request and the chosen workspaces only", async () => {
     const calls = stub();
     const assign = spyAssign();
@@ -130,7 +142,10 @@ describe("what the scopes of an agent mean", () => {
   it.each([
     [["posts:read"], false, false],
     [["posts:read", "posts:schedule"], true, false],
-    [["posts:read", "approvals:decide"], false, true],
+    // The right to decide is not given until its box is ticked, so nothing is promised of it yet.
+    [["posts:read", "approvals:decide"], false, false],
+    // Deleting is not writing: nothing is said of a daily limit, approval or direct publishing.
+    [["posts:read", "posts:delete"], false, false],
   ])("says what a daily limit and the right to decide mean only for %j", async (scopes, limit, decide) => {
     stub({ display: () => json({ data: { ...DISPLAY, scopes } }) });
     await open();
@@ -241,6 +256,123 @@ describe("an invalid request", () => {
     expect(byId("consent-allow")).toBeNull();
     expect(host.textContent).not.toContain("redirect");
     expect(calls).toHaveLength(reads);
+  });
+});
+
+const DECIDE_WORDS = "Approve or reject posts that wait for approval";
+const decideBox = () => byId("consent-decide-box")?.querySelector<HTMLInputElement>("input") ?? null;
+const asking = (scopes: string[]) => () => json({ data: { ...DISPLAY, scopes } });
+const neverText = () => byId("consent-never")?.textContent ?? "";
+
+describe("the box for deciding approvals", () => {
+  const scopes = ["posts:read", "approvals:decide"];
+
+  it("is shown only when the app asks, and starts empty", async () => {
+    stub({ display: asking(scopes) });
+    await open();
+    expect(decideBox()?.checked).toBe(false);
+    closeApp();
+    stub();
+    await open();
+    expect(decideBox()).toBeNull();
+  });
+
+  it.each([
+    ["left empty", false],
+    ["ticked", true],
+  ])("sends the right to decide only when %s says so", async (_name, ticked) => {
+    const calls = stub({ display: asking(scopes), workspaces: pageOf([WORKSPACES[0]]) });
+    spyAssign();
+    await open();
+    expect(decideBox()).not.toBeNull();
+    if (ticked) click(decideBox() as HTMLElement);
+    await settle();
+    click(byId("consent-allow") as HTMLElement);
+    await settle();
+    const sent = calls.at(-1)?.body as { decide_approvals?: boolean } | undefined;
+    expect(sent?.decide_approvals === true).toBe(ticked);
+  });
+
+  it("changes what the app will and will not do", async () => {
+    stub({ display: asking(scopes) });
+    await open();
+    expect(byId("consent-scopes")?.textContent).not.toContain(DECIDE_WORDS);
+    expect(neverText()).toContain("Approve or reject posts");
+    expect(byId("consent-decide")).toBeNull();
+    click(decideBox() as HTMLElement);
+    await settle();
+    expect(byId("consent-scopes")?.textContent).toContain(DECIDE_WORDS);
+    expect(neverText()).not.toContain("Approve or reject posts");
+    expect(byId("consent-decide")?.textContent).toContain("It can approve or reject posts");
+  });
+});
+
+describe("what the app will not do", () => {
+  it.each([
+    [["posts:read"], ["It will not", "Delete posts", "Connect or disconnect channels"], []],
+    [["posts:read", "channels:manage"], ["Delete posts"], ["Connect or disconnect channels"]],
+    [["posts:read", "posts:delete"], ["only once an Owner or Admin allows deleting for it under Agents"], []],
+  ])("follows what %j gives", async (scopes, said, unsaid) => {
+    stub({ display: asking(scopes) });
+    await open();
+    for (const words of said) expect(neverText()).toContain(words);
+    for (const words of unsaid) expect(neverText()).not.toContain(words);
+  });
+
+  it("is said in Arabic", async () => {
+    stub();
+    await open(QUERY, "ar");
+    for (const words of [
+      "لن يستطيع",
+      "حذف المنشورات",
+      "ربط القنوات وفصلها",
+      "الموافقة على المنشورات أو رفضها",
+    ])
+      expect(neverText()).toContain(words);
+  });
+});
+
+describe("a workspace where this person's posts need approval", () => {
+  const NEEDS =
+    "Posts from this app wait for approval first, because your account in this workspace needs it.";
+  const DIRECT = "This agent publishes directly, within its daily limit";
+  const CAP = "Over the cap, posts wait for a person instead of failing.";
+  const two = (marked: readonly string[]) =>
+    pageOf(WORKSPACES.slice(0, 2).map((one) => ({ ...one, needs_approval: marked.includes(one.id) })));
+  const writer = asking(["posts:read", "posts:schedule"]);
+  const pageText = () => document.body.textContent ?? "";
+
+  it("says so under that workspace only, and promises direct publishing only without it", async () => {
+    stub({ display: writer, workspaces: two(["w1"]) });
+    await open();
+    const label = (id: string) => byId(`consent-workspace-${id}`)?.textContent ?? "";
+    expect([label("w1").includes(NEEDS), label("w2").includes(NEEDS)]).toEqual([true, false]);
+    click(byId("consent-workspace-w2") as HTMLElement);
+    await settle();
+    expect([pageText().includes(DIRECT), pageText().includes(CAP)]).toEqual([true, true]);
+    click(byId("consent-workspace-w1") as HTMLElement);
+    await settle();
+    expect([pageText().includes(DIRECT), pageText().includes(CAP)]).toEqual([false, false]);
+  });
+
+  it.each([
+    ["none needs approval", []],
+    ["one needs approval", ["w1"]],
+  ])("says nothing of publishing to an app that cannot write, where %s", async (_name, marked) => {
+    stub({ workspaces: two(marked) });
+    await open();
+    click(byId("consent-workspace-w1") as HTMLElement);
+    await settle();
+    expect([pageText().includes(DIRECT), pageText().includes(NEEDS)]).toEqual([false, false]);
+  });
+
+  it.each([
+    ["en", NEEDS],
+    ["ar", "تنتظر منشورات هذا التطبيق الموافقة أولًا، لأن حسابك في مساحة العمل هذه يحتاج إليها."],
+  ] as const)("says it in %s to a person with one workspace", async (locale, words) => {
+    stub({ display: writer, workspaces: pageOf([{ ...WORKSPACES[0], needs_approval: true }]) });
+    await open(QUERY, locale);
+    expect(pageText()).toContain(words);
   });
 });
 

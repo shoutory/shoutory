@@ -312,6 +312,18 @@ describe("confirming", () => {
   });
 });
 
+describe("confirming with no password to give", () => {
+  it("says to set one, with the way there, and opens no password dialog", async () => {
+    await open({ disconnect: () => refusal("step_up_required", 403, { method: "none" }) });
+    confirm();
+    await settle();
+    expect(dialogText()).toContain("You have no password yet. Set one to confirm this.");
+    expect(dialogText()).not.toContain("Your password was not confirmed");
+    expect(dialog()?.querySelector('a[href="/forgot"]')).not.toBeNull();
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+  });
+});
+
 describe("what the answer says", () => {
   it("says nothing was changed when the password check is cancelled", async () => {
     await open({ disconnect: () => refusal("step_up_required", 403) });

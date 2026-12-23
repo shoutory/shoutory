@@ -11,7 +11,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
-import { toasts } from "../../ui/toast";
+import { type ToastMessage, toasts } from "../../ui/toast";
 import { useSignIn } from "../channels/channels-hub";
 import {
   asApiError,
@@ -46,6 +46,7 @@ export interface Kept {
 type Rows = (rows: Media[]) => Media[];
 type Outcome =
   | { kind: "applied"; change?: Rows }
+  | { kind: "unchanged"; change?: Rows }
   | { kind: "gone" }
   | { kind: "kept"; kept: Kept }
   | { kind: "network" }
@@ -112,17 +113,26 @@ function deleteStep(base: string): Step {
   };
 }
 
-// The whole list is sent with the tag added, so a change made elsewhere since the list was read is overwritten.
+const taggedSchema = detailSchema.extend({ tags_added: z.boolean() });
+
+const full = (tags: readonly string[]) => tags.length >= TAGS_MAX;
+const KEPT_FULL = { kind: "kept", kept: { code: "tags_full", words: TAGS_FULL } } as const;
+
+// Only the new tag is sent, so a change made elsewhere since the list was read stays.
 function tagStep(base: string, tag: string): Step {
   return async (media) => {
-    if (media.tags.includes(tag)) return { kind: "applied" };
-    if (media.tags.length >= TAGS_MAX) return { kind: "kept", kept: { code: "tags_full", words: TAGS_FULL } };
+    if (media.tags.includes(tag)) return { kind: "unchanged" };
+    if (full(media.tags)) return KEPT_FULL;
     try {
-      const fresh = await request(detailSchema, `${base}/${media.id}`, {
+      const fresh = await request(taggedSchema, `${base}/${media.id}`, {
         method: "PATCH",
-        body: { tags: [...media.tags, tag] },
+        body: { add_tags: [tag] },
       });
-      return { kind: "applied", change: (rows) => rows.map((one) => (one.id === media.id ? fresh : one)) };
+      if (!fresh.tags_added && !fresh.tags.includes(tag) && full(fresh.tags)) return KEPT_FULL;
+      return {
+        kind: fresh.tags_added ? "applied" : "unchanged",
+        change: (rows) => rows.map((one) => (one.id === media.id ? fresh : one)),
+      };
     } catch (error) {
       return failed(asApiError(error), (refused) => {
         const code = saveRefusal(refused);
@@ -140,6 +150,8 @@ interface Progress {
 
 interface RunEnd {
   applied: number;
+  /** The files that already were as asked, which are not counted as changed. */
+  unchanged: number;
   stayed: Map<string, Kept | undefined>;
 }
 
@@ -159,6 +171,7 @@ function record(
     return false;
   }
   if (outcome.kind === "applied") end.applied += 1;
+  if (outcome.kind === "unchanged") end.unchanged += 1;
   const change = outcome.kind === "gone" ? without(media.id) : outcome.change;
   if (change) update(change);
   return false;
@@ -187,7 +200,7 @@ function useRun(update: (change: Rows) => void) {
   const start = async (items: Media[], step: Step): Promise<RunEnd | null> => {
     stop.current = false;
     setProgress({ done: 0, total: items.length, stopping: false });
-    const end: RunEnd = { applied: 0, stayed: new Map() };
+    const end: RunEnd = { applied: 0, unchanged: 0, stayed: new Map() };
     let sent = 0;
     // The files not sent stay selected: with the network reason after a dropped connection, with none after Stop.
     let halt: Kept | undefined;
@@ -236,6 +249,16 @@ function useCounts() {
       return t({
         id: "media.bulk.tagged",
         message: plural(count, { one: `Tag added to ${shown} file`, other: `Tag added to ${shown} files` }),
+      });
+    },
+    unchanged: (count: number) => {
+      const shown = formatNumber(count, prefs);
+      return t({
+        id: "media.bulk.unchanged",
+        message: plural(count, {
+          one: `${shown} file already had this tag`,
+          other: `${shown} files already had this tag`,
+        }),
       });
     },
     kept: (count: number) => {
@@ -423,7 +446,7 @@ function useBulkRun({ rows, selection, update, heading }: Omit<BarProps, "base">
     setOpen(null);
     focus.setTarget(which);
   };
-  const go = async (step: Step, done: (applied: number) => string) => {
+  const go = async (step: Step, done: (end: RunEnd) => Pick<ToastMessage, "title" | "description">) => {
     const end = await run.start(
       rows.filter((one) => selection.selected.has(one.id)),
       step,
@@ -432,7 +455,7 @@ function useBulkRun({ rows, selection, update, heading }: Omit<BarProps, "base">
     setOpen(null);
     selection.after(end.stayed);
     if (end.stayed.size > 0) return focus.setTarget("result");
-    toasts.show({ kind: "success", title: done(end.applied) });
+    toasts.show({ kind: "success", ...done(end) });
     focus.setTarget("heading");
   };
   return { open, setOpen, run, focus, close, go };
@@ -443,6 +466,11 @@ export function BulkBar(props: BarProps) {
   const counts = useCounts();
   const { open, setOpen, run, focus, close, go } = useBulkRun(props);
   const count = selection.selected.size;
+  const taggedWords = ({ applied, unchanged }: RunEnd) => {
+    if (unchanged === 0) return { title: counts.tagged(applied) };
+    if (applied === 0) return { title: counts.unchanged(unchanged) };
+    return { title: counts.tagged(applied), description: counts.unchanged(unchanged) };
+  };
   const dialog = (which: "tag" | "delete", title: ReactNode, running: ReactNode, form: ReactNode) => (
     <Dialog
       title={run.progress ? running : title}
@@ -463,7 +491,7 @@ export function BulkBar(props: BarProps) {
         "tag",
         <Trans id="media.bulk.tag_title">Add a tag to the selected files</Trans>,
         <Trans id="media.bulk.tag_running">Adding the tag…</Trans>,
-        <TagForm cancel={() => close("tag")} confirm={(tag) => go(tagStep(base, tag), counts.tagged)} />,
+        <TagForm cancel={() => close("tag")} confirm={(tag) => go(tagStep(base, tag), taggedWords)} />,
       )}
       {dialog(
         "delete",
@@ -472,7 +500,7 @@ export function BulkBar(props: BarProps) {
         <DeleteForm
           count={count}
           cancel={() => close("delete")}
-          confirm={() => go(deleteStep(base), counts.deleted)}
+          confirm={() => go(deleteStep(base), ({ applied }) => ({ title: counts.deleted(applied) }))}
         />,
       )}
     </div>

@@ -112,6 +112,27 @@ describe("starting a connection while offline", () => {
   });
 });
 
+describe("the key of a start", () => {
+  it("is sent with the start, and a new one with the next press", async () => {
+    spyAssign();
+    const { host, stub } = await visit({
+      ...listWith(["connect"]),
+      connectStart: () => refusal("unprocessable_content", 422),
+    });
+    await openDialog(host);
+    for (const _press of [1, 2]) {
+      click(startTile());
+      await settle();
+    }
+    const keys = starts(stub).map(
+      ([, init]) => ((init as RequestInit).headers as Record<string, string>)["Idempotency-Key"],
+    );
+    expect(keys).toHaveLength(2);
+    for (const key of keys) expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+});
+
 describe("starting a connection", () => {
   it("posts {} to the dialog workspace's provider path with the client header, follows the answered address once, and keeps it nowhere", async () => {
     const assign = spyAssign();

@@ -10,6 +10,7 @@ import { PageResult } from "../../public/v1/envelope.js";
 import { type App, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { signedPageQuery } from "../input.js";
+import { composerLimits } from "../providers/providers.js";
 import { registerChannelDetail } from "./detail.js";
 import { registerDisconnectRoutes } from "./disconnect.js";
 
@@ -53,6 +54,16 @@ const channelOutput = z.object({
   reconnect_deadline: z.date().nullable(),
   capability_epoch: z.number().int(),
   actions: z.array(ACTION),
+  // What its network accepts; absent for a channel whose provider this instance no longer holds.
+  capabilities: z.array(z.string()).optional(),
+  limits: z
+    .object({
+      text_length: z.number().optional(),
+      text_bytes: z.number().optional(),
+      media_max_count: z.number().optional(),
+      hashtag_max_count: z.number().optional(),
+    })
+    .optional(),
 });
 // What can be done to a channel in each state; `check` also needs a provider the registry holds and `reconnect` one with
 // a connect side.
@@ -94,6 +105,16 @@ function actionsOf(row: Record<string, unknown>, viewer: Viewer): Action[] {
   });
 }
 
+// A channel row as the caller sees it: the columns, what they may do and what its network accepts.
+function answerOf(row: Record<string, unknown>, viewer: Viewer) {
+  const provider = registered(viewer.check, String(row.provider_id));
+  const network = provider && {
+    capabilities: provider.manifest.capabilities,
+    limits: composerLimits(provider),
+  };
+  return { ...row, ...network, actions: actionsOf(row, viewer) };
+}
+
 const pageActionsOf = ({ canManage, check }: Viewer): Action[] =>
   canManage && Object.values(check?.providers ?? {}).some(({ adapter }) => adapter.connect !== undefined)
     ? [ACTION.enum.connect]
@@ -106,7 +127,7 @@ export async function read(tx: TenantTx, scope: AuthorizedScope, channelId: stri
   ]);
   const row = found.rows[0];
   if (!row) throw new Refusal("not_found", "channel row not visible");
-  return { ...row, actions: actionsOf(row, viewerOf(scope, check)) };
+  return answerOf(row, viewerOf(scope, check));
 }
 
 type IpHmac = (address: string) => Buffer;
@@ -131,7 +152,7 @@ function registerReads(app: App, check?: ChannelCheck): void {
         [scope.workspaceId, position?.id ?? null, query.limit],
       );
       const viewer = viewerOf(scope, check);
-      const rows = found.rows.map((row) => ({ ...row, actions: actionsOf(row, viewer) }));
+      const rows = found.rows.map((row) => answerOf(row, viewer));
       return new PageResult(rows, query.limit, (row) => ({ createdAt: "", id: String(row.id) }), {
         actions: pageActionsOf(viewer),
       });

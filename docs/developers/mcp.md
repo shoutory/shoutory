@@ -6,9 +6,11 @@ is `https://social.example.com/mcp`; use yours.
 ## Signing in
 
 - **OAuth** is what the apps below use. The app opens your Shoutory, you choose the workspaces and what it may do,
-  and you can change or revoke that later under Connected apps.
+  and you can change or revoke that later under Connected apps. Approving and rejecting posts has a box of its own,
+  left empty until you tick it.
 - **An API key** works where a client can send a header: `Authorization: Bearer shy_YOUR_KEY`. An Owner or Admin,
-  or a role that may manage developer settings, creates keys in the workspace settings.
+  or a role that may manage developer settings, creates keys in the workspace settings. A key has the shape
+  `shy_[A-Z2-7]{16}_[A-Za-z0-9_-]{49}`, which a secret scanner can look for.
 
 The app can never do more than you can. A permission you change holds from the app's next call, with no reconnect.
 
@@ -24,6 +26,11 @@ The app can never do more than you can. A permission you change holds from the a
 | VS Code Copilot | In `~/.copilot/mcp-config.json`: `{"mcpServers":{"shoutory":{"type":"http","url":"https://social.example.com/mcp"}}}` |
 | Cursor | In `~/.cursor/mcp.json`: `{"mcpServers":{"shoutory":{"url":"https://social.example.com/mcp"}}}` |
 | Gemini CLI | In `~/.gemini/settings.json`: `{"mcpServers":{"shoutory":{"httpUrl":"https://social.example.com/mcp"}}}` |
+
+## When an app's link has expired
+
+A registration that is left unused is removed after a while, and the app then lands on a page saying its link has
+expired. Nothing was shared. In the app, remove Shoutory and add it again, then sign in.
 
 ## Checking the connection
 

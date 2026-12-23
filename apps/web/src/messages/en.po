@@ -62,6 +62,10 @@ msgid "media.delete.in_use"
 msgstr "{count, plural, one {In use by {shown} post: cannot delete} other {In use by {shown} posts: cannot delete}}"
 
 #. js-lingui-explicit-id
+msgid "media.bulk.unchanged"
+msgstr "{count, plural, one {{shown} file already had this tag} other {{shown} files already had this tag}}"
+
+#. js-lingui-explicit-id
 msgid "media.bulk.tagged"
 msgstr "{count, plural, one {Tag added to {shown} file} other {Tag added to {shown} files}}"
 
@@ -229,11 +233,11 @@ msgstr "A file cannot be used"
 
 #. js-lingui-explicit-id
 msgid "posts.meaning.replaced"
-msgstr "A new post was made; we are still watching for the old one"
+msgstr "We no longer look for the first post: look at the channel, and delete one if both are there"
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.done.replace"
-msgstr "A new post was made. We keep watching for the first one and will tell you if it appears."
+msgstr "A new post was made. We no longer look for the first one: look at the channel, and delete one if both are there."
 
 #. js-lingui-explicit-id
 msgid "connect.secret.word.ended"
@@ -1168,6 +1172,22 @@ msgstr "Delivered as a draft on {platform}"
 #. js-lingui-explicit-id
 msgid "system.error.details"
 msgstr "Details"
+
+#. js-lingui-explicit-id
+msgid "step_up.none.title"
+msgstr "This needs a password to confirm"
+
+#. js-lingui-explicit-id
+msgid "step_up.none.set"
+msgstr "You have no password yet. Set one to confirm this."
+
+#. js-lingui-explicit-id
+msgid "step_up.none.link"
+msgstr "Set a password"
+
+#. js-lingui-explicit-id
+msgid "step_up.none.sso"
+msgstr "You sign in through your company, so there is no password here to confirm with. Ask an Owner who signs in with a password to do this."
 
 #. js-lingui-explicit-id
 msgid "system.startup_failure.details"
@@ -3109,6 +3129,10 @@ msgid "posts.resolve.done.again"
 msgstr "Sending it again. The channel shows its state as it changes."
 
 #. js-lingui-explicit-id
+msgid "posts.resolve.done.already"
+msgstr "This post was already published, so nothing new was sent."
+
+#. js-lingui-explicit-id
 msgid "posts.resolve.done.late"
 msgstr "Sending it now."
 
@@ -4556,7 +4580,7 @@ msgstr "We found unsaved changes from <0/>. Restore them?"
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.replace.line"
-msgstr "We make a new post for this channel and keep watching for the first one. If it appears later you will be told."
+msgstr "We make a new post for this channel and no longer look for the first one: look at the channel, and delete one if both are there."
 
 #. js-lingui-explicit-id
 msgid "posts.resolve.again.line"
@@ -5689,6 +5713,22 @@ msgstr "No channel of this post can take a copy"
 #. js-lingui-explicit-id
 msgid "posts.refused.no_channel.meaning"
 msgstr "Every channel is turned off or disconnected. Reconnect one, then copy again. Nothing was made."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.removed.what"
+msgstr "The first post was removed"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.removed.meaning"
+msgstr "The rest of the thread was not posted. Nothing was changed. To send the rest, copy its text into a new post."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.published.meaning"
+msgstr "An earlier send was confirmed, so it was not sent again. Open the post to see it. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.published.what"
+msgstr "This was already published"
 
 #. js-lingui-explicit-id
 msgid "shell.nav.more"
@@ -9319,6 +9359,10 @@ msgid "approval.reason.not_in_step"
 msgstr "This step is for other approvers."
 
 #. js-lingui-explicit-id
+msgid "approval.reason.one_decider"
+msgstr "You or your app already decided this request, so another approver must decide."
+
+#. js-lingui-explicit-id
 msgid "approval.reason.role_lost"
 msgstr "You no longer hold the role this step needs."
 
@@ -10937,6 +10981,10 @@ msgstr "New evidence shows a post to {who} may be live. Check the post."
 #. js-lingui-explicit-id
 msgid "notices.operation_missed"
 msgstr "A post to {who} was not published in time."
+
+#. js-lingui-explicit-id
+msgid "notices.replacement_stopped"
+msgstr "A post to {who} was confirmed after its time. The replacement was stopped, so it is not sent twice."
 
 #. js-lingui-explicit-id
 msgid "notices.open_request"
@@ -13652,6 +13700,22 @@ msgid "api_keys.shown.copy"
 msgstr "Copy key"
 
 #. js-lingui-explicit-id
+msgid "api_keys.shown.show"
+msgstr "Show key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.hide"
+msgstr "Hide key"
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.visible"
+msgstr "The key is on the screen."
+
+#. js-lingui-explicit-id
+msgid "api_keys.shown.hidden"
+msgstr "The key is hidden."
+
+#. js-lingui-explicit-id
 msgid "api_keys.shown.copied"
 msgstr "Copied."
 
@@ -13674,6 +13738,18 @@ msgstr "Stay connected until you remove it"
 #. js-lingui-explicit-id
 msgid "oauth.consent.page_title"
 msgstr "Connect an app"
+
+#. js-lingui-explicit-id
+msgid "oauth.error.page_title"
+msgstr "App sign-in failed"
+
+#. js-lingui-explicit-id
+msgid "oauth.error.title"
+msgstr "This app could not sign in"
+
+#. js-lingui-explicit-id
+msgid "oauth.error.meaning"
+msgstr "Nothing was shared. Go back to the app and try again."
 
 #. js-lingui-explicit-id
 msgid "oauth.expired.page_title"
@@ -13766,6 +13842,38 @@ msgstr "Allow"
 #. js-lingui-explicit-id
 msgid "oauth.consent.deny"
 msgstr "Deny"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.never"
+msgstr "It will not"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.never.delete"
+msgstr "Delete posts"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.never.delete_yet"
+msgstr "Delete posts yet: it may do so only once an Owner or Admin allows deleting for it under Agents"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.never.channels"
+msgstr "Connect or disconnect channels"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.never.approve"
+msgstr "Approve or reject posts"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.needs_approval"
+msgstr "Posts from this app wait for approval first, because your account in this workspace needs it."
+
+#. js-lingui-explicit-id
+msgid "oauth.expired.help"
+msgstr "How to add the app again"
+
+#. js-lingui-explicit-id
+msgid "oauth.consent.decide_box"
+msgstr "Let it approve or reject posts that wait for approval"
 
 #. js-lingui-explicit-id
 msgid "connected_apps.title"

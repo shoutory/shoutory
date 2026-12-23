@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AppPool } from "@shoutory/db/pool";
 import { Refusal } from "../../errors/refusal.js";
+import { ipSubject, type Throttle } from "../throttle.js";
 
 /** Who is registering: the address and request of the call that reaches the library, which has no way to carry them. */
 export interface Caller {
@@ -15,13 +16,19 @@ type Kind = "cimd" | "dcr";
 export interface RegistrationAudit {
   registered(clientId: string, kind: Kind): Promise<void>;
   refused(kind: Kind, reason: string): Promise<void>;
+  /** A request turned away before it was looked at. A flood writes one row an hour for an address, under one cap. */
+  paced(kind: Kind, reason: "throttled" | "too_large"): Promise<void>;
 }
 
 /** The audit log's reference column holds 128 characters, so a longer client_id cannot be recorded and is refused. */
 export const CLIENT_ID_MAX = 128;
 
 // An unauthenticated party registers, so the actor is the client and the row carries the address only as a keyed digest.
-export function registrationAudit(pool: AppPool, ipHmac: (address: string) => Buffer): RegistrationAudit {
+export function registrationAudit(
+  pool: AppPool,
+  ipHmac: (address: string) => Buffer,
+  throttle: Throttle,
+): RegistrationAudit {
   const write = async (action: string, ref: string, metadata: Record<string, string>) => {
     const caller = currentCaller();
     try {
@@ -39,8 +46,19 @@ export function registrationAudit(pool: AppPool, ipHmac: (address: string) => Bu
       });
     }
   };
+  const refused = (kind: Kind, reason: string) =>
+    write("oauth.client_refused", "unregistered", { kind, reason });
   return {
     registered: (clientId, kind) => write("oauth.client_registered", clientId, { kind }),
-    refused: (kind, reason) => write("oauth.client_refused", "unregistered", { kind, reason }),
+    refused,
+    // The address's bucket is tried first, so one address cannot use up the cap of all of them.
+    async paced(kind, reason) {
+      const caller = currentCaller();
+      if (caller === undefined) throw new Refusal("internal_error", "a turned away request has no caller");
+      const due =
+        (await throttle.tryTake("oauth_refused_ip", ipSubject(caller.address))) &&
+        (await throttle.tryTake("oauth_refused_global", "all"));
+      if (due) await refused(kind, reason);
+    },
   };
 }

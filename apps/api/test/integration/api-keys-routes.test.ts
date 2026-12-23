@@ -6,8 +6,10 @@ import {
   seedOrganization,
   seedWorkspace,
   signedUser,
+  userIdOf,
 } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
+import { company } from "./auth/sso-support.js";
 
 type User = { id: string; cookie: string };
 let fx: Fixture;
@@ -75,6 +77,72 @@ describe("creating a key", () => {
       async (a) =>
         (await a.query("SELECT count(*)::int AS n FROM app.api_keys WHERE name = 'route-refused'")).rows[0]
           .n as number,
+    );
+    expect(stored).toBe(0);
+  });
+});
+
+const removePassword = (id: string) =>
+  fx.admin((a) =>
+    a.query("DELETE FROM auth.account WHERE user_id = $1 AND provider_id = 'credential'", [id]),
+  );
+const signedInBy = async (email: string): Promise<User> => {
+  const cookie = await fx.signedIn(email);
+  return { id: await userIdOf(fx, email), cookie };
+};
+const socialOnly = async () => {
+  const person = await signedInBy("social-only@example.test");
+  await removePassword(person.id);
+  return person;
+};
+const companyOnly = async () => {
+  const { domain } = await company(fx);
+  const person = await signedInBy(`person@${domain}`);
+  await removePassword(person.id);
+  await fx.admin((a) =>
+    a.query("UPDATE app.organization_sso_domains SET enforced = true WHERE domain = $1", [domain]),
+  );
+  return person;
+};
+const passwordOnly = () => signedInBy("password-only@example.test");
+const factorOnly = async () => {
+  const made = await fx.enrolled("factor-only@example.test");
+  const person = { id: await userIdOf(fx, made.email), cookie: made.jar.header.cookie as string };
+  await removePassword(person.id);
+  return person;
+};
+
+describe("a refused step-up says what the person can actually do", () => {
+  it.each<[string, () => Promise<{ id: string; cookie: string }>, Record<string, string>]>([
+    ["signs in with a social account only", socialOnly, { method: "none" }],
+    ["signs in through the company", companyOnly, { method: "none", reset: "sso" }],
+    ["has a password and no second factor", passwordOnly, { method: "password" }],
+    ["has a second factor and no password", factorOnly, { method: "totp" }],
+  ])("for a person who %s", async (_name, make, details) => {
+    const person = await make();
+    const organization = await seedOrganization(fx, person.id);
+    const workspace = await seedWorkspace(fx, organization);
+    await addWorkspaceMember(fx, workspace, person.id, "owner");
+    await fx.admin((a) =>
+      a.query(
+        "UPDATE app.session_step_ups SET at = clock_timestamp() - interval '11 minutes' WHERE user_id = $1",
+        [person.id],
+      ),
+    );
+    const answer = await call(`/api/v1/organizations/${organization}/api-keys`, person, "POST", {
+      workspace_ids: [workspace],
+      name: "route-step-up",
+      scopes: ["posts:read"],
+    });
+    const { error } = (await answer.json()) as { error: { code: string; details?: unknown } };
+    expect([answer.status, error.code, error.details]).toEqual([403, "step_up_required", details]);
+    const stored = await fx.admin(
+      async (a) =>
+        (
+          await a.query("SELECT count(*)::int AS n FROM app.api_keys WHERE organization_id = $1", [
+            organization,
+          ])
+        ).rows[0].n as number,
     );
     expect(stored).toBe(0);
   });

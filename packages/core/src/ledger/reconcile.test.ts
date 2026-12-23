@@ -14,12 +14,7 @@ const without = (over: Partial<ReconcileFacts>): ReconcileFacts => ({ ...A, ...o
 
 describe("planReconcile", () => {
   // [facts, what the row holds, the plan]: the first committing attempt's age is that of the key's first use
-  const ROWS: [
-    string,
-    ReconcileFacts,
-    { externalId?: string; firstEffectAgoSeconds: number; reads?: number },
-    object,
-  ][] = [
+  const ROWS: [string, ReconcileFacts, { externalId?: string; firstEffectAgoSeconds: number }, object][] = [
     [
       "an id we hold is read back, never resent",
       A,
@@ -37,7 +32,7 @@ describe("planReconcile", () => {
     [
       "read-back mode A with the key window passed and no id goes to a person: it cannot be read back",
       A,
-      { firstEffectAgoSeconds: 3_601, reads: 1 },
+      { firstEffectAgoSeconds: 3_601 },
       { kind: "needs_human", reason: "no_remote_id" },
     ],
     [
@@ -50,7 +45,7 @@ describe("planReconcile", () => {
       "read-back mode B never resends after an unknown",
       without({ readBackMode: "B" }),
       { firstEffectAgoSeconds: 10 },
-      { kind: "wait", checkInSeconds: 60 },
+      { kind: "wait" },
     ],
     [
       "a provider with no read-back is never resent and goes to a person",

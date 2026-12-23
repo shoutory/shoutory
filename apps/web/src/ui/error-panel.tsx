@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { ApiError } from "../http/client";
 import { Button } from "./button";
 import { DirText } from "./dir-text";
+import { hasNoPassword, NoPassword } from "./no-password";
 
 // Trying again can help when the server or the network was unavailable; a refusal of the call will answer the same.
 const SERVER_ERROR = 500;
@@ -41,6 +42,8 @@ export function ErrorPanel({
   focusOnMount?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // No caller's own words fit a person who has no password to confirm with.
+  const unconfirmable = error && hasNoPassword(error) ? error : undefined;
   useEffect(() => {
     if (focusOnMount) ref.current?.focus();
   }, [focusOnMount]);
@@ -51,8 +54,10 @@ export function ErrorPanel({
       role="alert"
       className="flex flex-col gap-3 rounded-md border-s-4 border-danger bg-danger-bg px-5 py-4"
     >
-      <div className="text-md font-medium">{what}</div>
-      <p className="text-sm">{meaning}</p>
+      <div className="text-md font-medium">
+        {unconfirmable ? <Trans id="step_up.none.title">This needs a password to confirm</Trans> : what}
+      </div>
+      <p className="text-sm">{unconfirmable ? <NoPassword error={unconfirmable} /> : meaning}</p>
       {onRetry && error && isRetryable(error) ? (
         <div>
           <Button onPress={onRetry}>

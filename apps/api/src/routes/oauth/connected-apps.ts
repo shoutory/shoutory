@@ -71,6 +71,32 @@ function identityOf(
   };
 }
 
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// A loopback address and any scheme but the web's open a program on the person's own computer.
+function returnsTo(address: string | null) {
+  const url = address === null ? null : URL.parse(address);
+  if (url === null) return { redirect_host: null, redirect_local: false };
+  const web = url.protocol === "https:" || url.protocol === "http:";
+  return {
+    redirect_host: url.hostname === "" ? null : url.hostname,
+    redirect_local: !web || LOOPBACK_HOSTS.has(url.hostname),
+  };
+}
+
+// An app may register several addresses, so the one shown is the one this signed request names. It is shown only when the
+// signature holds and the request is this app's; with no request the first registered address stands.
+function requestedAddress(
+  row: DisplayRow,
+  clientId: string,
+  oauthQuery: string | undefined,
+  signed: boolean,
+): string | null {
+  if (oauthQuery === undefined) return row.first_redirect;
+  const request = new URLSearchParams(oauthQuery);
+  return signed && request.get("client_id") === clientId ? request.get("redirect_uri") : null;
+}
+
 // An unknown, disabled and mistyped client answer the same, so the page cannot be used to list clients.
 function registerDisplay(app: App, auth: AuthService): void {
   defineRoute(app, {
@@ -94,6 +120,7 @@ function registerDisplay(app: App, auth: AuthService): void {
             client_id: query.client_id,
             name: row.name,
             ...identityOf(row, query.client_id, row.uri),
+            ...returnsTo(requestedAddress(row, query.client_id, query.oauth_query, scopes !== null)),
             verified: row.verified,
             scopes,
           },

@@ -1,3 +1,5 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Api,
@@ -16,6 +18,7 @@ import {
   type,
   uuidWorkspaces,
 } from "../../../test/support/app";
+import { ToastRegion } from "../../ui/toast";
 
 afterEach(closeApp);
 
@@ -127,11 +130,12 @@ const afterFrame = async () => {
 const focused = () => (document.activeElement as HTMLElement | null)?.dataset.testid;
 
 describe("running a bulk change", () => {
-  it("adds one tag to each file's whole list, skipping a file that has it and naming one that is full", async () => {
+  it("sends only the new tag for each file, skipping a file that has it and naming one that is full", async () => {
     const full = Array.from({ length: 32 }, (_, n) => `t${n}`);
     const { host, stub } = await visit({
       ...listOf(row(1, { tags: ["a"] }), row(2, { tags: ["new"] }), row(3, { tags: full })),
-      mediaPatch: (id, body) => json({ data: { ...row(1, { id }), ...(body as object), post_count: 0 } }),
+      mediaPatch: (id, body) =>
+        json({ data: { ...row(1, { id }), ...(body as object), post_count: 0, tags_added: true } }),
     });
     await select(host, 1, 2, 3);
     await click(byId(host, "media-bulk-tag") as HTMLElement);
@@ -143,9 +147,58 @@ describe("running a bulk change", () => {
       url,
       JSON.parse(String(init?.body)),
     ]);
-    expect(sent).toEqual([[`/api/v1/workspaces/${CONNECT_WS}/media/${idOf(1)}`, { tags: ["a", "new"] }]]);
+    expect(sent).toEqual([[`/api/v1/workspaces/${CONNECT_WS}/media/${idOf(1)}`, { add_tags: ["new"] }]]);
     expect([isSelected(host, 1), isSelected(host, 2), isSelected(host, 3)]).toEqual([false, false, true]);
     expect(part(host, 3, "tile-bulk-error")?.dataset.reason).toBe("tags_full");
+  });
+
+  it.each<[string, string[], boolean]>([
+    ["the list already shows the tag", ["new"], true],
+    ["the server says the file already had it", ["a"], false],
+  ])("does not count a file as tagged when %s", async (_name, tags, added) => {
+    // The app mounts the toast region once; the page under test is opened without it.
+    const region = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() => region.render(createElement(ToastRegion)));
+    const { host } = await visit({
+      ...listOf(row(1, { tags: ["a"] }), row(2, { tags })),
+      mediaPatch: (id, body) =>
+        json({
+          data: {
+            ...row(1, { id }),
+            ...(body as object),
+            post_count: 0,
+            tags_added: id === idOf(1) || added,
+          },
+        }),
+    });
+    await select(host, 1, 2);
+    await click(byId(host, "media-bulk-tag") as HTMLElement);
+    await settle();
+    type(byId(document.body, "bulk-tag") as HTMLInputElement, "new");
+    await click(byId(document.body, "bulk-tag-confirm") as HTMLElement);
+    await settle();
+    const shown = document.body.textContent;
+    // Before the page is emptied, or the region would remove its toasts from a body that no longer holds them.
+    act(() => region.unmount());
+    expect(shown).toContain("Tag added to 1 file");
+    expect(shown).toContain("1 file already had this tag");
+  });
+});
+
+describe("a file that filled up since the list was read", () => {
+  it("is named as full and stays selected", async () => {
+    const full = Array.from({ length: 32 }, (_, n) => `t${n}`);
+    const { host } = await visit({
+      ...listOf(row(1, { tags: ["a"] })),
+      mediaPatch: (id) => json({ data: { ...row(1, { id, tags: full }), post_count: 0, tags_added: false } }),
+    });
+    await select(host, 1);
+    await click(byId(host, "media-bulk-tag") as HTMLElement);
+    await settle();
+    type(byId(document.body, "bulk-tag") as HTMLInputElement, "new");
+    await click(byId(document.body, "bulk-tag-confirm") as HTMLElement);
+    await settle();
+    expect(part(host, 1, "tile-bulk-error")?.dataset.reason).toBe("tags_full");
   });
 });
 

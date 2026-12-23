@@ -94,8 +94,8 @@ address must be public: the server refuses private and local ones.
 
 ## Publishing now
 
-`posts publish` shows what goes out on each channel (language, text, thread replies, first comment and files), asks
-you to type the post's id (with no terminal it needs `--yes`) and publishes the version it showed. It answers that
+`posts publish` shows what goes out on each channel (language, text, thread replies, first comment, the channel's
+settings, and the files with their alternative text), asks you to type the post's id (with no terminal it needs `--yes`) and publishes the version it showed. It answers that
 the post is queued or waits for approval; `posts status` says when it is out.
 An agent may publish now only where an Owner or Admin has allowed it, under workspace Settings > Agents.
 

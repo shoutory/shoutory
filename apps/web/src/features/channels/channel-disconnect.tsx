@@ -15,6 +15,7 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
+import { hasNoPassword, NoPassword } from "../../ui/no-password";
 import { wordOf } from "../posts/post-facts";
 import { TargetLabel } from "../posts/post-words";
 import { dateOf } from "./channel-facts";
@@ -58,12 +59,14 @@ const answerSchema = z.object({
 type Answer = z.infer<typeof answerSchema>;
 type Revoke = Answer["revoke"];
 
+type Refused = "forbidden" | "step_up" | "unconfirmed";
 type Step =
   | { name: "loading" }
   | { name: "unreadable"; error: ApiError }
   | { name: "ready"; impact: Impact }
   | { name: "waiting"; items: Blocking[]; truncated: boolean }
-  | { name: "refused"; why: "forbidden" | "step_up" | "unconfirmed" }
+  | { name: "refused"; why: Refused }
+  | { name: "refused"; why: "no_password"; error: ApiError }
   | { name: "done"; answer: Answer };
 
 const SHOWN_AT_FIRST = 5;
@@ -128,6 +131,7 @@ function useDisconnect(base: string, set: (step: Step) => void) {
         });
         return set({ name: "waiting", items, truncated: error.flags?.truncated === true });
       }
+      if (hasNoPassword(error)) return set({ name: "refused", why: "no_password", error });
       if (error.code === "step_up_required") return set({ name: "refused", why: "step_up" });
       set({ name: "refused", why: error.state === "forbidden" ? "forbidden" : "unconfirmed" });
     },
@@ -341,7 +345,7 @@ function Promises({ provider, revokeSupported }: { provider: string; revokeSuppo
   );
 }
 
-const REFUSED_WORDS: Record<"forbidden" | "step_up" | "unconfirmed", ReactNode> = {
+const REFUSED_WORDS: Record<Refused, ReactNode> = {
   forbidden: (
     <Trans id="channels.disconnect.forbidden">
       You cannot disconnect channels in this workspace. Ask an owner or admin of this workspace.
@@ -460,7 +464,7 @@ function Content(
       <Promises provider={props.provider} revokeSupported={props.revokeSupported} />
       {step.name === "refused" ? (
         <p data-testid="disconnect-refused" data-why={step.why} role="alert">
-          {REFUSED_WORDS[step.why]}
+          {step.why === "no_password" ? <NoPassword error={step.error} /> : REFUSED_WORDS[step.why]}
         </p>
       ) : null}
       <Button

@@ -342,6 +342,8 @@ export interface FixtureOptions {
   readonly webhooks?: AppOptions["webhooks"];
   /** The most bytes one workspace may store; absent, no cap. */
   readonly mediaWorkspaceMaxBytes?: number;
+  /** How long a tool call of the MCP server may take; absent, the server's own. */
+  readonly mcpDeadlineMs?: number;
   /** The folder the profile picture decoder works in; absent, the app has no profile picture routes. */
   readonly scratchDir?: string;
   /** Routes a test registers over the framework, in the test app only. */
@@ -467,6 +469,13 @@ function ssoOptions(options: FixtureOptions) {
   };
 }
 
+// The sizes and times a test may make small, to reach a bound quickly.
+const boundOptions = (options: FixtureOptions) => ({
+  ...(options.mediaWorkspaceMaxBytes ? { mediaWorkspaceMaxBytes: options.mediaWorkspaceMaxBytes } : {}),
+  ...(options.scratchDir ? { scratchDir: options.scratchDir } : {}),
+  ...(options.mcpDeadlineMs ? { mcpDeadlineMs: options.mcpDeadlineMs } : {}),
+});
+
 function buildOn(
   { logger, hibp, social, authPool, appPool, options, hub }: Parts,
   libraryPool: Parts["authPool"],
@@ -496,10 +505,6 @@ function buildOn(
   const shorteners = egressOptions(options);
   const limits = options.entitlements ? { entitlements: options.entitlements } : {};
   const channels = options.channels ? { channels: options.channels } : {};
-  const cap = options.mediaWorkspaceMaxBytes
-    ? { mediaWorkspaceMaxBytes: options.mediaWorkspaceMaxBytes }
-    : {};
-  const scratch = options.scratchDir ? { scratchDir: options.scratchDir } : {};
   const app = createApp({
     publicOrigin: originOf(options),
     trustedProxies: options.trustedProxies ?? [],
@@ -518,8 +523,7 @@ function buildOn(
     ...shorteners,
     ...limits,
     ...channels,
-    ...cap,
-    ...scratch,
+    ...boundOptions(options),
     auditKeys: options.auditKeys,
   });
   return { app, auth };

@@ -5,6 +5,7 @@ import { useSubmissionKey } from "../../settings/member-actions";
 import { useOnline } from "../../shell/offline-banner";
 import { useSignIn } from "../channels/channels-hub";
 import { type Doc, substitute, toDraft } from "./composer-data";
+import { keptKey } from "./kept-words";
 
 export type SaveState = "saved" | "saving" | "unsaved" | "paused";
 
@@ -30,9 +31,6 @@ export interface Buffered {
   doc: Doc;
 }
 
-const bufferKey = (workspace: string, postId: string | undefined) =>
-  `shoutory.composer.${workspace}.${postId ?? "new"}`;
-
 // A blocked or full storage is a normal answer: the words are still in the page.
 function readBuffer(key: string): Buffered | null {
   try {
@@ -54,6 +52,7 @@ function writeBuffer(key: string, value: Buffered | null) {
 }
 
 interface Args {
+  userId: string;
   workspace: string;
   postId: string | undefined;
   version: string | null;
@@ -136,13 +135,13 @@ function useRefusal({ held, patch }: Core, signIn: () => void, retry: () => void
 }
 
 // What a save that went through leaves behind: the version the next save is made against, and the state of the screen.
-function useSettle(workspace: string, core: Core, onCreated: () => (id: string) => void) {
+function useSettle({ userId, workspace }: Args, core: Core, onCreated: () => (id: string) => void) {
   const { baseline, docRef, patch } = core;
   return useCallback(
     (answer: Answer, json: string) => {
       const was = baseline.current.postId;
       baseline.current = { json, version: answer.version_id, postId: answer.id };
-      writeBuffer(bufferKey(workspace, was), null);
+      writeBuffer(keptKey(userId, workspace, was), null);
       patch({
         pending: answer.pending_changes,
         savedAt: new Date(),
@@ -150,7 +149,7 @@ function useSettle(workspace: string, core: Core, onCreated: () => (id: string) 
       });
       if (was === undefined) onCreated()(answer.id);
     },
-    [workspace, baseline, docRef, patch, onCreated],
+    [userId, workspace, baseline, docRef, patch, onCreated],
   );
 }
 
@@ -163,7 +162,7 @@ function useSend(args: Args, core: Core) {
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const again = useRef<() => void>(() => undefined);
   const created = useCallback(() => latest.current.args.onCreated, []);
-  const settle = useSettle(workspace, core, created);
+  const settle = useSettle(args, core, created);
   const submission = useSubmissionKey();
 
   const signInNow = useCallback(() => latest.current.signIn(), []);
@@ -220,18 +219,18 @@ function useAutosave(
   const online = useOnline();
   const { baseline, patch } = core;
   const json = JSON.stringify(args.doc);
-  const { workspace, canSave } = args;
+  const { userId, workspace, canSave } = args;
   useEffect(() => {
     if (locked) return;
     const clean = json === baseline.current.json;
-    const key = bufferKey(workspace, baseline.current.postId ?? args.postId);
+    const key = keptKey(userId, workspace, baseline.current.postId ?? args.postId);
     writeBuffer(key, clean ? null : { at: new Date().toISOString(), doc: core.docRef.current });
     if (!canSave || clean) return;
     patch({ state: "unsaved" });
     if (!online) return;
     const timer = setTimeout(() => void saveNow(), AUTOSAVE_MS);
     return () => clearTimeout(timer);
-  }, [json, canSave, online, locked, workspace, args.postId, saveNow, baseline, patch, core.docRef]);
+  }, [json, canSave, online, locked, userId, workspace, args.postId, saveNow, baseline, patch, core.docRef]);
   useEffect(() => {
     const hidden = () => document.visibilityState === "hidden" && void saveNow();
     document.addEventListener("visibilitychange", hidden);
@@ -242,7 +241,7 @@ function useAutosave(
 
 function useOffer(args: Args, baseline: RefObject<Baseline>) {
   const [offer, setOffer] = useState<Buffered | null>(() => {
-    const kept = readBuffer(bufferKey(args.workspace, args.postId));
+    const kept = readBuffer(keptKey(args.userId, args.workspace, args.postId));
     return kept && JSON.stringify(kept.doc) !== baseline.current.json ? kept : null;
   });
   return {
@@ -252,7 +251,7 @@ function useOffer(args: Args, baseline: RefObject<Baseline>) {
       setOffer(null);
     },
     discard: () => {
-      writeBuffer(bufferKey(args.workspace, args.postId), null);
+      writeBuffer(keptKey(args.userId, args.workspace, args.postId), null);
       setOffer(null);
     },
   };

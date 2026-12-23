@@ -277,6 +277,25 @@ describe("my_workspaces and my_organizations", () => {
   });
 });
 
+describe("the approval mark in my_workspaces", () => {
+  const t = useDatabase(async (admin) => {
+    await seedAccess(admin);
+    await admin.query(
+      "UPDATE app.workspace_members SET needs_approval = true WHERE user_id = ANY ($1::uuid[])",
+      [[U1, UM, UB]],
+    );
+  });
+
+  it.each([
+    ["a marked member without the admin permissions", U1, { "ws-a1": true, "ws-a2": true }],
+    ["a marked organization admin, whom the mark does not reach", UM, { "ws-a1": false, "ws-a2": false }],
+    ["a marked Owner of the workspace", UB, { "ws-b": false }],
+  ] as const)("says where the mark counts: %s", async (_title, user, marks) => {
+    const found = await run(t, asUser(user), "SELECT name, needs_approval FROM app.my_workspaces(100, NULL)");
+    expect(Object.fromEntries(found.map((r) => [r.name, r.needs_approval]))).toEqual(marks);
+  });
+});
+
 describe("my_organizations and the page bounds", () => {
   const t = useDatabase(seedAccess);
   const page = (user: string, sql: string, after: string | null) => run(t, asUser(user), sql, [after]);

@@ -2611,7 +2611,7 @@ $$;
 
 ALTER FUNCTION app.post_guard_variant(workspace_id uuid, variant_id uuid, dropped boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[]) RETURNS void
+CREATE FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[], keep boolean DEFAULT false) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -2625,15 +2625,21 @@ BEGIN
   IF post_labels_set.label_ids IS NULL OR EXISTS (SELECT 1 FROM unnest(post_labels_set.label_ids) AS x WHERE x IS NULL) THEN
     RAISE EXCEPTION 'label: the label list is out of bounds' USING ERRCODE = '22023';
   END IF;
-  SELECT coalesce(array_agg(DISTINCT x ORDER BY x), '{}') INTO wanted FROM unnest(post_labels_set.label_ids) AS x;
-  IF cardinality(wanted) > 10 THEN
-    RAISE EXCEPTION 'label: post_label_cap' USING ERRCODE = '53400';
-  END IF;
   PERFORM 1 FROM app.posts AS p
     WHERE p.workspace_id = post_labels_set.workspace_id AND p.id = post_labels_set.post_id AND p.deleted_at IS NULL
     FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'label: refused' USING ERRCODE = '42501';
+  END IF;
+  -- Read under the post's lock, so that two additions at once both stay.
+  SELECT coalesce(array_agg(DISTINCT x ORDER BY x), '{}') INTO wanted FROM (
+    SELECT unnest(post_labels_set.label_ids) AS x
+    UNION ALL
+    SELECT j.label_id FROM app.post_labels AS j
+      WHERE post_labels_set.keep AND j.workspace_id = post_labels_set.workspace_id
+        AND j.post_id = post_labels_set.post_id) AS given;
+  IF cardinality(wanted) > 10 THEN
+    RAISE EXCEPTION 'label: post_label_cap' USING ERRCODE = '53400';
   END IF;
   SELECT count(*) INTO held FROM (
     SELECT l.id FROM app.labels AS l
@@ -2652,7 +2658,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[]) OWNER TO shoutory_definer;
+ALTER FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[], keep boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_media_guard() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -6011,8 +6017,8 @@ REVOKE ALL ON FUNCTION app.post_edit_apply_variant(p_ws uuid, p_variant uuid, p_
 
 REVOKE ALL ON FUNCTION app.post_guard_variant(workspace_id uuid, variant_id uuid, dropped boolean) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[]) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[], keep boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_labels_set(workspace_id uuid, post_id uuid, label_ids uuid[], keep boolean) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_events() FROM PUBLIC;
 

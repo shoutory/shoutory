@@ -50,7 +50,7 @@ BEGIN
     WHEN st.accepted_at IS NOT NULL THEN 'used'
     WHEN st.revoked_at IS NOT NULL THEN 'revoked'
     WHEN st.expires_at <= now() THEN 'expired'
-    WHEN NOT app.has_permission(inv.ws, inv.invited_by, 'settings.manage')
+    WHEN app.user_suspended(inv.invited_by) OR NOT app.has_permission(inv.ws, inv.invited_by, 'settings.manage')
       OR NOT (inv.perms <@ app.member_permissions(inv.ws, inv.invited_by)) THEN 'revoked' END;
   IF reason IS NOT NULL THEN
     RAISE EXCEPTION 'invitation_accept: %', reason USING ERRCODE = 'SH410',
@@ -411,7 +411,7 @@ $$;
 
 ALTER FUNCTION app.my_organizations(lim integer, after uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.my_workspaces(lim integer, after uuid) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, slug text, role_key text, archived_at timestamp with time zone, avatar uuid, organization_type text, role_name text, permissions text[])
+CREATE FUNCTION app.my_workspaces(lim integer, after uuid) RETURNS TABLE(workspace_id uuid, organization_id uuid, name text, slug text, role_key text, archived_at timestamp with time zone, avatar uuid, organization_type text, role_name text, permissions text[], needs_approval boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -427,10 +427,12 @@ BEGIN
   END IF;
   RETURN QUERY
     SELECT w.id, w.organization_id, w.name, w.slug, a.role_key, w.archived_at, w.avatar, o.type, a.role_name,
-           a.permissions
+           -- A stored mark on someone who holds the admin codes is ignored, as `approval_marked` ignores it.
+           a.permissions, coalesce(m.needs_approval, false) AND NOT (SELECT app.admin_codes()) <@ a.permissions
     FROM app.resolve_workspace_access() AS a
     JOIN app.workspaces AS w ON w.id = a.workspace_id
     JOIN app.organizations AS o ON o.id = w.organization_id
+    LEFT JOIN app.workspace_members AS m ON m.workspace_id = w.id AND m.user_id = app.principal_id()
     WHERE my_workspaces.after IS NULL OR w.id > my_workspaces.after
     ORDER BY w.id
     LIMIT my_workspaces.lim;
@@ -563,8 +565,9 @@ BEGIN
     WHEN st.accepted_at IS NOT NULL THEN 'used'
     WHEN st.revoked_at IS NOT NULL THEN 'revoked'
     WHEN st.expires_at <= now() THEN 'expired'
-    WHEN NOT EXISTS (SELECT 1 FROM app.organization_members AS m WHERE m.organization_id = inv.org
-        AND m.user_id = inv.invited_by AND m.org_role IN ('owner', 'admin')) THEN 'revoked' END;
+    WHEN app.user_suspended(inv.invited_by) OR NOT EXISTS (SELECT 1 FROM app.organization_members AS m
+        WHERE m.organization_id = inv.org AND m.user_id = inv.invited_by AND m.org_role IN ('owner', 'admin'))
+      THEN 'revoked' END;
   IF reason IS NOT NULL THEN
     RAISE EXCEPTION 'organization_invitation_accept: %', reason USING ERRCODE = 'SH410';
   END IF;
@@ -2404,14 +2407,14 @@ CREATE FUNCTION app.tenancy_rank(ws uuid, who uuid) RETURNS integer
     LANGUAGE sql STABLE
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
-  SELECT greatest(
+  SELECT CASE WHEN app.user_suspended(who) THEN 0 ELSE greatest(
     coalesce((SELECT CASE WHEN ro.workspace_id IS NULL THEN app.role_weight(ro.key)
                           ELSE app.permission_tier(ro.permissions) END
               FROM app.workspace_members AS m JOIN app.roles AS ro ON ro.id = m.role_id
               WHERE m.workspace_id = ws AND m.user_id = who AND m.status = 'active'), 0),
     CASE WHEN EXISTS (SELECT 1 FROM app.workspaces AS w
                       JOIN app.organization_members AS om ON om.organization_id = w.organization_id
-                      WHERE w.id = ws AND om.user_id = who AND om.org_role IN ('owner', 'admin')) THEN 4 ELSE 0 END)
+                      WHERE w.id = ws AND om.user_id = who AND om.org_role IN ('owner', 'admin')) THEN 4 ELSE 0 END) END
 $$;
 
 ALTER FUNCTION app.tenancy_rank(ws uuid, who uuid) OWNER TO shoutory_definer;

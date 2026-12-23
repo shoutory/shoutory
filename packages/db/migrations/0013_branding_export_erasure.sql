@@ -212,7 +212,7 @@ $$;
 
 ALTER FUNCTION app.erasure_ledger_read(p_ledger uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer) RETURNS TABLE(ledger_id uuid)
+CREATE FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer, p_after uuid DEFAULT NULL) RETURNS TABLE(ledger_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -224,14 +224,14 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'erasure_apply', true);
   RETURN QUERY SELECT l.id FROM app.erasure_ledger AS l WHERE l.written_at IS NULL AND l.created_at < p_before
-    ORDER BY l.created_at LIMIT least(greatest(p_limit, 1), 500);
+    AND (p_after IS NULL OR l.id > p_after) ORDER BY l.id LIMIT least(greatest(p_limit, 1), 500);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer) OWNER TO shoutory_definer;
+ALTER FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer, p_after uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.erasure_requests_queued(p_limit integer) RETURNS TABLE(request_id uuid, subject_kind text, subject_id uuid)
+CREATE FUNCTION app.erasure_requests_queued(p_limit integer, p_after uuid DEFAULT NULL) RETURNS TABLE(request_id uuid, subject_kind text, subject_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -243,13 +243,13 @@ BEGIN
   END IF;
   PERFORM set_config('app.job_purpose', 'erasure_apply', true);
   RETURN QUERY SELECT r.id, r.subject_kind, r.subject_id FROM app.erasure_requests AS r
-    WHERE r.state = 'queued' AND r.subject_kind IN ('user', 'portal_contact')
+    WHERE r.state = 'queued' AND r.subject_kind IN ('user', 'portal_contact') AND (p_after IS NULL OR r.id > p_after)
     ORDER BY r.id LIMIT least(greatest(p_limit, 1), 500);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.erasure_requests_queued(p_limit integer) OWNER TO shoutory_definer;
+ALTER FUNCTION app.erasure_requests_queued(p_limit integer, p_after uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.organization_branding_save(organization_id uuid, product_name text, primary_light text, on_primary_light text, primary_dark text, on_primary_dark text, logo_workspace_id uuid, logo_media_id uuid, sender_address text, sender_name text, request_id text, ip_hmac bytea) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1378,11 +1378,11 @@ GRANT ALL ON FUNCTION app.erasure_ledger_mark_written(p_ledger uuid) TO shoutory
 REVOKE ALL ON FUNCTION app.erasure_ledger_read(p_ledger uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.erasure_ledger_read(p_ledger uuid) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer, p_after uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.erasure_ledger_unwritten(p_before timestamp with time zone, p_limit integer, p_after uuid) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.erasure_requests_queued(p_limit integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.erasure_requests_queued(p_limit integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.erasure_requests_queued(p_limit integer, p_after uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.erasure_requests_queued(p_limit integer, p_after uuid) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.organization_branding_save(organization_id uuid, product_name text, primary_light text, on_primary_light text, primary_dark text, on_primary_dark text, logo_workspace_id uuid, logo_media_id uuid, sender_address text, sender_name text, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.organization_branding_save(organization_id uuid, product_name text, primary_light text, on_primary_light text, primary_dark text, on_primary_dark text, logo_workspace_id uuid, logo_media_id uuid, sender_address text, sender_name text, request_id text, ip_hmac bytea) TO shoutory_app;

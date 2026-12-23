@@ -179,6 +179,16 @@ describe("a refused delete", () => {
       /being posted right now/,
     ],
     ["a post that was never published", () => refusedWith("conflict", 409, "not_published"), /not published/],
+    [
+      "a first post that is gone",
+      () => refusedWith("conflict", 409, "post_removed"),
+      /first post was removed.*copy its text into a new post/i,
+    ],
+    [
+      "a part that went out already",
+      () => refusedWith("conflict", 409, "already_published"),
+      /already published.*not sent again/i,
+    ],
     ["a post that changed", () => refusal("precondition_failed", 412), /changed while you were looking/],
     [
       "a role that may not",

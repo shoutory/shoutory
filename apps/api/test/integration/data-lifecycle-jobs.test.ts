@@ -309,6 +309,14 @@ const ledgerIds = async () =>
     (row) => row.id as string,
   );
 
+const written = {
+  id: "e",
+  type: "erasure.ledger_written",
+  workspaceId: null,
+  attempts: 0,
+  createdAt: new Date().toISOString(),
+};
+
 describe("an erasure removes the person's objects before their rows and records the ledger object", () => {
   it("deletes every object under the person's folders, then the person, and writes the ledger object once", async () => {
     const user = await queuedErasure("lifecycle-erased-1");
@@ -376,6 +384,86 @@ describe("the ledger object of an erasure is written until it exists", () => {
       await sweepLedger({ pool: worker(), storage: store.storage, now: new Date() }),
     ).toBeGreaterThanOrEqual(1);
     expect(await keysUnder("erasure-ledger/")).toContain(`erasure-ledger/${id}.json`);
+  });
+});
+
+// A store that fails for every key that holds the marker, and works for the rest.
+const failingFor = (marker: () => string): StorageDriver => ({
+  ...store.storage,
+  put: (key, body, maxBytes, options) =>
+    key.includes(marker())
+      ? Promise.reject(new Error("the store refuses this one"))
+      : store.storage.put(key, body, maxBytes, options),
+  list: (prefix, options) =>
+    prefix.includes(marker())
+      ? Promise.reject(new Error("the store refuses this one"))
+      : store.storage.list(prefix, options),
+});
+
+describe("one erasure that cannot be done does not hold back the next (floor)", () => {
+  it("erases the next person when the first one's files cannot be removed, and reports the failure", async () => {
+    const stuck = await queuedErasure("lifecycle-stuck-1");
+    const next = await queuedErasure("lifecycle-stuck-2");
+
+    const run = runErasures({ pool: worker(), storage: failingFor(() => stuck.id), now: new Date() });
+
+    await expect(run).rejects.toThrow();
+    expect([await userExists(stuck.id), await userExists(next.id)]).toEqual([true, false]);
+    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    expect(await userExists(stuck.id)).toBe(false);
+  });
+});
+
+describe("a whole batch of erasures that cannot be done (floor)", () => {
+  it("reaches the person behind a full batch of erasures that fail, and writes their ledger object", async () => {
+    const stuck: string[] = [];
+    for (let n = 0; n < 50; n++) stuck.push((await queuedErasure(`lifecycle-batch-${n}`)).id);
+    const next = await queuedErasure("lifecycle-batch-next");
+    const before = await ledgerIds();
+    const refusing: StorageDriver = {
+      ...store.storage,
+      list: (prefix, options) =>
+        stuck.some((id) => prefix.includes(id))
+          ? Promise.reject(new Error("the store refuses this one"))
+          : store.storage.list(prefix, options),
+    };
+
+    const run = runErasures({ pool: worker(), storage: refusing, now: new Date() });
+
+    await expect(run).rejects.toThrow("50 of erasures failed");
+    expect(await userExists(next.id)).toBe(false);
+    const added = (await ledgerIds()).filter((id) => !before.includes(id));
+    expect(added).toHaveLength(1);
+    await ledgerHandler({ pool: worker(), storage: store.storage })(
+      { ...written, payload: { ledger_id: added[0] } },
+      new AbortController().signal,
+    );
+    expect(await keysUnder("erasure-ledger/")).toContain(`erasure-ledger/${added[0]}.json`);
+    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+  }, 60_000);
+});
+
+describe("a ledger object that cannot be written (floor)", () => {
+  it("writes the next ledger object when the oldest one cannot be written, and reports the failure", async () => {
+    const before = await ledgerIds();
+    await queuedErasure("lifecycle-stuck-3");
+    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    await queuedErasure("lifecycle-stuck-4");
+    await runErasures({ pool: worker(), storage: store.storage, now: new Date() });
+    const [oldest, newer] = (await ledgerIds()).filter((id) => !before.includes(id));
+    await fx.admin((a) =>
+      a.query(
+        `UPDATE app.erasure_ledger SET created_at = now() - CASE WHEN id = $1 THEN interval '2 hours'
+           ELSE interval '1 hour' END WHERE id = ANY ($2::uuid[])`,
+        [oldest, [oldest, newer]],
+      ),
+    );
+
+    const sweep = sweepLedger({ pool: worker(), storage: failingFor(() => String(oldest)), now: new Date() });
+
+    await expect(sweep).rejects.toThrow();
+    expect(await keysUnder("erasure-ledger/")).toContain(`erasure-ledger/${newer}.json`);
+    expect(await keysUnder("erasure-ledger/")).not.toContain(`erasure-ledger/${oldest}.json`);
   });
 });
 

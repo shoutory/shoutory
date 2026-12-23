@@ -2,9 +2,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   approve,
   authorize,
+  CALLBACK,
   consent,
+  exchange,
   grantRows,
   type OAuthWorld,
+  pkce,
   queryOf,
   raw,
   seedClient,
@@ -207,6 +210,101 @@ describe("posts:delete asks the person to sign in again", () => {
     });
     expect(approved.answer.status).toBe(200);
     expect((await grantRows(w, app))[0]?.scopes).toContain("posts:delete");
+  });
+});
+
+describe("the right to decide approvals is given only by its own box", () => {
+  const decider = (scope: string) => seedClient(w, { scopes: scope.split(" ") });
+  const allow = async (scope: string, decide: boolean | "omit") => {
+    const app = await decider(scope);
+    const { verifier, challenge } = pkce();
+    const asked = await authorize(w, w.owner, { clientId: app, scope, challenge });
+    const answer = await consent(w, {
+      oauthQuery: queryOf(asked),
+      cookie: w.owner.cookie,
+      workspaceIds: [w.wsA],
+      decide,
+    });
+    return { app, verifier, answer };
+  };
+  const tokenScopes = async (app: string, verifier: string, answer: Response) => {
+    const { url } = (await answer.json()) as { url: string };
+    const code = new URL(url).searchParams.get("code") ?? "";
+    const issued = await exchange(w, { clientId: app, code, verifier });
+    return String(issued.body.scope).split(" ");
+  };
+
+  it.each<[string, boolean | "omit", boolean]>([
+    ["left empty", false, false],
+    ["not sent", "omit", false],
+    ["ticked", true, true],
+  ])("with the box %s the grant and the token hold the scope: %s", async (_name, decide, held) => {
+    const made = await allow("posts:read approvals:decide", decide);
+    expect(made.answer.status).toBe(200);
+    expect((await grantRows(w, made.app))[0]?.scopes.includes("approvals:decide")).toBe(held);
+    expect((await tokenScopes(made.app, made.verifier, made.answer)).includes("approvals:decide")).toBe(held);
+  });
+
+  it.each([["approvals:decide"], ["approvals:decide offline_access"]])(
+    "an app that asks for %s and gets the box empty is refused as an invalid scope, with no grant",
+    async (scope) => {
+      const made = await allow(scope, false);
+      expect(made.answer.status).toBe(400);
+      expect(await made.answer.text()).toContain("invalid_scope");
+      expect(await grantRows(w, made.app)).toEqual([]);
+    },
+  );
+
+  it("a ticked box sent for an app that never asked adds nothing", async () => {
+    const made = await allow("posts:read", true);
+    expect(made.answer.status).toBe(200);
+    expect((await grantRows(w, made.app))[0]?.scopes).toEqual(["posts:read"]);
+  });
+});
+
+describe("where the consent screen says this sign-in returns", () => {
+  const redirects = (second: string) =>
+    seedClient(w, { redirectUris: [CALLBACK, second], applicationType: "native", scopes: ["posts:read"] });
+  const signedFor = async (app: string, redirectUri: string) =>
+    queryOf(await authorize(w, w.owner, { clientId: app, redirectUri }));
+  const shown = async (app: string, oauthQuery: string) => {
+    const answer = await raw(
+      w,
+      `/api/oauth/client-display?client_id=${encodeURIComponent(app)}&oauth_query=${encodeURIComponent(oauthQuery)}`,
+      { headers: { cookie: w.owner.cookie } },
+    );
+    expect(answer.status).toBe(200);
+    return ((await answer.json()) as { data: { redirect_host: string | null; redirect_local: boolean } })
+      .data;
+  };
+
+  it.each<[string, string, string, boolean]>([
+    ["a second web address", "https://second.example.test/callback", "second.example.test", false],
+    ["a loopback address", "http://127.0.0.1:33418/callback", "127.0.0.1", true],
+    ["a Cursor address", "cursor://anysphere.cursor-mcp/oauth/callback", "anysphere.cursor-mcp", true],
+    ["a Claude address", "claude://claude.ai/mcp/auth_callback", "claude.ai", true],
+  ])("is the address of this request: %s", async (_name, address, host, local) => {
+    const app = await redirects(address);
+    const data = await shown(app, await signedFor(app, address));
+    expect([data.redirect_host, data.redirect_local]).toEqual([host, local]);
+  });
+
+  it("is a program on this computer for a private scheme with no host", async () => {
+    const address = "com.example.fixture:/oauth/callback";
+    const app = await redirects(address);
+    expect((await shown(app, await signedFor(app, address))).redirect_local).toBe(true);
+  });
+
+  it.each<[string, (query: string, other: string) => [app: string | null, query: string]]>([
+    ["a changed request", (q) => [null, q.replace("second.example.test", "evil.example.test")]],
+    ["the request of another app", (q, other) => [other, q]],
+  ])("is not shown for %s", async (_name, make) => {
+    const address = "https://second.example.test/callback";
+    const app = await redirects(address);
+    const other = await redirects(address);
+    const [named, query] = make(await signedFor(app, address), other);
+    const data = await shown(named ?? app, query);
+    expect([data.redirect_host, data.redirect_local]).toEqual([null, false]);
   });
 });
 

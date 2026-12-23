@@ -45,6 +45,8 @@ interface Held {
   author?: "removed" | "agent";
   marked?: "editor" | "approver";
   savedBy?: "approver";
+  // The editor's account is suspended for the length of the row.
+  suspended?: true;
   // Who the notice reaches; none means the post is admitted.
   told?: ("editor" | "owner" | "admin")[];
 }
@@ -59,6 +61,7 @@ const AT_DUE: Held[] = [
     marked: "approver",
     told: ["owner", "admin"],
   },
+  { title: "a suspended author's held post", marked: "editor", suspended: true, told: ["owner", "admin"] },
   { title: "an unmarked member's post" },
   { title: "an unmarked member's post, the member since removed", author: "removed" },
 ];
@@ -106,15 +109,23 @@ const toldOf = async (ws: string) => {
   return told.map((row) => row.user_id).sort();
 };
 
+const suspendEditor = (at: Date | null) =>
+  t.admin((client) => client.query(`UPDATE auth."user" SET suspended_at = $2 WHERE id = $1`, [U.editor, at]));
+
 describe("at the due time a scheduled post with no approval", () => {
   it.each(AT_DUE)("$title is held for its people, or admitted: told $told", async (row) => {
     const w = await dueWithNoGrant(row);
-    await admit();
-    const operations = await operationsOf(w.variant);
-    const state = await t.rows("SELECT schedule_state FROM app.post_variants WHERE id = $1", [w.variant]);
-    expect([state[0]?.schedule_state, operations.length, await toldOf(w.ws)]).toEqual(
-      row.told ? ["needs_approval", 0, row.told.map((name) => U[name]).sort()] : ["in_progress", 1, []],
-    );
+    if (row.suspended) await suspendEditor(new Date("2026-11-20T10:00:00Z"));
+    try {
+      await admit();
+      const operations = await operationsOf(w.variant);
+      const state = await t.rows("SELECT schedule_state FROM app.post_variants WHERE id = $1", [w.variant]);
+      expect([state[0]?.schedule_state, operations.length, await toldOf(w.ws)]).toEqual(
+        row.told ? ["needs_approval", 0, row.told.map((name) => U[name]).sort()] : ["in_progress", 1, []],
+      );
+    } finally {
+      if (row.suspended) await suspendEditor(null);
+    }
   });
 });
 

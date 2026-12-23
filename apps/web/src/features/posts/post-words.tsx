@@ -366,7 +366,9 @@ function endMeaning({ word, provider, channel, partIndex, effect }: MeaningProps
       return <Trans id="posts.meaning.missed">Its time passed; we never send late</Trans>;
     case "superseded_after_unknown_outcome":
       return (
-        <Trans id="posts.meaning.replaced">A new post was made; we are still watching for the old one</Trans>
+        <Trans id="posts.meaning.replaced">
+          We no longer look for the first post: look at the channel, and delete one if both are there
+        </Trans>
       );
     default:
       return editMeaning(word, platform);
@@ -470,6 +472,26 @@ function reasonWords(reason: string | undefined): { what: ReactNode; meaning: Re
         what: <Trans id="composer.refused.archived.what">This post is archived</Trans>,
         meaning: <Trans id="composer.refused.archived.meaning">Restore it to make changes.</Trans>,
       };
+    case "post_removed":
+      return {
+        what: <Trans id="posts.refused.removed.what">The first post was removed</Trans>,
+        meaning: (
+          <Trans id="posts.refused.removed.meaning">
+            The rest of the thread was not posted. Nothing was changed. To send the rest, copy its text into a
+            new post.
+          </Trans>
+        ),
+      };
+    case "already_published":
+      return {
+        what: <Trans id="posts.refused.published.what">This was already published</Trans>,
+        meaning: (
+          <Trans id="posts.refused.published.meaning">
+            An earlier send was confirmed, so it was not sent again. Open the post to see it. Nothing was
+            changed.
+          </Trans>
+        ),
+      };
     case "no_channel_left":
       return {
         what: <Trans id="posts.refused.no_channel.what">No channel of this post can take a copy</Trans>,
@@ -479,6 +501,14 @@ function reasonWords(reason: string | undefined): { what: ReactNode; meaning: Re
           </Trans>
         ),
       };
+    default:
+      return contentWords(reason) ?? approvalWords(reason);
+  }
+}
+
+// The refusals about something the post uses: a channel, a file, the network's edit window.
+function contentWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+  switch (reason) {
     case "channel_not_connected":
       return {
         what: <Trans id="composer.refused.channel.what">A channel needs to be reconnected</Trans>,
@@ -507,7 +537,7 @@ function reasonWords(reason: string | undefined): { what: ReactNode; meaning: Re
         ),
       };
     default:
-      return approvalWords(reason);
+      return undefined;
   }
 }
 

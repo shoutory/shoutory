@@ -87,57 +87,66 @@ describe("the notices page", () => {
 
 const home = `/w/${CONNECT_WS}`;
 
+const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
+  [
+    "token_expiry",
+    "g1:14d",
+    { name: "Acme Page" },
+    /^Access to .*Acme Page.* ends in 14 days/,
+    `${home}/channels`,
+  ],
+  ["token_expiry", "g2:1d", { name: "Acme Page", days: 1 }, /ends in 1 day\b/, `${home}/channels`],
+  ["token_expiry", "g1:7d", {}, /^Access to a channel ends in 7 days/, `${home}/channels`],
+  ["token_expiry", "g3:7d", { days: 3 }, /^Access to a channel ends in 3 days/, `${home}/channels`],
+  [
+    "reconnect_deadline",
+    "g1:7d",
+    { name: "Acme Page", days: 7 },
+    /Acme Page.* is not connected\. Its waiting posts are kept for 7 more days/,
+    `${home}/channels`,
+  ],
+  [
+    "needs_human",
+    "escalation_0",
+    { name: "Acme Page" },
+    /^A post to .*Acme Page.* needs your decision/,
+    `${home}/posts`,
+  ],
+  ["unverified", "escalation_0", { name: "Acme Page" }, /Acme Page.* is not confirmed/, `${home}/posts`],
+  ["held_media", "1d", { name: "Acme Page" }, /Acme Page.* is waiting for its media/, `${home}/posts`],
+  [
+    "drafts_day_30",
+    "30d",
+    { name: "Acme Page" },
+    /Posts held for .*Acme Page.* are back in your drafts/,
+    `${home}/posts/${SUBJECT}`,
+  ],
+  [
+    "feed_failing",
+    "s0",
+    { name: "feed.example.test" },
+    /The feed .*feed\.example\.test.* has stopped posting/,
+    `${home}/rss`,
+  ],
+  [
+    "target_failing",
+    "e1796508311189",
+    { name: "Team room" },
+    /The team chat .*Team room.* keeps failing/,
+    `${home}/settings/notifications`,
+  ],
+  ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
+  [
+    "operation_late_evidence",
+    "late_evidence",
+    { name: "Acme Page", post_id: "p9", replacement_stopped: true },
+    /^A post to .*Acme Page.* was confirmed after its time\. The replacement was stopped, so it is not sent twice\.$/,
+    `${home}/posts/p9`,
+  ],
+];
+
 describe("one sentence and one next step per kind", () => {
-  it.each<[string, string, Record<string, unknown>, RegExp, string]>([
-    [
-      "token_expiry",
-      "g1:14d",
-      { name: "Acme Page" },
-      /^Access to .*Acme Page.* ends in 14 days/,
-      `${home}/channels`,
-    ],
-    ["token_expiry", "g2:1d", { name: "Acme Page", days: 1 }, /ends in 1 day\b/, `${home}/channels`],
-    ["token_expiry", "g1:7d", {}, /^Access to a channel ends in 7 days/, `${home}/channels`],
-    ["token_expiry", "g3:7d", { days: 3 }, /^Access to a channel ends in 3 days/, `${home}/channels`],
-    [
-      "reconnect_deadline",
-      "g1:7d",
-      { name: "Acme Page", days: 7 },
-      /Acme Page.* is not connected\. Its waiting posts are kept for 7 more days/,
-      `${home}/channels`,
-    ],
-    [
-      "needs_human",
-      "escalation_0",
-      { name: "Acme Page" },
-      /^A post to .*Acme Page.* needs your decision/,
-      `${home}/posts`,
-    ],
-    ["unverified", "escalation_0", { name: "Acme Page" }, /Acme Page.* is not confirmed/, `${home}/posts`],
-    ["held_media", "1d", { name: "Acme Page" }, /Acme Page.* is waiting for its media/, `${home}/posts`],
-    [
-      "drafts_day_30",
-      "30d",
-      { name: "Acme Page" },
-      /Posts held for .*Acme Page.* are back in your drafts/,
-      `${home}/posts/${SUBJECT}`,
-    ],
-    [
-      "feed_failing",
-      "s0",
-      { name: "feed.example.test" },
-      /The feed .*feed\.example\.test.* has stopped posting/,
-      `${home}/rss`,
-    ],
-    [
-      "target_failing",
-      "e1796508311189",
-      { name: "Team room" },
-      /The team chat .*Team room.* keeps failing/,
-      `${home}/settings/notifications`,
-    ],
-    ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
-  ])("%s at level %s", async (kind, level, vars, words, href) => {
+  it.each(SENTENCES)("%s at level %s", async (kind, level, vars, words, href) => {
     const { host } = await visit({ notices: () => page([notice(1, { kind, level, vars })]) });
     const [row] = rows(host);
     expect(row?.dataset.kind).toBe(kind);
@@ -169,6 +178,17 @@ describe("reminders and links", () => {
       "ar",
     );
     expect(rows(host)[0]?.querySelector("p")?.textContent).toContain(words);
+  });
+
+  it("says in Arabic that the replacement was stopped", async () => {
+    const vars = { name: "Acme Page", replacement_stopped: true };
+    const { host } = await visit(
+      { notices: () => page([notice(1, { kind: "operation_late_evidence", level: "late_evidence", vars })]) },
+      "ar",
+    );
+    expect(rows(host)[0]?.querySelector("p")?.textContent).toBe(
+      "تأكّد نشر منشور على \u2068Acme Page\u2069 بعد موعده. أوقفنا النسخة البديلة حتى لا يُنشر مرتين.",
+    );
   });
 
   it("links a channel notice to the channels page, never by its credential subject", async () => {

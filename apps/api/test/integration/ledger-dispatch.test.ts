@@ -1,4 +1,5 @@
 import { withTenant } from "@shoutory/db/context";
+import type { ProviderAdapter } from "@shoutory/provider-sdk/adapter";
 import { fixtureManifest } from "@shoutory/testkit/fixture-provider/manifest";
 import { describe, expect, it } from "vitest";
 import {
@@ -182,6 +183,46 @@ describe("a resend after an unknown outcome", () => {
   );
 });
 
+// An earlier send of the same part that was given up on and is now proven to have made its post.
+const provenEarlierSend = (id: string) =>
+  admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    const made = await client.query(
+      `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state,
+         effect, fencing_token, last_actor, due_at, lateness_deadline, idempotency_marker, requested_by)
+       SELECT workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index,
+         'superseded_after_unknown_outcome', 'possible', 1, 'U', due_at, lateness_deadline,
+         idempotency_marker || '-earlier', requested_by FROM app.operations WHERE id = $1
+       RETURNING id, workspace_id`,
+      [id],
+    );
+    await client.query(
+      `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind,
+         external_id, source) VALUES ($1, $2, 0, 'accepted', 'receipt', 'post', 'ext-earlier', 'fixture')`,
+      [made.rows[0].workspace_id, made.rows[0].id],
+    );
+    await client.query("COMMIT");
+  });
+
+describe("a keyed resend beside an earlier send that is proven out (floor)", () => {
+  it("goes to a person and calls the provider for nothing", async () => {
+    const e = await makeEnv();
+    try {
+      const id = await plant(e, { state: "unknown_external_state", effect: "possible", reconcile: true });
+      await marked(id);
+      await provenEarlierSend(id);
+      await e.tick();
+      expect(await opOf(id)).toMatchObject({ state: "needs_human", effect: "possible" });
+      await e.turn();
+      expect(e.commits.count).toBe(0);
+      expect(e.sim.effects()).toBe(0);
+    } finally {
+      await e.close();
+    }
+  }, 30_000);
+});
+
 // [case, the channel and the operation afterwards, the planted operation, the provider's answer to the credential check]
 const REVOKED: [string, string, string, Plant, number][] = [
   ["a send refused 401, the check confirms", "needs_reconnect", "blocked_reconnect", {}, 401],
@@ -238,6 +279,56 @@ describe("a revoked grant (floor)", () => {
           state_reason: channelState === "needs_reconnect" ? "revoked_confirmed" : null,
         });
         expect((await opOf(id)).state).toBe(opState);
+        expect(e.sim.effects()).toBe(0);
+      } finally {
+        await e.close();
+      }
+    },
+    30_000,
+  );
+});
+
+// [the adapter's account check (absent: it needs the account's id), the channel afterwards]
+const CHECKS: [string, ProviderAdapter["inspect"] | undefined, string][] = [
+  ["a check that needs the account's id", undefined, "needs_reconnect"],
+  [
+    "a check the adapter's own code fails",
+    async () => {
+      throw new Error("the check broke");
+    },
+    "connected",
+  ],
+];
+const needsAccount =
+  (built: ProviderAdapter): ProviderAdapter["inspect"] =>
+  async (context, input) => {
+    if (input.providerAccountId === undefined) throw new Error("the check needs the account");
+    return built.inspect(context, input);
+  };
+describe("a send refused for a revoked token (floor)", () => {
+  it.each(CHECKS)(
+    "%s: the answer is written with no effect and the state is never unknown",
+    async (_name, inspect, channelState) => {
+      const e = await makeEnv({
+        adapter: (built) => ({ ...built, inspect: inspect ?? needsAccount(built) }),
+      });
+      try {
+        const id = await plant(e);
+        e.sim.armAccount({ kind: "respond", status: 401 });
+        e.sim.arm("commit", { kind: "respond", status: 401 });
+        await e.turn();
+        expect(await opOf(id)).toMatchObject({ state: "retry_wait", effect: "none", open: 0 });
+        const [channel] = await rows(
+          "SELECT c.connection_state FROM app.channels c JOIN app.operations o ON o.channel_id = c.id WHERE o.id = $1",
+          [id],
+        );
+        expect(channel?.connection_state).toBe(channelState);
+        if (channelState === "needs_reconnect") {
+          await rows("UPDATE app.operations SET next_attempt_at = now() WHERE id = $1", [id]);
+          await e.tick();
+          await e.turn();
+          expect((await opOf(id)).state).toBe("blocked_reconnect");
+        }
         expect(e.sim.effects()).toBe(0);
       } finally {
         await e.close();

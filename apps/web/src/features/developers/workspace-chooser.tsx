@@ -16,8 +16,11 @@ export function WorkspaceChooser({
   workspaces,
   value,
   onChange,
+  note,
 }: {
   testId: "consent" | "device";
+  /** What is said under a workspace, when there is something to say about it. */
+  note?: (workspace: Workspace) => ReactNode;
   /** What the person is told when they have no workspace to give. */
   none: ReactNode;
   workspaces: readonly Workspace[];
@@ -27,12 +30,14 @@ export function WorkspaceChooser({
   const { i18n } = useLingui();
   if (workspaces.length === 0) return <p data-testid={`${testId}-no-workspace`}>{none}</p>;
   if (workspaces.length === 1) {
-    const label = workspaces[0]?.name ?? "";
+    const [only] = workspaces;
+    const label = only?.name ?? "";
     return (
       <p data-testid={`${testId}-one-workspace`}>
         <Trans id="oauth.consent.one_workspace">
           Workspace: <DirText>{label}</DirText>
         </Trans>
+        {only && note?.(only)}
       </p>
     );
   }
@@ -54,6 +59,7 @@ export function WorkspaceChooser({
             <span className="block text-sm text-text-muted">
               <bdi>{roleLabel(i18n, workspace.role, workspace.role_name)}</bdi>
             </span>
+            {note?.(workspace)}
           </span>
         </Checkbox>
       ))}

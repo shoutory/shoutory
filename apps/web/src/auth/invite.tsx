@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Form } from "react-aria-components";
 import { Link, useLoaderData, useNavigate, useParams } from "react-router";
 import { z } from "zod";
+import { forgetKeptWords } from "../features/composer/kept-words";
 import { ApiError, request } from "../http/client";
 import type { Session } from "../session/session";
 import { forgetWorkspace } from "../shell/last-workspace";
@@ -117,6 +118,7 @@ function ResendButton({ email }: { email: string }) {
 
 function SignOutButton({ path }: { path: string }) {
   const navigate = useNavigate();
+  const session = useLoaderData<Session | null>();
   const signOut = useAction(async () => {
     try {
       await request(signedOutAnswer, "/api/auth/sign-out", { method: "POST", body: {}, envelope: false });
@@ -125,6 +127,7 @@ function SignOutButton({ path }: { path: string }) {
       if (!(error instanceof ApiError && error.state === "session_expired")) throw error;
     }
     forgetWorkspace();
+    forgetKeptWords(session?.user.id);
     await navigate(`/sign-in?return-to=${encodeURIComponent(path)}`);
   });
   return (

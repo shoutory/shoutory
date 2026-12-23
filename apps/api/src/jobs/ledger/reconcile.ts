@@ -148,10 +148,12 @@ async function reconcileClaim(
     const facts = await options.credentials.channelFactsOf(operation.workspace_id, operation.channel_id);
     const host = facts.instanceHost;
     const access = await accessOf(options.credentials, operation, facts);
+    const wait = await waitOf(pool, claim);
     if (holding.held.signal.aborted) return;
-    if (access.kind !== "ok") return await withoutAccess(options, holding.held, access.kind);
+    if (access.kind !== "ok") return await withoutAccess(options, holding.held, access.kind, wait);
     const fetchOf = options.fetchFor(manifest, host);
-    const deps: Caller = {
+    const deps: Reading = {
+      wait,
       pool,
       logger: options.logger,
       owner: options.owner,
@@ -175,18 +177,35 @@ async function withoutAccess(
   options: ReconcileOptions,
   held: Held,
   kind: "retry" | "revoked" | "unavailable",
+  wait: number,
 ): Promise<void> {
   if (kind === "revoked") {
-    await inJob(options.pool, held.claim.workspaceId, (tx) => toReconnect(tx, held));
+    await inJob(options.pool, held.claim.workspaceId, (tx) => toReconnect(tx, held, wait));
     return;
   }
   options.logger.error(
     { event: "credential_unusable", operation: held.claim.id, workspace: held.claim.workspaceId, kind },
     "no usable credential to read back",
   );
-  if (kind === "retry") return park(options.pool, held, backoffSeconds(1));
+  if (kind === "retry") return park(options.pool, held, wait);
   return toPerson(options.pool, held, "credential_unavailable");
 }
+
+// How long an unreadable row waits for its next read grows with each pass since the call whose outcome is asked about.
+// Every claim raises the row's token, so the passes are what the token gained since that committing or polling call.
+async function waitOf(pool: AppPool, claim: Claim): Promise<number> {
+  const { rows } = await inJob(pool, claim.workspaceId, (tx) =>
+    tx.query<{ passes: number }>(
+      `SELECT ($2::bigint - coalesce(
+         (SELECT fencing_token FROM app.operation_attempts
+           WHERE operation_id = $1 AND step IN ('commit', 'poll') ORDER BY attempt_no DESC LIMIT 1), 0))::int AS passes`,
+      [claim.id, claim.fencingToken],
+    ),
+  );
+  return backoffSeconds(rows[0]?.passes ?? 1);
+}
+
+type Reading = Caller & { readonly wait: number };
 
 interface History {
   readonly external_id: string | null;
@@ -266,14 +285,18 @@ async function toPerson(pool: AppPool, held: Held, reasonCode: string | undefine
 
 // The next publish turn re-reads the target, takes the limits and marks the effect like any other send.
 async function resend(deps: Caller, held: Held): Promise<void> {
-  await inJob(deps.pool, held.claim.workspaceId, (tx) =>
-    fencedMove(tx, held, "reconciling", "retry_wait", { waitSeconds: 0, idempotentResend: true }, "R"),
-  );
+  await inJob(deps.pool, held.claim.workspaceId, async (tx) => {
+    const changes = { waitSeconds: 0, idempotentResend: true };
+    const sent = await fencedMove(tx, held, "reconciling", "retry_wait", changes, "R");
+    // Another send of the part is proven out: the key is not used again, and a person decides about this one.
+    if (sent.outcome === "already_published")
+      await fencedMove(tx, held, "reconciling", "needs_human", {}, "R");
+  });
 }
 
 // An edit or a delete follows the manifest's own retry safety for its kind, and reads the post it acted on, never the
 // id of a send. A call that was refused or had no effect is never read here: only an unknown outcome reaches this.
-async function reconcileAction(deps: Caller, held: Held, kind: "edit" | "delete"): Promise<void> {
+async function reconcileAction(deps: Reading, held: Held, kind: "edit" | "delete"): Promise<void> {
   const safety = held.manifest.retrySafety[kind];
   const target = held.operation.target_external_id;
   if (target === null) return toPerson(deps.pool, held, "no_remote_id");
@@ -284,7 +307,7 @@ async function reconcileAction(deps: Caller, held: Held, kind: "edit" | "delete"
   const expected = kind === "edit" ? await expectedEdit(deps, held) : undefined;
   if (kind === "edit" && expected === undefined) return toPerson(deps.pool, held, undefined);
   const timeout = timeoutOf(deps, held);
-  if (timeout === null) return park(deps.pool, held, backoffSeconds(1));
+  if (timeout === null) return park(deps.pool, held, deps.wait);
   const started = await inJob(deps.pool, held.claim.workspaceId, (tx) =>
     startAttempt(sqlOf(tx), { ...call(deps, held), step: "read_back" }),
   );
@@ -326,7 +349,7 @@ async function expectedEdit(
 }
 
 async function settleAction(
-  deps: Caller,
+  deps: Reading,
   held: Held,
   attemptId: string,
   result: CallResult,
@@ -345,24 +368,17 @@ async function settleAction(
       },
     });
     if (finished !== "finished") return;
-    if (revoked) await toReconnect(tx, held);
+    if (revoked) await toReconnect(tx, held, deps.wait);
     else if (outcome.kind === "done")
       await fencedMove(tx, held, "reconciling", "published", { evidence: outcome.evidence }, "R");
     else if (outcome.kind === "needs_human")
       await fencedMove(tx, held, "reconciling", "needs_human", {}, "R");
     else
-      await fencedMove(
-        tx,
-        held,
-        "reconciling",
-        "unknown_external_state",
-        { checkInSeconds: backoffSeconds(held.operation.attempt_count) },
-        "R",
-      );
+      await fencedMove(tx, held, "reconciling", "unknown_external_state", { checkInSeconds: deps.wait }, "R");
   });
 }
 
-async function reconcileHeld(deps: Caller, held: Held): Promise<void> {
+async function reconcileHeld(deps: Reading, held: Held): Promise<void> {
   const { kind } = held.claim;
   if (kind === "edit" || kind === "delete") return reconcileAction(deps, held, kind);
   const history = await readHistory(deps.pool, held);
@@ -370,13 +386,11 @@ async function reconcileHeld(deps: Caller, held: Held): Promise<void> {
   const plan = planReconcile(factsOf(held.manifest), {
     externalId: history.external_id ?? undefined,
     firstEffectAgoSeconds: history.first_effect_ago ?? Number.POSITIVE_INFINITY,
-    reads: history.absent_reads,
   });
   if (plan.kind === "resend") return resend(deps, held);
   if (plan.kind === "needs_human") return toPerson(deps.pool, held, plan.reason);
   const timeout = timeoutOf(deps, held);
-  const wait = plan.kind === "wait" ? plan.checkInSeconds : backoffSeconds(history.absent_reads + 1);
-  if (plan.kind !== "read_back" || timeout === null) return park(deps.pool, held, wait);
+  if (plan.kind !== "read_back" || timeout === null) return park(deps.pool, held, deps.wait);
   const asked = await ask(deps, held, plan.externalId, history, timeout);
   if (asked === null) return;
   // A refused grant is checked again first: a confirmed revocation holds the row for a reconnect instead of reading on.
@@ -384,37 +398,28 @@ async function reconcileHeld(deps: Caller, held: Held): Promise<void> {
     asked.result.errorClass === "auth_revoked" &&
     (await deps.credentials.confirmRevoked(held.claim.workspaceId, held.operation.channel_id));
   if (held.signal.aborted) return;
-  await settle(deps, held, asked, history, plan.externalId, revoked);
+  await settle(deps, held, asked, plan.externalId, revoked);
 }
 
 const BLOCKED = ["needs_reconnect", "disconnected", "revoked_by_provider"];
 
 // A revocation has moved the channel unless a disable moved it first; a row whose channel is not waiting for a reconnect
 // is read back again later.
-async function toReconnect(tx: TenantTx, held: Held): Promise<void> {
+async function toReconnect(tx: TenantTx, held: Held, wait: number): Promise<void> {
   const channel = await tx.query<{ connection_state: string }>(
     "SELECT connection_state FROM app.channels WHERE id = $1",
     [held.operation.channel_id],
   );
   if (BLOCKED.includes(channel.rows[0]?.connection_state ?? ""))
     await fencedMove(tx, held, "reconciling", "blocked_reconnect", {}, "R");
-  else
-    await fencedMove(
-      tx,
-      held,
-      "reconciling",
-      "unknown_external_state",
-      { checkInSeconds: backoffSeconds(1) },
-      "R",
-    );
+  else await fencedMove(tx, held, "reconciling", "unknown_external_state", { checkInSeconds: wait }, "R");
 }
 
 // One transaction, so a crash cannot leave a finished attempt without its move. Nothing is written when the lease is lost.
 async function settle(
-  deps: Caller,
+  deps: Reading,
   held: Held,
   { attemptId, result, outcome }: Asked,
-  history: History,
   externalId: string | undefined,
   revoked: boolean,
 ): Promise<void> {
@@ -432,8 +437,8 @@ async function settle(
       },
     });
     if (finished !== "finished") return;
-    if (revoked) await toReconnect(tx, held);
-    else await moveFor(tx, held, outcome, history, externalId);
+    if (revoked) await toReconnect(tx, held, deps.wait);
+    else await moveFor(tx, held, outcome, deps.wait, externalId);
   });
 }
 
@@ -441,7 +446,7 @@ async function moveFor(
   tx: TenantTx,
   held: Held,
   outcome: ReadBackOutcome,
-  history: History,
+  wait: number,
   externalId: string | undefined,
 ): Promise<void> {
   if (outcome.kind === "published")
@@ -452,7 +457,6 @@ async function moveFor(
     await recordAbsent(sqlOf(tx), { workspaceId, operationId: id, externalId });
     await fencedMove(tx, held, "reconciling", "retry_wait", { waitSeconds: 0 }, "R");
   } else {
-    const checkInSeconds = backoffSeconds(history.absent_reads + 1);
-    await fencedMove(tx, held, "reconciling", "unknown_external_state", { checkInSeconds }, "R");
+    await fencedMove(tx, held, "reconciling", "unknown_external_state", { checkInSeconds: wait }, "R");
   }
 }

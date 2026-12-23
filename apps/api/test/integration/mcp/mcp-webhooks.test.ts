@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leaks } from "../../support/canary.js";
-import { call, idemKey, keyFor, type McpWorld, startMcpWorld, tokenFor } from "../../support/mcp-world.js";
+import {
+  call,
+  idemKey,
+  keyFor,
+  type McpWorld,
+  startMcpWorld,
+  tokenFor,
+  whileLocked,
+} from "../../support/mcp-world.js";
 import { fakeReceiver, makeEndpoint, publicLookup } from "../../support/webhook-world.js";
 
 // The security floor of the four webhook tools: who may call them, what an address may be, and that no answer, log or
@@ -91,6 +99,42 @@ describe.each(WEBHOOK_TOOLS)("%s", (tool) => {
   });
 });
 
+// A new key holds a policy with every kind; these leave it with no policy, or with one that allows nothing.
+const AGENTS: [string, string, string][] = [
+  ["no policy", "DELETE FROM app.agent_policies WHERE api_key_id = $1", "agent_policy_required"],
+  [
+    "a policy that allows nothing",
+    "UPDATE app.agent_policies SET allowed_kinds = '{}' WHERE api_key_id = $1",
+    "agent_kind_not_allowed",
+  ],
+];
+
+describe.each(AGENTS)("an agent key with %s", (_name, strip, code) => {
+  const stripped = async () => {
+    const minted = await keyFor(w, ["webhooks:manage"]);
+    await w.fx.admin((a) => a.query(strip, [minted.id]));
+    return minted.key;
+  };
+
+  it.each(["save_webhook", "delete_webhook", "test_webhook"] as const)("may not %s", async (tool) => {
+    const made = await makeEndpoint(w);
+    const auth = await stripped();
+    const before = await stored();
+
+    const answer = await call(w, auth, tool, argsFor(tool, w.ws, made.id));
+
+    expect(answer.error?.code).toBe(code);
+    expect(await stored()).toEqual(before);
+    expect(receiver.sent).toHaveLength(0);
+  });
+
+  it("still lists the webhooks", async () => {
+    const made = await makeEndpoint(w);
+    const answer = await call(w, await stripped(), "list_webhooks", argsFor("list_webhooks", w.ws, made.id));
+    expect([answer.isError, answer.body.includes(made.id)]).toEqual([false, true]);
+  });
+});
+
 describe("save_webhook", () => {
   it.each([
     ["a private address", "https://10.0.0.5/in"],
@@ -175,6 +219,42 @@ describe("a change of an existing webhook", () => {
       expect(await stored()).toEqual(before);
     },
   );
+});
+
+describe("a webhook answer that is late or long", () => {
+  it("says a test may have been sent and names list_webhooks when the store does not answer", async () => {
+    const slow = await startMcpWorld({
+      mcpDeadlineMs: 1000,
+      webhooks: { fetch: receiver.fetch, lookup: publicLookup },
+    });
+    try {
+      const made = await makeEndpoint(slow);
+      const auth = (await keyFor(slow, ["webhooks:manage"])).key;
+      const answer = await whileLocked(slow, "webhook_endpoints", () =>
+        call(slow, auth, "test_webhook", { workspace_id: slow.ws, webhook_id: made.id }),
+      );
+      expect(answer === "no answer" ? answer : [answer.isError, answer.text]).toEqual([
+        true,
+        expect.stringContaining("list_webhooks"),
+      ]);
+    } finally {
+      await slow.fx.close();
+    }
+  }, 120_000);
+
+  it("lists 10 webhooks a page and gives a cursor to the rest", async () => {
+    const made: string[] = [];
+    for (let n = 0; n < 12; n++) made.push((await makeEndpoint(w)).id);
+    const auth = await managing();
+    const first = await call(w, auth, "list_webhooks", { workspace_id: w.ws });
+    type Page = { webhooks: { webhook_id: string }[]; next_cursor?: string };
+    const page = JSON.parse(first.text ?? "{}") as Page;
+    expect(page.webhooks).toHaveLength(10);
+    const rest = await call(w, auth, "list_webhooks", { workspace_id: w.ws, cursor: page.next_cursor });
+    const last = JSON.parse(rest.text ?? "{}") as Page;
+    expect([...page.webhooks, ...last.webhooks].map((hook) => hook.webhook_id).sort()).toEqual(made.sort());
+    expect(last.next_cursor).toBeUndefined();
+  });
 });
 
 describe("what the four tools answer and leave behind", () => {

@@ -38,7 +38,9 @@ describe("channel reads under a key", () => {
         "account_kind",
         "actions",
         "avatar",
+        "capabilities",
         "capability_epoch",
+        "limits",
         "connection_state",
         "disconnected_at",
         "display_name",
@@ -54,7 +56,46 @@ describe("channel reads under a key", () => {
       ].sort(),
     );
   });
+});
 
+describe("what a channel read says about its network", () => {
+  it("says in the list and in one channel what its network accepts, and no token", async () => {
+    const { key } = await mintKey(w, ["channels:read"]);
+    const offered = await send(w, "GET", `/api/v1/workspaces/${w.ws}/providers`, {
+      headers: { cookie: w.owner.cookie },
+    });
+    const all = ((await offered.json()) as { data: Record<string, unknown>[] }).data;
+    const network = all.find((provider) => provider.id === "fixture_oauth");
+    const listed = (await read(channels(w.ws), key)).body.data.find((row) => row.id === second);
+    const one = (await (
+      await send(w, "GET", channels(w.ws, `/${second}`), { headers: bearer(key) })
+    ).json()) as { data: Record<string, unknown> };
+    for (const row of [listed as Record<string, unknown> | undefined, one.data]) {
+      expect(row).toMatchObject({ capabilities: network?.capabilities, limits: network?.limits });
+      expect(Object.keys(row ?? {}).filter((field) => /token|secret/.test(field))).toEqual([
+        "token_expires_at",
+      ]);
+    }
+    expect(network?.capabilities).toBeDefined();
+  });
+});
+
+describe("what a channel read says about a network this instance no longer has", () => {
+  it("shows the channel with no capabilities and no limits", async () => {
+    const { key } = await mintKey(w, ["channels:read"]);
+    const gone = await seedChannel(w.fx, w.ws, "connected", "pubapi-gone", "provider_taken_out");
+    const listed = (await read(channels(w.ws), key)).body.data.find((row) => row.id === gone);
+    const one = await send(w, "GET", channels(w.ws, `/${gone}`), { headers: bearer(key) });
+    const { data } = (await one.json()) as { data: Record<string, unknown> };
+    expect(one.status).toBe(200);
+    for (const row of [listed, data]) {
+      expect(row).toMatchObject({ id: gone, provider_id: "provider_taken_out" });
+      expect(Object.keys(row ?? {}).filter((field) => /capabilities|limits/.test(field))).toEqual([]);
+    }
+  });
+});
+
+describe("channel reads under a key, a cursor that is not ours", () => {
   it("refuses a cursor that was invented and a signed one whose last character was changed", async () => {
     const { key } = await mintKey(w, ["channels:read"]);
     const first = await read(`${channels(w.ws)}?limit=1`, key);

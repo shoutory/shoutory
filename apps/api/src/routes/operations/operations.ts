@@ -70,6 +70,26 @@ async function awaitingApproval(tx: TenantTx, workspaceId: string, operationId: 
   return rows[0]?.schedule_state === "needs_approval";
 }
 
+// Another publish of the part holds proof of its post, so replacing this one made nothing.
+const PART_OUT = `SELECT 1 FROM app.operations AS mine
+  JOIN app.operations AS o ON o.workspace_id = mine.workspace_id AND o.variant_id = mine.variant_id
+    AND o.part_index = mine.part_index AND o.kind = 'publish' AND o.id <> mine.id
+  JOIN app.operation_evidence AS e ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
+    AND e.kind IN ('accepted', 'verified', 'observed') AND e.outcome_kind IN ('post', 'draft_delivered')
+  WHERE mine.workspace_id = $1 AND mine.id = $2 LIMIT 1`;
+
+async function alreadyOut(
+  tx: TenantTx,
+  workspaceId: string,
+  operationId: string,
+  kind: string,
+  made: string | null,
+): Promise<{ already_published?: true }> {
+  if (kind !== "supersede" || made !== null) return {};
+  const { rows } = await tx.query(PART_OUT, [workspaceId, operationId]);
+  return rows.length === 0 ? {} : { already_published: true };
+}
+
 // The route answers only what the screen offers for the operation. A drop or a reschedule that names absence evidence
 // is the definer's to judge, since the screen offers none.
 async function requireOffered(
@@ -96,6 +116,13 @@ export async function zoneOf(tx: TenantTx, workspaceId: string): Promise<string>
     [workspaceId],
   );
   return rows[0]?.default_tz ?? "UTC";
+}
+
+export async function isPast(tx: TenantTx, instant: string): Promise<boolean> {
+  const { rows } = await tx.query<{ past: boolean }>("SELECT $1::timestamptz <= clock_timestamp() AS past", [
+    instant,
+  ]);
+  return rows[0]?.past === true;
 }
 
 // A wall time and a zone give the instant; the zone is the one named or else the workspace's, and the database refuses
@@ -173,7 +200,13 @@ function registerResolve<K extends readonly [string, ...string[]]>(
           JSON.stringify({ kind, new_operation_id: made }),
         ]);
         const waiting = await awaitingApproval(tx, scope.workspaceId, ids.operation_id);
-        return { operation_id: ids.operation_id, kind, new_operation_id: made, awaiting_approval: waiting };
+        return {
+          operation_id: ids.operation_id,
+          kind,
+          new_operation_id: made,
+          awaiting_approval: waiting,
+          ...(await alreadyOut(tx, scope.workspaceId, ids.operation_id, kind, made)),
+        };
       } catch (error) {
         throw definerRefusal(error) ?? unknownEvidence(error) ?? error;
       }

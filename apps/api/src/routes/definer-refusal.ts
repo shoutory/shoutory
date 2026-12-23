@@ -70,6 +70,7 @@ const DEFINERS = [
   "social_secret_generation",
   "resolve_operation",
   "resume_target_parts",
+  "ledger_settled_guard",
   "operation_cancel",
   // The post definers, and the principal check they share with the media definers (`media: refused`).
   "post",
@@ -188,6 +189,7 @@ const REASONS: ReadonlySet<string> = new Set([
   "part_unresolved",
   "operation_in_flight",
   "resume_cap_reached",
+  "post_removed",
   "not_published",
   "targets_missing",
   "edit_window_closed",
@@ -273,6 +275,9 @@ const REASONS: ReadonlySet<string> = new Set([
   "organization_in_deletion",
   "sole_owner",
   "self",
+  "one_decider",
+  "stale_version",
+  "already_published",
 ]);
 
 // The 53400 caps that say which one was hit; the queue and rule caps keep no reason.
@@ -296,6 +301,7 @@ const CAP_REASONS: ReadonlySet<string> = new Set([
 // A definer that explains its refusal in a sentence instead of a code; the sentence becomes the code a client reads.
 const SENTENCES: Readonly<Record<string, string>> = {
   "the channel is not connected, reconnect it first": "channel_not_connected",
+  "the part is already published": "already_published",
 };
 
 // `invitation_accept` puts "expires <timestamptz>; invited by <name>" in DETAIL. Only the timestamp is read, by
@@ -360,7 +366,7 @@ function detailsOf(state: string, message: string, detail: unknown): RefusalDeta
 // Only the invitation, member, channel, resolution, creation and archive definers raise the SH states, and the post writes for
 // their named reasons; the same state under another definer's name is a defect.
 const SH_DEFINERS =
-  /^(reassign_api_key|create_api_key):|^idempotency: in_flight$|^(request_(workspace_export|erasure|workspace_deletion|organization_deletion)|restore_(workspace|organization)|instance_(user_suspend|workspace_restore)):|^(invitation|member|channel)_|^(sso_(provider_save|domain_add|domain_mark_verified|domain_open|enforcement_set|break_glass_set|mapping_set|session_hours_set)|organization_salt_ensure):|^confirm_linked_channel:|^connect_link:|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^resume_target_parts: (not_partial|part_unresolved|operation_in_flight|resume_cap_reached|channel_not_connected|post_archived)$|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^role_(create|update|archive):|^organization_(invitation_(create|revoke|accept)|member_remove):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^approval: (request_already_open|no_eligible_approver|request_not_open|already_decided|self_approval_forbidden|not_in_step|role_lost|not_decider|undo_window_closed|request_replaced|grant_consumed|grant_required|grant_stale|not_requester|no_approval_policy|not_asked)$|^comment: (not_author|not_open_suggestion|anchor_moved)$|^portal: (contact_exists|token_reused)$|^share: token_reused$|^post: (approval_reset_needs_confirm|media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|recurrence_template|channel_not_connected|not_published|targets_missing|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed|has_operations|approval_whole_post)$|^workspace_notes_save: version_changed$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared|has_pool|busy)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant|busy)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$|^import: (duplicate_file|wrong_state|open_job_cap|version_conflict|mode_conflict|unknown_media|media_urls_locked)$|^rss: (stale|feed_cap|duplicate_address)$|^evergreen: (version_changed|not_published|already_in_pool|pool_exists|channel_not_in_queue|is_copy|pool_cap|item_cap)$|^approval_policy: (version_changed|policy_exists|rank too low|workspace_archived|step_cap|approver_cap)$|^(snippet|template|idea): version_changed$|^(snippet|hashtag_group|template): \w+_exists$|^hashtag_group: version_changed$|^mention_cache: channel_not_connected$|^link_shortener: version_changed$|^utm_preset: utm_preset_exists$|^audit_retention_set: (below_floor|rank too low)$|^audit_export_request: (in_progress|rank too low)$|^((organization|workspace)_branding_save|organization_sender_(open|mark)): rank too low$|^webhook_endpoint: (version_changed|wrong_state|already_waiting)$|^agent_policy: version_changed$|^grant_workspace_consent: delete_needs_admin$|^oauth_grant_scopes_set: (version_changed|raise_needs_holder|workspace_archived|decide_needs_approver|delete_needs_admin)$/;
+  /^(reassign_api_key|create_api_key):|^idempotency: in_flight$|^(request_(workspace_export|erasure|workspace_deletion|organization_deletion)|restore_(workspace|organization)|instance_(user_suspend|workspace_restore)):|^(invitation|member|channel)_|^(sso_(provider_save|domain_add|domain_mark_verified|domain_open|enforcement_set|break_glass_set|mapping_set|session_hours_set)|organization_salt_ensure):|^confirm_linked_channel:|^connect_link:|^connect_challenge_(put|renew):|^(resolve_operation|operation_cancel):|^resume_target_parts: (not_partial|part_unresolved|operation_in_flight|resume_cap_reached|channel_not_connected|post_archived|post_removed)$|^(workspace|organization)_create:|^workspace_(archive|unarchive|avatar_set|guard):|^role_(create|update|archive):|^organization_(invitation_(create|revoke|accept)|member_remove):|^media_(register|mark_uploaded|set_multipart|delete|set_metadata):|^approval: (request_already_open|no_eligible_approver|request_not_open|already_decided|self_approval_forbidden|not_in_step|role_lost|not_decider|undo_window_closed|request_replaced|grant_consumed|grant_required|grant_stale|not_requester|no_approval_policy|not_asked|one_decider|stale_version)$|^notification_target: (version_changed|wrong_state)$|^ledger_settled_guard: the part is already published$|^workspace_branding_save: workspace_archived$|^comment: (not_author|not_open_suggestion|anchor_moved)$|^portal: (contact_exists|token_reused)$|^share: token_reused$|^post: (approval_reset_needs_confirm|media_unavailable|post_in_flight|post_unknown_state|post_not_scheduled|use_edit|variant_has_history|post_archived|recurrence_template|channel_not_connected|not_published|targets_missing|edit_window_closed|delete_window_closed|capability_missing|in_the_past|version_changed|has_operations|approval_whole_post)$|^workspace_notes_save: version_changed$|^queue: (version_changed|no_free_slot|channel_not_in_queue|queue_slot_shared|has_pool|busy)$|^recurrence: (version_changed|recurrence_exists|template_has_no_variant|busy)$|^label: (version_changed|label_exists)$|^campaign: (version_changed|campaign_exists|campaign_archived)$|^import: (duplicate_file|wrong_state|open_job_cap|version_conflict|mode_conflict|unknown_media|media_urls_locked)$|^rss: (stale|feed_cap|duplicate_address)$|^evergreen: (version_changed|not_published|already_in_pool|pool_exists|channel_not_in_queue|is_copy|pool_cap|item_cap)$|^approval_policy: (version_changed|policy_exists|rank too low|workspace_archived|step_cap|approver_cap)$|^(snippet|template|idea): version_changed$|^(snippet|hashtag_group|template): \w+_exists$|^hashtag_group: version_changed$|^mention_cache: channel_not_connected$|^link_shortener: version_changed$|^utm_preset: utm_preset_exists$|^audit_retention_set: (below_floor|rank too low|workspace_archived)$|^audit_export_request: (in_progress|rank too low|workspace_archived)$|^((organization|workspace)_branding_save|organization_sender_(open|mark)): rank too low$|^webhook_endpoint: (version_changed|wrong_state|already_waiting)$|^agent_policy: version_changed$|^grant_workspace_consent: delete_needs_admin$|^oauth_grant_scopes_set: (version_changed|raise_needs_holder|workspace_archived|decide_needs_approver|delete_needs_admin)$/;
 const LIMIT_DEFINERS =
   /^(workspace|organization)_create:|^(import: open_job_cap|rss: feed_cap|evergreen: (pool_cap|item_cap)|approval_policy: (step_cap|approver_cap))$/;
 

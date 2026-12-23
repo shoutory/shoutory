@@ -3,6 +3,8 @@ import { inspect } from "node:util";
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { TenantCtx } from "@shoutory/db/context";
 import { withAdvisoryLock } from "@shoutory/db/locks";
+import { createAppPool } from "@shoutory/db/pool";
+import type { ProviderAdapter } from "@shoutory/provider-sdk/adapter";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { startFixtureOAuthSimulator } from "@shoutory/testkit/fixture-oauth/simulator";
@@ -11,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCredentialService, sweepCredentials } from "../../src/channels/credentials.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { leaks } from "../support/canary.js";
+import { cuttable } from "../support/cut-link.js";
 import { FAKE_CLIENT as CLIENT, mintTokens } from "../support/oauth-fake.js";
 import { seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, keys, PEPPER, startFixture } from "./auth/harness.js";
@@ -21,9 +24,13 @@ let workspace: string;
 const logged: string[] = [];
 const log = createLogger({ secrets: [], stream: { write: (line: string) => void logged.push(line) } });
 
-const service = (egress: typeof fetch = fetch) =>
+const service = (
+  egress: typeof fetch = fetch,
+  pool = fx.db.pool("worker"),
+  refresh?: ProviderAdapter["refresh"],
+) =>
   createCredentialService({
-    pool: fx.db.pool("worker"),
+    pool,
     keys,
     pepper: new SealedSecret(PEPPER),
     fetch: egress,
@@ -32,7 +39,10 @@ const service = (egress: typeof fetch = fetch) =>
     providerTimeoutMs: 400,
     providers: {
       fixture_oauth: {
-        adapter: createFixtureAdapter({ baseUrl: sim.url, clientId: CLIENT }),
+        adapter: {
+          ...createFixtureAdapter({ baseUrl: sim.url, clientId: CLIENT }),
+          ...(refresh === undefined ? {} : { refresh }),
+        },
         manifest: manifestSchema.parse(fixtureOAuthManifest),
       },
     },
@@ -115,6 +125,34 @@ describe("a refresh that succeeds", () => {
     expect(opened.generation).toBe(2);
     expect(opened.accessToken.expose()).not.toBe(minted.access_token);
     expect(opened.refreshToken?.expose()).not.toBe(minted.refresh_token);
+  });
+});
+
+describe("a database outage between the provider's answer and the save", () => {
+  it("keeps the rotated tokens and saves them when the database is back", async () => {
+    const { channelId, minted } = await connected();
+    const link = await cuttable(String(fx.db.pool("worker").options.connectionString));
+    const pool = createAppPool(link.url, () => undefined);
+    let mend: NodeJS.Timeout | undefined;
+    const outage: typeof fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      if (String(input).endsWith("/token")) {
+        link.cut();
+        mend = setTimeout(link.mend, 1000);
+      }
+      return answer;
+    };
+    try {
+      const result = await service(outage, pool).refresh(workspace, channelId);
+      expect(result).toEqual({ kind: "refreshed", generation: 2 });
+    } finally {
+      clearTimeout(mend);
+      await pool.end();
+      await link.close();
+    }
+    const opened = await service().open(workspace, channelId);
+    expect(opened.refreshToken?.expose()).not.toBe(minted.refresh_token);
+    expect(logged.join("")).not.toContain(opened.accessToken.expose());
   });
 });
 
@@ -450,6 +488,43 @@ describe("a revocation is confirmed before the channel is moved", () => {
     sim.faults.failNext("GET /v1/account", fault);
     await service().confirmRevoked(workspace, channelId);
     expect((await stateOf(channelId)).connection_state).toBe(state);
+  });
+
+  it("confirms nothing when the adapter's refresh throws", async () => {
+    const { channelId } = await connected();
+    const broken = service(fetch, fx.db.pool("worker"), async () => {
+      throw new Error("the refresh broke");
+    });
+    expect(await broken.confirmRevoked(workspace, channelId)).toBe(false);
+    expect((await stateOf(channelId)).connection_state).toBe("connected");
+    expect(logged.join()).not.toContain("the refresh broke");
+  });
+
+  it("confirms nothing, and does not throw, when the database goes away during the check", async () => {
+    const { channelId } = await connected(
+      { access_token: (await mint()).access_token },
+      { expiresInMs: 3_600_000 },
+    );
+    const link = await cuttable(String(fx.db.pool("worker").options.connectionString));
+    const pool = createAppPool(link.url, () => undefined);
+    const outage: typeof fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      link.cut();
+      return answer;
+    };
+    sim.faults.failNext("GET /v1/account", {
+      kind: "respond",
+      status: 401,
+      body: { error: { code: "grant_revoked" } },
+    });
+    try {
+      expect(await service(outage, pool).confirmRevoked(workspace, channelId)).toBe(false);
+    } finally {
+      link.mend();
+      await pool.end();
+      await link.close();
+    }
+    expect((await stateOf(channelId)).connection_state).toBe("connected");
   });
 
   it("with a refresh token, a transient or operator failure of the refresh leaves the channel connected", async () => {

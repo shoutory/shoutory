@@ -120,6 +120,8 @@ export interface AppOptions {
   readonly logger: Logger;
   readonly auth: AuthService;
   readonly now?: () => number;
+  /** How long one MCP tool may take; absent, the length the server sets itself. */
+  readonly mcpDeadlineMs?: number;
   /** Asked when a client has used up their comments, to let one more through; absent, the answer is no. */
   readonly commentChallenge?: CommentChallenge;
   /** The live-update hub of the process; absent, the app has no event stream route. */
@@ -307,6 +309,7 @@ function registerPlanningRoutes(
     now: () => new Date(options.now?.() ?? Date.now()),
     imports: options.storage !== undefined && options.mediaImportFetch !== undefined,
     ownOrigins: [new URL(options.publicOrigin).origin, ...(options.presigner?.origins ?? [])],
+    mcpDeadlineMs: options.mcpDeadlineMs,
   });
   registerQueues(app, providers, options);
   registerWorkspaceContext(app, providers, options);

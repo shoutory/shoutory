@@ -161,7 +161,8 @@ export const builtInRoles = () =>
 const memberRow = (row: Record<string, unknown>) =>
   "user_id" in row ? { needs_approval: false, switchable: false, ...row } : row;
 function filledRow(input: Record<string, unknown>): Record<string, unknown> {
-  const row = memberRow(input);
+  // A workspace's answer says whether the person's posts there need approval.
+  const row = "slug" in input ? { needs_approval: false, ...memberRow(input) } : memberRow(input);
   const role = typeof row.role === "string" ? row.role : undefined;
   const invited = typeof row.role_key === "string" ? row.role_key : undefined;
   if (invited !== undefined && row.role_name === undefined)

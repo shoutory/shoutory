@@ -129,12 +129,23 @@ DecideApprovalRequestAnswer = TypedDict(
     },
 )
 
+ListChannelsAnswerDataItemLimits = TypedDict(
+    "ListChannelsAnswerDataItemLimits",
+    {
+        "hashtag_max_count": NotRequired[float],
+        "media_max_count": NotRequired[float],
+        "text_bytes": NotRequired[float],
+        "text_length": NotRequired[float],
+    },
+)
+
 ListChannelsAnswerDataItem = TypedDict(
     "ListChannelsAnswerDataItem",
     {
         "account_kind": str,
         "actions": list[Literal["connect", "reconnect", "check", "confirm", "disable", "enable", "rename", "disconnect"] | str],
         "avatar": str | None,
+        "capabilities": NotRequired[list[str]],
         "capability_epoch": int,
         "connection_state": Literal["connected", "needs_reconnect", "disconnected", "revoked_by_provider", "disabled", "pending_confirmation"] | str,
         "disconnected_at": str | None,
@@ -143,6 +154,7 @@ ListChannelsAnswerDataItem = TypedDict(
         "health": str | None,
         "health_checked_at": str | None,
         "id": str,
+        "limits": NotRequired[ListChannelsAnswerDataItemLimits],
         "nickname": str | None,
         "provider_id": str,
         "reconnect_deadline": str | None,
@@ -167,12 +179,23 @@ ListChannelsAnswer = TypedDict(
     },
 )
 
+GetChannelAnswerDataLimits = TypedDict(
+    "GetChannelAnswerDataLimits",
+    {
+        "hashtag_max_count": NotRequired[float],
+        "media_max_count": NotRequired[float],
+        "text_bytes": NotRequired[float],
+        "text_length": NotRequired[float],
+    },
+)
+
 GetChannelAnswerData = TypedDict(
     "GetChannelAnswerData",
     {
         "account_kind": str,
         "actions": list[Literal["connect", "reconnect", "check", "confirm", "disable", "enable", "rename", "disconnect"] | str],
         "avatar": str | None,
+        "capabilities": NotRequired[list[str]],
         "capability_epoch": int,
         "connection_state": Literal["connected", "needs_reconnect", "disconnected", "revoked_by_provider", "disabled", "pending_confirmation"] | str,
         "disconnected_at": str | None,
@@ -181,6 +204,7 @@ GetChannelAnswerData = TypedDict(
         "health": str | None,
         "health_checked_at": str | None,
         "id": str,
+        "limits": NotRequired[GetChannelAnswerDataLimits],
         "nickname": str | None,
         "provider_id": str,
         "reconnect_deadline": str | None,
@@ -203,12 +227,23 @@ UpdateChannelBody = TypedDict(
     },
 )
 
+UpdateChannelAnswerDataLimits = TypedDict(
+    "UpdateChannelAnswerDataLimits",
+    {
+        "hashtag_max_count": NotRequired[float],
+        "media_max_count": NotRequired[float],
+        "text_bytes": NotRequired[float],
+        "text_length": NotRequired[float],
+    },
+)
+
 UpdateChannelAnswerData = TypedDict(
     "UpdateChannelAnswerData",
     {
         "account_kind": str,
         "actions": list[Literal["connect", "reconnect", "check", "confirm", "disable", "enable", "rename", "disconnect"] | str],
         "avatar": str | None,
+        "capabilities": NotRequired[list[str]],
         "capability_epoch": int,
         "connection_state": Literal["connected", "needs_reconnect", "disconnected", "revoked_by_provider", "disabled", "pending_confirmation"] | str,
         "disconnected_at": str | None,
@@ -217,6 +252,7 @@ UpdateChannelAnswerData = TypedDict(
         "health": str | None,
         "health_checked_at": str | None,
         "id": str,
+        "limits": NotRequired[UpdateChannelAnswerDataLimits],
         "nickname": str | None,
         "provider_id": str,
         "reconnect_deadline": str | None,
@@ -576,6 +612,9 @@ ValidatePostBody = TypedDict(
     "ValidatePostBody",
     {
         "draft": ValidatePostBodyDraft,
+        "due_tz": NotRequired[str],
+        "fold": NotRequired[Literal["earlier", "later"]],
+        "local_due": NotRequired[str],
     },
 )
 

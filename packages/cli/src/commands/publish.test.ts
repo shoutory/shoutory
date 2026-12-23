@@ -99,6 +99,31 @@ describe("what posts publish says", () => {
   });
 });
 
+describe("what posts publish asks about", () => {
+  it("at a terminal shows each channel's settings and each file's alt text", async () => {
+    const variant = {
+      channel_id: post,
+      locale: null,
+      text: "Words going out",
+      parts: [],
+      settings: { visibility: "public" },
+      media: [
+        { media_id: version, alt_text: "A lake at dawn" },
+        { media_id: workspace, alt_text: null },
+      ],
+    };
+    const shown = {
+      ...routes,
+      [`GET ${base}`]: () =>
+        json({ data: { id: post, state: "draft", variants: [variant] } }, 200, { etag: `"${version}"` }),
+    };
+    const run = await runSignedIn(home, ["posts", "publish", post], shown, { ask: async () => "no" });
+    expect(run.written.stdout).toContain('settings: {"visibility":"public"}');
+    expect(run.written.stdout).toContain(`alt text of ${version}: A lake at dawn`);
+    expect(run.written.stdout).not.toContain(`alt text of ${workspace}`);
+  });
+});
+
 describe("S a draft file that cannot be read", () => {
   it("S is refused without repeating its text, and nothing is sent", async () => {
     const path = join(home, "draft.json");

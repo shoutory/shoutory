@@ -215,6 +215,7 @@ export interface ConsentOptions {
   accept?: boolean;
   workspaceIds?: string[];
   scope?: string;
+  decide?: boolean | "omit";
   headers?: Record<string, string>;
   cookie?: string | undefined;
 }
@@ -227,8 +228,17 @@ export const consent = (w: OAuthWorld, o: ConsentOptions): Promise<Response> =>
       oauth_query: o.oauthQuery,
       ...(o.workspaceIds ? { workspace_ids: o.workspaceIds } : {}),
       ...(o.scope ? { scope: o.scope } : {}),
+      ...decideField(o),
     }),
   });
+
+// The screen has a box for the right to decide approvals; by default the helper ticks it whenever the app asked.
+const decideField = (o: ConsentOptions) => {
+  if (o.decide === "omit") return {};
+  const asked = new URLSearchParams(o.oauthQuery).get("scope")?.split(" ").includes("approvals:decide");
+  const decide = o.decide ?? (asked ? true : undefined);
+  return decide === undefined ? {} : { decide_approvals: decide };
+};
 
 export const queryOf = (answer: Response): string =>
   new URL(answer.headers.get("location") ?? "", ORIGIN).search.slice(1);

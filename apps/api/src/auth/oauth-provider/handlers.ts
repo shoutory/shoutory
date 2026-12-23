@@ -17,41 +17,42 @@ const CONSENT = `POST ${AUTH_BASE}/oauth2/consent`;
 const asLibrary = (ctx: Ctx, request: Request): Promise<Response> =>
   withCaller({ address: ctx.ip, requestId: ctx.c.get("requestId") }, () => ctx.auth.library.handler(request));
 
-const invalid = (why: string): never => {
-  throw new Refusal("validation_failed", `the authorization request is refused: ${why}`);
-};
-
-// Our checks come first: one audience we serve, a PKCE challenge of the S256 method, and no request object. Consent is
-// asked on every request, so a second flow for another workspace shows the page again.
-function checkedQuery(ctx: Ctx): URLSearchParams {
+// Our checks come first: one audience we serve and no request object, which the library would answer to the app. The
+// library checks PKCE and tells the app at its registered address. Consent is asked on every request, so a second flow
+// for another workspace shows the page again.
+function checkedQuery(ctx: Ctx): URLSearchParams | null {
   const query = new URL(ctx.c.req.url).searchParams;
   const { api, mcp } = audiencesOf(ctx.auth.publicOrigin);
   const resources = query.getAll("resource");
-  if (resources.length !== 1 || ![api, mcp].includes(resources[0] ?? "")) invalid("resource");
-  if (query.get("code_challenge_method") !== "S256" || !query.get("code_challenge"))
-    invalid("code_challenge");
-  if (query.has("request") || query.has("request_uri")) invalid("request object");
+  if (resources.length !== 1 || ![api, mcp].includes(resources[0] ?? "")) return null;
+  if (query.has("request") || query.has("request_uri")) return null;
   query.set("prompt", "consent");
   return query;
 }
 
 const EXPIRED_PAGE = "/oauth/expired";
+const ERROR_PAGE = "/oauth/error";
 const CLIENT_NOT_FOUND = "client not found";
 
-// A client that was purged, or never existed, gets a page that tells the person to add the app again. It carries no
-// query, so nothing the asker sent is echoed.
-const unknownClient = (location: string): boolean => {
-  const target = new URL(location, "https://placeholder.invalid");
-  return (
-    target.pathname === `${AUTH_BASE}/error` &&
+// The library's own error address becomes a page of ours that carries no query, so nothing the asker sent is echoed.
+// A client that was purged, or never existed, is told to add the app again.
+function ourPage(ctx: Ctx, location: string): string {
+  const target = new URL(location, ctx.auth.publicOrigin);
+  if (target.pathname !== `${AUTH_BASE}/error`) return location;
+  const unknown =
     target.searchParams.get("error") === "invalid_client" &&
-    target.searchParams.get("error_description") === CLIENT_NOT_FOUND
-  );
-};
+    target.searchParams.get("error_description") === CLIENT_NOT_FOUND;
+  return unknown ? EXPIRED_PAGE : ERROR_PAGE;
+}
 
-// The library's redirect, with its own cookies, is the answer: it goes to sign-in, the consent page, or an error page.
+const toErrorPage = () =>
+  new Response(null, { status: 302, headers: { "cache-control": "no-store", location: ERROR_PAGE } });
+
+// The library's redirect, with its own cookies, is the answer: it goes to sign-in, the consent page, the app, or a
+// page of ours. A person is never shown a refusal as data.
 const authorize: Handler = async (ctx) => {
   const query = checkedQuery(ctx);
+  if (query === null) return toErrorPage();
   const answer = await asLibrary(
     ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/authorize?${query}`, {
@@ -60,9 +61,10 @@ const authorize: Handler = async (ctx) => {
       redirect: "manual",
     }),
   );
+  if (answer.status >= 400 && answer.status < 500) return toErrorPage();
   const headers = new Headers({ "cache-control": "no-store" });
   const location = answer.headers.get("location");
-  if (location !== null) headers.set("location", unknownClient(location) ? EXPIRED_PAGE : location);
+  if (location !== null) headers.set("location", ourPage(ctx, location));
   const type = answer.headers.get("content-type");
   if (type !== null) headers.set("content-type", type);
   for (const cookie of authCookies(answer.headers)) headers.append("set-cookie", cookie);
@@ -84,14 +86,31 @@ function signedQuery(ctx: Ctx): { clientId: string; scopes: string[] } {
   return { clientId, scopes: (query.get("scope") ?? "").split(" ").filter((scope) => scope !== "") };
 }
 
-async function libraryConsent(ctx: Ctx): Promise<string> {
+// Deciding approvals is granted by a box of its own, never by allowing the app. The scopes that give no right of their
+// own cannot stand alone.
+const DECIDE = "approvals:decide";
+const NO_RIGHT: ReadonlySet<string> = new Set(["offline_access", "openid", "profile", "email"]);
+
+function grantedScopes(ctx: Ctx, asked: string[]): string[] {
+  if (ctx.body.decide_approvals === true) return asked;
+  const granted = asked.filter((scope) => scope !== DECIDE);
+  if (granted.length < asked.length && granted.every((scope) => NO_RIGHT.has(scope))) {
+    throw new Refusal("validation_failed", "nothing is left to grant", {
+      details: { reason: "invalid_scope" },
+    });
+  }
+  return granted;
+}
+
+// `scope` narrows the library's consent to what was granted; absent, it keeps everything the request asked for.
+async function libraryConsent(ctx: Ctx, scope?: string): Promise<string> {
   const headers = libraryHeaders(ctx);
   const answer = await asLibrary(
     ctx,
     new Request(`${ctx.auth.publicOrigin}${AUTH_BASE}/oauth2/consent`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ accept: ctx.body.accept, oauth_query: ctx.body.oauth_query }),
+      body: JSON.stringify({ accept: ctx.body.accept, oauth_query: ctx.body.oauth_query, scope }),
     }),
   );
   if (!answer.ok) throw refusalFromAnswer(answer.status, await answerCode(answer));
@@ -108,7 +127,8 @@ const consent: Handler = async (ctx) => {
   if (!Array.isArray(ids) || ids.length === 0 || !ctx.inUserTx) {
     throw new Refusal("validation_failed", "an approval names the workspaces it covers");
   }
-  const { clientId, scopes } = signedQuery(ctx);
+  const { clientId, scopes: asked } = signedQuery(ctx);
+  const scopes = grantedScopes(ctx, asked);
   const stale = await deleteStepUp(ctx, scopes);
   const url = await ctx.inUserTx(async (tx) => {
     await callDefiner(tx, "SELECT app.grant_workspace_consent($1, $2, $3, $4, $5)", [
@@ -119,7 +139,7 @@ const consent: Handler = async (ctx) => {
       ctx.auth.ipHmac(ctx.ip),
     ]);
     if (stale) throw stale;
-    return libraryConsent(ctx);
+    return libraryConsent(ctx, scopes.length < asked.length ? scopes.join(" ") : undefined);
   });
   return respond(ctx.c, { url }, []);
 };

@@ -1,5 +1,9 @@
 import type { AppPool } from "@shoutory/db/pool";
 import { Refusal } from "../errors/refusal.js";
+import { ssoRequired } from "./sso/enforcement.js";
+
+const HOLDER = `SELECT u.email, EXISTS (SELECT 1 FROM auth.account a
+    WHERE a.user_id = u.id AND a.provider_id = 'credential') AS password FROM auth."user" u WHERE u.id = $1`;
 
 type Method = "password" | "totp" | "backup_code";
 
@@ -27,11 +31,19 @@ export function createStepUp(pool: AppPool): StepUp {
     const method = found.rows[0]?.method as Method | undefined;
     return method !== undefined && (!session.twoFactorEnabled || method !== "password");
   };
+  // What the person can confirm with. One who has no password is told so, and whether a company sign-in stops them
+  // from setting one.
+  const wayToConfirm = async (session: Holder): Promise<Record<string, string>> => {
+    if (session.twoFactorEnabled) return { method: "totp" };
+    const found = await pool.query<{ email: string; password: boolean }>(HOLDER, [session.userId]);
+    const holder = found.rows[0];
+    if (holder === undefined || holder.password) return { method: "password" };
+    return { method: "none", ...((await ssoRequired(pool, holder.email)) && { reset: "sso" }) };
+  };
   const refusalFor = async (session: Holder): Promise<Refusal | undefined> => {
     if (await has(session)) return undefined;
-    const method: Method = session.twoFactorEnabled ? "totp" : "password";
     return new Refusal("step_up_required", "no authentication in the last ten minutes", {
-      details: { method },
+      details: await wayToConfirm(session),
     });
   };
   return {

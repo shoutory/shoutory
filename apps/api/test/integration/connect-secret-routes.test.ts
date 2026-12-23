@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { withSystem } from "@shoutory/db/context/system";
 import type { ConnectAdapter, ProviderAdapter } from "@shoutory/provider-sdk/adapter";
@@ -82,7 +83,7 @@ async function call(who: string, ws: string, method: string, path: string, body?
   );
   return fx.request(`/api/v1/workspaces/${ws}/connect/${path}`, {
     method,
-    headers: { cookie: cookies[who] ?? "" },
+    headers: { cookie: cookies[who] ?? "", "idempotency-key": randomUUID() },
     ...(body === undefined ? {} : { body }),
   });
 }

@@ -12,6 +12,9 @@ const t = approvalDb();
 const P1 = ["2026-03-09T08:00:00Z", "2026-03-10T08:00:00Z"] as const;
 const P2 = ["2026-03-10T08:00:00Z", "2026-03-11T08:00:00Z"] as const;
 const EARLY = "2026-03-10T05:00:00Z";
+// The clock, the page size and the last row of the page before; the next due time is read as text so it goes back as is.
+const DUE = `SELECT member_id, frequency, local_time, zone, last_period_start, next_due::text AS next_due
+  FROM app.digest_due(now(), $1, $2::timestamptz, $3::uuid)`;
 
 interface Seat {
   ws: string;
@@ -179,10 +182,32 @@ describe("the periods of a digest", () => {
   it("names the member's schedule and last period for the worker", async () => {
     const seat = await digestMember();
     await claim(seat);
-    const due = await t.exec(LEDGER, "SELECT * FROM app.digest_due(500)", [], "worker");
+    const due = await t.exec(LEDGER, DUE, [500, null, null], "worker");
     const mine = due.rows.find((row) => row.member_id === seat.member);
     expect(mine).toMatchObject({ frequency: "daily", local_time: "08:00", zone: "UTC" });
     expect(new Date(mine?.last_period_start as string).toISOString()).toBe("2026-03-09T08:00:00.000Z");
+  });
+});
+
+describe("the members due for a digest, page by page", () => {
+  it("names every member once, those who never had one first", async () => {
+    const had = [await digestMember(), await digestMember()];
+    for (const seat of had) await claim(seat);
+    const never = await digestMember();
+    const mine = new Set([never, ...had].map((seat) => seat.member));
+    const seen: string[] = [];
+    let cursor: (string | null)[] = [null, null];
+    for (let pages = 0; pages < 200; pages++) {
+      const page = await t.exec(LEDGER, DUE, [1, ...cursor], "worker");
+      expect(page.error).toBeUndefined();
+      const [row] = page.rows;
+      if (row === undefined) break;
+      if (mine.has(row.member_id as string)) seen.push(row.member_id as string);
+      cursor = [row.next_due as string, row.member_id as string];
+    }
+    expect(seen).toHaveLength(mine.size);
+    expect(new Set(seen)).toEqual(mine);
+    expect(seen[0]).toBe(never.member);
   });
 });
 
@@ -198,7 +223,7 @@ describe("the outcome of a digest", () => {
     );
     expect((await mailsOf(seat.ws))[0]?.state).toBe("failed");
     expect(await stateOf(seat.ws)).toBe("failed");
-    await t.exec(LEDGER, "SELECT * FROM app.digest_due(500)", [], "worker");
+    await t.exec(LEDGER, DUE, [500, null, null], "worker");
     await t.admin((client) => client.query("DELETE FROM app.email_outbox WHERE id = $1", [mail?.id]));
     expect((await runsOf(seat.ws))[0]?.state).toBe("failed");
     expect(await stateOf(seat.ws)).toBe("failed");

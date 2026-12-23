@@ -6,6 +6,7 @@ import { idempotencyKey, type ToolDef, tool, workspaceId } from "./tool.js";
 const decideApproval = tool({
   name: "decide_approval",
   openWorld: true,
+  findWith: "Find the request with list_posts or get_post_status.",
   title: "Decide an approval request",
   description:
     "Approves a post that waits for approval, asks for changes, or rejects it, as the person who holds this connection. Show the person the post and its request first and ask what they decide; never decide on your own. Not for a post you wrote and the person has not seen, not for a request over the daily budget (an admin decides those in Shoutory), and not to publish a post.",

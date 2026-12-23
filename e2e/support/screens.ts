@@ -389,6 +389,7 @@ const CONSENT_DISPLAY = {
   name: "Claude Desktop",
   publisher_host: "claude.example.test",
   redirect_host: "claude.example.test",
+  redirect_local: false,
   verified: false,
   scopes: ["posts:read", "posts:create", "offline_access"],
 };
@@ -1889,6 +1890,7 @@ export const SCREENS: readonly Screen[] = [
   signedOut("org-invite", "/org-invite/:token", `/org-invite/${LINK_PART}`),
   signedOut("session-expired", "/session-expired"),
   signedOut("oauth-expired", "/oauth/expired"),
+  signedOut("oauth-error", "/oauth/error"),
   signedOut("about", "/about"),
   signedOut("not-found", "*", "/no-such-screen"),
   // The start page opens All clients for a person who reaches several clients: its table scrolls inside its own region.

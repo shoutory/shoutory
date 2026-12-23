@@ -337,6 +337,54 @@ const KINDED: [string, string, (s: KeyScene) => [string, unknown[]]][] = [
   ],
 ];
 
+// The webhook writes a key with the developers permission reaches; the caller check runs before anything is looked up.
+const HOOK_WRITES: [string, string][] = [
+  ["webhook_salt_ensure", "SELECT app.webhook_salt_ensure($1, decode(repeat('ab', 32), 'hex'))"],
+  [
+    "webhook_endpoint_delete",
+    "SELECT * FROM app.webhook_endpoint_delete($1, gen_random_uuid(), 1, 'r', '\\x01'::bytea)",
+  ],
+  [
+    "reenable_webhook_endpoint",
+    "SELECT * FROM app.reenable_webhook_endpoint($1, gen_random_uuid(), 1, 'r', '\\x01'::bytea)",
+  ],
+  [
+    "webhook_endpoint_tested",
+    "SELECT * FROM app.webhook_endpoint_tested($1, gen_random_uuid(), 'ok', 200, 'r', '\\x01'::bytea)",
+  ],
+];
+const hookKey = (kinds: string[] | null) =>
+  t.admin(async (client) => {
+    const ws = await freshWorkspace(client);
+    const { key } = await plantAgent(client, {
+      ws,
+      createdBy: U.owner,
+      scopes: ["webhooks:manage"],
+      policy: kinds === null ? null : { mode: "bounded", kinds },
+    });
+    return { ws, key };
+  });
+
+describe("the agent gate on webhook writes", () => {
+  it.each(HOOK_WRITES)("%s refuses a key with no policy row", async (name, sql) => {
+    const s = await hookKey(null);
+    const answer = await t.exec(keySeat(s.key, s.ws), sql, [s.ws]);
+    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "agent_policy_required"]);
+  });
+
+  it.each(HOOK_WRITES)("%s refuses a key whose policy allows nothing", async (name, sql) => {
+    const s = await hookKey([]);
+    const answer = await t.exec(keySeat(s.key, s.ws), sql, [s.ws]);
+    expect([answer.error?.code, answer.error?.message], name).toEqual(["SH403", "agent_kind_not_allowed"]);
+  });
+
+  it.each(HOOK_WRITES)("%s passes the gate when the policy holds one kind", async (name, sql) => {
+    const s = await hookKey(["create_draft"]);
+    const answer = await t.exec(keySeat(s.key, s.ws), sql, [s.ws]);
+    expect(answer.error?.message ?? "", name).not.toMatch(/agent_(policy_required|kind_not_allowed)/);
+  });
+});
+
 describe("the agent gate by kind", () => {
   it.each(KINDED)("%s refuses a policy that does not hold what it needs (%s)", async (name, kind, call) => {
     const lacking = kind === "schedule" ? ["schedule", "publish_now"] : [kind];

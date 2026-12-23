@@ -8,9 +8,9 @@ import { Refusal } from "../../errors/refusal.js";
 import { Answered } from "../../public/v1/envelope.js";
 import { type App, defineRoute, EDIT } from "../define-route.js";
 import { callDefiner, definerRefusal } from "../definer-refusal.js";
-import { workspaceDue } from "../operations/operations.js";
+import { isPast, workspaceDue } from "../operations/operations.js";
 import { expectedVersion, livePost, sentVersion, staleRefusal } from "./preconditions.js";
-import { checkVariants, resolveDraft } from "./resolve.js";
+import { checkVariants, resolveDraft, timeFields } from "./resolve.js";
 import { type LinkDeps, type LinkWarning, post, withShortLinks } from "./short-links.js";
 
 // Schedule, Update schedule, publish now, unschedule (the Undo), edit and delete. The permission is posts.edit for all
@@ -23,9 +23,7 @@ const targets = { variant_ids: z.array(uuid).min(1).max(100).optional() };
 // Sends the post for approval even though its writer may publish it directly.
 const ask = { require_approval: z.boolean().optional() };
 const scheduleBody = z.strictObject({
-  local_due: z.string().max(32),
-  due_tz: z.string().max(64).optional(),
-  fold: z.enum(["earlier", "later"]).optional(),
+  ...timeFields,
   ...targets,
   ...ask,
 });
@@ -99,10 +97,7 @@ async function refusePastDue(
   body: z.infer<typeof scheduleBody>,
 ): Promise<void> {
   const due = await workspaceDue(tx, workspaceId, body.local_due, body.fold, body.due_tz);
-  const past = await tx.query<{ past: boolean }>("SELECT $1::timestamptz <= clock_timestamp() AS past", [
-    due.due_at,
-  ]);
-  if (past.rows[0]?.past) throw post("in_the_past", "SH422");
+  if (await isPast(tx, due.due_at)) throw post("in_the_past", "SH422");
 }
 
 function registerSchedule(app: App, deps: Deps, ipHmac: IpHmac): void {

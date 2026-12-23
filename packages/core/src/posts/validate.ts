@@ -17,8 +17,18 @@ export type IssueCode =
   | "unsupported"
   | "too_many"
   | "variable_unresolved"
-  | "media_unavailable";
+  | "media_unavailable"
+  | "settings_undeclared"
+  | "settings_type"
+  // The codes a schedule gives for its time.
+  | "invalid_local"
+  | "invalid_zone"
+  | "local_time_nonexistent"
+  | "local_time_ambiguous"
+  | "in_the_past";
 export type FixHint =
+  | "change_setting"
+  | "change_time"
   | "shorten_text"
   | "add_content"
   | "change_post_type"
@@ -28,7 +38,7 @@ export type FixHint =
 
 export interface Issue {
   code: IssueCode;
-  field: "text" | "parts" | "post_type" | "media";
+  field: "text" | "parts" | "post_type" | "media" | "local_due" | `settings.${string}`;
   part_index?: number;
   limit?: number;
   actual?: number;
@@ -56,8 +66,15 @@ const HINTS: Record<IssueCode, FixHint> = {
   too_many: "reduce_media",
   variable_unresolved: "fill_variable",
   media_unavailable: "replace_media",
+  settings_undeclared: "change_setting",
+  settings_type: "change_setting",
+  invalid_local: "change_time",
+  invalid_zone: "change_time",
+  local_time_nonexistent: "change_time",
+  local_time_ambiguous: "change_time",
+  in_the_past: "change_time",
 };
-const issue = (code: IssueCode, field: Issue["field"], more: Partial<Issue> = {}): Issue => ({
+export const issue = (code: IssueCode, field: Issue["field"], more: Partial<Issue> = {}): Issue => ({
   code,
   field,
   ...more,

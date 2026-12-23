@@ -18,6 +18,7 @@ const noticeSchema = z.object({
       name: z.string().optional(),
       days: z.number().optional(),
       post_id: z.string().optional(),
+      replacement_stopped: z.boolean().optional(),
     })
     .catch({}),
   created_at: z.string(),
@@ -183,6 +184,12 @@ function usePostSentence() {
       case "operation_failed":
         return t({ id: "notices.operation_failed", message: `A post to ${who} could not be published.` });
       case "operation_late_evidence":
+        if (notice.vars.replacement_stopped) {
+          return t({
+            id: "notices.replacement_stopped",
+            message: `A post to ${who} was confirmed after its time. The replacement was stopped, so it is not sent twice.`,
+          });
+        }
         return t({
           id: "notices.operation_late_evidence",
           message: `New evidence shows a post to ${who} may be live. Check the post.`,

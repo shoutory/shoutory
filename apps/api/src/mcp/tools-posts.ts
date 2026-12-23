@@ -3,16 +3,29 @@ import type { Cells } from "@shoutory/core/import/columns";
 import { z } from "zod";
 import type { ResolvedKey } from "../auth/api-key.js";
 import type { RouteAnswer } from "../routes/define-route.js";
+import { callDefiner } from "../routes/definer-refusal.js";
 import { checkCells } from "../routes/imports/check.js";
 import { zoneOf } from "../routes/operations/operations.js";
 import { activitySchema } from "../routes/posts/activity.js";
+import { verdictOutput } from "../routes/posts/posts.js";
 import type { LinkWarning } from "../routes/posts/short-links.js";
+import { approvalRequest, openRequests } from "./approval-requests.js";
 import type { Call } from "./call.js";
-import { files, importItems, itemLimit, itemsOutput, mediaUrls, wantedOf } from "./media-items.js";
+import { fitted, fittedPage, shorter } from "./fit.js";
+import {
+  files,
+  importItems,
+  itemLimit,
+  itemsOutput,
+  mediaUrls,
+  wantedOf,
+  withLeftOut,
+} from "./media-items.js";
 import { type OutcomeTarget, outcomeOfPost } from "./outcome.js";
 import {
   asRecord,
   dataOf,
+  type ErrorCode,
   failureOf,
   notFound,
   OUTCOMES,
@@ -20,11 +33,14 @@ import {
   pageOf,
   ToolFailure,
 } from "./result.js";
+import { scheduledOf, scheduledTimes } from "./scheduled.js";
 import { claimNextFree, queueFor } from "./slots.js";
 import { idempotencyKey, postId, type ToolDef, tool, workspaceId } from "./tool.js";
 
-const SET_LABELS = "SELECT app.post_labels_set($1, $2, $3::uuid[])";
+// Adds to the post's labels and removes none.
+const SET_LABELS = "SELECT app.post_labels_set($1, $2, $3::uuid[], true)";
 const SET_CAMPAIGN = "SELECT app.post_campaign_set($1, $2, $3)";
+const FIND_POST = "Find the post with list_posts or search.";
 const MAX_ROWS = 50;
 const ROW_WORKERS = 6;
 const MAX_LABELS = 10;
@@ -71,7 +87,7 @@ async function postTypeOf(
     );
     return found.rows.map((row) => row.mime ?? "");
   });
-  if (types.length !== new Set(media).size) throw notFound();
+  if (types.length !== new Set(media).size) throw notFound("Find the file's id with find_media.");
   if (types.every((mime) => mime.startsWith("image/"))) return types.length === 1 ? "image" : "multi_image";
   if (types.length === 1 && types[0]?.startsWith("video/")) return "video";
   throw new ToolFailure(
@@ -115,6 +131,8 @@ const TO_OUTCOME: Readonly<Record<string, Outcome>> = {
 };
 const outcomeOfRoute = (answer: Record<string, unknown>): Outcome =>
   TO_OUTCOME[String(answer.outcome)] ?? "scheduled";
+const UNREAD_NEXT =
+  "This connection lacks the posts:read scope, so it cannot read the post back. Do not repeat the change: authorize again with that scope, or ask the person to check the post in Shoutory.";
 
 interface Target extends OutcomeTarget {
   record: Record<string, unknown>;
@@ -195,15 +213,37 @@ async function attach(
 ) {
   if (names.labelIds.length === 0 && names.campaignId === null) return;
   await call.scoped(key, workspace, { write: true, permission: "posts.edit" }, async (tx) => {
-    if (names.labelIds.length > 0) await tx.query(SET_LABELS, [workspace, post, names.labelIds]);
+    if (names.labelIds.length > 0) await callDefiner(tx, SET_LABELS, [workspace, post, names.labelIds]);
     if (names.campaignId !== null) await tx.query(SET_CAMPAIGN, [workspace, post, names.campaignId]);
   });
 }
+
+// The text is saved by now, so a label or campaign then refused is a note on that answer, never a failed edit.
+async function attachAfterSave(...given: Parameters<typeof attach>): Promise<ToolFailure | undefined> {
+  try {
+    await attach(...given);
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof ToolFailure)) throw error;
+    return error;
+  }
+}
+
+const unnamedNote = (refused: ToolFailure) => ({
+  reason: reasonOf(refused),
+  next_step:
+    "The text was saved, but its labels and campaign were not set. To set them, call update_post again with the new version_id.",
+});
 
 function created(answer: RouteAnswer): { post_id: string } {
   const data = dataOf(answer);
   return { post_id: String(data.id) };
 }
+
+const naming = {
+  labels: z.array(z.string().min(1).max(60)).max(MAX_LABELS).optional().describe("Names of existing labels."),
+  campaign: z.string().min(1).max(80).optional().describe("The name of an existing campaign."),
+};
 
 const draftInput = {
   workspace_id: workspaceId,
@@ -211,8 +251,7 @@ const draftInput = {
   channel_ids: channelIds,
   text,
   media_ids: mediaIds,
-  labels: z.array(z.string().min(1).max(60)).max(MAX_LABELS).optional().describe("Names of existing labels."),
-  campaign: z.string().min(1).max(80).optional().describe("The name of an existing campaign."),
+  ...naming,
 };
 
 const draftShape = z.strictObject({ ...draftInput, media_urls: mediaUrls, files }).refine(...itemLimit);
@@ -242,6 +281,7 @@ async function draftWith(
   await attach(call, key, workspace, post.post_id, names);
   return {
     post_id: post.post_id,
+    ...withLeftOut(items),
     outcome: "drafted",
     next_step: "Use schedule_post with this post_id to give it a time.",
   };
@@ -319,7 +359,7 @@ async function scheduleVia(
   post: string,
   when: { local_due: string; due_tz?: string | undefined; require_approval: boolean },
   idem: string,
-): Promise<{ warnings: LinkWarning[] }> {
+): Promise<{ outcome: Outcome; warnings: LinkWarning[] }> {
   const answer = await call.rest(key, {
     method: "POST",
     path: `${postsPath(workspace)}/${lower(post)}/schedule`,
@@ -331,7 +371,7 @@ async function scheduleVia(
     idempotencyKey: idem,
   });
   const data = dataOf(answer);
-  return { warnings: (data.warnings ?? []) as LinkWarning[] };
+  return { outcome: outcomeOfRoute(data), warnings: (data.warnings ?? []) as LinkWarning[] };
 }
 
 const warningsOutput = z
@@ -347,8 +387,35 @@ async function standing(call: Call, key: ResolvedKey, workspace: string, post: s
   const current = dataOf(
     await call.rest(key, { method: "GET", path: `${postsPath(workspace)}/${lower(post)}` }),
   );
-  return { post_id: lower(post), ...statusOutcome(current) };
+  const overBudget = targetsOf(current).some((target) => target.record.hold_reason === "over_budget");
+  return {
+    post_id: lower(post),
+    ...statusOutcome(current),
+    ...(overBudget ? { hold_reason: "over_budget" as const } : {}),
+    ...scheduledOf(current),
+  };
 }
+
+// The write is done by now: a key that may not read the post is answered from what the write itself said, never
+// with a refusal that reads as if nothing had happened.
+async function standingAfter(
+  call: Call,
+  key: ResolvedKey,
+  workspace: string,
+  post: string,
+  written: Outcome,
+) {
+  if (key.scopes.includes("posts:read")) return standing(call, key, workspace, post);
+  return { post_id: lower(post), outcome: written, next_step: UNREAD_NEXT };
+}
+
+const holdReason = z.literal("over_budget").optional();
+const standingOutput = {
+  post_id: z.string(),
+  outcome: outcomes,
+  next_step: z.string(),
+  scheduled: scheduledTimes,
+};
 
 // What is left of the agent's daily limit, so it can plan the rest of its day; a key that cannot read it gets none.
 async function dailyCap(call: Call, key: ResolvedKey, workspace: string) {
@@ -405,16 +472,16 @@ interface SlotCall {
 const schedulePost = tool({
   name: "schedule_post",
   openWorld: true,
+  findWith: FIND_POST,
   title: "Schedule a post",
   description:
-    "Gives a draft its publish time: either at (a local wall time) or slot next_free, the next free slot of the workspace queue that holds the post's channels, whose time zone the answer names. The answer says scheduled, or waiting_for_approval when the workspace's approval policy covers it, in which case an approver decides in Shoutory. Use it after create_draft. Not for creating a post, and not for sending at once: the time must be in the future.",
+    "Gives a draft its publish time: either at (a local wall time) or slot next_free, the next free slot of the workspace queue that holds the post's channels, whose time zone the answer names. Use next_free when the person gave no time. The answer says scheduled, or waiting_for_approval when the workspace's approval policy covers it, in which case an approver decides in Shoutory. Use it after create_draft. Not for creating a post, and not for sending at once: the time must be in the future.",
   scope: "posts:schedule",
   kind: "write",
   input: z.strictObject(scheduleInput).refine(oneTime, "Give exactly one of at and slot."),
   output: z.object({
-    post_id: z.string(),
-    outcome: outcomes,
-    next_step: z.string(),
+    ...standingOutput,
+    hold_reason: holdReason,
     due_tz: z.string().optional(),
     warnings: warningsOutput,
     ...capOutput,
@@ -432,8 +499,9 @@ const schedulePost = tool({
       due_tz: args.timezone,
       require_approval: args.require_approval === true,
     };
-    const { warnings } = await scheduleVia(call, key, workspace, args.post_id, when, args.idempotency_key);
-    const standingNow = withWarnings(await standing(call, key, workspace, args.post_id), warnings);
+    const done = await scheduleVia(call, key, workspace, args.post_id, when, args.idempotency_key);
+    const after = await standingAfter(call, key, workspace, args.post_id, done.outcome);
+    const standingNow = withWarnings(after, done.warnings);
     return { ...standingNow, ...(await dailyCap(call, key, workspace)) };
   },
 });
@@ -449,8 +517,10 @@ const getPostStatus = tool({
   output: z.object({
     post_id: z.string(),
     status: z.string(),
+    version_id: z.string(),
     outcome: outcomes,
     next_step: z.string(),
+    approval_request: approvalRequest.optional(),
     targets: z.array(z.object({ channel_id: z.string(), state: z.string() }).loose()),
     activity: activitySchema,
   }),
@@ -464,11 +534,13 @@ const getPostStatus = tool({
         path: `${postsPath(workspace)}/${lower(args.post_id)}`,
       }),
     );
+    const request = (await openRequests(call, key, workspace, [String(post.id)])).get(String(post.id));
     return {
       post_id: String(post.id),
       status: String(post.status),
+      ...(request ? { approval_request: request } : {}),
       ...statusOutcome(post),
-      version_id: post.current_version_id,
+      version_id: String(post.current_version_id),
       activity: activitySchema.parse(post.activity),
       targets: targetsOf(post).map((target) => ({
         channel_id: String(target.record.channel_id),
@@ -482,6 +554,66 @@ const getPostStatus = tool({
   },
 });
 
+const postsQuery = z.strictObject({
+  workspace_id: workspaceId,
+  status: z
+    .enum([
+      "draft",
+      "in_review",
+      "changes_requested",
+      "approved",
+      "scheduled",
+      "publishing",
+      "published",
+      "partially_published",
+      "needs_attention",
+      "failed",
+      "missed",
+      "archived",
+    ])
+    .optional(),
+  q: z.string().trim().min(1).max(64).optional(),
+  changed_since: z.iso.datetime({ offset: true }).optional(),
+  limit: z.number().int().min(1).max(50).default(20),
+  cursor: z.string().min(1).max(512).optional(),
+});
+
+async function postsPage(call: Call, key: ResolvedKey, args: z.infer<typeof postsQuery>, limit: number) {
+  const workspace = lower(args.workspace_id);
+  const page = pageOf(
+    await call.rest(key, {
+      method: "GET",
+      path: postsPath(workspace),
+      query: {
+        limit: String(limit),
+        ...(args.status === undefined ? {} : { status: args.status }),
+        ...(args.q === undefined ? {} : { q: args.q }),
+        ...(args.changed_since === undefined ? {} : { changed_since: args.changed_since }),
+        ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
+      },
+    }),
+  );
+  const ids = page.rows.map((row) => String(row.id));
+  const requests = await openRequests(call, key, workspace, ids);
+  const posts = page.rows.map((row) => ({
+    id: String(row.id),
+    status: String(row.status),
+    ...(requests.has(String(row.id)) ? { approval_request: requests.get(String(row.id)) } : {}),
+    excerpt: typeof row.excerpt === "string" ? row.excerpt.slice(0, EXCERPT_CHARS) : null,
+    updated_at: row.updated_at,
+    channels: Array.isArray(row.targets) ? row.targets.map((target) => asRecord(target).channel_id) : [],
+  }));
+  return {
+    posts,
+    count: posts.length,
+    ...(page.next === null ? {} : { next_cursor: page.next }),
+    next_step:
+      posts.length === 0
+        ? "No post matched. Widen the filter, or create one with create_draft."
+        : "Use get_post_status with a post's id for how it stands.",
+  };
+}
+
 const listPosts = tool({
   name: "list_posts",
   title: "List posts",
@@ -489,31 +621,11 @@ const listPosts = tool({
     "Lists the workspace's posts, newest change first, with their status and a short excerpt. Filter by status, by text, or by changed_since to see only what moved after an instant. Use it to find a post's id. Not for the full text of a post (use fetch or get_post_status).",
   scope: "posts:read",
   kind: "read",
-  input: z.strictObject({
-    workspace_id: workspaceId,
-    status: z
-      .enum([
-        "draft",
-        "in_review",
-        "changes_requested",
-        "approved",
-        "scheduled",
-        "publishing",
-        "published",
-        "partially_published",
-        "needs_attention",
-        "failed",
-        "missed",
-        "archived",
-      ])
-      .optional(),
-    q: z.string().trim().min(1).max(64).optional(),
-    changed_since: z.iso.datetime({ offset: true }).optional(),
-    limit: z.number().int().min(1).max(50).default(20),
-    cursor: z.string().min(1).max(512).optional(),
-  }),
+  input: postsQuery,
   output: z.object({
-    posts: z.array(z.object({ id: z.string(), status: z.string() }).loose()),
+    posts: z.array(
+      z.object({ id: z.string(), status: z.string(), approval_request: approvalRequest.optional() }).loose(),
+    ),
     count: z.number(),
     next_cursor: z.string().optional(),
     next_step: z.string(),
@@ -522,37 +634,28 @@ const listPosts = tool({
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
     call.need(key, "posts:read");
-    const page = pageOf(
-      await call.rest(key, {
-        method: "GET",
-        path: postsPath(workspace),
-        query: {
-          limit: String(args.limit),
-          ...(args.status === undefined ? {} : { status: args.status }),
-          ...(args.q === undefined ? {} : { q: args.q }),
-          ...(args.changed_since === undefined ? {} : { changed_since: args.changed_since }),
-          ...(args.cursor === undefined ? {} : { cursor: args.cursor }),
-        },
-      }),
-    );
-    const posts = page.rows.map((row) => ({
-      id: String(row.id),
-      status: String(row.status),
-      excerpt: typeof row.excerpt === "string" ? row.excerpt.slice(0, EXCERPT_CHARS) : null,
-      updated_at: row.updated_at,
-      channels: Array.isArray(row.targets) ? row.targets.map((target) => asRecord(target).channel_id) : [],
-    }));
-    return {
-      posts,
-      count: posts.length,
-      ...(page.next === null ? {} : { next_cursor: page.next }),
-      next_step:
-        posts.length === 0
-          ? "No post matched. Widen the filter, or create one with create_draft."
-          : "Use get_post_status with a post's id for how it stands.",
-    };
+    return fittedPage(args.limit, (limit) => postsPage(call, key, args, limit));
   },
 });
+
+const previewOutput = z.object({
+  text: z.string(),
+  media_ids: z.array(z.string()),
+  truncated: z.boolean().optional(),
+});
+
+interface Previewed extends Record<string, unknown> {
+  preview: z.infer<typeof previewOutput>;
+}
+
+function shorterPreviews(answer: { channels: Previewed[] }) {
+  if (answer.channels.every(({ preview }) => preview.text === "")) return undefined;
+  const channels = answer.channels.map((channel) => ({
+    ...channel,
+    preview: { ...channel.preview, text: shorter(channel.preview.text), truncated: true },
+  }));
+  return { ...answer, channels };
+}
 
 const validatePost = tool({
   name: "validate_post",
@@ -562,15 +665,8 @@ const validatePost = tool({
   scope: "posts:read",
   kind: "read",
   input: z.strictObject({ workspace_id: workspaceId, channel_ids: channelIds, text, media_ids: mediaIds }),
-  output: z.object({
-    valid: z.boolean(),
-    channels: z.array(
-      z.object({
-        channel_id: z.string(),
-        valid: z.boolean(),
-        issues: z.array(z.object({ code: z.string(), fix_hint: z.string() }).loose()),
-      }),
-    ),
+  output: verdictOutput.extend({
+    channels: z.array(verdictOutput.shape.channels.element.extend({ preview: previewOutput })),
     next_step: z.string(),
   }),
   run: async (args, call) => {
@@ -582,19 +678,24 @@ const validatePost = tool({
       await call.rest(key, { method: "POST", path: `${postsPath(workspace)}/validate`, body }),
     );
     const valid = verdict.valid === true;
-    return {
+    // Every channel is checked with the same text and files, in the order they would be sent.
+    const media_ids = body.draft.variants[0]?.media.map((medium) => medium.media_id) ?? [];
+    const preview = { text: args.text, media_ids };
+    const answer = {
       valid,
-      channels: verdict.channels,
+      channels: recordsOf(verdict.channels).map((channel): Previewed => ({ ...channel, preview })),
       next_step: valid
         ? "Every channel accepts it. Use create_draft."
         : "Fix what each issue's fix_hint says, then check again.",
     };
+    return fitted(answer, shorterPreviews);
   },
 });
 
 const resumePostParts = tool({
   name: "resume_post_parts",
   openWorld: true,
+  findWith: FIND_POST,
   title: "Resume the parts that did not go out",
   description:
     "Sends only the parts of a post that did not go out on one channel (the later posts of a thread, or its first comment), and never sends a part that already published. Use it when get_post_status says some parts need a person. Not for a post that was never sent, and not for editing: use schedule_post for that.",
@@ -606,7 +707,7 @@ const resumePostParts = tool({
     post_id: postId,
     channel_id: z.uuid(),
   }),
-  output: z.object({ post_id: z.string(), outcome: outcomes, next_step: z.string() }),
+  output: z.object({ ...standingOutput, hold_reason: holdReason }),
   run: async (args, call) => {
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
@@ -617,8 +718,8 @@ const resumePostParts = tool({
       body: { channel_id: lower(args.channel_id) },
       idempotencyKey: args.idempotency_key,
     });
-    dataOf(answer);
-    return standing(call, key, workspace, args.post_id);
+    const written = outcomeOfRoute(dataOf(answer));
+    return standingAfter(call, key, workspace, args.post_id, written);
   },
 });
 
@@ -632,6 +733,7 @@ const revision = z
     media_ids: mediaIds,
     media_urls: mediaUrls,
     files,
+    ...naming,
   })
   .refine(...itemLimit);
 type Revision = z.infer<typeof revision>;
@@ -666,14 +768,27 @@ function revised(
   });
 }
 
+// Checked before the text is saved, so a label too many changes nothing.
+function capLabels(current: Record<string, unknown>, added: readonly string[]): void {
+  const all = new Set([...recordsOf(current.labels).map((label) => String(label.id)), ...added]);
+  if (all.size <= MAX_LABELS) return;
+  throw new ToolFailure(
+    "validation_failed",
+    `A post holds at most ${MAX_LABELS} labels.`,
+    "Name fewer labels; this tool never removes one.",
+  );
+}
+
 async function revise(
   call: Call,
   key: ResolvedKey,
   workspace: string,
   args: Revision,
+  names: { labelIds: string[]; campaignId: string | null },
 ): Promise<Record<string, unknown>> {
   const path = `${postsPath(workspace)}/${lower(args.post_id)}`;
   const current = dataOf(await call.rest(key, { method: "GET", path }));
+  capLabels(current, names.labelIds);
   const items = await importItems(call, key, workspace, args.idempotency_key, wantedOf(args));
   if (items.some((item) => item.state !== "ready")) {
     return {
@@ -699,8 +814,11 @@ async function revise(
       idempotencyKey: args.idempotency_key,
     }),
   );
+  const refused = await attachAfterSave(call, key, workspace, lower(args.post_id), names);
   return {
     ...(await standing(call, key, workspace, args.post_id)),
+    ...(refused ? unnamedNote(refused) : {}),
+    ...withLeftOut(items),
     version_id: String(saved.version_id),
     ...(await dailyCap(call, key, workspace)),
   };
@@ -709,10 +827,11 @@ async function revise(
 const updatePost = tool({
   name: "update_post",
   openWorld: true,
+  findWith: FIND_POST,
   fileParams: ["files"],
   title: "Edit a draft's text and media",
   description:
-    "Replaces the text of a draft or scheduled post's variants and, when media_ids, media_urls or files are given, the media on every variant (at most 4 addresses and files). Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording or swap media. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. Not for a post that is already published, and not for changing its time (use schedule_post).",
+    "Replaces the text of a draft or scheduled post's variants and, when media_ids, media_urls or files are given, the media on every variant (at most 4 addresses and files). Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording or swap media. labels are added to the post's own and none is ever removed, an empty list included; campaign replaces the post's. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. Not for a post that is already published, and not for changing its time (use schedule_post).",
   scope: "drafts:create",
   kind: "write",
   input: revision,
@@ -720,6 +839,8 @@ const updatePost = tool({
     post_id: z.string(),
     version_id: z.string().optional(),
     outcome: outcomes,
+    hold_reason: holdReason,
+    scheduled: scheduledTimes,
     reason: z.string().optional(),
     items: itemsOutput,
     next_step: z.string(),
@@ -729,6 +850,7 @@ const updatePost = tool({
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
     call.need(key, "drafts:create");
+    const names = await labelsAndCampaign(call, key, workspace, args);
     const spec = {
       name: fingerprint("update_post", workspace, args.idempotency_key),
       input: fingerprint(
@@ -737,29 +859,31 @@ const updatePost = tool({
         args.text,
         args.media_ids ?? null,
         wantedOf(args).map((one) => [one.identity, one.tags]),
+        names,
       ),
       callKey: args.idempotency_key,
       fallback: false,
       keep: (made: Record<string, unknown>) => typeof made.version_id === "string",
     };
-    return call.once(key, workspace, spec, () => revise(call, key, workspace, args));
+    return call.once(key, workspace, spec, () => revise(call, key, workspace, args, names));
   },
 });
 
 const unschedulePost = tool({
   name: "unschedule_post",
+  findWith: FIND_POST,
   title: "Take a post off the schedule",
   description:
     "Takes a scheduled post back to a draft so it will not go out at its time. Use it when the person changes their mind before the time. Not for a post that is already sending or published, and not for deleting a post.",
   scope: "posts:schedule",
   kind: "write",
   input: z.strictObject({ workspace_id: workspaceId, idempotency_key: idempotencyKey, post_id: postId }),
-  output: z.object({ post_id: z.string(), outcome: outcomes, next_step: z.string() }),
+  output: z.object({ ...standingOutput, hold_reason: holdReason }),
   run: async (args, call) => {
     const workspace = lower(args.workspace_id);
     const key = await call.keyFor(workspace);
     call.need(key, "posts:schedule");
-    dataOf(
+    const done = dataOf(
       await call.rest(key, {
         method: "POST",
         path: `${postsPath(workspace)}/${lower(args.post_id)}/unschedule`,
@@ -767,7 +891,8 @@ const unschedulePost = tool({
         idempotencyKey: args.idempotency_key,
       }),
     );
-    return standing(call, key, workspace, args.post_id);
+    const { outcome } = outcomeOfPost(String(done.state), []);
+    return standingAfter(call, key, workspace, args.post_id, outcome);
   },
 });
 
@@ -832,6 +957,12 @@ function cellsOf(entry: Row): Cells {
   };
 }
 
+function cellRefusal(issue: { reason: string; column: string } | undefined): string {
+  if (issue === undefined) return "not_importable: fix this row";
+  const hint = issue.column === "channels" ? "; list_channels gives the ids" : "";
+  return `${issue.reason}: fix the ${issue.column} of this row${hint}`;
+}
+
 // Every row is read against the workspace by the import rules; a row that asks for the next free slot must have a
 // queue that holds its channels, and takes its slot only when its post exists.
 async function prepare(
@@ -871,11 +1002,7 @@ async function prepare(
     if (missing instanceof Error) throw missing;
     const one = checked[rowNo] as (typeof checked)[number];
     const issue = one.issues[0];
-    if (issue !== undefined || one.item === null)
-      return {
-        ...none,
-        refused: `${issue?.reason ?? "not_importable"}: fix the ${issue?.column ?? "row"} of this row`,
-      };
+    if (issue !== undefined || one.item === null) return { ...none, refused: cellRefusal(issue) };
     const when = entry.at === undefined ? undefined : { local_due: entry.at, due_tz: entry.timezone };
     return { labelIds: one.item.label_ids, campaignId: one.item.campaign_id, ...(when ? { when } : {}) };
   });
@@ -891,27 +1018,61 @@ const refusedRow = (reason: string): RowResult => ({ outcome: "refused", reason 
 
 const reasonOf = (error: ToolFailure) => `${error.code}: ${error.message}`;
 
-// A slot that cannot be given leaves the row's post as a draft, with the reason.
-async function placeInSlot(
+// A row whose time was given says so even when the post cannot be read back: answered as a draft, or not at all,
+// it would be scheduled a second time.
+async function timedRow(
+  call: Call,
+  key: ResolvedKey,
+  workspace: string,
+  post_id: string,
+  written: Outcome,
+): Promise<RowResult> {
+  try {
+    const { next_step, ...now } = await standingAfter(call, key, workspace, post_id, written);
+    return now;
+  } catch (error) {
+    if (!(error instanceof ToolFailure)) throw error;
+    return { post_id, outcome: written };
+  }
+}
+
+// Gives a row's new draft its labels and, when the row asks, its time.
+async function finishRow(
   call: Call,
   key: ResolvedKey,
   workspace: string,
   post_id: string,
   rowIn: Row,
+  ready: Prepared,
+  idem: string,
 ): Promise<RowResult> {
-  try {
-    const { tz, warnings } = await claimNextFree(call, key, workspace, {
-      id: post_id,
-      channels: [...new Set(rowIn.channel_ids.map(lower))],
-    });
-    const now = await standing(call, key, workspace, post_id);
-    return withWarnings({ outcome: now.outcome, post_id, due_tz: tz }, warnings);
-  } catch (error) {
-    if (error instanceof ToolFailure && error.code === "no_queue_slots")
-      return { outcome: "drafted", post_id, reason: reasonOf(error) };
-    throw error;
+  await attach(call, key, workspace, post_id, ready);
+  if (rowIn.slot !== undefined) {
+    const channels = [...new Set(rowIn.channel_ids.map(lower))];
+    const claimed = await claimNextFree(call, key, workspace, { id: post_id, channels });
+    const now = await timedRow(call, key, workspace, post_id, outcomeOfRoute(claimed));
+    return withWarnings({ ...now, due_tz: claimed.tz }, claimed.warnings);
   }
+  if (ready.when === undefined) return { outcome: "drafted", post_id };
+  const scheduled = await call.rest(key, {
+    method: "POST",
+    path: `${postsPath(workspace)}/${post_id}/schedule`,
+    body: {
+      local_due: ready.when.local_due,
+      ...(ready.when.due_tz === undefined ? {} : { due_tz: ready.when.due_tz }),
+    },
+    idempotencyKey: `${idem}:schedule`,
+  });
+  const refused = failureOf(scheduled);
+  if (refused) return { outcome: "drafted", post_id, reason: reasonOf(refused) };
+  const data = dataOf(scheduled);
+  // The post itself says when it goes out, and whether it waits for the daily limit.
+  const outcome = outcomeOfRoute(data);
+  const now = await timedRow(call, key, workspace, post_id, outcome);
+  return withWarnings({ ...now, outcome }, (data.warnings ?? []) as LinkWarning[]);
 }
+
+const STOPS_THE_CALL: ReadonlySet<ErrorCode> = new Set(["rate_limited", "unavailable"]);
 
 // A row the server will not take is answered as a refusal with its reason; a limit or an outage stops the whole call.
 async function oneRow(
@@ -923,39 +1084,21 @@ async function oneRow(
   idem: string,
 ): Promise<RowResult> {
   if (ready.refused !== undefined) return refusedRow(ready.refused);
-  const body = await draftOf(call, key, workspace, rowIn);
+  const answer = await call.rest(key, {
+    method: "POST",
+    path: postsPath(workspace),
+    body: await draftOf(call, key, workspace, rowIn),
+    idempotencyKey: `${idem}:create`,
+  });
+  const failed = failureOf(answer);
+  if (failed) return refusedRow(reasonOf(failed));
+  const { post_id } = created(answer);
   try {
-    const answer = await call.rest(key, {
-      method: "POST",
-      path: postsPath(workspace),
-      body,
-      idempotencyKey: `${idem}:create`,
-    });
-    const failed = failureOf(answer);
-    if (failed) return refusedRow(reasonOf(failed));
-    const { post_id } = created(answer);
-    await attach(call, key, workspace, post_id, ready);
-    if (rowIn.slot !== undefined) return placeInSlot(call, key, workspace, post_id, rowIn);
-    if (ready.when === undefined) return { outcome: "drafted", post_id };
-    const scheduled = await call.rest(key, {
-      method: "POST",
-      path: `${postsPath(workspace)}/${post_id}/schedule`,
-      body: {
-        local_due: ready.when.local_due,
-        ...(ready.when.due_tz === undefined ? {} : { due_tz: ready.when.due_tz }),
-      },
-      idempotencyKey: `${idem}:schedule`,
-    });
-    const refused = failureOf(scheduled);
-    if (refused) return { outcome: "drafted", post_id, reason: reasonOf(refused) };
-    const data = dataOf(scheduled);
-    return withWarnings({ outcome: outcomeOfRoute(data), post_id }, (data.warnings ?? []) as LinkWarning[]);
+    return await finishRow(call, key, workspace, post_id, rowIn, ready, idem);
   } catch (error) {
-    if (
-      error instanceof ToolFailure &&
-      (error.code === "not_found" || error.code === "validation_failed" || error.code === "unprocessable")
-    )
-      return refusedRow(reasonOf(error));
+    // The draft exists: a row answered without its id would be sent again and make a second post.
+    if (error instanceof ToolFailure && !STOPS_THE_CALL.has(error.code))
+      return { outcome: "drafted", post_id, reason: reasonOf(error) };
     throw error;
   }
 }
@@ -1007,6 +1150,20 @@ async function settleRows(
   return done;
 }
 
+// A row is not done when it was refused, or when its post stayed a draft because its time could not be given.
+function summaryOf(rows: readonly Record<string, unknown>[]) {
+  const refused = rows.some((row) => row.outcome === "refused");
+  const unscheduled = rows.some((row) => row.outcome === "drafted" && row.reason !== undefined);
+  const steps = [
+    ...(refused ? ["Fix the refused rows from their reasons and send only those again."] : []),
+    ...(unscheduled ? ["Drafted rows are saved: give them a time with schedule_post."] : []),
+  ];
+  return {
+    partial: refused || unscheduled,
+    next_step: steps.join(" ") || "Use get_post_status or list_posts to follow the posts.",
+  };
+}
+
 const createPosts = tool({
   name: "create_posts",
   openWorld: true,
@@ -1023,6 +1180,7 @@ const createPosts = tool({
   output: z.object({
     rows: z.array(z.object({ index: z.number(), outcome: z.string() }).loose()),
     partial: z.boolean(),
+    truncated: z.boolean().optional(),
     next_step: z.string(),
   }),
   run: async (args, call) => {
@@ -1043,16 +1201,19 @@ const createPosts = tool({
       const result = done.get(first) as Record<string, unknown>;
       return { index, ...result, ...(first === index ? {} : { deduplicated: true }) };
     });
-    const partial = results.some((entry) => entry.outcome === "refused");
-    return {
-      rows: results,
-      partial,
-      next_step: partial
-        ? "Fix the refused rows from their reasons and send only those again."
-        : "Use get_post_status or list_posts to follow the posts.",
-    };
+    return fitted({ rows: results, ...summaryOf(results) }, shorterRows);
   },
 });
+
+// The rows are made: what says when each goes out, or what to watch in it, is what can be left out.
+function shorterRows(answer: { rows: Record<string, unknown>[]; truncated?: boolean }) {
+  for (const field of ["scheduled", "warnings"]) {
+    if (!answer.rows.some((row) => field in row)) continue;
+    const rows = answer.rows.map(({ [field]: _left, ...row }) => row);
+    return { ...answer, rows, truncated: true };
+  }
+  return undefined;
+}
 
 export const POST_TOOLS: readonly ToolDef[] = [
   createDraft,

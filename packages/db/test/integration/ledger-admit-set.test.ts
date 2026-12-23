@@ -427,4 +427,21 @@ describe("a late target with the publish-now mark", () => {
     });
     expect(await variantOf(late as string)).toMatchObject({ schedule_state: "settled", publish_now: false });
   });
+
+  it("is announced as missed, and the one beside it as admitted", async () => {
+    const p = await newProvider();
+    const [late] = await plantDue(p, { dueAgo: 3 * 3600 });
+    const [onTime] = await plantDue(p);
+    const answer = await admit(p);
+    ranAsSet(answer);
+    const types = async (variant: string | undefined) =>
+      (
+        await rows(
+          `SELECT x.type FROM app.outbox x JOIN app.operations o ON x.payload->>'operation_id' = o.id::text
+           WHERE o.variant_id = $1`,
+          [variant],
+        )
+      ).map((row) => row.type);
+    expect([await types(late), await types(onTime)]).toEqual([["operation.missed"], ["operation.admitted"]]);
+  });
 });

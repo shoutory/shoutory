@@ -12,20 +12,23 @@ const variant = z.looseObject({
   locale: z.string().nullable(),
   text: z.string(),
   parts: z.array(z.looseObject({ kind: z.string(), text: z.string() })),
-  media: z.array(z.looseObject({ media_id: z.string() })),
+  settings: z.record(z.string(), z.unknown()).default({}),
+  media: z.array(z.looseObject({ media_id: z.string(), alt_text: z.string().nullish() })),
 });
 const shown = z.object({
   data: z.looseObject({ state: z.string(), variants: z.array(variant) }),
 });
 
 /** Everything of one channel that goes out. */
-function variantLines({ channel_id, locale, text, parts, media }: z.infer<typeof variant>): string[] {
+function variantLines({ channel_id, locale, text, parts, settings, media }: z.infer<typeof variant>) {
   const language = locale === null ? "" : ` (${locale})`;
   const files = media.map((one) => one.media_id);
   return [
     `channel ${channel_id}${language}: ${text}`,
     ...parts.map((part) => `  ${part.kind}: ${part.text}`),
+    ...(Object.keys(settings).length === 0 ? [] : [`  settings: ${JSON.stringify(settings)}`]),
     ...(files.length === 0 ? [] : [`  ${files.length} file(s): ${files.join(", ")}`]),
+    ...media.flatMap((one) => (one.alt_text ? [`  alt text of ${one.media_id}: ${one.alt_text}`] : [])),
   ];
 }
 

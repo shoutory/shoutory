@@ -15,6 +15,7 @@ export interface ErasureDeps {
 }
 
 const BATCH = 50;
+const RUN_MS = 10 * 60_000;
 const LEDGER_FOLDER = "erasure-ledger/";
 // A ledger row that has no object this long after it was written is reported and written again.
 const UNWRITTEN_AFTER_MS = 10 * 60_000;
@@ -40,22 +41,60 @@ export async function eraseUserObjects(deps: Pick<ErasureDeps, "storage">, userI
 const eraseObjects = async (deps: ErasureDeps, request: Queued): Promise<boolean> =>
   request.subject_kind !== "user" || eraseUserObjects(deps, request.subject_id);
 
-/** Applies every queued erasure, one request each in its own transaction; a request whose objects remain waits. */
-export async function runErasures(deps: ErasureDeps): Promise<number> {
-  const queued = await withSystem(deps.pool, "erasure", (tx) =>
-    tx.query<Queued>("SELECT request_id, subject_kind, subject_id FROM app.erasure_requests_queued($1)", [
-      BATCH,
-    ]),
-  );
-  let applied = 0;
-  for (const request of queued.rows) {
-    if (!(await eraseObjects(deps, request))) continue;
-    await withSystem(deps.pool, "erasure", (tx) =>
-      tx.query("SELECT app.apply_erasure($1, $2)", [request.request_id, deps.now]),
-    );
-    applied += 1;
+interface Queue<T> {
+  readonly name: string;
+  readonly page: (after: string | null) => Promise<T[]>;
+  readonly id: (item: T) => string;
+  readonly run: (item: T) => Promise<boolean>;
+}
+
+// Reads page after page until none is left or the run has taken its time. A failure never holds back the items behind
+// it, and the run ends as failed once all were tried. Returns how many were done.
+async function drain<T>(logger: Logger | undefined, queue: Queue<T>): Promise<number> {
+  const until = Date.now() + RUN_MS;
+  let after: string | null = null;
+  let done = 0;
+  let failed = 0;
+  while (Date.now() < until) {
+    const items = await queue.page(after);
+    if (items.length === 0) break;
+    for (const item of items) {
+      after = queue.id(item);
+      try {
+        if (await queue.run(item)) done += 1;
+      } catch (error) {
+        logger?.error({ err: error, id: after }, `${queue.name} failed`);
+        failed += 1;
+      }
+    }
   }
-  return applied;
+  if (failed > 0) throw new Error(`${failed} of ${queue.name} failed`);
+  return done;
+}
+
+const queuedAfter = (deps: ErasureDeps, after: string | null): Promise<Queued[]> =>
+  withSystem(deps.pool, "erasure", async (tx) => {
+    const found = await tx.query<Queued>(
+      "SELECT request_id, subject_kind, subject_id FROM app.erasure_requests_queued($1, $2)",
+      [BATCH, after],
+    );
+    return found.rows;
+  });
+
+/** Applies every queued erasure, one request each in its own transaction; a request whose objects remain waits. */
+export function runErasures(deps: ErasureDeps): Promise<number> {
+  return drain(deps.logger, {
+    name: "erasures",
+    page: (after) => queuedAfter(deps, after),
+    id: (request) => request.request_id,
+    run: async (request) => {
+      if (!(await eraseObjects(deps, request))) return false;
+      await withSystem(deps.pool, "erasure", (tx) =>
+        tx.query("SELECT app.apply_erasure($1, $2)", [request.request_id, deps.now]),
+      );
+      return true;
+    },
+  });
 }
 
 const payloadSchema = z.object({ ledger_id: z.uuid() });
@@ -101,17 +140,25 @@ export function ledgerHandler(deps: Omit<ErasureDeps, "now">): OutboxHandlers[st
   };
 }
 
+const unwrittenAfter = (deps: ErasureDeps, after: string | null): Promise<string[]> =>
+  withSystem(deps.pool, "erasure", async (tx) => {
+    const found = await tx.query<{ ledger_id: string }>(
+      "SELECT ledger_id FROM app.erasure_ledger_unwritten($1, $2, $3)",
+      [new Date(deps.now.getTime() - UNWRITTEN_AFTER_MS), BATCH, after],
+    );
+    return found.rows.map((row) => row.ledger_id);
+  });
+
 /** Writes again every ledger row that still has no object, and reports it so an operator sees the lag. */
-export async function sweepLedger(deps: ErasureDeps): Promise<number> {
-  const stale = await withSystem(deps.pool, "erasure", (tx) =>
-    tx.query<{ ledger_id: string }>("SELECT ledger_id FROM app.erasure_ledger_unwritten($1, $2)", [
-      new Date(deps.now.getTime() - UNWRITTEN_AFTER_MS),
-      BATCH,
-    ]),
-  );
-  for (const row of stale.rows) {
-    deps.logger?.error({ ledgerId: row.ledger_id }, "an erasure ledger row has no object");
-    await writeLedgerObject(deps, row.ledger_id);
-  }
-  return stale.rows.length;
+export function sweepLedger(deps: ErasureDeps): Promise<number> {
+  return drain(deps.logger, {
+    name: "erasure ledger objects",
+    page: (after) => unwrittenAfter(deps, after),
+    id: (ledgerId) => ledgerId,
+    run: async (ledgerId) => {
+      deps.logger?.error({ ledgerId }, "an erasure ledger row has no object");
+      await writeLedgerObject(deps, ledgerId);
+      return true;
+    },
+  });
 }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ApiError, request } from "../http/client";
 import { cleanCode } from "../i18n/i18n";
 import { isChunkFailure } from "../stale-chunk";
+import { hasNoPassword } from "../ui/no-password";
 import { useAction } from "./auth-frame";
 import type { Method } from "./step-up-dialog";
 
@@ -45,6 +46,7 @@ const verifyCode = (code: string, recovery: boolean) =>
   });
 
 // A second refusal, a cancel and a failed check return the original refusal. Anything but a code means the password.
+// With no password to type there is nothing to ask, so the refusal goes to the caller as it is.
 async function replayOnce<T>(
   call: () => Promise<T>,
   confirm: (method: Method) => Promise<boolean>,
@@ -52,7 +54,8 @@ async function replayOnce<T>(
   try {
     return await call();
   } catch (error) {
-    if (!(error instanceof ApiError) || error.code !== "step_up_required") throw error;
+    if (!(error instanceof ApiError) || error.code !== "step_up_required" || hasNoPassword(error))
+      throw error;
     const method = error.details?.method === "totp" ? "totp" : "password";
     if (!(await dialogLoads()) || !(await confirm(method))) throw error;
     return call();

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  auditRows,
   authorizeUrl,
   documentOf,
   freshClientId,
@@ -28,8 +29,42 @@ function limitsWorld() {
     (state.w as OAuthWorld).fx.admin((a) =>
       a.query("UPDATE app.rate_buckets SET tokens = 1 WHERE scope = $1", [scope]),
     );
-  return { scripted, consentFor, valid, oneTokenLeft };
+  return { scripted, consentFor, valid, oneTokenLeft, world: () => state.w as OAuthWorld };
 }
+
+describe("the record of a fetch that is refused before it is made", () => {
+  const { scripted, consentFor, valid, world } = limitsWorld();
+  const refusals = () => auditRows(world(), "oauth.client_refused");
+  const newClient = () => {
+    const id = freshClientId();
+    valid(id);
+    return id;
+  };
+
+  it("is written once for an address, with its address, and stays under one cap for all addresses", async () => {
+    expect(await consentFor(newClient(), peerOf(90))).toBe(true);
+    await world().fx.admin((a) =>
+      a.query(
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() WHERE scope = 'cimd_fetch_global'",
+      ),
+    );
+    const [before, calls] = [(await refusals()).length, scripted.calls.length];
+    expect(await consentFor(newClient(), peerOf(91))).toBe(false);
+    expect(await consentFor(newClient(), peerOf(91))).toBe(false);
+    const after = await refusals();
+    expect(after).toHaveLength(before + 1);
+    expect(after.at(-1)).toMatchObject({ metadata: { kind: "cimd" }, has_ip: true });
+    const tooLong = freshClientId(`/oauth/${"x".repeat(130)}.json`);
+    expect(await consentFor(tooLong, peerOf(92))).toBe(false);
+    expect(await refusals()).toHaveLength(before + 2);
+    await world().fx.admin((a) =>
+      a.query("UPDATE app.rate_buckets SET tokens = 1 WHERE scope = 'oauth_refused_global'"),
+    );
+    for (const address of [93, 94, 95]) expect(await consentFor(newClient(), peerOf(address))).toBe(false);
+    expect(await refusals()).toHaveLength(before + 3);
+    expect(scripted.calls).toHaveLength(calls);
+  });
+});
 
 describe("fetches from one address", () => {
   const { scripted, consentFor, valid, oneTokenLeft } = limitsWorld();

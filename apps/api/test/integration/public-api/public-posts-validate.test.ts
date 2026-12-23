@@ -101,6 +101,55 @@ describe("the verdict", () => {
   });
 });
 
+type Placed = { channels: { issues: { code: string; field: string }[] }[] };
+const issuesOf = async (answer: Response) =>
+  ((await dataOf(answer)) as unknown as Placed).channels.flatMap((channel) =>
+    channel.issues.map(({ code, field }) => [code, field]),
+  );
+const scheduleOf = async (time: Record<string, string>) => {
+  const post = (await plantPost(w, "draft")).post;
+  return send(w, "POST", postsPath(w.ws, `/${post}/schedule`), {
+    headers: { cookie: w.owner.cookie, ...idem() },
+    body: time,
+  });
+};
+
+describe("validate says what a create and a schedule would say", () => {
+  it("names a setting the channel does not take, which a create refuses", async () => {
+    const draft = { draft: { variants: [{ ...variantOf(w.channel), settings: { bogus: true } }] } };
+
+    const verdict = await validate(draft);
+    const made = await send(w, "POST", postsPath(w.ws), {
+      headers: { cookie: w.owner.cookie, ...idem() },
+      body: draft,
+    });
+
+    expect(await issuesOf(verdict)).toEqual([["settings_undeclared", "settings.bogus"]]);
+    expect((await errorOf(made))?.details?.reason).toBe("settings_undeclared");
+  });
+
+  it.each([
+    ["a time that has passed", "2020-01-06T09:00", "UTC", "in_the_past"],
+    ["a time the clock skips", "2099-03-08T02:30", "America/New_York", "local_time_nonexistent"],
+    ["a time the clock shows twice", "2099-11-01T01:30", "America/New_York", "local_time_ambiguous"],
+  ])("names %s with the code of the schedule", async (_name, local_due, due_tz, code) => {
+    const time = { local_due, due_tz };
+
+    const verdict = await validate({ ...body("hello"), ...time });
+
+    expect(await issuesOf(verdict)).toEqual([[code, "local_due"]]);
+    expect((await errorOf(await scheduleOf(time)))?.details?.reason).toBe(code);
+  });
+
+  it("takes a time that is ahead, and the side of a doubled hour", async () => {
+    const time = { local_due: "2099-11-01T01:30", due_tz: "America/New_York", fold: "later" };
+
+    const verdict = await validate({ ...body("hello"), ...time });
+
+    expect(await issuesOf(verdict)).toEqual([]);
+  });
+});
+
 describe("what a validate call leaves behind", () => {
   it("writes no row anywhere, ignores an Idempotency-Key and stores none, and a repeat is answered again", async () => {
     const before = await counts();

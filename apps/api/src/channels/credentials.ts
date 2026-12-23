@@ -27,6 +27,8 @@ import { type Manifest, scopeSetOf } from "@shoutory/provider-sdk/manifest";
 import type { Registry } from "@shoutory/provider-sdk/registry";
 import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
+import { isUnavailable } from "../errors/refusal.js";
+import { untilReached } from "../errors/until-reached.js";
 import type { Logger } from "../logging/logger.js";
 import { type PortalSession, withPortal } from "../portal/session.js";
 import { readApp } from "./instance-app.js";
@@ -36,6 +38,8 @@ import { readProviderApp } from "./provider-app.js";
 const LEASE_SECONDS = 60;
 const PROVIDER_TIMEOUT_MS = 30_000;
 const REFRESH_MARGIN_MS = 5 * 60_000;
+// How long a rotated token the provider has already issued is kept while the database cannot take it.
+const SAVE_FOR_MS = 10 * 60_000;
 
 // A credential left `revoking` is claimed for this long before its provider is asked, so two processes never ask twice
 // while the first is inside the call. A claim that is not finished is taken again after it.
@@ -560,21 +564,60 @@ export class CredentialService {
     }
   }
 
+  // What the provider's own code threw, so a revocation check can tell it from a fault of this server.
+  readonly #thrownByProvider = new WeakSet<Error>();
+
+  async #asked<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof Error) this.#thrownByProvider.add(error);
+      throw error;
+    }
+  }
+
+  // The provider's read of the account, made with everything the channel and its opened credential hold.
+  async inspectChannel(
+    workspaceId: string,
+    channelId: string,
+    provider: ChannelProvider,
+    token: { accessToken: SealedSecret; dpopKey: SealedSecret | undefined },
+  ): Promise<ProviderResult> {
+    const egress = await this.egressFor(workspaceId, channelId, provider);
+    const { providerAccountId } = await this.channelFactsOf(workspaceId, channelId);
+    return this.#asked(() =>
+      provider.adapter.inspect(
+        { fetch: egress.fetch, now: this.#deps.now, resolveTxt: egress.resolveTxt },
+        {
+          accessToken: token.accessToken,
+          ...(egress.instanceHost === undefined ? {} : { instanceHost: egress.instanceHost }),
+          ...(providerAccountId === undefined ? {} : { providerAccountId }),
+          ...(token.dpopKey === undefined ? {} : { dpopKey: token.dpopKey }),
+        },
+      ),
+    );
+  }
+
   // A provider answered that the grant is gone: the credential is checked again before the channel moves. With a
   // refresh token the refresh is the check; without one the provider's credential check is, and only its own
-  // revocation answer moves the channel. A credential that cannot be opened confirms nothing.
+  // revocation answer moves the channel.
+  // False also when the check could not be made, so that the caller still writes the answer it has: the provider's
+  // code threw, the database is away, or the credential cannot be opened. Anything else is a fault and is thrown.
   async confirmRevoked(workspaceId: string, channelId: string): Promise<boolean> {
     try {
       return await this.#confirmRevoked(workspaceId, channelId);
     } catch (error) {
-      if (error instanceof KeyError || error instanceof CredentialError || error instanceof EnvelopeError) {
-        this.#deps.logger.error(
-          { event: "credential_unusable", workspaceId, channelId, error: error.name },
-          "a revocation could not be checked",
-        );
-        return false;
-      }
-      throw error;
+      const unchecked =
+        error instanceof KeyError ||
+        error instanceof CredentialError ||
+        error instanceof EnvelopeError ||
+        (error instanceof Error && (this.#thrownByProvider.has(error) || isUnavailable(error)));
+      if (!unchecked) throw error;
+      this.#deps.logger.error(
+        { event: "revocation_unchecked", workspaceId, channelId, error: (error as Error).name },
+        "a revocation could not be checked",
+      );
+      return false;
     }
   }
 
@@ -586,14 +629,13 @@ export class CredentialService {
     if (token.refresh_token !== undefined) {
       return (await this.refresh(workspaceId, channelId)).kind === "needs_reconnect";
     }
-    const egress = await this.egressFor(workspaceId, channelId, provider);
-    const result = await provider.adapter.inspect(
-      { fetch: egress.fetch, now: this.#deps.now, resolveTxt: egress.resolveTxt },
-      {
-        accessToken: new SealedSecret(token.access_token),
-        ...(egress.instanceHost === undefined ? {} : { instanceHost: egress.instanceHost }),
-      },
-    );
+    const result = await this.inspectChannel(workspaceId, channelId, provider, {
+      accessToken: new SealedSecret(token.access_token),
+      dpopKey:
+        token.dpop_private_jwk === undefined
+          ? undefined
+          : new SealedSecret(JSON.stringify(token.dpop_private_jwk)),
+    });
     if (result.ok || result.errorClass !== "auth_revoked") return false;
     await this.#asJob(workspaceId, (tx) =>
       tx.query(...callOf("channel_revoke_confirmed", [workspaceId, channelId])),
@@ -631,20 +673,20 @@ export class CredentialService {
     const aad = aadOf(workspaceId, channelId, generation, row.kind);
     const stored = seal(JSON.stringify(adopted), aad, this.#deps.keys, row.salt);
     const expiresAt = expiryOf(this.#deps.now(), fresh.expiresInSeconds);
-    const landed = await this.#asJob(workspaceId, (tx) =>
-      tx.query(
-        ...callOf("credential_refresh_commit", [
-          workspaceId,
-          channelId,
-          row.refresh_token_digest,
-          row.generation,
-          lease.fencing,
-          ...sealedParams(stored),
-          expiresAt,
-          row.refresh_expires_at,
-          this.#digestOf(adopted),
-        ]),
-      ),
+    const save = callOf("credential_refresh_commit", [
+      workspaceId,
+      channelId,
+      row.refresh_token_digest,
+      row.generation,
+      lease.fencing,
+      ...sealedParams(stored),
+      expiresAt,
+      row.refresh_expires_at,
+      this.#digestOf(adopted),
+    ]);
+    const landed = await untilReached(
+      { logger: this.#deps.logger, ids: { workspace: workspaceId, channel: channelId }, forMs: SAVE_FOR_MS },
+      () => this.#asJob(workspaceId, (tx) => tx.query(...save)),
     );
     return landedSchema.parse(landed.rows[0]).landed
       ? { kind: "refreshed", generation }
@@ -735,18 +777,20 @@ export class CredentialService {
     const row = first;
     const current = this.#tokenOf(row, workspaceId, channelId);
     const app = await this.#providerAppOf(workspaceId, first.provider_id, provider);
-    const result = await refreshCall.call(
-      provider.adapter,
-      { fetch: egress.fetch, now: this.#deps.now, resolveTxt: egress.resolveTxt },
-      {
-        refreshToken: new SealedSecret(current.refresh_token ?? ""),
-        ...(app === undefined ? {} : { app }),
-        ...(current.dpop_private_jwk === undefined
-          ? {}
-          : { dpopKey: new SealedSecret(JSON.stringify(current.dpop_private_jwk)) }),
-        ...(current.issuer === undefined ? {} : { issuer: current.issuer }),
-        ...(egress.instanceHost === undefined ? {} : { instanceHost: egress.instanceHost }),
-      },
+    const result = await this.#asked(() =>
+      refreshCall.call(
+        provider.adapter,
+        { fetch: egress.fetch, now: this.#deps.now, resolveTxt: egress.resolveTxt },
+        {
+          refreshToken: new SealedSecret(current.refresh_token ?? ""),
+          ...(app === undefined ? {} : { app }),
+          ...(current.dpop_private_jwk === undefined
+            ? {}
+            : { dpopKey: new SealedSecret(JSON.stringify(current.dpop_private_jwk)) }),
+          ...(current.issuer === undefined ? {} : { issuer: current.issuer }),
+          ...(egress.instanceHost === undefined ? {} : { instanceHost: egress.instanceHost }),
+        },
+      ),
     );
     return (
       (await this.#land(workspaceId, channelId, row, lease, current, result)) ??

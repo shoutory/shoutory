@@ -12,7 +12,7 @@ import type { AppEnv, Endpoint, RouteAnswer, RouteCall } from "../routes/define-
 import { definerRefusal } from "../routes/definer-refusal.js";
 import type { Providers } from "../routes/posts/resolve.js";
 import type { LinkDeps } from "../routes/posts/short-links.js";
-import { type ErrorCode, notFound, ToolFailure } from "./result.js";
+import { type ErrorCode, notFound, ToolFailure, WORKSPACE_NEXT } from "./result.js";
 
 export interface McpDeps {
   readonly providers: Providers;
@@ -27,6 +27,8 @@ export interface McpDeps {
   readonly imports: boolean;
   /** The origins of this server and of its storage, whose files are named by id and never fetched. */
   readonly ownOrigins: readonly string[];
+  /** How long one tool may take; absent, the server's own length. */
+  readonly mcpDeadlineMs?: number | undefined;
 }
 
 const REFUSAL_CODE: Readonly<Record<string, ErrorCode>> = {
@@ -101,7 +103,7 @@ export class Call {
   /** The key that acts in a workspace; a workspace outside the grant is not found. */
   async keyFor(workspaceId: string): Promise<ResolvedKey> {
     const reach = (await this.granted()).find((g) => g.workspaceId === workspaceId.toLowerCase());
-    if (!reach) throw notFound();
+    if (!reach) throw notFound(WORKSPACE_NEXT);
     await this.spend(reach.key);
     // The request is logged against the workspace of a tool that names one; search and fetch name none.
     this.workspaceId = reach.workspaceId;

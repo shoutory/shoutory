@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { countText } from "@shoutory/core/counting";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { createMastodonAdapter } from "@shoutory/provider-mastodon/adapter";
@@ -102,7 +103,7 @@ async function startWith(who: User, body: object, ws = workspace): Promise<Respo
   await refill(who, "connect_start");
   const answer = await fx.request(`/api/v1/workspaces/${ws}/connect/${PROVIDER}/start`, {
     method: "POST",
-    headers: { cookie: who.cookie },
+    headers: { cookie: who.cookie, "idempotency-key": randomUUID() },
     body,
   });
   answers.push(await answer.clone().text());

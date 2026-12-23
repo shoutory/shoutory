@@ -362,6 +362,39 @@ describe("sign-up through a provider", () => {
   });
 });
 
+// The other two invitations the gate knows, through the provider's door as well.
+describe("an organization invitee on a closed instance signs up through a provider", () => {
+  it.each([
+    ["is let in", false, 1],
+    ["is refused when the person who invited them is suspended", true, 0],
+  ] as const)("%s", async (_name, suspended, accounts) => {
+    const closed = await startFixture({ signupOpen: false });
+    try {
+      closed.social.install();
+      await ownerSession(closed);
+      const founder = await userIdOf(closed, OWNER_EMAIL);
+      expect((await configure(closed, "google")).status).toBe(200);
+      const email = unique("closed-organization");
+      const organization = await seedOrganization(closed, founder);
+      await closed.admin(async (client) => {
+        await client.query(
+          `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, invited_by, expires_at)
+           VALUES ($1, $2, 'member', sha256(convert_to($2, 'UTF8')), $3, now() + interval '1 day')`,
+          [organization, email, founder],
+        );
+        if (suspended)
+          await client.query('UPDATE auth."user" SET suspended_at = now() WHERE id = $1', [founder]);
+      });
+      closed.social.google.set("code-org-1", { sub: "sub-org-1", email, email_verified: true });
+      await login(closed, "google", "code-org-1");
+      expect(await usersWith(closed, email)).toBe(accounts);
+    } finally {
+      closed.social.restore();
+      await closed.close();
+    }
+  });
+});
+
 describe("sign-up through a provider on a closed instance", () => {
   it("social sign-up on a closed instance is refused unless invited", async () => {
     const closed = await startFixture({ signupOpen: false });

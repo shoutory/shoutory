@@ -25,6 +25,7 @@ test("a key is shown once, held until it is saved, and left out of the list", as
   await refreshStepUp(page, founder.secret);
   await page.getByTestId("key-create").click();
 
+  await page.getByTestId("key-show").click();
   const secret = (await page.getByTestId("key-secret").textContent()) ?? "";
   expect(secret).toMatch(KEY_SHAPE);
   await expect(page.getByTestId("key-done")).toHaveAttribute("aria-disabled", "true");

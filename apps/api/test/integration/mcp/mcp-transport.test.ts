@@ -7,6 +7,7 @@ import {
   SCOPE_OF,
   startMcpWorld,
   TOOLS,
+  UNKNOWN_ID,
   WORKSPACELESS,
 } from "../../support/mcp-world.js";
 
@@ -172,6 +173,15 @@ describe("the protocol surface", () => {
     expect(JSON.parse(answer.text ?? "null")).toEqual(answer.data);
   });
 
+  // A client that checks structuredContent against the tool's shape would refuse an error that carried it.
+  it("answers an error as one text block alone, which holds the whole of it", async () => {
+    const answer = await call(w, reader, "get_post_status", { workspace_id: w.ws, post_id: UNKNOWN_ID });
+    expect([answer.isError, answer.data]).toEqual([true, undefined]);
+    expect(JSON.parse(answer.text ?? "null")).toEqual({
+      error: { code: "not_found", message: expect.any(String), next_step: expect.any(String) },
+    });
+  });
+
   it("lists the tools with a cache hint and in one stable order", async () => {
     const found = await resultOf(await rpc(w, "tools/list", {}, { auth: reader }));
     expect(typeof found?.ttlMs).toBe("number");
@@ -284,6 +294,14 @@ describe("the tool descriptions and shapes", () => {
     }
   });
 
+  it.each([
+    ["schedule_post", /next_free[^.]*(no|without)[^.]*time/i],
+    ["create_upload_link", /file[^.]*on the person's computer/i],
+    ["create_draft", /path on the person's computer never works/i],
+  ])("says in %s what an agent has to know before it calls", async (name, clause) => {
+    expect((await tools()).find((tool) => tool.name === name)?.description).toMatch(clause);
+  });
+
   it("gives search exactly {query}, fetch exactly {id} and create_upload_link exactly its four fields", async () => {
     const listed = await tools();
     const of = (name: string) => listed.find((tool) => tool.name === name);
@@ -294,7 +312,7 @@ describe("the tool descriptions and shapes", () => {
     expect(inputs("create_upload_link")).toEqual(["content_type", "filename", "size_bytes", "workspace_id"]);
     expect(outputs("create_upload_link")).toEqual(["expires_at", "media_id", "method", "upload_url"]);
     expect(outputs("search")).toEqual(["results"]);
-    expect(outputs("fetch")).toEqual(["id", "metadata", "text", "title", "url"]);
+    expect(outputs("fetch")).toEqual(["id", "metadata", "text", "title", "truncated", "url"]);
   });
 
   it("gives every write tool a required idempotency_key and the read tools none", async () => {

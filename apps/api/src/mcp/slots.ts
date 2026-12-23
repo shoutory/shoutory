@@ -55,7 +55,7 @@ export async function claimNextFree(
   key: ResolvedKey,
   workspace: string,
   post: { id: string; channels: readonly string[]; requireApproval?: boolean },
-): Promise<{ tz: string; warnings: LinkWarning[] }> {
+): Promise<{ tz: string; outcome: "scheduled" | "needs_approval"; warnings: LinkWarning[] }> {
   const channels = post.channels;
   const scoped: Scoped = (write, run) =>
     call.scoped(key, workspace, { write, permission: "posts.edit" }, run);
@@ -88,10 +88,10 @@ export async function claimNextFree(
         slot_at: done.slot_at,
         variants: done.picked,
       });
-      return queue.tz;
+      return { tz: queue.tz, outcome: done.outcome };
     },
   );
-  return { tz: result, warnings };
+  return { ...result, warnings };
 }
 
 // The one place a refusal for want of a slot becomes the tool's own answer.

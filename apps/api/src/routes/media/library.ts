@@ -38,6 +38,7 @@ const metadataBody = z
   .strictObject({
     file_name: printable(255).optional(),
     tags: z.array(printable(64)).max(32).optional(),
+    add_tags: z.array(printable(64)).max(32).optional(),
     in_library: z.boolean().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, { message: "nothing to change" });
@@ -200,14 +201,19 @@ function registerChanges(app: App): void {
     body: metadataBody,
     handler: ({ scoped, params, body }) =>
       scoped(true, async (tx, scope) => {
-        await callDefiner(tx, "SELECT app.media_set_metadata($1, $2, $3, $4, $5)", [
-          scope.workspaceId,
-          params.media_id,
-          body.file_name ?? null,
-          body.tags ?? null,
-          body.in_library ?? null,
-        ]);
-        return one(tx, scope, params.media_id);
+        const set = await callDefiner<{ added: boolean }>(
+          tx,
+          "SELECT app.media_set_metadata($1, $2, $3, $4, $5, $6) AS added",
+          [
+            scope.workspaceId,
+            params.media_id,
+            body.file_name ?? null,
+            body.tags ?? null,
+            body.in_library ?? null,
+            body.add_tags ?? null,
+          ],
+        );
+        return { ...(await one(tx, scope, params.media_id)), tags_added: set.added };
       }),
   });
   // The medium leaves the library and is deleted unless a post, a pending publish or the avatar still holds it; its

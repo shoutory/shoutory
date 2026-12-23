@@ -164,7 +164,11 @@ export interface TransitionCall {
   checkInSeconds?: number;
   processingInSeconds?: number;
 }
-export type TransitionResult = { outcome: "moved"; fencingToken: string } | { outcome: "lost_lease" };
+export type TransitionResult =
+  | { outcome: "moved"; fencingToken: string }
+  | { outcome: "lost_lease" }
+  // A send under the same key was asked for while another send of the part is proven out; nothing was written.
+  | { outcome: "already_published" };
 
 export async function transition(run: SqlRun, call: TransitionCall): Promise<TransitionResult> {
   const changes = transitionChangesSchema.parse(call.changes ?? {});
@@ -191,8 +195,9 @@ export async function transition(run: SqlRun, call: TransitionCall): Promise<Tra
   );
   const row = rows[0];
   if (row?.outcome === "lost_lease") return { outcome: "lost_lease" };
+  if (row?.outcome === "already_published") return { outcome: "already_published" };
   if (row?.outcome === "moved") return { outcome: "moved", fencingToken: String(row.fencing_token) };
-  throw new Error("operation_transition answered neither moved nor lost_lease");
+  throw new Error("operation_transition answered an unknown outcome");
 }
 
 const claimRow = z.object({
@@ -256,6 +261,26 @@ export async function claimPolls(
   return rows.map((row) => claimRow.parse(row)).map(claimOf);
 }
 
+/** Keeps what a provider answered to a send whose turn can no longer write it; proof of a post publishes it. */
+export async function recordReceipt(
+  run: SqlRun,
+  call: {
+    workspaceId: string;
+    operationId: string;
+    evidence: { kind: string; level: string; outcome_kind: string | null; refs: object };
+  },
+): Promise<void> {
+  const { kind, level, outcome_kind, refs } = call.evidence;
+  await run("SELECT * FROM app.record_evidence($1, $2, $3, $4, $5, $6::jsonb)", [
+    call.workspaceId,
+    call.operationId,
+    kind,
+    level,
+    outcome_kind,
+    JSON.stringify(refs),
+  ]);
+}
+
 export async function recordAbsent(
   run: SqlRun,
   call: { workspaceId: string; operationId: string; externalId: string },
@@ -284,7 +309,9 @@ export type AttemptStep = "prepare" | "commit" | "poll" | "read_back";
 export type AttemptStart =
   | { outcome: "started"; attemptId: string; attemptNo: number }
   | { outcome: "lost_lease" }
-  | { outcome: "quota_denied"; retryAfterSeconds: number };
+  | { outcome: "quota_denied"; retryAfterSeconds: number }
+  // Another send of the part is proven out: nothing was started, and the provider must not be called.
+  | { outcome: "already_published" };
 
 // A `commit` start is the effect marker: its transaction must commit before the provider is called.
 export async function startAttempt(
@@ -310,6 +337,7 @@ export async function startAttempt(
   if (row?.outcome === "started")
     return { outcome: "started", attemptId: String(row.attempt_id), attemptNo: Number(row.attempt_no) };
   if (row?.outcome === "lost_lease") return { outcome: "lost_lease" };
+  if (row?.outcome === "already_published") return { outcome: "already_published" };
   if (row?.outcome === "quota_denied")
     return { outcome: "quota_denied", retryAfterSeconds: Number(row.retry_after_seconds) };
   throw new Error("operation_attempt_start answered an unknown outcome");

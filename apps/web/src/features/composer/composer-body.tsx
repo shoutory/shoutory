@@ -1,8 +1,9 @@
 import { Trans } from "@lingui/react/macro";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useRouteLoaderData } from "react-router";
 import { z } from "zod";
 import { ApiError, keyedPost, request } from "../../http/client";
+import { SESSION_ROUTE_ID, type Session } from "../../session/session";
 import type { Workspace } from "../../shell/shell-data";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
@@ -197,7 +198,9 @@ function useDraft(args: {
   const [doc, setDoc] = useState(args.initial.doc);
   // A post that is live is changed by an edit the person sends, never by a draft saved as they type.
   const editing = isLive(args.targets);
+  const session = useRouteLoaderData(SESSION_ROUTE_ID) as Session;
   const saver = useSaver({
+    userId: session.user.id,
     workspace: args.workspace,
     postId: args.initial.postId,
     version: args.initial.version,

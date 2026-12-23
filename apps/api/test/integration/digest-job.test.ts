@@ -93,6 +93,100 @@ const BOUNDS = [
   ],
 ] as const;
 
+// More members with nothing due yet than one page holds, ahead of one who is due every day.
+describe("a member behind a full page of members with nothing due", () => {
+  it("still gets the next day's digest", async () => {
+    const ws = await seedWorkspace(fx, organization);
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO auth."user" (name, email, email_verified)
+         SELECT 'many', 'dig-many-' || i || '@example.test', true FROM generate_series(0, 200) AS i`,
+      );
+      // A workspace keeps exactly one Owner, so the last of them is it.
+      await client.query(
+        `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+         SELECT $1, u.id, (SELECT id FROM app.roles WHERE workspace_id IS NULL
+           AND key = CASE WHEN u.email = 'dig-many-200@example.test' THEN 'owner' ELSE 'editor' END)
+         FROM auth."user" u WHERE u.email LIKE 'dig-many-%'`,
+        [ws],
+      );
+      await client.query(
+        `INSERT INTO app.notification_preferences (workspace_id, member_id, event_type, channel, enabled,
+           digest_frequency, digest_local_time, digest_tz)
+         SELECT m.workspace_id, m.id, e.name, 'digest', true,
+           CASE WHEN e.name = 'digest_schedule' THEN
+             CASE WHEN u.email = 'dig-many-0@example.test' THEN 'daily' ELSE 'weekly' END END,
+           CASE WHEN e.name = 'digest_schedule' THEN time '08:00' END,
+           CASE WHEN e.name = 'digest_schedule' THEN 'UTC' END
+         FROM app.workspace_members m JOIN auth."user" u ON u.id = m.user_id
+         CROSS JOIN (VALUES ('post_failed'), ('digest_schedule')) AS e (name)
+         WHERE m.workspace_id = $1 AND u.email LIKE 'dig-many-%'`,
+        [ws],
+      );
+    });
+    // A Wednesday, then the day after: several runs each, as the schedule would.
+    for (const day of ["2026-03-11", "2026-03-12"]) {
+      for (const minute of [0, 1, 2]) await tick(`${day}T09:0${minute}:00Z`);
+    }
+    const daily = await fx.admin((client) =>
+      client.query(
+        `SELECT 1 FROM app.digest_runs r JOIN app.workspace_members m ON m.id = r.member_id
+         JOIN auth."user" u ON u.id = m.user_id WHERE u.email = 'dig-many-0@example.test'`,
+      ),
+    );
+    expect(daily.rowCount).toBe(2);
+  }, 60_000);
+});
+
+describe("a member behind a full page of members whose zone is not known", () => {
+  it("gets a digest in the same run", async () => {
+    const broken = await seedWorkspace(fx, organization);
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO auth."user" (name, email, email_verified)
+         SELECT 'lost', 'dig-lost-' || i || '@example.test', true FROM generate_series(1, 200) AS i`,
+      );
+      await client.query(
+        `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+         SELECT $1, u.id, (SELECT id FROM app.roles WHERE workspace_id IS NULL
+           AND key = CASE WHEN u.email = 'dig-lost-200@example.test' THEN 'owner' ELSE 'editor' END)
+         FROM auth."user" u WHERE u.email LIKE 'dig-lost-%'`,
+        [broken],
+      );
+      await client.query(
+        `INSERT INTO app.notification_preferences (workspace_id, member_id, event_type, channel, enabled,
+           digest_frequency, digest_local_time, digest_tz)
+         SELECT m.workspace_id, m.id, e.name, 'digest', true,
+           CASE WHEN e.name = 'digest_schedule' THEN 'daily' END,
+           CASE WHEN e.name = 'digest_schedule' THEN time '08:00' END,
+           CASE WHEN e.name = 'digest_schedule' THEN 'Nowhere/Lost' END
+         FROM app.workspace_members m CROSS JOIN (VALUES ('post_failed'), ('digest_schedule')) AS e (name)
+         WHERE m.workspace_id = $1`,
+        [broken],
+      );
+    });
+    // Added last, so this member comes after all of them.
+    const ws = await digestWorkspace("UTC", null);
+    await tick("2026-03-10T09:00:00Z");
+    expect(await runsOf(ws)).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("who gets a digest at all", () => {
+  it("makes none for a member the server admin suspended", async () => {
+    const ws = await digestWorkspace("UTC", null);
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE auth."user" SET suspended_at = now()
+         WHERE id IN (SELECT user_id FROM app.workspace_members WHERE workspace_id = $1)`,
+        [ws],
+      ),
+    );
+    await tick("2026-03-10T09:00:00Z");
+    expect(await runsOf(ws)).toEqual([]);
+  });
+});
+
 describe("the bounds of the period the job makes", () => {
   it.each(BOUNDS)("%s, once however often the job runs", async (_name, zone, schedule, now, period) => {
     const ws = await digestWorkspace(zone, schedule);

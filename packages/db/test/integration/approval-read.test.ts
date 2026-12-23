@@ -46,7 +46,7 @@ async function home(o: Options = {}): Promise<Home> {
     const kind = o.kind ?? "publish";
     const planted = await plantPost(client, ws, {
       author: o.author,
-      state: kind === "publish" ? "needs_approval" : "scheduled",
+      state: kind === "publish" || kind === "budget" ? "needs_approval" : "scheduled",
     });
     const request = await plantRequest(client, ws, {
       planted,
@@ -191,7 +191,7 @@ describe("approval_request_view reports stale after a bound field changed under 
   const MOVE = `UPDATE app.post_variants SET local_due = local_due + interval '1 hour',
     due_at = due_at + interval '1 hour' WHERE id = $1 RETURNING id`;
 
-  it.each(["publish", "edit", "delete"])(
+  it.each(["publish", "edit", "delete", "budget"])(
     "a %s request is current until a bound field moves",
     async (kind) => {
       const h = await home({ kind });
@@ -201,8 +201,9 @@ describe("approval_request_view reports stale after a bound field changed under 
     },
   );
 
-  it("a publish request whose target left needs_approval is stale", async () => {
-    const h = await home();
+  it.each(["publish", "budget"])("a %s request whose target left needs_approval is stale", async (kind) => {
+    const h = await home({ kind });
+    expect((await viewOf(U.approver, h)).stale).toBe(false);
     await t.rows("UPDATE app.post_variants SET schedule_state = 'draft' WHERE id = $1 RETURNING id", [
       h.variant,
     ]);

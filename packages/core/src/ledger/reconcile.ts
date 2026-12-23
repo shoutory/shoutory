@@ -1,4 +1,4 @@
-import { backoffSeconds, type CallResult } from "./dispatch.js";
+import type { CallResult } from "./dispatch.js";
 
 export interface ReconcileFacts {
   readonly readBackMode: string;
@@ -12,7 +12,7 @@ export interface ReconcileFacts {
 export type ReconcilePlan =
   | { kind: "read_back"; externalId: string }
   | { kind: "resend" }
-  | { kind: "wait"; checkInSeconds: number }
+  | { kind: "wait" }
   | { kind: "needs_human"; reason?: "no_remote_id" };
 
 // An id we hold is read back, never resent. A provider that reads back only by id and cannot resend holds nothing to read
@@ -20,7 +20,7 @@ export type ReconcilePlan =
 // other means.
 export function planReconcile(
   facts: ReconcileFacts,
-  state: { externalId?: string | undefined; firstEffectAgoSeconds: number; reads?: number | undefined },
+  state: { externalId?: string | undefined; firstEffectAgoSeconds: number },
 ): ReconcilePlan {
   if (state.externalId !== undefined) return { kind: "read_back", externalId: state.externalId };
   if (facts.readBackMode === "E") return { kind: "needs_human" };
@@ -30,7 +30,7 @@ export function planReconcile(
     state.firstEffectAgoSeconds <= facts.keyWindowSeconds;
   if (mayResend) return { kind: "resend" };
   if (facts.readBackMode === "A") return { kind: "needs_human", reason: "no_remote_id" };
-  return { kind: "wait", checkInSeconds: backoffSeconds((state.reads ?? 0) + 1) };
+  return { kind: "wait" };
 }
 
 export type ReadBackOutcome =

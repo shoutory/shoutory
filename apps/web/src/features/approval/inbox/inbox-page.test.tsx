@@ -232,6 +232,23 @@ describe("what the bulk dialog shows of a request", () => {
     expect(text()).not.toContain(REQ(1));
     expect(text()).not.toContain("capability_missing");
   });
+
+  it("says that the person or their app has already decided the request", async () => {
+    await open([inboxRow(1)], {
+      answer: (call) =>
+        bulk(call)
+          ? json({ data: { results: [{ request_id: REQ(1), outcome: "refused", reason: "one_decider" }] } })
+          : undefined,
+    });
+    await pick(0);
+    await click(byId("approval-bulk") as HTMLElement);
+    await settle();
+    await click(byId("approval-bulk-confirm") as HTMLElement);
+    await settle();
+    expect(byId("approval-bulk-result")?.textContent).toContain(
+      "You or your app already decided this request, so another approver must decide.",
+    );
+  });
 });
 
 describe("a bulk approval that does not go through", () => {

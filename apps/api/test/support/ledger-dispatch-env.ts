@@ -94,6 +94,8 @@ interface Options {
   hold?: Hold;
   before?: (route: string) => void | Promise<void>;
   clock?: () => Date;
+  /** Changes the adapter every part of the environment uses. */
+  adapter?: (built: ProviderAdapter) => ProviderAdapter;
 }
 // The tick and the read-back pass, in the order the worker's two loops would reach them.
 async function bothPasses(loop: ReturnType<typeof createLedgerTick>): Promise<void> {
@@ -120,7 +122,7 @@ export async function makeEnv(o: Options = {}) {
   });
   const registry = createRegistry([manifestWith()]);
   const adapters: Record<string, ProviderAdapter> = {
-    [providerId]: createFixtureAdapter({ baseUrl: sim.url }),
+    [providerId]: (o.adapter ?? ((built) => built))(createFixtureAdapter({ baseUrl: sim.url })),
   };
   const fetchFor = () => o.hold?.fetch ?? fetch;
   const queueName = `publish.${providerId}`;

@@ -1,11 +1,24 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  authorizeUrl,
+  type Doc,
+  documentOf,
+  freshClientId,
+  jsonAnswer,
+  LOOPBACK,
+  reachedConsent,
+  Scripted,
+  textOf,
+} from "../../support/cimd-world.js";
+import {
   approve,
   authorize,
+  authorizeQuery,
   CALLBACK,
   exchange,
   type OAuthWorld,
   pkce,
+  raw,
   seedClient,
   startOAuthWorld,
 } from "../../support/oauth-world.js";
@@ -19,6 +32,12 @@ beforeAll(async () => {
 }, 90_000);
 afterAll(() => w.fx.close());
 
+const ERROR_PAGE = [302, BASE, "/oauth/error", ""];
+const landedOn = (answer: Response) => {
+  const target = new URL(answer.headers.get("location") ?? "/", BASE);
+  return [answer.status, target.origin, target.pathname, target.search];
+};
+
 describe("the authorization request", () => {
   it.each([
     ["an unregistered host", "https://evil.example.test/callback"],
@@ -31,12 +50,8 @@ describe("the authorization request", () => {
     "an unregistered redirect_uri, or one differing by case, port (non-loopback), path or fragment, gets the error page and no redirect (%s)",
     async (_name, uri) => {
       const answer = await authorize(w, w.owner, { clientId, redirectUri: uri });
-      const target = new URL(answer.headers.get("location") ?? "/", BASE);
-      // Never sent back to the asker's address: the answer is an error page of this origin.
-      expect(target.origin).toBe(BASE);
-      expect(target.searchParams.get("code")).toBeNull();
-      expect(target.pathname).not.toBe("/oauth/consent");
-      expect(answer.status === 302 ? target.pathname : "/error").toMatch(/error/);
+      // Never sent back to the asker's address: the answer is the error page of this origin.
+      expect(landedOn(answer)).toEqual(ERROR_PAGE);
     },
   );
 
@@ -86,19 +101,81 @@ describe("an authorization request from a client that expired or never existed",
   );
 });
 
-describe("an authorization request from a client that is disabled", () => {
-  it("gets the standard error, not the expired-registration page", async () => {
+describe("a request that no app can be sent back from", () => {
+  const CANARY = "evil-9-canary";
+  const disabled = async () => {
     const id = await seedClient(w);
     await w.fx.admin((a) =>
       a.query("UPDATE auth.oauth_client SET disabled = true WHERE client_id = $1", [id]),
     );
-    const answer = await authorize(w, w.owner, { clientId: id });
-    const target = new URL(answer.headers.get("location") ?? "/", BASE);
-    expect([answer.status, target.pathname, target.searchParams.get("error")]).toEqual([
-      302,
-      "/api/auth/error",
-      "client_disabled",
-    ]);
+    return id;
+  };
+  const known = async () => clientId;
+  const ask = async (client: () => Promise<string>, over: { resource?: string }, extra = "") => {
+    const query = authorizeQuery({ clientId: await client(), ...over });
+    return raw(w, `/api/auth/oauth2/authorize?${query}${extra}`, { headers: { cookie: w.owner.cookie } });
+  };
+
+  it.each<[string, () => Promise<Response>]>([
+    ["the app is disabled", () => ask(disabled, {})],
+    ["the resource is not ours", () => ask(known, { resource: `https://${CANARY}.example.test/api` })],
+    ["there is a request object", () => ask(known, {}, `&request=${CANARY}`)],
+    ["there is a request address", () => ask(known, {}, `&request_uri=https://${CANARY}.example.test/r`)],
+  ])("lands on the error page with nothing echoed when %s", async (_name, run) => {
+    const answer = await run();
+    expect(landedOn(answer)).toEqual(ERROR_PAGE);
+    expect(await textOf(answer)).not.toContain(CANARY);
+  });
+});
+
+describe("an app whose client document cannot be used", () => {
+  const scripted = new Scripted();
+  let documents: OAuthWorld;
+  beforeAll(async () => {
+    documents = await startOAuthWorld(undefined, { clientMetadataFetch: scripted.fetch });
+  }, 90_000);
+  afterAll(() => documents.fx.close());
+
+  const served = (over: Doc = {}) => {
+    const id = freshClientId();
+    scripted.put(id, jsonAnswer(documentOf(id, over)));
+    return id;
+  };
+  const ask = (id: string, on?: ReturnType<OAuthWorld["fx"]["appOn"]>) =>
+    on
+      ? documents.fx.request(
+          `/api/auth/oauth2/authorize?${authorizeQuery({ clientId: id, redirectUri: LOOPBACK })}`,
+          { headers: { cookie: documents.owner.cookie } },
+          on,
+        )
+      : authorizeUrl(documents, documents.owner.cookie, id);
+
+  it("lands on the error page when the document is refused", async () => {
+    const answer = await ask(served({ client_secret: "x" }));
+    expect(landedOn(answer)).toEqual(ERROR_PAGE);
+  });
+
+  it("lands on the error page when the document cannot be reached", async () => {
+    const answer = await ask(freshClientId());
+    expect(landedOn(answer)).toEqual(ERROR_PAGE);
+  });
+
+  it("lands on the error page when the fetch is over its rate limit", async () => {
+    expect(reachedConsent(await ask(served()))).toBe(true);
+    await documents.fx.admin((a) =>
+      a.query(
+        "UPDATE app.rate_buckets SET tokens = 0, refilled_at = clock_timestamp() WHERE scope = 'cimd_fetch_global'",
+      ),
+    );
+    expect(landedOn(await ask(served()))).toEqual(ERROR_PAGE);
+  });
+
+  it("answers 503, not the error page, when the database is down", async () => {
+    const dead = new URL(documents.fx.db.url("auth"));
+    dead.port = "1";
+    const answer = await ask(served(), documents.fx.appOn(dead.toString()));
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("location")).toBeNull();
   });
 });
 
@@ -115,14 +192,15 @@ describe("sign-in and PKCE on the authorization request", () => {
   it.each([
     ["no challenge", { challenge: null }],
     ["the plain method", { method: "plain" }],
-  ])("an authorization request with %s is refused and issues no code", async (_name, over) => {
+  ])("an authorization request with %s goes back to the app as invalid_request", async (_name, over) => {
     const answer = await authorize(w, w.owner, { clientId, ...over });
     const target = new URL(answer.headers.get("location") ?? "/", BASE);
+    expect([answer.status, `${target.origin}${target.pathname}`]).toEqual([302, CALLBACK]);
+    expect([target.searchParams.get("error"), target.searchParams.get("state")]).toEqual([
+      "invalid_request",
+      "state-oauth-test-1",
+    ]);
     expect(target.searchParams.get("code")).toBeNull();
-    expect(target.pathname).not.toBe("/oauth/consent");
-    expect(answer.status === 400 || target.searchParams.has("error") || /error/.test(target.pathname)).toBe(
-      true,
-    );
   });
 
   it("a token request with a wrong verifier is refused as an invalid grant, and so is one with no verifier", async () => {

@@ -847,6 +847,22 @@ const SELF_PAUSE: [string, string, (rule: string, template: string, channel: str
       "author_unavailable",
       (rule) => rows("UPDATE app.recurrence_rules SET created_by = $2 WHERE id = $1", [rule, U.viewer]),
     ],
+    [
+      "the server admin suspended the creator",
+      "author_unavailable",
+      async (rule) => {
+        const [person] = await rows(
+          `INSERT INTO auth."user" (name, email, suspended_at)
+           VALUES ('gone', gen_random_uuid()::text || '@example.test', now()) RETURNING id`,
+        );
+        await rows(
+          `INSERT INTO app.workspace_members (workspace_id, user_id, role_id)
+           SELECT $1, $2, id FROM app.roles WHERE workspace_id IS NULL AND key = 'editor'`,
+          [WA, person?.id],
+        );
+        await rows("UPDATE app.recurrence_rules SET created_by = $2 WHERE id = $1", [rule, person?.id]);
+      },
+    ],
   ];
 
 describe("a rule that cannot expand pauses itself with its reason and writes nothing else", () => {

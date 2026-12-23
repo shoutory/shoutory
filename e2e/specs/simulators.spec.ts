@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { chromium, expect, test } from "@playwright/test";
@@ -123,7 +124,7 @@ test("the app registers with the Mastodon test instance over https, and a browse
   request,
 }) => {
   const started = await request.post(await connectPath("mastodon", "start"), {
-    headers: WEB_CLIENT,
+    headers: { ...WEB_CLIENT, "Idempotency-Key": randomUUID() },
     data: { instance_host: MASTODON_HOST },
   });
   expect(started.status()).toBe(200);

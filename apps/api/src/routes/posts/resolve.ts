@@ -12,11 +12,14 @@ import { unresolvedVariables } from "@shoutory/core/content/variables";
 import { findUrls } from "@shoutory/core/counting";
 import { shortenText } from "@shoutory/core/links";
 import { mediaFits, type RejectReason } from "@shoutory/core/media";
-import { validatePostRequest } from "@shoutory/core/posts/validate";
+import { type IssueCode, issue, validatePostRequest } from "@shoutory/core/posts/validate";
+import { resolveLocal } from "@shoutory/core/time";
 import type { TenantTx } from "@shoutory/db/context";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
+import { z } from "zod";
 import type { HealthProvider } from "../../channels/health.js";
 import { Refusal } from "../../errors/refusal.js";
+import { isPast, zoneOf } from "../operations/operations.js";
 
 export type Providers = Readonly<Record<string, HealthProvider>>;
 type Defaults = Readonly<Record<string, string | number | boolean>>;
@@ -99,11 +102,43 @@ async function readyMedia(
   return found;
 }
 
+/** The time a schedule takes; validate takes the same. */
+export const timeFields = {
+  local_due: z.string().max(32),
+  due_tz: z.string().max(64).optional(),
+  fold: z.enum(["earlier", "later"]).optional(),
+};
+type AskedTime = { [K in keyof typeof timeFields]?: z.infer<(typeof timeFields)[K]> | undefined };
+
+// The code a schedule would refuse the time with.
+async function timeCode(tx: TenantTx, workspaceId: string, asked: AskedTime): Promise<IssueCode | undefined> {
+  if (asked.local_due === undefined) return undefined;
+  const zone = asked.due_tz ?? (await zoneOf(tx, workspaceId));
+  const resolved = resolveLocal(asked.local_due, zone, { user: asked.fold ?? null });
+  if (!resolved.ok) return resolved.code;
+  return (await isPast(tx, resolved.instant)) ? "in_the_past" : undefined;
+}
+
+function settingsRules(channels: Map<string, HealthProvider>) {
+  const of = <T>(pick: (manifest: HealthProvider["manifest"]) => T) =>
+    Object.fromEntries([...channels].map(([id, provider]) => [id, pick(provider.manifest)]));
+  return {
+    defaults: of((manifest): Defaults => manifest.providerDefault ?? {}),
+    allowed: of((manifest) => manifest.settingsAllowed ?? {}),
+  };
+}
+
 /**
  * The verdict of a request on a draft, for the validate call: nothing is written. A channel of another workspace is
  * as absent as an unknown one, and a medium that is not ready is reported, not refused.
  */
-export async function verdictOf(tx: TenantTx, workspaceId: string, draft: Draft, providers: Providers) {
+export async function verdictOf(
+  tx: TenantTx,
+  workspaceId: string,
+  draft: Draft,
+  providers: Providers,
+  asked: AskedTime = {},
+) {
   const channels = await providersOfChannels(
     tx,
     workspaceId,
@@ -114,7 +149,22 @@ export async function verdictOf(tx: TenantTx, workspaceId: string, draft: Draft,
   const ids = [...new Set(draft.variants.flatMap((v) => v.media.map((m) => m.media_id.toLowerCase())))];
   const ready = ids.length === 0 ? new Map() : await readyMediaOf(tx, workspaceId, ids);
   const rules = new Map([...channels].map(([id, provider]) => [id, provider.manifest]));
-  return validatePostRequest(draft.variants, rules, ready);
+  const verdict = validatePostRequest(draft.variants, rules, ready);
+  const { defaults, allowed } = settingsRules(channels);
+  const settings = settingsIssues(draft, defaults, allowed);
+  const code = await timeCode(tx, workspaceId, asked);
+  const judged = verdict.channels.map((channel) => {
+    const mine = settings.filter(
+      (one) => draft.variants[one.variant]?.channel_id.toLowerCase() === channel.channel_id,
+    );
+    const issues = [
+      ...channel.issues,
+      ...mine.map((one) => issue(`settings_${one.reason}`, `settings.${one.key}`)),
+      ...(code === undefined ? [] : [issue(code, "local_due")]),
+    ];
+    return { ...channel, valid: issues.length === 0, issues };
+  });
+  return { valid: judged.every((channel) => channel.valid), channels: judged };
 }
 
 export type ChannelFit = { ok: true } | { ok: false; reason: string };
@@ -368,12 +418,7 @@ export async function resolveDraft(
   const ready = await readyMedia(tx, workspaceId, draft);
   checkMediaRules(draft, ready, channels);
   const media = Object.fromEntries([...ready.values()].map((medium) => [medium.id, medium.sha256]));
-  const defaults = Object.fromEntries(
-    [...channels].map(([id, provider]) => [id, provider.manifest.providerDefault ?? {}]),
-  );
-  const allowed = Object.fromEntries(
-    [...channels].map(([id, provider]) => [id, provider.manifest.settingsAllowed ?? {}]),
-  );
+  const { defaults, allowed } = settingsRules(channels);
   checkSettings(draft, defaults, allowed);
   const resolved: Resolved = {
     variants: draft.variants.map((variant) => {

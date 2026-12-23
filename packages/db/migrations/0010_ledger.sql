@@ -235,7 +235,8 @@ BEGIN
         SELECT o.workspace_id, w.organization_id, o.id, 'posts_per_month', 1 FROM app.operations AS o
           JOIN app.workspaces AS w ON w.id = o.workspace_id WHERE o.id = ANY (new_ops) AND o.state <> 'missed';
       INSERT INTO app.outbox (workspace_id, type, payload)
-        SELECT o.workspace_id, 'operation.admitted', jsonb_build_object('operation_id', o.id, 'state', o.state)
+        SELECT o.workspace_id, CASE WHEN o.state = 'missed' THEN 'operation.missed' ELSE 'operation.admitted' END,
+            jsonb_build_object('operation_id', o.id, 'state', o.state)
           FROM app.operations AS o WHERE o.id = ANY (new_ops);
       UPDATE app.post_variants AS v SET publish_now = false,
           schedule_state = CASE WHEN o.state = 'missed' THEN v.schedule_state
@@ -755,7 +756,8 @@ BEGIN
     END IF;
   END IF;
   INSERT INTO app.outbox (workspace_id, type, payload)
-    VALUES (p_ws, 'operation.admitted', jsonb_build_object('operation_id', new_operation, 'state', st));
+    VALUES (p_ws, CASE WHEN st = 'missed' THEN 'operation.missed' ELSE 'operation.admitted' END,
+      jsonb_build_object('operation_id', new_operation, 'state', st));
   IF p_audit IS NOT NULL THEN
     PERFORM app.audit_insert(p_audit, 'operation', new_operation::text, p_request, p_ip,
       jsonb_build_object('kind', p_kind, 'variant_id', p_variant));
@@ -828,7 +830,8 @@ BEGIN
       RAISE EXCEPTION 'ledger_guard: an effect or a token cannot go back without a move' USING ERRCODE = 'SH409';
     END IF;
     IF NEW.fencing_token <> OLD.fencing_token
-       AND NOT (NEW.fencing_token = OLD.fencing_token + 1 AND prior IN ('claim_polls', 'sweep_expired_leases')) THEN
+       AND NOT (NEW.fencing_token = OLD.fencing_token + 1
+                AND coalesce(prior, '') IN ('claim_polls', 'sweep_expired_leases')) THEN
       RAISE EXCEPTION 'ledger_guard: the token rises by one, in a poll claim or a lease sweep only' USING ERRCODE = 'SH409';
     END IF;
     RETURN NEW;
@@ -924,7 +927,8 @@ BEGIN
     UPDATE app.post_variants AS v SET schedule_state = 'held' WHERE v.workspace_id = p_ws AND v.id = p_variant;
   END IF;
   INSERT INTO app.outbox (workspace_id, type, payload)
-    VALUES (p_ws, 'operation.admitted', jsonb_build_object('operation_id', new_operation, 'state', st));
+    VALUES (p_ws, CASE WHEN st = 'missed' THEN 'operation.missed' ELSE 'operation.admitted' END,
+      jsonb_build_object('operation_id', new_operation, 'state', st));
   new_state := st;
   RETURN NEXT;
 END
@@ -976,6 +980,130 @@ END
 $$;
 
 ALTER FUNCTION app.ledger_prelock(p_ws uuid, p_op uuid) OWNER TO shoutory_definer;
+
+-- Proof that a send made its post speaks for the whole part, the variant and part index of a publish operation.
+CREATE FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  held boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'record_evidence', true);
+  held := EXISTS (SELECT 1 FROM app.operations AS mine
+    JOIN app.operations AS o ON o.workspace_id = mine.workspace_id AND o.variant_id = mine.variant_id
+      AND o.part_index = mine.part_index AND o.kind = 'publish' AND o.id <> mine.id
+    JOIN app.operation_evidence AS e ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
+      AND e.kind IN ('accepted', 'verified', 'observed') AND e.outcome_kind IN ('post', 'draft_delivered')
+    WHERE mine.workspace_id = p_ws AND mine.id = p_op AND mine.kind = 'publish');
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN held;
+END
+$$;
+
+ALTER FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) OWNER TO shoutory_definer;
+
+-- A writer of one operation of a proven part takes all of them first, by id. The caller holds the post and the variant.
+CREATE FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  IF NOT app.ledger_part_proven(p_ws, p_op) THEN
+    RETURN false;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'record_evidence', true);
+  PERFORM 1 FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.kind = 'publish'
+      AND (o.variant_id, o.part_index) = (SELECT m.variant_id, m.part_index FROM app.operations AS m
+        WHERE m.workspace_id = p_ws AND m.id = p_op)
+    ORDER BY o.id FOR NO KEY UPDATE;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN true;
+END
+$$;
+
+ALTER FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) OWNER TO shoutory_definer;
+
+-- What holds for a part once one of its sends is proven: whatever waits to send it stops, and a proven send that was
+-- given up on becomes the published one. A send that is out is left until it ends, when this runs again. The caller
+-- holds the post, the variant and the part's operations. Proof that arrives takes the variant out of any approval
+-- between the two halves, so it asks for the stop alone first.
+CREATE FUNCTION app.ledger_apply_part_proof(p_ws uuid, p_op uuid, p_publish boolean DEFAULT true) RETURNS TABLE(stopped integer, published_id uuid)
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  part record;
+  holders uuid[];
+  chosen record;
+  proof record;
+BEGIN
+  -- Held by every caller already; the moves below write the post and the variant after the operations.
+  PERFORM app.ledger_prelock(p_ws, p_op);
+  PERFORM set_config('app.job_purpose', 'record_evidence', true);
+  stopped := 0;
+  SELECT o.variant_id, o.part_index INTO part FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.id = p_op AND o.kind = 'publish';
+  holders := ARRAY(SELECT DISTINCT o.id FROM app.operations AS o
+    JOIN app.operation_evidence AS e ON e.workspace_id = o.workspace_id AND e.operation_id = o.id
+      AND e.kind IN ('accepted', 'verified', 'observed') AND e.outcome_kind IN ('post', 'draft_delivered')
+    WHERE o.workspace_id = p_ws AND o.variant_id = part.variant_id AND o.part_index = part.part_index
+      AND o.kind = 'publish');
+  IF cardinality(holders) > 0 THEN
+    WITH waiting AS (
+      SELECT o.id, o.state FROM app.operations AS o
+        WHERE o.workspace_id = p_ws AND o.variant_id = part.variant_id AND o.kind = 'publish'
+          AND o.part_index = part.part_index AND o.effect = 'none' AND o.id <> ALL (holders)
+          AND o.state IN ('pending', 'claimed', 'processing', 'retry_wait', 'paused', 'blocked_reconnect', 'needs_human')
+        ORDER BY o.id FOR NO KEY UPDATE),
+    ended AS (
+      UPDATE app.operations AS o SET state = 'cancelled', last_actor = 'E', reason_code = 'already_published',
+          blocked_since = NULL, lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL,
+          processing_deadline = NULL, poll_deadline = NULL
+        FROM waiting AS w WHERE o.workspace_id = p_ws AND o.id = w.id
+        RETURNING o.id, w.state AS was)
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      SELECT p_ws, 'operation.cancelled', jsonb_build_object('operation_id', e.id, 'from', e.was, 'to', 'cancelled')
+        FROM ended AS e;
+    GET DIAGNOSTICS stopped = ROW_COUNT;
+    -- Another send of the part that is published, or may still end that way by itself, keeps the one place a published
+    -- part has. One that was given up on does not, or the post proven here could be sent again.
+    SELECT o.id, o.state INTO chosen FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.id = ANY (holders)
+        AND o.state IN ('superseded_after_unknown_outcome', 'cancelled', 'failed', 'missed')
+        AND EXISTS (SELECT 1 FROM app.operation_attempts AS a
+          WHERE a.workspace_id = p_ws AND a.operation_id = o.id AND a.step = 'commit')
+        AND NOT EXISTS (SELECT 1 FROM app.operations AS n
+          WHERE n.workspace_id = p_ws AND n.variant_id = part.variant_id AND n.kind = 'publish'
+            AND n.part_index = part.part_index AND (n.state = 'published' OR (n.effect <> 'none'
+              AND n.state NOT IN ('failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome'))))
+      ORDER BY o.created_at, o.id LIMIT 1;
+    IF FOUND AND p_publish THEN
+      SELECT e.id, e.external_id INTO proof FROM app.operation_evidence AS e
+        WHERE e.workspace_id = p_ws AND e.operation_id = chosen.id AND e.kind IN ('accepted', 'verified', 'observed')
+          AND e.outcome_kind IN ('post', 'draft_delivered')
+        ORDER BY e.observed_at DESC, e.id DESC LIMIT 1;
+      UPDATE app.operations AS o SET state = 'published', last_actor = 'E', reason_code = NULL, blocked_since = NULL,
+          lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
+          poll_deadline = NULL, external_id = coalesce(proof.external_id, o.external_id)
+        WHERE o.workspace_id = p_ws AND o.id = chosen.id;
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        VALUES (p_ws, 'operation.published', jsonb_build_object('operation_id', chosen.id, 'evidence_id', proof.id,
+          'from', chosen.state, 'to', 'published'));
+      published_id := chosen.id;
+    END IF;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NEXT;
+END
+$$;
+
+ALTER FUNCTION app.ledger_apply_part_proof(p_ws uuid, p_op uuid, p_publish boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.ledger_rollup(p_ws uuid, p_variant uuid, p_fired text) RETURNS void
     LANGUAGE plpgsql
@@ -1265,6 +1393,13 @@ BEGIN
       ('prepare', 'processing'), ('poll', 'processing'), ('poll', 'provider_accepted'), ('read_back', 'reconciling')) THEN
     RAISE EXCEPTION 'operation_attempt_start: this step is not allowed in this state' USING ERRCODE = 'SH409';
   END IF;
+  -- The last guard before the provider is called. Nothing is written: the caller's next move stops the operation.
+  IF p_step = 'commit' AND app.ledger_part_proven(p_ws, p_op) THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    outcome := 'already_published';
+    RETURN NEXT;
+    RETURN;
+  END IF;
   IF p_quotas <> '{}'::jsonb THEN
     SELECT c.provider_account_id INTO acct FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id = r.channel_id;
     IF acct IS NULL THEN
@@ -1551,6 +1686,7 @@ DECLARE
   fits boolean;
   new_token bigint;
   landed boolean;
+  part_held boolean;
   resets constant boolean := (operation_transition.from_state, operation_transition.to_state, operation_transition.actor)
     IN (('dispatching', 'retry_wait', 'W'), ('dispatching', 'failed', 'W'), ('dispatching', 'paused', 'W'),
       ('provider_accepted', 'failed', 'P'), ('reconciling', 'retry_wait', 'R'));
@@ -1608,6 +1744,15 @@ BEGIN
       END IF;
     END IF;
   END IF;
+  part_held := app.ledger_lock_part(operation_transition.workspace_id, operation_transition.operation_id);
+  -- A send under the same key is still a send: none goes while another send of the part is proven out.
+  IF part_held AND resend AND operation_transition.changes ->> 'idempotent_resend' = 'true' THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    outcome := 'already_published';
+    fencing_token := NULL;
+    RETURN NEXT;
+    RETURN;
+  END IF;
   PERFORM set_config('app.idempotent_resend',
     CASE WHEN resend AND operation_transition.changes ->> 'idempotent_resend' = 'true' THEN 'true' ELSE 'false' END, true);
   UPDATE app.operations AS o SET
@@ -1663,6 +1808,9 @@ BEGIN
     VALUES (operation_transition.workspace_id, 'operation.' || operation_transition.to_state,
       jsonb_build_object('operation_id', operation_transition.operation_id, 'from', operation_transition.from_state,
         'to', operation_transition.to_state));
+  IF part_held THEN
+    PERFORM app.ledger_apply_part_proof(operation_transition.workspace_id, operation_transition.operation_id);
+  END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   outcome := 'moved';
   fencing_token := new_token;
@@ -1764,9 +1912,15 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'operation_usage', true);
   IF NEW.state IN ('provider_accepted', 'published') THEN
-    UPDATE app.provider_quota_ledger AS l SET state = 'booked' WHERE l.operation_id = NEW.id AND l.state = 'reserved';
+    -- A post proven published after its send was given up on counts again, once: by the rows of the last commit call,
+    -- not those of an earlier call that was refused.
+    UPDATE app.provider_quota_ledger AS l SET state = 'booked'
+      WHERE l.operation_id = NEW.id AND l.state IN ('reserved', 'refunded')
+        AND l.attempt_id = (SELECT a.id FROM app.operation_attempts AS a
+          WHERE a.workspace_id = NEW.workspace_id AND a.operation_id = NEW.id AND a.step = 'commit'
+          ORDER BY a.attempt_no DESC LIMIT 1);
     UPDATE app.usage_reservations AS u SET state = 'booked'
-      WHERE u.workspace_id = NEW.workspace_id AND u.operation_id = NEW.id AND u.state = 'reserved';
+      WHERE u.workspace_id = NEW.workspace_id AND u.operation_id = NEW.id AND u.state IN ('reserved', 'released');
   ELSE
     IF NEW.effect = 'none' THEN
       UPDATE app.provider_quota_ledger AS l SET state = 'refunded'
@@ -1819,15 +1973,48 @@ CREATE FUNCTION app.record_evidence(workspace_id uuid, operation_id uuid, kind t
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   seen record;
+  post record;
+  proof boolean;
+  sent boolean;
+  given_up boolean;
+  stopped integer := 0;
+  waiting boolean := false;
 BEGIN
   PERFORM set_config('app.job_purpose', 'record_evidence', true);
   PERFORM app.media_caller(record_evidence.workspace_id, 6, true);
+  -- Proof that a publish made its post may stop a second send and take it out of an approval, so the approval's locks
+  -- come first. Other evidence takes none: it is often written after the operation's, where they would come too late.
+  SELECT v.post_id, v.id AS variant_id, o.part_index INTO post FROM app.operations AS o
+    JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+    WHERE o.workspace_id = record_evidence.workspace_id AND o.id = record_evidence.operation_id AND o.kind = 'publish';
+  proof := FOUND AND coalesce(record_evidence.kind IN ('accepted', 'verified', 'observed')
+    AND record_evidence.outcome_kind IN ('post', 'draft_delivered'), false);
+  IF proof THEN
+    PERFORM app.approval_lock_open(record_evidence.workspace_id, post.post_id);
+  END IF;
   PERFORM app.ledger_prelock(record_evidence.workspace_id, record_evidence.operation_id);
+  IF proof THEN
+    -- A send that was given up on may have a replacement waiting in a queue slot.
+    IF EXISTS (SELECT 1 FROM app.operations AS o
+        JOIN app.operation_attempts AS a ON a.workspace_id = o.workspace_id AND a.operation_id = o.id
+        WHERE o.workspace_id = record_evidence.workspace_id AND o.id = record_evidence.operation_id
+          AND a.step = 'commit' AND o.state IN ('superseded_after_unknown_outcome', 'cancelled', 'failed', 'missed')) THEN
+      PERFORM app.approval_release_slot(record_evidence.workspace_id, post.post_id, post.variant_id);
+    END IF;
+    PERFORM app.approval_lock_grants(record_evidence.workspace_id, post.post_id);
+    PERFORM 1 FROM app.operations AS o WHERE o.workspace_id = record_evidence.workspace_id
+      AND o.variant_id = post.variant_id AND o.kind = 'publish' AND o.part_index = post.part_index
+      ORDER BY o.id FOR NO KEY UPDATE;
+  END IF;
   SELECT o.state, o.effect, o.part_index, o.kind INTO seen FROM app.operations AS o
     WHERE o.workspace_id = record_evidence.workspace_id AND o.id = record_evidence.operation_id FOR NO KEY UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'record_evidence: refused' USING ERRCODE = '42501';
   END IF;
+  sent := seen.kind = 'publish' AND EXISTS (SELECT 1 FROM app.operation_attempts AS a
+    WHERE a.workspace_id = record_evidence.workspace_id AND a.operation_id = record_evidence.operation_id
+      AND a.step = 'commit');
+  given_up := sent AND seen.state IN ('superseded_after_unknown_outcome', 'cancelled', 'failed', 'missed');
   evidence_id := app.ledger_add_evidence(record_evidence.workspace_id, record_evidence.operation_id, seen.part_index,
     record_evidence.kind, record_evidence.level, record_evidence.outcome_kind, record_evidence.refs);
   moved := coalesce(CASE seen.kind
@@ -1836,20 +2023,37 @@ BEGIN
       ELSE record_evidence.kind IN ('accepted', 'verified', 'observed')
         AND record_evidence.outcome_kind IN ('post', 'draft_delivered')
     END, false)
-    AND seen.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')
-    AND (seen.effect <> 'none' OR seen.state IN ('processing', 'provider_accepted'));
-  IF moved THEN
+    AND (given_up OR (seen.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')
+      AND (seen.effect <> 'none' OR seen.state IN ('processing', 'provider_accepted') OR sent)));
+  IF proof AND given_up THEN
+    -- A replacement may not be an operation yet: it waits for its time or for an approver.
+    waiting := EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = record_evidence.workspace_id
+      AND v.id = post.variant_id AND v.schedule_state IN ('scheduled', 'needs_approval'));
+    -- The part is out, so whatever still waits to send it stops, in the ledger and in an approval.
+    SELECT p.stopped INTO stopped
+      FROM app.ledger_apply_part_proof(record_evidence.workspace_id, record_evidence.operation_id, false) AS p;
+    PERFORM app.approval_withdraw_variant(record_evidence.workspace_id, post.post_id, post.variant_id);
+    SELECT moved AND coalesce(p.published_id = record_evidence.operation_id, false) INTO moved
+      FROM app.ledger_apply_part_proof(record_evidence.workspace_id, record_evidence.operation_id) AS p;
+  ELSIF moved THEN
     UPDATE app.operations AS o SET state = 'published', last_actor = 'E', reason_code = NULL, blocked_since = NULL,
         lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
         poll_deadline = NULL, external_id = coalesce(record_evidence.refs ->> 'external_id', o.external_id)
       WHERE o.workspace_id = record_evidence.workspace_id AND o.id = record_evidence.operation_id;
   END IF;
-  IF moved OR seen.state = 'superseded_after_unknown_outcome' THEN
-    INSERT INTO app.outbox (workspace_id, type, payload)
-      VALUES (record_evidence.workspace_id, CASE WHEN moved THEN 'operation.published' ELSE 'operation.late_evidence' END,
-        jsonb_build_object('operation_id', record_evidence.operation_id, 'evidence_id', evidence_id, 'from', seen.state,
-          'to', CASE WHEN moved THEN 'published' ELSE seen.state END));
-  END IF;
+  -- A person is told of late proof that could not publish, and of proof that stopped a second send.
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    SELECT record_evidence.workspace_id, e.type,
+        jsonb_strip_nulls(jsonb_build_object('operation_id', record_evidence.operation_id, 'evidence_id', evidence_id,
+          'from', seen.state, 'to', CASE WHEN moved THEN 'published' ELSE seen.state END,
+          'replacement_stopped', e.replaced))
+      -- A send that was given up on was announced as published where it was moved.
+      FROM (VALUES ('operation.published', moved AND NOT given_up, NULL::boolean),
+        -- Only a part now known to be out can be promised not to go twice.
+        ('operation.late_evidence', CASE WHEN moved THEN stopped > 0 OR waiting
+          ELSE given_up OR seen.state = 'superseded_after_unknown_outcome' END,
+          CASE WHEN moved AND (stopped > 0 OR waiting) THEN true END)) AS e (type, told, replaced)
+      WHERE e.told;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN NEXT;
 END
@@ -1879,14 +2083,17 @@ BEGIN
         AND (p_kind = 'reschedule' OR (o.kind = 'publish' AND o.part_index = 0));
     IF FOUND THEN
       locked := app.approval_lock_open(p_ws, pid);
-      covered := app.post_needs_approval(p_ws, pid);
+      -- Replacing a send of a proven part sends nothing, so no approval ends for it.
+      covered := app.post_needs_approval(p_ws, pid)
+        AND NOT (p_kind = 'supersede' AND app.ledger_part_proven(p_ws, p_op));
       IF covered AND p_args ->> 'confirm_approval_reset' IS DISTINCT FROM 'true' THEN
         RAISE EXCEPTION 'resolve_operation: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
       END IF;
     END IF;
     RETURN QUERY SELECT c.new_operation_id FROM app.resolve_operation_core(p_ws, p_op, p_kind,
       p_args - 'confirm_approval_reset', covered AND p_kind <> 'reschedule') AS c;
-    IF FOUND AND pid IS NOT NULL AND (p_kind = 'reschedule' OR covered) THEN
+    -- Asked again under the post's lock, in case the proof arrived after the question above.
+    IF FOUND AND pid IS NOT NULL AND (p_kind = 'reschedule' OR (covered AND NOT app.ledger_part_proven(p_ws, p_op))) THEN
       PERFORM app.approval_resubmit(p_ws, pid, locked, ARRAY[vid], 'rescheduled');
     END IF;
   ELSE
@@ -1917,6 +2124,10 @@ DECLARE
   ack text := nullif(btrim(p_args ->> 'ack_text'), '');
   stepped constant boolean := p_kind IN ('attest_published', 'attest_not_executed', 'supersede', 'confirm_removed');
   sends constant boolean := p_kind IN ('attest_not_executed', 'publish_late', 'supersede');
+  part_held boolean;
+  proven boolean;
+  -- Replacing a send of a proven part only gives it up: nothing is made or sent, so nothing that sending needs is asked.
+  only_given_up boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'resolve_operation', true);
   PERFORM app.media_caller(p_ws, 3, false);
@@ -1951,6 +2162,13 @@ BEGIN
      OR (p_kind IN ('attest_published', 'attest_not_executed', 'supersede') AND seen.kind = 'delete') THEN
     RAISE EXCEPTION 'resolve_operation: % is not allowed for this operation', p_kind USING ERRCODE = 'SH409';
   END IF;
+  -- Nothing that would send the part again, at once or at a new time, while another send of it is proven out.
+  proven := app.ledger_part_proven(p_ws, p_op);
+  IF p_kind IN ('publish_late', 'reschedule') AND proven THEN
+    RAISE EXCEPTION 'resolve_operation: already_published' USING ERRCODE = 'SH409';
+  END IF;
+  only_given_up := p_kind = 'supersede' AND proven;
+  p_again := p_again AND NOT only_given_up;
   absent_ok := jsonb_exists(p_args, 'absence_evidence_id') AND EXISTS (SELECT 1 FROM app.operation_evidence AS e
     WHERE e.workspace_id = p_ws AND e.operation_id = p_op AND e.id = (p_args ->> 'absence_evidence_id')::uuid
       AND e.kind = 'absent' AND e.observed_at > coalesce((SELECT a.started_at FROM app.operation_attempts AS a
@@ -1961,12 +2179,13 @@ BEGIN
     PERFORM app.approval_lock_grants(p_ws, seen.post_id);
   END IF;
   IF p_kind <> 'reschedule' THEN
-    IF sends THEN
+    IF sends AND NOT only_given_up THEN
       SELECT c.connection_state INTO ch FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id = seen.channel_id FOR SHARE;
       IF ch IS DISTINCT FROM 'connected' THEN
         RAISE EXCEPTION 'resolve_operation: the channel is not connected, reconnect it first' USING ERRCODE = 'SH409';
       END IF;
     END IF;
+    part_held := app.ledger_lock_part(p_ws, p_op);
     SELECT o.state, o.effect INTO st, eff FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.id = p_op FOR NO KEY UPDATE;
     into_state := CASE p_kind
@@ -1988,7 +2207,7 @@ BEGIN
       RAISE EXCEPTION 'resolve_operation: % is not allowed from this state', p_kind USING ERRCODE = 'SH409';
     END IF;
     SELECT w.lateness_tolerance, w.organization_id INTO tol, org FROM app.workspaces AS w WHERE w.id = p_ws;
-    IF p_again OR p_kind = 'supersede' OR (p_kind = 'publish_late' AND st = 'missed') THEN
+    IF p_again OR (p_kind = 'supersede' AND NOT only_given_up) OR (p_kind = 'publish_late' AND st = 'missed') THEN
       PERFORM app.operation_media_lock(p_ws, seen.frozen_version_id, p_op);
     END IF;
     IF p_kind IN ('attest_published', 'attest_not_executed', 'confirm_removed') THEN
@@ -2021,7 +2240,7 @@ BEGIN
         WHERE p.workspace_id = p_ws AND p.id = seen.post_id AND p.status <> 'archived';
       INSERT INTO app.outbox (workspace_id, type, payload)
         VALUES (p_ws, 'post.rescheduled', jsonb_build_object('variant_id', seen.variant_id));
-    ELSIF p_kind = 'supersede' OR (p_kind = 'publish_late' AND st = 'missed') THEN
+    ELSIF (p_kind = 'supersede' AND NOT only_given_up) OR (p_kind = 'publish_late' AND st = 'missed') THEN
       made := app.operation_insert(p_ws, jsonb_strip_nulls(jsonb_build_object(
         'variant_id', seen.variant_id, 'channel_id', seen.channel_id, 'provider_id', seen.provider_id,
         'queue', 'publish.' || seen.provider_id, 'kind', seen.kind, 'part_index', seen.part_index, 'state', 'pending',
@@ -2041,6 +2260,9 @@ BEGIN
     ELSIF p_kind = 'confirm_removed' AND seen.part_index = 0 THEN
       UPDATE app.post_variants AS v SET presence = 'removal_reported', updated_at = clock_timestamp()
         WHERE v.workspace_id = p_ws AND v.id = seen.variant_id;
+    END IF;
+    IF part_held THEN
+      PERFORM app.ledger_apply_part_proof(p_ws, p_op);
     END IF;
   ELSE
     PERFORM app.reschedule_target(p_ws, seen.variant_id, jsonb_strip_nulls(jsonb_build_object(
@@ -2094,7 +2316,7 @@ BEGIN
   IF pstatus = 'archived' THEN
     RAISE EXCEPTION 'resume_target_parts: post_archived' USING ERRCODE = 'SH409';
   END IF;
-  FOR r IN SELECT v.id, v.locale, v.resume_count FROM app.post_variants AS v
+  FOR r IN SELECT v.id, v.locale, v.resume_count, v.presence FROM app.post_variants AS v
       WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.channel_id = p_channel ORDER BY v.id
   LOOP
     SELECT o.id, o.frozen_version_id, o.provider_id, o.queue, o.lease_seconds, o.frozen_snapshot_hash INTO root
@@ -2105,6 +2327,9 @@ BEGIN
     SELECT max(o.part_index) INTO top FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.state = 'published';
     CONTINUE WHEN top >= jsonb_array_length(app.ledger_thread_parts(p_ws, root.frozen_version_id, p_channel, r.locale));
+    IF r.presence <> 'present' THEN
+      RAISE EXCEPTION 'resume_target_parts: post_removed' USING ERRCODE = 'SH409';
+    END IF;
     SELECT o.state, o.effect INTO last FROM app.operations AS o
       WHERE o.workspace_id = p_ws AND o.variant_id = r.id AND o.kind = 'publish' AND o.part_index = top + 1
       ORDER BY o.created_at DESC, o.id DESC LIMIT 1;
@@ -2506,7 +2731,7 @@ CASE state
     WHEN 'blocked_reconnect'::text THEN COALESCE((reason_code = ANY (ARRAY['pending'::text, 'provider_accepted'::text, 'unknown_external_state'::text])), false)
     WHEN 'provider_accepted'::text THEN ((reason_code IS NULL) OR (reason_code = 'awaiting_user_action'::text))
     WHEN 'needs_human'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['past_due_after_reconnect'::text, 'awaiting_user_timeout'::text, 'media_unreachable'::text, 'no_remote_id'::text, 'credential_unavailable'::text])))
-    WHEN 'cancelled'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['policy'::text, 'workspace_deleted'::text])))
+    WHEN 'cancelled'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['policy'::text, 'workspace_deleted'::text, 'already_published'::text])))
     ELSE (reason_code IS NULL)
 END),
     CONSTRAINT operations_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text]))),
@@ -2577,7 +2802,7 @@ CREATE TABLE app.ledger_transitions (
     CONSTRAINT ledger_transitions_actor_check CHECK ((actor = ANY (ARRAY['S'::text, 'W'::text, 'P'::text, 'R'::text, 'E'::text, 'U'::text, 'X'::text]))),
     CONSTRAINT ledger_transitions_from_state_check CHECK ((from_state = ANY (ARRAY['none'::text, 'pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text]))),
     CONSTRAINT ledger_transitions_guard_check CHECK (((char_length(guard) >= 1) AND (char_length(guard) <= 64))),
-    CONSTRAINT ledger_transitions_row_no_check CHECK (((row_no >= 1) AND (row_no <= 51))),
+    CONSTRAINT ledger_transitions_row_no_check CHECK (((row_no >= 1) AND (row_no <= 53))),
     CONSTRAINT ledger_transitions_to_state_check CHECK ((to_state = ANY (ARRAY['pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text])))
 );
 
@@ -2932,6 +3157,9 @@ REVOKE ALL ON FUNCTION app.ledger_insert_follow_up(p_ws uuid, p_variant uuid, p_
 REVOKE ALL ON FUNCTION app.ledger_lock_target(p_ws uuid, p_op uuid, p_state text, p_token bigint) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.ledger_prelock(p_ws uuid, p_op uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.ledger_part_proven(p_ws uuid, p_op uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.ledger_lock_part(p_ws uuid, p_op uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.ledger_apply_part_proof(p_ws uuid, p_op uuid, p_publish boolean) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.ledger_rollup(p_ws uuid, p_variant uuid, p_fired text) FROM PUBLIC;
 

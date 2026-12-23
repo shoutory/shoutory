@@ -3,11 +3,12 @@ import { z } from "zod";
 import type { RouteAnswer, RouteCall } from "../routes/define-route.js";
 import type { Call } from "./call.js";
 import { asRecord, dataOf, failureOf, pageOf, ToolFailure } from "./result.js";
-import { idempotencyKey, type ToolDef, tool, workspaceId } from "./tool.js";
+import { idempotencyKey, pageCursor, type ToolDef, tool, workspaceId } from "./tool.js";
 
 // The webhook tools run the routes of the webhook endpoints as the key, so they refuse whatever those refuse, a
 // connected app included. A tool answer never holds a signing secret or anything a receiver wrote.
 const SCOPE = "webhooks:manage";
+const FIND_WEBHOOK = "Find the webhook with list_webhooks.";
 const NEW_SECRET =
   "The signing secret is not shown here. A signed-in person rotates the secret on the Webhooks page to get one.";
 
@@ -59,15 +60,19 @@ const listWebhooks = tool({
   name: "list_webhooks",
   title: "List webhooks",
   description:
-    "Lists the webhooks of a workspace: address without its query, subscribed events, status, version and the newest answer. Not for reading what was sent or for sending an event again; a person does that on the Webhooks page.",
+    "Lists the webhooks of a workspace, 10 a page: address without its query, subscribed events, status, version and the newest answer; next_cursor gives the next page. Not for reading what was sent or for sending an event again; a person does that on the Webhooks page.",
   scope: SCOPE,
   kind: "read",
-  input: z.strictObject({ workspace_id: workspaceId }),
-  output: z.object({ webhooks: z.array(webhook) }),
+  input: z.strictObject({ workspace_id: workspaceId, cursor: pageCursor }),
+  output: z.object({ webhooks: z.array(webhook), next_cursor: z.string().optional() }),
   run: async (args, call) => {
     const { workspace, send } = await reached(call, args.workspace_id);
-    const found = pageOf(await send({ method: "GET", path: pathOf(workspace), query: { limit: "100" } }));
-    return { webhooks: found.rows.map(shown) };
+    const query = { limit: "10", ...(args.cursor === undefined ? {} : { cursor: args.cursor }) };
+    const found = pageOf(await send({ method: "GET", path: pathOf(workspace), query }));
+    return {
+      webhooks: found.rows.map(shown),
+      ...(found.next === null ? {} : { next_cursor: found.next }),
+    };
   },
 });
 
@@ -130,6 +135,9 @@ async function changeWebhook(args: Save, id: string, workspace: string, send: Se
 const saveWebhook = tool({
   name: "save_webhook",
   openWorld: true,
+  findWith: FIND_WEBHOOK,
+  // The route keeps the key of a new webhook without its answer, which holds the secret: a repeat cannot read it.
+  shownBy: "list_webhooks",
   title: "Create or change a webhook",
   description:
     "Creates a webhook (url and event_types), or changes the events or switches off or on the one named by webhook_id and version. Ask the person before sending anything to an address. Not for changing an address or getting a signing secret; a signed-in person does that on the Webhooks page.",
@@ -152,6 +160,7 @@ const saveWebhook = tool({
 
 const deleteWebhook = tool({
   name: "delete_webhook",
+  findWith: FIND_WEBHOOK,
   title: "Delete a webhook",
   description:
     "Deletes a webhook and its delivery log, only when the person asks. Nothing more is sent to it. Not for pausing one (save_webhook with enabled false does that), and not for deleting a post or a channel.",
@@ -181,6 +190,8 @@ const deleteWebhook = tool({
 const testWebhook = tool({
   name: "test_webhook",
   openWorld: true,
+  findWith: FIND_WEBHOOK,
+  shownBy: "list_webhooks",
   title: "Send a test event",
   description:
     "Sends one test event to a webhook now and answers how it went: a class and the HTTP status. Limited to a few each five minutes. Not for sending a real event again, and not for reading what the receiver answered.",

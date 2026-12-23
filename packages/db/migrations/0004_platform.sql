@@ -79,7 +79,9 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     ('device_code_ip', 10, 600),
     ('device_guess_user', 5, 1800),
     ('device_guess_ip', 20, 1800),
-    ('oauth_revoke_ip', 30, 60)
+    ('oauth_revoke_ip', 30, 60),
+    ('oauth_refused_ip', 1, 3600),
+    ('oauth_refused_global', 60, 3600)
   ) AS l (name, capacity, refill_seconds) WHERE l.name = scope
 $$;
 
@@ -702,12 +704,21 @@ CREATE FUNCTION app.instance_user_suspend(p_user uuid, p_suspended boolean, p_re
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   caller constant uuid := app.instance_admin_enter('instance_user_suspend');
+  member_of uuid;
 BEGIN
   PERFORM set_config('app.job_purpose', 'instance_admin', true);
   IF p_user = caller THEN RAISE EXCEPTION 'instance_user_suspend: self' USING ERRCODE = 'SH409'; END IF;
   UPDATE auth."user" AS u SET suspended_at = CASE WHEN p_suspended THEN clock_timestamp() END WHERE u.id = p_user;
   IF NOT FOUND THEN RAISE EXCEPTION 'instance_user_suspend: refused' USING ERRCODE = '42501'; END IF;
-  IF p_suspended THEN DELETE FROM auth.session AS s WHERE s.user_id = p_user; END IF;
+  IF p_suspended THEN
+    DELETE FROM auth.session AS s WHERE s.user_id = p_user;
+    -- A request that only this person could still decide ends, as when they leave the workspace.
+    FOR member_of IN SELECT w.id FROM app.workspaces AS w
+      WHERE EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = w.id AND m.user_id = p_user)
+      ORDER BY w.id FOR NO KEY UPDATE OF w LOOP
+      PERFORM app.approval_recheck_deciders(member_of);
+    END LOOP;
+  END IF;
   PERFORM app.audit_append(NULL, NULL, 'user', caller::text,
     CASE WHEN p_suspended THEN 'user.suspended' ELSE 'user.reinstated' END, 'user', p_user::text, p_request_id,
     p_ip_hmac, '{}'::jsonb);
@@ -1397,7 +1408,7 @@ CREATE TABLE app.rate_buckets (
     pause_reason text,
     CONSTRAINT rate_buckets_key_check CHECK ((key ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT rate_buckets_pause_reason_check CHECK (((pause_reason IS NULL) OR ((char_length(pause_reason) >= 1) AND (char_length(pause_reason) <= 64)))),
-    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text])))
+    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
 );
 
 ALTER TABLE ONLY app.rate_buckets FORCE ROW LEVEL SECURITY;

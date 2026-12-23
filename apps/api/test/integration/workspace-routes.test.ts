@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import {
+  addOrganizationMember,
   addWorkspaceMember,
   seedOrganization,
   seedWorkspace,
@@ -271,6 +272,36 @@ describe("the create key and the template", () => {
     expect(answer.status).toBe(404);
     const made = await fx.admin((c) => c.query("SELECT id FROM app.workspaces WHERE name = $1", [name]));
     expect(made.rows).toEqual([]);
+  });
+});
+
+describe("whether a person's own posts need approval", () => {
+  it("is said of each workspace, and never of one where the person is the Owner", async () => {
+    const writer = await signedUser(fx, "workspace-writer");
+    // Someone else owns the organization: its Owner and Admins are exempt in every workspace.
+    const founder = await signedUser(fx, "workspace-founder");
+    const org = await seedOrganization(fx, founder.id);
+    await addOrganizationMember(fx, org, writer.id, "member");
+    const marked = await seedWorkspace(fx, org);
+    const free = await seedWorkspace(fx, org);
+    const owned = await seedWorkspace(fx, org);
+    await addWorkspaceMember(fx, marked, writer.id, "editor");
+    await addWorkspaceMember(fx, free, writer.id, "editor");
+    await addWorkspaceMember(fx, owned, writer.id, "owner");
+    // The flag stays set on the owned one, which an Owner is exempt from.
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.workspace_members SET needs_approval = true WHERE user_id = $1 AND workspace_id = ANY ($2)",
+        [writer.id, [marked, owned]],
+      ),
+    );
+    const answer = await fx.request("/api/v1/workspaces?limit=100", { headers: { cookie: writer.cookie } });
+    const { data } = (await answer.json()) as { data: { id: string; needs_approval: boolean }[] };
+    expect(Object.fromEntries(data.map((row) => [row.id, row.needs_approval]))).toEqual({
+      [marked]: true,
+      [free]: false,
+      [owned]: false,
+    });
   });
 });
 

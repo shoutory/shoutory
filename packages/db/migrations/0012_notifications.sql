@@ -27,7 +27,7 @@ BEGIN
     FROM app.workspace_members AS m
     JOIN auth."user" AS u ON u.id = m.user_id
     LEFT JOIN app.user_profiles AS pr ON pr.user_id = m.user_id
-    WHERE m.workspace_id = p_ws AND m.id = p_member AND m.status = 'active';
+    WHERE m.workspace_id = p_ws AND m.id = p_member AND m.status = 'active' AND NOT app.user_suspended(m.user_id);
   IF NOT FOUND THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN false;
@@ -65,7 +65,7 @@ $$;
 
 ALTER FUNCTION app.digest_claim(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.digest_due(p_limit integer) RETURNS TABLE(workspace_id uuid, member_id uuid, frequency text, local_time text, zone text, last_period_start timestamp with time zone)
+CREATE FUNCTION app.digest_due(p_now timestamp with time zone, p_limit integer, p_after_due timestamp with time zone DEFAULT NULL, p_after_member uuid DEFAULT NULL) RETURNS TABLE(workspace_id uuid, member_id uuid, frequency text, local_time text, zone text, last_period_start timestamp with time zone, next_due timestamp with time zone)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -73,31 +73,41 @@ DECLARE
   prior text := current_setting('app.job_purpose', true);
 BEGIN
   PERFORM app.ledger_caller();
-  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
-    RAISE EXCEPTION 'digest_due: the limit is not valid' USING ERRCODE = '22023';
+  IF p_now IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500
+     OR (p_after_due IS NULL) <> (p_after_member IS NULL) THEN
+    RAISE EXCEPTION 'digest_due: the time, the limit or the cursor is not valid' USING ERRCODE = '22023';
   END IF;
   PERFORM set_config('app.job_purpose', 'digest_due', true);
   UPDATE app.digest_runs AS r SET state = e.state, sent_at = CASE WHEN e.state = 'sent' THEN clock_timestamp() END
     FROM app.email_outbox AS e WHERE r.state = 'queued' AND r.email_outbox_id = e.id AND e.state IN ('sent', 'failed');
+  -- A member whose last period ended too recently for the next one to have ended is left out, with two hours to
+  -- spare for a change of the clock; the exact cut is the caller's. A member with no digest yet comes first.
   RETURN QUERY
-    SELECT m.workspace_id, m.id, coalesce(s.digest_frequency, 'daily'),
-        to_char(coalesce(s.digest_local_time, time '08:00'), 'HH24:MI'), coalesce(s.digest_tz, w.default_tz),
-        (SELECT max(r.period_start) FROM app.digest_runs AS r WHERE r.workspace_id = m.workspace_id
-          AND r.member_id = m.id)
-      FROM app.workspace_members AS m
-      JOIN app.workspaces AS w ON w.id = m.workspace_id
-      LEFT JOIN app.notification_preferences AS s ON s.workspace_id = m.workspace_id AND s.member_id = m.id
-        AND s.event_type = 'digest_schedule' AND s.channel = 'digest'
-      WHERE m.status = 'active' AND EXISTS (SELECT 1 FROM app.notification_kind_groups AS k
-        WHERE coalesce((SELECT p.enabled FROM app.notification_preferences AS p WHERE p.workspace_id = m.workspace_id
-          AND p.member_id = m.id AND p.event_type = k.event_group AND p.channel = 'digest'), k.default_digest))
-      ORDER BY 6 NULLS FIRST, m.id
+    SELECT d.* FROM (
+      SELECT m.workspace_id, m.id AS member_id, coalesce(s.digest_frequency, 'daily') AS frequency,
+          to_char(coalesce(s.digest_local_time, time '08:00'), 'HH24:MI') AS local_time,
+          coalesce(s.digest_tz, w.default_tz) AS zone, last.period_start AS last_period_start,
+          coalesce(last.period_end + CASE WHEN s.digest_frequency = 'weekly' THEN interval '6 days 22 hours'
+            ELSE interval '22 hours' END, '-infinity'::timestamptz) AS next_due
+        FROM app.workspace_members AS m
+        JOIN app.workspaces AS w ON w.id = m.workspace_id
+        LEFT JOIN app.notification_preferences AS s ON s.workspace_id = m.workspace_id AND s.member_id = m.id
+          AND s.event_type = 'digest_schedule' AND s.channel = 'digest'
+        CROSS JOIN LATERAL (SELECT max(r.period_start) AS period_start, max(r.period_end) AS period_end
+          FROM app.digest_runs AS r WHERE r.workspace_id = m.workspace_id AND r.member_id = m.id) AS last
+        WHERE m.status = 'active' AND NOT app.user_suspended(m.user_id)
+          AND EXISTS (SELECT 1 FROM app.notification_kind_groups AS k
+          WHERE coalesce((SELECT p.enabled FROM app.notification_preferences AS p WHERE p.workspace_id = m.workspace_id
+            AND p.member_id = m.id AND p.event_type = k.event_group AND p.channel = 'digest'), k.default_digest))
+      ) AS d
+      WHERE d.next_due <= p_now AND (p_after_due IS NULL OR (d.next_due, d.member_id) > (p_after_due, p_after_member))
+      ORDER BY d.next_due, d.member_id
       LIMIT p_limit;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
 
-ALTER FUNCTION app.digest_due(p_limit integer) OWNER TO shoutory_definer;
+ALTER FUNCTION app.digest_due(p_now timestamp with time zone, p_limit integer, p_after_due timestamp with time zone, p_after_member uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.digest_state(p_ws uuid) RETURNS TABLE(state text, period_end timestamp with time zone)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -367,8 +377,9 @@ BEGIN
   ELSIF notice_recipients.kind = 'feed_failing' THEN
     SELECT f.created_by INTO feed_creator FROM app.rss_feeds AS f
       WHERE f.workspace_id = notice_recipients.workspace_id AND f.id = notice_recipients.subject_id;
-    creator_member := feed_creator IS NOT NULL AND EXISTS (SELECT 1 FROM app.workspace_members AS m
-      WHERE m.workspace_id = notice_recipients.workspace_id AND m.user_id = feed_creator AND m.status = 'active');
+    creator_member := feed_creator IS NOT NULL AND NOT app.user_suspended(feed_creator)
+      AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = notice_recipients.workspace_id
+        AND m.user_id = feed_creator AND m.status = 'active');
   ELSE
     post := notice_recipients.subject_id;
   END IF;
@@ -391,6 +402,7 @@ BEGIN
       JOIN app.workspace_members AS m ON m.workspace_id = notice_recipients.workspace_id AND m.user_id = u.id
         AND m.status = 'active'
       LEFT JOIN app.user_profiles AS pr ON pr.user_id = u.id
+      WHERE NOT app.user_suspended(u.id)
       ORDER BY u.id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
@@ -684,7 +696,12 @@ BEGIN
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
       LEFT JOIN app.channels AS c ON c.workspace_id = o.workspace_id AND c.id = o.channel_id
       WHERE o.workspace_id = p_ws AND o.id = operation_id;
-    IF FOUND THEN
+    -- A send that failed beside a published send of the same part failed nobody: the post is out.
+    IF FOUND AND NOT (p_type = 'operation.failed' AND EXISTS (SELECT 1 FROM app.operations AS mine
+        JOIN app.operations AS other ON other.workspace_id = mine.workspace_id AND other.variant_id = mine.variant_id
+          AND other.part_index = mine.part_index AND other.kind = 'publish' AND other.id <> mine.id
+          AND other.state = 'published'
+        WHERE mine.workspace_id = p_ws AND mine.id = op.id AND mine.kind = 'publish')) THEN
       subject := op.id;
       post := op.post_id;
       -- A failed edit or delete is told as any failed operation is.
@@ -692,7 +709,8 @@ BEGIN
       made_kind := 'operation_' || made_level;
       channel_name := left(op.display_name, 128);
       made_vars := jsonb_strip_nulls(jsonb_build_object('post_id', post, 'variant_id', op.variant_id,
-        'name', channel_name, 'reason', CASE WHEN op.reason_code ~ code THEN op.reason_code END));
+        'name', channel_name, 'reason', CASE WHEN op.reason_code ~ code THEN op.reason_code END,
+        'replacement_stopped', CASE WHEN p_payload -> 'replacement_stopped' = 'true'::jsonb THEN true END));
     END IF;
   ELSIF p_type IN ('approval.admission_blocked', 'approval.grant_revoked') THEN
     SELECT v.post_id INTO post FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = variant_id;
@@ -758,7 +776,7 @@ BEGIN
   IF p_type = 'approval.admission_blocked' THEN
     SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
       INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = post;
-    to_admins := NOT EXISTS (SELECT 1 FROM app.workspace_members AS m
+    to_admins := app.user_suspended(author) OR NOT EXISTS (SELECT 1 FROM app.workspace_members AS m
       WHERE m.workspace_id = p_ws AND m.user_id = author AND m.status = 'active');
     to_author := NOT to_admins;
   END IF;
@@ -811,13 +829,15 @@ BEGIN
             grouped.default_in_app)
         FROM app.workspace_members AS w
         WHERE w.workspace_id = p_ws AND w.user_id = ANY (recipients) AND w.status = 'active'
+          AND NOT app.user_suspended(w.user_id)
       ON CONFLICT (workspace_id, user_id, source_outbox_id) WHERE source_outbox_id IS NOT NULL DO NOTHING
       RETURNING user_id)
   SELECT coalesce(array_agg(made.user_id), '{}') INTO fresh FROM made;
   written := coalesce(array_length(fresh, 1), 0);
   INSERT INTO app.email_outbox (id, workspace_id, recipient, template, locale, vars)
     SELECT uuidv7(), p_ws, u.email, made_kind, coalesce(p.locale, 'en'),
-        jsonb_strip_nulls(jsonb_build_object('level', made_level, 'name', channel_name))
+        jsonb_strip_nulls(jsonb_build_object('level', made_level, 'name', channel_name,
+          'replacement_stopped', made_vars -> 'replacement_stopped'))
       FROM unnest(fresh) AS f
       JOIN auth."user" AS u ON u.id = f
       JOIN app.workspace_members AS w ON w.workspace_id = p_ws AND w.user_id = f
@@ -1384,8 +1404,8 @@ SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.digest_claim(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.digest_claim(p_ws uuid, p_member uuid, p_start timestamp with time zone, p_end timestamp with time zone) TO shoutory_worker;
 
-REVOKE ALL ON FUNCTION app.digest_due(p_limit integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.digest_due(p_limit integer) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.digest_due(p_now timestamp with time zone, p_limit integer, p_after_due timestamp with time zone, p_after_member uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.digest_due(p_now timestamp with time zone, p_limit integer, p_after_due timestamp with time zone, p_after_member uuid) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.digest_state(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.digest_state(p_ws uuid) TO shoutory_app;

@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { ApiError, httpsAddress, request } from "../../http/client";
+import { ApiError, httpsAddress, request, uuidv7 } from "../../http/client";
 import { Button } from "../../ui/button";
 import { useSignIn } from "./channels-hub";
 
@@ -169,6 +169,7 @@ export function useStart(ws: string) {
     request(answerSchema, `/api/v1/workspaces/${ws}/connect/${providerId}/start`, {
       method: "POST",
       body,
+      idempotencyKey: uuidv7(),
     }).then((answer) => live.current && follow(answer.authorize_url), refused);
     return true;
   };

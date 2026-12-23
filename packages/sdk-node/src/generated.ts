@@ -57,6 +57,7 @@ export type ListChannelsAnswer = {
       | (string & {})
     >;
     avatar: string | null;
+    capabilities?: Array<string>;
     capability_epoch: number;
     connection_state:
       | "connected"
@@ -72,6 +73,12 @@ export type ListChannelsAnswer = {
     health: string | null;
     health_checked_at: string | null;
     id: string;
+    limits?: {
+      hashtag_max_count?: number;
+      media_max_count?: number;
+      text_bytes?: number;
+      text_length?: number;
+    };
     nickname: string | null;
     provider_id: string;
     reconnect_deadline: string | null;
@@ -109,6 +116,7 @@ export type GetChannelAnswer = {
       | (string & {})
     >;
     avatar: string | null;
+    capabilities?: Array<string>;
     capability_epoch: number;
     connection_state:
       | "connected"
@@ -124,6 +132,12 @@ export type GetChannelAnswer = {
     health: string | null;
     health_checked_at: string | null;
     id: string;
+    limits?: {
+      hashtag_max_count?: number;
+      media_max_count?: number;
+      text_bytes?: number;
+      text_length?: number;
+    };
     nickname: string | null;
     provider_id: string;
     reconnect_deadline: string | null;
@@ -149,6 +163,7 @@ export type UpdateChannelAnswer = {
       | (string & {})
     >;
     avatar: string | null;
+    capabilities?: Array<string>;
     capability_epoch: number;
     connection_state:
       | "connected"
@@ -164,6 +179,12 @@ export type UpdateChannelAnswer = {
     health: string | null;
     health_checked_at: string | null;
     id: string;
+    limits?: {
+      hashtag_max_count?: number;
+      media_max_count?: number;
+      text_bytes?: number;
+      text_length?: number;
+    };
     nickname: string | null;
     provider_id: string;
     reconnect_deadline: string | null;
@@ -352,6 +373,9 @@ export type ValidatePostBody = {
       text: string;
     }>;
   };
+  due_tz?: string;
+  fold?: "earlier" | "later";
+  local_due?: string;
 };
 
 export type ValidatePostAnswer = {

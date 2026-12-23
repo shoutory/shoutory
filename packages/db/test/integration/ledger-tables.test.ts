@@ -114,12 +114,12 @@ const plant = (made: Made) =>
   });
 
 describe("the seed of the transition table", () => {
-  it("holds every seeded state move, ids 1..51 contiguous, and equals the core table", async () => {
+  it("holds every seeded state move, ids 1..53 contiguous, and equals the core table", async () => {
     const seeded = await rows(
       "SELECT row_no, from_state, to_state, actor, guard, bumps_fence FROM app.ledger_transitions",
     );
     const numbers = [...new Set(seeded.map((row) => row.row_no as number))].sort((a, b) => a - b);
-    expect(numbers).toEqual(Array.from({ length: 51 }, (_, i) => i + 1));
+    expect(numbers).toEqual(Array.from({ length: 53 }, (_, i) => i + 1));
     const text = (row: Record<string, unknown>) =>
       [row.row_no, row.from_state, row.to_state, row.actor, row.guard, row.bumps_fence].join("|");
     const wanted = LEDGER_TRANSITIONS.map((t) =>
@@ -283,6 +283,22 @@ describe("the effect and the token", () => {
       return wrong;
     });
     expect(found).toEqual([]);
+  });
+
+  it("refuses a token that rises with no job purpose set", async () => {
+    const id = await plant({ variant: await newVariant(), state: "claimed", extra: LEASE });
+    const after = await admin(async (client) => {
+      await client.query("BEGIN");
+      const risen = await tried(
+        client,
+        id,
+        "UPDATE app.operations SET fencing_token = fencing_token + 1 WHERE id = $1",
+        [id],
+      );
+      await client.query("ROLLBACK");
+      return risen;
+    });
+    expect(after).toEqual({ code: "SH409" });
   });
 
   it.each([
@@ -682,6 +698,9 @@ const POLICIES = [
   "record_evidence_insert on operation_evidence",
   "record_evidence_insert on outbox",
   "record_evidence_select on operations",
+  "record_evidence_select on operation_attempts",
+  "record_evidence_select on operation_evidence",
+  "record_evidence_select on post_variants",
   "record_evidence_update on operations",
   "ledger_guard_select on operation_attempts",
   "ledger_guard_select on operation_evidence",
@@ -700,6 +719,7 @@ const POLICIES = [
   "operation_rollup_select on operations",
   "operation_rollup_select on post_variants",
   "operation_rollup_update on post_variants",
+  "operation_usage_select on operation_attempts",
   "operation_usage_select on usage_reservations",
   "operation_usage_update on usage_reservations",
   "purge_expired_delete on operation_attempts",

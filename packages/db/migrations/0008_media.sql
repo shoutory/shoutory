@@ -528,17 +528,21 @@ $$;
 
 ALTER FUNCTION app.media_upload_link_take(link_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) RETURNS void
+-- add_tags are merged after the row lock, the tags the asset has first and 32 at most. The answer is true when the
+-- asset now has a tag it did not have.
+CREATE FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[] DEFAULT NULL::text[]) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   was text;
+  held text[];
+  kept text[];
 BEGIN
   PERFORM set_config('app.job_purpose', 'media_set_metadata', true);
   PERFORM app.media_caller(media_set_metadata.workspace_id, 3, false);
-  SELECT a.state INTO was FROM app.media_assets AS a
+  SELECT a.state, a.tags INTO was, held FROM app.media_assets AS a
     WHERE a.workspace_id = media_set_metadata.workspace_id AND a.id = media_set_metadata.asset_id FOR UPDATE;
   IF NOT FOUND OR was = 'deleted' THEN
     RAISE EXCEPTION 'media: refused' USING ERRCODE = '42501';
@@ -546,15 +550,22 @@ BEGIN
   IF was = 'rejected' AND media_set_metadata.in_library THEN
     RAISE EXCEPTION 'media_set_metadata: not_ready' USING ERRCODE = 'SH409';
   END IF;
+  kept := coalesce(media_set_metadata.tags, held);
+  IF media_set_metadata.add_tags IS NOT NULL THEN
+    SELECT coalesce(array_agg(t.tag ORDER BY t.first), '{}') INTO kept FROM (
+      SELECT u.tag, min(u.n) AS first FROM unnest(kept || media_set_metadata.add_tags) WITH ORDINALITY AS u (tag, n)
+        GROUP BY u.tag ORDER BY first LIMIT 32) AS t;
+  END IF;
   UPDATE app.media_assets AS a SET file_name = coalesce(media_set_metadata.file_name, a.file_name),
-      tags = coalesce(media_set_metadata.tags, a.tags), in_library = coalesce(media_set_metadata.in_library, a.in_library),
+      tags = kept, in_library = coalesce(media_set_metadata.in_library, a.in_library),
       unreferenced_since = CASE WHEN media_set_metadata.in_library THEN NULL ELSE a.unreferenced_since END
     WHERE a.workspace_id = media_set_metadata.workspace_id AND a.id = media_set_metadata.asset_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NOT kept <@ held;
 END
 $$;
 
-ALTER FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) OWNER TO shoutory_definer;
+ALTER FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.media_set_multipart(workspace_id uuid, asset_id uuid, upload_id text, digest bytea, byte_size bigint) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
@@ -875,8 +886,8 @@ GRANT ALL ON FUNCTION app.media_object_removed(workspace_id uuid, asset_id uuid)
 REVOKE ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) TO shoutory_app;

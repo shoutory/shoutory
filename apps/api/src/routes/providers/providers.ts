@@ -21,7 +21,7 @@ const needsInstanceHost = ({ manifest }: HealthProvider) => manifest.egressHostS
 // Accounts on servers a person names are found from the account typed, not from a host.
 const needsLoginHint = ({ manifest }: HealthProvider) => manifest.egressHostSource === "open";
 
-function composerLimits({ manifest }: HealthProvider) {
+export function composerLimits({ manifest }: HealthProvider) {
   const { textLength, textBytes, mediaMaxCount, hashtagMaxCount } = manifest.limits;
   return {
     ...(textLength && { text_length: textLength.value }),

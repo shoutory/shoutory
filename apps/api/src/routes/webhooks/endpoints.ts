@@ -20,7 +20,7 @@ import {
 import { sendWebhook } from "../../webhooks/send.js";
 import { secretsAt, signatureHeader } from "../../webhooks/sign.js";
 import { type App, type AppEnv, defineRoute } from "../define-route.js";
-import { callDefiner } from "../definer-refusal.js";
+import { callDefiner, definerRefusal } from "../definer-refusal.js";
 import { signedPageQuery } from "../input.js";
 import { expectedNumber } from "../posts/preconditions.js";
 import { spendSend } from "./spend.js";
@@ -493,7 +493,11 @@ function registerTest(app: App, deps: Deps, ipHmac: IpHmac): void {
     handler: async ({ c, scoped, params, clientAddress }) => {
       notAGrant(c);
       const opened = await scoped(true, async (tx, scope) => {
-        const endpoint = await openEndpoint(tx, deps.keys, scope.workspaceId, params.id, Date.now());
+        const endpoint = await openEndpoint(tx, deps.keys, scope.workspaceId, params.id, Date.now()).catch(
+          (error) => {
+            throw definerRefusal(error) ?? error;
+          },
+        );
         if (endpoint.state === "none") throw new Refusal("not_found", "no such endpoint");
         if (endpoint.state === "unusable") {
           throw new Refusal("conflict", "the saved secret cannot be used", {

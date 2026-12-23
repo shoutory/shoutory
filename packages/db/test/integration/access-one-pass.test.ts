@@ -42,7 +42,10 @@ const ONE_ROWS =
   "SELECT workspace_id, organization_id, role_key, role_name, permissions FROM app.resolve_workspace_access_one($1::uuid)";
 const WORKSPACE_ROWS = `
   SELECT w.id AS workspace_id, w.organization_id, w.name, w.slug, r.role_key, w.archived_at, w.avatar,
-         o.type AS organization_type, r.role_name, r.permissions
+         o.type AS organization_type, r.role_name, r.permissions,
+         EXISTS (SELECT 1 FROM app.workspace_members AS m
+             WHERE m.workspace_id = w.id AND m.user_id = $1 AND m.needs_approval)
+           AND NOT app.admin_codes() <@ r.permissions AS needs_approval
     FROM (${ORACLE}) AS r
     JOIN app.workspaces AS w ON w.id = r.workspace_id
     JOIN app.organizations AS o ON o.id = w.organization_id
@@ -131,6 +134,21 @@ async function plantEmptyHolder(admin: Client, ws: string): Promise<string> {
   return holder.id;
 }
 
+async function markedMembers(admin: Client, ws: string): Promise<[string, string][]> {
+  const editor = (await plantUser(admin, "marked-editor")).id;
+  await member(admin, ws, editor, "editor");
+  const ignored = (await plantUser(admin, "marked-admin")).id;
+  await member(admin, ws, ignored, "admin");
+  await admin.query(
+    "UPDATE app.workspace_members SET needs_approval = true WHERE user_id = ANY ($1::uuid[])",
+    [[editor, ignored]],
+  );
+  return [
+    ["marked editor", editor],
+    ["marked admin, whose mark is ignored", ignored],
+  ];
+}
+
 async function people(
   admin: Client,
   w1: string,
@@ -157,6 +175,7 @@ async function people(
   const archivedHolder = await plantHolder(admin, w2, archivedRole.key, "archived-role");
   await admin.query("UPDATE app.roles SET archived_at = now() WHERE id = $1", [archivedRole.id]);
   return [
+    ...(await markedMembers(admin, w1)),
     ["owner", U.owner],
     ["admin", U.admin],
     ["editor", U.editor],
@@ -329,6 +348,10 @@ describe("the workspace list", () => {
       const list = await asked(user, "SELECT * FROM app.my_workspaces(100, NULL)");
       expect({ title, rows: list }).toEqual({ title, rows: old });
     }
+    const marked = found.users.find(([title]) => title === "marked editor")?.[1] ?? "";
+    expect((await asked(marked, "SELECT needs_approval FROM app.my_workspaces(100, NULL)"))[0]).toEqual({
+      needs_approval: true,
+    });
   });
 });
 

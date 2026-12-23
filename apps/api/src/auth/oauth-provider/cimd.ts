@@ -67,16 +67,15 @@ function vettedFetch(
 const bucketGate =
   (deps: CimdDeps): Gate =>
   async (clientIdUrl) => {
-    if (clientIdUrl.length > CLIENT_ID_MAX) return false;
     const caller = currentCaller();
     if (caller === undefined) throw new Refusal("internal_error", "a document fetch has no caller");
-    const address = caller.address;
-    const host = new URL(clientIdUrl).hostname.toLowerCase();
-    return (
-      (await deps.throttle.tryTake("cimd_fetch_ip", ipSubject(address))) &&
-      (await deps.throttle.tryTake("cimd_fetch_host", host)) &&
-      (await deps.throttle.tryTake("cimd_fetch_global", "all"))
-    );
+    const allowed =
+      clientIdUrl.length <= CLIENT_ID_MAX &&
+      (await deps.throttle.tryTake("cimd_fetch_ip", ipSubject(caller.address))) &&
+      (await deps.throttle.tryTake("cimd_fetch_host", new URL(clientIdUrl).hostname.toLowerCase())) &&
+      (await deps.throttle.tryTake("cimd_fetch_global", "all"));
+    if (!allowed) await deps.audit.paced("cimd", "throttled");
+    return allowed;
   };
 
 export function cimdOptions(deps: CimdDeps): CimdOptions {

@@ -50,7 +50,8 @@ describe("the title of a post", () => {
     ["a line cut at the limit given", "a".repeat(200), 80, "a".repeat(80)],
     ["the same line cut at a longer limit", "a".repeat(200), 140, "a".repeat(140)],
     ["an emoji counted as one", "😀".repeat(100), 80, "😀".repeat(80)],
-    ["white space folded and trimmed", "  one\n\n two\tthree ", 80, "one two three"],
+    ["white space folded and trimmed", "  one  two\tthree ", 80, "one two three"],
+    ["only the first line that says something", "\n \n one\r\ntwo\nthree", 80, "one"],
     ["nothing to show", "   ", 80, "(no text)"],
     ["a value that is not text", 42, 80, "(no text)"],
   ])("%s", (_name, text, max, expected) => {

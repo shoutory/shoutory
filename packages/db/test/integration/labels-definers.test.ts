@@ -326,6 +326,37 @@ describe("attaching to a post and a campaign", () => {
   });
 });
 
+const ADD_LABELS = "SELECT app.post_labels_set($1, $2, $3::uuid[], true)";
+
+describe("adding labels to a post without removing any", () => {
+  it("keeps what two adds at once each brought, and an empty add removes nothing", async () => {
+    const post = await plantPost();
+    const [a, b] = [await plantLabel(), await plantLabel()];
+    const first = await openTx(db.pool("app"), EDITOR);
+    const second = await openTx(db.pool("app"), EDITOR);
+    const outcome = await holdThenRace(
+      rows,
+      first,
+      second,
+      (client, n) => client.query(ADD_LABELS, [WA, post, [n === 1 ? a : b]]),
+      3_000,
+    );
+    expect(outcome.secondError).toBeUndefined();
+    expect((await exec(EDITOR, ADD_LABELS, [WA, post, []])).error).toBeUndefined();
+    expect(await labelsOf(post)).toEqual([a, b].sort());
+  });
+
+  it("counts the labels already there towards the cap of ten", async () => {
+    const post = await plantPost();
+    const ids = [] as string[];
+    for (let at = 0; at < 11; at++) ids.push(await plantLabel());
+    await exec(EDITOR, SET_LABELS, [WA, post, ids.slice(0, 10)]);
+    const over = await exec(EDITOR, ADD_LABELS, [WA, post, ids.slice(10)]);
+    expect([over.error?.code, over.error?.message]).toEqual(["53400", "label: post_label_cap"]);
+    expect(await labelsOf(post)).toHaveLength(10);
+  });
+});
+
 describe("an attach that meets an archive in flight", () => {
   it("waits for the archive and is then refused as archived, never filed under an archived campaign", async () => {
     const [post, campaign] = [await plantPost(), await plantCampaign()];

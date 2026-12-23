@@ -406,7 +406,45 @@ describe("a resolution and its audit row", () => {
       },
     ]);
   });
+});
 
+describe("a resolution of a part that is already out", () => {
+  it("supersede of a part whose earlier send is proven makes nothing and says the post was already out", async () => {
+    const op = await plantOp({ author: user("writer").id });
+    await fx.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const earlier = await client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, state, effect,
+           last_actor, due_at, lateness_deadline, idempotency_marker, requested_by)
+         SELECT workspace_id, variant_id, channel_id, provider_id, queue, kind, 'superseded_after_unknown_outcome',
+           'possible', 'U', due_at, lateness_deadline, $2, requested_by FROM app.operations WHERE id = $1
+         RETURNING id, workspace_id`,
+        [op, `res-${randomUUID()}`],
+      );
+      await client.query(
+        `INSERT INTO app.operation_evidence (workspace_id, operation_id, part_index, kind, level, outcome_kind,
+           external_id, source) VALUES ($1, $2, 0, 'accepted', 'receipt', 'post', 'ext-late', 'fixture')`,
+        [earlier.rows[0].workspace_id, earlier.rows[0].id],
+      );
+      await client.query("COMMIT");
+    });
+
+    const done = await answer(
+      await post(user("owner"), routeA(ws, op), { kind: "supersede", ack_text: "send it again" }),
+    );
+
+    expect(done.data).toEqual({
+      operation_id: op,
+      kind: "supersede",
+      new_operation_id: null,
+      awaiting_approval: false,
+      already_published: true,
+    });
+  });
+});
+
+describe("a resolution and what it writes down", () => {
   it("no text of the person is in any log line or audit row", async () => {
     const op = await plantOp({ author: user("writer").id });
     const text = `canary-${randomUUID()}`;

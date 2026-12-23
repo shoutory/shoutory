@@ -921,13 +921,15 @@ CREATE FUNCTION app.approval_is_stale(p_ws uuid, p_kind text, p_version uuid, p_
 DECLARE
   prior text := current_setting('app.job_purpose', true);
   stale boolean;
+  -- A request over an agent's budget waits to publish, so it goes stale as one to publish does.
+  as_kind constant text := CASE WHEN p_kind = 'budget' THEN 'publish' ELSE p_kind END;
 BEGIN
   PERFORM set_config('app.job_purpose', 'approval_core', true);
   SELECT EXISTS (SELECT 1 FROM jsonb_each_text(p_fingerprints) AS f
       LEFT JOIN app.post_variants AS v ON v.workspace_id = p_ws AND v.id = f.key::uuid
-      WHERE v.id IS NULL OR (p_kind = 'publish' AND v.schedule_state <> 'needs_approval')
-        OR app.approval_fingerprint_for(p_ws, f.key::uuid, p_kind,
-          CASE WHEN p_kind = 'edit' THEN p_version END) IS DISTINCT FROM f.value) INTO stale;
+      WHERE v.id IS NULL OR (as_kind = 'publish' AND v.schedule_state <> 'needs_approval')
+        OR app.approval_fingerprint_for(p_ws, f.key::uuid, as_kind,
+          CASE WHEN as_kind = 'edit' THEN p_version END) IS DISTINCT FROM f.value) INTO stale;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN stale;
 END
@@ -1481,6 +1483,7 @@ BEGIN
     SELECT coalesce(array_agg(m.user_id ORDER BY m.user_id), '{}') INTO found
       FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
       WHERE m.workspace_id = p_ws AND m.status = 'active' AND app.approval_eligible(r.permissions)
+        AND NOT app.user_suspended(m.user_id)
         AND CASE p_step ->> 'kind'
           WHEN 'members' THEN m.user_id::text IN (SELECT jsonb_array_elements_text(p_step -> 'approvers'))
           WHEN 'owner_or_admin' THEN app.admin_codes() <@ r.permissions
@@ -1858,6 +1861,67 @@ END
 $$;
 
 ALTER FUNCTION app.approval_request_to_draft(p_ws uuid, p_request uuid) OWNER TO shoutory_definer;
+
+-- Gives back the queue slot of a post when the one target about to become a draft was what held it. A slot ranks with
+-- its post, so a caller takes it before it takes any grant.
+CREATE FUNCTION app.approval_release_slot(p_ws uuid, p_post uuid, p_variant uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  IF EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = p_variant
+      AND v.schedule_state IN ('scheduled', 'needs_approval')) THEN
+    PERFORM app.release_queue_slot(p_ws, p_post, ARRAY[p_variant]);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.approval_release_slot(p_ws uuid, p_post uuid, p_variant uuid) OWNER TO shoutory_definer;
+
+-- A target whose post turned out to be published stops waiting. Its request goes on for the other targets and is
+-- withdrawn only when nothing is left in it. The caller holds the requests, the post, the target and the grants.
+CREATE FUNCTION app.approval_withdraw_variant(p_ws uuid, p_post uuid, p_variant uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  r record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  FOR r IN
+    UPDATE app.approval_requests AS x SET variant_fingerprints = x.variant_fingerprints - p_variant::text,
+        updated_at = clock_timestamp()
+      WHERE x.workspace_id = p_ws AND x.post_id = p_post AND x.state = 'open' AND x.kind IN ('publish', 'budget')
+        AND x.variant_fingerprints ? p_variant::text
+      RETURNING x.id, x.variant_fingerprints = '{}'::jsonb AS emptied
+  LOOP
+    IF r.emptied THEN
+      UPDATE app.approval_requests AS x SET state = 'withdrawn', closed_reason = 'already_published'
+        WHERE x.workspace_id = p_ws AND x.id = r.id;
+      INSERT INTO app.outbox (workspace_id, type, payload)
+        VALUES (p_ws, 'approval.withdrawn',
+          jsonb_build_object('request_id', r.id, 'post_id', p_post, 'reason', 'already_published'));
+    END IF;
+  END LOOP;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = p_variant FOR NO KEY UPDATE;
+  PERFORM app.approval_release_slot(p_ws, p_post, p_variant);
+  UPDATE app.approval_grants AS g SET revoked_at = clock_timestamp(), revoke_reason = 'already_published'
+    WHERE g.workspace_id = p_ws AND g.variant_id = p_variant AND g.kind = 'publish' AND g.consumed_at IS NULL
+      AND g.revoked_at IS NULL;
+  IF EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = p_variant
+      AND v.schedule_state IN ('scheduled', 'needs_approval')) THEN
+    PERFORM app.approval_variants_to_draft(p_ws, p_post, ARRAY[p_variant]);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.approval_withdraw_variant(p_ws uuid, p_post uuid, p_variant uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.approval_unschedule_hold(p_ws uuid, p_locked uuid[]) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -4370,6 +4434,10 @@ REVOKE ALL ON FUNCTION app.approval_undo(p_ws uuid, p_request uuid, p_kind text,
 REVOKE ALL ON FUNCTION app.approval_undo_until(p_decided timestamp with time zone) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_variants_to_draft(p_ws uuid, p_post uuid, p_variants uuid[]) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.approval_release_slot(p_ws uuid, p_post uuid, p_variant uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.approval_withdraw_variant(p_ws uuid, p_post uuid, p_variant uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_request_to_draft(p_ws uuid, p_request uuid) FROM PUBLIC;
 

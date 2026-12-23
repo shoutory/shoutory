@@ -194,8 +194,11 @@ async function scheduleLifecycle(boss: PgBoss, deps: LifecycleDeps): Promise<voi
     [
       "erasure_apply",
       async () => {
-        await runErasures({ pool, storage, now: new Date(), logger });
-        await sweepLedger({ pool, storage, now: new Date(), logger });
+        try {
+          await runErasures({ pool, storage, now: new Date(), logger });
+        } finally {
+          await sweepLedger({ pool, storage, now: new Date(), logger });
+        }
       },
     ],
     ["purge", () => runPurgeJob({ pool, storage, now: new Date(), logger, revoke })],

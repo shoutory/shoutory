@@ -223,7 +223,30 @@ describe("media item tags and limits", () => {
     const [after] = await newest(1);
     expect([after?.id, after?.tags.toSorted()]).toEqual([asset?.id, ["blue", "red"]]);
   }, 60_000);
+});
 
+describe("media item tags past what a file holds", () => {
+  it("names the tags that did not fit on a file that holds as many as it can", async () => {
+    await newImage(25);
+    const draftTagged = (name: string, tags: string[]) =>
+      draft({ media_urls: [{ url: address(name), tags }] });
+    await withWorker(() => call(w, writer, "create_draft", draftTagged("full", ["had"])));
+    const [asset] = await newest(1);
+    const many = Array.from({ length: 31 }, (_, n) => `held-${n}`);
+    await w.fx.admin((c) =>
+      c.query("UPDATE app.media_assets SET tags = tags || $2::text[] WHERE id = $1", [asset?.id, many]),
+    );
+    const second = await withWorker(() =>
+      call(w, writer, "create_draft", draftTagged("again", ["had", "over"])),
+    );
+    expect([second.data?.outcome, second.data?.items]).toMatchObject([
+      "drafted",
+      [{ media_id: asset?.id, tags_left_out: ["over"] }],
+    ]);
+  }, 60_000);
+});
+
+describe("media item limits", () => {
   it("validates a post with a media_id for a key that only reads", async () => {
     await newImage(23);
     await withWorker(() =>

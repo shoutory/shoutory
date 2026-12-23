@@ -147,6 +147,8 @@ BEGIN
   IF NOT ok THEN
     RAISE EXCEPTION 'webhook_endpoint: refused' USING ERRCODE = '42501';
   END IF;
+  -- A webhook sends post events outside, so an agent with no policy, or one that may do nothing, changes none.
+  PERFORM app.agent_gate(p_ws, 'any');
   RETURN actor;
 END
 $$;

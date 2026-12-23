@@ -151,14 +151,14 @@ describe("the lifetime of the organization that made the session", () => {
   });
 });
 
-const sweep = (fetchWith: typeof fetch = sim.fetch) =>
+const sweep = (fetchWith: typeof fetch = sim.fetch, now: () => number = Date.now) =>
   sweepSsoSessions({
     pool: fx.db.pool("worker"),
     authPool: fx.db.pool("auth"),
     keys,
     fetch: fetchWith,
     logger: createLogger({ secrets: [REFRESH], stream: { write: () => undefined } }),
-    now: Date.now,
+    now,
   });
 
 type Planned = { status: number; body: Record<string, unknown> };
@@ -215,11 +215,23 @@ describe("the sweep of provider sessions", () => {
     expect(aliveAtAsk.sort()).toEqual([1, 2]);
   });
 
-  it("takes at most 20 sessions in a run, so the lease outlasts the worst case of two 10 second calls each", async () => {
+  it("checks every session that is due in one run, past the first claim of 20", async () => {
     const live = await companySession({ refresh: REFRESH });
     await moreSessions(live, 21);
     const result = await sweep();
-    expect(result.checked).toBe(20);
+    expect(result.checked).toBe(22);
+  });
+
+  it("claims no more once ten minutes have passed", async () => {
+    const live = await companySession({ refresh: REFRESH });
+    await moreSessions(live, 44);
+    let clock = Date.now();
+    const slow: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/token")) clock += 20_000;
+      return sim.fetch(input, init);
+    };
+    const result = await sweep(slow, () => clock);
+    expect(result.checked).toBe(40);
   });
 });
 

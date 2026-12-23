@@ -27,6 +27,57 @@ async function plantInvitation(fx: Fixture, email: string, invitedBy: string): P
   );
 }
 
+async function plantOrganizationInvitation(fx: Fixture, email: string, invitedBy: string): Promise<void> {
+  const organization = await seedOrganization(fx, invitedBy);
+  await fx.admin((client) =>
+    client.query(
+      `INSERT INTO app.organization_invitations (organization_id, email, org_role, token_hash, invited_by, expires_at)
+       VALUES ($1, $2, 'member', sha256(convert_to($2, 'UTF8')), $3, now() + interval '1 day')`,
+      [organization, email, invitedBy],
+    ),
+  );
+}
+
+const suspendedInviter = (fx: Fixture) =>
+  fx.admin(
+    async (client) =>
+      (
+        await client.query(
+          `INSERT INTO auth."user" (name, email, email_verified, suspended_at)
+           VALUES ('Gone', 'gate-gone-' || gen_random_uuid()::text || '@example.test', true, now()) RETURNING id`,
+        )
+      ).rows[0].id as string,
+  );
+
+async function plantInvitees(fx: Fixture, founder: string): Promise<void> {
+  await plantInvitation(fx, "gate-invited-1@example.test", founder);
+  await fx.admin((client) =>
+    client.query(
+      `INSERT INTO auth."user" (name, email, email_verified) VALUES ('Existing', 'gate-existing-1@example.test', true)`,
+    ),
+  );
+  await plantInvitation(fx, "gate-existing-1@example.test", founder);
+  await plantOrganizationInvitation(fx, "gate-org-1@example.test", founder);
+  await plantInvitation(fx, "gate-barred-1@example.test", await suspendedInviter(fx));
+  await plantOrganizationInvitation(fx, "gate-barred-2@example.test", await suspendedInviter(fx));
+}
+
+// [who signs up, their address (the founder's when empty), the accounts afterwards, the mail they get]
+const SIGN_UPS: [string, string, number, string][] = [
+  ["an uninvited new address", "gate-uninvited-1@example.test", 0, "signup_closed_notice"],
+  ["an invited new address", "gate-invited-1@example.test", 1, "verify_email"],
+  ["an existing uninvited account", "", 1, "signup_closed_notice"],
+  ["an address invited to an organization", "gate-org-1@example.test", 1, "verify_email"],
+  ["a workspace invitee of a suspended person", "gate-barred-1@example.test", 0, "signup_closed_notice"],
+  ["an organization invitee of a suspended person", "gate-barred-2@example.test", 0, "signup_closed_notice"],
+  [
+    "an invited address that already has an account",
+    "gate-existing-1@example.test",
+    1,
+    "existing_account_notice",
+  ],
+];
+
 describe("a closed instance", () => {
   let fx: Fixture;
   let founder: { id: string; cookie: string };
@@ -38,27 +89,11 @@ describe("a closed instance", () => {
     founderEmail = (
       await fx.admin((client) => client.query('SELECT email FROM auth."user" WHERE id = $1', [founder.id]))
     ).rows[0].email;
-    await plantInvitation(fx, "gate-invited-1@example.test", founder.id);
-    await fx.admin((client) =>
-      client.query(
-        `INSERT INTO auth."user" (name, email, email_verified) VALUES ('Existing', 'gate-existing-1@example.test', true)`,
-      ),
-    );
-    await plantInvitation(fx, "gate-existing-1@example.test", founder.id);
+    await plantInvitees(fx, founder.id);
   });
   afterAll(() => fx.close());
 
-  it.each([
-    ["an uninvited new address", "gate-uninvited-1@example.test", 0, "signup_closed_notice"],
-    ["an invited new address", "gate-invited-1@example.test", 1, "verify_email"],
-    ["an existing uninvited account", "", 1, "signup_closed_notice"],
-    [
-      "an invited address that already has an account",
-      "gate-existing-1@example.test",
-      1,
-      "existing_account_notice",
-    ],
-  ])(
+  it.each(SIGN_UPS)(
     "creates no user for an uninvited address, answers it exactly as an invited one and mails it in the request's language: %s",
     async (_title, address, userCount, template) => {
       const email = address === "" ? founderEmail : address;

@@ -2,7 +2,7 @@ import type { Scope } from "@shoutory/core/authz/scopes";
 import { z } from "zod";
 import { RESERVED_PREFIX } from "../routes/idempotency-key.js";
 import type { Call } from "./call.js";
-import { ToolFailure } from "./result.js";
+import { notFound, ToolFailure, UNNAMED_NEXT, WORKSPACE_NEXT } from "./result.js";
 
 const TOOL_NAMES = [
   "list_channels",
@@ -42,6 +42,8 @@ export interface ToolDef {
   readonly input: z.ZodObject;
   readonly output: z.ZodObject;
   readonly fileParams: readonly string[] | undefined;
+  /** For a write with no idempotency key: the tool that shows whether it was done. */
+  readonly shownBy: string | undefined;
   /** Checks the input, then runs the tool; the answer is the data of a success, a refusal throws a `ToolFailure`. */
   readonly invoke: (raw: unknown, call: Call) => Promise<Record<string, unknown>>;
 }
@@ -59,7 +61,19 @@ interface Spec<I extends z.ZodObject> {
   readonly fileParams?: readonly string[];
   readonly input: I;
   readonly output: z.ZodObject;
+  /** For a write that takes an id: what to call to find it, said when the id is not there. */
+  readonly findWith?: string;
+  readonly shownBy?: string;
   readonly run: (args: z.infer<I>, call: Call) => Promise<Record<string, unknown>>;
+}
+
+async function naming(findWith: string | undefined, run: () => Promise<Record<string, unknown>>) {
+  try {
+    return await run();
+  } catch (error) {
+    const unnamed = error instanceof ToolFailure && error.nextStep === UNNAMED_NEXT;
+    throw unnamed && findWith !== undefined ? notFound(findWith) : error;
+  }
 }
 
 const HINTS = {
@@ -95,6 +109,7 @@ export function tool<I extends z.ZodObject>(spec: Spec<I>): ToolDef {
     input: spec.input,
     output: spec.output,
     fileParams: spec.fileParams,
+    shownBy: spec.shownBy,
     invoke: async (raw, call) => {
       call.tool = spec.name;
       if (present(raw, "confirm")) {
@@ -105,21 +120,18 @@ export function tool<I extends z.ZodObject>(spec: Spec<I>): ToolDef {
         );
       }
       if (!workspaceFree && !present(raw, "workspace_id")) {
-        throw new ToolFailure(
-          "workspace_required",
-          "workspace_id is required.",
-          "Ask which workspace to use. list_channels needs one too; the person's workspace ids are in their Shoutory URLs.",
-        );
+        throw new ToolFailure("workspace_required", "workspace_id is required.", WORKSPACE_NEXT);
       }
       const parsed = spec.input.safeParse(raw ?? {});
       if (!parsed.success) throw invalid(parsed.error);
-      return spec.run(parsed.data as z.infer<I>, call);
+      return naming(spec.findWith, () => spec.run(parsed.data as z.infer<I>, call));
     },
   };
 }
 
 export const workspaceId = z.uuid().describe("The workspace to act in.");
 export const postId = z.uuid().describe("The post's id.");
+export const pageCursor = z.string().min(1).max(512).optional().describe("A next_cursor of the last page.");
 export const idempotencyKey = z
   .string()
   .min(1)

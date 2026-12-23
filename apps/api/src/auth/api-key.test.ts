@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { describe, expect, it } from "vitest";
 import { API_KEY_PATTERN, generateApiKey, keyDigest, parseApiKey } from "./api-key.js";
@@ -5,6 +6,14 @@ import { API_KEY_PATTERN, generateApiKey, keyDigest, parseApiKey } from "./api-k
 const sample = generateApiKey();
 const flip = (text: string, at: number): string =>
   `${text.slice(0, at)}${text[at] === "A" ? "B" : "A"}${text.slice(at + 1)}`;
+
+describe("the documented shape of a key", () => {
+  it("is the pattern the server checks, without its start and end marks", () => {
+    const docs = readFileSync(new URL("../../../../docs/developers/mcp.md", import.meta.url), "utf8");
+    const shown = /`(shy_[^`\n]*\{[^`\n]*)`/.exec(docs)?.[1];
+    expect(`^${shown}$`).toBe(API_KEY_PATTERN.source);
+  });
+});
 
 describe("parseApiKey", () => {
   it("returns the public id and the secret part of a generated key, and nothing of the checksum", () => {

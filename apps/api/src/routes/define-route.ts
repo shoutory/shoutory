@@ -218,7 +218,11 @@ export interface RouteSpec<
    * A JSON body the handler reads and checks itself from `c`, bounded by `maxBytes`, because its errors have a shape of
    * their own (dynamic client registration, RFC 7591). Only a public POST with no cookie, so `csrf` is `none`.
    */
-  readonly jsonBody?: { readonly maxBytes: number };
+  readonly jsonBody?: {
+    readonly maxBytes: number;
+    /** Runs before the refusal of a body over the bound, which the handler never sees. */
+    readonly onOversize?: (c: Context<AppEnv>) => Promise<void>;
+  };
   /**
    * The route is part of the public API: it appears in the generated document and its answer is `output` parsed, so a key
    * the schema does not name is dropped. Every other route is hidden from the document and keeps its `{data}` answer.
@@ -993,10 +997,17 @@ function middlewareOf(state: RouteState, spec: AnySpec): MiddlewareHandler[] {
     );
   }
   if (spec.jsonBody) {
+    const { maxBytes, onOversize } = spec.jsonBody;
     middleware.push(
       cancelUnreadBody(state.logger),
       requireJson,
-      bodyLimit({ maxSize: spec.jsonBody.maxBytes, onError: tooLarge }),
+      bodyLimit({
+        maxSize: maxBytes,
+        onError: async (c) => {
+          await onOversize?.(c as Context<AppEnv>);
+          return tooLarge();
+        },
+      }),
     );
   }
   if (spec.rawBody)

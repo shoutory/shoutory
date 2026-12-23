@@ -109,6 +109,31 @@ describe("replaying an outbox row creates no second notification for a user", ()
   });
 });
 
+describe("a failed send of a part that another send published", () => {
+  it("tells nobody, while the same failure without that send does", async () => {
+    const ws = await t.admin((client) => freshWorkspace(client));
+    const [alone, beside] = [await failedOperation(ws), await failedOperation(ws)];
+    await t.admin(async (client) => {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `INSERT INTO app.operations (workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, state,
+           effect, last_actor, due_at, lateness_deadline, idempotency_marker, requested_by)
+         SELECT workspace_id, variant_id, channel_id, provider_id, queue, kind, part_index, 'published', 'confirmed',
+           last_actor, due_at, lateness_deadline, $2, requested_by FROM app.operations WHERE id = $1`,
+        [beside.operation, randomUUID()],
+      );
+      await client.query("COMMIT");
+    });
+
+    const control = await fanOut("operation.failed", randomUUID(), ws, failed(alone.operation));
+    const answer = await fanOut("operation.failed", randomUUID(), ws, failed(beside.operation));
+
+    expect([control.rows[0]?.written, answer.rows[0]?.written]).toEqual([1, 0]);
+    expect(await forSubject(beside.operation)).toEqual([]);
+  });
+});
+
 const removeMember = (ws: string, user: string) =>
   t.admin((client) =>
     client.query("DELETE FROM app.workspace_members WHERE workspace_id = $1 AND user_id = $2", [ws, user]),

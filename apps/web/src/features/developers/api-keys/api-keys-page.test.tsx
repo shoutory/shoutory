@@ -38,6 +38,8 @@ interface Setup {
   rows?: () => ApiKeyRow[];
   create?: () => Response;
   role?: string;
+  /** What the server says of the step-up it wants. */
+  stepUp?: Record<string, string>;
 }
 type Call = { method: string; path: string; body: unknown };
 
@@ -65,7 +67,10 @@ function stubKeys(setup: Setup = {}) {
         return Promise.resolve(json({ data, meta: { next_cursor: null } }));
       }
       if (method === "POST") {
-        if (!verified) return Promise.resolve(refusal("step_up_required", 403, { method: "password" }));
+        if (!verified) {
+          const details = setup.stepUp ?? { method: "password" };
+          return Promise.resolve(refusal("step_up_required", 403, details));
+        }
         return Promise.resolve(
           (
             setup.create ??
@@ -99,6 +104,79 @@ async function makeKey() {
   await confirmPassword();
   await settle();
 }
+
+const showKey = async () => {
+  click(byId("key-show"));
+  await settle();
+};
+
+describe("a person with no password to confirm with", () => {
+  const press = async (details: Record<string, string>, locale: "en" | "ar") => {
+    stubKeys({ stepUp: details });
+    await openApp("/w/w1/settings/api-keys", locale);
+    click(byId("key-new"));
+    await settle();
+    type(document.querySelector<HTMLInputElement>('[data-testid="key-name"]') as HTMLInputElement, "CI");
+    click(byId("key-create"));
+    await settle();
+    return dialog()?.textContent ?? "";
+  };
+  const asked = () => document.querySelector('input[type="password"]');
+
+  it.each([
+    ["en", "You have no password yet. Set one to confirm this."],
+    ["ar", "ليست لديك كلمة مرور بعد. عيّن واحدة لتأكيد هذا الإجراء."],
+  ] as const)(
+    "is told in %s to set one, with the way there and no password dialog",
+    async (locale, words) => {
+      const text = await press({ method: "none" }, locale);
+      expect(text).toContain(words);
+      expect(text).not.toContain("Your password was not confirmed");
+      expect(dialog()?.querySelector('a[href="/forgot"]')).not.toBeNull();
+      expect(asked()).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      "en",
+      "You sign in through your company, so there is no password here to confirm with. Ask an Owner who signs in with a password to do this.",
+    ],
+    [
+      "ar",
+      "تسجّل الدخول عبر شركتك، فلا توجد كلمة مرور هنا للتأكيد بها. اطلب من مالك يدخل بكلمة مرور أن ينفّذ هذا الإجراء.",
+    ],
+  ] as const)("who signs in through the company is told so in %s, with no link", async (locale, words) => {
+    const text = await press({ method: "none", reset: "sso" }, locale);
+    expect(text).toContain(words);
+    expect(dialog()?.querySelector('a[href="/forgot"]')).toBeNull();
+    expect(asked()).toBeNull();
+  });
+});
+
+describe("the new key stays hidden until it is shown", () => {
+  const copied: string[] = [];
+  const clipboard = (writeText: (text: string) => Promise<void>) =>
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const shownText = () => byId("key-secret").textContent ?? "";
+
+  it("is masked, copies whole while masked, and Show and Hide change what is read", async () => {
+    stubKeys();
+    copied.length = 0;
+    clipboard(async (text) => void copied.push(text));
+    await open();
+    await makeKey();
+    expect(shownText()).not.toContain("secretsecret");
+    click(byId("key-copy"));
+    await settle();
+    expect(copied).toEqual([SECRET]);
+    expect(shownText()).not.toContain("secretsecret");
+    await showKey();
+    expect(shownText()).toBe(SECRET);
+    await showKey();
+    expect(shownText()).not.toContain("secretsecret");
+  });
+});
 
 describe("the list of keys", () => {
   it("shows a prefix, the state, the creator and the expiry, and never a secret", async () => {
@@ -149,6 +227,7 @@ describe("creating a key", () => {
     expect(post).toHaveLength(2);
     expect(post[1]?.path).toBe("/api/v1/organizations/o1/api-keys");
     expect(post[1]?.body).toMatchObject({ name: "CI deploy", scopes: ["posts:read"], workspace_ids: ["w1"] });
+    await showKey();
     expect(byId("key-secret").textContent).toBe(SECRET);
     expect(byId("key-done").getAttribute("aria-disabled")).toBe("true");
   });
@@ -163,6 +242,11 @@ describe("creating a key", () => {
         `[data-testid="key-scope-${scope}"] input`,
       ) as HTMLInputElement;
     expect(box("approvals:decide").checked).toBe(false);
+    expect(document.querySelector('[data-testid="key-limit"]')).toBeNull();
+    // Deleting is not writing: a key that only deletes publishes nothing.
+    click(box("posts:delete"));
+    await settle();
+    expect(box("posts:delete").checked).toBe(true);
     expect(document.querySelector('[data-testid="key-limit"]')).toBeNull();
     click(box("posts:schedule"));
     await settle();
@@ -195,6 +279,7 @@ describe("the key shown once", () => {
     stubKeys();
     await open();
     await makeKey();
+    await showKey();
     press(dialog() as HTMLElement, "Escape");
     await settle();
     expect(byId("key-secret").textContent).toBe(SECRET);

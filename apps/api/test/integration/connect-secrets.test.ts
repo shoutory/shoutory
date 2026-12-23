@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { type Aad, EnvelopeError, FORMAT_VERSION, open, SealedSecret } from "@shoutory/core/crypto";
 import { createAppPool } from "@shoutory/db/pool";
 import type {
@@ -363,7 +364,7 @@ async function startFlow(body: object = {}): Promise<string> {
   await refill("connect_start");
   const answer = await fx.request(`/api/v1/workspaces/${workspace}/connect/${OAUTH}/start`, {
     method: "POST",
-    headers: { cookie: admin.cookie },
+    headers: { cookie: admin.cookie, "idempotency-key": randomUUID() },
     body,
   });
   const url = new URL((await dataOf<{ authorize_url: string }>(answer)).authorize_url);
