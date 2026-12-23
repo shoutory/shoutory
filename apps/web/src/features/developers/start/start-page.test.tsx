@@ -41,6 +41,9 @@ describe("the developer start page", () => {
     "https://github.com/shoutory/shoutory/tree/main/packages/cli/skills/shoutory",
     "https://github.com/shoutory/shoutory/tree/main/integrations/claude-plugin",
     "https://github.com/shoutory/shoutory/tree/main/packages/provider-sdk",
+    "https://github.com/shoutory/shoutory/tree/main/packages/sdk-node",
+    "https://github.com/shoutory/shoutory/tree/main/packages/sdk-python",
+    "https://github.com/shoutory/shoutory/tree/main/integrations",
   ])("links %s", async (href) => {
     await open();
     expect(links()).toContain(href);

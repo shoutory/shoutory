@@ -1,0 +1,14 @@
+{
+  "headers": {
+    "authorization": "Bearer {{connection.apiKey}}",
+    "user-agent": "shoutory-make"
+  },
+  "log": {
+    "sanitize": ["request.headers.authorization"]
+  },
+  "response": {
+    "error": {
+      "message": "[{{statusCode}}] code {{body.error.code}}, request {{body.error.requestId}}"
+    }
+  }
+}

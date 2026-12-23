@@ -206,6 +206,9 @@ importers:
       knip:
         specifier: 6.44.1
         version: 6.44.1
+      pyright:
+        specifier: 1.1.414
+        version: 1.1.414
       size-limit:
         specifier: 14.3.0
         version: 14.3.0
@@ -553,6 +556,8 @@ importers:
       '@shoutory/testkit':
         specifier: workspace:*
         version: link:../../testkit
+
+  packages/sdk-node: {}
 
   packages/testkit:
     dependencies:
@@ -4136,6 +4141,11 @@ packages:
   pseudolocale@3.1.0:
     resolution: {integrity: sha512-jBidehQu5WO8zbFUod0ETJYoVPxZ0ixsdI9B8ilkE0eA+YTydxHA7ujNdU4YhTexD5yH5Griv9r5CuXx+nwFUA==}
     engines: {node: '>=24.0.0'}
+    hasBin: true
+
+  pyright@1.1.414:
+    resolution: {integrity: sha512-FPZZb51jepDX4eP7TEYDeNFtmE3WgwkkEcJpvH3/QmUSsj0EAy3LXu+xB4T/FWDejtsXlCfFr/rbWFjwuwuXww==}
+    engines: {node: '>=14.0.0'}
     hasBin: true
 
   qs@6.16.2:
@@ -7885,6 +7895,10 @@ snapshots:
   pseudolocale@3.1.0:
     dependencies:
       commander: 13.1.0
+
+  pyright@1.1.414:
+    optionalDependencies:
+      fsevents: 2.3.3
 
   qs@6.16.2:
     dependencies:

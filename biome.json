@@ -16,6 +16,11 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error"
+      },
       "suspicious": { "noConsole": "off", "noEmptyBlockStatements": "error" },
       "complexity": {
         "noUselessCatch": "error",

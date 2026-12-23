@@ -51,7 +51,7 @@ const channelOutput = z.object({
   token_expires_at: z.date().nullable(),
   disconnected_at: z.date().nullable(),
   reconnect_deadline: z.date().nullable(),
-  capability_epoch: z.number(),
+  capability_epoch: z.number().int(),
   actions: z.array(ACTION),
 });
 // What can be done to a channel in each state; `check` also needs a provider the registry holds and `reconnect` one with

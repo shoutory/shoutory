@@ -2,7 +2,7 @@ import { withKeyScope } from "@shoutory/db/context/scope";
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { argsFor, call, idemKey, keyFor, type McpWorld, startMcpWorld } from "../../support/mcp-world.js";
-import { bearer, errorOf, postsPath, send } from "../../support/public-posts-world.js";
+import { bearer, postsPath, send } from "../../support/public-posts-world.js";
 
 // The queue's one daily slot is two hours from now on the real clock, which the app and the database share. It is
 // past the dispatch margin, and the furthest slot listed stays inside the days ahead the database accepts.

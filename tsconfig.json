@@ -1,6 +1,8 @@
 {
   "files": [],
   "references": [
+    { "path": "packages/sdk-node" },
+    { "path": "packages/sdk-node/tsconfig.test.json" },
     { "path": "packages/cli" },
     { "path": "packages/cli/tsconfig.test.json" },
     { "path": "packages/core" },
@@ -24,6 +26,7 @@
     { "path": "apps/api" },
     { "path": "apps/api/tsconfig.test.json" },
     { "path": "apps/web" },
-    { "path": "apps/web/tsconfig.test.json" }
+    { "path": "apps/web/tsconfig.test.json" },
+    { "path": "integrations/n8n" }
   ]
 }

@@ -287,6 +287,59 @@ test("the e2e matrix lists exactly the shard names of the config, ci needs e2e a
   assert.match(upload.with.name, /matrix\.shard/, "the shards would overwrite each other's baselines");
 });
 
+test("the browser jobs check every cached system package before the install may use it", () => {
+  const { steps } = jobs.e2e;
+  const at = (find) => steps.findIndex(find);
+  const restore = at((step) => (step.uses ?? "").startsWith("actions/cache/restore@"));
+  const seed = at((step) => (step.run ?? "").startsWith("node scripts/apt-debs.mjs seed "));
+  const install = at((step) => step.run === "pnpm exec playwright install --with-deps chromium");
+  const keep = at((step) => (step.run ?? "").startsWith("node scripts/apt-debs.mjs save "));
+  const save = at((step) => (step.uses ?? "").startsWith("actions/cache/save@"));
+  assert.ok(restore >= 0 && restore < seed && seed < install, "restore, check, install");
+  assert.ok(install < keep && keep < save, "install, keep, save");
+  // apt takes an archived file on its size alone, so nothing may be restored straight into its folder.
+  assert.doesNotMatch(steps[restore].with.path, /apt\/archives/);
+  assert.ok(steps[restore].with.key.startsWith(steps[restore].with["restore-keys"]));
+  assert.deepEqual(
+    [steps[save].with.path, steps[save].with.key],
+    [steps[restore].with.path, steps[restore].with.key],
+  );
+});
+
+// The clauses a cache step's condition may be made of; any other clause fails the row that meets it.
+const CLAUSES = {
+  "!startsWith(github.ref, 'refs/tags/')": (run) => !run.ref.startsWith("refs/tags/"),
+  "github.event_name != 'pull_request'": (run) => run.event !== "pull_request",
+  "steps.debs-cache.outputs.cache-hit != 'true'": () => true,
+};
+const runsIn = (step, run) =>
+  (step.if ?? "")
+    .replace(/^\$\{\{ | \}\}$/g, "")
+    .split(" && ")
+    .every((clause) => {
+      assert.ok(CLAUSES[clause], `a clause nothing here reads: ${clause || "(no condition)"}`);
+      return CLAUSES[clause](run);
+    });
+
+// A workflow run from a pull request may write no cache; a release is published from a tagged commit's green run.
+for (const [title, run, restores, saves] of [
+  ["a pull request run saves no cache", { event: "pull_request", ref: "refs/pull/1/merge" }, true, false],
+  ["a tag run neither saves nor restores a cache", { event: "push", ref: "refs/tags/v1.0.0" }, false, false],
+  ["a run on main restores and saves", { event: "push", ref: "refs/heads/main" }, true, true],
+]) {
+  test(`the package cache: ${title}`, () => {
+    const found = (part) =>
+      jobs.e2e.steps.find((step) => (step.uses ?? "").startsWith(`actions/cache/${part}@`));
+    assert.ok(found("restore") && found("save"), "no restore and save steps");
+    assert.deepEqual([runsIn(found("restore"), run), runsIn(found("save"), run)], [restores, saves]);
+    const whole = Object.values(jobs).flatMap((job) => job.steps);
+    assert.ok(
+      !whole.some((step) => (step.uses ?? "").startsWith("actions/cache@")),
+      "a step that always saves",
+    );
+  });
+}
+
 test("the package manager is set up before node and no job restores a package cache", () => {
   for (const [id, job] of Object.entries(jobs)) {
     const uses = job.steps.map((step) => step.uses ?? "");

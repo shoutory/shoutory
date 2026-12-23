@@ -1,7 +1,7 @@
 import { type ReviewerSteps, reviewerSteps } from "@shoutory/core/approval/view-model";
 import type { Permission } from "@shoutory/core/authz";
 import { POST_STATUSES } from "@shoutory/core/board";
-import { draftSchema, settingsSchema } from "@shoutory/core/content";
+import { draftSchema, OBJECT_OR_NULL, settingsSchema } from "@shoutory/core/content";
 import { LABEL_LIMITS } from "@shoutory/core/content/labels";
 import type { TenantTx } from "@shoutory/db/context";
 import type { Context } from "hono";
@@ -79,7 +79,7 @@ const verdictOutput = z.object({
         z.object({
           code: z.string(),
           field: z.string(),
-          part_index: z.number().optional(),
+          part_index: z.number().int().optional(),
           limit: z.number().optional(),
           actual: z.number().optional(),
           fix_hint: z.string(),
@@ -88,8 +88,8 @@ const verdictOutput = z.object({
       counts: z.array(
         z.object({
           field: z.string(),
-          part_index: z.number().optional(),
-          counted_length: z.number(),
+          part_index: z.number().int().optional(),
+          counted_length: z.number().int(),
           limit: z.number().optional(),
         }),
       ),
@@ -235,8 +235,8 @@ const listedPost = z.object({
   current_version_id: z.string(),
   excerpt: nullableText,
   targets: z.array(listedTarget),
-  published_count: z.number(),
-  target_count: z.number(),
+  published_count: z.number().int(),
+  target_count: z.number().int(),
   labels: z.array(labelOutput),
 });
 
@@ -325,14 +325,13 @@ async function reviewersOf(tx: TenantTx, workspace: string): Promise<ReviewerSte
   return reviewers === null ? null : reviewerSteps.parse(reviewers);
 }
 
-const scalar = z.union([z.string(), z.number(), z.boolean()]).nullable();
 const operationOutput = z.object({
   id: z.string(),
   kind: z.string(),
   state: z.string(),
   effect: z.string(),
   reason_code: nullableText,
-  part_index: z.number(),
+  part_index: z.number().int(),
   resolutions: z.array(z.object({ kind: z.string(), step_up: z.boolean() })),
 });
 const TARGET_ACTION = z.enum([
@@ -362,24 +361,24 @@ const targetOutput = z.object({
   evidence: z
     .array(
       z.object({
-        kind: scalar,
-        level: scalar,
-        outcome_kind: scalar,
-        permalink: scalar,
-        observed_at: scalar,
+        kind: z.string(),
+        level: z.string(),
+        outcome_kind: nullableText,
+        permalink: nullableText,
+        observed_at: z.string(),
       }),
     )
     .optional(),
   attempts: z
     .array(
       z.object({
-        attempt_no: scalar,
-        step: scalar,
-        effect: scalar,
-        http_status: scalar,
-        error_class: scalar,
-        started_at: scalar,
-        finished_at: scalar,
+        attempt_no: z.number().int(),
+        step: z.string(),
+        effect: z.string(),
+        http_status: z.number().int().nullable(),
+        error_class: nullableText,
+        started_at: z.string(),
+        finished_at: nullableText,
       }),
     )
     .optional(),
@@ -397,10 +396,10 @@ const variantOutput = z.object({
   settings: settingsSchema,
   media: z.array(
     z.object({
-      position: z.number(),
+      position: z.number().int(),
       media_id: z.string(),
       alt_text: nullableText,
-      crop: settingsSchema.nullable(),
+      crop: settingsSchema.nullable().meta(OBJECT_OR_NULL),
     }),
   ),
 });
@@ -428,9 +427,9 @@ const postOutput = z.object({
   approval_reviewers: z
     .array(
       z.object({
-        step_no: z.number(),
+        step_no: z.number().int(),
         kind: z.enum(["members", "role", "portal"]),
-        min_approvals: z.number(),
+        min_approvals: z.number().int(),
         role_label: nullableText,
         names: z.array(z.string()),
       }),

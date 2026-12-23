@@ -1,0 +1,6 @@
+{
+  "include": ["src", "../../apps/api/test/sdk/flow.py"],
+  "extraPaths": ["src"],
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "strict"
+}

@@ -1,0 +1,27 @@
+{
+  "parameters": [
+    {
+      "name": "server",
+      "type": "text",
+      "label": "Server URL",
+      "required": true,
+      "help": "https://host with no path and no slash at the end",
+      "validate": {
+        "pattern": "^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?)$"
+      }
+    },
+    { "name": "apiKey", "type": "password", "label": "API key", "required": true },
+    { "name": "workspaceId", "type": "text", "label": "Workspace ID", "required": true }
+  ],
+  "api": {
+    "url": "{{parameters.server}}/api/v1/me",
+    "method": "GET",
+    "headers": { "authorization": "Bearer {{parameters.apiKey}}" },
+    "followRedirects": false,
+    "followAllRedirects": false,
+    "log": { "sanitize": ["request.headers.authorization"] },
+    "response": {
+      "error": { "message": "[{{statusCode}}] code {{body.error.code}}, request {{body.error.requestId}}" }
+    }
+  }
+}

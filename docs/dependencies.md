@@ -723,3 +723,21 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 - Published: v2.4.0 on 2026-11-12, more than 14 days before adoption.
 - Rejected: a hand-written load generator (the arrival-rate scheduling is the part a load test has to get right, and
   infrastructure is not reinvented). Other load tools were not evaluated.
+
+## pyright 1.1.414
+
+- Used for: the strict type check of the Python client and its flow program (a root development dependency; never
+  shipped). It runs on Node with its bundled type stubs and needs no Python.
+- Licence: MIT. Published 2026-09-09, more than 14 days before adoption. Its only dependency is the optional `fsevents`.
+- Advisories: none read at adoption (to be re-read at each upgrade).
+- Rejected: mypy (a second toolchain installed with pip, with its own pins and hashes); no check (the package ships
+  `py.typed`, so its types are part of what callers get).
+
+## flit_core 4.2.0 (a Python package, not an npm package)
+
+- Used for: building the wheel and the source archive of the Python client. Pinned with its hashes in
+  `packages/sdk-python/requirements.txt`, which the vulnerability scan reads; never shipped inside the package.
+- Licence: BSD-3-Clause. Published 2026-10-27, more than 14 days before adoption. It has no dependencies.
+- Advisories: none listed by the package index at adoption (to be re-read at each upgrade).
+- Rejected: `build` with a back end (three more tools to pin, while `flit_core` builds both files through its own build
+  interface); setuptools (far larger than a pure-Python package needs).

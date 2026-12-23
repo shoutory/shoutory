@@ -3,8 +3,8 @@
     ".": {
       "entry": ["scripts/*.mjs", "e2e/support/screens.ts", "e2e/fixtures/simulators-server.ts"],
       "project": ["scripts/**", "e2e/**"],
-      "ignoreDependencies": ["@commitlint/cli", "turbo", "web-vitals"],
-      "ignoreBinaries": ["openssl"]
+      "ignoreDependencies": ["@biomejs/biome", "@commitlint/cli", "turbo", "web-vitals"],
+      "ignoreBinaries": ["apt-cache", "openssl"]
     },
     "packages/testkit": {
       "entry": ["test/*/*.test.mjs", "scripts/*.mjs"],

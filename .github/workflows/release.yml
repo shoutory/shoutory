@@ -48,7 +48,8 @@ jobs:
           TAG: ${{ steps.release.outputs.tag_name }}
         run: gh workflow run release.yml --ref "$TAG"
       # One publish run per released package, on that package's own tag, core before the SDK that depends on it. The
-      # runs queue in this order (publish-packages.yml allows one at a time).
+      # runs queue in this order (publish-packages.yml allows one at a time). The Python package has its own workflow,
+      # because its registry binds the publisher to the file name.
       - name: start a publish run on each package tag
         if: ${{ steps.release.outputs.paths_released != '' && steps.release.outputs.paths_released != '[]' }}
         env:
@@ -57,10 +58,14 @@ jobs:
           OUTPUTS: ${{ toJSON(steps.release.outputs) }}
         run: |
           set -euo pipefail
-          for path in packages/core packages/provider-sdk packages/cli; do
+          for path in packages/core packages/provider-sdk packages/cli packages/sdk-node integrations/n8n packages/sdk-python; do
             jq -e --arg path "$path" '(.paths_released | fromjson) | index($path)' <<< "$OUTPUTS" > /dev/null || continue
             tag="$(jq -r --arg key "$path--tag_name" '.[$key]' <<< "$OUTPUTS")"
-            gh workflow run publish-packages.yml --ref "$tag"
+            if [ "$path" = packages/sdk-python ]; then
+              gh workflow run publish-python.yml --ref "$tag"
+            else
+              gh workflow run publish-packages.yml --ref "$tag"
+            fi
           done
 
   # The tag run starts right after the merge of the release pull request, while the commit's ci run may still be going.

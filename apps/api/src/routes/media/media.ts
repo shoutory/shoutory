@@ -126,7 +126,7 @@ const registerOutput = z.object({
       "x-amz-checksum-sha256": z.string().optional(),
     })
     .optional(),
-  part_size: z.number().optional(),
+  part_size: z.number().int().optional(),
 });
 
 // The answer carries a signed link, so none is stored: a repeat of the key is refused and the client registers again.

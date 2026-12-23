@@ -4,7 +4,6 @@ import {
   type RefObject,
   type SetStateAction,
   useCallback,
-  useEffect,
   useId,
   useRef,
   useState,

@@ -209,7 +209,6 @@ function ChangesNote({
 }
 
 function Decide({ view, onDecided }: { view: RequestView; onDecided: (notice: Notice) => void }) {
-  const { t } = useLingui();
   const [mode, setMode] = useState<"approve" | "changes" | null>(null);
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);

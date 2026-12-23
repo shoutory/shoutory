@@ -82,10 +82,10 @@ const mediumOutput = z.object({
   id: z.string(),
   file_name: z.string(),
   mime: z.string().nullable(),
-  byte_size: z.number().nullable(),
-  width: z.number().nullable(),
-  height: z.number().nullable(),
-  duration_ms: z.number().nullable(),
+  byte_size: z.number().int().nullable(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  duration_ms: z.number().int().nullable(),
   sha256: z.string().nullable(),
   state: z.enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"]),
   reject_reason: z.string().nullable(),
@@ -94,7 +94,7 @@ const mediumOutput = z.object({
   source: z.enum(["upload", "url_import", "ai", "editor"]),
   created_at: z.date(),
   derivatives: z.object({ thumb: z.string().optional(), stripped: z.string().optional() }),
-  post_count: z.number(),
+  post_count: z.number().int(),
   actions: z.array(z.enum(["edit", "delete"])),
 });
 

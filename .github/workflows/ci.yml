@@ -177,6 +177,77 @@ jobs:
           SHOUTORY_INTEGRATION_SHARD: ${{ matrix.shard }}/2
         run: pnpm verify --only integration
 
+  sdk:
+    name: sdk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read } # check out the repository
+    outputs: { placeholder: "${{ steps.verify.outputs.placeholder }}" }
+    # Throwaway values for a database that lives only as long as this job; never reuse them anywhere else.
+    env:
+      SHOUTORY_DATABASE_PASSWORD_OWNER: owner-ci-password
+      SHOUTORY_DATABASE_PASSWORD_APP: app-ci-password
+      SHOUTORY_DATABASE_PASSWORD_WORKER: worker-ci-password
+      SHOUTORY_DATABASE_PASSWORD_AUTH: auth-ci-password
+      SHOUTORY_DATABASE_PASSWORD_READONLY: readonly-ci-password
+      SHOUTORY_DATABASE_URL_OWNER: postgres://shoutory_owner:owner-ci-password@localhost:5432/shoutory
+      SHOUTORY_DATABASE_URL_APP: postgres://shoutory_app:app-ci-password@localhost:5432/shoutory
+      SHOUTORY_DATABASE_URL_WORKER: postgres://shoutory_worker:worker-ci-password@localhost:5432/shoutory
+      SHOUTORY_DATABASE_URL_AUTH: postgres://shoutory_auth:auth-ci-password@localhost:5432/shoutory
+      SHOUTORY_DATABASE_URL_READONLY: postgres://shoutory_readonly:readonly-ci-password@localhost:5432/shoutory
+    services:
+      postgres:
+        image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+        env:
+          POSTGRES_DB: shoutory
+          POSTGRES_PASSWORD: postgres-ci-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d shoutory"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.11.18" }
+      - run: pnpm install --frozen-lockfile
+      - name: create the database roles
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec -i
+          -e SHOUTORY_DATABASE_PASSWORD_OWNER -e SHOUTORY_DATABASE_PASSWORD_APP
+          -e SHOUTORY_DATABASE_PASSWORD_WORKER -e SHOUTORY_DATABASE_PASSWORD_AUTH
+          -e SHOUTORY_DATABASE_PASSWORD_READONLY
+          "$PG_ID" psql -U postgres -d shoutory -v ON_ERROR_STOP=1 < docker/postgres/init.sql
+      - id: verify
+        env:
+          SHOUTORY_TEST_ADMIN_URL: postgres://postgres:postgres-ci-password@localhost:5432/shoutory
+        run: pnpm verify --only sdk
+      - name: pack the Node client
+        run: |
+          set -euo pipefail
+          pnpm exec tsc -b packages/sdk-node
+          node scripts/stage-package.mjs sdk-node
+          cd .artifacts/stage/sdk-node
+          pnpm pack --pack-destination "$RUNNER_TEMP/tarball"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "22.12.0", package-manager-cache: false }
+      - name: require the installed tarball on the oldest supported Node
+        run: |
+          set -euo pipefail
+          # The package has no dependency, so unpacking the tarball is all an install does.
+          installed="$RUNNER_TEMP/consumer/node_modules/@shoutory/sdk-node"
+          mkdir -p "$installed"
+          tar -xzf "$RUNNER_TEMP"/tarball/*.tgz -C "$installed" --strip-components=1
+          cp packages/sdk-node/test/require.cjs "$RUNNER_TEMP/consumer/"
+          node "$RUNNER_TEMP/consumer/require.cjs"
+
   tests:
     name: tests
     runs-on: ubuntu-24.04
@@ -234,9 +305,31 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version-file: .nvmrc, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
+      # The system packages the browser needs are kept between runs: the Ubuntu mirror can take minutes for them. An older
+      # runner image's set is taken too, and only the files that still match the package index reach apt.
+      - id: debs
+        run: |
+          echo "prefix=apt-debs-$ImageOS-pw$(pnpm exec playwright --version | cut -d' ' -f2)-" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+      # A release is published only from a tagged commit whose run is green, so a tag run takes nothing from a cache.
+      - id: debs-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.debs.outputs.prefix }}${{ steps.debs.outputs.image }}
+          restore-keys: ${{ steps.debs.outputs.prefix }}
+      - run: node scripts/apt-debs.mjs seed "$HOME/apt-debs"
       # The browser build is the one the pinned Playwright package fixes; the stack builds its image from the digest-pinned
       # base images of the Dockerfile.
       - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/apt-debs.mjs save "$HOME/apt-debs"
+      # A pull request run writes no cache, whatever code it runs.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') && steps.debs-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.debs.outputs.prefix }}${{ steps.debs.outputs.image }}
       # The input and the shard reach Playwright only through the environment; the screenshots are written when the input
       # is true.
       - run: pnpm verify --only e2e
@@ -356,6 +449,7 @@ jobs:
       - unit
       - unit-chatham
       - integration
+      - sdk
       - tests
       - e2e
       - image-smoke

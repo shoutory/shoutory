@@ -1,0 +1,34 @@
+{
+  "label": "Create a Draft",
+  "type": "action",
+  "parameters": [
+    { "name": "channelId", "type": "text", "label": "Channel ID", "required": true },
+    { "name": "text", "type": "text", "label": "Text", "multiline": true, "required": true },
+    { "name": "repeatKey", "type": "text", "label": "Repeat key" }
+  ],
+  "api": {
+    "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/posts",
+    "method": "POST",
+    "headers": {
+      "idempotency-key": "{{sha256('create-draft|' + connection.workspaceId + '|' + ifempty(parameters.repeatKey; emptystring) + '|' + parameters.channelId + '|' + parameters.text)}}"
+    },
+    "body": {
+      "draft": {
+        "variants": [
+          {
+            "channel_id": "{{parameters.channelId}}",
+            "locale": null,
+            "post_type": "text",
+            "text": "{{parameters.text}}",
+            "parts": [],
+            "settings": {},
+            "media": []
+          }
+        ]
+      }
+    },
+    "followRedirects": false,
+    "followAllRedirects": false,
+    "response": { "output": "{{body.data}}" }
+  }
+}

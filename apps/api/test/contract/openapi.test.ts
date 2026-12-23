@@ -34,6 +34,7 @@ describe("the public API document", () => {
 // The document is built from an app with a storage driver, so the media routes are part of it, and it lists every
 // route the app serves as public API, with how a caller proves itself and the headers a route reads.
 type Operation = {
+  operationId?: string;
   parameters?: { in: string; name: string; required?: boolean }[];
   security?: Record<string, unknown>[];
   responses: Record<string, unknown>;
@@ -57,6 +58,13 @@ describe("what the document lists", () => {
         return !paths[path as string]?.[(method as string).toLowerCase()];
       });
     expect(missing).toEqual([]);
+  });
+
+  it("gives every operation a name of its own, which the SDKs use as the method name", () => {
+    const operations = Object.values(documented().paths).flatMap((path) => Object.values(path));
+    const names = operations.map((operation) => operation.operationId);
+    expect(names.filter((name) => !/^[a-z][A-Za-z]+$/.test(name ?? ""))).toEqual([]);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("lists the media routes", () => {
@@ -114,6 +122,71 @@ describe("the post answers of the public API", () => {
       documented?.content?.["application/json"].schema.properties.data.properties ?? {},
     );
     expect(names).toEqual(expect.arrayContaining(fields));
+  });
+});
+
+// What a generated client is typed from. Each row is a place where the document used to say less than the server does.
+const at = (path: string, method: string, trail: string): unknown => {
+  const operation = (documented().paths[path] as Record<string, unknown> | undefined)?.[method];
+  // `application/json` is one key, so its slash does not split.
+  return trail
+    .split(/(?<!application)\//)
+    .reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], operation);
+};
+
+describe("the types the public API document states", () => {
+  const post = "responses/200/content/application/json/schema/properties/data/properties";
+  const target = `${post}/targets/items/properties`;
+  const draft =
+    "requestBody/content/application/json/schema/properties/draft/properties/variants/items/properties";
+  const resume = "requestBody/content/application/json/schema/properties";
+  const text = { type: "string" };
+  const orNull = (type: string) => ({ type: [type, "null"] });
+  const READ = [`${POSTS}/{post_id}`, "get"] as const;
+
+  it.each([
+    ["evidence kind", `${target}/evidence/items/properties/kind`, text],
+    ["evidence permalink", `${target}/evidence/items/properties/permalink`, orNull("string")],
+    ["evidence outcome", `${target}/evidence/items/properties/outcome_kind`, orNull("string")],
+    ["attempt number", `${target}/attempts/items/properties/attempt_no`, { type: "integer" }],
+    ["attempt status", `${target}/attempts/items/properties/http_status`, orNull("integer")],
+    ["attempt end", `${target}/attempts/items/properties/finished_at`, orNull("string")],
+  ])("a read post states the type of its %s", (_name, trail, type) => {
+    expect(at(...READ, trail)).toMatchObject(type);
+  });
+
+  it("states what a variant's parts, settings and crop are", () => {
+    expect(at(POSTS, "post", `${draft}/parts`)).toMatchObject({
+      type: "array",
+      items: { type: "object", required: ["kind", "text"] },
+    });
+    expect(at(POSTS, "post", `${draft}/settings`)).toMatchObject({ type: "object" });
+    expect(at(POSTS, "post", `${draft}/media/items/properties/crop`)).toMatchObject(orNull("object"));
+  });
+
+  it("names only the channel in the body of a resume", () => {
+    expect(Object.keys(at(`${POSTS}/{post_id}/resume`, "post", resume) as object)).toEqual(["channel_id"]);
+  });
+
+  it("states the one reason a resume may give", () => {
+    const reason = at(`${POSTS}/{post_id}/resume`, "post", `${post}/reason`) as { enum: unknown[] };
+    expect(reason.enum).toContain("needs_approval");
+  });
+
+  it("states a page size as a whole number from 1 to 100", () => {
+    const parameters = at(POSTS, "get", "parameters") as { name: string; schema: unknown }[];
+    expect(parameters.find((one) => one.name === "limit")?.schema).toEqual({
+      type: "integer",
+      minimum: 1,
+      maximum: 100,
+      default: 20,
+    });
+  });
+
+  it("states the counts of a listed post as whole numbers", () => {
+    const item = "responses/200/content/application/json/schema/properties/data/items/properties";
+    expect(at(POSTS, "get", `${item}/target_count`)).toMatchObject({ type: "integer" });
+    expect(at(POSTS, "get", `${item}/published_count`)).toMatchObject({ type: "integer" });
   });
 });
 

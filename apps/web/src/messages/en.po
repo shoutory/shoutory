@@ -15389,8 +15389,20 @@ msgid "start.plugin"
 msgstr "The Claude Code plugin"
 
 #. js-lingui-explicit-id
+msgid "start.integrations"
+msgstr "n8n, Zapier, Make and GitHub Actions"
+
+#. js-lingui-explicit-id
 msgid "start.provider"
 msgstr "Write a provider for another network"
+
+#. js-lingui-explicit-id
+msgid "start.sdk.node"
+msgstr "The Node library"
+
+#. js-lingui-explicit-id
+msgid "start.sdk.python"
+msgstr "The Python library"
 
 #. js-lingui-explicit-id
 msgid "start.versions.title"

@@ -1,0 +1,20 @@
+{
+  "label": "Resume a Thread",
+  "type": "action",
+  "parameters": [
+    { "name": "postId", "type": "text", "label": "Post ID", "required": true },
+    { "name": "channelId", "type": "text", "label": "Channel ID", "required": true },
+    { "name": "repeatKey", "type": "text", "label": "Repeat key" }
+  ],
+  "api": {
+    "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/posts/{{encodeURL(parameters.postId)}}/resume",
+    "method": "POST",
+    "headers": {
+      "idempotency-key": "{{sha256('resume-thread|' + connection.workspaceId + '|' + ifempty(parameters.repeatKey; emptystring) + '|' + parameters.postId + '|' + parameters.channelId)}}"
+    },
+    "body": { "channel_id": "{{parameters.channelId}}" },
+    "followRedirects": false,
+    "followAllRedirects": false,
+    "response": { "output": "{{body.data}}" }
+  }
+}

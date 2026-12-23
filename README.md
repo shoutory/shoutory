@@ -10,6 +10,7 @@ This repository is the open core, licensed under AGPL-3.0-only.
 
 - Node.js 26.13.1 (see `.nvmrc`)
 - pnpm 12.17.0 (the `packageManager` field selects it)
+- Python 3.11 or later for `pnpm verify`; `SHOUTORY_PYTHON` names it when `python` on the path is not it
 
 ## Getting started
 
@@ -607,7 +608,8 @@ collector address; query strings and userinfo are removed from URL attributes be
 - `packages/testkit`: repository-wide contract tests and shared test helpers
 - `e2e`: browser tests
 - `docs/developers`: the pages for people and tools that call the API
-- `integrations`: plugins for AI apps
+- `integrations`: plugins for AI apps, the n8n, Zapier and Make apps and the GitHub Action
+- `packages/sdk-node` and `packages/sdk-python`: the client libraries of the public API
 
 ## Contributing and security
 

@@ -1,0 +1,42 @@
+{
+  "communication": {
+    "output": {
+      "id": "{{body.id}}",
+      "type": "{{body.type}}",
+      "kind": "{{body.data.kind}}",
+      "post_id": "{{body.data.post_id}}",
+      "operation_id": "{{body.data.operation_id}}"
+    }
+  },
+  "attach": {
+    "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/webhook-endpoints",
+    "method": "POST",
+    "headers": {
+      "idempotency-key": "{{sha256('webhook.create|' + connection.workspaceId + '|' + webhook.url)}}"
+    },
+    "body": { "url": "{{webhook.url}}", "event_types": ["operation.failed"] },
+    "followRedirects": false,
+    "followAllRedirects": false,
+    "log": { "sanitize": ["request.headers.authorization", "response.body.data.secret"] },
+    "response": { "data": { "externalHookId": "{{body.data.id}}" } }
+  },
+  "detach": [
+    {
+      "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/webhook-endpoints/{{webhook.externalHookId}}",
+      "method": "GET",
+      "followRedirects": false,
+      "followAllRedirects": false,
+      "response": { "temp": { "version": "{{body.data.version}}" } }
+    },
+    {
+      "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/webhook-endpoints/{{webhook.externalHookId}}",
+      "method": "DELETE",
+      "headers": {
+        "if-match": "\"{{temp.version}}\"",
+        "idempotency-key": "{{sha256('webhook.delete|' + webhook.externalHookId + '|' + temp.version)}}"
+      },
+      "followRedirects": false,
+      "followAllRedirects": false
+    }
+  ]
+}

@@ -12,6 +12,14 @@
     },
     "packages/core": { "component": "core", "include-component-in-tag": true },
     "packages/provider-sdk": { "component": "provider-sdk", "include-component-in-tag": true },
-    "packages/cli": { "component": "cli", "include-component-in-tag": true }
+    "packages/cli": { "component": "cli", "include-component-in-tag": true },
+    "packages/sdk-node": { "component": "sdk-node", "include-component-in-tag": true },
+    "integrations/n8n": { "component": "n8n", "include-component-in-tag": true },
+    "packages/sdk-python": {
+      "component": "sdk-python",
+      "include-component-in-tag": true,
+      "release-type": "python",
+      "extra-files": ["src/shoutory/_version.py"]
+    }
   }
 }

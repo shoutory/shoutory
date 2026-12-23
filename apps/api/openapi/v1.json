@@ -138,6 +138,7 @@
   "paths": {
     "/api/v1/me": {
       "get": {
+        "operationId": "getMe",
         "parameters": [],
         "responses": {
           "200": {
@@ -341,6 +342,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/agent-budget": {
       "get": {
+        "operationId": "getAgentBudget",
         "parameters": [
           {
             "in": "path",
@@ -514,6 +516,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/approval-requests/{request_id}/decide": {
       "post": {
+        "operationId": "decideApprovalRequest",
         "parameters": [
           {
             "in": "path",
@@ -721,6 +724,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/channels": {
       "get": {
+        "operationId": "listChannels",
         "parameters": [
           {
             "in": "path",
@@ -746,8 +750,9 @@
             "required": false,
             "schema": {
               "default": 20,
-              "pattern": "^\\d{1,3}$",
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -783,7 +788,7 @@
                             "type": ["string", "null"]
                           },
                           "capability_epoch": {
-                            "type": "number"
+                            "type": "integer"
                           },
                           "connection_state": {
                             "enum": [
@@ -1019,6 +1024,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/channels/{channel_id}": {
       "get": {
+        "operationId": "getChannel",
         "parameters": [
           {
             "in": "path",
@@ -1070,7 +1076,7 @@
                           "type": ["string", "null"]
                         },
                         "capability_epoch": {
-                          "type": "number"
+                          "type": "integer"
                         },
                         "connection_state": {
                           "enum": [
@@ -1277,6 +1283,7 @@
         ]
       },
       "patch": {
+        "operationId": "updateChannel",
         "parameters": [
           {
             "in": "path",
@@ -1347,7 +1354,7 @@
                           "type": ["string", "null"]
                         },
                         "capability_epoch": {
-                          "type": "number"
+                          "type": "integer"
                         },
                         "connection_state": {
                           "enum": [
@@ -1556,6 +1563,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/media": {
       "post": {
+        "operationId": "createMedia",
         "parameters": [
           {
             "in": "path",
@@ -1638,7 +1646,7 @@
                           "type": "string"
                         },
                         "part_size": {
-                          "type": "number"
+                          "type": "integer"
                         },
                         "url": {
                           "type": "string"
@@ -1785,6 +1793,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/media/{media_id}": {
       "get": {
+        "operationId": "getMedia",
         "parameters": [
           {
             "in": "path",
@@ -1821,7 +1830,7 @@
                           "type": "array"
                         },
                         "byte_size": {
-                          "type": ["number", "null"]
+                          "type": ["integer", "null"]
                         },
                         "created_at": {
                           "format": "date-time",
@@ -1839,13 +1848,13 @@
                           "type": "object"
                         },
                         "duration_ms": {
-                          "type": ["number", "null"]
+                          "type": ["integer", "null"]
                         },
                         "file_name": {
                           "type": "string"
                         },
                         "height": {
-                          "type": ["number", "null"]
+                          "type": ["integer", "null"]
                         },
                         "id": {
                           "type": "string"
@@ -1857,7 +1866,7 @@
                           "type": ["string", "null"]
                         },
                         "post_count": {
-                          "type": "number"
+                          "type": "integer"
                         },
                         "reject_reason": {
                           "type": ["string", "null"]
@@ -1887,7 +1896,7 @@
                           "type": "array"
                         },
                         "width": {
-                          "type": ["number", "null"]
+                          "type": ["integer", "null"]
                         }
                       },
                       "required": [
@@ -2049,6 +2058,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/media/{media_id}/complete": {
       "post": {
+        "operationId": "completeMedia",
         "parameters": [
           {
             "in": "path",
@@ -2233,6 +2243,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/media/{media_id}/original": {
       "put": {
+        "operationId": "uploadMediaOriginal",
         "parameters": [
           {
             "in": "path",
@@ -2253,6 +2264,17 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -2406,6 +2428,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/media/{media_id}/parts": {
       "get": {
+        "operationId": "listMediaParts",
         "parameters": [
           {
             "in": "path",
@@ -2435,19 +2458,19 @@
                     "data": {
                       "properties": {
                         "part_count": {
-                          "type": "number"
+                          "type": "integer"
                         },
                         "part_size": {
-                          "type": "number"
+                          "type": "integer"
                         },
                         "parts": {
                           "items": {
                             "properties": {
                               "number": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "size": {
-                                "type": "number"
+                                "type": "integer"
                               }
                             },
                             "required": ["number", "size"],
@@ -2595,6 +2618,7 @@
         ]
       },
       "post": {
+        "operationId": "createMediaPartUrls",
         "parameters": [
           {
             "in": "path",
@@ -2673,7 +2697,7 @@
                                 "type": "object"
                               },
                               "number": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "url": {
                                 "type": "string"
@@ -2826,6 +2850,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/media/{media_id}/parts/{number}": {
       "put": {
+        "operationId": "uploadMediaPart",
         "parameters": [
           {
             "in": "path",
@@ -2855,6 +2880,17 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -2864,7 +2900,7 @@
                     "data": {
                       "properties": {
                         "number": {
-                          "type": "number"
+                          "type": "integer"
                         }
                       },
                       "required": ["number"],
@@ -3008,6 +3044,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts": {
       "get": {
+        "operationId": "listPosts",
         "parameters": [
           {
             "in": "path",
@@ -3033,8 +3070,9 @@
             "required": false,
             "schema": {
               "default": 20,
-              "pattern": "^\\d{1,3}$",
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -3136,7 +3174,7 @@
                             "type": "array"
                           },
                           "published_count": {
-                            "type": "number"
+                            "type": "integer"
                           },
                           "state": {
                             "enum": [
@@ -3173,7 +3211,7 @@
                             "type": "string"
                           },
                           "target_count": {
-                            "type": "number"
+                            "type": "integer"
                           },
                           "targets": {
                             "items": {
@@ -3401,6 +3439,7 @@
         ]
       },
       "post": {
+        "operationId": "createPost",
         "parameters": [
           {
             "in": "path",
@@ -3447,7 +3486,9 @@
                                   "alt_text": {
                                     "type": ["string", "null"]
                                   },
-                                  "crop": {},
+                                  "crop": {
+                                    "type": ["object", "null"]
+                                  },
                                   "media_id": {
                                     "format": "uuid",
                                     "type": "string"
@@ -3459,7 +3500,23 @@
                               "maxItems": 32,
                               "type": "array"
                             },
-                            "parts": {},
+                            "parts": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "enum": ["thread_reply", "first_comment"],
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "text"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
                             "post_type": {
                               "enum": [
                                 "text",
@@ -3475,7 +3532,9 @@
                               ],
                               "type": "string"
                             },
-                            "settings": {},
+                            "settings": {
+                              "type": "object"
+                            },
                             "text": {
                               "type": "string"
                             }
@@ -3679,6 +3738,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/validate": {
       "post": {
+        "operationId": "validatePost",
         "parameters": [
           {
             "in": "path",
@@ -3717,7 +3777,9 @@
                                   "alt_text": {
                                     "type": ["string", "null"]
                                   },
-                                  "crop": {},
+                                  "crop": {
+                                    "type": ["object", "null"]
+                                  },
                                   "media_id": {
                                     "format": "uuid",
                                     "type": "string"
@@ -3729,7 +3791,23 @@
                               "maxItems": 32,
                               "type": "array"
                             },
-                            "parts": {},
+                            "parts": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "enum": ["thread_reply", "first_comment"],
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "text"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
                             "post_type": {
                               "enum": [
                                 "text",
@@ -3745,7 +3823,9 @@
                               ],
                               "type": "string"
                             },
-                            "settings": {},
+                            "settings": {
+                              "type": "object"
+                            },
                             "text": {
                               "type": "string"
                             }
@@ -3794,7 +3874,7 @@
                                 "items": {
                                   "properties": {
                                     "counted_length": {
-                                      "type": "number"
+                                      "type": "integer"
                                     },
                                     "field": {
                                       "type": "string"
@@ -3803,7 +3883,7 @@
                                       "type": "number"
                                     },
                                     "part_index": {
-                                      "type": "number"
+                                      "type": "integer"
                                     }
                                   },
                                   "required": ["field", "counted_length"],
@@ -3830,7 +3910,7 @@
                                       "type": "number"
                                     },
                                     "part_index": {
-                                      "type": "number"
+                                      "type": "integer"
                                     }
                                   },
                                   "required": ["code", "field", "fix_hint"],
@@ -3992,6 +4072,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}": {
       "delete": {
+        "operationId": "deletePost",
         "parameters": [
           {
             "in": "path",
@@ -4234,6 +4315,7 @@
         ]
       },
       "get": {
+        "operationId": "getPost",
         "parameters": [
           {
             "in": "path",
@@ -4340,7 +4422,7 @@
                                 "type": "string"
                               },
                               "min_approvals": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "names": {
                                 "items": {
@@ -4352,7 +4434,7 @@
                                 "type": ["string", "null"]
                               },
                               "step_no": {
-                                "type": "number"
+                                "type": "integer"
                               }
                             },
                             "required": ["step_no", "kind", "min_approvals", "role_label", "names"],
@@ -4478,116 +4560,25 @@
                                 "items": {
                                   "properties": {
                                     "attempt_no": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "integer"
                                     },
                                     "effect": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string"
                                     },
                                     "error_class": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": ["string", "null"]
                                     },
                                     "finished_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": ["string", "null"]
                                     },
                                     "http_status": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": ["integer", "null"]
                                     },
                                     "started_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string"
                                     },
                                     "step": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string"
                                     }
                                   },
                                   "required": [
@@ -4625,84 +4616,19 @@
                                 "items": {
                                   "properties": {
                                     "kind": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string"
                                     },
                                     "level": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string"
                                     },
                                     "observed_at": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": "string"
                                     },
                                     "outcome_kind": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": ["string", "null"]
                                     },
                                     "permalink": {
-                                      "anyOf": [
-                                        {
-                                          "type": "string"
-                                        },
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "boolean"
-                                        },
-                                        {
-                                          "type": "null"
-                                        }
-                                      ]
+                                      "type": ["string", "null"]
                                     }
                                   },
                                   "required": ["kind", "level", "outcome_kind", "permalink", "observed_at"],
@@ -4731,7 +4657,7 @@
                                     "type": "string"
                                   },
                                   "part_index": {
-                                    "type": "number"
+                                    "type": "integer"
                                   },
                                   "reason_code": {
                                     "type": ["string", "null"]
@@ -4775,7 +4701,9 @@
                               "schedule_state": {
                                 "type": "string"
                               },
-                              "settings": {},
+                              "settings": {
+                                "type": "object"
+                              },
                               "variant_id": {
                                 "type": "string"
                               }
@@ -4824,12 +4752,14 @@
                                     "alt_text": {
                                       "type": ["string", "null"]
                                     },
-                                    "crop": {},
+                                    "crop": {
+                                      "type": ["object", "null"]
+                                    },
                                     "media_id": {
                                       "type": "string"
                                     },
                                     "position": {
-                                      "type": "number"
+                                      "type": "integer"
                                     }
                                   },
                                   "required": ["position", "media_id", "alt_text", "crop"],
@@ -4855,7 +4785,9 @@
                               "post_type": {
                                 "type": "string"
                               },
-                              "settings": {},
+                              "settings": {
+                                "type": "object"
+                              },
                               "text": {
                                 "type": "string"
                               }
@@ -5033,6 +4965,7 @@
         ]
       },
       "patch": {
+        "operationId": "updatePost",
         "parameters": [
           {
             "in": "path",
@@ -5088,7 +5021,9 @@
                                   "alt_text": {
                                     "type": ["string", "null"]
                                   },
-                                  "crop": {},
+                                  "crop": {
+                                    "type": ["object", "null"]
+                                  },
                                   "media_id": {
                                     "format": "uuid",
                                     "type": "string"
@@ -5100,7 +5035,23 @@
                               "maxItems": 32,
                               "type": "array"
                             },
-                            "parts": {},
+                            "parts": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "enum": ["thread_reply", "first_comment"],
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["kind", "text"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
                             "post_type": {
                               "enum": [
                                 "text",
@@ -5116,7 +5067,9 @@
                               ],
                               "type": "string"
                             },
-                            "settings": {},
+                            "settings": {
+                              "type": "object"
+                            },
                             "text": {
                               "type": "string"
                             }
@@ -5309,6 +5262,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}/publish": {
       "post": {
+        "operationId": "publishPost",
         "parameters": [
           {
             "in": "path",
@@ -5407,7 +5361,7 @@
                           "items": {
                             "properties": {
                               "count": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "reason": {
                                 "enum": ["shortener_failed"],
@@ -5564,6 +5518,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}/resume": {
       "post": {
+        "operationId": "resumeThread",
         "parameters": [
           {
             "in": "path",
@@ -5601,17 +5556,7 @@
                   "channel_id": {
                     "format": "uuid",
                     "type": "string"
-                  },
-                  "draft": {},
-                  "due_tz": {},
-                  "local_due": {},
-                  "media": {},
-                  "parts": {},
-                  "post_type": {},
-                  "schedule": {},
-                  "settings": {},
-                  "text": {},
-                  "variants": {}
+                  }
                 },
                 "required": ["channel_id"],
                 "type": "object"
@@ -5636,7 +5581,7 @@
                           "type": "string"
                         },
                         "reason": {
-                          "enum": ["needs_approval"],
+                          "enum": ["needs_approval", null],
                           "type": ["string", "null"]
                         },
                         "state": {
@@ -5663,7 +5608,7 @@
                                 "type": ["string", "null"]
                               },
                               "next_part_index": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "variant_id": {
                                 "type": "string"
@@ -5701,7 +5646,7 @@
                           "type": "string"
                         },
                         "reason": {
-                          "enum": ["needs_approval"],
+                          "enum": ["needs_approval", null],
                           "type": ["string", "null"]
                         },
                         "state": {
@@ -5728,7 +5673,7 @@
                                 "type": ["string", "null"]
                               },
                               "next_part_index": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "variant_id": {
                                 "type": "string"
@@ -5881,6 +5826,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}/schedule": {
       "post": {
+        "operationId": "schedulePost",
         "parameters": [
           {
             "in": "path",
@@ -6005,7 +5951,7 @@
                           "items": {
                             "properties": {
                               "count": {
-                                "type": "number"
+                                "type": "integer"
                               },
                               "reason": {
                                 "enum": ["shortener_failed"],
@@ -6172,6 +6118,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/posts/{post_id}/unschedule": {
       "post": {
+        "operationId": "unschedulePost",
         "parameters": [
           {
             "in": "path",
@@ -6398,6 +6345,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/request-log": {
       "get": {
+        "operationId": "listRequests",
         "parameters": [
           {
             "in": "path",
@@ -6423,8 +6371,9 @@
             "required": false,
             "schema": {
               "default": 20,
-              "pattern": "^\\d{1,3}$",
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           {
@@ -6666,6 +6615,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-endpoints": {
       "get": {
+        "operationId": "listWebhookEndpoints",
         "parameters": [
           {
             "in": "path",
@@ -6691,8 +6641,9 @@
             "required": false,
             "schema": {
               "default": 20,
-              "pattern": "^\\d{1,3}$",
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -6913,6 +6864,7 @@
         ]
       },
       "post": {
+        "operationId": "createWebhookEndpoint",
         "parameters": [
           {
             "in": "path",
@@ -7187,6 +7139,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-endpoints/{id}": {
       "delete": {
+        "operationId": "deleteWebhookEndpoint",
         "parameters": [
           {
             "in": "path",
@@ -7374,6 +7327,7 @@
         ]
       },
       "get": {
+        "operationId": "getWebhookEndpoint",
         "parameters": [
           {
             "in": "path",
@@ -7599,6 +7553,7 @@
         ]
       },
       "patch": {
+        "operationId": "updateWebhookEndpoint",
         "parameters": [
           {
             "in": "path",
@@ -7892,6 +7847,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-endpoints/{id}/deliveries": {
       "get": {
+        "operationId": "listWebhookDeliveries",
         "parameters": [
           {
             "in": "path",
@@ -7926,8 +7882,9 @@
             "required": false,
             "schema": {
               "default": 20,
-              "pattern": "^\\d{1,3}$",
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -8143,6 +8100,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-endpoints/{id}/deliveries/{delivery_id}/redeliver": {
       "post": {
+        "operationId": "redeliverWebhook",
         "parameters": [
           {
             "in": "path",
@@ -8392,6 +8350,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-endpoints/{id}/rotate-secret": {
       "post": {
+        "operationId": "rotateWebhookSecret",
         "parameters": [
           {
             "in": "path",
@@ -8637,6 +8596,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-endpoints/{id}/test": {
       "post": {
+        "operationId": "testWebhookEndpoint",
         "parameters": [
           {
             "in": "path",
@@ -8837,6 +8797,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/webhook-event-types": {
       "get": {
+        "operationId": "listWebhookEventTypes",
         "parameters": [
           {
             "in": "path",
@@ -8862,8 +8823,9 @@
             "required": false,
             "schema": {
               "default": 20,
-              "pattern": "^\\d{1,3}$",
-              "type": "string"
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],

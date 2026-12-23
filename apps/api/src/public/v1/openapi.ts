@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { type App, registeredRoutes } from "../../routes/define-route.js";
 import { errorEnvelope } from "./envelope.js";
+import { OPERATION_NAMES } from "./operation-names.js";
+import { RAW_BODY_PATHS } from "./route-rules.js";
 
 type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
@@ -16,17 +18,29 @@ function errorSchema(): Json {
 }
 
 interface Operation {
+  operationId?: string | undefined;
   parameters?: Json[];
+  requestBody?: Json;
   security?: Json[];
 }
 
-// What the route types know and the generated schema does not: how a caller proves itself and the headers a route reads.
+// A file goes up as its bytes, which no schema of the route states.
+const BYTES: Json = {
+  required: true,
+  content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+};
+
+// What the route types know and the generated schema does not: the operation's name, how a caller proves itself, the
+// headers a route reads and a body of bytes.
 function describeCalls(app: App, document: Document & { paths?: Record<string, Record<string, Operation>> }) {
   for (const route of registeredRoutes(app)) {
     const operation = route.publicApi
       ? document.paths?.[route.documentPath]?.[route.method.toLowerCase()]
       : undefined;
     if (!operation) continue;
+    operation.operationId = OPERATION_NAMES.get(`${route.method.toLowerCase()} ${route.documentPath}`);
+    if (route.method.toLowerCase() === "put" && RAW_BODY_PATHS.has(route.documentPath))
+      operation.requestBody = BYTES;
     const headers = route.headers.map((name) => ({
       name,
       in: "header",
@@ -38,6 +52,17 @@ function describeCalls(app: App, document: Document & { paths?: Record<string, R
   }
 }
 
+const isRefused = (value: Json): boolean =>
+  typeof value === "object" && value !== null && "x-refused" in value;
+
+/** The value without any field a route names only to refuse it. */
+function withoutRefused(value: Json): Json {
+  if (Array.isArray(value)) return value.map(withoutRefused);
+  if (typeof value !== "object" || value === null) return value;
+  const kept = Object.entries(value).filter(([, inner]) => !isRefused(inner as Json));
+  return Object.fromEntries(kept.map(([key, inner]) => [key, withoutRefused(inner as Json)]));
+}
+
 /** The document of every route flagged publicApi; a route that is not flagged is hidden and never appears. */
 export function openApiDocument(app: App): Json {
   const document = JSON.parse(
@@ -46,6 +71,7 @@ export function openApiDocument(app: App): Json {
     ),
   ) as Document;
   describeCalls(app, document);
+  document.paths = withoutRefused(document.paths as Json);
   const schemas = { ...document.components?.schemas, Error: errorSchema() };
   const securitySchemes = { bearer: { type: "http", scheme: "bearer" } };
   return { ...document, components: { ...document.components, schemas, securitySchemes } } as Json;

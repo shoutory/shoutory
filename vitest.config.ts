@@ -118,6 +118,8 @@ export default defineConfig({
           exclude,
         },
       },
+      // The client libraries in their own languages, outside the integration globs: these need Python.
+      { ssr, test: { ...integration, name: "sdk", include: ["apps/api/test/sdk/**/*.test.ts"], exclude } },
       {
         ssr,
         test: {

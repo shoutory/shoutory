@@ -11,13 +11,8 @@ import { assertMigrationsApplied, sealedKeyIds } from "@shoutory/db/startup";
 import { builtInManifests, createBuiltInAdapters } from "@shoutory/provider-registry";
 import { closeEgress, type EgressRequest, egressFetch } from "@shoutory/provider-sdk/egress";
 import { fetchOf } from "@shoutory/provider-sdk/egress/fetch-adapter";
-import {
-  createOperatorPolicy,
-  type OperatorPolicy,
-  requestPolicyOf,
-} from "@shoutory/provider-sdk/egress/policy";
+import { createOperatorPolicy, type OperatorPolicy } from "@shoutory/provider-sdk/egress/policy";
 import { egressResolveTxt } from "@shoutory/provider-sdk/egress/txt";
-import type { Manifest } from "@shoutory/provider-sdk/manifest";
 import { createRegistry } from "@shoutory/provider-sdk/registry";
 import { type AppOptions, createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";

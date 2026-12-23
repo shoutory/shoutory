@@ -1,0 +1,21 @@
+{
+  "label": "Watch Failed Posts",
+  "type": "instant_trigger",
+  "webhook": "events",
+  "api": {
+    "condition": "{{payload.type = \"operation.failed\" && payload.kind = \"publish\" && length(payload.post_id) = 36 && replace(payload.post_id; \"/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i\"; emptystring) = emptystring}}",
+    "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/posts/{{payload.post_id}}",
+    "method": "GET",
+    "followRedirects": false,
+    "followAllRedirects": false,
+    "response": {
+      "valid": "{{contains(map(body.data.targets; \"operation.state\"; \"operation.id\"; payload.operation_id); \"failed\") && contains(map(body.data.targets; \"operation.kind\"; \"operation.id\"; payload.operation_id); \"publish\")}}",
+      "output": {
+        "id": "{{first(map(body.data.targets; \"operation.id\"; \"operation.id\"; payload.operation_id))}}",
+        "post_id": "{{body.data.id}}",
+        "state": "{{body.data.state}}",
+        "targets": "{{body.data.targets}}"
+      }
+    }
+  }
+}

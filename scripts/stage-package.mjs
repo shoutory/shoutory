@@ -1,12 +1,13 @@
 // Stages one publishable package under .artifacts/stage/<package>: the built files of its public entries or programs and
-// the files they import, a manifest made for publishing, the Apache-2.0 text and a README. The repository's own
+// the files they import, a manifest made for publishing, its licence's text and a README. The repository's own
 // manifests stay as they are; `pnpm pack` and `npm publish` run on the staged directory.
 //
-//   node scripts/stage-package.mjs <provider-sdk|core|cli>
+//   node scripts/stage-package.mjs <provider-sdk|core|cli|sdk-node|n8n>
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PUBLISHED } from "./published-packages.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const files = join(root, "scripts/stage-package");
@@ -32,6 +33,10 @@ const PACKAGES = {
     entries: ["./net", "./counting", "./ledger/client", "./crypto"],
     // Core ships only the folders of its entries: a module an import reaches outside them is a mistake, not a file to ship.
     folders: ["counting", "crypto", "ledger", "net"],
+  },
+  "sdk-node": {
+    description: "Node client of the public API of a Shoutory server",
+    entries: ["."],
   },
   // The command line has no entry to import: it ships the programs its manifest names and the agent skill.
   cli: {
@@ -120,14 +125,14 @@ function checkFolders(name, modules, folders) {
   }
 }
 
-function manifestOf(name, source, description, fields, dependencies) {
+function manifestOf(row, source, description, fields, dependencies) {
   return {
-    name: source.name,
+    name: row.name,
     version: source.version,
     description,
-    license: "Apache-2.0",
-    repository: { type: "git", url: REPOSITORY, directory: `packages/${name}` },
-    type: "module",
+    license: row.license,
+    repository: { type: "git", url: REPOSITORY, directory: row.directory },
+    type: row.format,
     engines: source.engines ?? { node: ">=26" },
     ...fields,
     dependencies,
@@ -145,12 +150,30 @@ function copyBuilt(packageDir, out, modules, assets) {
   for (const folder of assets) cpSync(join(packageDir, folder), join(out, folder), { recursive: true });
 }
 
+// The n8n package is CommonJS that n8n loads by the paths in its own manifest, so it ships as built, with its own
+// manifest, licence and README.
+function stageN8n(row, packageDir, out) {
+  const source = readJson(join(packageDir, "package.json"));
+  rmSync(out, { recursive: true, force: true });
+  cpSync(join(packageDir, "dist"), join(out, "dist"), {
+    recursive: true,
+    filter: (file) => !/\.(d\.ts|tsbuildinfo)$/.test(file),
+  });
+  const manifest = { ...source, publishConfig: { access: "public" } };
+  writeFileSync(join(out, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  for (const file of ["LICENSE", "README.md"]) copyFileSync(join(packageDir, file), join(out, file));
+  console.log(`staged ${row.name}@${source.version} in ${out}`);
+}
+
 function stage(name) {
   const settings = PACKAGES[name];
-  if (!settings) throw new Error(`unknown package "${name}"; use ${Object.keys(PACKAGES).join(" or ")}`);
-  const packageDir = join(root, "packages", name);
-  const source = readJson(join(packageDir, "package.json"));
+  const row = PUBLISHED[name];
+  const known = [...Object.keys(PACKAGES), "n8n"];
+  if (!row || !known.includes(name)) throw new Error(`unknown package "${name}"; use ${known.join(" or ")}`);
+  const packageDir = join(root, row.directory);
   const out = join(root, ".artifacts/stage", name);
+  if (!settings) return stageN8n(row, packageDir, out);
+  const source = readJson(join(packageDir, "package.json"));
 
   const { files: roots, fields } = surfaceOf(name, source, settings.entries);
   const { modules, bare } = closure(
@@ -162,10 +185,12 @@ function stage(name) {
 
   rmSync(out, { recursive: true, force: true });
   copyBuilt(packageDir, out, modules, settings.assets ?? []);
-  const manifest = manifestOf(name, source, settings.description, fields, dependencies);
+  const manifest = manifestOf(row, source, settings.description, fields, dependencies);
   writeFileSync(join(out, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   copyFileSync(join(files, "LICENSE-APACHE"), join(out, "LICENSE"));
-  copyFileSync(join(files, `README-${name}.md`), join(out, "README.md"));
+  // A package that has a README in its own folder, where the repository shows it, ships that one.
+  const own = join(packageDir, "README.md");
+  copyFileSync(existsSync(own) ? own : join(files, `README-${name}.md`), join(out, "README.md"));
   console.log(`staged ${source.name}@${source.version}: ${modules.size} modules in ${out}`);
 }
 

@@ -151,6 +151,15 @@ export const STEPS = [
     ...vitest("contract", "contract"),
   },
   {
+    name: "sdk",
+    globs: ["apps/api/test/sdk/**/*.test.ts"],
+    env: [
+      "SHOUTORY_TEST_ADMIN_URL",
+      ...["OWNER", "APP", "WORKER", "AUTH", "READONLY"].map((role) => `SHOUTORY_DATABASE_URL_${role}`),
+    ],
+    ...vitest("sdk", "sdk"),
+  },
+  {
     name: "testkit-contract",
     globs: ["packages/testkit/test/contract/*.test.mjs", "scripts/*.test.mjs", "perf/measure/*.test.mjs"],
     ...nodeTests,
@@ -235,8 +244,15 @@ export const STEPS = [
   {
     name: "osv-scanner",
     docker: true,
-    globs: ["pnpm-lock.yaml"],
-    command: container("osv-scanner", ["scan", "source", "--lockfile", "pnpm-lock.yaml"]),
+    globs: ["pnpm-lock.yaml", "packages/sdk-python/requirements.txt"],
+    command: container("osv-scanner", [
+      "scan",
+      "source",
+      "--lockfile",
+      "pnpm-lock.yaml",
+      "--lockfile",
+      "packages/sdk-python/requirements.txt",
+    ]),
   },
   {
     name: "actionlint",
@@ -276,7 +292,7 @@ function expand(globs, cwd) {
   return [...new Set(files.map((file) => file.replaceAll("\\", "/")))].sort();
 }
 
-function refusal(step, files, isPlaceholder) {
+function refusal(files, isPlaceholder) {
   if (isPlaceholder)
     return files.length > 0 ? "listed as a placeholder but already has files; remove its line" : null;
   return files.length === 0 ? "ran nothing" : null;
@@ -393,7 +409,7 @@ function runStep(step, { cwd, placeholders, reasons, outputFile, log }) {
   const isPlaceholder = placeholders.includes(step.name);
   const files = expand(step.globs ?? [], cwd);
   if (!listsFromReport(step)) printFiles(step.name, files, log);
-  const failure = refusal(step, files, isPlaceholder);
+  const failure = refusal(files, isPlaceholder);
   if (failure) {
     log(`-- ${step.name}: FAIL, ${failure}`);
     return false;

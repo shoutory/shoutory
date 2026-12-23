@@ -17,7 +17,18 @@ const usesOf = (job, action) => steps(job).find((step) => (step.uses ?? "").star
 const list = (value) => [value ?? []].flat();
 
 // Core is listed first: within one release it is published before the SDK that depends on it.
-const PUBLISHED = ["packages/core", "packages/provider-sdk", "packages/cli"];
+const NPM = [
+  "packages/core",
+  "packages/provider-sdk",
+  "packages/cli",
+  "packages/sdk-node",
+  "integrations/n8n",
+];
+const PUBLISHED = [...NPM, "packages/sdk-python"];
+const versionOf = (path) =>
+  path === "packages/sdk-python"
+    ? /^version = "([^"]+)"/m.exec(read(`${path}/pyproject.toml`))[1]
+    : json(`${path}/package.json`).version;
 
 const PINS = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -32,6 +43,8 @@ const PINS = {
   "sigstore/cosign-installer": "6f9f17788090df1f26f669e9d70d6ae9567deba6",
   "anchore/sbom-action": "66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c",
   "actions/attest-build-provenance": "4d101475d8b20a2381f78447822ac1eab6504dd8",
+  "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+  "pypa/gh-action-pypi-publish": "7245906fb61fa33a13554f9d5fb856fe61758086",
 };
 
 test("the release tool runs only by hand, picks its config pair by ref and tags without a component", () => {
@@ -47,8 +60,10 @@ test("the release tool runs only by hand, picks its config pair by ref and tags 
   const manifest = json(".release-please-manifest.json");
   assert.equal(manifest["."], json("package.json").version);
   for (const path of PUBLISHED) {
-    assert.equal(manifest[path], json(`${path}/package.json`).version, `${path}: manifest version`);
+    assert.equal(manifest[path], versionOf(path), `${path}: manifest version`);
   }
+  assert.equal(config.packages["packages/sdk-python"]["release-type"], "python");
+  assert.equal(config.packages["packages/sdk-python"].component, "sdk-python");
   // The manifest and the config of each channel list the same paths. Packages are released from main only: the beta
   // channel lists the root alone, because the publish run accepts only a tag on main. A package tag never starts with
   // `v`, so the image build of release.yml never starts on one.
@@ -103,6 +118,10 @@ test("the release-please job runs only on main or beta and starts this workflow 
   );
   assert.match(dispatch.run, /paths_released/, "the loop is not over the released paths");
   for (const path of PUBLISHED) assert.ok(dispatch.run.includes(path), `${path} is never dispatched`);
+  assert.match(
+    dispatch.run,
+    /packages\/sdk-python \]; then\s+gh workflow run publish-python\.yml --ref "\$tag"/,
+  );
   assert.ok(
     dispatch.run.indexOf("packages/core") < dispatch.run.indexOf("packages/provider-sdk"),
     "the SDK is dispatched before core",
@@ -160,7 +179,14 @@ function publishChecksAndSends() {
   // The tarball must be the one the tag names: the tag's version and the packed name and version are compared.
   const named = at(/"\$\{TAG##\*-v\}" = "\$VERSION"/);
   assert.ok(named >= 0 && named < ancestor, "the tarball is not compared with the tag");
-  assert.match(runs(publish)[named], /@shoutory\/\$PACKAGE@\$VERSION/);
+  // Its published name comes from the table through the pack job: not every package is under one scope.
+  assert.match(runs(publish)[named], /\$NAME@\$VERSION/);
+  assert.doesNotMatch(runs(publish)[named], /shoutory[-/]\$PACKAGE/, "the name is made from the folder");
+  assert.match(String(publish.env?.NAME), /needs\.pack\.outputs\.name/);
+  assert.match(
+    String(workflow("publish-packages.yml").jobs.pack.outputs.name),
+    /steps\.resolve\.outputs\.name/,
+  );
   // The job holds the publish identity, so it runs no repository code and installs nothing.
   for (const text of runs(publish)) {
     assert.doesNotMatch(
@@ -194,7 +220,7 @@ test("the build job pushes each architecture by digest on its native runner, wit
 });
 
 test("every action in release.yml and nightly.yml is the pinned commit; cosign and syft come in as inputs", () => {
-  for (const name of ["release.yml", "nightly.yml", "publish-packages.yml"]) {
+  for (const name of ["release.yml", "nightly.yml", "publish-packages.yml", "publish-python.yml"]) {
     for (const job of Object.values(workflow(name).jobs)) {
       for (const step of steps(job).filter((one) => one.uses)) {
         const [action, ref] = step.uses.split("@");
@@ -315,16 +341,38 @@ test("the build job runs only on a refs/tags/v ref, so a push to main or beta pu
   assert.equal(jobs.build.permissions.packages, "write", "the job that pushes is the job that is gated");
 
   // A package tag is any tag that is not a `v` tag, and it publishes only a package the allowlist names.
-  for (const [id, job] of Object.entries(workflow("publish-packages.yml").jobs)) {
-    assert.match(job.if ?? "", /startsWith\(github\.ref, 'refs\/tags\/'\)/, `${id}: not gated on a tag`);
-    assert.match(job.if, /!startsWith\(github\.ref, 'refs\/tags\/v'\)/, `${id}: a v tag is accepted`);
-    assert.doesNotMatch(job.if, /\|\||always\(|cancelled\(|failure\(/, `${id}: the gate can be bypassed`);
+  for (const file of ["publish-packages.yml", "publish-python.yml"]) {
+    for (const [id, job] of Object.entries(workflow(file).jobs)) {
+      assert.match(job.if ?? "", /startsWith\(github\.ref, 'refs\/tags\/'\)/, `${file} ${id}: not on a tag`);
+      assert.match(job.if, /!startsWith\(github\.ref, 'refs\/tags\/v'\)/, `${file} ${id}: a v tag passes`);
+      assert.doesNotMatch(job.if, /\|\||always\(|cancelled\(|failure\(/, `${file} ${id}: bypass`);
+    }
   }
 });
 
+test("the Python package is published by hand, from a build without identity, by the job that only publishes", () => {
+  const made = workflow("publish-python.yml");
+  assert.deepEqual(made.on, { workflow_dispatch: null });
+  assert.deepEqual(made.permissions, {});
+  const { build, publish } = made.jobs;
+  assert.deepEqual(build.permissions, { contents: "read" });
+  assert.deepEqual(list(build.needs), ["green"]);
+  assert.deepEqual(publish.permissions, { "id-token": "write" });
+  assert.equal(publish.environment, "release");
+  assert.deepEqual(list(publish.needs), ["build"]);
+  assert.ok(
+    runs(build).some((text) => /pip install --require-hashes -r requirements\.txt/.test(text)),
+    "the build tool is not held to its hashes",
+  );
+  assert.ok(runs(build).some((text) => /resolve-package-tag\.mjs "\$TAG" pypi/.test(text)));
+  // It runs none of the repository's code.
+  assert.ok(!runs(publish).some((text) => /\bnode scripts\/|pip install|python -/.test(text)));
+  assert.ok(usesOf(publish, "pypa/gh-action-pypi-publish"));
+});
+
 test("a package tag resolves only for an allowlisted package whose manifest version matches", () => {
-  // The resolver reads packages/<dir>/package.json next to its own folder, so a copy in a temporary tree
-  // stands in for a manifest at 0.1.0.
+  // The resolver reads each package's version next to its own folder, so a copy in a temporary tree stands in for
+  // the manifests at 0.1.0.
   const fixture = mkdtempSync(join(tmpdir(), "resolve-tag-"));
   try {
     mkdirSync(join(fixture, "scripts"));
@@ -332,17 +380,34 @@ test("a package tag resolves only for an allowlisted package whose manifest vers
       join(root, "scripts/resolve-package-tag.mjs"),
       join(fixture, "scripts/resolve-package-tag.mjs"),
     );
-    for (const directory of ["core", "provider-sdk", "cli"]) {
-      mkdirSync(join(fixture, "packages", directory), { recursive: true });
-      writeFileSync(join(fixture, "packages", directory, "package.json"), '{ "version": "0.1.0" }');
+    copyFileSync(
+      join(root, "scripts/published-packages.mjs"),
+      join(fixture, "scripts/published-packages.mjs"),
+    );
+    for (const directory of [...NPM, "packages/sdk-python"]) {
+      mkdirSync(join(fixture, directory), { recursive: true });
+      writeFileSync(join(fixture, directory, "package.json"), '{ "version": "0.1.0" }');
     }
-    const resolveTag = (tag) =>
-      spawnSync("node", [join(fixture, "scripts/resolve-package-tag.mjs"), tag], { encoding: "utf8" });
+    writeFileSync(join(fixture, "packages/sdk-python/pyproject.toml"), '[project]\nversion = "0.2.0"\n');
+    const resolveTag = (...args) =>
+      spawnSync("node", [join(fixture, "scripts/resolve-package-tag.mjs"), ...args], { encoding: "utf8" });
 
-    for (const name of ["core", "provider-sdk", "cli"]) {
-      const run = resolveTag(`${name}-v0.1.0`);
-      assert.equal(run.status, 0, `${name}: ${run.stderr}`);
-      assert.equal(run.stdout, `package=${name}\nversion=0.1.0\n`);
+    const resolved = [
+      ["core", "@shoutory/core", "0.1.0"],
+      ["provider-sdk", "@shoutory/provider-sdk", "0.1.0"],
+      ["cli", "@shoutory/cli", "0.1.0"],
+      ["sdk-node", "@shoutory/sdk-node", "0.1.0"],
+      ["n8n", "n8n-nodes-shoutory", "0.1.0"],
+      ["sdk-python", "shoutory", "0.2.0", "pypi"],
+    ];
+    for (const [component, name, version, ...registry] of resolved) {
+      const run = resolveTag(`${component}-v${version}`, ...registry);
+      assert.equal(run.status, 0, `${component}: ${run.stderr}`);
+      assert.equal(run.stdout, `package=${component}\nversion=${version}\nname=${name}\n`);
+    }
+    // Each registry's workflow takes only its own packages.
+    for (const [tag, ...registry] of [["sdk-python-v0.2.0"], ["core-v0.1.0", "pypi"]]) {
+      assert.equal(resolveTag(tag, ...registry).status, 1, `${tag}: resolved for the wrong registry`);
     }
     for (const tag of [
       "core-v0.2.0",
@@ -362,6 +427,14 @@ test("a package tag resolves only for an allowlisted package whose manifest vers
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
+});
+
+test("the package table names each package as its manifest does, and the stager reads the table", async () => {
+  const { PUBLISHED: table } = await import("../../../../scripts/published-packages.mjs");
+  const rows = Object.values(table).filter((row) => row.registry === "npm");
+  for (const row of rows) assert.equal(json(`${row.directory}/package.json`).name, row.name);
+  // The stager reads these from the table and holds none of them itself.
+  assert.doesNotMatch(read("scripts/stage-package.mjs"), /license: "|type: "module"/);
 });
 
 test("nightly takes its tags from release-tags.mjs with the run date and pushes nothing else", () => {
@@ -398,6 +471,7 @@ test("nothing is released or published before the released commit's ci run is gr
   for (const [file, id] of [
     ["release.yml", "build"],
     ["publish-packages.yml", "pack"],
+    ["publish-python.yml", "build"],
   ]) {
     const { job, step } = guardOf(file);
     assert.deepEqual(list(workflow(file).jobs[id].needs), ["green"], `${file}: ${id} does not wait`);
@@ -419,7 +493,7 @@ test("the nightly image is built only from a commit whose ci run is green, witho
 });
 
 test("no run step in release.yml or nightly.yml holds an expression", () => {
-  for (const name of ["release.yml", "nightly.yml", "publish-packages.yml"]) {
+  for (const name of ["release.yml", "nightly.yml", "publish-packages.yml", "publish-python.yml"]) {
     for (const [id, job] of Object.entries(workflow(name).jobs)) {
       for (const text of runs(job)) assert.doesNotMatch(text, /\$\{\{/, `${name}: ${id}`);
     }

@@ -61,12 +61,12 @@ describe("the last break-glass Owner of an enforced domain stays", () => {
     const only = await world({ enforced: true, second: false });
     const pair = await world({ enforced: true, second: true });
     const open = await world({ enforced: false, second: false });
-    const ask = async (w: World, id: string) => (await t.exec(null, LAST, [id], "auth")).rows[0]?.last;
+    const ask = async (id: string) => (await t.exec(null, LAST, [id], "auth")).rows[0]?.last;
     expect([
-      await ask(only, only.s.owner),
-      await ask(only, only.s.owner2),
-      await ask(pair, pair.s.owner),
-      await ask(open, open.s.owner),
+      await ask(only.s.owner),
+      await ask(only.s.owner2),
+      await ask(pair.s.owner),
+      await ask(open.s.owner),
     ]).toEqual([true, false, false, false]);
   });
 });

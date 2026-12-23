@@ -1,0 +1,8 @@
+{
+  "name": "shoutory-zapier",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Zapier app of a Shoutory server",
+  "license": "MIT",
+  "main": "index.js"
+}

@@ -11,7 +11,6 @@ import {
 } from "../../src/testing/template.js";
 import { FACTS as DECISION_FACTS } from "../support/approval-db.js";
 import {
-  fingerprintOf,
   freshWorkspace,
   markNeedsApproval,
   type Planted,

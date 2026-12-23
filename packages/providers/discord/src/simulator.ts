@@ -150,20 +150,18 @@ const execute =
       : { status: 204 };
   };
 
-const readWebhook =
-  (state: State): Handler =>
-  (request) =>
-    refusedWebhook(request.params) ?? {
-      status: 200,
-      // Discord includes the token in this answer; an adapter that copies it into a result is caught by the tests.
-      body: {
-        id: request.params.id,
-        type: 1,
-        name: "Simulated channel",
-        channel_id: CHANNEL_ID,
-        token: WEBHOOK_TOKEN,
-      },
-    };
+const readWebhook: Handler = (request) =>
+  refusedWebhook(request.params) ?? {
+    status: 200,
+    // Discord includes the token in this answer; an adapter that copies it into a result is caught by the tests.
+    body: {
+      id: request.params.id,
+      type: 1,
+      name: "Simulated channel",
+      channel_id: CHANNEL_ID,
+      token: WEBHOOK_TOKEN,
+    },
+  };
 
 const messageRoute =
   (
@@ -214,7 +212,7 @@ export async function startDiscordSimulator(): Promise<DiscordSimulator> {
   const state: State = { messages: new Map(), files: [] };
   const simulator = await startSimulator({
     [ROUTES.commit]: execute(state),
-    "GET /api/webhooks/:id/:token": readWebhook(state),
+    "GET /api/webhooks/:id/:token": readWebhook,
     [ROUTES.readBack]: messageRoute(state, (message) => ({ status: 200, body: message }), false),
     [ROUTES.edit]: messageRoute(
       state,

@@ -79,6 +79,7 @@ const PINS = {
   "size-limit": "14.3.0",
   "@size-limit/file": "14.3.0",
   "web-vitals": "6.2.3",
+  pyright: "1.1.414",
 };
 
 test("root devDependencies are exact pins from the register", () => {

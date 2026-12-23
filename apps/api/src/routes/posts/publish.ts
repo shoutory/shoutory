@@ -183,7 +183,7 @@ async function writeSchedule(
 const postState = z.enum(POST_STATUSES);
 const outcome = z.enum(["scheduled", "needs_approval"]);
 const warningsOutput = z
-  .array(z.object({ reason: z.literal("shortener_failed"), variant: z.string(), count: z.number() }))
+  .array(z.object({ reason: z.literal("shortener_failed"), variant: z.string(), count: z.number().int() }))
   .optional();
 const scheduledOutput = z.object({
   post_id: z.string(),
@@ -353,7 +353,8 @@ function registerUnschedule(app: App, ipHmac: IpHmac): void {
 }
 
 // The content fields a resume names only to refuse them with their own reason.
-const content = z.unknown().optional();
+// The document leaves them out, so a generated client cannot send what is always refused.
+const content = z.unknown().optional().meta({ "x-refused": true });
 const resumeBody = z.strictObject({
   channel_id: uuid,
   text: content,
@@ -371,10 +372,10 @@ const resumedOutput = z.object({
   post_id: z.string(),
   outcome: z.enum(["resumed", "needs_approval"]),
   variants: z.array(
-    z.object({ variant_id: z.string(), locale: z.string().nullable(), next_part_index: z.number() }),
+    z.object({ variant_id: z.string(), locale: z.string().nullable(), next_part_index: z.number().int() }),
   ),
   state: postState,
-  reason: z.literal("needs_approval").nullable(),
+  reason: z.enum(["needs_approval"]).nullable(),
 });
 interface Resumed {
   outcome: "resumed" | "needs_approval";

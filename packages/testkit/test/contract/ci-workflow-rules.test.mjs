@@ -7,9 +7,9 @@ import { parse } from "yaml";
 
 const dir = join(resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."), ".github/workflows");
 
-// Rules every workflow follows; id-token: write is only for the jobs of the two tag workflows that run on tags in the
+// Rules every workflow follows; id-token: write is only for the jobs of the three tag workflows that run on tags in the
 // protected release environment.
-const TAG_WORKFLOWS = ["release.yml", "publish-packages.yml"];
+const TAG_WORKFLOWS = ["release.yml", "publish-packages.yml", "publish-python.yml"];
 function stepProblems(id, step) {
   const inputs = step.with ?? {};
   const problems = [];

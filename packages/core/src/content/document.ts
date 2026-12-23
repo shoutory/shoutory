@@ -75,8 +75,9 @@ export function jsonbBytes(value: unknown, maxDepth = 32): number | undefined {
   return total;
 }
 
-// The raw size is checked first, so a huge value is refused before the schema walks it.
-const withinBytes = <T extends z.ZodType>(schema: T, max: number) =>
+// The raw size is checked first, so a huge value is refused before the schema walks it. A generated document sees
+// only the unchecked input of such a pipe, so each use says what the value is.
+const withinBytes = <T extends z.ZodType>(schema: T, max: number, documented: Record<string, unknown>) =>
   z
     .unknown()
     .refine(
@@ -86,7 +87,8 @@ const withinBytes = <T extends z.ZodType>(schema: T, max: number) =>
       },
       { message: `plain JSON of at most ${max} bytes, nested at most 32 levels` },
     )
-    .pipe(schema);
+    .pipe(schema)
+    .meta(documented);
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 const json: z.ZodType<Json> = z.lazy(() =>
@@ -100,8 +102,10 @@ const json: z.ZodType<Json> = z.lazy(() =>
   ]),
 );
 const jsonObject = z.record(cleanText, json);
+// A stated type is taken whole, so a nullable use says that it may be null.
+export const OBJECT_OR_NULL = { type: ["object", "null"] };
 /** The free-form settings of a variant, bounded; an answer may name it as a field. */
-export const settingsSchema = withinBytes(jsonObject, 65536);
+export const settingsSchema = withinBytes(jsonObject, 65536, { type: "object" });
 
 // Stored in the case RFC 5646 section 2.1.1 gives, so one channel cannot hold "en-us" and "en-US" as two targets.
 const languageTag = cleanText
@@ -116,18 +120,28 @@ const languageTag = cleanText
   })
   .pipe(chars(2, 35));
 
-const partSchema = z.strictObject({ kind: z.enum(["thread_reply", "first_comment"]), text: cleanText });
+const PART_KINDS = ["thread_reply", "first_comment"] as const;
+const partSchema = z.strictObject({ kind: z.enum(PART_KINDS), text: cleanText });
+const PARTS_DOCUMENTED = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { kind: { type: "string", enum: PART_KINDS }, text: { type: "string" } },
+    required: ["kind", "text"],
+    additionalProperties: false,
+  },
+};
 const mediumSchema = z.strictObject({
   media_id: z.guid(),
   alt_text: chars(0, 2000).nullable(),
-  crop: withinBytes(jsonObject, 1024).nullable(),
+  crop: withinBytes(jsonObject, 1024, { type: "object" }).nullable().meta(OBJECT_OR_NULL),
 });
 const variantSchema = z.strictObject({
   channel_id: z.guid(),
   locale: languageTag.nullable(),
   post_type: z.enum(POST_TYPES),
   text: chars(0, 100000),
-  parts: withinBytes(z.array(partSchema), 262144),
+  parts: withinBytes(z.array(partSchema), 262144, PARTS_DOCUMENTED),
   settings: settingsSchema,
   media: z.array(mediumSchema).max(32),
 });

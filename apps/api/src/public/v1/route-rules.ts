@@ -27,7 +27,7 @@ export interface PublicSpecView {
 // What a public route may not combine with, and why: each option exists for a cookie or a mail link, which a key or
 // token client cannot use.
 // The only routes that take a raw body from a key: the original of an upload and a part of a filesystem upload.
-const RAW_BODY_PATHS: ReadonlySet<string> = new Set([
+export const RAW_BODY_PATHS: ReadonlySet<string> = new Set([
   "/api/v1/workspaces/{workspace_id}/media/{media_id}/original",
   "/api/v1/workspaces/{workspace_id}/media/{media_id}/parts/{number}",
 ]);

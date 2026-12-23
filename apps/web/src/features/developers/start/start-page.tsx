@@ -32,6 +32,12 @@ const RESOURCES: readonly { href: string; words: ReactNode }[] = [
     href: `${SOURCE}/packages/provider-sdk`,
     words: <Trans id="start.provider">Write a provider for another network</Trans>,
   },
+  { href: `${SOURCE}/packages/sdk-node`, words: <Trans id="start.sdk.node">The Node library</Trans> },
+  { href: `${SOURCE}/packages/sdk-python`, words: <Trans id="start.sdk.python">The Python library</Trans> },
+  {
+    href: `${SOURCE}/integrations`,
+    words: <Trans id="start.integrations">n8n, Zapier, Make and GitHub Actions</Trans>,
+  },
 ];
 
 function FirstRequest({ workspace }: { workspace: string }) {

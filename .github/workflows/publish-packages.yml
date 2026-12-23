@@ -2,8 +2,8 @@ name: publish-packages
 
 # Publishes one npm package per run, from its own tag (`<component>-v<version>`, never a `v` tag, which builds the image).
 # The release job starts this workflow on each package tag it creates, core first, because a tag made with the workflow
-# token starts no run by itself. Which tags may publish is the allowlist in scripts/resolve-package-tag.mjs; it names
-# core, provider-sdk and cli, and every other tag stops in the first job.
+# token starts no run by itself. Which tags may publish is the table in scripts/published-packages.mjs: every other
+# tag stops in the first job.
 #
 # Two jobs: `pack` runs the repository's code with no identity and uploads one tarball; `publish` runs no repository
 # code, checks the tarball's tag, and is the only job that holds the OIDC permission. No npm token exists anywhere.
@@ -50,6 +50,7 @@ jobs:
     outputs:
       package: ${{ steps.resolve.outputs.package }}
       version: ${{ steps.resolve.outputs.version }}
+      name: ${{ steps.resolve.outputs.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,7 +93,7 @@ jobs:
     permissions:
       id-token: write # the trusted-publisher identity of this workflow run
     env:
-      PACKAGE: ${{ needs.pack.outputs.package }}
+      NAME: ${{ needs.pack.outputs.name }}
       VERSION: ${{ needs.pack.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,11 +113,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          tarball="$RUNNER_TEMP/tarball/shoutory-$PACKAGE-$VERSION.tgz"
+          # npm names a tarball after the package: the scope's @ dropped and its slash a dash.
+          file="${NAME#@}"
+          tarball="$RUNNER_TEMP/tarball/${file/\//-}-$VERSION.tgz"
           [ -f "$tarball" ] || { echo "no $tarball" >&2; exit 1; }
           [ "${TAG##*-v}" = "$VERSION" ] || { echo "the tag $TAG is not version $VERSION" >&2; exit 1; }
           packed="$(tar -xOzf "$tarball" package/package.json | node -p 'const m = JSON.parse(require("fs").readFileSync(0, "utf8")); m.name + "@" + m.version')"
-          [ "$packed" = "@shoutory/$PACKAGE@$VERSION" ] || { echo "the tarball holds $packed" >&2; exit 1; }
+          [ "$packed" = "$NAME@$VERSION" ] || { echo "the tarball holds $packed" >&2; exit 1; }
           echo "TARBALL=$tarball" >> "$GITHUB_ENV"
       - name: the tagged commit is on main
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main

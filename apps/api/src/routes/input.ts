@@ -21,6 +21,8 @@ export const pageQuery = z.strictObject({
     .regex(/^\d{1,3}$/)
     .transform(Number)
     .pipe(z.number().int().min(1).max(MAX_LIMIT))
+    // The document would otherwise say "a string": it sees the input of the pipe, not the number it must spell.
+    .meta({ type: "integer", minimum: 1, maximum: MAX_LIMIT, default: DEFAULT_LIMIT })
     .default(DEFAULT_LIMIT),
 });
 

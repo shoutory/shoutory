@@ -1,0 +1,39 @@
+name: Post a release to Shoutory
+description: Makes a post from a published release on your own Shoutory server, as a draft, scheduled or at once.
+
+inputs:
+  server:
+    description: The server, as https://host with no path.
+    required: true
+  api-key:
+    description: A scoped API key. Pass it from a secret.
+    required: true
+  workspace-id:
+    description: The workspace that holds the channel.
+    required: true
+  channel-id:
+    description: The channel the post goes to.
+    required: true
+  mode:
+    description: draft, schedule or publish. publish needs a key that may publish at once.
+    default: draft
+  schedule-at:
+    description: With mode schedule only, a time with its offset, such as 2027-01-05T09:00:00Z.
+  text:
+    description: The post's text. {name} and {url} stand for the release's name and address.
+    default: "{name} {url}"
+  include-body:
+    description: true adds the release's notes after a blank line. Nothing is cut; in draft mode a post that is too long is kept as a draft, and refused when it is scheduled or published.
+    default: "false"
+  repeat-key:
+    description: Change it to make a second post for a release that already has one.
+
+outputs:
+  post-id:
+    description: The post that was made. It is set even when scheduling or publishing it then failed.
+  outcome:
+    description: With schedule or publish, scheduled, or needs_approval when the post waits for somebody to approve it.
+
+runs:
+  using: node24
+  main: main.mjs

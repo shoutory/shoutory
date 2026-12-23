@@ -13,14 +13,16 @@ Working rules for anyone, human or tool, who changes this repository. Read `CONT
 - `perf`: the load and speed scripts the measure workflow runs; `docs/perf/baseline.md` holds the numbers they last produced.
 - `docker`: the production image, the compose file and the database role setup.
 - `docs/developers`: the pages for people and tools that call the API.
-- `integrations`: plugins for AI apps.
+- `integrations`: plugins for AI apps, the n8n, Zapier and Make apps and the GitHub Action.
+- `packages/sdk-node` and `packages/sdk-python`: the client libraries of the public API.
 
 Dependencies point one way: `core` is imported by `db` and `api`; `core` imports nothing from the other packages. Cloud-only
 code never lands in this repository, and this repository never branches on a cloud flag.
 
 ## Commands
 
-- `pnpm verify`: the one check command. Run it before every commit.
+- `pnpm verify`: the one check command. Run it before every commit. It needs Python 3.11 or later; `SHOUTORY_PYTHON`
+  names it when `python` on the path is not it.
 - `pnpm verify --quick`: the fast checks and the database catalogue tests, for use while working; it does not replace
   `pnpm verify`. It needs the local database variables of the README exported and Docker running (the contract tests
   call it).
@@ -30,6 +32,8 @@ code never lands in this repository, and this repository never branches on a clo
   image, runs the `perf` scripts against it and uploads the raw files. It never runs on a push or a pull request.
 - `pnpm test:focus <directory>`: tests of one package by directory name (`core`, `db`, `api`).
 - `node --test "packages/testkit/test/contract/*.test.mjs"`: the contract tests.
+- `node scripts/sdk-generate.mjs`: writes the SDKs' types and methods from `apps/api/openapi/v1.json`; run it after the
+  document changes.
 - `node scripts/catalog-diff.mjs <ref>`: builds one database from the migration files of a git ref and one from this
   checkout, and prints every difference of their catalogs and seed rows (exit 0 equal, 1 differ, 2 error). Needs the
   local database and `pnpm exec tsc -b` first; a change to the schema shows up as exactly its intended difference.

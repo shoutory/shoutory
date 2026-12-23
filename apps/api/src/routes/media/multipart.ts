@@ -268,9 +268,9 @@ function registerPartsRead(app: App, partsStorage: PartsStorage): void {
     scope: "drafts:create",
     publicApi: true,
     output: z.object({
-      part_size: z.number(),
-      part_count: z.number(),
-      parts: z.array(z.object({ number: z.number(), size: z.number() })),
+      part_size: z.number().int(),
+      part_count: z.number().int(),
+      parts: z.array(z.object({ number: z.number().int(), size: z.number().int() })),
     }),
     access: EDIT_SPLIT,
     params: mediaParams,
@@ -303,7 +303,7 @@ export function registerParts(app: App, partsStorage: PartsStorage): void {
     output: z.object({
       parts: z.array(
         z.object({
-          number: z.number(),
+          number: z.number().int(),
           url: z.string(),
           headers: z.object({
             "content-type": z.string().optional(),

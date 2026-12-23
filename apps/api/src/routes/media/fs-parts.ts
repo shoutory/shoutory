@@ -40,7 +40,7 @@ export function registerFsParts(app: App, storage: StorageDriver): void {
     policy: "either",
     scope: "drafts:create",
     publicApi: true,
-    output: z.object({ number: z.number() }),
+    output: z.object({ number: z.number().int() }),
     access: EDIT_SPLIT,
     params: partParams,
     rawBody: { maxBytes: PART_SIZE },

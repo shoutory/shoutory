@@ -1,0 +1,27 @@
+{
+  "name": "n8n-nodes-shoutory",
+  "version": "0.1.0",
+  "description": "n8n nodes for a Shoutory server: draft, schedule and publish posts, and start workflows from its events",
+  "license": "MIT",
+  "keywords": [
+    "n8n-community-node-package"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shoutory/shoutory.git",
+    "directory": "integrations/n8n"
+  },
+  "files": [
+    "dist"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/ShoutoryApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Shoutory/Shoutory.node.js",
+      "dist/nodes/ShoutoryTrigger/ShoutoryTrigger.node.js"
+    ]
+  }
+}

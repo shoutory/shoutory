@@ -1,0 +1,27 @@
+{
+  "label": "Schedule a Post",
+  "type": "action",
+  "parameters": [
+    { "name": "postId", "type": "text", "label": "Post ID", "required": true },
+    {
+      "name": "localDue",
+      "type": "text",
+      "label": "Time",
+      "help": "The wall time, such as 2027-01-05T09:00",
+      "required": true
+    },
+    { "name": "timeZone", "type": "text", "label": "Time zone", "default": "UTC", "required": true },
+    { "name": "repeatKey", "type": "text", "label": "Repeat key" }
+  ],
+  "api": {
+    "url": "{{connection.server}}/api/v1/workspaces/{{connection.workspaceId}}/posts/{{encodeURL(parameters.postId)}}/schedule",
+    "method": "POST",
+    "headers": {
+      "idempotency-key": "{{sha256('schedule-post|' + connection.workspaceId + '|' + ifempty(parameters.repeatKey; emptystring) + '|' + parameters.postId + '|' + parameters.localDue + '|' + parameters.timeZone)}}"
+    },
+    "body": { "local_due": "{{parameters.localDue}}", "due_tz": "{{parameters.timeZone}}" },
+    "followRedirects": false,
+    "followAllRedirects": false,
+    "response": { "output": "{{body.data}}" }
+  }
+}
