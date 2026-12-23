@@ -49,6 +49,31 @@ describe("snapshotOf", () => {
   });
 });
 
+describe("the settings digest", () => {
+  const BASE = {
+    providerDefault: { visibility: "public", sensitive: false },
+    settingsAllowed: { visibility: ["public", "private"] },
+  };
+  const digestOf = (overrides: Record<string, unknown>) =>
+    snapshotOf(manifestWith({ ...BASE, ...overrides }), NOW).settingsDigest;
+  const limits = fixtureManifest().limits as Record<string, { value: number }>;
+  const longer = { ...limits, textLength: { ...limits.textLength, value: 1 } };
+
+  // [what the next release changes, whether a grant given before it still stands]
+  const ROWS: [string, Record<string, unknown>, boolean][] = [
+    ["a changed default", { providerDefault: { visibility: "private", sensitive: false } }, false],
+    ["a changed set of values", { settingsAllowed: { visibility: ["public"] } }, false],
+    ["a new setting", { providerDefault: { ...BASE.providerDefault, warning: "" } }, false],
+    ["the settings in another order", { providerDefault: { sensitive: false, visibility: "public" } }, true],
+    ["a changed limit", { limits: longer }, true],
+    ["a changed capability", { capabilities: ["text"] }, true],
+  ];
+  it.each(ROWS)("%s", (_name, overrides, stands) => {
+    expect(digestOf(overrides)).toMatch(/^[0-9a-f]{64}$/);
+    expect(digestOf(overrides) === digestOf({})).toBe(stands);
+  });
+});
+
 describe("pastSunset", () => {
   // NOW is 2026-11-21 00:00 UTC: a sunset takes effect at the start of its date. [what is announced, past or not]
   const ROWS: [string, Record<string, unknown>, boolean][] = [

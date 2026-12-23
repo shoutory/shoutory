@@ -24,12 +24,16 @@ interface Medium {
   readonly bytes: Uint8Array;
   readonly alt?: string | null;
   readonly size?: number;
+  readonly width?: number;
+  readonly height?: number;
 }
 function withMedia(base: AdapterContext, media: readonly Medium[]): AdapterContext {
   const items: MediaItem[] = media.map((one) => ({
     mime: one.mime,
     size: one.size ?? one.bytes.length,
     altText: one.alt ?? null,
+    ...(one.width === undefined ? {} : { width: one.width }),
+    ...(one.height === undefined ? {} : { height: one.height }),
   }));
   const reader: MediaReader = {
     items,
@@ -182,6 +186,16 @@ const REFUSED: [string, Medium[], Record<string, number | null>][] = [
   ["a video over the video limit", [{ ...MP4, size: 11 }], { videoSizeLimit: 10 }],
   ["alt text over the description limit", [{ ...PNG, alt: "ab".repeat(5) }], { descriptionLimit: 9 }],
   ["alt text of Arabic letters counted by code point", [{ ...PNG, alt: "نصنصن" }], { descriptionLimit: 4 }],
+  [
+    "an image with more pixels than the instance takes",
+    [{ ...PNG, width: 11, height: 10 }],
+    { imageMatrixLimit: 100 },
+  ],
+  [
+    "a video with more pixels than the instance takes",
+    [{ ...MP4, width: 11, height: 10 }],
+    { videoMatrixLimit: 100 },
+  ],
 ];
 describe("a medium the instance would refuse (checked before any upload)", () => {
   it.each(REFUSED)("%s", async (_name, media, limits) => {

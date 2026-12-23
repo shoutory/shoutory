@@ -3,6 +3,7 @@ import { MAX_UPLOAD_BYTES } from "@shoutory/core/media";
 import { z } from "zod";
 import type { ResolvedKey } from "../auth/api-key.js";
 import { list as listMedia } from "../routes/media/library.js";
+import { isHeic } from "../routes/media/shared.js";
 import { linkDigest } from "../routes/media/upload-link.js";
 import { readPostsPage } from "../routes/posts/posts.js";
 import type { Call } from "./call.js";
@@ -307,6 +308,9 @@ const uploadLink = tool({
         "The file is larger than an upload link takes.",
         "Upload it with the Shoutory CLI, which sends large files in parts.",
       );
+    }
+    if (isHeic(args.content_type, args.filename)) {
+      throw new ToolFailure("unprocessable", "A HEIC photo cannot be read.", "Send it as a JPEG or a PNG.");
     }
     const key = await call.keyFor(args.workspace_id);
     call.need(key, "drafts:create");

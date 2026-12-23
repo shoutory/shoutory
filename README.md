@@ -112,7 +112,9 @@ The container runs as a non-root user with a read-only filesystem, keeps uploads
 The image carries `ffprobe` and `ffmpeg` (LGPL-2.1-or-later, no GPL or nonfree options) in `/usr/local/bin`. They are
 built from the unmodified FFmpeg 9.0.2 source in the `ffmpeg` stage of [`docker/Dockerfile`](docker/Dockerfile), which
 holds the tarball URL, its sha256 and the configure line; the build has no encoder or decoder, reads and writes local
-files only and has no network protocol. The image sets `SHOUTORY_FFPROBE_PATH` and `SHOUTORY_FFMPEG_PATH` to them, so an
+files only and has no network protocol. The image sets `SHOUTORY_FFPROBE_PATH` and `SHOUTORY_FFMPEG_PATH` to them, and
+the compose file leaves both as the image set them, so videos are accepted on a compose install too; to turn video off
+there, set both to an empty value in a compose override file. An
 uploaded mp4, QuickTime or webm video is probed for its size, duration and codec (15 seconds at most), then copied
 without re-encoding into the same container with its first picture and first sound only and no metadata (no location,
 no device or encoder tags; 10 minutes at most). A video recorded on its side is stored at the size it is shown. The
@@ -312,9 +314,18 @@ therefore needs the same storage settings as the `api`: with driver `fs`, the sa
 volume in both containers), and with driver `s3`, the same endpoint, bucket and keys. A worker whose storage cannot be
 opened does not start. An image the worker cannot process in three tries is rejected as `processing_failed`. A post takes only
 ready media that fits its channel's limits: a medium still processing, rejected or over a limit is refused when the
-draft is saved (422 `media_unavailable`, with the refused limit in `details.rule`; for `too_many` the details also carry the `channel_id` and the `limit`). A scheduled post whose media
-are not all ready when it falls due stays scheduled and is taken once they are; if they are still not ready when
-the workspace's late window ends, the target is recorded as missed.
+draft is saved (422 `media_unavailable`, with the refused limit in `details.rule`; for `too_many` and `too_large` the details
+also carry the `channel_id` and the `limit`). A still picture over a channel's size or dimension limit is not refused: the
+channel is sent a smaller copy, made after the post is scheduled. A post whose copy has already failed is refused at
+schedule and publish time (422 `media_unavailable` with the `channel_id` and `media_id`), and one whose copy fails later is
+recorded as `missed` with `media_copy_failed` at its due time. A scheduled post whose media are not all ready when it
+falls due stays scheduled and is taken once they are; if they are still not ready when the workspace's late window ends,
+the target is recorded as missed. A HEIC photo is refused when it is uploaded or imported (`heic_unsupported`).
+
+A link card is read by `POST …/link-card` with `{ "url": … }` (the `posts.edit` permission, or the `drafts:create` scope
+for a key). The server fetches that page and its picture, an outbound request under the same network policy as a media
+import, and answers the card or `null`. A workspace may read one card at a time and 30 in ten minutes; over either, the
+answer is 429 with `Retry-After`.
 
 Generate real values with `openssl rand -base64 32`. The values below are examples only and are refused at start-up, as is
 a pepper, session secret or key that repeats another one's value. With compose, `SHOUTORY_ACTIVE_KEY_ID` and every

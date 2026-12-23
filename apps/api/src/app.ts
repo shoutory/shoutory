@@ -325,7 +325,7 @@ function registerPlanningRoutes(
   registerPortalOpen(app, options.auth, options.pool, originPolicy);
   registerShareOpen(app, options.auth, options.pool);
   registerShareView(app, options.pool);
-  registerSharePreview(app, options.auth, options.pool, options.commentChallenge);
+  registerSharePreview(app, options.auth, options.pool, providers, options.commentChallenge);
   registerShareBranding(app, options.pool);
   registerShareLinks(app, providers, originPolicy);
   registerPortalContacts(app, options.auth, originPolicy);

@@ -49,7 +49,10 @@ describe("what the approver reads of each target", () => {
             { media_id: CHANNEL, alt_text: null, crop: null },
           ],
         },
-        { settings: { first_comment: "yes", visibility: "public", link_preview: true, language: "en" } },
+        {
+          settings: { first_comment: "yes", visibility: "public", link_preview: true, language: "en" },
+          fit: { [MEDIUM]: "fit-9-9" },
+        },
       ),
       [target],
       channels,
@@ -60,8 +63,9 @@ describe("what the approver reads of each target", () => {
       { key: "link_preview", value: true, source: "default" },
       { key: "visibility", value: "public", source: "set" },
     ]);
+    // The fixture's resolved block sends the first file as a smaller copy.
     expect(view?.media).toEqual([
-      { media_id: MEDIUM, alt_text: "a chart", crop: { x: 1 } },
+      { media_id: MEDIUM, alt_text: "a chart", crop: { x: 1 }, profile: "fit-9-9" },
       { media_id: CHANNEL, alt_text: null, crop: null },
     ]);
     expect(view?.channel).toEqual({ id: CHANNEL, display_name: "Studio", handle: "@studio" });
@@ -100,6 +104,20 @@ describe("what the approver reads of each target", () => {
     expect(() =>
       buildVariantViews(snapshot({}, {}), [{ ...target, channel_id: MEDIUM }], channels),
     ).toThrow();
+  });
+});
+
+describe("what the approver reads of a link card", () => {
+  it("is shown as it was saved, and a variant without one has no card", () => {
+    const card = {
+      uri: "https://a.example/x",
+      title: "A title",
+      description: "About it",
+      image: { media_id: MEDIUM, sha256: "ab".repeat(32) },
+    };
+    const [carded] = buildVariantViews(snapshot({ card }, {}), [target], channels);
+    const [plain] = buildVariantViews(snapshot({}, {}), [target], channels);
+    expect([carded?.card, plain && "card" in plain]).toEqual([card, false]);
   });
 });
 

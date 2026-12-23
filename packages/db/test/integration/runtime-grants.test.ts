@@ -149,6 +149,7 @@ const COLUMN_GRANTS = [
     queue_slot_claims: ["workspace_id", "queue_id", "slot_at"],
     media_assets: ["id", "workspace_id", "state", "sha256", "mime", "width", "height", "duration_ms"],
     media_derivatives: ["workspace_id", "media_id", "profile", "state", "byte_size"],
+    channel_capability_snapshots: ["workspace_id", "channel_id", "epoch", "limits"],
   }).flatMap(([table, columns]) => columns.map((column) => `shoutory_worker ${table}.${column} SELECT`)),
   // The fencing token of a feed's claim is the one column of a feed the app role never reads.
   ...[

@@ -1764,6 +1764,63 @@ async function fulfilDraft(page: Page, base: string, approval: Record<string, un
   );
 }
 
+// A draft on a network with a link card and a content warning, so the card editor and the preview's cover are shown.
+async function fulfilCard(page: Page, workspace: string): Promise<void> {
+  await fulfilComposer(page, workspace, true);
+  const base = `**/api/v1/workspaces/${workspace}`;
+  await page.route(`${base}/providers`, async (route) =>
+    route.fulfill(
+      reply({
+        data: [
+          {
+            id: "example_network",
+            display_name: "Example Network",
+            lifecycle: "ga",
+            auth_kind: "oauth2_pkce",
+            connectable: true,
+            needs_instance_host: false,
+            capabilities: ["text", "image", "link_card"],
+            counting: { unit: "graphemes" },
+            limits: { text_length: 280, media_max_count: 4 },
+            follow_up_roles: [],
+            settings: [{ key: "spoiler_text", type: "string", default: "", allowed: null }],
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route(`${base}/posts/${DRAFT_ID}`, (route) =>
+    route.fulfill(
+      reply({
+        data: {
+          id: DRAFT_ID,
+          status: "draft",
+          current_version_id: DRAFT_VERSION,
+          variants: [
+            {
+              channel_id: CHANNEL_CARDS[0]?.id,
+              locale: null,
+              post_type: "text",
+              text: "The programme is at https://example.com/programme",
+              parts: [],
+              settings: { spoiler_text: "Names the headline act" },
+              media: [],
+              card: {
+                uri: "https://example.com/programme",
+                title: "Saturday programme",
+                description: "Doors, stages and times.",
+              },
+            },
+          ],
+          targets: [],
+          labels: LABEL_ANSWERS.slice(0, 2),
+          campaign: { ...CAMPAIGN_ANSWERS[0], archived: false },
+        },
+      }),
+    ),
+  );
+}
+
 // The image's workspace is active, so its list answer is rewritten to show it archived, under a fixed name.
 async function archiveInList(page: Page, workspace: string): Promise<void> {
   await page.route(/\/api\/v1\/workspaces\?/, async (route) => {
@@ -2200,6 +2257,19 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilComposer(page, context.workspace, true);
       await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+    },
+  },
+  {
+    id: "composer-card",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilCard(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+      await page.getByTestId("tab-channel").click();
+      await page.getByTestId("card-title").waitFor();
+      // The card sits under the text: without this the picture ends above its first field.
+      await page.getByTestId("card-editor").evaluate((editor) => editor.scrollIntoView());
     },
   },
   {

@@ -1,5 +1,6 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 import { describe, expect, it } from "vitest";
 import { createTelegramAdapter } from "./adapter.js";
 
@@ -8,12 +9,12 @@ const now = () => new Date("2026-11-27T00:00:00Z");
 
 const contextFor = (answers: Readonly<Record<string, Response>>): AdapterContext => ({
   now,
-  fetch: async (input) => {
+  fetch: throughTransport(async (input) => {
     const url = String(input instanceof Request ? input.url : input);
     const answer = answers[url.slice(url.lastIndexOf("/") + 1)];
     if (answer === undefined) throw new Error(`no answer armed for ${url.slice(url.lastIndexOf("/") + 1)}`);
     return answer.clone();
-  },
+  }),
 });
 
 const ok = (result: unknown) => Response.json({ ok: true, result });

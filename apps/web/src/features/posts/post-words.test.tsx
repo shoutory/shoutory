@@ -122,6 +122,13 @@ const WORDS: [string, Record<string, unknown>, string, string, string][] = [
   ["published", { operation: operation({ state: "published" }) }, "Published", "نُشر", ""],
   ["failed, nothing sent", inState("failed"), "Failed", "فشل", "Nothing was posted to Acme Page"],
   [
+    "failed, a file refused",
+    inState("failed", { reason_code: "media_rejected" }),
+    "Failed",
+    "فشل",
+    "Fixture Network did not accept a file of this post, so nothing was posted to Acme Page",
+  ],
+  [
     "failed, a thread part",
     inState("failed", { part_index: 3 }),
     "Failed",
@@ -129,6 +136,13 @@ const WORDS: [string, Record<string, unknown>, string, string, string][] = [
     "Parts 1 to 3 are live; part 4 was not posted",
   ],
   ["missed", inState("missed"), "Missed", "فات موعده", "we never send late"],
+  [
+    "missed, the smaller picture not made",
+    inState("missed", { reason_code: "media_copy_failed" }),
+    "Missed",
+    "فات موعده",
+    "A picture could not be made small enough for Acme Page, so nothing was posted",
+  ],
   ["cancelled", inState("cancelled"), "Cancelled", "أُلغي", "cancelled before anything was sent"],
   [
     "replaced",

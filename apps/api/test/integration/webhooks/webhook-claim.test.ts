@@ -90,7 +90,7 @@ describe("an endpoint that hangs with a backlog", () => {
         fetch: async (request) => {
           if (request.url.includes("slow.")) await new Promise<void>((done) => hung.push(done));
           else served.push(request.url);
-          return { status: 200, headers: {}, body: new Uint8Array() };
+          return { status: 200, headers: {}, body: new Uint8Array(), url: request.url };
         },
         lookup: publicLookup,
       },

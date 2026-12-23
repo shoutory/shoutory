@@ -16,7 +16,7 @@ import {
 // A provider's words (the code and the excerpt of an attempt) are never selected.
 
 // The one reading of why a scheduled target waits: its media is not ready. `s` is the variant row.
-export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.media_held(s.workspace_id, s.frozen_version_id)
+export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
             THEN 'held_media'
           WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
               JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id
@@ -32,6 +32,15 @@ export const REQUESTERS_COLUMN = `coalesce((SELECT array_agg(x.requested_by) FRO
       WHERE x.workspace_id = p.workspace_id AND x.post_id = p.id AND x.state IN ('open', 'changes_requested')),
       '{}') AS requesters`;
 
+// A scheduled target whose smaller copy will never be made is said on the post, long before its time.
+const COPY_FAILED = `s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.post_versions AS pv
+    CROSS JOIN LATERAL jsonb_path_query(pv.snapshot, '$.resolved.variants[*]') AS r (item)
+    CROSS JOIN LATERAL jsonb_each_text(coalesce(r.item -> 'fit', '{}')) AS f (media_id, profile)
+    JOIN app.media_derivatives AS d ON d.workspace_id = s.workspace_id AND d.media_id = f.media_id::uuid
+      AND d.profile = f.profile AND d.state = 'failed'
+    WHERE pv.workspace_id = s.workspace_id AND pv.id = s.frozen_version_id
+      AND lower(r.item ->> 'channel_id') = s.channel_id::text AND r.item ->> 'locale' IS NOT DISTINCT FROM s.locale)`;
+
 export const TARGETS_COLUMN = `
     coalesce((SELECT jsonb_agg(t.obj ORDER BY t.id) FROM (
       SELECT s.id, jsonb_build_object(
@@ -44,6 +53,7 @@ export const TARGETS_COLUMN = `
               'reason_code', o.reason_code, 'part_index', o.part_index)
             FROM app.operations AS o WHERE o.workspace_id = s.workspace_id AND o.variant_id = s.id
             ORDER BY o.created_at DESC, o.id DESC LIMIT 1))
+        || CASE WHEN ${COPY_FAILED} THEN jsonb_build_object('copy_failed', true) ELSE '{}'::jsonb END
         || CASE WHEN $3::boolean THEN jsonb_build_object('evidence', coalesce((
             SELECT jsonb_agg(jsonb_build_object('kind', e.kind, 'level', e.level, 'outcome_kind', e.outcome_kind,
                 'permalink', e.permalink, 'observed_at', e.observed_at) ORDER BY e.observed_at DESC)

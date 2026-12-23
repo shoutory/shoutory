@@ -5,12 +5,12 @@ import { Refusal } from "../../errors/refusal.js";
 import { requirePortal, withPortal } from "../../portal/session.js";
 import { type App, defineRoute } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
-import { typeOf } from "../media/library.js";
+import { servedProfile, typeOf } from "../media/library.js";
 
-// A medium of a request the grant shows, as a thumbnail or a stripped copy; the original is never served here.
+// A medium of a request the grant shows, as one of its copies; the original is never served here.
 const params = z.strictObject({
   media_id: z.uuid().transform((id) => id.toLowerCase()),
-  profile: z.enum(["thumb", "stripped"]),
+  profile: servedProfile,
 });
 
 export interface Served extends Record<string, unknown> {
@@ -55,11 +55,7 @@ export function registerPortalMedia(app: App, pool: AppPool, storage: StorageDri
 }
 
 /** The stored object of a medium a definer showed, in full, as a download that no browser interprets. */
-export async function serveStored(
-  storage: StorageDriver,
-  found: Served,
-  profile: "thumb" | "stripped",
-): Promise<Response> {
+export async function serveStored(storage: StorageDriver, found: Served, profile: string): Promise<Response> {
   const size = Number(found.byte_size);
   const head = await storage.head(found.object_key);
   if (head === null || head.size !== size) throw new Refusal("not_found", "media object is missing");

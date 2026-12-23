@@ -251,6 +251,7 @@ interface MeaningContext extends WordContext {
   readonly deadline: Date | null;
   readonly partIndex: number;
   readonly effect: string | null;
+  readonly reason: string | null;
 }
 type MeaningProps = { word: WordKey } & MeaningContext;
 
@@ -346,7 +347,7 @@ function attentionMeaning({ word, provider, channel, deadline, zone }: MeaningPr
   }
 }
 
-function endMeaning({ word, provider, channel, partIndex, effect }: MeaningProps): ReactNode {
+function endMeaning({ word, provider, channel, partIndex, effect, reason }: MeaningProps): ReactNode {
   const platform = <DirText>{provider}</DirText>;
   const place = <DirText>{channel}</DirText>;
   switch (word) {
@@ -359,10 +360,24 @@ function endMeaning({ word, provider, channel, partIndex, effect }: MeaningProps
         </Trans>
       );
     case "failed":
+      if (reason === "media_rejected") {
+        return (
+          <Trans id="posts.meaning.failed_file">
+            {platform} did not accept a file of this post, so nothing was posted to {place}
+          </Trans>
+        );
+      }
       return <FailedMeaning place={place} partIndex={partIndex} effect={effect} />;
     case "cancelled":
       return <Trans id="posts.meaning.cancelled">It was cancelled before anything was sent</Trans>;
     case "missed":
+      if (reason === "media_copy_failed") {
+        return (
+          <Trans id="posts.meaning.missed_copy">
+            A picture could not be made small enough for {place}, so nothing was posted
+          </Trans>
+        );
+      }
       return <Trans id="posts.meaning.missed">Its time passed; we never send late</Trans>;
     case "superseded_after_unknown_outcome":
       return (
@@ -516,6 +531,13 @@ function contentWords(reason: string | undefined): { what: ReactNode; meaning: R
           <Trans id="composer.refused.channel.meaning">
             Reconnect it or take it out of this post. Nothing was scheduled.
           </Trans>
+        ),
+      };
+    case "media_preparing":
+      return {
+        what: <Trans id="posts.refused.preparing.what">A picture is still being prepared</Trans>,
+        meaning: (
+          <Trans id="posts.refused.preparing.meaning">Try again in a moment. Nothing was changed.</Trans>
         ),
       };
     case "media_unavailable":

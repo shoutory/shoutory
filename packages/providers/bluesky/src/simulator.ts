@@ -11,6 +11,7 @@ import {
   type Simulator,
   startSimulator,
 } from "@shoutory/testkit/simulator/server";
+import { videoRoutes } from "./simulator-video.js";
 
 // One Bluesky account (its handle, DID document, PDS and authorization server) as the atproto pages document them, each
 // route with its page (all read 2026-11-27): atproto.com/specs/oauth (protected-resource and authorization-server
@@ -70,7 +71,7 @@ export interface BlueskySimulatorOptions extends SimulatorSettings {
 }
 
 export interface BlueskySimulator extends Simulator {
-  arm(operation: MatrixOperation | "upload", fault: MatrixFault): void;
+  arm(operation: ArmedCall, fault: MatrixFault): void;
   stored(): readonly StoredPost[];
   /** How many createRecord requests reached the handler (a nonce refusal is not one). */
   created(): number;
@@ -94,8 +95,11 @@ const MAX_IMAGE_BYTES = 2_000_000;
 const ACCESS_TOKEN = "bluesky-access-token-canary-1";
 const REFRESH_TOKEN = "bluesky-refresh-token-canary-1";
 
-const ROUTES: Readonly<Record<MatrixOperation | "upload", string>> = {
+type ArmedCall = MatrixOperation | "upload" | "uploadVideo";
+
+const ROUTES: Readonly<Record<ArmedCall, string>> = {
   upload: "POST /xrpc/com.atproto.repo.uploadBlob",
+  uploadVideo: "POST /xrpc/app.bsky.video.uploadVideo",
   commit: "POST /xrpc/com.atproto.repo.createRecord",
   readBack: "GET /xrpc/com.atproto.repo.getRecord",
   delete: "POST /xrpc/com.atproto.repo.deleteRecord",
@@ -385,11 +389,20 @@ function invalidPost(state: State, record: Record<string, unknown>): string | un
     return "the record has no text or createdAt";
   if (Buffer.byteLength(text) > MAX_POST_BYTES || graphemes(text) > MAX_POST_GRAPHEMES)
     return "the text is too long";
-  const embed = record.embed as { images?: { image?: { ref?: { $link?: string } } }[] } | undefined;
+  type Blob = { ref?: { $link?: string } } | undefined;
+  const embed = record.embed as
+    | { images?: { image?: Blob }[]; video?: Blob; external?: { thumb?: Blob } }
+    | undefined;
   const images = embed?.images ?? [];
   if (images.length > MAX_IMAGES) return "too many images";
-  const unknownBlob = images.some((one) => !state.blobs.has(one.image?.ref?.$link ?? ""));
-  return unknownBlob ? "an image blob was never uploaded" : undefined;
+  const thumb = embed?.external?.thumb;
+  const blobs = [
+    ...images.map((one) => one.image),
+    ...(embed?.video ? [embed.video] : []),
+    ...(thumb ? [thumb] : []),
+  ];
+  const unknownBlob = blobs.some((one) => !state.blobs.has(one?.ref?.$link ?? ""));
+  return unknownBlob ? "a blob was never uploaded" : undefined;
 }
 
 function createRecord(state: State, request: Request, context: Context): SimReply {
@@ -462,11 +475,13 @@ const answerTo = (fault: MatrixFault) => {
   };
 };
 
-const storedPost = ({ uri, value }: StoredRecord): StoredPost => {
+const storedPost = ({ uri, value }: StoredRecord): StoredPost & { embed?: string } => {
   const reply = value.reply as { parent?: { uri?: string } } | undefined;
+  const embed = value.embed as { $type?: string } | undefined;
   return {
     externalId: uri,
     text: String(value.text),
+    ...(embed?.$type === undefined ? {} : { embed: embed.$type }),
     ...(reply?.parent?.uri === undefined ? {} : { replyToExternalId: reply.parent.uri }),
   };
 };
@@ -491,6 +506,7 @@ export async function startBlueskySimulator(options: BlueskySimulatorOptions): P
     [ROUTES.readBack]: (request) => getRecord(state, request),
     [ROUTES.delete]: (request, context) => deleteRecord(state, request, context),
     [ROUTES.upload]: (request) => uploadBlob(state, request),
+    ...videoRoutes(state.blobs, (request) => guard(state, "pds", request)),
     "GET /xrpc/com.atproto.server.getSession": (request) =>
       guard(state, "pds", request) ?? { status: 200, body: { did: WORLD.did, handle: WORLD.handle } },
   });

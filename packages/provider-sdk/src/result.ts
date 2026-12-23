@@ -86,13 +86,22 @@ export interface ProviderResult {
   };
   readonly errorClass?: ProviderErrorClass;
   readonly retryAfterMs?: number;
+  /** The wait of a rate limit holds this post only: what was used up is not needed by the provider's other posts. */
+  readonly postOnlyWait?: true;
+  /** A final refusal that the network's own answer lays on a file of the post; nothing was posted. */
+  readonly fileRefused?: true;
   readonly providerCode?: string;
   /** The HTTP status of a failed answer, so core can compare it with the manifest's `absentAnswers`. */
   readonly httpStatus?: number;
   /** A read-back whose answer is itself "the post is not there" (no status says so). */
   readonly absent?: boolean;
   /** The answer of a media poll: every medium is ready, or one is still processing and the next look is due. */
-  readonly mediaPoll?: { readonly ready: boolean; readonly checkInSeconds?: number };
+  readonly mediaPoll?: {
+    readonly ready: boolean;
+    readonly checkInSeconds?: number;
+    /** The provider gave the medium up and takes the file again. */
+    readonly resend?: boolean;
+  };
   /** A medium the provider accepted; `processing` when it is still working on it and says when to look again. */
   readonly upload?: {
     readonly mediaId: string;
@@ -127,6 +136,10 @@ function assertPair({ effect, errorClass }: ErrorInput): void {
     effect === "none" || (effect === "possible" && CLASSES_AFTER_POSSIBLE_EFFECT.includes(errorClass));
   if (!valid) throw new Error(`an error with effect ${effect} cannot have class ${errorClass}`);
 }
+
+/** A result marked as a refusal of a file; only a final one with nothing posted takes the mark. */
+export const refusingFile = (result: ProviderResult): ProviderResult =>
+  result.effect === "none" && result.errorClass === "permanent" ? { ...result, fileRefused: true } : result;
 
 // It reads nothing from a response body: whatever a body holds as an id is not proof that anything was created, so it
 // carries no `externalId` or `permalink`.

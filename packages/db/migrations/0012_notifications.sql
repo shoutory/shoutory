@@ -207,7 +207,7 @@ BEGIN
         AND p.author_kind = 'user'
         AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = p.workspace_id
           AND m.user_id = p.author_id AND m.status = 'active')
-        AND app.media_held(v.workspace_id, v.frozen_version_id)
+        AND app.variant_held(v.workspace_id, v.id, v.frozen_version_id)
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = v.workspace_id
           AND n.kind = 'held_media' AND n.subject_id = v.id AND n.level = 'held')
       ORDER BY v.due_at, v.id LIMIT p_limit;

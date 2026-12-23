@@ -4,6 +4,12 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { CredentialService } from "../../channels/credentials.js";
 import type { HealthChecker, HealthProvider } from "../../channels/health.js";
+import {
+  channelManifest,
+  type StoredLimits,
+  storedLimits,
+  storedLimitsOf,
+} from "../../channels/stored-limits.js";
 import { Refusal } from "../../errors/refusal.js";
 import { nameOf } from "../../names.js";
 import { PageResult } from "../../public/v1/envelope.js";
@@ -61,7 +67,12 @@ const channelOutput = z.object({
       text_length: z.number().optional(),
       text_bytes: z.number().optional(),
       media_max_count: z.number().optional(),
+      video_max_count: z.number().optional(),
+      media_max_count_with_video: z.number().optional(),
+      media_max_count_with_animation: z.number().optional(),
       hashtag_max_count: z.number().optional(),
+      caption_length: z.number().optional(),
+      alt_length: z.number().optional(),
     })
     .optional(),
 });
@@ -106,11 +117,11 @@ function actionsOf(row: Record<string, unknown>, viewer: Viewer): Action[] {
 }
 
 // A channel row as the caller sees it: the columns, what they may do and what its network accepts.
-function answerOf(row: Record<string, unknown>, viewer: Viewer) {
+function answerOf(row: Record<string, unknown>, viewer: Viewer, stored: Map<string, StoredLimits>) {
   const provider = registered(viewer.check, String(row.provider_id));
   const network = provider && {
     capabilities: provider.manifest.capabilities,
-    limits: composerLimits(provider),
+    limits: composerLimits({ manifest: channelManifest(provider.manifest, stored.get(String(row.id))) }),
   };
   return { ...row, ...network, actions: actionsOf(row, viewer) };
 }
@@ -127,7 +138,8 @@ export async function read(tx: TenantTx, scope: AuthorizedScope, channelId: stri
   ]);
   const row = found.rows[0];
   if (!row) throw new Refusal("not_found", "channel row not visible");
-  return answerOf(row, viewerOf(scope, check));
+  const stored = await storedLimitsOf(tx, scope.workspaceId, [channelId]);
+  return answerOf(row, viewerOf(scope, check), stored);
 }
 
 type IpHmac = (address: string) => Buffer;
@@ -152,7 +164,9 @@ function registerReads(app: App, check?: ChannelCheck): void {
         [scope.workspaceId, position?.id ?? null, query.limit],
       );
       const viewer = viewerOf(scope, check);
-      const rows = found.rows.map((row) => answerOf(row, viewer));
+      const ids = found.rows.map((row) => String(row.id));
+      const stored = await storedLimitsOf(tx, scope.workspaceId, ids);
+      const rows = found.rows.map((row) => answerOf(row, viewer, stored));
       return new PageResult(rows, query.limit, (row) => ({ createdAt: "", id: String(row.id) }), {
         actions: pageActionsOf(viewer),
       });
@@ -228,6 +242,16 @@ function registerMoves(app: App, ipHmac: IpHmac, check?: ChannelCheck): void {
   }
 }
 
+function refuseUncheckable(found: { connection_state: string; wait_seconds: number | null }): void {
+  if (found.connection_state !== "connected") {
+    throw new Refusal("conflict", "the channel is not connected", { details: { reason: "not_connected" } });
+  }
+  if (found.wait_seconds !== null) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(found.wait_seconds));
+    throw new Refusal("too_many_requests", "the channel was checked a moment ago", { retryAfterSeconds });
+  }
+}
+
 // Short transactions around one provider read, none open while the provider answers.
 function registerCheck(app: App, { checker, providers, credentials }: ChannelCheck): void {
   defineRoute(app, {
@@ -249,17 +273,10 @@ function registerCheck(app: App, { checker, providers, credentials }: ChannelChe
           });
         const row = answer.rows[0];
         if (!row) throw new Error("channel_check_begin answered no row");
-        return { ...row, workspaceId: scope.workspaceId };
+        const stored = await storedLimits(tx, scope.workspaceId, params.channel_id);
+        return { ...row, workspaceId: scope.workspaceId, stored };
       });
-      if (found.connection_state !== "connected") {
-        throw new Refusal("conflict", "the channel is not connected", {
-          details: { reason: "not_connected" },
-        });
-      }
-      if (found.wait_seconds !== null) {
-        const retryAfterSeconds = Math.max(1, Math.ceil(found.wait_seconds));
-        throw new Refusal("too_many_requests", "the channel was checked a moment ago", { retryAfterSeconds });
-      }
+      refuseUncheckable(found);
       // Own keys only: a provider id read from the row is never looked up on the prototype.
       const provider = Object.hasOwn(providers, found.provider_id) ? providers[found.provider_id] : undefined;
       if (!provider) {
@@ -267,7 +284,12 @@ function registerCheck(app: App, { checker, providers, credentials }: ChannelChe
           details: { reason: "provider_unavailable" },
         });
       }
-      const { health, snapshot } = await checker.observe(found.workspaceId, params.channel_id, provider);
+      const { health, snapshot } = await checker.observe(
+        found.workspaceId,
+        params.channel_id,
+        provider,
+        found.stored,
+      );
       await scoped(true, (tx, scope) =>
         tx.query("SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8)", [
           scope.workspaceId,

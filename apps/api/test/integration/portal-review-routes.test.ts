@@ -20,6 +20,8 @@ const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
   providerDefault: { max_length: 280, sensitive: false, tag: "x" },
   actionWindows: { edit: 3600, delete: 3600 },
+  warningSetting: "tag",
+  sensitiveSetting: "sensitive",
 });
 
 let fx: Fixture;
@@ -300,6 +302,22 @@ describe("a portal answer holds only what the allow-list names", () => {
     const all = answers.map((a) => a.text).join("");
     for (const allowed of [r.request, r.post, r.version]) expect(all).toContain(allowed);
     expect(all).not.toMatch(/channel_id|variant_id|author_id|organization_id|"settings"/);
+  });
+});
+
+describe("what the portal says about a post besides its text", () => {
+  it("shows the warning and the sensitive mark of the settings the provider names", async () => {
+    const r = await reviewer();
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{resolved,variants,0,settings}', $2::jsonb)
+         WHERE id = $1`,
+        [r.version, JSON.stringify({ tag: "Plot ahead", sensitive: true })],
+      ),
+    );
+    const answer = await call(r, "GET", `/api/portal/review/${r.request}`);
+    const { data } = (await answer.json()) as { data: { variants: Record<string, unknown>[] } };
+    expect(data.variants[0]).toMatchObject({ warning: "Plot ahead", sensitive: true });
   });
 });
 

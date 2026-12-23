@@ -166,12 +166,12 @@ async function pin(asset: Asset, state: string, extra: Record<string, unknown> =
     await client.query("COMMIT");
   });
 }
-async function reference(asset: Asset): Promise<void> {
+async function reference(asset: Asset, role = "attachment"): Promise<void> {
   const variant = await variantIn(asset.ws);
   await fx.admin((client) =>
     client.query(
-      "INSERT INTO app.post_media (workspace_id, variant_id, position, media_id) VALUES ($1, $2, 0, $3)",
-      [asset.ws, variant, asset.id],
+      "INSERT INTO app.post_media (workspace_id, variant_id, position, media_id, role) VALUES ($1, $2, 0, $3, $4)",
+      [asset.ws, variant, asset.id, role],
     ),
   );
 }
@@ -183,6 +183,7 @@ const PINNED: [string, Planted, Holder][] = [
   // One row per kind of pin, end to end through the take; every state of an operation is a row of the db package, once,
   // against the one rule the candidate list and the take share.
   ["a post that names it", {}, reference],
+  ["a post whose link card shows it", {}, (asset) => reference(asset, "card")],
   ["an operation that can still send it", {}, (asset) => pin(asset, "claimed")],
   ["the library", { library: true }, async () => undefined],
   [

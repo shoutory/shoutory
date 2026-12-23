@@ -6,7 +6,8 @@ import { createMastodonAdapter } from "@shoutory/provider-mastodon/adapter";
 import { mastodonManifest } from "@shoutory/provider-mastodon/manifest";
 import { startMastodonSimulator } from "@shoutory/provider-mastodon/simulator";
 import { createRegistry } from "@shoutory/provider-sdk/registry";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ProviderResult } from "@shoutory/provider-sdk/result";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { pollStep } from "../../src/jobs/ledger/poll.js";
 import { runTurn } from "../../src/jobs/ledger/turn.js";
 import { createLogger } from "../../src/logging/logger.js";
@@ -85,6 +86,13 @@ const reset = (settings?: { processingPolls: number }) => {
   onPoll = async () => undefined;
   logged = [];
 };
+// A poll and a sweep take every due row of the database, so what a test leaves open is put out of their reach.
+afterEach(() =>
+  rows(`UPDATE app.operations SET
+      next_check_at = CASE WHEN state = 'processing' THEN now() + interval '1 day' ELSE next_check_at END,
+      next_attempt_at = CASE WHEN state = 'retry_wait' THEN now() + interval '1 day' ELSE next_attempt_at END
+    WHERE state IN ('processing', 'retry_wait')`),
+);
 
 interface Planted {
   id: string;
@@ -236,7 +244,7 @@ describe("the tenant of a poll", () => {
 const progressOf = async (id: string) =>
   (
     await rows(
-      `SELECT state, effect, step_cursor, lease_owner, attempt_count,
+      `SELECT state, effect, reason_code, step_cursor, lease_owner, attempt_count,
          extract(epoch FROM next_check_at - clock_timestamp())::float8 AS check_in,
          extract(epoch FROM next_attempt_at - clock_timestamp())::float8 AS attempt_in,
          (SELECT count(*)::int FROM app.operation_attempts a WHERE a.operation_id = o.id AND a.step = 'commit') AS commits
@@ -391,6 +399,69 @@ describe("a poll the instance refuses with 401", () => {
   });
 });
 
+// A provider may give up on an uploaded medium and take the same file again, which the adapter answers as `resend`.
+const uploads = () =>
+  sim.requests.filter((request) => request.method === "POST" && request.path === "/api/v2/media");
+const refsOf = async (id: string) =>
+  (await rows("SELECT provider_refs FROM app.operations WHERE id = $1", [id]))[0];
+const answering = (result: ProviderResult) => ({
+  ...options(),
+  adapters: { [manifest.id]: { ...createMastodonAdapter(), pollMedia: async () => result } },
+});
+const sendAgain: ProviderResult = { ok: true, effect: "none", mediaPoll: { ready: false, resend: true } };
+// The retry becomes due, and a turn takes it up.
+async function again(id: string) {
+  const live = JSON.stringify({ [provider.providerId]: { max_attempts: 5 } });
+  await ledger("SELECT app.sweep_due_moves($1::jsonb)", [live]);
+  for (let turns = 0; turns < 8 && (await progressOf(id)).state !== "processing"; turns++) await turn();
+  await due(id);
+}
+
+describe("a poll that answers that the file must be sent again (floor)", () => {
+  // A stop between two writes would leave a processing row with no media, which the next poll would call ready.
+  it("drops the old medium in the move itself, counts one attempt and uploads the file once more", async () => {
+    reset();
+    const made = await processing();
+    await rows(`CREATE FUNCTION public.media_emptied() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'a processing row lost its media'; END $$`);
+    await rows(`CREATE TRIGGER media_emptied BEFORE UPDATE ON app.operations FOR EACH ROW
+      WHEN (NEW.state = 'processing' AND NEW.provider_refs -> 'media' = '[]'::jsonb)
+      EXECUTE FUNCTION public.media_emptied()`);
+    try {
+      await pollStep(answering(sendAgain));
+      expect(await progressOf(made.id)).toMatchObject({
+        state: "retry_wait",
+        effect: "none",
+        attempt_count: 1,
+        commits: 0,
+      });
+      expect((await refsOf(made.id))?.provider_refs).toEqual({ media: [] });
+    } finally {
+      await rows("DROP FUNCTION public.media_emptied() CASCADE");
+    }
+    await again(made.id);
+    expect(uploads()).toHaveLength(2);
+    await poll();
+    expect(await progressOf(made.id)).toMatchObject({ state: "published", commits: 1 });
+    expect(statuses()).toHaveLength(1);
+  });
+
+  it("after a passed deadline reads the old job before it uploads again", async () => {
+    reset();
+    const made = await processing();
+    await rows("UPDATE app.operations SET processing_deadline = now() - interval '1 second' WHERE id = $1", [
+      made.id,
+    ]);
+    await poll();
+    await again(made.id);
+    expect(uploads()).toHaveLength(1);
+    expect((await refsOf(made.id))?.provider_refs).toMatchObject({ media: [{ id: made.media }] });
+    await pollStep(answering(sendAgain));
+    expect(await progressOf(made.id)).toMatchObject({ state: "retry_wait", commits: 0 });
+    expect((await refsOf(made.id))?.provider_refs).not.toHaveProperty("media.0");
+  });
+});
+
 describe("a processing operation the provider rejects or keeps waiting", () => {
   it("a poll answered 422 is rejected: failed with no effect and no status", async () => {
     reset();
@@ -398,7 +469,16 @@ describe("a processing operation the provider rejects or keeps waiting", () => {
     sim.arm("poll", { kind: "respond", status: 422 });
     await poll();
     expect(await progressOf(made.id)).toMatchObject({ state: "failed", effect: "none", commits: 0 });
+    expect((await progressOf(made.id)).reason_code).toBe("media_rejected");
     expect(statuses()).toEqual([]);
+  });
+
+  it("a file the provider asks for again with no attempt left is rejected too", async () => {
+    reset();
+    const made = await processing();
+    await rows("UPDATE app.operations SET attempt_count = 5 WHERE id = $1", [made.id]);
+    await pollStep(answering(sendAgain));
+    expect(await progressOf(made.id)).toMatchObject({ state: "failed", reason_code: "media_rejected" });
   });
 
   // [how the poll goes wrong]: the row keeps processing until its deadline, never failed or unknown

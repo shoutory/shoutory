@@ -13,6 +13,7 @@ export const OPERATION_NAMES: ReadonlyMap<string, string> = new Map([
   [`get ${WORKSPACE}/channels`, "listChannels"],
   [`get ${WORKSPACE}/channels/{channel_id}`, "getChannel"],
   [`patch ${WORKSPACE}/channels/{channel_id}`, "updateChannel"],
+  [`post ${WORKSPACE}/link-card`, "readLinkCard"],
   [`post ${MEDIA}`, "createMedia"],
   [`post ${MEDIA}/import`, "importMedia"],
   [`get ${MEDIA}/{media_id}`, "getMedia"],

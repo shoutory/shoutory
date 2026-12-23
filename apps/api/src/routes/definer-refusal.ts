@@ -178,6 +178,7 @@ const REASONS: ReadonlySet<string> = new Set([
   "expired",
   "channel_not_connected",
   "media_unavailable",
+  "media_preparing",
   "post_in_flight",
   "post_unknown_state",
   "post_not_scheduled",

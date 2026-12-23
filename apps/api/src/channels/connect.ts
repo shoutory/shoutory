@@ -38,6 +38,7 @@ import { type CredentialService, deadlineFetch, ensureSalt, expiryOf, sealedPara
 import type { HealthChecker, HealthProvider } from "./health.js";
 import { type AppKey, readApp, writeApp } from "./instance-app.js";
 import { ensureProviderApp, readProviderApp } from "./provider-app.js";
+import { storedLimits } from "./stored-limits.js";
 
 export interface ConnectDeps {
   readonly pool: AppPool;
@@ -890,8 +891,10 @@ export class ConnectService {
     provider: HealthProvider,
   ) {
     const { checker, pool } = this.#deps;
-    let reading = await checker.observe(workspaceId, channelId, provider);
-    if (reading.health === "failing") reading = await checker.observe(workspaceId, channelId, provider);
+    const stored = await withTenant(pool, principal, (tx) => storedLimits(tx, workspaceId, channelId));
+    let reading = await checker.observe(workspaceId, channelId, provider, stored);
+    if (reading.health === "failing")
+      reading = await checker.observe(workspaceId, channelId, provider, stored);
     const { snapshot } = reading;
     await withTenant(pool, principal, (tx) =>
       tx.query(RECORD_HEALTH, [

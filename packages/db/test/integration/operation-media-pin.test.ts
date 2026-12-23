@@ -81,6 +81,12 @@ interface Target {
   dueAgo?: number;
   /** The snapshot spells the channel id in upper case, which a guid may be. */
   upperCaseChannel?: boolean;
+  /** The media this channel is sent as a smaller copy, by id. */
+  fit?: Record<string, string>;
+  /** Another channel is sent a smaller copy; this one takes every file as it is. */
+  fitElsewhere?: Record<string, string>;
+  /** This channel's variant is a link card with this picture, and no file. */
+  card?: Medium;
 }
 interface Planted {
   provider: string;
@@ -114,17 +120,31 @@ async function plantTarget(o: Target): Promise<Planted> {
       [WA, U.editor],
     )
   )[0]?.id as string;
-  const everything = [...o.media, ...(o.elsewhere ?? [])];
+  const everything = [...o.media, ...(o.elsewhere ?? []), ...(o.card ? [o.card] : [])];
+  const card = o.card && {
+    uri: "https://a.example/x",
+    title: "A page",
+    description: "",
+    image: { media_id: o.card.id, sha256: o.card.sha256 },
+  };
   const snapshot = {
     version: 1,
     draft: {
       variants: [
-        variantOf(o.upperCaseChannel ? channel.toUpperCase() : channel, o.media),
+        {
+          ...variantOf(o.upperCaseChannel ? channel.toUpperCase() : channel, o.media),
+          ...(card ? { card } : {}),
+        },
         ...(other ? [variantOf(other, o.elsewhere ?? [])] : []),
       ],
     },
     resolved: {
-      variants: [{ channel_id: channel, locale: null, settings: {} }],
+      variants: [
+        { channel_id: channel, locale: null, settings: {}, ...(o.fit ? { fit: o.fit } : {}) },
+        ...(o.fitElsewhere
+          ? [{ channel_id: randomUUID(), locale: null, settings: {}, fit: o.fitElsewhere }]
+          : []),
+      ],
       media: Object.fromEntries(everything.map((m) => [m.id, m.sha256])),
       manifestDigest: {},
     },
@@ -366,6 +386,190 @@ describe("a late target is never held back by its media (floor)", () => {
       ).toEqual([]);
     },
   );
+});
+
+const COPY = "fit-100-100";
+async function plantCopy(m: Medium, state: "pending" | "ready" | "failed", ws = WA): Promise<Medium> {
+  const sha = digestOf(`${m.id}-${COPY}`);
+  const made = await rows(
+    `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size, error)
+     VALUES ($1::uuid, $2::uuid, $3, 'ws/' || $1::text || '/' || $2::text || '/1/' || $3::text, $4::text,
+       CASE WHEN $4::text = 'ready' THEN $5::bytea END, CASE WHEN $4::text = 'ready' THEN 4 END,
+       CASE WHEN $4::text = 'failed' THEN 'too_large' END)
+     RETURNING id`,
+    [ws, m.id, COPY, state, sha],
+  );
+  return { ...m, derivativeId: made[0]?.id as string, derivativeSha256: sha.toString("hex") };
+}
+
+describe("a channel that is sent a smaller copy pins that copy and no other file (floor)", () => {
+  it("takes the copy the version names, never the full-size file beside it", async () => {
+    const medium = await plantMedium();
+    const copy = await plantCopy(medium, "ready");
+    const target = await plantTarget({ media: [medium], fit: { [medium.id]: COPY } });
+    await admit(target.provider);
+    expect(await pinsOf(target.variant)).toEqual([pinOf(copy, 0)]);
+  });
+
+  it("takes the picture of a link card as the one file of the operation, at the approved digest", async () => {
+    const picture = await plantMedium();
+    const target = await plantTarget({ media: [], card: picture });
+    await admit(target.provider);
+    expect(await pinsOf(target.variant)).toEqual([pinOf(picture, 0)]);
+  });
+
+  it("takes the full-size file where only another channel is sent the copy", async () => {
+    const medium = await plantMedium();
+    await plantCopy(medium, "ready");
+    const target = await plantTarget({ media: [medium], fitElsewhere: { [medium.id]: COPY } });
+    await admit(target.provider);
+    expect(await pinsOf(target.variant)).toEqual([pinOf(medium, 0)]);
+  });
+
+  it.each(["missing", "pending"] as const)(
+    "leaves the target scheduled with no pin while the copy is %s",
+    async (state) => {
+      const medium = await plantMedium();
+      if (state !== "missing") await plantCopy(medium, state);
+      const target = await plantTarget({ media: [medium], fit: { [medium.id]: COPY } });
+      await admit(target.provider);
+      expect(await outcomeOf(target.variant)).toEqual({ schedule: "scheduled", operations: [] });
+      expect(await pinsOf(target.variant)).toEqual([]);
+    },
+  );
+});
+
+describe("a copy that is not there says so (floor)", () => {
+  it.each([
+    ["failed", "media_copy_failed"],
+    ["pending", null],
+  ] as const)("says why a target was missed where its copy is %s", async (state, reason) => {
+    const medium = await plantMedium();
+    await plantCopy(medium, state);
+    const target = await plantTarget({ media: [medium], fit: { [medium.id]: COPY }, dueAgo: 3 * 3600 });
+    await admit(target.provider);
+    expect(
+      await rows("SELECT state, reason_code FROM app.operations WHERE variant_id = $1", [target.variant]),
+    ).toEqual([{ state: "missed", reason_code: reason }]);
+  });
+});
+
+// The sweep admits its whole set in one block and, when that block is refused, one target at a time. A trigger that
+// refuses the first insert it sees sends the sweep down the second path.
+async function refusingTheSet(provider: string, run: () => Promise<void>): Promise<void> {
+  await rows(`CREATE SEQUENCE app.probe_first_insert`);
+  await rows(`CREATE FUNCTION app.probe_refuse_first() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      IF nextval('app.probe_first_insert') = 1 THEN RAISE EXCEPTION 'probe' USING ERRCODE = 'SH422'; END IF;
+      RETURN NEW;
+    END $$`);
+  await rows(`CREATE TRIGGER probe_refuse_first BEFORE INSERT ON app.operations FOR EACH ROW
+    WHEN (new.provider_id = '${provider}') EXECUTE FUNCTION app.probe_refuse_first()`);
+  try {
+    await run();
+  } finally {
+    await rows("DROP TRIGGER probe_refuse_first ON app.operations");
+    await rows("DROP FUNCTION app.probe_refuse_first()");
+    await rows("DROP SEQUENCE app.probe_first_insert");
+  }
+}
+
+async function sweep(
+  provider: string,
+  path: "one block" | "one target at a time",
+  batch = 100,
+): Promise<void> {
+  const run = async () => {
+    const client = await openTx(db.pool("worker"), LEDGER);
+    try {
+      await client.query("SELECT * FROM app.admit_due_targets($1, $2::jsonb)", [
+        batch,
+        JSON.stringify({ [provider]: LEASE }),
+      ]);
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+  };
+  if (path === "one block") return run();
+  // A second target of the same channel provider, so the block has an insert to be refused at. A small batch keeps
+  // to the targets the test planted.
+  if (batch > 1) {
+    const plain = await plantTarget({ media: [], dueAgo: 90 });
+    await rows("UPDATE app.channels SET provider_id = $2 WHERE id = $1", [plain.channel, provider]);
+  }
+  await refusingTheSet(provider, run);
+}
+
+const AT_DUE = (["one block", "one target at a time"] as const).flatMap((path) => [
+  { path, copy: "failed", dueAgo: 60, ends: [{ state: "missed", reason_code: "media_copy_failed" }] },
+  { path, copy: "failed", dueAgo: -60, ends: [] },
+  { path, copy: "pending", dueAgo: 60, ends: [] },
+  { path, copy: "ready", dueAgo: 60, ends: [{ state: "pending", reason_code: null }] },
+]);
+
+describe("a copy at the due time of its post (floor)", () => {
+  it.each(AT_DUE)(
+    "in $path, a copy that is $copy $dueAgo seconds after the due time ends $ends",
+    async ({ path, copy, dueAgo, ends }) => {
+      const medium = await plantMedium();
+      await plantCopy(medium, copy as "pending" | "ready" | "failed");
+      const target = await plantTarget({ media: [medium], fit: { [medium.id]: COPY }, dueAgo });
+      await sweep(target.provider, path);
+      expect(
+        await rows("SELECT state, reason_code FROM app.operations WHERE variant_id = $1", [target.variant]),
+      ).toEqual(ends);
+    },
+  );
+});
+
+describe("a post waiting for its copy takes no place in the admission batch (floor)", () => {
+  it.each(["one block", "one target at a time"] as const)(
+    "in %s, a batch of one takes the ready post behind the waiting one, and names why that one waits",
+    async (path) => {
+      const [waiting, ready] = [await plantMedium(), await plantMedium()];
+      await plantCopy(waiting, "pending");
+      await plantCopy(ready, "ready");
+      const first = await plantTarget({ media: [waiting], fit: { [waiting.id]: COPY }, dueAgo: 90 });
+      const second = await plantTarget({ media: [ready], fit: { [ready.id]: COPY } });
+      await rows("UPDATE app.channels SET provider_id = $2 WHERE id = $1", [second.channel, first.provider]);
+      await sweep(first.provider, path, 1);
+      expect(await outcomeOf(second.variant)).toMatchObject({ operations: ["pending"] });
+      expect(await outcomeOf(first.variant)).toEqual({ schedule: "scheduled", operations: [] });
+      expect(
+        await rows("SELECT hold_reason FROM app.calendar_items_v WHERE variant_id = $1", [first.variant]),
+      ).toEqual([{ hold_reason: "held_media" }]);
+    },
+  );
+});
+
+describe("a copy a send cannot have (floor)", () => {
+  it.each([
+    ["pending", "resolve_operation: media_preparing"],
+    ["failed", "resolve_operation: media_unavailable"],
+  ] as const)("refuses to send again while the copy is %s, and says which", async (state, message) => {
+    const medium = await plantMedium();
+    await plantCopy(medium, state);
+    const target = await plantTarget({ media: [medium], fit: { [medium.id]: COPY } });
+    const operation = await plantOperation(target, "needs_human", "possible");
+    expect((await resolve(operation, "supersede")).error).toMatchObject({ code: "SH422", message });
+  });
+
+  it("never takes a copy of another workspace's file", async () => {
+    const theirs = randomUUID();
+    await rows(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, source, created_by, state, sha256)
+       VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'pin.png', 'image/png',
+         'upload', $3::uuid, 'ready', $4)`,
+      [theirs, WB, U.editor, digestOf(theirs)],
+    );
+    const medium = { id: theirs, sha256: "", derivativeId: null, derivativeSha256: null };
+    await plantCopy(medium, "ready", WB);
+    const target = await plantTarget({ media: [medium], fit: { [theirs]: COPY } });
+    await admit(target.provider);
+    expect(await outcomeOf(target.variant)).toEqual({ schedule: "scheduled", operations: [] });
+    expect(await pinsOf(target.variant)).toEqual([]);
+  });
 });
 
 // How long a writer of a race has to be seen waiting: well under the 5 s limit of a test, so that a writer that never

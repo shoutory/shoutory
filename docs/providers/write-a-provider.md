@@ -30,6 +30,31 @@ Import only these entry points. An entry that is not in the table is not part of
 
 `@shoutory/core` publishes `./net`, `./counting`, `./ledger/client` and `./crypto` for the SDK's own use.
 
+The providers of this repository also import `@shoutory/core/media` (the shared rules about a file and a set of files) and
+`@shoutory/provider-sdk/conformance/limits` (the rows that check declared limits). Both are internal: a provider folder
+added to this repository may use them, but they are not in the published package and may change at any time.
+
+## Files, warnings and follow-ups
+
+Optional manifest fields, each left out where the network has no such thing:
+
+| Field                    | What it declares                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `mediaTypes`             | The only file types the network takes. Without it, every type of a kind the capabilities name                    |
+| `animationTypes`         | The types the `animatedMaxBytes` limit covers. Without it, every file that moves                                  |
+| `filesInPrepare`         | The files are uploaded in `prepare`, so the commit sends none of their bytes                                     |
+| `settingsInTextLimit`    | Settings whose text the network counts in the text limit of every message                                        |
+| `warningSetting`         | The text setting that is the post's content warning; previews cover the post with it                             |
+| `sensitiveSetting`       | The yes-or-no setting that marks the files as sensitive                                                          |
+| `followUpsAreMessages`   | The network has no reply for a part or a first comment: each arrives as a message of its own                     |
+
+In a result, `fileRefused` says the network's own answer lays a final refusal on a file of the post and nothing was posted
+(`refusingFile` in `./result` sets it only then). `postOnlyWait` says a rate limit holds this post only. In the answer of a
+media poll, `mediaPoll.resend` says the network gave the file up and takes it again.
+
+The fault matrix takes two options for such networks: `filesInCommit` where a video is sent inside the commit, so there is
+no upload to fail, and `unlinkedFollowUps` where follow-ups name no parent.
+
 ## One folder per provider
 
 ```

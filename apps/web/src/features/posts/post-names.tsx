@@ -21,6 +21,8 @@ export interface Names {
   provider: string;
   /** The channel's own facts, when the channel list holds it. */
   row: ChannelRow | undefined;
+  /** The setting that holds the content warning on this channel's platform. */
+  warningSetting: string | null;
 }
 
 // A failed read never fails the page: a channel then shows by a plain word, never by its id.
@@ -54,6 +56,7 @@ export function useNames(ws: string): (channelId: string) => Names {
       channel: row?.nickname ?? row?.display_name ?? aChannel,
       provider: (row && providers.get(row.provider_id)?.name) ?? aPlatform,
       row,
+      warningSetting: (row && providers.get(row.provider_id)?.warningSetting) ?? null,
     };
   };
 }

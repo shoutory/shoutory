@@ -227,6 +227,20 @@ const REFUSALS: [string, Mutate, string][] = [
     },
     "settingsAllowed.visibility",
   ],
+  [
+    "a warning setting that no default declares",
+    (m) => {
+      m.warningSetting = "nowhere";
+    },
+    "warningSetting",
+  ],
+  [
+    "a sensitive setting that is not a yes or no",
+    (m) => {
+      m.sensitiveSetting = "visibility";
+    },
+    "sensitiveSetting",
+  ],
   ["an edit capability without an edit lease", (m) => delete at(m, "leaseSeconds").edit, "leaseSeconds.edit"],
   [
     "a delete capability without a delete lease",
@@ -432,6 +446,17 @@ describe("manifestSchema: limits", () => {
       textBytes: { value: 3000, source: "https://atproto.com/specs/lexicon", checked: "2026-11-27" },
     };
     expect(manifestSchema.parse(manifest).limits.textBytes?.value).toBe(3000);
+  });
+
+  const zero = { value: 0, source: "https://docs.fixture.example/limits", checked: "2026-12-23" };
+
+  it.each([
+    ["altTextLength", true],
+    ["textLength", false],
+  ])("lets %s be zero: %s", (name, accepted) => {
+    const manifest = fixtureManifest();
+    manifest.limits = { ...(manifest.limits as object), [name]: zero };
+    expect(manifestSchema.safeParse(manifest).success).toBe(accepted);
   });
 });
 

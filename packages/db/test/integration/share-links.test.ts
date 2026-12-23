@@ -266,6 +266,9 @@ describe("the window of share_calendar_range", () => {
   });
 });
 
+// The keys of the one channel in a preview: the network is what names the content warning a target carries.
+const CHANNEL_KEYS = [["display_name", "provider_id"]];
+
 describe("share_preview", () => {
   it("returns only the pinned post and version, never a draft not in share_link_items, never another post; a deleted post kills the link", async () => {
     const w = await preview();
@@ -303,7 +306,7 @@ describe("share_preview", () => {
     expect(view.targets.map((target) => Object.keys(target).sort())).toEqual([
       ["channel_id", "due_at", "due_tz", "local_due", "locale", "post_type"],
     ]);
-    expect(Object.values(view.channels).map((channel) => Object.keys(channel))).toEqual([["display_name"]]);
+    expect(Object.values(view.channels).map((channel) => Object.keys(channel).sort())).toEqual(CHANNEL_KEYS);
   });
 
   it("shows a post that was never scheduled, with no schedule", async () => {

@@ -9,6 +9,7 @@ import { drainImport } from "../support/import-drain.js";
 import {
   addWorkspaceMember,
   seedChannel,
+  seedLimits,
   seedOrganization,
   seedWorkspace,
   signedUser,
@@ -24,7 +25,18 @@ const manifest = manifestSchema.parse({
   settingsAllowed: { tag: ["x", "y"] },
 });
 const adapter = createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" });
-const providers = { fixture_oauth: { adapter, manifest } };
+// The same network run on a server of the channel's own, which states its limits.
+const { egressHosts: _, ...hosted } = manifest;
+const onInstance = {
+  ...hosted,
+  id: "fixture_instance",
+  egressHostSource: "channel" as const,
+  capabilities: [...hosted.capabilities, "video" as const],
+};
+const providers = {
+  fixture_oauth: { adapter, manifest },
+  fixture_instance: { adapter, manifest: onInstance },
+};
 let fx: Fixture;
 let ws: string;
 let other: string;
@@ -142,6 +154,17 @@ afterEach(() =>
     client.query("DELETE FROM app.import_jobs WHERE workspace_id = ANY ($1::uuid[])", [[ws, other]]),
   ),
 );
+
+describe("a row for a channel whose server states its limits", () => {
+  it("is refused by the job that checks the file when its text is past them", async () => {
+    const own = await seedChannel(fx, ws, "connected", "import-own", "fixture_instance");
+    await seedLimits(fx, ws, own, { textLength: 10 });
+    const job = await staged(user("editor"), ws, file(line({ channels: own, text: "x".repeat(11) })));
+    await validate(user("editor"), job);
+    const [row] = await rowsOf(user("editor"), job, "?only=invalid");
+    expect(row?.errors).toEqual([expect.objectContaining({ column: "text" })]);
+  });
+});
 
 describe("another workspace's channel, medium, label and campaign", () => {
   async function theirs() {
@@ -1016,6 +1039,54 @@ describe("what the server finds wrong in a row", () => {
     expect(await dataOf(await commit(user("editor"), job))).toMatchObject({ imported: 1, failed: 0 });
     const [row] = await importedOf(job);
     expect(row?.scheduled).toBe(2);
+  });
+});
+
+const SETS: [string, () => Promise<string[]>, string, number][] = [
+  ["two videos", async () => [await plantClip(), await plantClip()], "media_too_many", 1],
+  [
+    "a GIF beside a photo",
+    async () => [await plantMedium("ready", "image/gif"), await plantMedium("ready")],
+    "media_too_many",
+    1,
+  ],
+  [
+    "files too heavy together",
+    async () => Promise.all([1, 2, 3].map(() => plantMedium("ready"))),
+    "media_too_large",
+    2500,
+  ],
+];
+const plantClip = () => plantMedium("ready", "video/mp4");
+
+describe("a row with a set of files its channel does not take together", () => {
+  let sets: string;
+  beforeAll(async () => {
+    sets = await seedChannel(fx, ws, "connected", "import-sets", "fixture_instance");
+    const set = { videoMaxCount: 1, mediaMaxCountWithAnimation: 1, requestMaxBytes: 2500 };
+    await seedLimits(fx, ws, sets, set);
+  });
+
+  it.each(SETS)("%s is invalid", async (_name, plant, reason, limit) => {
+    const media_ids = (await plant()).join(";");
+    const job = await staged(user("editor"), ws, file(line({ channels: sets, text: "ok", media_ids })));
+    expect(await dataOf(await validate(user("editor"), job))).toMatchObject({ valid: 0, invalid: 1 });
+    expect((await rowsOf(user("editor"), job, "?only=invalid"))[0]?.errors).toEqual([
+      expect.objectContaining({ reason, column: "media_ids", channel_id: sets, limit }),
+    ]);
+  });
+});
+
+describe("a row with alt text longer than its channel allows", () => {
+  it("is invalid and says it is the alt text", async () => {
+    const short = await seedChannel(fx, ws, "connected", "import-alt", "fixture_instance");
+    await seedLimits(fx, ws, short, { altTextLength: 5 });
+    const row = line({ channels: short, text: "ok", media_ids: await plantMedium("ready") });
+    const job = await staged(user("editor"), ws, `${HEADER},alt_text\n${row},too long`);
+    await validate(user("editor"), job);
+    expect((await rowsOf(user("editor"), job, "?only=invalid"))[0]?.errors).toEqual([
+      expect.objectContaining({ reason: "media_too_long", column: "media_ids" }),
+    ]);
   });
 });
 

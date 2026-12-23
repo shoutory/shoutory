@@ -69,6 +69,29 @@ describe("the shared preview page", () => {
   });
 });
 
+describe("the shared preview page: what goes with the text", () => {
+  it("shows the content warning, the sensitive mark and the card of a link", async () => {
+    const image = "0190a000-0000-7000-8000-0000000000e2";
+    const card = {
+      uri: "https://example.com/a",
+      title: "Page title",
+      description: "Words",
+      image_media_id: image,
+    };
+    stubApi({
+      sharePreview: () => preview({ variants: [variant({ warning: "Plot", sensitive: true, card })] }),
+    });
+    const { host } = await openApp("/share/preview");
+    await settle();
+    expect(byId("shown-warning")?.textContent).toContain("Plot");
+    expect(byId("shown-sensitive")).not.toBeNull();
+    expect(byId("link-card")?.querySelector("img")?.getAttribute("src")).toBe(
+      `/api/share/media/${image}/thumb`,
+    );
+    expect(host.textContent).toContain("Page title");
+  });
+});
+
 describe("the shared preview page: media and links", () => {
   it.each([
     ["no alt text", null],
@@ -80,6 +103,19 @@ describe("the shared preview page: media and links", () => {
     click(byText(host, "button", "Open the post"));
     await settle();
     expect(host.querySelector('[data-testid="share-variant"]')?.textContent).toContain("No alt text");
+  });
+
+  const COPY = "0190a000-0000-7000-8000-0000000000e3";
+  it.each([
+    ["ready", true, `/api/share/media/${COPY}/fit-9-9`],
+    ["still being made", false, undefined],
+  ])("says the channel gets a smaller copy that is %s", async (_title, ready, href) => {
+    const media = [{ media_id: COPY, alt_text: null, copy: { profile: "fit-9-9", ready } }];
+    stubApi({ sharePreview: () => preview({ variants: [variant({ media })] }) });
+    await openApp("/share/preview");
+    await settle();
+    expect(byId("copy-note")?.textContent).toContain("smaller copy");
+    expect(byId("copy-note")?.querySelector("a")?.getAttribute("href")).toBe(href);
   });
 
   it("says a link opens a new tab", async () => {

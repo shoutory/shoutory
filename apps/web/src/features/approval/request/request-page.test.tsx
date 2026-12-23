@@ -184,11 +184,71 @@ describe("the words of the request screen", () => {
     expect(card).not.toContain("multi_image");
     expect(card).not.toMatch(/[{}]/);
   });
+});
+
+describe("the settings of the request screen", () => {
+  it("shows the warning the network marks before the text, and names settings in words", async () => {
+    const [base] = requestView().variants;
+    const settings = [
+      { key: "tag", value: "Plot", source: "set" },
+      { key: "visibility", value: "private", source: "set" },
+    ];
+    const provider = { id: "tag_net", display_name: "Tag Net", warning_setting: "tag" };
+    await open(requestView({ variants: [{ ...base, settings }] }), (call) => {
+      if (call.path === "providers") return json({ data: [provider] });
+      if (!call.path.startsWith("channels")) return undefined;
+      const row = { id: base?.channel.id, provider_id: "tag_net", display_name: "Studio" };
+      return json({ data: [row], meta: { next_cursor: null } });
+    });
+    const warning = byId("approval-warning");
+    expect(warning?.textContent).toContain("Plot");
+    expect(warning?.compareDocumentPosition(byId("approval-text") as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    const listed = allById("approval-setting").map((one) => one.textContent ?? "");
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toContain("Who can see it");
+    expect(listed[0]).toContain("Followers only");
+  });
+
+  it("shows the card of a link with its picture and a safe link", async () => {
+    const [base] = requestView().variants;
+    const image = { media_id: "0190a000-0000-7000-8000-0000000001a1", sha256: "a".repeat(64) };
+    const card = { uri: "https://example.com/a", title: "Page title", description: "Words", image };
+    await open(requestView({ variants: [{ ...base, media: [], card }] }));
+    const shown = byId("link-card");
+    expect(shown?.textContent).toContain("Page title");
+    expect(shown?.querySelector("img")?.getAttribute("src")).toBe(
+      `/api/v1/workspaces/w1/media/${image.media_id}/derivatives/thumb`,
+    );
+    expect(shown?.querySelector("a")?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
 
   it("renders in Arabic", async () => {
     await open(requestView(), undefined, { locale: "ar" });
     expect(text()).toContain("طلب الموافقة");
     expect(byId("approval-text")?.getAttribute("dir")).toBe("auto");
+  });
+});
+
+describe("a picture the channel gets in a smaller copy", () => {
+  it.each([
+    ["ready", "ready", true],
+    ["still being made", "pending", false],
+  ])("says so while the copy is %s", async (_title, state, linked) => {
+    const [base] = requestView().variants;
+    const id = "0190a000-0000-7000-8000-0000000001a2";
+    const media = [{ media_id: id, alt_text: null, crop: null, profile: "fit-9-9" }];
+    const facts = { id, file_name: "p.png", mime: "image/png", state: "ready", reject_reason: null };
+    await open(requestView({ variants: [{ ...base, media }] }), (call) =>
+      call.path === `media/${id}`
+        ? json({ data: { ...facts, tags: [], derivatives: { "fit-9-9": state }, actions: [] } })
+        : undefined,
+    );
+    expect(byId("copy-note")?.textContent).toContain("smaller copy");
+    expect(byId("copy-note")?.querySelector("a")?.getAttribute("href")).toBe(
+      linked ? `/api/v1/workspaces/w1/media/${id}/derivatives/fit-9-9` : undefined,
+    );
   });
 });
 

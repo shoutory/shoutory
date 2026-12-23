@@ -2523,14 +2523,20 @@ BEGIN
       FROM app.media_derivatives AS d
       JOIN app.media_assets AS a ON a.workspace_id = d.workspace_id AND a.id = d.media_id AND a.state = 'ready'
       WHERE d.workspace_id = p_ws AND d.media_id = p_media AND d.profile = p_profile
-        AND p_profile IN ('thumb', 'stripped') AND d.state = 'ready'
+        AND d.state = 'ready'
         AND EXISTS (SELECT 1 FROM app.client_review_items AS i
           JOIN app.post_versions AS f ON f.workspace_id = i.workspace_id AND f.post_id = i.post_id
             AND f.id = i.version_id
           WHERE i.workspace_id = p_ws AND i.grant_id = mine AND i.revoked_at IS NULL
             AND i.expires_at > clock_timestamp()
-            AND jsonb_path_exists(f.snapshot, '$.draft.variants[*].media[*] ? (@.media_id == $m)',
-              jsonb_build_object('m', p_media::text)));
+            AND (jsonb_path_exists(f.snapshot, '$.draft.variants[*].media[*] ? (@.media_id == $m)',
+                jsonb_build_object('m', p_media::text))
+              OR jsonb_path_exists(f.snapshot, '$.draft.variants[*].card.image ? (@.media_id == $m)',
+                jsonb_build_object('m', p_media::text)))
+            -- A smaller copy is shown only where the version shown sends it.
+            AND (p_profile IN ('thumb', 'stripped') OR jsonb_path_exists(f.snapshot,
+              '$.resolved.variants[*].fit.keyvalue() ? (@.key == $m && @.value == $p)',
+              jsonb_build_object('m', p_media::text, 'p', p_profile))));
   IF NOT FOUND THEN
     RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
   END IF;
@@ -2742,6 +2748,7 @@ DECLARE
   snap jsonb;
   targets jsonb;
   channel_facts jsonb;
+  copies jsonb;
   mine_decisions jsonb;
   due timestamptz;
 BEGIN
@@ -2796,11 +2803,15 @@ BEGIN
     INTO targets, due FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.id IN (SELECT k::uuid FROM jsonb_object_keys(req.variant_fingerprints) AS k);
   SELECT coalesce(jsonb_object_agg(c.id::text, jsonb_build_object('display_name', c.display_name,
-      'handle', c.handle)), '{}'::jsonb) INTO channel_facts FROM app.channels AS c
+      'handle', c.handle, 'provider_id', c.provider_id)), '{}'::jsonb) INTO channel_facts FROM app.channels AS c
     WHERE c.workspace_id = p_ws AND c.id IN (SELECT (t ->> 'channel_id')::uuid FROM jsonb_array_elements(targets) AS t);
+  SELECT coalesce(jsonb_agg(DISTINCT d.media_id || '/' || d.profile), '[]'::jsonb) INTO copies
+    FROM jsonb_path_query(snap, '$.resolved.variants[*].fit.keyvalue()') AS f (k)
+    JOIN app.media_derivatives AS d ON d.workspace_id = p_ws AND d.media_id::text = f.k ->> 'key'
+      AND d.profile = f.k ->> 'value' AND d.state = 'ready';
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN jsonb_build_object(
-    'request_id', req.id, 'post_id', req.post_id, 'version_id', req.version_id, 'version_no', vno,
+    'ready_copies', copies, 'request_id', req.id, 'post_id', req.post_id, 'version_id', req.version_id, 'version_no', vno,
     'kind', req.kind, 'state', req.state, 'closed_reason', req.closed_reason, 'current_step', req.current_step,
     'cycle', req.cycle, 'stale', is_stale,
     'replaced', (req.state = 'withdrawn' AND req.closed_reason = 'superseded_by_new_version') OR followed,
@@ -3337,14 +3348,20 @@ BEGIN
       FROM app.media_derivatives AS d
       JOIN app.media_assets AS a ON a.workspace_id = d.workspace_id AND a.id = d.media_id AND a.state = 'ready'
       WHERE d.workspace_id = p_ws AND d.media_id = p_media AND d.profile = p_profile
-        AND p_profile IN ('thumb', 'stripped') AND d.state = 'ready'
+        AND d.state = 'ready'
         AND EXISTS (SELECT 1 FROM app.share_link_items AS i
           JOIN app.posts AS p ON p.workspace_id = i.workspace_id AND p.id = i.post_id AND p.deleted_at IS NULL
           JOIN app.post_versions AS f ON f.workspace_id = i.workspace_id AND f.post_id = i.post_id
             AND f.id = i.version_id
           WHERE i.workspace_id = p_ws AND i.link_id = mine
-            AND jsonb_path_exists(f.snapshot, '$.draft.variants[*].media[*] ? (@.media_id == $m)',
-              jsonb_build_object('m', p_media::text)));
+            AND (jsonb_path_exists(f.snapshot, '$.draft.variants[*].media[*] ? (@.media_id == $m)',
+                jsonb_build_object('m', p_media::text))
+              OR jsonb_path_exists(f.snapshot, '$.draft.variants[*].card.image ? (@.media_id == $m)',
+                jsonb_build_object('m', p_media::text)))
+            -- A smaller copy is shown only where the version shown sends it.
+            AND (p_profile IN ('thumb', 'stripped') OR jsonb_path_exists(f.snapshot,
+              '$.resolved.variants[*].fit.keyvalue() ? (@.key == $m && @.value == $p)',
+              jsonb_build_object('m', p_media::text, 'p', p_profile))));
   IF NOT FOUND THEN
     RAISE EXCEPTION 'share: refused' USING ERRCODE = '42501';
   END IF;
@@ -3440,6 +3457,7 @@ DECLARE
   link record;
   targets jsonb;
   channel_facts jsonb;
+  copies jsonb;
 BEGIN
   PERFORM set_config('app.job_purpose', 'share_session', true);
   PERFORM app.share_lock_link(p_ws, 'preview');
@@ -3459,12 +3477,17 @@ BEGIN
       JOIN app.channels AS c ON c.workspace_id = p_ws AND c.id::text = lower(t.e ->> 'channel_id')
       LEFT JOIN app.post_variants AS s ON s.workspace_id = p_ws AND s.post_id = item.post_id AND s.channel_id = c.id
         AND s.locale IS NOT DISTINCT FROM (t.e ->> 'locale');
-  SELECT coalesce(jsonb_object_agg(c.id::text, jsonb_build_object('display_name', c.display_name)), '{}'::jsonb)
+  SELECT coalesce(jsonb_object_agg(c.id::text, jsonb_build_object('display_name', c.display_name,
+      'provider_id', c.provider_id)), '{}'::jsonb)
     INTO channel_facts FROM app.channels AS c
     WHERE c.workspace_id = p_ws AND c.id IN (SELECT (t ->> 'channel_id')::uuid FROM jsonb_array_elements(targets) AS t);
+  SELECT coalesce(jsonb_agg(DISTINCT d.media_id || '/' || d.profile), '[]'::jsonb) INTO copies
+    FROM jsonb_path_query(item.snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (k)
+    JOIN app.media_derivatives AS d ON d.workspace_id = p_ws AND d.media_id::text = f.k ->> 'key'
+      AND d.profile = f.k ->> 'value' AND d.state = 'ready';
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN jsonb_build_object('snapshot', item.snapshot, 'targets', targets, 'channels', channel_facts,
-    'can_comment', link.comment_at IS NULL, 'expires_at', link.expires_at);
+    'ready_copies', copies, 'can_comment', link.comment_at IS NULL, 'expires_at', link.expires_at);
 END
 $$;
 

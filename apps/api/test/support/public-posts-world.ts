@@ -41,6 +41,8 @@ export async function startWorld(
     shortenerFetch?: FixtureOptions["shortenerFetch"];
     /** Counts a link by its own length, so a shortened link changes the text a post is frozen with. */
     plainLinkCounting?: boolean;
+    /** The channel's network shows the card of a link. */
+    linkCards?: boolean;
     /** The clock the app reads; absent, the real one. */
     now?: () => number;
     originPolicy?: FixtureOptions["originPolicy"];
@@ -51,9 +53,11 @@ export async function startWorld(
     mcpDeadlineMs?: FixtureOptions["mcpDeadlineMs"];
   } = {},
 ): Promise<World> {
-  const channelManifest = o.plainLinkCounting
-    ? manifestSchema.parse({ ...manifest, counting: { unit: "graphemes" } })
-    : manifest;
+  const channelManifest = manifestSchema.parse({
+    ...manifest,
+    ...(o.plainLinkCounting ? { counting: { unit: "graphemes" } } : {}),
+    ...(o.linkCards ? { capabilities: [...manifest.capabilities, "link_card"] } : {}),
+  });
   const fx = await startFixture({
     ...(o.now ? { now: o.now } : {}),
     ...(o.originPolicy ? { originPolicy: o.originPolicy } : {}),

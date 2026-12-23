@@ -25,6 +25,7 @@ const HINTS: Readonly<Record<string, string>> = {
     "The workspace's media storage is full: delete files you no longer need, then send the call again.",
   too_large: "Use a smaller file: an import takes up to 64 MiB.",
   unsupported_type: "Use an image or a video in another format, or pass a media_id.",
+  heic_unsupported: "A HEIC photo cannot be read: send it as a JPEG or a PNG.",
 };
 
 const address = z.string().min(1).max(2048);

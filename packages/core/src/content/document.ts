@@ -136,7 +136,27 @@ const mediumSchema = z.strictObject({
   alt_text: chars(0, 2000).nullable(),
   crop: withinBytes(jsonObject, 1024, { type: "object" }).nullable().meta(OBJECT_OR_NULL),
 });
-const variantSchema = z.strictObject({
+// A name or password before the host reads as another site's address.
+const webAddress = chars(1, 2048).refine(
+  (text) => {
+    if (!/^https?:\/\/[^\s]+$/i.test(text) || !URL.canParse(text)) return false;
+    const { username, password, hostname } = new URL(text);
+    // A parser accepts a host of punctuation and writes it encoded: no real host holds a percent sign.
+    return username === "" && password === "" && !hostname.includes("%") && !hostname.includes('"');
+  },
+  { message: "an http or https address" },
+);
+
+/** The preview of a link, as it was read and approved: it is never read again when the post goes out. */
+export const cardSchema = z.strictObject({
+  uri: webAddress,
+  title: chars(0, 300),
+  description: chars(0, 1000),
+  image: z.strictObject({ media_id: z.guid(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
+});
+export type Card = z.infer<typeof cardSchema>;
+
+const variantShape = z.strictObject({
   channel_id: z.guid(),
   locale: languageTag.nullable(),
   post_type: z.enum(POST_TYPES),
@@ -144,7 +164,19 @@ const variantSchema = z.strictObject({
   parts: withinBytes(z.array(partSchema), 262144, PARTS_DOCUMENTED),
   settings: settingsSchema,
   media: z.array(mediumSchema).max(32),
+  card: cardSchema.optional(),
 });
+const variantSchema = variantShape.refine((variant) => !variant.card || variant.media.length === 0, {
+  message: "a link card goes without files",
+  path: ["card"],
+});
+
+/** The files a variant sends: its own, or the picture of its link card. */
+export const sentMediaIds = ({
+  media,
+  card,
+}: Pick<z.infer<typeof variantShape>, "media" | "card">): string[] =>
+  (card?.image ? [card.image] : media).map((one) => one.media_id.toLowerCase());
 
 // One variant per channel and locale; a missing locale counts as one value, and a uuid compares in lower case.
 export const targetOf = (variant: { channel_id: string; locale: string | null }) =>
@@ -180,6 +212,7 @@ export function supportsVariant(
 ): boolean {
   const needed = TYPE_CAPABILITY[variant.post_type];
   if (needed === null || !rules.capabilities.includes(needed)) return false;
+  if (variant.card && !rules.capabilities.includes("link_card")) return false;
   return variant.parts.every((part) => rules.followUpRoles.includes(part.kind));
 }
 

@@ -143,6 +143,19 @@ describe("uploading from the composer", () => {
     expect(allById("media-item")).toHaveLength(1);
   });
 
+  it("a HEIC photo says how to send a JPEG instead, and offers no second try", async () => {
+    const error = { code: "unprocessable_content", message: "x", requestId: "r" };
+    await open({
+      answer: (call) =>
+        call.method === "POST" && call.path === "media"
+          ? json({ error: { ...error, details: { reason: "heic_unsupported" } } }, 422)
+          : undefined,
+    });
+    await send(new File([new Uint8Array([1])], "IMG_1.heic", { type: "image/heic" }), "upload-heic");
+    expect(byId("upload-heic")?.textContent).toContain("JPEG");
+    expect(byId("upload-retry")).toBeNull();
+  });
+
   it("a refused upload offers to try again and adds nothing", async () => {
     await open({
       answer: (call) =>

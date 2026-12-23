@@ -1,5 +1,6 @@
+import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { POST_STATUSES } from "@shoutory/core/board";
-import { type Draft, draftSchema, targetOf } from "@shoutory/core/content";
+import { type Draft, draftSchema, sentMediaIds, targetOf } from "@shoutory/core/content";
 import { providersArgument } from "@shoutory/core/ledger/client";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
@@ -471,8 +472,67 @@ async function resolveEdit(
   return resolved;
 }
 
+// A picture first added in an edit has no smaller copy yet, and a refused edit would roll its queueing back, so the
+// copy is asked for in a transaction of its own.
+async function copiesPending(
+  tx: TenantTx,
+  deps: Deps,
+  scope: AuthorizedScope,
+  postId: string,
+  draft: Draft,
+): Promise<boolean> {
+  await livePost(tx, scope, postId);
+  const { snapshot } = await resolveDraft(tx, scope.workspaceId, draft, deps.providers, deps.now());
+  const found = await tx
+    .query<{ waiting: boolean }>("SELECT app.post_media_fits_queue($1, $2::jsonb) AS waiting", [
+      scope.workspaceId,
+      JSON.stringify(snapshot),
+    ])
+    .catch((error: unknown) => {
+      throw definerRefusal(error) ?? error;
+    });
+  return found.rows[0]?.waiting === true;
+}
+
 // An edit writes the new version of a published post and admits one edit operation per changed target; the path and
 // the definer, never a value the client sent, decide that it is an edit.
+interface EditRequest {
+  readonly at: { workspaceId: string; postId: string; expected: string };
+  readonly draft: Draft;
+  readonly requestId: string;
+  readonly ip: Buffer;
+}
+
+async function editPost(tx: TenantTx, deps: Deps, { at, draft, requestId, ip }: EditRequest) {
+  const { snapshot, hash } = await resolveEdit(tx, deps, at, draft);
+  const done = await tx
+    .query<EditOrDelete>("SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)", [
+      at.workspaceId,
+      at.postId,
+      at.expected,
+      JSON.stringify(snapshot),
+      hash,
+      factsOf(deps.providers),
+      requestId,
+      ip,
+    ])
+    .catch((error: unknown) => {
+      throw definerRefusal(error) ?? error;
+    });
+  const row = done.rows[0];
+  if (!row || row.outcome === "stale") throw staleRefusal(row?.version_id ?? at.expected);
+  await auditRequested(tx, row.approval_request_id, { postId: at.postId, requestId, ip });
+  // A waiting edit has not replaced anything, so the version to send next is still the one the caller read.
+  const current = row.outcome === "needs_approval" ? at.expected : row.version_id;
+  return {
+    id: at.postId,
+    version_id: current,
+    operation_ids: row.operation_ids,
+    outcome: row.outcome,
+    request_id: row.approval_request_id,
+  };
+}
+
 function registerEdit(app: App, deps: Deps, ipHmac: IpHmac): void {
   defineRoute(app, {
     method: "post",
@@ -483,45 +543,33 @@ function registerEdit(app: App, deps: Deps, ipHmac: IpHmac): void {
     idempotent: "store",
     ifMatch: true,
     output: editedOutput,
-    access: EDIT,
+    access: EDIT_SPLIT,
     params: postParams,
     body: draftBody,
-    handler: async ({ c, tx, scope, params, body, clientAddress }) => {
+    handler: async ({ c, scoped, params, body, clientAddress }) => {
       const expected = expectedVersion(c);
-      await livePost(tx, scope, params.post_id);
-      const at = { workspaceId: scope.workspaceId, postId: params.post_id, expected };
-      const { snapshot, hash } = await resolveEdit(tx, deps, at, body.draft);
-      const done = await tx
-        .query<EditOrDelete>("SELECT * FROM app.post_edit($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)", [
-          scope.workspaceId,
-          params.post_id,
-          expected,
-          JSON.stringify(snapshot),
-          hash,
-          factsOf(deps.providers),
-          c.get("requestId"),
-          ipHmac(clientAddress),
-        ])
-        .catch((error: unknown) => {
-          throw definerRefusal(error) ?? error;
+      const withFiles = body.draft.variants.some((variant) => sentMediaIds(variant).length > 0);
+      const waiting =
+        withFiles &&
+        (await scoped(true, (tx, scope) => copiesPending(tx, deps, scope, params.post_id, body.draft), {
+          writesNothing: true,
+        }));
+      if (waiting)
+        throw new Refusal("unprocessable_content", "a smaller copy is still being made", {
+          details: { reason: "media_preparing" },
         });
-      const row = done.rows[0];
-      if (!row || row.outcome === "stale") throw staleRefusal(row?.version_id ?? expected);
-      await auditRequested(tx, row.approval_request_id, {
-        postId: params.post_id,
-        requestId: c.get("requestId"),
-        ip: ipHmac(clientAddress),
-      });
-      // A waiting edit has not replaced anything, so the version to send next is still the one the caller read.
-      const current = row.outcome === "needs_approval" ? expected : row.version_id;
-      c.header("ETag", `"${current}"`);
-      return {
-        id: params.post_id,
-        version_id: current,
-        operation_ids: row.operation_ids,
-        outcome: row.outcome,
-        request_id: row.approval_request_id,
-      };
+      return scoped(
+        true,
+        async (tx, scope) => {
+          await livePost(tx, scope, params.post_id);
+          const at = { workspaceId: scope.workspaceId, postId: params.post_id, expected };
+          const request = { at, draft: body.draft, requestId: c.get("requestId"), ip: ipHmac(clientAddress) };
+          const edited = await editPost(tx, deps, request);
+          c.header("ETag", `"${edited.version_id}"`);
+          return edited;
+        },
+        { answer: true },
+      );
     },
   });
 }

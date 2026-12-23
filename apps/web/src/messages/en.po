@@ -2259,6 +2259,30 @@ msgid "posts.meaning.failed"
 msgstr "Nothing was posted"
 
 #. js-lingui-explicit-id
+msgid "posts.meaning.failed_file"
+msgstr "{platform} did not accept a file of this post, so nothing was posted to {place}"
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-words.tsx
+msgid "posts.meaning.missed_copy"
+msgstr "A picture could not be made small enough for {place}, so nothing was posted"
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-detail.tsx
+msgid "posts.detail.copy_failed"
+msgstr "A picture could not be prepared for {channel}. Change the picture, or nothing will be posted to {channel}."
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-words.tsx
+msgid "posts.refused.preparing.what"
+msgstr "A picture is still being prepared"
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-words.tsx
+msgid "posts.refused.preparing.meaning"
+msgstr "Try again in a moment. Nothing was changed."
+
+#. js-lingui-explicit-id
 msgid "posts.meaning.failed_none"
 msgstr "Nothing was posted to {place}"
 
@@ -2560,6 +2584,94 @@ msgid "composer.preview.title"
 msgstr "Preview"
 
 #. js-lingui-explicit-id
+msgid "composer.preview.show"
+msgstr "Show what is behind the warning"
+
+#. js-lingui-explicit-id
+msgid "composer.preview.sensitive"
+msgstr "Files marked as sensitive"
+
+#. js-lingui-explicit-id
+msgid "composer.preview.unavailable"
+msgstr "Preview unavailable for this type"
+
+#. js-lingui-explicit-id
+msgid "composer.preview.video_failed"
+msgstr "This video cannot be played here."
+
+#. js-lingui-explicit-id
+msgid "composer.card.title"
+msgstr "Link card"
+
+#. js-lingui-explicit-id
+msgid "composer.card.link"
+msgstr "Link"
+
+#. js-lingui-explicit-id
+msgid "composer.card.pick"
+msgstr "Card for <0>{url}</0>"
+
+#. js-lingui-explicit-id
+msgid "composer.card.get"
+msgstr "Get card"
+
+#. js-lingui-explicit-id
+msgid "composer.card.reading"
+msgstr "Reading the page"
+
+#. js-lingui-explicit-id
+msgid "composer.card.none"
+msgstr "This page gives no card."
+
+#. js-lingui-explicit-id
+msgid "composer.card.name"
+msgstr "Card title"
+
+#. js-lingui-explicit-id
+msgid "composer.card.description"
+msgstr "Card description"
+
+#. js-lingui-explicit-id
+msgid "composer.card.files"
+msgstr "A link card is not sent while the post has files."
+
+#. js-lingui-explicit-id
+msgid "composer.card.image_remove"
+msgstr "Remove the card's picture"
+
+#. js-lingui-explicit-id
+msgid "composer.card.remove"
+msgstr "Remove the card"
+
+#. js-lingui-explicit-id
+msgid "composer.card.undo"
+msgstr "Undo remove"
+
+#. js-lingui-explicit-id
+msgid "composer.card.limit.what"
+msgstr "Too many cards were asked for"
+
+#. js-lingui-explicit-id
+msgid "composer.card.limit.meaning"
+msgstr "Your post did not change. Wait, then try again."
+
+#. js-lingui-explicit-id
+msgid "composer.card.forbidden.what"
+msgstr "You cannot add a card here"
+
+#. js-lingui-explicit-id
+msgid "composer.card.forbidden.meaning"
+msgstr "Your post did not change. Ask an owner of this workspace."
+
+#. js-lingui-explicit-id
+msgid "composer.card.failed.what"
+msgstr "We could not read the link"
+
+#. js-lingui-explicit-id
+msgid "composer.card.failed.meaning"
+msgstr "Your post did not change. Try again, or publish without a card."
+
+#. js-lingui-explicit-id
 msgid "composer.versions.preview"
 msgstr "Preview"
 
@@ -2798,6 +2910,14 @@ msgstr "Remove it from the post with Delete instead, so the record stays clear."
 #. js-lingui-explicit-id
 msgid "composer.refused.media.meaning"
 msgstr "Remove it or choose another. Nothing was scheduled."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.file.meaning"
+msgstr "{file} cannot be sent to {channel}. Change the file or remove it. Nothing was scheduled."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.file.unnamed"
+msgstr "This file cannot be sent to {channel}. Change the file or remove it. Nothing was scheduled."
 
 #. js-lingui-explicit-id
 msgid "avatar.remove"
@@ -3781,6 +3901,50 @@ msgid "composer.issue.too_many"
 msgstr "There are too many files for {channel}"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.too_large"
+msgstr "The files together are too large for {channel}"
+
+#. js-lingui-explicit-id
+msgid "composer.issue.alt_too_long"
+msgstr "The alt text is too long for {channel}"
+
+#. js-lingui-explicit-id
+msgid "composer.parts.messages"
+msgstr "This channel sends each part as a new message, not as a reply."
+
+#. js-lingui-explicit-id
+msgid "composer.media.fitted"
+msgstr "{name} is sent a smaller copy of this picture."
+
+#. js-lingui-explicit-id
+msgid "composer.setting.sensitive"
+msgstr "Mark files as sensitive"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.spoiler_text"
+msgstr "Content warning"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.visibility"
+msgstr "Who can see it"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.default"
+msgstr "Your account's default"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.public"
+msgstr "Everyone"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.unlisted"
+msgstr "Everyone, not in public lists"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.private"
+msgstr "Followers only"
+
+#. js-lingui-explicit-id
 msgid "posts.delete.unpublished.meaning"
 msgstr "There is nothing on the platform to remove. Nothing was changed."
 
@@ -3900,6 +4064,10 @@ msgstr "This file type is not supported."
 #. js-lingui-explicit-id
 msgid "composer.upload.failed"
 msgstr "This file was not sent. Nothing was added."
+
+#. js-lingui-explicit-id
+msgid "composer.upload.heic"
+msgstr "HEIC photos are not supported. Export this photo as JPEG and upload that. On an iPhone, choose Settings, Camera, Formats, Most Compatible to take new photos as JPEG."
 
 #. js-lingui-explicit-id
 msgid "auth.sign_up.closed"
@@ -4933,18 +5101,6 @@ msgstr "We could not load their version. Nothing was changed."
 #. js-lingui-explicit-id
 msgid "composer.parts.moved"
 msgstr "Part moved to position {position} of {total}"
-
-#. js-lingui-explicit-id
-msgid "posts.setting.visibility"
-msgstr "Visibility"
-
-#. js-lingui-explicit-id
-msgid "posts.setting.sensitive"
-msgstr "Sensitive content"
-
-#. js-lingui-explicit-id
-msgid "posts.setting.spoiler_text"
-msgstr "Content warning"
 
 #. js-lingui-explicit-id
 msgid "posts.setting.other"
@@ -6517,6 +6673,18 @@ msgstr "The files of this row were not ready in time. Upload the file again to f
 #. js-lingui-explicit-id
 msgid "import.row.too_large"
 msgstr "A linked file is too large."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_large"
+msgstr "The files of this row are too large together for a channel."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_long"
+msgstr "The alt text is longer than a channel allows."
+
+#. js-lingui-explicit-id
+msgid "import.row.heic_unsupported"
+msgstr "A linked file is a HEIC photo. Convert it to JPEG or PNG."
 
 #. js-lingui-explicit-id
 msgid "import.row.unsupported_type"
@@ -10196,6 +10364,22 @@ msgstr "Send comment"
 #. js-lingui-explicit-id
 msgid "share.comment.sent"
 msgstr "Your comment was sent. Thank you."
+
+#. js-lingui-explicit-id
+msgid "share.warning"
+msgstr "Content warning:"
+
+#. js-lingui-explicit-id
+msgid "share.sensitive"
+msgstr "The files are marked as sensitive."
+
+#. js-lingui-explicit-id
+msgid "share.media.copy"
+msgstr "This channel gets a smaller copy of this picture."
+
+#. js-lingui-explicit-id
+msgid "share.media.copy_open"
+msgstr "Open that copy"
 
 #. js-lingui-explicit-id
 msgid "share.comment.closed"

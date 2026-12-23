@@ -71,7 +71,8 @@ const key = () => ({ "idempotency-key": `feed-key-${++counter}` });
 const CANARY = "feed-canary-value-0001";
 const feedXml = (title: string) =>
   `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><item><title>${title}</title><link>https://a.example.test/1</link><guid>g1</guid></item></channel></rss>`;
-let reply: (request: EgressRequest) => Promise<EgressResponse> = async () => ({
+let reply: (request: EgressRequest) => Promise<EgressResponse> = async ({ url }) => ({
+  url,
   status: 200,
   headers: { "content-type": "application/rss+xml" },
   body: new TextEncoder().encode(feedXml("A site")),
@@ -119,7 +120,8 @@ beforeAll(async () => {
 });
 afterAll(() => fx.close());
 afterEach(async () => {
-  reply = async () => ({
+  reply = async ({ url }) => ({
+    url,
     status: 200,
     headers: { "content-type": "application/rss+xml" },
     body: new TextEncoder().encode(feedXml("A site")),
@@ -300,9 +302,9 @@ describe("what the feed routes answer for foreign ids and a missing key", () => 
 
   it("a save without an Idempotency-Key is 400 idempotency_key_required and fetches nothing", async () => {
     let fetched = 0;
-    reply = async () => {
+    reply = async ({ url }) => {
       fetched += 1;
-      return { status: 200, headers: {}, body: new Uint8Array() };
+      return { status: 200, headers: {}, body: new Uint8Array(), url };
     };
     const refused = await create(user("editor"), "https://no-key.example.test/rss", [channel], {});
     const error = await errorOf(refused);
@@ -340,7 +342,7 @@ describe("what a log, an audit row and an answer never hold", () => {
     const refused = await create(user("editor"), `https://${CANARY}.example.test/rss?token=${CANARY}`);
     const refusedBody = await refused.text();
     expect(refused.status).toBe(422);
-    reply = async () => ({ status: 200, headers: {}, body: new TextEncoder().encode(feedXml(CANARY)) });
+    reply = answer({ body: new TextEncoder().encode(feedXml(CANARY)) });
     const rejected = await create(user("editor"), "https://body-canary.example.test/rss");
     const rejectedBody = await rejected.text();
     await fx.admin((client) =>
@@ -380,6 +382,7 @@ const answer = (over: Partial<EgressResponse>) => async (): Promise<EgressRespon
   status: 200,
   headers: { "content-type": "application/rss+xml" },
   body: new TextEncoder().encode(feedXml("A site")),
+  url: "https://a.example.test/rss",
   ...over,
 });
 const failWith = (failureClass: EgressError["class"]) => async (): Promise<EgressResponse> => {

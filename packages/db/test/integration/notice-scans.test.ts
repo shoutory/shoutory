@@ -168,6 +168,8 @@ async function plantTarget(
     schedule?: string;
     dueAgo?: string;
     media?: string;
+    /** The state of the smaller copy of `media` that the target is sent. */
+    copy?: "ready" | "pending";
     asset?: string;
     author?: [kind: string, id: string];
   } = {},
@@ -180,7 +182,17 @@ async function plantTarget(
         [WA, ...(o.author ?? ["user", U.editor])],
       )
     ).rows[0].id as string;
-    const snapshot = { version: 1, resolved: { media: o.media ? { [o.media]: "ab" } : {} } };
+    const sent =
+      o.copy && o.media ? [{ channel_id: channel, locale: null, fit: { [o.media]: "fit-small" } }] : [];
+    const snapshot = { version: 1, resolved: { media: o.media ? { [o.media]: "ab" } : {}, variants: sent } };
+    if (o.copy) {
+      await client.query(
+        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+         VALUES ($1::uuid, $2::uuid, 'fit-small', 'ws/' || $1::text || '/' || $2::text || '/1/fit-small', $3,
+           sha256('x'), 4)`,
+        [WA, o.media, o.copy],
+      );
+    }
     const version = (
       await client.query(
         `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
@@ -336,6 +348,15 @@ describe("held media candidates use the one held-media predicate", () => {
     const planted = await plantTarget({ schedule: "scheduled", dueAgo: ago, media: await asset(state) });
     const found = await candidates(planted.variant);
     expect(found.map((row) => [row.kind, row.level])).toEqual(held ? [["held_media", "held"]] : []);
+  });
+
+  it.each([
+    ["ready", false],
+    ["pending", true],
+  ] as const)("a ready medium whose smaller copy is %s is a candidate: %s", async (copy, held) => {
+    const media = await asset("ready");
+    const planted = await plantTarget({ schedule: "scheduled", dueAgo: "1 minute", media, copy });
+    expect(await levelsOf(planted.variant)).toEqual(held ? ["held"] : []);
   });
 
   it.each([

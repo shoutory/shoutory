@@ -30,6 +30,9 @@ interface Limits {
   readonly imageSizeLimit: number;
   readonly videoSizeLimit: number;
   readonly descriptionLimit: number;
+  // Stated only when a test sets them.
+  readonly imageMatrixLimit?: number;
+  readonly videoMatrixLimit?: number;
 }
 
 export interface UploadedMedium {
@@ -311,6 +314,8 @@ const instance =
             image_size_limit: limits.imageSizeLimit ?? undefined,
             video_size_limit: limits.videoSizeLimit ?? undefined,
             description_limit: limits.descriptionLimit ?? undefined,
+            image_matrix_limit: limits.imageMatrixLimit ?? undefined,
+            video_matrix_limit: limits.videoMatrixLimit ?? undefined,
           },
         },
       },
@@ -397,6 +402,14 @@ const readMedium =
     };
   };
 
+// The content warning and the files of a status, kept so a journey can see that they were sent.
+function sentWith({ spoiler_text: warning, media_ids: media }: Record<string, unknown>) {
+  return {
+    ...(typeof warning === "string" && warning !== "" ? { spoilerText: warning } : {}),
+    ...(Array.isArray(media) && media.length > 0 ? { mediaIds: media } : {}),
+  };
+}
+
 const createStatus =
   (state: State): Handler =>
   (request, { effect }) => {
@@ -413,7 +426,7 @@ const createStatus =
     const id = `1090000000000${String(state.statuses.size + 1).padStart(5, "0")}${randomBytes(2).toString("hex")}`;
     const reply =
       typeof fields.in_reply_to_id === "string" ? { replyToExternalId: fields.in_reply_to_id } : {};
-    const post = { externalId: id, text, ...reply };
+    const post = { externalId: id, text, ...reply, ...sentWith(fields) };
     state.statuses.set(id, post);
     if (key !== undefined) state.keys.set(key, { id, at: state.now().getTime() });
     effect();
@@ -433,7 +446,7 @@ const readStatus =
   };
 
 // GET /api/v1/statuses/:id/source (docs.joinmastodon.org/methods/statuses/#source, read 2026-11-27) answers the plain
-// text and content warning of a status the account owns; a stored post carries no content warning here.
+// text and content warning of a status the account owns; this answer carries an empty warning.
 const readSource =
   (state: State): Handler =>
   (request) => {

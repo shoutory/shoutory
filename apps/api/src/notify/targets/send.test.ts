@@ -13,7 +13,7 @@ const body = (value: unknown) =>
   new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
 const answer =
   (status: number, headers: Record<string, string> = {}, text: unknown = ""): TargetFetch =>
-  async () => ({ status, headers, body: body(text) });
+  async ({ url }) => ({ status, headers, body: body(text), url });
 const send = (fetcher: TargetFetch, log = logger()) =>
   sendToTarget(fetcher, "slack", "https://hooks.slack.com/services/T0000TEST/B0000TEST/x", "text", {
     logger: log,

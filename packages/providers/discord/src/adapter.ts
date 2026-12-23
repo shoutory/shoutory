@@ -1,7 +1,9 @@
+import { altExcess, mediaSetExcess } from "@shoutory/core/media";
 import {
   type AdapterContext,
   type CommitInput,
   type ConnectAdapter,
+  factsOf,
   type InspectInput,
   type MediaItem,
   MediaReadError,
@@ -11,7 +13,8 @@ import {
   type VerifySecretInput,
 } from "@shoutory/provider-sdk/adapter";
 import { isPolicyRefusal } from "@shoutory/provider-sdk/egress/errors";
-import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
+import { multipartOf } from "@shoutory/provider-sdk/multipart";
+import { errorResult, type ProviderResult, refusingFile } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import { discordManifest } from "./manifest.js";
 
@@ -30,6 +33,8 @@ const CUT_OFF = new Set([
   "EPIPE",
 ]);
 const USER_AGENT = "DiscordBot (https://github.com/shoutory/shoutory, 1.0)";
+// "Request entity too large", which Discord answers for files over the limit of one request.
+const REQUEST_TOO_LARGE = 40005;
 const UNKNOWN_WEBHOOK = 10015;
 const INVALID_WEBHOOK_TOKEN = 50027;
 const MAX_ANSWER_BYTES = 512 * 1024;
@@ -264,22 +269,17 @@ const limitOf = (name: string): number => {
   if (value === undefined) throw new Error(`the manifest states no ${name} limit`);
   return value;
 };
-// https://docs.discord.com/developers/resources/message: an attachment's description is at most 1024 characters.
-const MAX_DESCRIPTION = 1024;
 // https://docs.discord.com/developers/resources/message: `parse` is exclusive with the other fields, and the webhook
 // default is users only. It is stated so a pasted @everyone or role mention never notifies a whole server.
 const ALLOWED_MENTIONS = { parse: ["users"] } as const;
-// VERIFY: no page read states a file count; ten is Discord's known limit until a live check shows it.
-const MAX_FILES = 10;
 
 function mediaRefused(items: readonly MediaItem[]): boolean {
-  const total = items.reduce((sum, item) => sum + item.size, 0);
-  const long = items.some((item) => item.altText !== null && [...item.altText].length > MAX_DESCRIPTION);
   return (
-    long ||
-    items.length > MAX_FILES ||
-    items.some((item) => item.size > limitOf("imageMaxBytes")) ||
-    total > limitOf("requestMaxBytes")
+    mediaSetExcess(items.map(factsOf), discordManifest) !== undefined ||
+    items.some((item) => altExcess(item.altText, discordManifest)) ||
+    items.some(
+      (item) => item.size > limitOf(item.mime.startsWith("video/") ? "videoMaxBytes" : "imageMaxBytes"),
+    )
   );
 }
 
@@ -289,7 +289,7 @@ async function prepare(context: AdapterContext, input: CommitInput): Promise<Pro
   const media = context.media;
   const done = input.mediaIds?.length ?? 0;
   if (media === undefined || done >= media.items.length) return { ok: true, ...NO_EFFECT };
-  if (done === 0 && mediaRefused(media.items)) return refusedInput();
+  if (done === 0 && mediaRefused(media.items)) return refusingFile(refusedInput());
   return { ok: true, ...NO_EFFECT, upload: { mediaId: `file-${done}` } };
 }
 
@@ -304,35 +304,37 @@ const FILE_EXTENSIONS: Readonly<Record<string, string>> = {
   "image/png": "png",
   "image/gif": "gif",
   "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
 };
 const SAFE_MIME = /^[a-z0-9][a-z0-9.+-]{0,126}\/[a-z0-9][a-z0-9.+-]{0,126}$/i;
 const fileNameOf = (mime: string, index: number) => `file-${index}.${FILE_EXTENSIONS[mime] ?? "bin"}`;
 
-// multipart/form-data (RFC 7578) as the reference documents it: `payload_json` for the message and `files[n]` per file.
-function multipartOf(payload: unknown, files: readonly Attachment[]) {
-  const boundary = `shoutory-${globalThis.crypto.randomUUID()}`;
-  const encoder = new TextEncoder();
-  const json = `--${boundary}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(payload)}\r\n`;
-  const parts: Uint8Array[] = [encoder.encode(json)];
-  for (const [index, file] of files.entries()) {
-    const type = SAFE_MIME.test(file.mime) ? file.mime : "application/octet-stream";
-    const head = `--${boundary}\r\nContent-Disposition: form-data; name="files[${index}]"; filename="${fileNameOf(file.mime, index)}"\r\nContent-Type: ${type}\r\n\r\n`;
-    parts.push(encoder.encode(head), file.bytes, encoder.encode("\r\n"));
-  }
-  parts.push(encoder.encode(`--${boundary}--\r\n`));
-  return { body: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+// The form the reference documents: `payload_json` for the message and `files[n]` per file.
+function formOf(payload: unknown, files: readonly Attachment[]) {
+  const attached = files.map((file, index) => ({
+    name: `files[${index}]`,
+    filename: fileNameOf(file.mime, index),
+    type: SAFE_MIME.test(file.mime) ? file.mime : "application/octet-stream",
+    body: file.bytes,
+  }));
+  return multipartOf([
+    { name: "payload_json", type: "application/json", body: JSON.stringify(payload) },
+    ...attached,
+  ]);
 }
 
 type Read = { readonly files: readonly Attachment[] } | { readonly result: ProviderResult };
 
 async function filesOf(media: MediaReader | undefined): Promise<Read> {
   if (media === undefined || media.items.length === 0) return { files: [] };
-  if (mediaRefused(media.items)) return { result: refusedInput() };
+  if (mediaRefused(media.items)) return { result: refusingFile(refusedInput()) };
   const files: Attachment[] = [];
   for (const position of media.items.keys()) {
     try {
       const file = await media.read(position);
-      if (file.bytes.length > limitOf("imageMaxBytes")) return { result: refusedInput() };
+      if (file.bytes.length > limitOf("imageMaxBytes")) return { result: refusingFile(refusedInput()) };
       files.push({ mime: media.items[position]?.mime ?? "", bytes: file.bytes, altText: file.altText });
     } catch (error) {
       if (!(error instanceof MediaReadError)) throw error;
@@ -345,7 +347,7 @@ async function filesOf(media: MediaReader | undefined): Promise<Read> {
   const read = files.map(
     (file): MediaItem => ({ mime: file.mime, size: file.bytes.length, altText: file.altText }),
   );
-  return mediaRefused(read) ? { result: refusedInput() } : { files };
+  return mediaRefused(read) ? { result: refusingFile(refusedInput()) } : { files };
 }
 
 function messageBody(text: string, files: readonly Attachment[]) {
@@ -358,11 +360,8 @@ function messageBody(text: string, files: readonly Attachment[]) {
     filename: fileNameOf(file.mime, index),
     ...(file.altText === null ? {} : { description: file.altText }),
   }));
-  const { body, contentType } = multipartOf(
-    { content: text, allowed_mentions: ALLOWED_MENTIONS, attachments },
-    files,
-  );
-  return { headers: { "content-type": contentType }, body };
+  const form = formOf({ content: text, allowed_mentions: ALLOWED_MENTIONS, attachments }, files);
+  return { headers: { "content-type": form.contentType }, body: form.bytes };
 }
 
 const messageAnswer = z.object({ id: z.string().regex(SNOWFLAKE), content: z.string().max(10_000) });
@@ -381,7 +380,10 @@ async function commit(context: AdapterContext, input: CommitInput): Promise<Prov
     { method: "POST", ...messageBody(input.text, read.files) },
     true,
   );
-  if (!answer.ok) return answer.result;
+  if (!answer.ok) {
+    const tooLarge = answer.status === 413 || answer.code === REQUEST_TOO_LARGE;
+    return tooLarge && read.files.length > 0 ? refusingFile(answer.result) : answer.result;
+  }
   const message = messageAnswer.safeParse(answer.json);
   return message.success ? { ok: true, effect: "confirmed", externalId: message.data.id } : unknown();
 }

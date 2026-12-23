@@ -18,8 +18,10 @@ const outbound: EgressRequest[] = [];
 let shortenerDown = false;
 const shortenerFetch = async (request: EgressRequest): Promise<EgressResponse> => {
   outbound.push(request);
-  if (shortenerDown) return { status: 503, headers: {}, body: new TextEncoder().encode("down") };
+  const { url } = request;
+  if (shortenerDown) return { status: 503, headers: {}, body: new TextEncoder().encode("down"), url };
   return {
+    url,
     status: 200,
     headers: { "content-type": "application/json" },
     body: new TextEncoder().encode(JSON.stringify({ link: "https://sho.example.test/ab12" })),

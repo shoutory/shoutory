@@ -42,6 +42,7 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     ('connect_callback', 20, 600),
     ('post_autosave', 120, 60),
     ('mention_lookup', 60, 300),
+    ('link_card', 30, 600),
     ('shortener_test', 10, 300),
     ('magic_link_send_email', 5, 3600),
     ('magic_link_send_ip', 20, 3600),
@@ -936,7 +937,7 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'outbox_lag', true);
   SELECT coalesce(extract(epoch FROM clock_timestamp() - min(o.created_at)), 0)::double precision INTO lag
     FROM app.outbox AS o WHERE o.dispatched_at IS NULL AND o.dead_at IS NULL
-      AND o.type <> ALL (ARRAY['media.uploaded', 'import.fetch', 'import.validate', 'import.commit']);
+      AND o.type <> ALL (ARRAY['media.uploaded', 'media.fit', 'import.fetch', 'import.validate', 'import.commit']);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN lag;
 END
@@ -1408,7 +1409,7 @@ CREATE TABLE app.rate_buckets (
     pause_reason text,
     CONSTRAINT rate_buckets_key_check CHECK ((key ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT rate_buckets_pause_reason_check CHECK (((pause_reason IS NULL) OR ((char_length(pause_reason) >= 1) AND (char_length(pause_reason) <= 64)))),
-    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
+    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
 );
 
 ALTER TABLE ONLY app.rate_buckets FORCE ROW LEVEL SECURITY;

@@ -82,6 +82,7 @@ export const verdictOutput = z.object({
           part_index: z.number().int().optional(),
           limit: z.number().optional(),
           actual: z.number().optional(),
+          media_id: z.string().optional(),
           fix_hint: z.string(),
         }),
       ),
@@ -124,12 +125,14 @@ const LABELS_COLUMN = `coalesce((SELECT jsonb_agg(jsonb_build_object('id', l.id,
 // the content shown, whatever a concurrent autosave does between two reads.
 const READ_POST = `
   SELECT p.id, p.status, p.current_version_id, p.author_kind, p.author_id, p.created_at, p.updated_at,
-    coalesce((SELECT json_agg(v ORDER BY v.id) FROM (
-      SELECT s.id, s.channel_id, s.locale, s.post_type, s.text, s.parts, s.settings,
+    coalesce((SELECT jsonb_agg(CASE WHEN v.card IS NULL THEN to_jsonb(v) - 'card' ELSE to_jsonb(v) END
+        ORDER BY v.id) FROM (
+      SELECT s.id, s.channel_id, s.locale, s.post_type, s.text, s.parts, s.settings, s.card,
         coalesce((SELECT json_agg(json_build_object('position', m.position, 'media_id', m.media_id,
             'alt_text', m.alt_text, 'crop', m.crop) ORDER BY m.position)
-          FROM app.post_media AS m WHERE m.workspace_id = p.workspace_id AND m.variant_id = s.id), '[]'::json) AS media
-      FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::json) AS variants,
+          FROM app.post_media AS m WHERE m.workspace_id = p.workspace_id AND m.variant_id = s.id
+            AND m.role = 'attachment'), '[]'::json) AS media
+      FROM app.post_variants AS s WHERE s.workspace_id = p.workspace_id AND s.post_id = p.id) AS v), '[]'::jsonb) AS variants,
     ${TARGETS_COLUMN},
     ${REQUESTERS_COLUMN},
     ${LABELS_COLUMN},
@@ -357,6 +360,7 @@ const targetOutput = z.object({
   local_due: nullableText,
   due_disambiguation: nullableText,
   hold_reason: nullableText,
+  copy_failed: z.boolean().optional(),
   operation: operationOutput.nullable(),
   evidence: z
     .array(
@@ -402,6 +406,14 @@ const variantOutput = z.object({
       crop: settingsSchema.nullable().meta(OBJECT_OR_NULL),
     }),
   ),
+  card: z
+    .object({
+      uri: z.string(),
+      title: z.string(),
+      description: z.string(),
+      image: z.object({ media_id: z.string(), sha256: z.string() }).optional(),
+    })
+    .optional(),
 });
 const postOutput = z.object({
   id: z.string(),

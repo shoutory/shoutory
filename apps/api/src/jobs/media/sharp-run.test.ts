@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { declaredPng, exifTags, hasExifSegment, jpeg } from "../../../test/support/images.js";
-import { runSharpChild } from "./sharp-run.js";
+import { declaredPng, exifTags, hasExifSegment, jpeg, movingWebp } from "../../../test/support/images.js";
+import { runFitChild, runSharpChild } from "./sharp-run.js";
 
 // `spawn` is wrapped, not replaced: the real child runs, and the test reads the options it was started with.
 vi.mock("node:child_process", async (importOriginal) => {
@@ -85,6 +85,72 @@ describe("stripped is re-encoded at quality 90 for JPEG and WebP", () => {
   });
 });
 
+// Noise, so that no encoder shrinks it: the byte limit is reached only by a smaller copy.
+const noise = (format: "jpeg" | "png" | "webp", channels: 3 | 4 = 3) =>
+  sharp(
+    Buffer.from(Array.from({ length: 200 * 100 * channels }, (_, i) => (i * 7919 + (i >> 3) * 31) % 251)),
+    { raw: { width: 200, height: 100, channels } },
+  )
+    .toFormat(format, format === "png" ? {} : { quality: 100 })
+    .toBuffer();
+
+describe("a copy fitted to a channel's limits", () => {
+  // [what, format, channels, byte limit, longest side]
+  it.each([
+    ["a JPEG to a shorter side", "jpeg", 3, 1_000_000, 100],
+    ["a JPEG to a byte limit", "jpeg", 3, 6000, 200],
+    ["a PNG to a byte limit, keeping its transparency", "png", 4, 30_000, 200],
+    ["a WebP to both, keeping its transparency", "webp", 4, 4000, 120],
+  ] as const)("%s", async (_name, format, channels, maxBytes, maxEdge) => {
+    const staged = await stage(await noise(format, channels));
+    const result = await runFitChild({ ...staged, maxBytes, maxEdge });
+    if (!result.ok) throw new Error(`refused: ${result.reason}`);
+    const bytes = await readFile(result.path);
+    const meta = await sharp(bytes).metadata();
+    expect(bytes.length).toBeLessThanOrEqual(maxBytes);
+    expect(Math.max(meta.width, meta.height)).toBeLessThanOrEqual(maxEdge);
+    expect([meta.format, meta.hasAlpha]).toEqual([format, channels === 4]);
+  });
+
+  it.each([
+    ["no copy reaches the size", () => noise("jpeg"), 100],
+    [
+      "the picture is a GIF",
+      () =>
+        sharp(Buffer.alloc(48), { raw: { width: 4, height: 4, channels: 3 } })
+          .gif()
+          .toBuffer(),
+      1_000_000,
+    ],
+    ["the picture is a moving WebP", () => movingWebp(), 1_000_000],
+  ])("is refused, with no file, when %s", async (_name, source, maxBytes) => {
+    const staged = await stage(await source());
+    expect(await runFitChild({ ...staged, maxBytes, maxEdge: 200 })).toEqual({
+      ok: false,
+      reason: "too_large",
+    });
+    expect(await readdir(staged.outputDir)).toEqual([]);
+  });
+});
+
+describe("the frames of the copy that was written", () => {
+  it.each([
+    ["a moving WebP", () => movingWebp(), 2],
+    [
+      "a still WebP",
+      () =>
+        sharp(Buffer.alloc(48), { raw: { width: 4, height: 4, channels: 3 } })
+          .webp()
+          .toBuffer(),
+      1,
+    ],
+  ])("of %s", async (_name, source, frames) => {
+    const result = await runSharpChild(await stage(await source()));
+    if (!result.ok) throw new Error(`refused: ${result.reason}`);
+    expect(result.frames).toBe(frames);
+  });
+});
+
 describe("the child gets no secrets and is killed at its time limit", () => {
   it("starts with an empty environment, whatever the server holds", async () => {
     process.env.SHOUTORY_CANARY = "canary-secret-1";
@@ -105,6 +171,13 @@ describe("the child gets no secrets and is killed at its time limit", () => {
     expect(await runSharpChild({ ...staged, timeoutMs: 1 })).toEqual({ ok: false, reason: "timeout" });
     const pid = vi.mocked(spawn).mock.results.at(-1)?.value.pid as number;
     expect(() => process.kill(pid, 0)).toThrow();
+    expect(await readdir(staged.outputDir)).toEqual([]);
+  });
+
+  it("throws for a fit that runs out of time, so that it is not noted as failed, and leaves no file", async () => {
+    const staged = await stage(await jpeg());
+    const pending = runFitChild({ ...staged, maxBytes: 1_000_000, maxEdge: 200, timeoutMs: 1 });
+    await expect(pending).rejects.toThrow("ran out of time");
     expect(await readdir(staged.outputDir)).toEqual([]);
   });
 

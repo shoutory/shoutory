@@ -837,6 +837,7 @@ export const postVariants = app.table("post_variants", {
   parts: jsonb("parts").notNull().default(sql`'[]'`),
   searchText: text("search_text").generatedAlwaysAs(sql`app.variant_search_text("text", parts)`),
   settings: jsonb("settings").notNull().default(sql`'{}'`),
+  card: jsonb("card"),
   scheduleState: text("schedule_state").notNull().default("draft"),
   localDue: localStamp("local_due"),
   dueTz: text("due_tz"),
@@ -863,6 +864,7 @@ export const postMedia = app.table(
     mediaId: uuid("media_id").notNull(),
     altText: text("alt_text"),
     crop: jsonb("crop"),
+    role: text("role").notNull().default("attachment"),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.variantId, table.position] })],
 );

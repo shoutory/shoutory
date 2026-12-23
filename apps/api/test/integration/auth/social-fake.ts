@@ -94,6 +94,7 @@ export class SocialFake {
       status,
       headers: { "content-type": "application/json" },
       body: new TextEncoder().encode(JSON.stringify(body)),
+      url: "https://api.github.com/",
     };
   }
 

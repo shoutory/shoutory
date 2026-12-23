@@ -42,7 +42,7 @@ import { createMailSender, type MailSenderOptions } from "./mail-sender.js";
 import { ensurePartitions, purgeExpired, sweepImports, sweepUploadParts } from "./maintenance.js";
 import { recheckManifests } from "./manifest-fingerprint-recheck.js";
 import { collectMedia } from "./media/gc.js";
-import type { PipelineDeps } from "./media/pipeline.js";
+import { mediaFitHandler, type PipelineDeps } from "./media/pipeline.js";
 import { sweepScratch } from "./media/scratch.js";
 import { mediaUploadedHandler } from "./media/uploaded.js";
 import { notificationHandlers } from "./notifications.js";
@@ -112,8 +112,9 @@ const RELAY_INTERVAL_MS = 1_000;
 const POLL_SECONDS = 30;
 const STOP_TIMEOUT_MS = 10_000;
 // An upload can run for half an hour (a large video is copied twice at the storage's pace), so it has a relay of its
-// own that takes one row at a time and beats its claim; the general relay never waits behind it.
-const MEDIA_EVENTS = ["media.uploaded"];
+// own that takes one row at a time and beats its claim; the general relay never waits behind it. A smaller copy of a
+// picture has another such lane: a post waits for it, so it never waits behind an upload.
+const MEDIA_EVENTS = ["media.uploaded", "media.fit"];
 const MEDIA_HANDLER_TIMEOUT_MS = 30 * 60_000;
 const MEDIA_HEARTBEAT_MS = 60_000;
 // The steps of a bulk import run as long as their work does: a fetch step moves up to 64 MiB for each of ten links, and a
@@ -133,7 +134,7 @@ function createRelays(
   });
   const long = { handlerTimeoutMs: MEDIA_HANDLER_TIMEOUT_MS, heartbeatMs: MEDIA_HEARTBEAT_MS };
   const lanes = [
-    createOutboxRelay({ ...options, types: MEDIA_EVENTS, batch: 1, ...long }),
+    ...MEDIA_EVENTS.map((type) => createOutboxRelay({ ...options, types: [type], batch: 1, ...long })),
     createOutboxRelay({ ...options, types: IMPORT_FETCH_EVENTS, batch: IMPORT_FETCH_BATCH, ...long }),
     createOutboxRelay({ ...options, types: IMPORT_STEP_EVENTS, batch: IMPORT_STEP_BATCH, ...long }),
   ];
@@ -238,7 +239,7 @@ async function scheduleFeeds(
       for (const job of jobs) parseJobPayload("rss_fetch", job.data);
       const now = new Date();
       const manifestDigests = Object.fromEntries(
-        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).manifestDigest]),
+        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
       );
       await fetchDueFeeds({ pool, logger, getFeed, now: () => new Date(), manifestDigests });
     }),
@@ -256,7 +257,7 @@ async function scheduleManifestRecheck(
       for (const job of jobs) parseJobPayload("manifest_fingerprint_recheck", job.data);
       const now = new Date();
       const digests = Object.fromEntries(
-        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).manifestDigest]),
+        registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
       );
       await recheckManifests({ pool, logger, digests });
     }),
@@ -548,6 +549,7 @@ function relayHandlers({ providers, importMedia, ...base }: RelayHandlerDeps) {
     ...notificationHandlers({ pool }),
     ...sessionsRevokeHandler(authPool),
     "media.uploaded": mediaUploadedHandler({ pool, logger, ...media }),
+    "media.fit": mediaFitHandler({ pool, logger, ...media }),
     "audit.export_requested": auditExportHandler({ pool, storage: media.storage, logger }),
     "export.requested": exportHandler({ pool, storage: media.storage, logger }),
     "erasure.ledger_written": ledgerHandler({ pool, storage: media.storage, logger }),

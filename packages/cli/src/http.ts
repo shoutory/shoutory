@@ -205,6 +205,8 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
   address_not_allowed: "Use a public address; the server fetches nothing from a private or local one.",
   fetch_failed: "Check that the address opens without signing in, then try again.",
   unsupported_type: "Give the address of an image or a video, not of a page.",
+  heic_unsupported: "A HEIC photo cannot be read: convert it to JPEG or PNG first.",
+  media_preparing: "A smaller copy of a file is still being made: send the command again in a moment.",
   use_edit: "This post is already published; change it with shoutory-cli posts edit.",
   request_already_open:
     "A change to this post is waiting for approval. Withdraw it in the web app or have it decided, then try again.",

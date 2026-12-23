@@ -845,6 +845,100 @@ describe("an edit of a published post", () => {
   });
 });
 
+// A ready picture over the fixture's image limit, so a channel is sent a smaller copy of it.
+async function plantLarge(): Promise<string> {
+  const id = randomUUID();
+  await fx.admin(async (client) => {
+    await client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, width, height, byte_size, source,
+         created_by, state, sha256)
+       VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'big.png', 'image/png', 400,
+         300, 5242881, 'upload', $3::uuid, 'ready', sha256(convert_to($1::text, 'UTF8')))`,
+      [id, ws, user("owner").id],
+    );
+    await client.query(
+      `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+       VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
+         sha256(convert_to($2::text, 'UTF8')), 5242881)`,
+      [ws, id],
+    );
+  });
+  return id;
+}
+
+const editWith = (p: Planted, medium: string) =>
+  send(
+    user("owner"),
+    "POST",
+    routeNamed("edit").path(p),
+    {
+      draft: {
+        variants: [
+          {
+            ...variantOf(p.channel, "edited"),
+            post_type: "image",
+            media: [{ media_id: medium, alt_text: null, crop: null }],
+          },
+        ],
+      },
+    },
+    { "idempotency-key": key(), ...ifMatch(p) },
+  );
+const copyOf = (medium: string) =>
+  rowsOf("SELECT profile, state FROM app.media_derivatives WHERE media_id = $1 AND profile LIKE 'fit-%'", [
+    medium,
+  ]);
+const queuedFor = async (medium: string) =>
+  (
+    await rowsOf("SELECT 1 FROM app.outbox WHERE type = 'media.fit' AND payload ->> 'media_id' = $1", [
+      medium,
+    ])
+  ).length;
+
+describe("an edit that adds a picture whose smaller copy is not made yet", () => {
+  it("is told to wait, keeps the copy queued and writes nothing else, until the copy is there", async () => {
+    const p = await plant("published");
+    const medium = await plantLarge();
+    for (const _try of [1, 2]) {
+      const refused = await editWith(p, medium);
+      expect([refused.status, (await errorOf(refused))?.details]).toEqual([
+        422,
+        { reason: "media_preparing" },
+      ]);
+    }
+    expect(await copyOf(medium)).toEqual([expect.objectContaining({ state: "pending" })]);
+    expect(await queuedFor(medium)).toBe(1);
+    expect((await stateOf(p)).versions).toHaveLength(1);
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.media_derivatives SET state = 'ready', sha256 = sha256('x'), byte_size = 4
+          WHERE media_id = $1 AND profile LIKE 'fit-%'`,
+        [medium],
+      ),
+    );
+    expect((await editWith(p, medium)).status).toBe(200);
+    expect(await queuedFor(medium)).toBe(1);
+  });
+
+  it("is told the file cannot be used where its copy could not be made", async () => {
+    const p = await plant("published");
+    const medium = await plantLarge();
+    await editWith(p, medium);
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.media_derivatives SET state = 'failed', error = 'too_large'
+          WHERE media_id = $1 AND profile LIKE 'fit-%'`,
+        [medium],
+      ),
+    );
+    const refused = await editWith(p, medium);
+    expect([refused.status, (await errorOf(refused))?.details]).toEqual([
+      422,
+      { reason: "media_unavailable" },
+    ]);
+  });
+});
+
 describe("a delete of a published post", () => {
   it("delete takes one operation per published target and marks the target as removal pending", async () => {
     const p = await plant("published");

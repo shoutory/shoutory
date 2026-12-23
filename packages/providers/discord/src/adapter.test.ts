@@ -13,6 +13,7 @@ import {
   WEBHOOK_URL,
 } from "../test/support/webhook.js";
 import { createDiscordAdapter } from "./adapter.js";
+import { discordManifest } from "./manifest.js";
 
 const adapter = createDiscordAdapter();
 const forms = (value: string) => [
@@ -98,6 +99,89 @@ const ROWS = CALLS.flatMap(([call, run, success]) => {
     ...FAULTS.map(([name, fault]): [string, Scripted] => [name, fault()]),
   ];
   return replies.map(([name, reply]) => [call, name, run, reply] as const);
+});
+
+const lostAnswers: readonly [string, () => Scripted][] = [
+  ["a 5xx", () => json(502, {})],
+  ["a lost connection", () => Object.assign(new Error("socket closed"), { name: "TimeoutError" })],
+];
+
+const MP4 = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+
+describe("a send that may have arrived is an unknown outcome, made once", () => {
+  it.each(lostAnswers)("of a video, after %s", async (_name, answer) => {
+    const { context, seen } = scripted([answer()]);
+    const media = {
+      items: [{ mime: "video/mp4", size: MP4.length, altText: null }],
+      read: async () => ({ bytes: MP4, altText: null }),
+    };
+    const result = await adapter.commit(
+      { ...context, media },
+      { idempotencyKey: "video-1", text: "t", account: accountOf() },
+    );
+    expect(result).toMatchObject({ ok: false, effect: "possible", errorClass: "unknown" });
+    expect(seen).toHaveLength(1);
+    const sent = Buffer.from(seen[0]?.body as Uint8Array)
+      .subarray(0, 600)
+      .toString("latin1");
+    expect(sent).toContain('filename="file-0.mp4"');
+  });
+
+  it.each(lostAnswers)("of a reply part, after %s", async (_name, answer) => {
+    const { context, seen } = scripted([answer()]);
+    const result = await adapter.commit(context, {
+      idempotencyKey: "part-1",
+      text: "next",
+      account: accountOf(),
+      replyToExternalId: MESSAGE_ID,
+    });
+    expect(result).toMatchObject({ ok: false, effect: "possible", errorClass: "unknown" });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("takes reply parts, as follow-up messages, and no first comment", () => {
+    expect(discordManifest.followUpRoles).toEqual(["thread_reply"]);
+  });
+});
+
+describe("a final answer to a send says whether the file is the cause", () => {
+  const media = {
+    items: [{ mime: "video/mp4", size: MP4.length, altText: null }],
+    read: async () => ({ bytes: MP4, altText: null }),
+  };
+  it.each([
+    ["a request too large", 413, { code: 40005 }, true, true],
+    ["a bare 413", 413, {}, true, true],
+    ["the code for a too large request on a 400", 400, { code: 40005 }, true, true],
+    ["a form it does not take", 400, { code: 50035 }, true, undefined],
+    ["a right the webhook lacks", 403, { code: 50013 }, true, undefined],
+    ["a server fault after the send", 502, {}, true, undefined],
+    ["a rate limit", 429, { retry_after: 1 }, true, undefined],
+    ["a 413 for a post with no file", 413, { code: 40005 }, false, undefined],
+  ])("%s", async (_name, status, body, withFile, fileRefused) => {
+    const { context } = scripted([json(status, body)]);
+    const result = await adapter.commit(withFile ? { ...context, media } : context, {
+      idempotencyKey: "refused-1",
+      text: "t",
+      account: accountOf(),
+    });
+    expect([result.ok, result.fileRefused]).toEqual([false, fileRefused]);
+  });
+});
+
+describe("a file refused before anything is sent", () => {
+  it("is named as the cause", async () => {
+    const { context, seen } = scripted([]);
+    const media = {
+      items: [{ mime: "video/mp4", size: 100_000_000, altText: null }],
+      read: async () => ({ bytes: MP4, altText: null }),
+    };
+    const result = await adapter.prepare(
+      { ...context, media },
+      { idempotencyKey: "refused-2", text: "t", account: accountOf(), mediaIds: [] },
+    );
+    expect([result.ok, result.fileRefused, seen.length]).toEqual([false, true, 0]);
+  });
 });
 
 describe("the webhook URL is in no result, error or log line (floor)", () => {

@@ -16,11 +16,19 @@ export function pastSunset(manifest: Manifest, now: Date): boolean {
   return sunset !== undefined && dayStart(sunset) <= now;
 }
 
+const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+const byKey = (record: Readonly<Record<string, unknown>> = {}) =>
+  Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1));
+
 // The manifest's keys come out of the schema in one fixed order, so its digest is stable.
 export function snapshotOf(manifest: Manifest, now: Date) {
   const version = versionInForce(manifest, now);
   return {
-    manifestDigest: createHash("sha256").update(JSON.stringify(manifest)).digest("hex"),
+    manifestDigest: sha256(manifest),
+    // What an approval binds: the settings a post can carry, their defaults and allowed values. A new limit or
+    // capability is none of these, so it ends no approval.
+    settingsDigest: sha256([byKey(manifest.providerDefault), byKey(manifest.settingsAllowed)]),
     apiVersion: version?.version ?? "none",
     sunsetAt: version?.sunset === undefined ? null : dayStart(version.sunset),
     capabilities: manifest.capabilities,

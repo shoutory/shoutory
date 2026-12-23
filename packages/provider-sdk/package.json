@@ -25,6 +25,10 @@
       "source": "./src/egress/policy.ts",
       "default": "./dist/egress/policy.js"
     },
+    "./multipart": {
+      "source": "./src/multipart.ts",
+      "default": "./dist/multipart.js"
+    },
     "./adapter": {
       "source": "./src/adapter.ts",
       "default": "./dist/adapter.js"
@@ -56,6 +60,10 @@
     "./conformance": {
       "source": "./src/conformance/kit.ts",
       "default": "./dist/conformance/kit.js"
+    },
+    "./conformance/limits": {
+      "source": "./src/conformance/limits.ts",
+      "default": "./dist/conformance/limits.js"
     },
     "./conformance/plan": {
       "source": "./src/conformance/plan.ts",

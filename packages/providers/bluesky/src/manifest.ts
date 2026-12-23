@@ -6,6 +6,10 @@ const POST_LEXICON =
 const IMAGES_LEXICON =
   "https://github.com/bluesky-social/social-app/blob/main/lexicons/app/bsky/embed/images.json";
 const CHECKED = "2026-11-27";
+const VIDEO_LEXICON = "https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/embed/video.json";
+// The official app's own limit (src/lib/constants.ts, `VIDEO_MAX_DURATION_MS`); the lexicon states none.
+const APP_LIMITS = "https://github.com/bluesky-social/social-app/blob/main/src/lib/constants.ts";
+const video = (value: number, source = VIDEO_LEXICON) => ({ value, source, checked: "2026-12-23" });
 
 export const blueskyManifest = manifestSchema.parse({
   id: "bluesky",
@@ -13,7 +17,9 @@ export const blueskyManifest = manifestSchema.parse({
   lifecycle: "beta",
   auth: { method: "oauth2_pkce" },
   scopes: ["atproto", "transition:generic"],
-  capabilities: ["text", "image", "thread", "first_comment", "delete", "refresh"],
+  capabilities: ["text", "image", "video", "thread", "first_comment", "delete", "refresh", "link_card"],
+  // `uploadBlob` takes any image and the video embed only mp4.
+  mediaTypes: ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4"],
   // The text holds `@handle` and the adapter turns it into a mention facet (the rich text guide, read 2026-12-03 at the
   // address below after it moved from docs.bsky.app, says a mention marks a byte range of the text and names the account
   // by its DID); there is no lookup yet.
@@ -31,9 +37,12 @@ export const blueskyManifest = manifestSchema.parse({
   actionWindows: {},
   egressHostSource: "open",
   followUpRoles: ["thread_reply", "first_comment"],
+  filesInPrepare: true,
   leaseSeconds: { prepare: 60, commit: 120, readBack: 60, delete: 60 },
   callTimeoutSeconds: 30,
   uploadTimeoutSeconds: 120,
+  // VERIFY at a live run: no official figure for how long a video is processed.
+  maxProcessingSeconds: 1800,
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
   maxInFlightSeconds: 60,
@@ -52,5 +61,10 @@ export const blueskyManifest = manifestSchema.parse({
     textBytes: { value: 3000, source: POST_LEXICON, checked: CHECKED },
     mediaMaxCount: { value: 4, source: IMAGES_LEXICON, checked: CHECKED },
     imageMaxBytes: { value: 2_000_000, source: IMAGES_LEXICON, checked: CHECKED },
+    videoMaxBytes: video(300_000_000),
+    videoMaxDurationMs: video(600_000, APP_LIMITS),
+    // A post holds one embed: one video, or up to four images.
+    videoMaxCount: video(1),
+    mediaMaxCountWithVideo: video(1),
   },
 });

@@ -168,6 +168,11 @@ const POLLS: [string, CallResult, object][] = [
     sent({ errorClass: "rate_limited", retryAfterMs: 2_000_000 }),
     { row: "wait", checkInSeconds: 900 },
   ],
+  [
+    "a medium that failed and may be sent again is sent again",
+    { ok: true, effect: "none", mediaPoll: { ready: false, resend: true } },
+    { row: "resend" },
+  ],
 ];
 
 describe("pollMove", () => {

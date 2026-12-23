@@ -58,6 +58,8 @@ interface Args {
   version: string | null;
   doc: Doc;
   canSave: boolean;
+  /** The server would refuse the document for now, so the save that follows typing waits. */
+  notYet?: boolean;
   /** The values of the workspace's variables; with none, a variable is sent as typed. */
   values?: Readonly<Record<string, string>>;
   onCreated: (id: string) => void;
@@ -227,10 +229,23 @@ function useAutosave(
     writeBuffer(key, clean ? null : { at: new Date().toISOString(), doc: core.docRef.current });
     if (!canSave || clean) return;
     patch({ state: "unsaved" });
-    if (!online) return;
+    if (!online || args.notYet) return;
     const timer = setTimeout(() => void saveNow(), AUTOSAVE_MS);
     return () => clearTimeout(timer);
-  }, [json, canSave, online, locked, userId, workspace, args.postId, saveNow, baseline, patch, core.docRef]);
+  }, [
+    json,
+    canSave,
+    args.notYet,
+    online,
+    locked,
+    userId,
+    workspace,
+    args.postId,
+    saveNow,
+    baseline,
+    patch,
+    core.docRef,
+  ]);
   useEffect(() => {
     const hidden = () => document.visibilityState === "hidden" && void saveNow();
     document.addEventListener("visibilitychange", hidden);

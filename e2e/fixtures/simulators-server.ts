@@ -63,10 +63,24 @@ const FEED_XML = `<?xml version="1.0" encoding="utf-8"?>
 <item><title>Second story</title><link>https://news.test/second</link><guid>story-2</guid></item>
 </channel></rss>`;
 
-// One fixed feed document, so the journey that adds a feed reads the same thing on every run.
+// One page with a card, and its picture, for the journey that reads a link's card.
+const ARTICLE_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Fixture article</title>
+<meta property="og:title" content="Fixture article"><meta property="og:description" content="A page for the card.">
+<meta property="og:image" content="/cover.png"></head><body></body></html>`;
+const COVER_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+const PAGES: Readonly<Record<string, readonly [string, string | Buffer]>> = {
+  "/article": ["text/html; charset=utf-8", ARTICLE_HTML],
+  "/cover.png": ["image/png", COVER_PNG],
+};
+
+// Fixed documents, so a journey that reads this host reads the same thing on every run.
 function startFeedServer(): Promise<{ url: string }> {
-  const server = createPlain((_request, response) => {
-    response.writeHead(200, { "content-type": "application/rss+xml; charset=utf-8" }).end(FEED_XML);
+  const server = createPlain((request, response) => {
+    const [type, body] = PAGES[request.url ?? ""] ?? ["application/rss+xml; charset=utf-8", FEED_XML];
+    response.writeHead(200, { "content-type": type }).end(body);
   });
   return new Promise((resolve) =>
     server.listen(0, "127.0.0.1", () => {

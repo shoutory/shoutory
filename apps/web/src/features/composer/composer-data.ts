@@ -1,15 +1,27 @@
 import { reviewerSteps } from "@shoutory/core/approval/view-model";
-import { type Draft, draftSchema, supportsVariant, typeFor, type Variant } from "@shoutory/core/content";
+import {
+  cardSchema,
+  type Draft,
+  draftSchema,
+  supportsVariant,
+  typeFor,
+  type Variant,
+} from "@shoutory/core/content";
 import { hashtagCount } from "@shoutory/core/content/hashtags";
 import { renderMentions } from "@shoutory/core/content/mentions";
 import { resolveVariables, unresolvedVariables } from "@shoutory/core/content/variables";
-import { countingRuleSchema, countText } from "@shoutory/core/counting";
+import { countingRuleSchema } from "@shoutory/core/counting";
+import { mediaSetExcess } from "@shoutory/core/media";
+import { measureText } from "@shoutory/core/posts/validate";
 import { z } from "zod";
 
 export type PostType = Variant["post_type"];
 type Medium = Variant["media"][number];
 
 export const providerSchema = z.object({
+  /** The settings that hold the content warning and mark the files as sensitive, where the network has them. */
+  warning_setting: z.string().nullable().default(null),
+  sensitive_setting: z.string().nullable().default(null),
   id: z.string(),
   display_name: z.string(),
   lifecycle: z.string(),
@@ -19,9 +31,26 @@ export const providerSchema = z.object({
     text_length: z.number().optional(),
     text_bytes: z.number().optional(),
     media_max_count: z.number().optional(),
+    video_max_count: z.number().optional(),
+    media_max_count_with_video: z.number().optional(),
+    media_max_count_with_animation: z.number().optional(),
     hashtag_max_count: z.number().optional(),
+    caption_length: z.number().optional(),
+    alt_length: z.number().optional(),
   }),
   follow_up_roles: z.array(z.string()),
+  follow_ups_are_messages: z.boolean().default(false),
+  settings_in_text_limit: z.array(z.string()).default([]),
+  settings: z
+    .array(
+      z.object({
+        key: z.string(),
+        type: z.string(),
+        default: z.unknown(),
+        allowed: z.array(z.string()).nullable(),
+      }),
+    )
+    .default([]),
   /** How the channel writes a mention, with {handle} in it; none when the plain handle is written. */
   mention_syntax: z.string().nullable().default(null),
 });
@@ -42,6 +71,7 @@ const detailVariant = z.object({
       crop: z.unknown(),
     }),
   ),
+  card: cardSchema.optional(),
 });
 
 const target = z.object({
@@ -139,6 +169,8 @@ export interface VariantDoc {
   firstComment: string;
   mediaOverride: Medium[] | null;
   settings: Variant["settings"];
+  /** Sent while the variant has no files; files take its place. */
+  card?: Variant["card"];
 }
 
 export interface Doc {
@@ -174,6 +206,7 @@ export function toDraft(doc: Doc): Draft {
       ],
       settings: variant.settings,
       media: mediaOf(doc, variant),
+      ...(variant.card && mediaOf(doc, variant).length === 0 ? { card: variant.card } : {}),
     })),
   };
 }
@@ -207,6 +240,7 @@ export function fromDraft(draft: Draft): Doc {
       firstComment: variant.parts.findLast((part) => part.kind === "first_comment")?.text ?? "",
       mediaOverride: mediaKey(variant.media) === mediaKey(baseMedia) ? null : variant.media,
       settings: variant.settings,
+      ...(variant.card ? { card: variant.card } : {}),
     })),
   };
 }
@@ -404,14 +438,29 @@ export function substitute(doc: Doc, values: Readonly<Record<string, string>>): 
 export const mentionSyntaxOf = (provider: Provider | undefined) =>
   provider?.mention_syntax == null ? undefined : { template: provider.mention_syntax };
 
-/** What the channel's provider is sent, counted as the server counts it: each mention written in the provider's form. */
-export function countersOf(provider: Provider, shown: string): Counter[] {
+/** What travels with a text: a file may shorten the limit, and some settings are counted in it. */
+export interface Sent {
+  captioned?: boolean;
+  settings?: Readonly<Record<string, unknown>>;
+}
+
+/** What the channel's provider is sent, counted by the server's own function, each mention in the provider's form. */
+export function countersOf(provider: Provider, shown: string, sent: Sent = {}): Counter[] {
   const text = renderMentions(shown, mentionSyntaxOf(provider));
-  const { text_length: length, text_bytes: bytes } = provider.limits;
+  const { text_length: length, caption_length: caption, text_bytes: bytes } = provider.limits;
+  const rules = {
+    counting: provider.counting,
+    limits: {
+      ...(length === undefined ? {} : { textLength: { value: length } }),
+      ...(caption === undefined ? {} : { captionLength: { value: caption } }),
+    },
+    settingsInTextLimit: provider.settings_in_text_limit,
+  };
+  const found = measureText(text, rules, sent);
   return [
-    ...(length === undefined
+    ...(found.limit === undefined
       ? []
-      : [{ kind: "length" as const, used: countText(provider.counting, text), limit: length }]),
+      : [{ kind: "length" as const, used: found.counted, limit: found.limit }]),
     ...(bytes === undefined
       ? []
       : [{ kind: "bytes" as const, used: encoder.encode(text).length, limit: bytes }]),
@@ -450,7 +499,7 @@ function variableIssues(channelId: string, variant: string, sent: Variant): Issu
   );
 }
 
-function variantIssues(doc: Doc, variant: VariantDoc, sent: Variant, provider: Provider): Issue[] {
+function variantIssues(variant: VariantDoc, sent: Variant, provider: Provider): Issue[] {
   const issues: Issue[] = variableIssues(variant.channelId, variantKey(variant), sent);
   const add = (key: string, reason: string, over?: number) =>
     issues.push({
@@ -462,25 +511,60 @@ function variantIssues(doc: Doc, variant: VariantDoc, sent: Variant, provider: P
     });
   const rules = { capabilities: provider.capabilities, followUpRoles: provider.follow_up_roles };
   if (!supportsVariant(sent, rules)) add("post_type", "unsupported");
-  const textOver = overBy(countersOf(provider, sent.text));
+  const settings = sent.settings;
+  const captioned = sent.media.length > 0;
+  const textOver = overBy(countersOf(provider, sent.text, { captioned, settings }));
   if (textOver > 0) add("text", "too_long", textOver);
   sent.parts.forEach((part, at) => {
-    const over = overBy(countersOf(provider, part.text));
+    const over = overBy(countersOf(provider, part.text, { settings }));
     if (over > 0) add(`parts.${at}`, "too_long", over);
   });
+  const altLength = provider.limits.alt_length;
+  const long = sent.media.some((one) => altLength && [...(one.alt_text ?? "")].length > altLength);
+  if (long) add("media", "alt_too_long");
   if (sent.text.trim() === "" && sent.media.length === 0) add("text", "empty");
-  const most = provider.limits.media_max_count;
-  if (most !== undefined && mediaOf(doc, variant).length > most) add("media", "too_many");
   return issues;
 }
 
+/** What is known of the files of a draft, by id. */
+export type FileKinds = ReadonlyMap<string, { readonly mime: string }>;
+
+const COUNT_LIMITS = {
+  mediaMaxCount: "media_max_count",
+  videoMaxCount: "video_max_count",
+  mediaMaxCountWithVideo: "media_max_count_with_video",
+  mediaMaxCountWithAnimation: "media_max_count_with_animation",
+} as const;
+
+// A file not read yet counts as a file of no kind.
+function tooMany(sent: Variant, provider: Provider, files: FileKinds): boolean {
+  const limits = Object.fromEntries(
+    Object.entries(COUNT_LIMITS).flatMap(([rule, name]) => {
+      const value = provider.limits[name];
+      return value === undefined ? [] : [[rule, { value }]];
+    }),
+  );
+  const facts = sent.media.map(({ media_id }) => ({ mime: files.get(media_id)?.mime ?? "", bytes: 0 }));
+  return mediaSetExcess(facts, { limits }) !== undefined;
+}
+
 /** What blocks scheduling, by the rules the server applies at schedule time. */
-export function issuesOf(doc: Doc, providerOf: (channelId: string) => Provider | undefined): Issue[] {
+export function issuesOf(
+  doc: Doc,
+  providerOf: (channelId: string) => Provider | undefined,
+  files: FileKinds = new Map(),
+): Issue[] {
   const sent = toDraft(doc).variants;
   return doc.variants.flatMap((variant, at) => {
     const provider = providerOf(variant.channelId);
     const one = sent[at];
-    return provider && one ? variantIssues(doc, variant, one, provider) : [];
+    if (!provider || !one) return [];
+    const found = variantIssues(variant, one, provider);
+    if (!tooMany(one, provider, files)) return found;
+    return [
+      ...found,
+      { channelId: variant.channelId, variant: variantKey(variant), key: "media", reason: "too_many" },
+    ];
   });
 }
 

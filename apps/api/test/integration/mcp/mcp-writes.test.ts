@@ -37,6 +37,7 @@ const outbound: EgressRequest[] = [];
 const shortenerFetch = async (request: EgressRequest): Promise<EgressResponse> => {
   outbound.push(request);
   return {
+    url: request.url,
     status: 200,
     headers: { "content-type": "application/json" },
     body: new TextEncoder().encode(JSON.stringify({ link: "https://sho.example.test/ab12" })),

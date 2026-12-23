@@ -16,7 +16,10 @@ const rows = faultMatrixRows({
   uploads: true,
 });
 
-const SMALL = { mime: "image/png", bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3]) };
+const SMALL = {
+  image: { mime: "image/png", bytes: new Uint8Array([137, 80, 78, 71, 1, 2, 3]) },
+  video: { mime: "video/mp4", bytes: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]) },
+};
 
 let sim: BlueskySimulator | undefined;
 afterEach(() => {
@@ -28,6 +31,8 @@ async function harness(): Promise<MatrixHarness> {
   sim = net.sim;
   const adapter = createBlueskyAdapter();
   const account = accountOf(makeKeys());
+  // An upload fault is armed once the kind of file is known: an image and a video go to different calls.
+  let fault: Parameters<MatrixHarness["arm"]>[1] | undefined;
   return {
     adapter: {
       ...adapter,
@@ -36,17 +41,23 @@ async function harness(): Promise<MatrixHarness> {
       delete: (given, post) => adapter.delete(given, { ...post, account }),
     },
     context: net.context,
-    upload: (_kind, given) => {
+    upload: (kind, given) => {
+      if (fault !== undefined) net.sim.arm(kind === "video" ? "uploadVideo" : "upload", fault);
+      fault = undefined;
+      const { mime, bytes } = SMALL[kind];
       const media = {
-        items: [{ mime: SMALL.mime, size: SMALL.bytes.length, altText: "matrix alt" }],
-        read: async () => ({ bytes: SMALL.bytes, altText: "matrix alt" }),
+        items: [{ mime, size: bytes.length, altText: "matrix alt", durationMs: 1000 }],
+        read: async () => ({ bytes, altText: "matrix alt" }),
       };
       return adapter.prepare(
         { ...given, media },
         { idempotencyKey: "matrix-upload", text: "t", account, mediaIds: [] },
       );
     },
-    arm: net.sim.arm,
+    arm: (operation, given) => {
+      if (operation === "upload") fault = given;
+      else net.sim.arm(operation, given);
+    },
     effects: () => net.sim.effects(),
     settle: () => net.sim.settle(),
     stored: net.sim.stored,
@@ -55,9 +66,9 @@ async function harness(): Promise<MatrixHarness> {
 }
 
 describe("the Bluesky provider passes the fault matrix", () => {
-  it("declares a manifest the schema accepts, with text, image, thread, first comment, delete and refresh", () => {
+  it("declares a manifest the schema accepts, with text, media, thread, first comment, delete and refresh", () => {
     expect(manifestSchema.parse(blueskyManifest)).toMatchObject({
-      capabilities: ["text", "image", "thread", "first_comment", "delete", "refresh"],
+      capabilities: ["text", "image", "video", "thread", "first_comment", "delete", "refresh", "link_card"],
       followUpRoles: ["thread_reply", "first_comment"],
     });
   });

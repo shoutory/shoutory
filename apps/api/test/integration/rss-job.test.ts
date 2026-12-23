@@ -69,6 +69,7 @@ const document = (...items: string[]) =>
 const reply =
   (body: string, headers: Record<string, string> = {}, status = 200) =>
   async (): Promise<EgressResponse> => ({
+    url: "https://a.example.test/rss",
     status,
     headers: { "content-type": "application/rss+xml", ...headers },
     body: new TextEncoder().encode(body),

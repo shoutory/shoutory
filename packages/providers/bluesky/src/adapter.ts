@@ -1,26 +1,28 @@
 import { createHash } from "node:crypto";
 import { countText } from "@shoutory/core/counting";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { mediaFits, mediaSetExcess } from "@shoutory/core/media";
 import {
-  type AccountAccess,
   type AdapterContext,
   type AuthorizeInput,
   type AuthorizeResult,
   type CommitInput,
   type ConnectAdapter,
   type ExchangeInput,
+  factsOf,
   type InspectInput,
   type MediaFile,
   type MediaItem,
   MediaReadError,
   type MediaReader,
+  type PollInput,
   type ProviderAdapter,
   type PublicDocumentsInput,
   type RefreshInput,
   type RegisterAppInput,
   type RemotePost,
 } from "@shoutory/provider-sdk/adapter";
-import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
+import { errorResult, type ProviderResult, refusingFile } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import { detectFacets } from "./facets.js";
 import {
@@ -42,7 +44,6 @@ import {
   dpopFetch,
   keyOf,
   newKey,
-  type PrivateJwk,
   publicOf,
   pushAuthorization,
   SCOPE,
@@ -50,6 +51,8 @@ import {
   tokenGrant,
   tokenOf,
 } from "./oauth.js";
+import { type Access, accessOf, blobRef, xrpc } from "./pds.js";
+import { jobIdOf, pollVideos, uploadVideo, videoBlob } from "./video.js";
 
 // Built from https://atproto.com/specs/oauth, /specs/handle, /specs/did, /specs/tid and /specs/record-key (all read
 // 2026-11-27). The client is confidential: its one key belongs to the instance and its public part is served at the
@@ -224,57 +227,10 @@ function rkeyOf(marker: string): string {
   return key;
 }
 
-interface Access {
-  readonly did: string;
-  readonly host: string;
-  readonly token: string;
-  readonly key: PrivateJwk;
-}
-
-function accessOf(account: AccountAccess | undefined): Access | undefined {
-  if (account?.instanceHost === undefined || account.providerAccountId === undefined) return undefined;
-  if (account.dpopKey === undefined) return undefined;
-  return {
-    did: account.providerAccountId,
-    host: account.instanceHost,
-    token: account.accessToken.expose(),
-    key: keyOf(account.dpopKey),
-  };
-}
-
-interface XrpcInit {
-  readonly method: "GET" | "POST";
-  readonly query?: Record<string, string>;
-  readonly json?: unknown;
-  readonly raw?: { readonly bytes: Uint8Array; readonly mime: string };
-}
-
-// An XRPC call to the account's PDS, bound to the account's key. `sent` marks a call that changes something.
-function xrpc(context: AdapterContext, access: Access, name: string, init: XrpcInit, sent: boolean) {
-  const query = init.query === undefined ? "" : `?${new URLSearchParams(init.query)}`;
-  const url = `https://${access.host}/xrpc/${name}${query}`;
-  const body = init.raw?.bytes ?? (init.json === undefined ? undefined : JSON.stringify(init.json));
-  const contentType = init.raw?.mime ?? (init.json === undefined ? undefined : "application/json");
-  const headers = contentType === undefined ? undefined : { "content-type": contentType };
-  const request = {
-    key: access.key,
-    url,
-    accessToken: access.token,
-    init: { method: init.method, ...(headers ? { headers } : {}), ...(body === undefined ? {} : { body }) },
-  };
-  return call(context.now, () => dpopFetch(context, request), sent);
-}
-
 const uriOf = (did: string, rkey: string) => `at://${did}/${POST_COLLECTION}/${rkey}`;
 const permalinkOf = (did: string, rkey: string) => `https://bsky.app/profile/${did}/post/${rkey}`;
 
 const recordAnswer = z.object({ uri: z.string().max(512), cid: z.string().min(1).max(256) });
-const blobRef = z.object({
-  $type: z.literal("blob"),
-  ref: z.object({ $link: z.string().min(1).max(256) }),
-  mimeType: z.string().max(255),
-  size: z.int().nonnegative(),
-});
 const uploadAnswer = z.object({ blob: blobRef });
 
 const withinLimits = (text: string): boolean =>
@@ -307,13 +263,38 @@ const recordRead = z.object({
   value: z.object({ reply: z.object({ root: strongRef }).optional() }),
 });
 
-function embedOf(context: AdapterContext, mediaIds: readonly string[] | undefined) {
+async function videoEmbed(context: AdapterContext, jobId: string) {
+  const video = await videoBlob(context, jobId);
+  const { altText, width, height } = context.media?.items[0] ?? {};
+  return {
+    $type: "app.bsky.embed.video",
+    video,
+    ...(altText ? { alt: altText } : {}),
+    ...(width === undefined || height === undefined ? {} : { aspectRatio: { width, height } }),
+  };
+}
+
+function uploadedBlob(id: string) {
+  const blob = blobRef.safeParse(textToJson(id));
+  if (!blob.success) throw new Refusal(refusedInput());
+  return blob.data;
+}
+
+// The page was read when the card was saved; nothing is read from it here.
+function cardEmbed({ uri, title, description }: NonNullable<CommitInput["card"]>, picture?: string) {
+  const thumb = picture === undefined ? {} : { thumb: uploadedBlob(picture) };
+  return { $type: "app.bsky.embed.external", external: { uri, title, description, ...thumb } };
+}
+
+async function embedOf(context: AdapterContext, { card, mediaIds }: CommitInput) {
+  if (card !== undefined) return cardEmbed(card, mediaIds?.[0]);
   if (mediaIds === undefined || mediaIds.length === 0) return undefined;
-  const images = mediaIds.map((id, position) => {
-    const blob = blobRef.safeParse(textToJson(id));
-    if (!blob.success) throw new Refusal(refusedInput());
-    return { alt: context.media?.items[position]?.altText ?? "", image: blob.data };
-  });
+  const jobId = jobIdOf(mediaIds[0] ?? "");
+  if (jobId !== undefined) return videoEmbed(context, jobId);
+  const images = mediaIds.map((id, position) => ({
+    alt: context.media?.items[position]?.altText ?? "",
+    image: uploadedBlob(id),
+  }));
   return { $type: "app.bsky.embed.images", images };
 }
 
@@ -334,7 +315,7 @@ async function recordOf(context: AdapterContext, input: CommitInput, access: Acc
     input.replyToExternalId === undefined
       ? undefined
       : await replyRefs(context, access, input.replyToExternalId);
-  const embed = embedOf(context, input.mediaIds);
+  const embed = await embedOf(context, input);
   const lang = languageOf(input.locale);
   return {
     $type: POST_COLLECTION,
@@ -351,6 +332,8 @@ async function commit(context: AdapterContext, input: CommitInput): Promise<Prov
   const access = accessOf(input.account);
   if (access === undefined || input.idempotencyKey === "") return refusedInput();
   if (!withinLimits(input.text)) return refused("text_too_long");
+  // A post with files is never made without them.
+  if ((input.mediaIds?.length ?? 0) < (context.media?.items.length ?? 0)) return refusedInput();
   const rkey = rkeyOf(input.idempotencyKey);
   const record = await recordOf(context, input, access);
   const body = { repo: access.did, collection: POST_COLLECTION, rkey, record };
@@ -361,7 +344,11 @@ async function commit(context: AdapterContext, input: CommitInput): Promise<Prov
     { method: "POST", json: body },
     true,
   );
-  if (!answer.ok) return answer.result;
+  if (!answer.ok) {
+    // The one refusal that lays the fault on a file: its bytes are not the type it was uploaded as.
+    const wrongFile = errorName(answer.json) === "InvalidMimeType" && !!context.media?.items.length;
+    return wrongFile ? refusingFile(answer.result) : answer.result;
+  }
   // A 200 that does not name the record asked for may still have created one: the outcome is unknown, not none.
   const created = recordAnswer.safeParse(answer.json);
   if (!created.success || created.data.uri !== uriOf(access.did, rkey)) return unknown();
@@ -438,12 +425,15 @@ async function remove(context: AdapterContext, post: RemotePost): Promise<Provid
   return errorResult({ effect: "possible", errorClass: "unknown", providerCode: "still_present" });
 }
 
-const imageCap = () => blueskyManifest.limits.imageMaxBytes?.value ?? 0;
+const sizeCap = (mime: string) =>
+  blueskyManifest.limits[mime.startsWith("video/") ? "videoMaxBytes" : "imageMaxBytes"]?.value ?? 0;
 
 function refusedMedia(items: readonly MediaItem[]): boolean {
-  const cap = imageCap();
-  const count = blueskyManifest.limits.mediaMaxCount?.value ?? 0;
-  return items.length > count || items.some((item) => !item.mime.startsWith("image/") || item.size > cap);
+  const files = items.map(factsOf);
+  return (
+    mediaSetExcess(files, blueskyManifest) !== undefined ||
+    files.some((file) => !mediaFits(file, blueskyManifest).ok)
+  );
 }
 
 async function uploadOne(context: AdapterContext, access: Access, media: MediaReader, position: number) {
@@ -456,11 +446,15 @@ async function uploadOne(context: AdapterContext, access: Access, media: MediaRe
     return refused("media_unavailable");
   }
   // The size the reader stated was checked first; the bytes it actually gave are what goes on the wire.
-  if (file.bytes.byteLength > imageCap()) return refusedInput();
-  const raw = { bytes: file.bytes, mime: media.items[position].mime };
+  const { mime } = media.items[position];
+  if (file.bytes.byteLength > sizeCap(mime)) return refusingFile(refusedInput());
+  if (mime.startsWith("video/")) return uploadVideo(context, access, file.bytes);
+  const raw = { bytes: file.bytes, mime };
   // An upload leaves no post behind, so a lost answer is a plain failure: a retry only uploads again.
   const answer = await xrpc(context, access, "com.atproto.repo.uploadBlob", { method: "POST", raw }, false);
-  if (!answer.ok) return answer.result;
+  // A 400 or a 413 to an upload is about the bytes sent; anything else is not laid on the file.
+  if (!answer.ok)
+    return answer.status === 400 || answer.status === 413 ? refusingFile(answer.result) : answer.result;
   const uploaded = uploadAnswer.safeParse(answer.json);
   if (!uploaded.success) return unusable();
   return { ok: true as const, ...NO_EFFECT, upload: { mediaId: JSON.stringify(uploaded.data.blob) } };
@@ -474,8 +468,15 @@ async function prepare(context: AdapterContext, input: CommitInput): Promise<Pro
   if (media === undefined || done >= media.items.length) return { ok: true, ...NO_EFFECT };
   const access = accessOf(input.account);
   if (access === undefined) return refusedInput();
-  if (done === 0 && refusedMedia(media.items)) return refusedInput();
+  if (done === 0 && refusedMedia(media.items)) return refusingFile(refusedInput());
   return uploadOne(context, access, media, done);
+}
+
+// Only a video is processed after its upload, so every id polled names a job.
+async function pollMedia(context: AdapterContext, input: PollInput): Promise<ProviderResult> {
+  const jobIds = input.mediaIds.map(jobIdOf);
+  if (!jobIds.every((id) => id !== undefined)) return refusedInput();
+  return pollVideos(context, jobIds);
 }
 
 const sessionAnswer = z.object({ did: z.string().max(512) });
@@ -546,6 +547,7 @@ export function createBlueskyAdapter(): ProviderAdapter {
   return {
     prepare: refusing(prepare),
     commit: refusing(commit),
+    pollMedia: refusing(pollMedia),
     readBack: refusing(readBack),
     delete: refusing(remove),
     refresh,

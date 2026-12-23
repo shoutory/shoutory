@@ -16,7 +16,23 @@ export interface MediaItem {
   readonly mime: string;
   readonly size: number;
   readonly altText: string | null;
+  /** As the file is shown, after any turn; absent when not known. */
+  readonly width?: number;
+  readonly height?: number;
+  readonly durationMs?: number;
+  /** True for a picture that moves. */
+  readonly animated?: boolean;
 }
+
+/** An item as the one media rule of `@shoutory/core` reads a file. */
+export const factsOf = ({ mime, size, width, height, durationMs, animated }: MediaItem) => ({
+  mime,
+  bytes: size,
+  width,
+  height,
+  durationMs,
+  animated,
+});
 
 export interface MediaFile {
   readonly bytes: Uint8Array;
@@ -52,6 +68,8 @@ type PostSettings = Readonly<Record<string, string | number | boolean>>;
 interface PostFacts {
   readonly settings?: PostSettings;
   readonly locale?: string | null;
+  /** A link card to send as it is; its picture, where it has one, is the one medium of the post. */
+  readonly card?: { readonly uri: string; readonly title: string; readonly description: string };
 }
 
 export interface CommitInput extends PostFacts {

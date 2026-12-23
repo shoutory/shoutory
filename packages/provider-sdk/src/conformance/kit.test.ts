@@ -33,10 +33,14 @@ describe("the fault matrix reads its profile from the manifest", () => {
   it.each([
     ["an exempt capability", ["text", "image", "refresh"], undefined],
     ["a declared video with no row", ["text", "video"], /no row.*video/],
-    ["a declared link_card with no row", ["text", "link_card"], /no row.*link_card/],
   ])("%s", (_title, capabilities, error) => {
     if (error) expect(() => ids(capabilities)).toThrow(error);
     else expect(() => ids(capabilities)).not.toThrow();
+  });
+
+  it("plays a row for a declared link card", () => {
+    expect(ids(["text", "link_card"])).toContain("link-card");
+    expect(ids(["text"])).not.toContain("link-card");
   });
 });
 

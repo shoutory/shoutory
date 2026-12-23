@@ -13,6 +13,7 @@ import {
   BASE,
   callDefiner,
   EDIT_SPLIT,
+  isHeic,
   markUploaded,
   originalKey,
   type Scope,
@@ -44,7 +45,7 @@ const SAMPLE_BYTES = 4100;
 const MAX_NAME_LENGTH = 255;
 const MAX_SOURCE_REF = 256;
 
-type Reason = "address_not_allowed" | "too_large" | "unsupported_type" | "fetch_failed";
+type Reason = "address_not_allowed" | "too_large" | "unsupported_type" | "heic_unsupported" | "fetch_failed";
 const refused = (reason: Reason) =>
   new Refusal("unprocessable_content", `import refused: ${reason}`, { details: { reason } });
 
@@ -118,6 +119,7 @@ export async function download(
 
 export async function typeOf(bytes: Uint8Array): Promise<string> {
   const found = await fileTypeFromBuffer(bytes.subarray(0, SAMPLE_BYTES));
+  if (found && isHeic(found.mime, "")) throw refused("heic_unsupported");
   if (!found || !(isImageType(found.mime) || isVideoType(found.mime))) throw refused("unsupported_type");
   return found.mime;
 }

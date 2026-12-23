@@ -64,7 +64,7 @@ interface ListRow extends Record<string, unknown> {
   decided_at: Date | null;
 }
 
-function registerReads(app: App, { pool }: Deps): void {
+function registerReads(app: App, { pool, providers }: Deps): void {
   defineRoute(app, {
     method: "get",
     path: "/api/portal/shell",
@@ -116,7 +116,7 @@ function registerReads(app: App, { pool }: Deps): void {
       const session = await requirePortal(portal, "review");
       return withPortal(pool, session, async (tx) => {
         const view = await readView(tx, session, params.request_id);
-        return portalRequestAnswer(view, variantsOf(view));
+        return portalRequestAnswer(view, variantsOf(view), providers);
       });
     },
   });

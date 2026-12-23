@@ -17,6 +17,8 @@ export interface EgressRequest {
   readonly connectTimeoutMs?: number;
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
+  /** A longer body is cut at `maxBytes` instead of refused, for a caller that needs only its start. */
+  readonly cutAtMax?: boolean;
   readonly signal?: AbortSignal;
   /** False for a caller whose path carries a secret: any redirect fails as `redirect_refused` and is not followed. */
   readonly followRedirects?: boolean;
@@ -26,6 +28,8 @@ export interface EgressResponse {
   readonly status: number;
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
   readonly body: Uint8Array;
+  /** The address that answered, after any redirect. */
+  readonly url: string;
 }
 
 const MAX_REDIRECTS = 3;
@@ -99,16 +103,18 @@ export interface Hop {
 async function readCapped(
   stream: AsyncIterable<Uint8Array> & { destroy(): unknown },
   limit: number,
-  oversize: () => EgressError,
+  oversize: (() => EgressError) | undefined,
 ): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let total = 0;
   for await (const chunk of stream) {
-    total += chunk.length;
-    if (total > limit) {
+    if (total + chunk.length > limit) {
       stream.destroy();
-      throw oversize();
+      if (oversize !== undefined) throw oversize();
+      chunks.push(chunk.subarray(0, limit - total));
+      break;
     }
+    total += chunk.length;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -140,12 +146,12 @@ async function sendHop(
     new EgressError({ class: "size_exceeded", host, status: response.statusCode, effect: "possible" });
   // A HEAD, 204 or 304 answer states the length of a body it does not send, so its header is not a size.
   const hasBody = hop.method !== "HEAD" && ![204, 304].includes(response.statusCode);
-  if (hasBody && Number(response.headers["content-length"]) > limit) {
+  if (hasBody && !req.cutAtMax && Number(response.headers["content-length"]) > limit) {
     response.body.destroy();
     throw oversize();
   }
-  const body = await readCapped(response.body, limit, oversize);
-  return { status: response.statusCode, headers: response.headers, body };
+  const body = await readCapped(response.body, limit, req.cutAtMax ? undefined : oversize);
+  return { status: response.statusCode, headers: response.headers, body, url: hop.url.href };
 }
 
 /** One hop; a connect timeout happens before anything is sent, so it is retried once while the total time allows. */

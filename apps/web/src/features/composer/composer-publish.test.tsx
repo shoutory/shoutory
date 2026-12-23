@@ -1,6 +1,15 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { channelPage, click, closeApp, json, openApp, refusal, settle } from "../../../test/support/app";
+import {
+  channelPage,
+  click,
+  closeApp,
+  json,
+  mediaRow,
+  openApp,
+  refusal,
+  settle,
+} from "../../../test/support/app";
 import {
   allById,
   BROKEN,
@@ -46,6 +55,7 @@ interface Setup {
   cancel?: (call: Call) => Response | Promise<Response>;
   patch?: (call: Call) => Response;
   channels?: unknown[];
+  media?: () => Response;
 }
 
 const WRITES = { schedule: SCHEDULED, publish: SENT, unschedule: SENT } as const;
@@ -56,6 +66,7 @@ function answerFor(setup: Setup, call: Call) {
     return (setup.detail ?? (() => detailOf([variantRow(CH.short, "Short words")])))();
   }
   if (call.path.endsWith("/cancel")) return setup.cancel?.(call);
+  if (call.path.startsWith("media/")) return setup.media?.();
   const name = (Object.keys(WRITES) as (keyof typeof WRITES)[]).find(
     (one) => call.path === `posts/${POST}/${one}`,
   );
@@ -326,6 +337,21 @@ describe("the prompt that asks for the confirmation", () => {
   });
 });
 
+const OF_A_FILE: [string, () => Response, string, string][] = [
+  [
+    "a file that cannot be used",
+    () => refusal("unprocessable_content", 422, { reason: "media_unavailable" }),
+    "schedule-failure",
+    "A file cannot be used",
+  ],
+  [
+    "a picture whose smaller copy is still being made",
+    () => refusal("unprocessable_content", 422, { reason: "media_preparing" }),
+    "schedule-failure",
+    "Try again in a moment",
+  ],
+];
+
 describe("what the server refuses", () => {
   it.each<[string, () => Response, string, string]>([
     [
@@ -340,12 +366,7 @@ describe("what the server refuses", () => {
       "schedule-failure",
       "needs to be reconnected",
     ],
-    [
-      "a file that cannot be used",
-      () => refusal("unprocessable_content", 422, { reason: "media_unavailable" }),
-      "schedule-failure",
-      "A file cannot be used",
-    ],
+    ...OF_A_FILE,
     [
       "a post that changed under the schedule",
       () => refusal("conflict", 409, { reason: "version_changed" }),
@@ -423,6 +444,41 @@ describe("a time that needs a choice, and a strict answer", () => {
     await settle();
     expect(document.body.textContent).toContain("shop");
     expect(document.body.textContent).toContain("name");
+  });
+});
+
+describe("a refusal about one file", () => {
+  it("a copy that could not be made is refused naming the file and the channel", async () => {
+    const id = "0190a000-0000-7000-8000-0000000001a1";
+    const details = {
+      reason: "media_unavailable",
+      rule: "media_too_large",
+      channel_id: CH.short,
+      media_id: id,
+    };
+    await open({
+      schedule: () => withLists(details, 422, "unprocessable_content"),
+      media: () => json({ data: mediaRow({ id, file_name: "big.png" }) }),
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    await settle();
+    const refused = byId("schedule-failure")?.textContent ?? "";
+    expect(refused).toContain("big.png");
+    expect(refused).toContain("Short One");
+  });
+
+  it("a file whose name cannot be read is called this file, and the sentence does not start empty", async () => {
+    const media_id = "0190a000-0000-7000-8000-0000000001a2";
+    const details = { reason: "media_unavailable", rule: "media_too_large", channel_id: CH.short, media_id };
+    await open({
+      schedule: () => withLists(details, 422, "unprocessable_content"),
+      media: () => withLists({}, 404, "not_found"),
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    await settle();
+    expect(byId("schedule-failure")?.textContent).toContain("This file cannot be sent to");
   });
 
   it("the strict answer for a variant shows under the text of that channel", async () => {

@@ -754,6 +754,9 @@ function revised(
       crop: medium.crop,
     }));
     const kept = new Map(had.map((medium) => [medium.media_id, medium]));
+    const media = replaced
+      ? replaced.ids.map((id) => kept.get(id) ?? { media_id: id, alt_text: null, crop: null })
+      : had;
     return {
       channel_id: variant.channel_id,
       locale: variant.locale,
@@ -761,9 +764,9 @@ function revised(
       text,
       parts: variant.parts,
       settings: variant.settings,
-      media: replaced
-        ? replaced.ids.map((id) => kept.get(id) ?? { media_id: id, alt_text: null, crop: null })
-        : had,
+      media,
+      // A link card stands only where there are no files; new files take its place.
+      ...(variant.card && media.length === 0 ? { card: variant.card } : {}),
     };
   });
 }

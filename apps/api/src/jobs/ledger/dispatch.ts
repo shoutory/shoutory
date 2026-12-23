@@ -14,6 +14,7 @@ import {
   type ResultMove,
   resultMove,
 } from "@shoutory/core/ledger/dispatch";
+import { isVideoType } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
@@ -21,9 +22,11 @@ import type {
   AccountAccess,
   AdapterContext,
   CommitInput,
+  MediaItem,
   MediaReader,
   ProviderAdapter,
 } from "@shoutory/provider-sdk/adapter";
+import type { ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import type { CredentialService } from "../../channels/credentials.js";
 import { untilReached } from "../../errors/until-reached.js";
@@ -43,6 +46,7 @@ import {
   takeLimits,
 } from "./held.js";
 import { mediaReader } from "./media.js";
+import { takeVideoSlot } from "./video-slot.js";
 
 export interface Caller {
   readonly pool: AppPool;
@@ -73,6 +77,7 @@ const snapshotSchema = z.object({
           .array(z.object({ kind: z.enum(["thread_reply", "first_comment"]), text: z.string() }))
           .default([]),
         media: z.array(z.object({ alt_text: z.string().nullable() })),
+        card: z.object({ uri: z.string(), title: z.string(), description: z.string() }).optional(),
       }),
     ),
   }),
@@ -96,6 +101,7 @@ type Frozen =
       readonly alts: readonly (string | null)[];
       readonly settings: Readonly<Record<string, string | number | boolean>>;
       readonly locale: string | null;
+      readonly card?: NonNullable<CommitInput["card"]>;
       /** The part this follow-up replies to; null for the root. */
       readonly replyToPart: number | null;
     }
@@ -136,6 +142,8 @@ export async function frozenFacts(pool: AppPool, held: Held): Promise<Frozen> {
     alts: followUp === undefined ? variant.media.map((medium) => medium.alt_text) : [],
     settings: resolved?.settings ?? {},
     locale: variant.locale,
+    // The card belongs to the post itself, never to a follow-up.
+    ...(followUp === undefined && variant.card ? { card: variant.card } : {}),
     replyToPart: followUp === undefined ? null : replyTarget(variant.parts, part),
   };
 }
@@ -188,7 +196,13 @@ function attemptOf(result: CallResult, outcome: ResultMove): AttemptResult {
   };
 }
 
-async function applyMove(tx: TenantTx, deps: Dispatcher, held: Held, from: string, outcome: ResultMove) {
+async function applyMove(
+  tx: TenantTx,
+  deps: Dispatcher,
+  held: Held,
+  { from, takesFile }: Attempt,
+  outcome: ResultMove,
+) {
   switch (outcome.row) {
     case 17:
       return fencedMove(tx, held, from, "published", { evidence: outcome.evidence });
@@ -201,7 +215,7 @@ async function applyMove(tx: TenantTx, deps: Dispatcher, held: Held, from: strin
     case 19:
       return fencedMove(tx, held, from, "retry_wait", { waitSeconds: outcome.waitSeconds });
     case 20:
-      return fencedMove(tx, held, from, "failed");
+      return fencedMove(tx, held, from, "failed", takesFile ? FILE_REFUSED : {});
     case 21:
       return fencedMove(tx, held, from, "paused", {
         reasonCode: outcome.reasonCode,
@@ -232,7 +246,12 @@ async function pauseBuckets(
 interface Attempt {
   readonly id: string;
   readonly from: string;
+  /** The network laid a final refusal on one of the post's files. */
+  readonly takesFile?: boolean;
 }
+
+/** What a final refusal of a file is recorded as, which is what the person is told. */
+export const FILE_REFUSED = { reasonCode: "media_rejected" } as const;
 
 // The provider's id of the post is logged too: if the process stops before a write lands, that line is its only trace.
 const keeping = (deps: Dispatcher, held: Held, externalId: string | undefined) => ({
@@ -253,8 +272,10 @@ async function settle(
   held: Held,
   channel: ChannelFacts,
   attempt: Attempt,
-  result: CallResult,
+  result: CallResult & Pick<ProviderResult, "postOnlyWait" | "fileRefused">,
 ): Promise<TurnResult> {
+  // A final answer that names a file is recorded as one, whichever call gave it.
+  const judged = result.fileRefused ? { ...attempt, takesFile: true } : attempt;
   const outcome = resultMove(result, factsOf(held));
   // A refused grant on a call that sent nothing is checked again first; a confirmed revocation moves the channel, and
   // the next turn's re-read holds the row for a reconnect.
@@ -271,8 +292,9 @@ async function settle(
         result: attemptOf(result, outcome),
       });
       if (finished !== "finished") return false;
-      const moved = (await applyMove(tx, deps, held, attempt.from, outcome)).outcome === "moved";
-      if (moved && result.errorClass === "rate_limited" && "waitSeconds" in outcome)
+      const moved = (await applyMove(tx, deps, held, judged, outcome)).outcome === "moved";
+      // A wait that is this post's own leaves the account's other posts their turn.
+      if (moved && result.errorClass === "rate_limited" && !result.postOnlyWait && "waitSeconds" in outcome)
         await pauseBuckets(tx, held, channel, outcome.waitSeconds);
       return moved;
     });
@@ -302,17 +324,75 @@ interface Prepared {
   readonly checkInSeconds: number | undefined;
 }
 
+const VIDEO_WAIT_SECONDS = 30;
+
+const isVideo = (item: MediaItem | undefined): boolean => item !== undefined && isVideoType(item.mime);
+
+interface Send {
+  readonly video: boolean;
+  /** As long as this send may take, and so the longest it waits for the one before it. */
+  readonly seconds: number;
+  readonly from: Source;
+}
+
+// A second video waits inside its turn, with the lease beating and before any attempt has started.
+async function inVideoTurn<T>(
+  deps: Dispatcher,
+  held: Held,
+  send: Send,
+  run: () => Promise<T>,
+): Promise<T | TurnResult> {
+  if (!send.video) return run();
+  const bound = AbortSignal.timeout(send.seconds * 1000);
+  const release = await takeVideoSlot(AbortSignal.any([held.signal, deps.closing, bound]));
+  if (release === null) return waitEnded(deps, held, send.from);
+  try {
+    return await run();
+  } finally {
+    release();
+  }
+}
+
+async function waitEnded(deps: Dispatcher, held: Held, from: Source): Promise<TurnResult> {
+  if (held.signal.aborted) return lostTurn(held);
+  // A processing row has no way back to pending: it keeps its lease and the next poll finds it again.
+  if (from === "processing") return { kind: "handed_back" };
+  if (deps.closing.aborted) return handBack(deps.pool, held, "handed_back");
+  return preflightMove(deps.pool, held, { to: "retry_wait", waitSeconds: VIDEO_WAIT_SECONDS });
+}
+
+interface StepInput {
+  readonly text: string;
+  readonly media: MediaReader;
+  readonly refs: readonly MediaRef[];
+  readonly cursor: string;
+}
+
 // One adapter call that may upload one medium. A failure in this step has no effect at the provider.
 async function prepareStep(
   deps: Dispatcher,
   held: Held,
   channel: ChannelFacts,
-  input: { text: string; media: MediaReader; refs: readonly MediaRef[]; cursor: string },
+  input: StepInput,
 ): Promise<TurnResult | Prepared> {
   const uploading = input.media.items.length > 0;
   const seconds = uploading
     ? (held.manifest.uploadTimeoutSeconds ?? held.manifest.callTimeoutSeconds)
     : held.manifest.callTimeoutSeconds;
+  const video = isVideo(input.media.items[input.refs.length]);
+  return inVideoTurn(deps, held, { video, seconds, from: "claimed" }, () =>
+    uploadStep(deps, held, channel, input, seconds),
+  );
+}
+
+async function uploadStep(
+  deps: Dispatcher,
+  held: Held,
+  channel: ChannelFacts,
+  input: StepInput,
+  seconds: number,
+): Promise<TurnResult | Prepared> {
+  const uploading = input.media.items.length > 0;
   const timeout = timeoutOf(deps, held, seconds);
   if (timeout === null) return handBack(deps.pool, held, "handed_back");
   if (uploading) {
@@ -337,7 +417,8 @@ async function prepareStep(
     mediaIds: input.refs.map((ref) => ref.id),
   });
   if (held.signal.aborted) return lostTurn(held);
-  if (!result.ok) return settle(deps, held, channel, { id: started.attemptId, from: "claimed" }, result);
+  const attempt = { id: started.attemptId, from: "claimed" };
+  if (!result.ok) return settle(deps, held, channel, attempt, result);
   const refs = result.upload
     ? [...input.refs, { id: result.upload.mediaId, processing: result.upload.processing !== undefined }]
     : input.refs;
@@ -420,7 +501,7 @@ async function failedMedium(deps: Dispatcher, held: Held): Promise<TurnResult> {
     { operation: held.claim.id, workspace: held.claim.workspaceId },
     "the provider did not take a medium",
   );
-  return movedOrLost(held, "failed", await move(deps.pool, held, "failed"));
+  return movedOrLost(held, "failed", await move(deps.pool, held, "failed", FILE_REFUSED));
 }
 
 function quotasOf(held: Held) {
@@ -464,15 +545,33 @@ export async function quotaDenied(
   );
 }
 
-// The attempt is marked `possible` in its own committed transaction before the call, so a crash mid-call is never read as no effect.
+interface Sending {
+  readonly text: string;
+  readonly media: { readonly reader: MediaReader; readonly ids: readonly string[] };
+  readonly facts: Pick<CommitInput, "settings" | "locale" | "replyToExternalId">;
+}
+
 async function commit(
   deps: Dispatcher,
   held: Held,
   channel: ChannelFacts,
-  text: string,
-  media: { reader: MediaReader; ids: readonly string[] },
-  facts: Pick<CommitInput, "settings" | "locale" | "replyToExternalId">,
+  sending: Sending,
   from: Source = "claimed",
+): Promise<TurnResult> {
+  // Where the files went out in prepare, the commit holds none of their bytes and waits for no turn.
+  const video = !held.manifest.filesInPrepare && sending.media.reader.items.some(isVideo);
+  return inVideoTurn(deps, held, { video, seconds: held.manifest.callTimeoutSeconds, from }, () =>
+    sendPost(deps, held, channel, sending, from),
+  );
+}
+
+// The attempt is marked `possible` in its own committed transaction before the call, so a crash mid-call is never read as no effect.
+async function sendPost(
+  deps: Dispatcher,
+  held: Held,
+  channel: ChannelFacts,
+  { text, media, facts }: Sending,
+  from: Source,
 ): Promise<TurnResult> {
   const timeout = timeoutOf(deps, held);
   // A processing row has no way back to pending: it keeps its lease and the next poll finds it again.
@@ -518,7 +617,8 @@ export async function dispatch(deps: Dispatcher, held: Held, channel: ChannelFac
   if (isTurn(prepared)) return prepared;
   if (deps.closing.aborted) return handBack(deps.pool, held, "handed_back");
   const ids = prepared.map((ref) => ref.id);
-  return commit(deps, held, channel, frozen.text, { reader, ids }, { ...contentFacts(frozen), ...reply });
+  const facts = { ...contentFacts(frozen), ...reply };
+  return commit(deps, held, channel, { text: frozen.text, media: { reader, ids }, facts });
 }
 
 // A follow-up part answers the post of an earlier part; without that post's remote id there is nothing to answer, and
@@ -596,9 +696,10 @@ async function actionTurn(
 }
 
 type Content = Exclude<Frozen, { reason: string }>;
-const contentFacts = (frozen: Content): Pick<CommitInput, "settings" | "locale"> => ({
+const contentFacts = (frozen: Content): Pick<CommitInput, "settings" | "locale" | "card"> => ({
   settings: frozen.settings,
   locale: frozen.locale,
+  ...(frozen.card === undefined ? {} : { card: frozen.card }),
 });
 
 // The log line names the ids and the reason, never the post text.
@@ -622,5 +723,6 @@ export async function sendReady(
   const frozen = await frozenOrFail(deps, held, "processing");
   if (isTurn(frozen)) return frozen;
   const reader = await mediaReader(deps.pool, held, deps.storage, frozen.alts);
-  return commit(deps, held, channel, frozen.text, { reader, ids }, contentFacts(frozen), "processing");
+  const sending = { text: frozen.text, media: { reader, ids }, facts: contentFacts(frozen) };
+  return commit(deps, held, channel, sending, "processing");
 }

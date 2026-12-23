@@ -16,6 +16,8 @@ const rows = faultMatrixRows({
   manifest: discordManifest,
   badRequestCodes: ["50006", "50035"],
   revokedCode: "50027",
+  filesInCommit: true,
+  unlinkedFollowUps: true,
 });
 
 let sim: DiscordSimulator;

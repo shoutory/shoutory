@@ -216,6 +216,8 @@ export interface Plant {
   noCredential?: true;
   /** A workspace made by `newWorkspace`; the environment's own when absent. */
   workspace?: string;
+  /** A channel an earlier operation was planted on; a new one when absent. */
+  channel?: string;
   /** An edit or delete of a post that was published: the variant is settled and holds this remote id. */
   action?: { kind: "edit" | "delete"; externalId: string; presence?: string };
   /** Inserted as admission does, with the ledger's triggers running; the state must be a first state. */
@@ -256,6 +258,7 @@ const plantVersion = async (o: Plant, post: string, channel: string): Promise<st
     )[0]?.id,
   );
 async function plantChannel(providerId: string, o: Plant): Promise<{ id: string }> {
+  if (o.channel !== undefined) return { id: o.channel };
   const account = `dispatch-${randomUUID().slice(0, 8)}`;
   if (o.noCredential) {
     const [channel] = await rows(

@@ -327,7 +327,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_decision_ips', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('portal_grants', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_labels', 'workspace', true, true, NULL, '{workspace_id,post_id,label_id,created_at}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_media', 'workspace', true, true, NULL, '{workspace_id,variant_id,position,media_id,alt_text,crop}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_media', 'workspace', true, true, NULL, '{workspace_id,variant_id,position,media_id,alt_text,crop,role}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('provider_quota_ledger', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_channels', 'workspace', true, true, NULL, '{workspace_id,queue_id,channel_id}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_slot_claims', 'workspace', false, true, NULL, NULL, 0);
@@ -359,7 +359,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_derivatives', 'workspace', false, true, NULL, NULL, 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_evidence', 'workspace', true, true, NULL, '{id,workspace_id,operation_id,part_index,kind,level,outcome_kind,external_id,permalink,observed_at,source}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation,card}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('posts', 'workspace', true, true, NULL, '{id,workspace_id,author_kind,author_id,origin,status,targets_total,targets_published,targets_published_not_live,current_version_id,first_due_at,published_at,deleted_at,created_at,updated_at,queue_id,queue_slot_at,recurrence_rule_id,occurrence_local,campaign_id,evergreen_item_id,approval_asked_by}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('roles', 'workspace', true, true, NULL, '{id,workspace_id,key,name,permissions,archived_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('campaigns', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,archived_at,version,created_at,updated_at}', 2);
@@ -959,6 +959,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_assets', 'select', 'media_advance', false),
   ('media_assets', 'select', 'media_delete', false),
   ('media_assets', 'select', 'media_derivative_put', false),
+  ('media_assets', 'select', 'media_fit_queue', false),
   ('media_assets', 'select', 'media_gc_candidates', false),
   ('media_assets', 'select', 'media_gc_take', false),
   ('media_assets', 'select', 'media_mark_unreferenced', false),
@@ -1007,6 +1008,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_derivatives', 'select', 'media_derivative_put', false),
   ('media_derivatives', 'select', 'media_gc_take', false),
   ('media_derivatives', 'select', 'media_register', false),
+  ('media_derivatives', 'select', 'notice_candidates', false),
   ('media_derivatives', 'select', 'operation_media_lock', false),
   ('media_derivatives', 'select', 'operation_media_pin', false),
   ('media_derivatives', 'select', 'organization_branding_save', false),
@@ -1015,8 +1017,11 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('media_derivatives', 'select', 'share_branding', false),
   ('media_derivatives', 'select', 'share_session', false),
   ('media_derivatives', 'select', 'workspace_branding_save', false),
+  ('media_derivatives', 'select', 'media_fit_queue', false),
   ('media_derivatives', 'insert', 'media_derivative_put', false),
+  ('media_derivatives', 'insert', 'media_fit_queue', false),
   ('media_derivatives', 'update', 'media_derivative_put', true),
+  ('media_derivatives', 'update', 'media_fit_queue', true),
   ('media_derivatives', 'delete', 'purge_rows', false),
   ('media_uploads', 'select', 'import_media_mark', false),
   ('media_uploads', 'select', 'import_media_register', false),
@@ -1601,6 +1606,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('outbox', 'insert', 'channel_rename', false),
   ('outbox', 'insert', 'channel_revoke_confirmed', false),
   ('outbox', 'insert', 'channels_expire_tokens', false),
+  ('outbox', 'insert', 'media_fit_queue', false),
   ('outbox', 'insert', 'confirm_linked_channel', false),
   ('outbox', 'insert', 'connect_link', false),
   ('outbox', 'insert', 'credential_refresh_fail', false),

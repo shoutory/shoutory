@@ -18,6 +18,8 @@ import { useNeedsServer } from "../../shell/offline-banner";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { Choice, Choices } from "../../ui/choices";
+import { isolate } from "../../ui/dir-text";
+import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime, useFormatPrefs } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
 import { useTemporal, zonePair } from "../../zones/zone-pair";
@@ -26,6 +28,7 @@ import { LinkNote } from "../links/link-note";
 import { keptLong } from "../links/links-data";
 import { type Approval, type Issue, type Target, variantKey, wallClock } from "./composer-data";
 import type { SaveState } from "./composer-save";
+import { useMediaFacts } from "./media-state";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
 import { QueueAdd } from "./queue-add";
@@ -51,6 +54,7 @@ export interface PublishProps {
   targets: readonly Target[];
   approval: Approval;
   channelOk: (channelId: string) => boolean;
+  nameOf: (channelId: string) => string;
   issues: readonly Issue[];
   saveState: SaveState;
   online: boolean;
@@ -580,6 +584,11 @@ function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
       </p>
     );
   }
+  const { channel_id, media_id } = error.details ?? {};
+  if (reason === "media_unavailable" && channel_id !== undefined && media_id !== undefined) {
+    const channelName = props.nameOf(channel_id);
+    return <FileRefusal props={props} error={error} channelName={channelName} media={media_id} />;
+  }
   return (
     <PublishRefusal
       testId="schedule-failure"
@@ -587,6 +596,44 @@ function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
       onEdit={props.onEdit}
       onDuplicate={props.onDuplicate}
     />
+  );
+}
+
+// A refusal about one file of one channel names both, so the person knows what to change.
+function FileRefusal({
+  props,
+  error,
+  channelName,
+  media,
+}: {
+  props: PublishProps;
+  error: ApiError;
+  channelName: string;
+  media: string;
+}) {
+  const { facts } = useMediaFacts(props.workspace, [media]);
+  const name = facts.get(media)?.file_name;
+  const file = isolate(name ?? "");
+  const channel = isolate(channelName);
+  // The name is not known while the file is being read, or when that read failed.
+  const meaning =
+    name === undefined ? (
+      <Trans id="composer.refused.file.unnamed">
+        This file cannot be sent to {channel}. Change the file or remove it. Nothing was scheduled.
+      </Trans>
+    ) : (
+      <Trans id="composer.refused.file.meaning">
+        {file} cannot be sent to {channel}. Change the file or remove it. Nothing was scheduled.
+      </Trans>
+    );
+  return (
+    <div data-testid="schedule-failure">
+      <ErrorPanel
+        error={error}
+        what={<Trans id="composer.refused.media.what">A file cannot be used</Trans>}
+        meaning={meaning}
+      />
+    </div>
   );
 }
 

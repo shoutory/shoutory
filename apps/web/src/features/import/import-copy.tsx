@@ -212,6 +212,13 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
           id: "import.row.media_too_many_named",
           message: `${channel} takes at most ${limit} files in a post, and this row names more.`,
         }),
+  media_too_large: () =>
+    msg({
+      id: "import.row.media_too_large",
+      message: "The files of this row are too large together for a channel.",
+    }),
+  media_too_long: () =>
+    msg({ id: "import.row.media_too_long", message: "The alt text is longer than a channel allows." }),
   settings_undeclared: ({ column }) =>
     msg({
       id: "import.row.settings_undeclared",
@@ -270,6 +277,11 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   too_large: () => msg({ id: "import.row.too_large", message: "A linked file is too large." }),
   unsupported_type: () =>
     msg({ id: "import.row.unsupported_type", message: "A link does not lead to an image or a video." }),
+  heic_unsupported: () =>
+    msg({
+      id: "import.row.heic_unsupported",
+      message: "A linked file is a HEIC photo. Convert it to JPEG or PNG.",
+    }),
   storage_full: () =>
     msg({ id: "import.row.storage_full", message: "The workspace has no room left for the linked files." }),
   pending_uploads_full: () =>

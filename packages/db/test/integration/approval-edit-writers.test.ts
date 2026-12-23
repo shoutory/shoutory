@@ -500,6 +500,28 @@ describe("an edit of a live post names every target", () => {
   });
 });
 
+const CARD = { uri: "https://a.example/x", title: "A page", description: "" };
+
+describe("S a link card is part of what was approved", () => {
+  async function changedBy(stored: object | null, sent: object | null): Promise<unknown[]> {
+    const p = await live();
+    await t.rows("UPDATE app.post_variants SET card = $2 WHERE id = $1", [p.variant, stored]);
+    const [kept] = await t.rows(`SELECT "text" FROM app.post_variants WHERE id = $1`, [p.variant]);
+    const same = { ...element(p.channel, String(kept?.text ?? "")), ...(sent ? { card: sent } : {}) };
+    const answer = await t.exec(seat(U.admin, p.ws), CHANGED, [p.ws, p.post, p.version, snapshot([same])]);
+    return answer.rows;
+  }
+
+  it.each([
+    ["the same card", CARD, CARD, 0],
+    ["no card before or after", null, null, 0],
+    ["another card title", CARD, { ...CARD, title: "Another" }, 1],
+    ["the card taken away", CARD, null, 1],
+  ])("S %s", async (_what, stored, sent, changed) => {
+    expect(await changedBy(stored, sent)).toHaveLength(changed);
+  });
+});
+
 describe("S the changed targets of an edit", () => {
   it("S another workspace's post is refused by the changed-targets function and by post_edit", async () => {
     const theirs = await live();

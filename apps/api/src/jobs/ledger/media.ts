@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { fittedSize } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { type MediaItem, MediaReadError, type MediaReader } from "@shoutory/provider-sdk/adapter";
@@ -7,7 +8,12 @@ import { type Held, inJob } from "./held.js";
 interface Pin {
   readonly position: number;
   readonly mime: string | null;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly duration_ms: number | null;
+  readonly animated: boolean;
   readonly derivative_state: string | null;
+  readonly profile: string | null;
   readonly object_key: string | null;
   readonly byte_size: string | null;
   readonly derivative_sha256: Buffer;
@@ -19,7 +25,9 @@ async function pinsOf(pool: AppPool, held: Held): Promise<Pin[]> {
   const { operation } = held;
   const { rows } = await inJob(pool, operation.workspace_id, (tx) =>
     tx.query<Pin>(
-      `SELECT m.position, a.mime, d.state AS derivative_state, d.object_key, d.byte_size::text AS byte_size,
+      `SELECT m.position, a.mime, a.width, a.height, a.duration_ms,
+              coalesce(a.codec_facts -> 'animated' = 'true'::jsonb, false) AS animated,
+              d.state AS derivative_state, d.profile, d.object_key, d.byte_size::text AS byte_size,
               m.derivative_sha256, m.derivative_id IS NOT NULL AS has_derivative
          FROM app.operation_media m
          JOIN app.media_assets a ON a.workspace_id = m.workspace_id AND a.id = m.media_id
@@ -61,6 +69,21 @@ async function readPin(pin: Pin | undefined, storage: StorageDriver | undefined)
   return bytes;
 }
 
+// A smaller copy has a smaller size than the file it was made from, whose row this reads.
+function sizeOf({ width, height, profile }: Pin): { width?: number; height?: number } {
+  if (width === null || height === null) return {};
+  return profile?.startsWith("fit-") ? fittedSize(width, height, profile) : { width, height };
+}
+
+const itemOf = (pin: Pin, altText: string | null): MediaItem => ({
+  mime: pin.mime ?? "application/octet-stream",
+  size: Number(pin.byte_size ?? 0),
+  altText,
+  ...sizeOf(pin),
+  ...(pin.duration_ms === null ? {} : { durationMs: pin.duration_ms }),
+  ...(pin.animated ? { animated: true } : {}),
+});
+
 export async function mediaReader(
   pool: AppPool,
   held: Held,
@@ -68,11 +91,7 @@ export async function mediaReader(
   alts: readonly (string | null)[],
 ): Promise<MediaReader> {
   const pins = await pinsOf(pool, held);
-  const items: MediaItem[] = pins.map((pin) => ({
-    mime: pin.mime ?? "application/octet-stream",
-    size: Number(pin.byte_size ?? 0),
-    altText: alts[pin.position] ?? null,
-  }));
+  const items = pins.map((pin) => itemOf(pin, alts[pin.position] ?? null));
   return {
     items,
     async read(position) {

@@ -1,4 +1,5 @@
 import { type SharePreviewRow, sharePreviewAnswer } from "@shoutory/core/portal/share-view";
+import type { MarksByProvider } from "@shoutory/core/portal/shown-extras";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
@@ -6,13 +7,14 @@ import type { AuthService } from "../../auth/auth.js";
 import { requirePortal, withPortal } from "../../portal/session.js";
 import { type App, defineRoute } from "../define-route.js";
 import { callDefiner } from "../definer-refusal.js";
+import { servedProfile } from "../media/library.js";
 import { type CommentChallenge, spendComment } from "../portal/comments.js";
 import { type Served, serveStored } from "../portal/media.js";
 
 // The one post a preview link pins, its media and its one comment. Every route answers only to a live preview session.
 const mediaParams = z.strictObject({
   media_id: z.uuid().transform((id) => id.toLowerCase()),
-  profile: z.enum(["thumb", "stripped"]),
+  profile: servedProfile,
 });
 const commentBody = z.strictObject({ body: z.string().trim().min(1).max(2000) });
 const refuse: CommentChallenge = async () => false;
@@ -21,6 +23,7 @@ export function registerSharePreview(
   app: App,
   auth: AuthService,
   pool: AppPool,
+  providers: MarksByProvider,
   challenge: CommentChallenge = refuse,
 ): void {
   defineRoute(app, {
@@ -35,7 +38,7 @@ export function registerSharePreview(
           session.workspaceId,
         ]),
       );
-      return sharePreviewAnswer(view);
+      return sharePreviewAnswer(view, providers);
     },
   });
   defineRoute(app, {

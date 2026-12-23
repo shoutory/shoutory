@@ -10,6 +10,8 @@ __all__ = [
     "GetChannelAnswer",
     "UpdateChannelBody",
     "UpdateChannelAnswer",
+    "ReadLinkCardBody",
+    "ReadLinkCardAnswer",
     "CreateMediaBody",
     "CreateMediaAnswer",
     "ImportMediaBody",
@@ -132,10 +134,15 @@ DecideApprovalRequestAnswer = TypedDict(
 ListChannelsAnswerDataItemLimits = TypedDict(
     "ListChannelsAnswerDataItemLimits",
     {
+        "alt_length": NotRequired[float],
+        "caption_length": NotRequired[float],
         "hashtag_max_count": NotRequired[float],
         "media_max_count": NotRequired[float],
+        "media_max_count_with_animation": NotRequired[float],
+        "media_max_count_with_video": NotRequired[float],
         "text_bytes": NotRequired[float],
         "text_length": NotRequired[float],
+        "video_max_count": NotRequired[float],
     },
 )
 
@@ -182,10 +189,15 @@ ListChannelsAnswer = TypedDict(
 GetChannelAnswerDataLimits = TypedDict(
     "GetChannelAnswerDataLimits",
     {
+        "alt_length": NotRequired[float],
+        "caption_length": NotRequired[float],
         "hashtag_max_count": NotRequired[float],
         "media_max_count": NotRequired[float],
+        "media_max_count_with_animation": NotRequired[float],
+        "media_max_count_with_video": NotRequired[float],
         "text_bytes": NotRequired[float],
         "text_length": NotRequired[float],
+        "video_max_count": NotRequired[float],
     },
 )
 
@@ -230,10 +242,15 @@ UpdateChannelBody = TypedDict(
 UpdateChannelAnswerDataLimits = TypedDict(
     "UpdateChannelAnswerDataLimits",
     {
+        "alt_length": NotRequired[float],
+        "caption_length": NotRequired[float],
         "hashtag_max_count": NotRequired[float],
         "media_max_count": NotRequired[float],
+        "media_max_count_with_animation": NotRequired[float],
+        "media_max_count_with_video": NotRequired[float],
         "text_bytes": NotRequired[float],
         "text_length": NotRequired[float],
+        "video_max_count": NotRequired[float],
     },
 )
 
@@ -265,6 +282,45 @@ UpdateChannelAnswer = TypedDict(
     "UpdateChannelAnswer",
     {
         "data": UpdateChannelAnswerData,
+    },
+)
+
+ReadLinkCardBody = TypedDict(
+    "ReadLinkCardBody",
+    {
+        "url": str,
+    },
+)
+
+ReadLinkCardAnswerDataCardImage = TypedDict(
+    "ReadLinkCardAnswerDataCardImage",
+    {
+        "media_id": str,
+        "sha256": str,
+    },
+)
+
+ReadLinkCardAnswerDataCard = TypedDict(
+    "ReadLinkCardAnswerDataCard",
+    {
+        "description": str,
+        "image": NotRequired[ReadLinkCardAnswerDataCardImage],
+        "title": str,
+        "uri": str,
+    },
+)
+
+ReadLinkCardAnswerData = TypedDict(
+    "ReadLinkCardAnswerData",
+    {
+        "card": ReadLinkCardAnswerDataCard | None,
+    },
+)
+
+ReadLinkCardAnswer = TypedDict(
+    "ReadLinkCardAnswer",
+    {
+        "data": ReadLinkCardAnswerData,
     },
 )
 
@@ -511,6 +567,24 @@ ListPostsAnswer = TypedDict(
     },
 )
 
+CreatePostBodyDraftVariantsItemCardImage = TypedDict(
+    "CreatePostBodyDraftVariantsItemCardImage",
+    {
+        "media_id": str,
+        "sha256": str,
+    },
+)
+
+CreatePostBodyDraftVariantsItemCard = TypedDict(
+    "CreatePostBodyDraftVariantsItemCard",
+    {
+        "description": str,
+        "image": NotRequired[CreatePostBodyDraftVariantsItemCardImage],
+        "title": str,
+        "uri": str,
+    },
+)
+
 CreatePostBodyDraftVariantsItemMediaItem = TypedDict(
     "CreatePostBodyDraftVariantsItemMediaItem",
     {
@@ -531,6 +605,7 @@ CreatePostBodyDraftVariantsItemPartsItem = TypedDict(
 CreatePostBodyDraftVariantsItem = TypedDict(
     "CreatePostBodyDraftVariantsItem",
     {
+        "card": NotRequired[CreatePostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
         "media": list[CreatePostBodyDraftVariantsItemMediaItem],
@@ -571,6 +646,24 @@ CreatePostAnswer = TypedDict(
     },
 )
 
+ValidatePostBodyDraftVariantsItemCardImage = TypedDict(
+    "ValidatePostBodyDraftVariantsItemCardImage",
+    {
+        "media_id": str,
+        "sha256": str,
+    },
+)
+
+ValidatePostBodyDraftVariantsItemCard = TypedDict(
+    "ValidatePostBodyDraftVariantsItemCard",
+    {
+        "description": str,
+        "image": NotRequired[ValidatePostBodyDraftVariantsItemCardImage],
+        "title": str,
+        "uri": str,
+    },
+)
+
 ValidatePostBodyDraftVariantsItemMediaItem = TypedDict(
     "ValidatePostBodyDraftVariantsItemMediaItem",
     {
@@ -591,6 +684,7 @@ ValidatePostBodyDraftVariantsItemPartsItem = TypedDict(
 ValidatePostBodyDraftVariantsItem = TypedDict(
     "ValidatePostBodyDraftVariantsItem",
     {
+        "card": NotRequired[ValidatePostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
         "media": list[ValidatePostBodyDraftVariantsItemMediaItem],
@@ -636,6 +730,7 @@ ValidatePostAnswerDataChannelsItemIssuesItem = TypedDict(
         "field": str,
         "fix_hint": str,
         "limit": NotRequired[float],
+        "media_id": NotRequired[str],
         "part_index": NotRequired[int],
     },
 )
@@ -800,6 +895,7 @@ GetPostAnswerDataTargetsItem = TypedDict(
         "channel_id": str,
         "confirming": bool,
         "confirms": bool,
+        "copy_failed": NotRequired[bool],
         "due_at": str | None,
         "due_disambiguation": str | None,
         "due_tz": str | None,
@@ -813,6 +909,24 @@ GetPostAnswerDataTargetsItem = TypedDict(
         "schedule_state": str,
         "settings": dict[str, object],
         "variant_id": str,
+    },
+)
+
+GetPostAnswerDataVariantsItemCardImage = TypedDict(
+    "GetPostAnswerDataVariantsItemCardImage",
+    {
+        "media_id": str,
+        "sha256": str,
+    },
+)
+
+GetPostAnswerDataVariantsItemCard = TypedDict(
+    "GetPostAnswerDataVariantsItemCard",
+    {
+        "description": str,
+        "image": NotRequired[GetPostAnswerDataVariantsItemCardImage],
+        "title": str,
+        "uri": str,
     },
 )
 
@@ -837,6 +951,7 @@ GetPostAnswerDataVariantsItemPartsItem = TypedDict(
 GetPostAnswerDataVariantsItem = TypedDict(
     "GetPostAnswerDataVariantsItem",
     {
+        "card": NotRequired[GetPostAnswerDataVariantsItemCard],
         "channel_id": str,
         "id": str,
         "locale": str | None,
@@ -880,6 +995,24 @@ GetPostAnswer = TypedDict(
     },
 )
 
+UpdatePostBodyDraftVariantsItemCardImage = TypedDict(
+    "UpdatePostBodyDraftVariantsItemCardImage",
+    {
+        "media_id": str,
+        "sha256": str,
+    },
+)
+
+UpdatePostBodyDraftVariantsItemCard = TypedDict(
+    "UpdatePostBodyDraftVariantsItemCard",
+    {
+        "description": str,
+        "image": NotRequired[UpdatePostBodyDraftVariantsItemCardImage],
+        "title": str,
+        "uri": str,
+    },
+)
+
 UpdatePostBodyDraftVariantsItemMediaItem = TypedDict(
     "UpdatePostBodyDraftVariantsItemMediaItem",
     {
@@ -900,6 +1033,7 @@ UpdatePostBodyDraftVariantsItemPartsItem = TypedDict(
 UpdatePostBodyDraftVariantsItem = TypedDict(
     "UpdatePostBodyDraftVariantsItem",
     {
+        "card": NotRequired[UpdatePostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
         "media": list[UpdatePostBodyDraftVariantsItemMediaItem],
@@ -940,6 +1074,24 @@ UpdatePostAnswer = TypedDict(
     },
 )
 
+EditPublishedPostBodyDraftVariantsItemCardImage = TypedDict(
+    "EditPublishedPostBodyDraftVariantsItemCardImage",
+    {
+        "media_id": str,
+        "sha256": str,
+    },
+)
+
+EditPublishedPostBodyDraftVariantsItemCard = TypedDict(
+    "EditPublishedPostBodyDraftVariantsItemCard",
+    {
+        "description": str,
+        "image": NotRequired[EditPublishedPostBodyDraftVariantsItemCardImage],
+        "title": str,
+        "uri": str,
+    },
+)
+
 EditPublishedPostBodyDraftVariantsItemMediaItem = TypedDict(
     "EditPublishedPostBodyDraftVariantsItemMediaItem",
     {
@@ -960,6 +1112,7 @@ EditPublishedPostBodyDraftVariantsItemPartsItem = TypedDict(
 EditPublishedPostBodyDraftVariantsItem = TypedDict(
     "EditPublishedPostBodyDraftVariantsItem",
     {
+        "card": NotRequired[EditPublishedPostBodyDraftVariantsItemCard],
         "channel_id": str,
         "locale": str | None,
         "media": list[EditPublishedPostBodyDraftVariantsItemMediaItem],
@@ -1615,6 +1768,25 @@ class Operations:
             {"workspace_id": workspace_id, "channel_id": channel_id},
             {},
             body=body,
+            timeout=timeout,
+        ))
+
+    def read_link_card(
+        self,
+        *,
+        workspace_id: str,
+        body: ReadLinkCardBody,
+        idempotency_key: str | None = None,
+        timeout: float | None = None,
+    ) -> ReadLinkCardAnswer:
+        return cast("ReadLinkCardAnswer", self._call(
+            "POST",
+            "/api/v1/workspaces/{workspace_id}/link-card",
+            {"workspace_id": workspace_id},
+            {},
+            body=body,
+            keyed=True,
+            idempotency_key=idempotency_key,
             timeout=timeout,
         ))
 

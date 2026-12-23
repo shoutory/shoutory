@@ -39,6 +39,13 @@ export async function animatedGif(frames = 3, width = 40, height = 30): Promise<
     .toBuffer();
 }
 
+/** A WebP of two frames. */
+export async function movingWebp(): Promise<Buffer> {
+  return sharp(await animatedGif(2), { animated: true })
+    .webp()
+    .toBuffer();
+}
+
 const crc = (bytes: Buffer): number => {
   let value = 0xffffffff;
   for (const byte of bytes) {
@@ -56,6 +63,14 @@ const chunk = (type: string, data: Buffer): Buffer => {
   sum.writeUInt32BE(crc(body));
   return Buffer.concat([length, body, sum]);
 };
+
+/** A PNG with an `acTL` chunk after its header: it says it is an animation, of one frame. */
+export async function movingPng(): Promise<Buffer> {
+  const still = await png();
+  const control = Buffer.alloc(8);
+  control.writeUInt32BE(1, 0);
+  return Buffer.concat([still.subarray(0, 33), chunk("acTL", control), still.subarray(33)]);
+}
 
 /** A PNG of a few dozen bytes whose header declares `width` x `height`: a decompression bomb for the pixel limit. */
 export function declaredPng(width: number, height: number): Buffer {

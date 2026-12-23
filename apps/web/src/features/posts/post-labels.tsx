@@ -6,18 +6,6 @@ type Attempt = NonNullable<Target["attempts"]>[number];
 const word = (words: Readonly<Record<string, string>>, code: string, other: string): string =>
   Object.hasOwn(words, code) ? (words[code] as string) : other;
 
-/** The name of a setting for a person: the keys providers declare today, and one plain word for any other. */
-export function useSettingLabel(): (key: string) => string {
-  const { t } = useLingui();
-  const labels = {
-    visibility: t({ id: "posts.setting.visibility", message: "Visibility" }),
-    sensitive: t({ id: "posts.setting.sensitive", message: "Sensitive content" }),
-    spoiler_text: t({ id: "posts.setting.spoiler_text", message: "Content warning" }),
-  };
-  const other = t({ id: "posts.setting.other", message: "Other setting" });
-  return (key) => word(labels, key, other);
-}
-
 /** One attempt in words: what it did, what it may have sent, the status number as it came, and what went wrong. */
 export function useAttemptWords(): (attempt: Attempt) => string[] {
   const { t } = useLingui();

@@ -1,4 +1,4 @@
-import { claimPolls, recordProgress, rereadOutcome } from "@shoutory/core/ledger/client";
+import { claimPolls, recordProgress, rereadOutcome, transition } from "@shoutory/core/ledger/client";
 import { pollMove } from "@shoutory/core/ledger/dispatch";
 import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
@@ -9,6 +9,7 @@ import {
   call,
   contextFor,
   type Dispatcher,
+  FILE_REFUSED,
   quotaDenied,
   refsSchema,
   sendReady,
@@ -112,12 +113,25 @@ async function deadlineLeft(options: PollOptions, held: Held): Promise<number | 
   return rows[0]?.left ?? null;
 }
 
-// A passed deadline ends the wait without asking the provider: back to retry_wait while attempts remain, else failed.
-// The timeout counts as an attempt, so the last attempt left fails.
-async function endWait(options: PollOptions, held: Held, manifest: Manifest): Promise<void> {
+// Ends the wait: back to retry_wait while attempts remain, else failed. It counts as an attempt, so the last attempt
+// left fails. A passed deadline ends it without asking the provider. Given `refs`, the provider gave the file up: they
+// replace the stored ones in the same move, and the last attempt ends as a refused file.
+async function endWait(pool: AppPool, held: Held, manifest: Manifest, refs?: { media: [] }): Promise<void> {
   const spent = held.operation.attempt_count + 1 >= manifest.maxAttempts;
-  if (spent) await move(options.pool, held, "failed", {}, "processing");
-  else await move(options.pool, held, "retry_wait", { waitSeconds: 0 }, "processing");
+  await inJob(pool, held.claim.workspaceId, (tx) =>
+    transition(sqlOf(tx), {
+      workspaceId: held.claim.workspaceId,
+      operationId: held.claim.id,
+      token: held.claim.fencingToken,
+      from: "processing",
+      to: spent ? "failed" : "retry_wait",
+      actor: "P",
+      ...(spent ? {} : { attemptInSeconds: 0 }),
+      ...(refs === undefined
+        ? {}
+        : { changes: { provider_refs: refs, ...(spent ? { reason_code: FILE_REFUSED.reasonCode } : {}) } }),
+    }),
+  );
 }
 
 async function pollHeld(
@@ -129,7 +143,7 @@ async function pollHeld(
   const { pool, closing, now = () => performance.now() } = options;
   const left = await deadlineLeft(options, held);
   if (held.signal.aborted) return;
-  if (left !== null && left <= 0) return endWait(options, held, manifest);
+  if (left !== null && left <= 0) return endWait(pool, held, manifest);
   // A row that cannot be polled now is checked again later, so it is not claimed on every tick; once its deadline has
   // passed the publish turn settles it.
   const later = () => checkLater(pool, held, manifest.readBackGapSeconds);
@@ -221,6 +235,8 @@ async function poll(deps: Dispatcher, manifest: Manifest, held: Held, channel: C
     );
   if (next.row === 13) return revoked(deps, manifest, held);
   if (next.row === 16) return rejected(deps, held);
+  // Without the stored media the retry uploads the files again instead of waiting for the failed ones.
+  if (next.row === "resend") return endWait(deps.pool, held, manifest, { media: [] });
   await inJob(deps.pool, held.claim.workspaceId, (tx) =>
     recordProgress(sqlOf(tx), { ...call(deps, held), pollInSeconds: next.checkInSeconds }),
   );
@@ -265,5 +281,5 @@ async function rejected(deps: Dispatcher, held: Held): Promise<void> {
     { operation: held.claim.id, workspace: held.claim.workspaceId },
     "the provider rejected a medium",
   );
-  await move(deps.pool, held, "failed", {}, "processing");
+  await move(deps.pool, held, "failed", FILE_REFUSED, "processing");
 }

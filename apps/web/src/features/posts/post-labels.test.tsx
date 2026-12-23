@@ -24,8 +24,12 @@ const attempt = (change: Record<string, unknown> = {}) => ({
 
 describe("the settings of a target", () => {
   it.each<[string, string[], string[]]>([
-    ["en", ["Visibility", "Sensitive content", "Content warning"], ["spoiler_text", "spoiler text"]],
-    ["ar", ["الظهور", "محتوى حساس", "تنبيه المحتوى"], ["spoiler_text", "spoiler text"]],
+    [
+      "en",
+      ["Who can see it", "Mark files as sensitive", "Content warning"],
+      ["spoiler_text", "spoiler text"],
+    ],
+    ["ar", ["من يراه", 'وضع علامة "حساس" على الملفات', "تحذير المحتوى"], ["spoiler_text", "spoiler text"]],
   ])("names each known key in %s and shows no raw key", async (locale, labels, raw) => {
     const host = await show(
       { settings: { visibility: "public", sensitive: false, spoiler_text: "" } },

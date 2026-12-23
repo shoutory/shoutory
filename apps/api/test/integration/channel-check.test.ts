@@ -15,6 +15,9 @@ import { type Fixture, keys, PEPPER, startFixture } from "./auth/harness.js";
 
 type User = { id: string; cookie: string };
 const manifest = manifestSchema.parse(fixtureOAuthManifest);
+// The same network, run on a server of the channel's own, which states its limits.
+const { egressHosts: _, ...hosted } = manifest;
+const onInstance = { ...hosted, id: "fixture_instance", egressHostSource: "channel" as const };
 let fx: Fixture;
 let sim: Awaited<ReturnType<typeof startFixtureOAuthSimulator>>;
 let workspace: string;
@@ -32,7 +35,10 @@ beforeAll(async () => {
   sim = await startFixtureOAuthSimulator({ now: () => new Date() });
   fx = await startFixture({
     channels: {
-      providers: { fixture_oauth: { adapter: adapter(), manifest } },
+      providers: {
+        fixture_oauth: { adapter: adapter(), manifest },
+        fixture_instance: { adapter: adapter(), manifest: onInstance },
+      },
       fetch,
       pepper: new SealedSecret(PEPPER),
     },
@@ -291,6 +297,46 @@ describe("a check of a channel whose access token is due", () => {
     if (setup.refresh === false) expect(tokenCalls()).toBe(tokens);
     // After a refresh the provider is read with the new token, never with the one that had expired.
     if (read) expect(inspects().at(-1)?.headers.authorization).not.toBe(`Bearer ${access}`);
+  });
+});
+
+describe("the limits an instance stated before", () => {
+  const stated = { value: 1234, source: "https://social.example/api/v2/instance", checked: "2026-12-01" };
+  const newestLimits = (channel: string) =>
+    fx.admin(
+      async (c) =>
+        (
+          await c.query(
+            "SELECT limits FROM app.channel_capability_snapshots WHERE channel_id = $1 ORDER BY epoch DESC LIMIT 1",
+            [channel],
+          )
+        ).rows[0]?.limits as Record<string, { value: number }>,
+    );
+  // [the channel's provider, what the account route answers, whether the stated limit stays]
+  const ROWS: [string, number | undefined, boolean][] = [
+    ["fixture_instance", 503, true],
+    ["fixture_instance", undefined, true],
+    ["fixture_oauth", 503, false],
+  ];
+  it.each(ROWS)("a check of %s answered %s keeps them: %s", async (provider, status, kept) => {
+    const { channelId } = await channelWith();
+    await check(user("admin"), workspace, channelId);
+    await fx.admin(async (c) => {
+      await c.query(
+        "UPDATE app.channels SET provider_id = $2, instance_host = 'social.example' WHERE id = $1",
+        [channelId, provider],
+      );
+      await c.query(
+        `UPDATE app.channel_capability_snapshots SET limits = jsonb_set(limits, '{textLength}', $2::jsonb)
+          WHERE channel_id = $1`,
+        [channelId, JSON.stringify(stated)],
+      );
+    });
+    await backdate(channelId);
+    if (status !== undefined) sim.faults.failNext("GET /v1/account", { kind: "respond", status });
+    expect((await check(user("admin"), workspace, channelId)).status).toBe(200);
+    const own = manifest.limits.textLength?.value;
+    expect((await newestLimits(channelId)).textLength?.value).toBe(kept ? stated.value : own);
   });
 });
 

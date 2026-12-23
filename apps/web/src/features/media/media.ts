@@ -73,7 +73,15 @@ export function saveRefusal(error: ApiError): keyof typeof SAVE_WHAT {
 }
 
 export const fitSchema = z.object({
-  data: z.array(z.object({ channel_id: z.uuid(), ok: z.boolean(), reason: z.string().optional() })),
+  data: z.array(
+    z.object({
+      channel_id: z.uuid(),
+      ok: z.boolean(),
+      reason: z.string().optional(),
+      /** The channel is sent a smaller copy of the file. */
+      fitted: z.boolean().optional(),
+    }),
+  ),
   meta: z.object({ next_cursor: z.string().nullable() }),
 });
 export type Fit = z.infer<typeof fitSchema>["data"][number];

@@ -17,6 +17,8 @@ export const channelSchema = z.object({
   disconnected_at: z.string().nullable().default(null),
   reconnect_deadline: z.string().nullable(),
   actions: z.array(z.string()),
+  /** The limits of this channel's own server, where it states them. */
+  limits: z.record(z.string(), z.number()).optional(),
 });
 export type Channel = z.infer<typeof channelSchema>;
 
@@ -44,6 +46,7 @@ const providersSchema = z.array(
     linkable: z.boolean().default(false),
     needs_instance_host: z.boolean().default(false),
     settings: z.array(settingSchema).default([]),
+    warning_setting: z.string().nullable().default(null),
   }),
 );
 export interface ProviderInfo {
@@ -55,6 +58,8 @@ export interface ProviderInfo {
   readonly linkable: boolean;
   /** The host a link for it fixes must be typed. */
   readonly needsHost: boolean;
+  /** The setting whose text is the content warning, where the platform has one. */
+  readonly warningSetting: string | null;
 }
 
 /** The platforms by id, and whether the read has ended: a page that waits for names must not wait for a failed read. */
@@ -77,6 +82,7 @@ export function useProviders(ws: string): { names: ReadonlyMap<string, ProviderI
                 linkable: one.linkable,
                 needsHost: one.needs_instance_host,
                 settings: one.settings,
+                warningSetting: one.warning_setting,
               },
             ]),
           ),

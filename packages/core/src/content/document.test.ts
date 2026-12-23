@@ -204,6 +204,37 @@ describe("a language tag is stored in its canonical case", () => {
   });
 });
 
+describe("a link card", () => {
+  const card = (change: object = {}) => ({
+    uri: "https://a.example/x",
+    title: "A title",
+    description: "",
+    image: { media_id: MEDIA, sha256: "ab".repeat(32) },
+    ...change,
+  });
+  it.each([
+    ["with a picture", { card: card() }, true],
+    ["without one", { card: card({ image: undefined }) }, true],
+    ["none at all", {}, true],
+    ["beside a file", { card: card(), media: [medium()] }, false],
+    ["to an address that is not http", { card: card({ uri: "javascript:alert(1)" }) }, false],
+    ["with a key nobody reads", { card: card({ html: "<b>" }) }, false],
+    ["to an address that hides its host", { card: card({ uri: "https://a.example@evil.example/" }) }, false],
+    ["to an address with no host", { card: card({ uri: 'https://"' }) }, false],
+    ["with a picture named without its digest", { card: card({ image: { media_id: MEDIA } }) }, false],
+  ])("%s", (_name, change, valid) => {
+    expect(draftSchema.safeParse(draft(variant(change))).success).toBe(valid);
+  });
+
+  it.each([
+    [["text", "link_card"], true],
+    [["text"], false],
+  ])("is taken by a channel with %s: %s", (capabilities, supported) => {
+    const [one] = asDraft(variant({ card: card() })).variants;
+    expect(one && supportsVariant(one, { capabilities, followUpRoles: [] })).toBe(supported);
+  });
+});
+
 describe("supportsVariant", () => {
   const RULES = { capabilities: ["text", "image"], followUpRoles: ["first_comment"] };
   const comment = { kind: "first_comment", text: "x" };

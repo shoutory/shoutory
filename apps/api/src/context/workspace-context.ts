@@ -2,6 +2,7 @@ import type { AuthorizedScope } from "@shoutory/core/authz/scope";
 import { type Slot, slotsOf } from "@shoutory/core/queue";
 import type { TenantTx } from "@shoutory/db/context";
 import type { HealthProvider } from "../channels/health.js";
+import { channelManifest, type StoredLimits, storedLimitsOf } from "../channels/stored-limits.js";
 import { outcomeOfPost, titleOf } from "../mcp/outcome.js";
 import type { Outcome } from "../mcp/result.js";
 import { freeSlots, type QueueRow, readQueues } from "../routes/queues/queues.js";
@@ -144,22 +145,26 @@ async function readChannels(reader: Reader, providers: Providers) {
       WHERE workspace_id = $1 AND connection_state <> 'disconnected' ORDER BY id LIMIT ${LIST_BOUND + 1}`,
     [reader.workspace],
   );
-  return bounded(reader, "channels", found.rows, LIST_BOUND).map(
+  const rows = bounded(reader, "channels", found.rows, LIST_BOUND);
+  const ids = rows.map((row) => row.id);
+  const stored = await storedLimitsOf(reader.tx, reader.workspace, ids);
+  return rows.map(
     (row): ChannelEntry => ({
       id: row.id,
       name: row.name,
       network: row.provider_id,
       state: row.connection_state,
-      limits: limitsOf(providers, row.provider_id),
+      limits: limitsOf(providers, row.provider_id, stored.get(row.id)),
     }),
   );
 }
 
 // Own keys only: a provider id read from a row is never looked up on the prototype.
-function limitsOf(providers: Providers, provider: string): Record<string, number> {
+function limitsOf(providers: Providers, provider: string, stored?: StoredLimits): Record<string, number> {
   const manifest = Object.hasOwn(providers, provider) ? providers[provider]?.manifest : undefined;
+  if (!manifest) return {};
   return Object.fromEntries(
-    Object.entries(manifest?.limits ?? {}).map(([name, limit]) => [name, limit.value]),
+    Object.entries(channelManifest(manifest, stored).limits).map(([name, limit]) => [name, limit.value]),
   );
 }
 

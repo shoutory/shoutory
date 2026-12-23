@@ -69,14 +69,14 @@ async function plantReady(
          '{"codec": "planted-codec"}')`,
       [id, workspace, key("original"), mime, user("editor").id, sha],
     );
-    for (const profile of ["stripped", "thumb"])
+    for (const profile of ["stripped", "thumb", "fit-9-9"])
       await client.query(
         `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
          VALUES ($1, $2, $3, $4, 'ready', sha256(convert_to($4, 'UTF8')), 8)`,
         [workspace, id, profile, key(profile)],
       );
   });
-  for (const profile of ["original", "stripped", "thumb"])
+  for (const profile of ["original", "stripped", "thumb", "fit-9-9"])
     await storage.put(key(profile), bytesOf(`${profile}-bytes`), 1024);
   return id;
 }
@@ -96,6 +96,7 @@ const ROUTES: Route[] = [
   ["get", "GET", (w, id) => `${base(w)}/${id}`],
   ["thumb", "GET", (w, id) => `${base(w)}/${id}/derivatives/thumb`],
   ["stripped", "GET", (w, id) => `${base(w)}/${id}/derivatives/stripped`],
+  ["fit-9-9", "GET", (w, id) => `${base(w)}/${id}/derivatives/fit-9-9`],
   ["patch", "PATCH", (w, id) => `${base(w)}/${id}`, { tags: ["floor"] }],
   ["delete", "DELETE", (w, id) => `${base(w)}/${id}`],
   ["fit", "GET", (w, id) => `${base(w)}/${id}/fit`],
@@ -128,7 +129,7 @@ describe("each route answers 404 for another workspace's medium and the list nev
 });
 
 describe("who may use each route (floor)", () => {
-  const READS = new Set(["list", "get", "thumb", "stripped", "fit"]);
+  const READS = new Set(["list", "get", "thumb", "stripped", "fit-9-9", "fit"]);
   const ALL: Route[] = [["list", "GET", (w) => base(w)], ...ROUTES];
   // An editor reaches the parts of a ready medium, which has no upload left to resume.
   const WHO: [string, () => User | null, (route: string) => number][] = [
@@ -212,6 +213,7 @@ describe("the derivative route serves only a derivative, with a fixed type, nosn
     ["thumb of an image", "image/png", "thumb", "image/webp", "thumb-bytes"],
     ["stripped copy of an image", "image/png", "stripped", "image/png", "stripped-bytes"],
     ["stripped copy of a video", "video/mp4", "stripped", "video/mp4", "stripped-bytes"],
+    ["a fitted copy of an image", "image/png", "fit-9-9", "image/png", "fit-9-9-bytes"],
     [
       "stripped copy whose type is not a media type",
       "text/html",

@@ -3,7 +3,7 @@ import { checkWebhookAddress, type WebhookEgress } from "./address.js";
 
 const egressWith = (lookup: WebhookEgress["lookup"]): WebhookEgress => ({
   lookup,
-  fetch: async () => ({ status: 200, headers: {}, body: new Uint8Array() }),
+  fetch: async ({ url }) => ({ status: 200, headers: {}, body: new Uint8Array(), url }),
 });
 const unresolved = { ok: true, url: "https://slow.example.test/in", resolved: false };
 

@@ -9,7 +9,7 @@ import {
   withAdminClient,
 } from "../../src/testing/template.js";
 import { asUser, attempt, seedMembers, U, WA, WB } from "../support/members-seed.js";
-import { holdThenRace, openTx } from "../support/race.js";
+import { holdThenRace, openTx, waitsForLock } from "../support/race.js";
 
 const env = readTestEnv();
 
@@ -805,6 +805,49 @@ describe("discarded post retention", () => {
       expect(await present(kept.post)).toMatchObject({ posts: 1 });
     }
     expect(await purge()).toBe(0);
+  });
+});
+
+// Each save queues its own copy of one picture, so both reach the picture's row. A third writer holds that row
+// until both have arrived, which is where two saves that queue before they lock would block each other for good.
+describe("two saves that send one picture in different copies", () => {
+  const copying = (channel: string, profile: string): Call => {
+    const variants = [variant(channel, { media: [medium(MED1)] })];
+    const resolved = { variants: [{ fit: { [MED1]: profile } }] };
+    return [
+      "SELECT * FROM app.post_create($1, $2::jsonb, $3)",
+      [WA, JSON.stringify({ draft: { variants }, resolved }), digest(profile)],
+    ];
+  };
+  const started = async (profile: string, channel: string) => {
+    const client = await openTx(poolOf(EDITOR), EDITOR);
+    const pid = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid as number;
+    const [sql, params] = copying(channel, profile);
+    const done = client
+      .query(sql, params)
+      .then(() => client.query("COMMIT"))
+      .then(
+        () => "saved",
+        (error: { code?: string }) => error.code,
+      )
+      .finally(async () => {
+        await client.query("ROLLBACK");
+        client.release();
+      });
+    return { pid, done };
+  };
+
+  it("both finish", async () => {
+    await admin(async (holder) => {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM app.media_assets WHERE id = $1 FOR SHARE", [MED1]);
+      const first = await started("fit-9-9", CH1);
+      await waitsForLock(rows, first.pid, 10_000);
+      const second = await started("fit-8-8", CH2);
+      await waitsForLock(rows, second.pid, 10_000);
+      await holder.query("COMMIT");
+      expect(await Promise.all([first.done, second.done])).toEqual(["saved", "saved"]);
+    });
   });
 });
 

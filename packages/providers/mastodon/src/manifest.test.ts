@@ -1,5 +1,6 @@
 import { countText } from "@shoutory/core/counting";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { describe, expect, it } from "vitest";
 import { createMastodonAdapter } from "./adapter.js";
@@ -62,7 +63,7 @@ describe("the visibilities of the instance provider", () => {
     const accepted = async (visibility: string) =>
       (
         await createMastodonAdapter().commit(
-          { fetch, now: () => new Date("2026-11-27T00:00:00Z") },
+          { fetch: throughTransport(fetch), now: () => new Date("2026-11-27T00:00:00Z") },
           {
             idempotencyKey: `visibility-${visibility}`,
             text: "hello",

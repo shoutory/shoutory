@@ -1,5 +1,6 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 
 export const HOST = "social.example";
 
@@ -22,7 +23,10 @@ export function recorder(sim: { readonly url: string }) {
     });
     return fetch(new URL(`${url.pathname}${url.search}`, sim.url), init);
   };
-  const context: AdapterContext = { fetch: send, now: () => new Date("2026-11-24T00:00:00Z") };
+  const context: AdapterContext = {
+    fetch: throughTransport(send),
+    now: () => new Date("2026-11-24T00:00:00Z"),
+  };
   return { seen, context };
 }
 

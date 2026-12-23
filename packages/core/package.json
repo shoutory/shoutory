@@ -29,6 +29,10 @@
       "source": "./src/portal/share-view.ts",
       "default": "./dist/portal/share-view.js"
     },
+    "./portal/shown-extras": {
+      "source": "./src/portal/shown-extras.ts",
+      "default": "./dist/portal/shown-extras.js"
+    },
     "./portal/view-model": {
       "source": "./src/portal/view-model.ts",
       "default": "./dist/portal/view-model.js"

@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { failAsset, processAsset } from "../../src/jobs/media/pipeline.js";
+import { failAsset, fitAsset, mediaFitHandler, processAsset } from "../../src/jobs/media/pipeline.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
-import { animatedGif, jpeg, png } from "../support/images.js";
+import { animatedGif, jpeg, movingPng, movingWebp, png } from "../support/images.js";
 import { seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
@@ -117,6 +117,82 @@ describe("an upload becomes ready", () => {
     // A second run of a finished asset changes nothing.
     await run(id);
     expect((await derivativesOf(id)).length).toBe(2);
+  });
+});
+
+describe("a copy fitted to a channel's limits", () => {
+  const ready = async () => {
+    const id = await uploaded(await jpeg({ width: 800, height: 600 }), "image/jpeg");
+    await run(id);
+    return id;
+  };
+  const stored = (id: string, profile: string) => bytesOf(`ws/${ws}/${id}/1/${profile}`);
+
+  it("is made under the limit beside the two copies, which stay as they were", async () => {
+    const id = await ready();
+    const before = [await stored(id, "original"), await stored(id, "stripped")];
+    await fitAsset(depsWith(), ws, id, "fit-100000-400");
+    const copy = await stored(id, "fit-100000-400");
+    expect((await sharp(copy).metadata()).width).toBe(400);
+    expect((await derivativesOf(id)).find((row) => row.profile === "fit-100000-400")).toEqual({
+      profile: "fit-100000-400",
+      state: "ready",
+      sha256: sha(copy),
+      size: copy.length,
+    });
+    expect([await stored(id, "original"), await stored(id, "stripped")]).toEqual(before);
+  });
+
+  it("that cannot reach the size is noted as failed, and no file is stored for it", async () => {
+    const id = await ready();
+    await fitAsset(depsWith(), ws, id, "fit-10-400");
+    // A second run of a failed copy changes nothing.
+    await fitAsset(depsWith(), ws, id, "fit-10-400");
+    expect((await derivativesOf(id)).find((row) => row.profile === "fit-10-400")).toMatchObject({
+      state: "failed",
+      sha256: null,
+    });
+    expect(await storage.get(`ws/${ws}/${id}/1/fit-10-400`)).toBeNull();
+  });
+});
+
+describe("a queued copy of a picture", () => {
+  it.each([
+    ["is made by the media lane", 1, "ready"],
+    ["that no claim finished is noted as failed by the next one", 4, "failed"],
+  ])("%s", async (_name, attempts, state) => {
+    const id = await uploaded(await jpeg({ width: 800, height: 600 }), "image/jpeg");
+    await run(id);
+    const payload = { media_id: id, profile: "fit-100000-400" };
+    const event = { payload, workspaceId: ws, attempts };
+    await mediaFitHandler(depsWith())(event as never, new AbortController().signal);
+    expect((await derivativesOf(id)).find((row) => row.profile === payload.profile)?.state).toBe(state);
+  });
+});
+
+describe("a picture that moves", () => {
+  it.each([
+    ["a moving WebP is noted on its asset", movingWebp, "image/webp", "ready", null, { animated: true }],
+    [
+      "a PNG that moves is refused as an unsupported type",
+      movingPng,
+      "image/png",
+      "rejected",
+      "unsupported_type",
+      null,
+    ],
+  ])("%s", async (_name, source, mime, state, reason, codec) => {
+    const id = await uploaded(await source(), mime);
+    await run(id);
+    const row = await fx.admin(
+      async (client) =>
+        (
+          await client.query("SELECT state, reject_reason, codec_facts FROM app.media_assets WHERE id = $1", [
+            id,
+          ])
+        ).rows[0],
+    );
+    expect(row).toEqual({ state, reject_reason: reason, codec_facts: codec });
   });
 });
 

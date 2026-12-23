@@ -14,7 +14,15 @@ type Operation = "commit" | "readBack" | "delete" | "edit" | "upload" | "poll";
 
 export interface Seen {
   readonly effects: number;
-  readonly stored: ReadonlyArray<{ externalId: string; text: string }>;
+  readonly stored: ReadonlyArray<{
+    externalId: string;
+    text: string;
+    /** Mastodon: the content warning and the files the status named. */
+    spoilerText?: string;
+    mediaIds?: readonly string[];
+    /** Bluesky: the kind of thing the post embeds. */
+    embed?: string;
+  }>;
   readonly requests: number;
   readonly issued: readonly string[];
 }

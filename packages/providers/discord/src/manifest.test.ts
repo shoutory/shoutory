@@ -16,8 +16,8 @@ describe("the Discord manifest declares what the docs state, each with its page 
     expect(limit?.checked).toBe("2026-11-27");
   });
 
-  it("states no file count, which no page read gives", () => {
-    expect(discordManifest.limits.mediaMaxCount).toBeUndefined();
+  it("takes ten files in one message", () => {
+    expect(discordManifest.limits.mediaMaxCount?.value).toBe(10);
   });
 
   // The docs say "characters" and never how they are counted; UTF-16 units are the strictest of the rules that count
@@ -26,10 +26,16 @@ describe("the Discord manifest declares what the docs state, each with its page 
     expect(discordManifest.counting).toEqual({ unit: "utf16" });
   });
 
-  // A 25 MiB request must be able to finish: the call is bounded by callTimeoutSeconds and by its lease.
-  it("gives a commit time for a 25 MiB request inside its lease", () => {
-    expect(discordManifest.callTimeoutSeconds).toBeGreaterThanOrEqual(120);
+  // A webhook cannot reply, so a part arrives as a message of its own and a screen has to say so.
+  it("says that a part is sent as a message of its own, not as a reply", () => {
+    expect(discordManifest.followUpsAreMessages).toBe(true);
+  });
+
+  // The files travel in the call that makes the post, so that call gets the most a stopping worker can wait for.
+  it("gives a send with files 100 seconds, inside its lease and its in-flight limit", () => {
+    expect(discordManifest.callTimeoutSeconds).toBe(100);
     expect(discordManifest.leaseSeconds.commit).toBeGreaterThan(discordManifest.callTimeoutSeconds);
+    expect(discordManifest.maxInFlightSeconds).toBeGreaterThan(discordManifest.callTimeoutSeconds);
   });
 
   it("is a webhook provider with no read-back, no resend after an unknown send and no absent status", () => {

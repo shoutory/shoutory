@@ -323,6 +323,7 @@ const REASONS: Record<string, string[]> = {
   ],
   blocked_reconnect: ["pending", "provider_accepted", "unknown_external_state"],
   provider_accepted: ["awaiting_user_action"],
+  missed: ["media_copy_failed"],
   needs_human: [
     "past_due_after_reconnect",
     "awaiting_user_timeout",
@@ -331,6 +332,7 @@ const REASONS: Record<string, string[]> = {
     "credential_unavailable",
   ],
   cancelled: ["policy", "workspace_deleted"],
+  failed: ["media_rejected"],
 };
 const EVERY_REASON = Object.values(REASONS).flat();
 const LEASED = ["claimed", "dispatching", "reconciling", "processing", "provider_accepted"];

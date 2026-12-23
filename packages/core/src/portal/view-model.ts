@@ -7,6 +7,13 @@ import {
 } from "../approval/view-model.js";
 import { type Anchor, anchorSchema, checkAnchor } from "../comments/anchor.js";
 import { type Token, token, tokenize } from "./sanitize.js";
+import {
+  type MarksByProvider,
+  shownExtras,
+  shownExtrasShape,
+  shownFile,
+  shownFiles,
+} from "./shown-extras.js";
 
 // What the client page shows of a request and of its comments. A variant is named by its place in the list the page
 // holds, so no channel, variant or author id reaches the client; text and comments are tokens, never markup.
@@ -26,7 +33,8 @@ const portalVariant = z.strictObject({
   text: z.array(token),
   text_is_draft: z.boolean(),
   parts: z.array(z.strictObject({ kind: z.string(), text: z.array(token) })),
-  media: z.array(z.strictObject({ media_id: z.uuid(), alt_text: z.string().nullable() })),
+  media: z.array(shownFile),
+  ...shownExtrasShape,
   schedule: z.strictObject({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }),
 });
 type PortalVariant = z.infer<typeof portalVariant>;
@@ -65,15 +73,20 @@ export interface PortalViewRow {
   readonly due_at: string | null;
   readonly decisions: PortalRequest["decisions"];
   readonly targets: Parameters<typeof buildVariantViews>[1];
-  readonly channels: Readonly<Record<string, ChannelFacts>>;
+  readonly channels: Readonly<Record<string, ChannelFacts & { readonly provider_id: string }>>;
   readonly snapshot: unknown;
+  readonly ready_copies?: readonly string[];
 }
 
 /** The variants of a request in the order the page numbers them: the same list every comment and anchor refers to. */
 export const variantsOf = (row: PortalViewRow): VariantView[] =>
   buildVariantViews(row.snapshot, row.targets, row.channels);
 
-function portalVariants(views: readonly VariantView[]): PortalVariant[] {
+function portalVariants(
+  views: readonly VariantView[],
+  row: PortalViewRow,
+  providers: MarksByProvider,
+): PortalVariant[] {
   return views.map((view, ref) => ({
     ref,
     channel: { display_name: view.channel.display_name, handle: view.channel.handle },
@@ -82,12 +95,17 @@ function portalVariants(views: readonly VariantView[]): PortalVariant[] {
     text: tokenize(view.text),
     text_is_draft: view.text_is_draft,
     parts: view.parts.map((part) => ({ kind: part.kind, text: tokenize(part.text) })),
-    media: view.media.map((medium) => ({ media_id: medium.media_id, alt_text: medium.alt_text })),
+    media: shownFiles(view, row.ready_copies),
+    ...shownExtras(view, providers[row.channels[view.channel.id]?.provider_id ?? ""]?.manifest),
     schedule: view.schedule,
   }));
 }
 
-export function portalRequestAnswer(row: PortalViewRow, views: readonly VariantView[]): PortalRequest {
+export function portalRequestAnswer(
+  row: PortalViewRow,
+  views: readonly VariantView[],
+  providers: MarksByProvider,
+): PortalRequest {
   return portalRequest.parse({
     request_id: row.request_id,
     post_id: row.post_id,
@@ -102,7 +120,7 @@ export function portalRequestAnswer(row: PortalViewRow, views: readonly VariantV
     undo_until: row.undo_until,
     due_at: row.due_at,
     decisions: row.decisions,
-    variants: portalVariants(views),
+    variants: portalVariants(views, row, providers),
   });
 }
 

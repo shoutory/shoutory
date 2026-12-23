@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
+import { claimedType } from "@shoutory/core/media";
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
@@ -15,6 +16,10 @@ const EDIT = { workspace: "workspace_id", permission: "library.edit" } as const;
 export const EDIT_SPLIT = { ...EDIT, split: true } as const;
 export const VIEW_SPLIT = { workspace: "workspace_id", permission: "library.view", split: true } as const;
 export const LIVE = ["uploaded", "scanning", "processing", "ready"];
+
+// A HEIC photo cannot be decoded here. A sender that does not know the format names no type, so the name counts too.
+export const isHeic = (mime: string, name: string): boolean =>
+  /^image\/hei[cf](-sequence)?$/.test(claimedType(mime)) || /\.hei[cf]$/i.test(name);
 
 // The type of the file comes from its bytes, never from the sender, so every upload body is plain octet-stream.
 export const OCTET_STREAM = /^application\/octet-stream\s*(;|$)/i;

@@ -7,6 +7,7 @@ import { ApiError, request } from "../../http/client";
 import { OfflineBanner } from "../../shell/offline-banner";
 import { BrandMark } from "../../ui/brand";
 import { Button } from "../../ui/button";
+import { CopyNote } from "../../ui/copy-note";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -14,6 +15,7 @@ import { LocalizedDateTime } from "../../ui/localized";
 import { TextArea } from "../../ui/text-area";
 import { NoAltText } from "../approval/request/variant-card";
 import { Tokens } from "../portal/portal-comments";
+import { ShownCard, ShownWarning } from "../portal/shown-extras";
 import { ShareGate } from "./share-gate";
 import { useShareOpen } from "./use-share-open";
 
@@ -36,6 +38,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
           <LocalizedDateTime value={new Date(schedule.due_at)} timeZone={schedule.due_tz} />
         </p>
       )}
+      <ShownWarning warning={variant.warning} sensitive={variant.sensitive} />
       <div dir="auto" className="whitespace-pre-wrap text-md">
         <Tokens tokens={variant.text} />
       </div>
@@ -57,8 +60,16 @@ function VariantBlock({ variant }: { variant: Variant }) {
             className="max-w-full rounded-md object-contain"
           />
           {medium.alt_text ? null : <NoAltText />}
+          {medium.copy ? (
+            <CopyNote
+              href={
+                medium.copy.ready ? `/api/share/media/${medium.media_id}/${medium.copy.profile}` : undefined
+              }
+            />
+          ) : null}
         </div>
       ))}
+      <ShownCard card={variant.card} imageSrc={thumbPath} />
     </section>
   );
 }

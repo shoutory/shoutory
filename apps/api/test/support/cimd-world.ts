@@ -42,8 +42,9 @@ export class Scripted {
   readonly fetch = async (request: EgressRequest): Promise<EgressResponse> => {
     this.calls.push(request.url);
     const answer = this.served.get(request.url);
-    if (!answer) return { status: 404, headers: {}, body: bytes("not found") };
-    return { status: answer.status ?? 200, headers: answer.headers ?? {}, body: bytes(answer.body) };
+    const { url } = request;
+    if (!answer) return { status: 404, headers: {}, body: bytes("not found"), url };
+    return { status: answer.status ?? 200, headers: answer.headers ?? {}, body: bytes(answer.body), url };
   };
   put(url: string, served: Served): void {
     this.served.set(url, served);

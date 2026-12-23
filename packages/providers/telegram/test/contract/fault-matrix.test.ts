@@ -5,6 +5,7 @@ import {
   faultMatrixRows,
   type MatrixHarness,
 } from "@shoutory/provider-sdk/conformance/fault-matrix";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTelegramAdapter } from "../../src/adapter.js";
@@ -17,6 +18,7 @@ const rows = faultMatrixRows({
   manifest: telegramManifest,
   badRequestCodes: ["chat not found", "message is too long", "not enough rights to send text messages"],
   revokedCode: "Unauthorized",
+  filesInCommit: true,
 });
 
 const CHAT = "-1001234567890";
@@ -41,7 +43,7 @@ function harness(): MatrixHarness {
     const url = new URL(String(input instanceof Request ? input.url : input));
     return fetch(new URL(`${url.pathname}${url.search}`, sim.url), init);
   };
-  const context: AdapterContext = { fetch: send, now };
+  const context: AdapterContext = { fetch: throughTransport(send), now };
   return {
     adapter: {
       ...adapter,
@@ -77,10 +79,35 @@ describe("the Telegram simulator answers what a health check reads", () => {
   });
 });
 
+describe("files reach the Telegram simulator through the production transport", () => {
+  const PNG = new Uint8Array([137, 80, 78, 71]);
+  it.each([
+    ["one photo", 1, /^p:\d+$/],
+    ["an album", 3, /^a:\d+,\d+,\d+$/],
+  ])("%s is sent once and stored", async (_name, count, externalId) => {
+    const { context } = harness();
+    const media = {
+      items: Array.from({ length: count }, () => ({ mime: "image/png", size: PNG.length, altText: null })),
+      read: async () => ({ bytes: PNG, altText: null }),
+    };
+    const result = await createTelegramAdapter().commit(
+      { ...context, media },
+      {
+        idempotencyKey: "files-1",
+        text: "a caption",
+        account: { accessToken: new SealedSecret(sim.issueToken()), providerAccountId: CHAT },
+      },
+    );
+    expect(result).toMatchObject({ ok: true, effect: "confirmed" });
+    expect(result.externalId).toMatch(externalId);
+    expect(sim.stored()).toEqual([{ externalId: result.externalId, text: "a caption" }]);
+  });
+});
+
 describe("the Telegram provider passes the fault matrix", () => {
-  it("declares a manifest the schema accepts, with text, image, edit and delete and no read-back", () => {
+  it("declares a manifest the schema accepts, with files, replies, edit and delete and no read-back", () => {
     expect(manifestSchema.parse(telegramManifest)).toMatchObject({
-      capabilities: ["text", "image", "edit", "delete"],
+      capabilities: ["text", "image", "video", "edit", "delete", "thread", "first_comment"],
       readBackMode: "E",
     });
   });

@@ -243,7 +243,8 @@ describe("worker liveness and lag", () => {
       END $$`);
     await rows(
       `INSERT INTO app.outbox (id, created_at, type)
-       VALUES (gen_random_uuid(), now() - interval '900 seconds', 'media.uploaded')`,
+       VALUES (gen_random_uuid(), now() - interval '900 seconds', 'media.uploaded'),
+         (gen_random_uuid(), now() - interval '900 seconds', 'media.fit')`,
     );
     expect(await lag()).toBe(0);
     await rows(

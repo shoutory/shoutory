@@ -19,6 +19,7 @@ const exception = (id: string, exceptionId: string): UrlField => ({
 export const URL_FIELDS: readonly UrlField[] = [
   egress("server-instance-url", "apps/api/src/main.ts"),
   egress("media-import", "apps/api/src/main.ts"),
+  egress("link-card-page", "apps/api/src/main.ts"),
   egress("provider-issuer", "apps/api/src/main.ts"),
   egress("rss-feed-url", "apps/api/src/main.ts"),
   egress("link-shortener-endpoint", "apps/api/src/main.ts"),

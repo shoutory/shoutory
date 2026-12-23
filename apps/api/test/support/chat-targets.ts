@@ -35,6 +35,7 @@ export const ok = (status = 200, headers: Record<string, string> = {}): EgressRe
   status,
   headers,
   body: new TextEncoder().encode("ok"),
+  url: "https://hooks.example.test/in",
 });
 
 /** The client of the tests: `calls` holds each request, `reply` decides the answer, and `reset` clears both. */

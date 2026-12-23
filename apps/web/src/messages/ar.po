@@ -2259,6 +2259,30 @@ msgid "posts.meaning.failed"
 msgstr "لم يُنشر شيء"
 
 #. js-lingui-explicit-id
+msgid "posts.meaning.failed_file"
+msgstr "لم تقبل {platform} ملفًا من هذا المنشور، لذلك لم يُنشر شيء على {place}"
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-words.tsx
+msgid "posts.meaning.missed_copy"
+msgstr "تعذّر تصغير صورة بما يناسب {place}، لذلك لم يُنشر شيء"
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-detail.tsx
+msgid "posts.detail.copy_failed"
+msgstr "تعذّر تجهيز صورة لقناة {channel}. غيّر الصورة وإلا فلن يُنشر شيء على {channel}."
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-words.tsx
+msgid "posts.refused.preparing.what"
+msgstr "ما زالت صورة قيد التجهيز"
+
+#. js-lingui-explicit-id
+#: src/features/posts/post-words.tsx
+msgid "posts.refused.preparing.meaning"
+msgstr "حاول مرة أخرى بعد قليل. لم يتغير شيء."
+
+#. js-lingui-explicit-id
 msgid "posts.meaning.failed_none"
 msgstr "لم يُنشر شيء على {place}"
 
@@ -2560,6 +2584,94 @@ msgid "composer.preview.title"
 msgstr "المعاينة"
 
 #. js-lingui-explicit-id
+msgid "composer.preview.show"
+msgstr "عرض ما وراء التحذير"
+
+#. js-lingui-explicit-id
+msgid "composer.preview.sensitive"
+msgstr "ملفات حساسة"
+
+#. js-lingui-explicit-id
+msgid "composer.preview.unavailable"
+msgstr "لا معاينة لهذا النوع"
+
+#. js-lingui-explicit-id
+msgid "composer.preview.video_failed"
+msgstr "تعذّر تشغيل هذا الفيديو هنا."
+
+#. js-lingui-explicit-id
+msgid "composer.card.title"
+msgstr "بطاقة الرابط"
+
+#. js-lingui-explicit-id
+msgid "composer.card.link"
+msgstr "الرابط"
+
+#. js-lingui-explicit-id
+msgid "composer.card.pick"
+msgstr "بطاقة لـ <0>{url}</0>"
+
+#. js-lingui-explicit-id
+msgid "composer.card.get"
+msgstr "جلب البطاقة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.reading"
+msgstr "جارٍ قراءة الصفحة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.none"
+msgstr "لا بطاقة لهذه الصفحة."
+
+#. js-lingui-explicit-id
+msgid "composer.card.name"
+msgstr "عنوان البطاقة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.description"
+msgstr "وصف البطاقة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.files"
+msgstr "لا تُرسل بطاقة الرابط ما دام المنشور يحوي ملفات."
+
+#. js-lingui-explicit-id
+msgid "composer.card.image_remove"
+msgstr "إزالة صورة البطاقة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.remove"
+msgstr "إزالة البطاقة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.undo"
+msgstr "تراجع عن الإزالة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.limit.what"
+msgstr "طلبت بطاقات كثيرة"
+
+#. js-lingui-explicit-id
+msgid "composer.card.limit.meaning"
+msgstr "لم يتغيّر منشورك. انتظر ثم أعد المحاولة."
+
+#. js-lingui-explicit-id
+msgid "composer.card.forbidden.what"
+msgstr "لا يمكنك إضافة بطاقة هنا"
+
+#. js-lingui-explicit-id
+msgid "composer.card.forbidden.meaning"
+msgstr "لم يتغيّر منشورك. راجع مالك مساحة العمل."
+
+#. js-lingui-explicit-id
+msgid "composer.card.failed.what"
+msgstr "تعذّرت قراءة الرابط"
+
+#. js-lingui-explicit-id
+msgid "composer.card.failed.meaning"
+msgstr "لم يتغيّر منشورك. أعد المحاولة أو انشر دون بطاقة."
+
+#. js-lingui-explicit-id
 msgid "composer.versions.preview"
 msgstr "معاينة"
 
@@ -2798,6 +2910,14 @@ msgstr "أزلها من المنشور بالحذف بدلًا من ذلك لي�
 #. js-lingui-explicit-id
 msgid "composer.refused.media.meaning"
 msgstr "أزله أو اختر ملفًا آخر. لم تتم جدولة شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.file.meaning"
+msgstr "لا يمكن إرسال {file} إلى {channel}. غيّر الملف أو أزله. لم تتم جدولة شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.refused.file.unnamed"
+msgstr "لا يمكن إرسال هذا الملف إلى {channel}. غيّر الملف أو أزله. لم تتم جدولة شيء."
 
 #. js-lingui-explicit-id
 msgid "avatar.remove"
@@ -3781,6 +3901,50 @@ msgid "composer.issue.too_many"
 msgstr "عدد الملفات أكبر من المسموح في {channel}"
 
 #. js-lingui-explicit-id
+msgid "composer.issue.too_large"
+msgstr "حجم الملفات مجتمعة أكبر من المسموح في {channel}"
+
+#. js-lingui-explicit-id
+msgid "composer.issue.alt_too_long"
+msgstr "النص البديل أطول من المسموح في {channel}"
+
+#. js-lingui-explicit-id
+msgid "composer.parts.messages"
+msgstr "ترسل هذه القناة كل جزء في رسالة جديدة، لا ردًا على ما قبلها."
+
+#. js-lingui-explicit-id
+msgid "composer.media.fitted"
+msgstr "تُرسل إلى {name} نسخة أصغر من هذه الصورة."
+
+#. js-lingui-explicit-id
+msgid "composer.setting.sensitive"
+msgstr "وضع علامة \"حساس\" على الملفات"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.spoiler_text"
+msgstr "تحذير المحتوى"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.visibility"
+msgstr "من يراه"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.default"
+msgstr "الإعداد الافتراضي لحسابك"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.public"
+msgstr "الجميع"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.unlisted"
+msgstr "الجميع، خارج القوائم العامة"
+
+#. js-lingui-explicit-id
+msgid "composer.setting.value.private"
+msgstr "المتابعون فقط"
+
+#. js-lingui-explicit-id
 msgid "posts.delete.unpublished.meaning"
 msgstr "لا يوجد على المنصة ما يُحذف. لم يتغير شيء."
 
@@ -3900,6 +4064,10 @@ msgstr "نوع هذا الملف غير مدعوم."
 #. js-lingui-explicit-id
 msgid "composer.upload.failed"
 msgstr "لم يُرسل هذا الملف. لم تتم إضافة شيء."
+
+#. js-lingui-explicit-id
+msgid "composer.upload.heic"
+msgstr "صور HEIC غير مدعومة. صدّر هذه الصورة بصيغة JPEG ثم ارفعها. على iPhone اختر الإعدادات ثم الكاميرا ثم التنسيقات ثم الأكثر توافقًا لالتقاط الصور الجديدة بصيغة JPEG."
 
 #. js-lingui-explicit-id
 msgid "auth.sign_up.closed"
@@ -4933,18 +5101,6 @@ msgstr "تعذّر تحميل نسختهم. لم يتغيّر شيء."
 #. js-lingui-explicit-id
 msgid "composer.parts.moved"
 msgstr "نُقل الجزء إلى الموضع {position} من {total}"
-
-#. js-lingui-explicit-id
-msgid "posts.setting.visibility"
-msgstr "الظهور"
-
-#. js-lingui-explicit-id
-msgid "posts.setting.sensitive"
-msgstr "محتوى حساس"
-
-#. js-lingui-explicit-id
-msgid "posts.setting.spoiler_text"
-msgstr "تنبيه المحتوى"
 
 #. js-lingui-explicit-id
 msgid "posts.setting.other"
@@ -6517,6 +6673,18 @@ msgstr "لم تكن ملفات هذا الصف جاهزة في الوقت الم
 #. js-lingui-explicit-id
 msgid "import.row.too_large"
 msgstr "ملف مرتبط كبير جدًا."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_large"
+msgstr "ملفات هذا الصف مجتمعة أكبر مما تقبله إحدى القنوات."
+
+#. js-lingui-explicit-id
+msgid "import.row.media_too_long"
+msgstr "النص البديل أطول مما تقبله إحدى القنوات."
+
+#. js-lingui-explicit-id
+msgid "import.row.heic_unsupported"
+msgstr "أحد الملفات المرتبطة صورة HEIC. حوّلها إلى JPEG أو PNG."
 
 #. js-lingui-explicit-id
 msgid "import.row.unsupported_type"
@@ -10196,6 +10364,22 @@ msgstr "إرسال التعليق"
 #. js-lingui-explicit-id
 msgid "share.comment.sent"
 msgstr "تم إرسال تعليقك. شكرًا لك."
+
+#. js-lingui-explicit-id
+msgid "share.warning"
+msgstr "تحذير المحتوى:"
+
+#. js-lingui-explicit-id
+msgid "share.sensitive"
+msgstr "تحتوي الملفات على محتوى حساس"
+
+#. js-lingui-explicit-id
+msgid "share.media.copy"
+msgstr "تتلقى هذه القناة نسخة أصغر من هذه الصورة."
+
+#. js-lingui-explicit-id
+msgid "share.media.copy_open"
+msgstr "افتح تلك النسخة"
 
 #. js-lingui-explicit-id
 msgid "share.comment.closed"

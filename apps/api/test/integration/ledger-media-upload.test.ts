@@ -211,21 +211,21 @@ describe("the deadline of an upload call", () => {
   }, 40_000);
 });
 
-// [the instance's answer to the upload, the state the row waits in, its effect]; no status is ever sent
-const FAILED: [string, number, Record<string, string>, string][] = [
-  ["a 429 with Retry-After", 429, { "retry-after": "7" }, "retry_wait"],
-  ["a 503", 503, {}, "retry_wait"],
-  ["a 422", 422, {}, "failed"],
+// [the instance's answer to the upload, the state the row waits in, the reason it names]; no status is ever sent
+const FAILED: [string, number, Record<string, string>, string, string | null][] = [
+  ["a 429 with Retry-After", 429, { "retry-after": "7" }, "retry_wait", null],
+  ["a 503", 503, {}, "retry_wait", null],
+  ["a 422", 422, {}, "failed", "media_rejected"],
 ];
 describe("an upload the instance answers with an error", () => {
   it.each(FAILED)(
     "%s leaves the row in %s with no effect and sends no status",
-    async (_n, status, headers, state) => {
+    async (_n, status, headers, state, reason) => {
       reset();
       sim.faults.failNext("POST /api/v2/media", { kind: "respond", status, body: { error: "x" }, headers });
       const id = await planted([PNG]);
       await turn();
-      expect(await opOf(id)).toMatchObject({ state, effect: "none" });
+      expect(await opOf(id)).toMatchObject({ state, effect: "none", reason_code: reason });
       expect(statuses()).toEqual([]);
     },
   );

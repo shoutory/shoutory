@@ -73,6 +73,29 @@ async function plant(workspace = ws, state = "pending_upload", minutesOld = 0): 
   return id;
 }
 
+describe("an iPhone photo in the HEIC format", () => {
+  const register = (name: string, mime: string) =>
+    fx.request(`/api/v1/workspaces/${ws}/media`, {
+      method: "POST",
+      headers: { cookie: user("editor").cookie, "idempotency-key": randomUUID() },
+      body: { file_name: name, mime, byte_size: 5, sha256: hexOf(name) },
+    });
+
+  it.each([
+    ["by its type", "photo.bin", "image/heic"],
+    ["by the other type of the family", "photo.bin", "image/heif"],
+    ["by its name, where the browser names no type", "IMG_1.HEIC", "application/octet-stream"],
+  ])("is refused at registration %s, and nothing is kept", async (_name, fileName, mime) => {
+    const answer = await register(fileName, mime);
+    const body = (await answer.json()) as { error?: { details?: unknown } };
+    expect([answer.status, body.error?.details]).toEqual([422, { reason: "heic_unsupported" }]);
+    const kept = await fx.admin((client) =>
+      client.query("SELECT 1 FROM app.media_assets WHERE file_name = $1", [fileName]),
+    );
+    expect(kept.rowCount).toBe(0);
+  });
+});
+
 interface Sent {
   who?: User | null;
   workspace?: string;

@@ -156,6 +156,7 @@ export function createHibpFake(): HibpFake {
         status: 200,
         headers: {},
         body: new TextEncoder().encode(text),
+        url,
       });
       if (fake.body !== undefined) return answer(fake.body);
       const prefix = new URL(url).pathname.split("/").pop() ?? "";

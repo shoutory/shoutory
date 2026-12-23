@@ -123,6 +123,29 @@ export async function seedChannel(
   return found.rows[0].id;
 }
 
+/** The limits a check of the channel stored, as plain numbers by name. */
+export async function seedLimits(
+  fx: Fixture,
+  workspaceId: string,
+  channelId: string,
+  limits: Readonly<Record<string, number>>,
+): Promise<void> {
+  const stated = Object.fromEntries(
+    Object.entries(limits).map(([name, value]) => [
+      name,
+      { value, source: "https://docs.fixture.example/limits", checked: "2026-12-23" },
+    ]),
+  );
+  await fx.admin((client) =>
+    client.query(
+      `INSERT INTO app.channel_capability_snapshots (workspace_id, channel_id, epoch, manifest_digest, api_version,
+         capabilities, limits)
+       VALUES ($1, $2, 1, 'as-checked', 'v1', '["text"]'::jsonb, $3::jsonb)`,
+      [workspaceId, channelId, JSON.stringify(stated)],
+    ),
+  );
+}
+
 /** A workspace where `editorId` is an Editor and one ready original of `bytes` is already stored. */
 export async function seedFilledWorkspace(fx: Fixture, editorId: string, bytes: number): Promise<string> {
   const ws = await seedWorkspace(fx, await seedOrganization(fx, editorId));

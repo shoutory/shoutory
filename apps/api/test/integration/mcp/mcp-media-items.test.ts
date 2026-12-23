@@ -59,7 +59,8 @@ beforeAll(async () => {
   const stored = parseStorageEnv(
     s3Env("mcp-media", { SHOUTORY_S3_PUBLIC_ENDPOINT: STORAGE_ORIGIN }),
   ) as Extract<StorageConfig, { driver: "s3" }>;
-  w = await startMcpWorld({ storage, mediaImportFetch: fetchOf, presigner: createS3Presigner(stored) });
+  const presigner = createS3Presigner(stored);
+  w = await startMcpWorld({ storage, mediaImportFetch: fetchOf, presigner, linkCards: true });
   writer = (await keyFor(w, ["posts:read", "drafts:create", "channels:read"])).key;
 }, 120_000);
 afterAll(async () => {
@@ -318,6 +319,24 @@ const edit = (post: { post_id: string; version_id: string }, extra: Record<strin
   ...post,
   idempotency_key: crypto.randomUUID(),
   ...extra,
+});
+
+describe("a link card on update_post", () => {
+  it("stays when only the text is changed", async () => {
+    const post = await drafted([w.channel]);
+    const card = { uri: "https://a.example/x", title: "A page", description: "" };
+    const cards = () =>
+      w.fx.admin(
+        async (c) =>
+          (await c.query("SELECT card FROM app.post_variants WHERE post_id = $1", [post.post_id])).rows,
+      );
+    await w.fx.admin((c) =>
+      c.query("UPDATE app.post_variants SET card = $2 WHERE post_id = $1", [post.post_id, card]),
+    );
+    const made = await call(w, writer, "update_post", edit(post, { text: "new words" }));
+    expect(made.data?.outcome, made.body.slice(0, 400)).toBe("drafted");
+    expect(await cards()).toEqual([{ card }]);
+  });
 });
 
 describe("media on update_post", () => {

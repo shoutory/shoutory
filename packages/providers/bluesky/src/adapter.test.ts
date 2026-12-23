@@ -706,6 +706,7 @@ describe("an image whose bytes are larger than its stated size", () => {
       { idempotencyKey: "big-marker-1", text: "t", account: accountOf(makeKeys()), mediaIds: [] },
     );
     expect(answer).toMatchObject({ ok: false, errorClass: "permanent", providerCode: "invalid_input" });
+    expect(answer.fileRefused).toBe(true);
     expect(net.seen.some(({ url }) => url.endsWith("uploadBlob"))).toBe(false);
   });
 });

@@ -12,6 +12,7 @@ describe("fetchOf", () => {
       status: 201,
       headers: { "content-type": "application/json", "retry-after": "5", "x-many": ["a", "b"] },
       body: body('{"id":"p1"}'),
+      url: "https://api.fixture.example/v1/posts",
     };
     const signal = new AbortController().signal;
     const send = fetchOf(async (request) => {
@@ -45,7 +46,7 @@ describe("fetchOf", () => {
     const send = fetchOf(
       async (request) => {
         seen.push(request);
-        return { status: 200, headers: {}, body: new Uint8Array() };
+        return { status: 200, headers: {}, body: new Uint8Array(), url: request.url };
       },
       { timeoutMs: 300_000 },
     );
@@ -55,13 +56,13 @@ describe("fetchOf", () => {
   });
 
   it("refuses a body it cannot carry rather than dropping it", async () => {
-    const send = fetchOf(async () => ({ status: 200, headers: {}, body: new Uint8Array() }));
+    const send = fetchOf(async ({ url }) => ({ status: 200, headers: {}, body: new Uint8Array(), url }));
     const form = new FormData();
     await expect(send("https://social.example/x", { method: "POST", body: form })).rejects.toThrow(/body/);
   });
 
   it.each([204, 304])("answers a %i with no body as a Response without one", async (status) => {
-    const send = fetchOf(async () => ({ status, headers: {}, body: new Uint8Array() }));
+    const send = fetchOf(async ({ url }) => ({ status, headers: {}, body: new Uint8Array(), url }));
     expect((await send("https://api.fixture.example/v1/x")).status).toBe(status);
   });
 });
@@ -74,7 +75,7 @@ describe("fetchOf options", () => {
     const seen: EgressRequest[] = [];
     const send = fetchOf(async (request) => {
       seen.push(request);
-      return { status: 200, headers: {}, body: new Uint8Array() };
+      return { status: 200, headers: {}, body: new Uint8Array(), url: request.url };
     }, options);
     await send("https://idp.fixture.example/.well-known/openid-configuration");
     expect(seen[0]).toMatchObject(expected);

@@ -1,6 +1,7 @@
 import { isMentionHandle } from "@shoutory/core/content/mentions";
-import { type CountingRule, countText } from "@shoutory/core/counting";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { altExcess, type MediaRules, mediaFits, mediaSetExcess } from "@shoutory/core/media";
+import { measureText } from "@shoutory/core/posts/validate";
 import {
   type AccountAccess,
   type AdapterContext,
@@ -9,6 +10,7 @@ import {
   type CommitInput,
   type ConnectAdapter,
   type ExchangeInput,
+  factsOf,
   type IdentityInput,
   type InspectInput,
   type LookupInput,
@@ -24,7 +26,13 @@ import {
 } from "@shoutory/provider-sdk/adapter";
 import { isPolicyRefusal } from "@shoutory/provider-sdk/egress/errors";
 import { scopeSetOf } from "@shoutory/provider-sdk/manifest";
-import { errorResult, type ProviderResult, type ReadLimit } from "@shoutory/provider-sdk/result";
+import { multipartOf } from "@shoutory/provider-sdk/multipart";
+import {
+  errorResult,
+  type ProviderResult,
+  type ReadLimit,
+  refusingFile,
+} from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import { mastodonManifest } from "./manifest.js";
 
@@ -55,6 +63,7 @@ const account = z.object({
 const MAX_CHARACTERS = 1_000_000;
 const MAX_ATTACHMENTS = 100;
 const MAX_IMAGE_BYTES = 16 * 1024 ** 3;
+const MAX_PIXELS = 1_000_000_000;
 // Each field is read on its own: one the instance leaves out or states beyond bound is left to the manifest.
 const limitField = (max: number) => z.int().positive().max(max).optional().catch(undefined);
 const instanceAnswer = z
@@ -68,7 +77,16 @@ const instanceAnswer = z
             characters_reserved_per_url: limitField(MAX_CHARACTERS),
           })
           .catch({}),
-        media_attachments: z.object({ image_size_limit: limitField(MAX_IMAGE_BYTES) }).catch({}),
+        media_attachments: z
+          .object({
+            supported_mime_types: z.array(z.string().max(255)).max(64).optional().catch(undefined),
+            image_size_limit: limitField(MAX_IMAGE_BYTES),
+            video_size_limit: limitField(MAX_IMAGE_BYTES),
+            description_limit: limitField(100_000),
+            image_matrix_limit: limitField(MAX_PIXELS),
+            video_matrix_limit: limitField(MAX_PIXELS),
+          })
+          .catch({}),
       })
       .catch({ statuses: {}, media_attachments: {} }),
   })
@@ -235,7 +253,13 @@ const bearer = (token: SealedSecret) => ({ authorization: `Bearer ${token.expose
 
 type InstanceLimits = Pick<ProviderResult, "limits" | "limitsFromManifest">;
 
-async function instanceLimits(context: AdapterContext, host: string): Promise<Found<InstanceLimits>> {
+interface Instance {
+  /** Each limit under the manifest's name; undefined where the instance states none. */
+  readonly stated: readonly (readonly [string, number | undefined])[];
+  readonly mediaTypes: readonly string[] | undefined;
+}
+
+async function readInstance(context: AdapterContext, host: string): Promise<Found<Instance>> {
   const answer = await call(context, host, "/api/v2/instance");
   if (!answer.ok) return { found: false, result: answer.result };
   const { statuses, media_attachments: media } = instanceAnswer.parse(answer.json).configuration;
@@ -244,11 +268,24 @@ async function instanceLimits(context: AdapterContext, host: string): Promise<Fo
     urlWeight: statuses.characters_reserved_per_url,
     mediaMaxCount: statuses.max_media_attachments,
     imageMaxBytes: media.image_size_limit,
+    videoMaxBytes: media.video_size_limit,
+    altTextLength: media.description_limit,
+    imageMaxPixels: media.image_matrix_limit,
+    videoMaxPixels: media.video_matrix_limit,
   });
+  return { found: true, value: { stated, mediaTypes: media.supported_mime_types } };
+}
+
+async function instanceLimits(context: AdapterContext, host: string): Promise<Found<InstanceLimits>> {
+  const instance = await readInstance(context, host);
+  if (!instance.found) return instance;
+  const { stated } = instance.value;
   const [source, checked] = [`https://${host}/api/v2/instance`, context.now().toISOString().slice(0, 10)];
   const limits: Record<string, ReadLimit> = {};
   for (const [name, value] of stated) if (value !== undefined) limits[name] = { value, source, checked };
-  const missing = stated.filter(([, value]) => value === undefined).map(([name]) => name);
+  const missing = stated
+    .filter(([name, value]) => value === undefined && name in mastodonManifest.limits)
+    .map(([name]) => name);
   return { found: true, value: { limits, ...(missing.length > 0 ? { limitsFromManifest: missing } : {}) } };
 }
 
@@ -489,6 +526,10 @@ async function commit(context: AdapterContext, input: CommitInput): Promise<Prov
   const presentation = presentationOf(input, false);
   const reply = input.replyToExternalId;
   if (presentation === undefined || (reply !== undefined && !STATUS_ID.test(reply))) return refusedInput();
+  // A post with files is never made without them.
+  if ((input.mediaIds?.length ?? 0) < (context.media?.items.length ?? 0)) return refusedInput();
+  const long = await textRefusal(context, channel.instanceHost, input);
+  if (long) return long;
   const body = {
     status: input.text,
     ...presentation,
@@ -638,63 +679,41 @@ async function goneOrNot(
     : unknown();
 }
 
-// The limits an attachment is checked against, read from the instance's own answer (docs.joinmastodon.org/methods/instance/,
-// `configuration.media_attachments` and `configuration.statuses`, read 2026-11-27). A field the instance leaves out or
-// states beyond bound falls back to the manifest's documented value.
-const mediaConfiguration = z
-  .object({
-    configuration: z
-      .object({
-        statuses: z.object({ max_media_attachments: limitField(MAX_ATTACHMENTS) }).catch({}),
-        media_attachments: z
-          .object({
-            supported_mime_types: z.array(z.string().max(255)).max(64).optional().catch(undefined),
-            image_size_limit: limitField(MAX_IMAGE_BYTES),
-            video_size_limit: limitField(MAX_IMAGE_BYTES),
-            description_limit: limitField(100_000),
-          })
-          .catch({}),
-      })
-      .catch({ statuses: {}, media_attachments: {} }),
-  })
-  .catch({ configuration: { statuses: {}, media_attachments: {} } });
-
-const DEFAULT_DESCRIPTION_LIMIT = 1500;
-// Alt text is counted by code point, as the instance does, and a link in it keeps its own length.
-const CODE_POINTS: CountingRule = { unit: "weighted", weights: { defaultWeight: 1, ranges: [] } };
-
-interface MediaLimits {
-  readonly maxCount: number;
-  readonly imageBytes: number;
-  readonly videoBytes: number;
-  readonly descriptionLength: number;
-  readonly mimeTypes: readonly string[] | undefined;
-}
-
-async function mediaLimits(context: AdapterContext, host: string): Promise<Found<MediaLimits>> {
-  const answer = await call(context, host, "/api/v2/instance");
-  if (!answer.ok) return { found: false, result: answer.result };
-  const { statuses, media_attachments: media } = mediaConfiguration.parse(answer.json).configuration;
+// The manifest with what this instance states in its place: its limits, and the file types it takes.
+async function instanceRules(context: AdapterContext, host: string) {
+  const instance = await readInstance(context, host);
+  if (!instance.found) return instance;
+  const limits: Record<string, { readonly value: number }> = { ...mastodonManifest.limits };
+  for (const [name, value] of instance.value.stated) if (value !== undefined) limits[name] = { value };
+  const { mediaTypes } = instance.value;
+  const { urlWeight } = limits;
+  const counting = { ...mastodonManifest.counting, ...(urlWeight ? { urlWeight: urlWeight.value } : {}) };
   return {
-    found: true,
-    value: {
-      maxCount: statuses.max_media_attachments ?? mastodonManifest.limits.mediaMaxCount?.value ?? 4,
-      imageBytes: media.image_size_limit ?? mastodonManifest.limits.imageMaxBytes?.value ?? 0,
-      videoBytes: media.video_size_limit ?? mastodonManifest.limits.videoMaxBytes?.value ?? 0,
-      descriptionLength: media.description_limit ?? DEFAULT_DESCRIPTION_LIMIT,
-      mimeTypes: media.supported_mime_types,
-    },
+    found: true as const,
+    value: { ...mastodonManifest, counting, limits, ...(mediaTypes ? { mediaTypes } : {}) },
   };
 }
 
-function refusedMedia(items: readonly MediaItem[], limits: MediaLimits): boolean {
-  if (items.length > limits.maxCount) return true;
-  return items.some((item) => {
-    const cap = item.mime.startsWith("video/") ? limits.videoBytes : limits.imageBytes;
-    const unsupported = limits.mimeTypes !== undefined && !limits.mimeTypes.includes(item.mime);
-    const long = item.altText !== null && countText(CODE_POINTS, item.altText) > limits.descriptionLength;
-    return unsupported || item.size > cap || long;
-  });
+// The manifest holds the documented default and a server may allow more, so a text past it is measured again against
+// what the server states.
+async function textRefusal(
+  context: AdapterContext,
+  host: string,
+  { text, settings = {} }: CommitInput,
+): Promise<ProviderResult | undefined> {
+  if (!measureText(text, mastodonManifest, { settings }).excess) return undefined;
+  const rules = await instanceRules(context, host);
+  if (!rules.found) return rules.result;
+  return measureText(text, rules.value, { settings }).excess ? refusedInput() : undefined;
+}
+
+function refusedMedia(items: readonly MediaItem[], rules: MediaRules): boolean {
+  const files = items.map(factsOf);
+  return (
+    mediaSetExcess(files, rules) !== undefined ||
+    files.some((file) => !mediaFits(file, rules).ok) ||
+    items.some((item) => altExcess(item.altText, rules))
+  );
 }
 
 const FILE_EXTENSIONS: Readonly<Record<string, string>> = {
@@ -706,22 +725,11 @@ const FILE_EXTENSIONS: Readonly<Record<string, string>> = {
   "video/webm": "webm",
 };
 
-// multipart/form-data (RFC 7578): the file and, when there is one, its description as a form field.
-function multipartOf(mime: string, bytes: Uint8Array, description: string | null) {
-  const boundary = `shoutory-${globalThis.crypto.randomUUID()}`;
-  const encoder = new TextEncoder();
+// The file and, when there is one, its description as a form field.
+function formOf(mime: string, bytes: Uint8Array, description: string | null) {
   const filename = `upload.${FILE_EXTENSIONS[mime] ?? "bin"}`;
-  const head = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`;
-  const tail =
-    description === null
-      ? `\r\n--${boundary}--\r\n`
-      : `\r\n--${boundary}\r\nContent-Disposition: form-data; name="description"\r\n\r\n${description}\r\n--${boundary}--\r\n`;
-  const [first, last] = [encoder.encode(head), encoder.encode(tail)];
-  const body = new Uint8Array(first.length + bytes.length + last.length);
-  body.set(first, 0);
-  body.set(bytes, first.length);
-  body.set(last, first.length + bytes.length);
-  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+  const file = { name: "file", filename, type: mime, body: bytes };
+  return multipartOf(description === null ? [file] : [file, { name: "description", body: description }]);
 }
 
 const uploadedMedium = z.object({ id: z.string().regex(STATUS_ID) });
@@ -742,14 +750,16 @@ async function uploadOne(
     if (!(error instanceof MediaReadError)) throw error;
     return errorResult({ ...NO_EFFECT, errorClass: "permanent", providerCode: "media_unavailable" });
   }
-  const { body, contentType } = multipartOf(item.mime, file.bytes, file.altText);
-  const headers = { "content-type": contentType, ...bearer(channel.accessToken) };
+  const form = formOf(item.mime, file.bytes, file.altText);
+  const headers = { "content-type": form.contentType, ...bearer(channel.accessToken) };
   const answer = await call(context, channel.instanceHost, "/api/v2/media", {
     method: "POST",
     headers,
-    body,
+    body: form.bytes,
   });
-  if (!answer.ok) return answer.result;
+  // The two answers that are about the file itself: too large, and not one the instance can process.
+  if (!answer.ok)
+    return answer.status === 413 || answer.status === 422 ? refusingFile(answer.result) : answer.result;
   const medium = uploadedMedium.safeParse(answer.json);
   if (!medium.success) return unusable();
   const processing =
@@ -767,9 +777,11 @@ async function prepare(context: AdapterContext, input: CommitInput): Promise<Pro
   if (channel === undefined) return refusedInput();
   // The first step has checked every file, so the later ones do not read the instance again.
   if (done === 0) {
-    const limits = await mediaLimits(context, channel.instanceHost);
-    if (!limits.found) return limits.result;
-    if (refusedMedia(media.items, limits.value)) return refusedInput();
+    const long = await textRefusal(context, channel.instanceHost, input);
+    if (long) return long;
+    const rules = await instanceRules(context, channel.instanceHost);
+    if (!rules.found) return rules.result;
+    if (refusedMedia(media.items, rules.value)) return refusingFile(refusedInput());
   }
   return uploadOne(context, channel, media, done);
 }

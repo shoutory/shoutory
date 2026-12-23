@@ -1,5 +1,6 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 
 export const WEBHOOK_ID = "123456789012345678";
 export const WEBHOOK_TOKEN = "webhook-token-canary-1";
@@ -27,7 +28,10 @@ export function recorder(sim: { readonly url: string }) {
     const url = new URL(input instanceof Request ? input.url : String(input));
     return fetch(new URL(`${url.pathname}${url.search}`, sim.url), init);
   };
-  const context: AdapterContext = { fetch: send, now: () => new Date("2026-11-27T00:00:00Z") };
+  const context: AdapterContext = {
+    fetch: throughTransport(send),
+    now: () => new Date("2026-11-27T00:00:00Z"),
+  };
   return { context };
 }
 
@@ -49,6 +53,9 @@ export function scripted(replies: readonly Scripted[]) {
     if (next instanceof Error) throw next;
     return next;
   };
-  const context: AdapterContext = { fetch: send, now: () => new Date("2026-11-27T00:00:00Z") };
+  const context: AdapterContext = {
+    fetch: throughTransport(send),
+    now: () => new Date("2026-11-27T00:00:00Z"),
+  };
   return { seen, context };
 }

@@ -6,9 +6,12 @@ import {
   byId,
   CH,
   CHANNELS,
+  detailOf,
   field,
+  POST,
   stubComposerApi,
   typeInto,
+  variantRow,
 } from "../../../test/support/composer-api";
 
 afterEach(closeApp);
@@ -47,6 +50,20 @@ describe("a channel named in the address of a new post", () => {
     await settle();
     expect(allById("picker-channel")).not.toHaveLength(0);
     expect(counters()).toBe(selected);
+  });
+});
+
+describe("a stored draft the composer cannot read", () => {
+  it("ends in an error and not in a wait", async () => {
+    const id = "0190a000-0000-7000-8000-0000000001a1";
+    const card = { uri: "https://example.com/a", title: "Page title", description: "" };
+    const media = [{ position: 0, media_id: id, alt_text: null, crop: null }];
+    const answer = () => detailOf([variantRow(CH.thread, "Words", { card, media })]);
+    stubComposerApi({ answer: (call) => (call.path === `posts/${POST}` ? answer() : undefined) });
+    await openApp(`/w/w1/posts/${POST}/edit`);
+    await settle();
+    expect(document.body.textContent).toContain("We could not open the composer");
+    expect(document.body.textContent).not.toContain("Loading");
   });
 });
 

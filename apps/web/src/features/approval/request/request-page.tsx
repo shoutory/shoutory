@@ -14,6 +14,7 @@ import { ErrorPanel } from "../../../ui/error-panel";
 import { LoadingStatus } from "../../../ui/loading-status";
 import { LocalizedDateTime, useFormatPrefs } from "../../../ui/localized";
 import { CommentsPanel } from "../../comments/comments-panel";
+import { useNames } from "../../posts/post-names";
 import { useKindWord, useStateWord } from "../approval-words";
 import { ActionBar } from "./request-actions";
 import { VariantCard } from "./variant-card";
@@ -157,6 +158,7 @@ function Request({ ws, view, onChanged }: { ws: string; view: RequestAnswer; onC
   const targets = view.variants.length;
   const [commentsStamp, setCommentsStamp] = useState(0);
   const canEdit = useCan(ws, "posts.edit");
+  const namesOf = useNames(ws);
   const sentComment = () => {
     setCommentsStamp((now) => now + 1);
     setSaid(<Trans id="approval.comment.sent">Comment sent.</Trans>);
@@ -202,6 +204,7 @@ function Request({ ws, view, onChanged }: { ws: string; view: RequestAnswer; onC
             view={one}
             commentOn={{ postId: view.post_id, versionId: view.version_id }}
             onCommentSent={sentComment}
+            warningKey={namesOf(one.channel.id).warningSetting}
           />
         ))}
       </section>

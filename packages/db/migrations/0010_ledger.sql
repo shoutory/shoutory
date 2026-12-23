@@ -104,13 +104,15 @@ BEGIN
           AND jsonb_exists(p_providers, c.provider_id)
           AND v.due_at <= now_ts + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
           AND (now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
-            OR NOT app.media_held(v.workspace_id, v.frozen_version_id))
+            OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
         ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED) AS s;
     IF cardinality(vset) > 0 THEN
       SELECT coalesce(array_agg(x.id) FILTER (WHERE x.is_done), '{}'),
           coalesce(array_agg(x.id) FILTER (WHERE x.is_late AND NOT x.is_done), '{}') INTO done_ids, late_ids
         FROM (SELECT v.id,
-            now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance AS is_late,
+            -- The late window is for a copy still being made; one that failed will not come.
+            now_ts > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
+              OR (v.due_at <= now_ts AND app.copy_failed(v.workspace_id, v.id, v.frozen_version_id)) AS is_late,
             EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
               AND o.kind = 'publish' AND o.part_index = 0 AND o.state = 'published') AS is_done
           FROM app.post_variants AS v JOIN app.workspaces AS w ON w.id = v.workspace_id
@@ -157,13 +159,13 @@ BEGIN
         WHERE c.id IN (SELECT v.channel_id FROM app.post_variants AS v WHERE v.id = ANY (work)) ORDER BY c.id FOR SHARE;
       SELECT coalesce(jsonb_agg(jsonb_build_object('vid', v.id, 'ws', v.workspace_id, 'pos', m.ord - 1,
           'mid', CASE WHEN m.item ->> 'media_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-            THEN m.item ->> 'media_id' END)), '[]') INTO mitems
+            THEN m.item ->> 'media_id' END,
+          'profile', app.sent_profile(pv.snapshot, v.channel_id, v.locale, m.item ->> 'media_id'))), '[]') INTO mitems
         FROM app.post_variants AS v
           JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = v.frozen_version_id
           CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pv.snapshot -> 'draft' -> 'variants') = 'array'
             THEN pv.snapshot -> 'draft' -> 'variants' ELSE '[]'::jsonb END) AS dv (item)
-          CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(dv.item -> 'media') = 'array'
-            THEN dv.item -> 'media' ELSE '[]'::jsonb END) WITH ORDINALITY AS m (item, ord)
+          CROSS JOIN LATERAL jsonb_array_elements(app.sent_media(dv.item)) WITH ORDINALITY AS m (item, ord)
         WHERE v.id = ANY (work) AND v.id <> ALL (late_ids) AND lower(dv.item ->> 'channel_id') = v.channel_id::text
           AND dv.item ->> 'locale' IS NOT DISTINCT FROM v.locale;
       PERFORM a.id FROM app.media_assets AS a
@@ -171,10 +173,10 @@ BEGIN
           FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid) WHERE x.mid IS NOT NULL)
         ORDER BY a.id FOR SHARE OF a;
       SELECT coalesce(array_agg(DISTINCT x.vid), '{}') INTO bad_ids
-        FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid)
+        FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid, profile text)
         WHERE x.mid IS NULL OR NOT EXISTS (SELECT 1 FROM app.media_assets AS a
           JOIN app.media_derivatives AS d ON d.workspace_id = a.workspace_id AND d.media_id = a.id
-            AND d.profile = 'stripped' AND d.state = 'ready'
+            AND d.profile = x.profile AND d.state = 'ready'
           WHERE a.workspace_id = x.ws AND a.id = x.mid AND a.state = 'ready');
       SELECT coalesce(array_agg(t.id ORDER BY t.ord), '{}') INTO work FROM unnest(work) WITH ORDINALITY AS t (id, ord)
         WHERE t.id <> ALL (bad_ids);
@@ -198,7 +200,9 @@ BEGIN
               CROSS JOIN LATERAL (SELECT CASE WHEN v.id = ANY (late_ids) THEN 'missed'
                   WHEN c.connection_state = 'connected' THEN 'pending' WHEN c.connection_state = 'disabled' THEN 'paused'
                   ELSE 'blocked_reconnect' END AS st,
-                CASE WHEN v.id = ANY (late_ids) OR c.connection_state = 'connected' THEN NULL
+                CASE WHEN v.id = ANY (late_ids) THEN
+                    CASE WHEN app.copy_failed(v.workspace_id, v.id, v.frozen_version_id) THEN 'media_copy_failed' END
+                  WHEN c.connection_state = 'connected' THEN NULL
                   WHEN c.connection_state = 'disabled' THEN 'channel_disabled' ELSE 'pending' END AS reason) AS s
             ORDER BY u.ord
           ON CONFLICT (workspace_id, target_kind, COALESCE(variant_id, reply_target_id, moderation_target_id))
@@ -222,11 +226,11 @@ BEGIN
         JOIN app.operations AS o ON o.workspace_id = x.ws AND o.variant_id = x.vid AND o.id = ANY (new_ops);
       INSERT INTO app.operation_media (workspace_id, operation_id, position, media_id, derivative_id, derivative_sha256)
         SELECT x.ws, o.id, x.pos, x.mid, d.id, d.sha256
-          FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid)
+          FROM jsonb_to_recordset(mitems) AS x (vid uuid, ws uuid, pos integer, mid uuid, profile text)
             JOIN app.operations AS o ON o.workspace_id = x.ws AND o.variant_id = x.vid AND o.id = ANY (new_ops)
             JOIN app.media_assets AS a ON a.workspace_id = x.ws AND a.id = x.mid AND a.state = 'ready'
             JOIN app.media_derivatives AS d ON d.workspace_id = a.workspace_id AND d.media_id = a.id
-              AND d.profile = 'stripped' AND d.state = 'ready';
+              AND d.profile = x.profile AND d.state = 'ready';
       GET DIAGNOSTICS written = ROW_COUNT;
       IF written <> expected THEN
         RAISE EXCEPTION 'resolve_operation: media_unavailable' USING ERRCODE = 'SH422';
@@ -284,7 +288,7 @@ BEGIN
         AND jsonb_exists(p_providers, c.provider_id)
         AND v.due_at <= clock_timestamp() + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
         AND (clock_timestamp() > app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
-          OR NOT app.media_held(v.workspace_id, v.frozen_version_id))
+          OR NOT app.variant_held(v.workspace_id, v.id, v.frozen_version_id))
       ORDER BY v.due_at, v.id LIMIT p_limit FOR UPDATE OF v SKIP LOCKED
   LOOP
     added := false;
@@ -303,7 +307,8 @@ BEGIN
         CONTINUE;
       END IF;
       SELECT w.lateness_tolerance INTO tolerance FROM app.workspaces AS w WHERE w.id = r.ws;
-      late := clock_timestamp() > app.ledger_window_start(r.ws, r.vid, r.due_at, r.publish_now) + tolerance;
+      late := clock_timestamp() > app.ledger_window_start(r.ws, r.vid, r.due_at, r.publish_now) + tolerance
+        OR (r.due_at <= clock_timestamp() AND app.copy_failed(r.ws, r.vid, r.frozen_version_id));
       IF late THEN
         PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = r.ws AND p.id = r.post_id FOR NO KEY UPDATE SKIP LOCKED;
         IF NOT FOUND THEN
@@ -725,6 +730,7 @@ BEGIN
   SELECT c.connection_state INTO ch FROM app.channels AS c WHERE c.workspace_id = p_ws AND c.id = p_channel FOR SHARE;
   IF p_missed THEN
     st := 'missed';
+    op_reason := CASE WHEN app.copy_failed(p_ws, p_variant, p_version) THEN 'media_copy_failed' END;
   ELSIF ch = 'connected' THEN
     st := 'pending';
   ELSIF ch = 'disabled' THEN
@@ -1282,6 +1288,57 @@ $$;
 
 ALTER FUNCTION app.ledger_window_start(p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean) OWNER TO shoutory_definer;
 
+-- Which copy of a file a channel of a version is sent: the one its resolved block names, else the plain one.
+CREATE FUNCTION app.sent_profile(snapshot jsonb, channel uuid, locale text, media text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+  SELECT coalesce((SELECT v.item -> 'fit' ->> lower(media)
+      FROM jsonb_path_query(snapshot, '$.resolved.variants[*]') AS v (item)
+     WHERE lower(v.item ->> 'channel_id') = channel::text AND v.item ->> 'locale' IS NOT DISTINCT FROM sent_profile.locale
+     LIMIT 1), 'stripped')
+$_$;
+
+ALTER FUNCTION app.sent_profile(snapshot jsonb, channel uuid, locale text, media text) OWNER TO shoutory_definer;
+
+-- Whether a smaller copy the target is sent could not be made, which a missed operation says.
+CREATE FUNCTION app.copy_failed(p_ws uuid, p_variant uuid, p_version uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM app.post_variants AS v
+      JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = p_version
+      CROSS JOIN LATERAL jsonb_path_query(pv.snapshot, '$.resolved.variants[*]') AS r (item)
+      CROSS JOIN LATERAL jsonb_each_text(coalesce(r.item -> 'fit', '{}')) AS f (media_id, profile)
+      JOIN app.media_derivatives AS d ON d.workspace_id = v.workspace_id AND d.media_id = f.media_id::uuid
+        AND d.profile = f.profile AND d.state = 'failed'
+    WHERE v.workspace_id = p_ws AND v.id = p_variant AND lower(r.item ->> 'channel_id') = v.channel_id::text
+      AND r.item ->> 'locale' IS NOT DISTINCT FROM v.locale)
+$$;
+
+ALTER FUNCTION app.copy_failed(p_ws uuid, p_variant uuid, p_version uuid) OWNER TO shoutory_definer;
+
+-- A target waits while a file of its post is not ready, or a smaller copy it is sent is still being made. A copy
+-- that failed will not come, so it holds nothing back.
+CREATE FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT app.media_held(p_ws, p_version) OR (
+    SELECT coalesce(bool_or(d.state IS DISTINCT FROM 'ready') AND NOT bool_or(d.state IS NOT DISTINCT FROM 'failed'),
+        false)
+      FROM app.post_variants AS v
+      JOIN app.post_versions AS pv ON pv.workspace_id = v.workspace_id AND pv.id = p_version
+      CROSS JOIN LATERAL jsonb_path_query(pv.snapshot, '$.resolved.variants[*]') AS r (item)
+      CROSS JOIN LATERAL jsonb_each_text(coalesce(r.item -> 'fit', '{}')) AS f (media_id, profile)
+      LEFT JOIN app.media_derivatives AS d ON d.workspace_id = v.workspace_id AND d.media_id = f.media_id::uuid
+        AND d.profile = f.profile
+    WHERE v.workspace_id = p_ws AND v.id = p_variant AND lower(r.item ->> 'channel_id') = v.channel_id::text
+      AND r.item ->> 'locale' IS NOT DISTINCT FROM v.locale)
+$$;
+
+ALTER FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.ledger_state_counts() RETURNS TABLE(state text, total bigint)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1560,7 +1617,9 @@ DECLARE
   ids uuid[];
   total integer;
   bad integer;
-  ready integer;
+  wanted jsonb;
+  unready boolean;
+  broken boolean;
 BEGIN
   IF p_version IS NULL THEN
     RETURN;
@@ -1568,26 +1627,34 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'operation_media_lock', true);
   -- A key that is no uuid is a medium that cannot be ready.
   SELECT array_agg(DISTINCT (m.item ->> 'media_id')::uuid) FILTER (WHERE valid.ok), count(*),
-      count(*) FILTER (WHERE NOT valid.ok) INTO ids, total, bad
+      count(*) FILTER (WHERE NOT valid.ok),
+      coalesce(jsonb_agg(jsonb_build_object('media_id', m.item ->> 'media_id',
+        'profile', app.sent_profile(pv.snapshot, o.channel_id, v.locale, m.item ->> 'media_id')))
+        FILTER (WHERE valid.ok), '[]') INTO ids, total, bad, wanted
     FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
       JOIN app.post_versions AS pv ON pv.workspace_id = o.workspace_id AND pv.id = p_version
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pv.snapshot -> 'draft' -> 'variants') = 'array'
         THEN pv.snapshot -> 'draft' -> 'variants' ELSE '[]'::jsonb END) AS dv (item)
-      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(dv.item -> 'media') = 'array'
-        THEN dv.item -> 'media' ELSE '[]'::jsonb END) AS m (item)
+      CROSS JOIN LATERAL jsonb_array_elements(app.sent_media(dv.item)) AS m (item)
       CROSS JOIN LATERAL (SELECT coalesce(m.item ->> 'media_id' ~*
         '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', false) AS ok) AS valid
     WHERE o.workspace_id = p_ws AND o.id = p_op AND lower(dv.item ->> 'channel_id') = o.channel_id::text
       AND dv.item ->> 'locale' IS NOT DISTINCT FROM v.locale;
   IF total > 0 THEN
     PERFORM a.id FROM app.media_assets AS a WHERE a.workspace_id = p_ws AND a.id = ANY (ids) ORDER BY a.id FOR SHARE;
-    SELECT count(*) INTO ready FROM app.media_assets AS a
-      WHERE a.workspace_id = p_ws AND a.id = ANY (ids) AND a.state = 'ready'
-        AND EXISTS (SELECT 1 FROM app.media_derivatives AS d
-          WHERE d.workspace_id = a.workspace_id AND d.media_id = a.id AND d.profile = 'stripped' AND d.state = 'ready');
-    IF bad > 0 OR ready <> coalesce(cardinality(ids), 0) THEN
+    -- A copy that is still being made is worth another try; anything else that is not ready is not.
+    SELECT coalesce(bool_or(d.state IS DISTINCT FROM 'ready'), false),
+        coalesce(bool_or(a.state IS DISTINCT FROM 'ready' OR d.state IS NULL OR d.state = 'failed'), false)
+        INTO unready, broken
+      FROM jsonb_to_recordset(wanted) AS w (media_id uuid, profile text)
+        LEFT JOIN app.media_assets AS a ON a.workspace_id = p_ws AND a.id = w.media_id
+        LEFT JOIN app.media_derivatives AS d ON d.workspace_id = p_ws AND d.media_id = w.media_id
+          AND d.profile = w.profile;
+    IF bad > 0 OR broken THEN
       RAISE EXCEPTION 'resolve_operation: media_unavailable' USING ERRCODE = 'SH422';
+    ELSIF unready THEN
+      RAISE EXCEPTION 'resolve_operation: media_preparing' USING ERRCODE = 'SH422';
     END IF;
   END IF;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -1612,22 +1679,23 @@ BEGIN
   -- A key that is no uuid is a medium that cannot be ready.
   SELECT coalesce(jsonb_agg(jsonb_build_object('pos', m.ord - 1,
       'media_id', CASE WHEN m.item ->> 'media_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        THEN m.item ->> 'media_id' END) ORDER BY m.ord), '[]'::jsonb) INTO items
+        THEN m.item ->> 'media_id' END,
+      'profile', app.sent_profile(pv.snapshot, o.channel_id, v.locale, m.item ->> 'media_id'))
+      ORDER BY m.ord), '[]'::jsonb) INTO items
     FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
       JOIN app.post_versions AS pv ON pv.workspace_id = o.workspace_id AND pv.id = p_version
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(pv.snapshot -> 'draft' -> 'variants') = 'array'
         THEN pv.snapshot -> 'draft' -> 'variants' ELSE '[]'::jsonb END) AS dv (item)
-      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(dv.item -> 'media') = 'array'
-        THEN dv.item -> 'media' ELSE '[]'::jsonb END) WITH ORDINALITY AS m (item, ord)
+      CROSS JOIN LATERAL jsonb_array_elements(app.sent_media(dv.item)) WITH ORDINALITY AS m (item, ord)
     WHERE o.workspace_id = p_ws AND o.id = p_op AND lower(dv.item ->> 'channel_id') = o.channel_id::text
       AND dv.item ->> 'locale' IS NOT DISTINCT FROM v.locale;
   INSERT INTO app.operation_media (workspace_id, operation_id, position, media_id, derivative_id, derivative_sha256)
     SELECT p_ws, p_op, i.pos, i.media_id, d.id, d.sha256
-    FROM jsonb_to_recordset(items) AS i (pos smallint, media_id uuid)
+    FROM jsonb_to_recordset(items) AS i (pos smallint, media_id uuid, profile text)
       JOIN app.media_assets AS a ON a.workspace_id = p_ws AND a.id = i.media_id AND a.state = 'ready'
       JOIN app.media_derivatives AS d ON d.workspace_id = a.workspace_id AND d.media_id = a.id
-        AND d.profile = 'stripped' AND d.state = 'ready';
+        AND d.profile = i.profile AND d.state = 'ready';
   GET DIAGNOSTICS written = ROW_COUNT;
   IF written <> jsonb_array_length(items) THEN
     RAISE EXCEPTION 'resolve_operation: media_unavailable' USING ERRCODE = 'SH422';
@@ -1714,7 +1782,7 @@ BEGIN
        'next_attempt_at', 'next_check_at', 'poll_deadline', 'processing_deadline', 'step_cursor', 'provider_refs',
        'queue', 'external_id', 'evidence', 'idempotent_resend', 'unverified_horizon_days']))
      OR (jsonb_exists(operation_transition.changes, 'reason_code')
-       AND operation_transition.to_state NOT IN ('paused', 'needs_human', 'provider_accepted'))
+       AND operation_transition.to_state NOT IN ('paused', 'needs_human', 'provider_accepted', 'failed'))
      OR (jsonb_exists(operation_transition.changes, 'idempotent_resend')
        AND (NOT resend OR jsonb_typeof(operation_transition.changes -> 'idempotent_resend') IS DISTINCT FROM 'boolean'))
      OR (jsonb_exists(operation_transition.changes, 'unverified_horizon_days')
@@ -1763,7 +1831,7 @@ BEGIN
         WHEN operation_transition.to_state = 'blocked_reconnect' THEN CASE operation_transition.from_state
           WHEN 'claimed' THEN 'pending' WHEN 'processing' THEN 'pending' WHEN 'provider_accepted' THEN 'provider_accepted'
           ELSE 'unknown_external_state' END
-        WHEN operation_transition.to_state IN ('paused', 'needs_human', 'provider_accepted')
+        WHEN operation_transition.to_state IN ('paused', 'needs_human', 'provider_accepted', 'failed')
           THEN operation_transition.changes ->> 'reason_code' END,
       blocked_since = CASE WHEN operation_transition.to_state = 'blocked_reconnect' THEN clock_timestamp() END,
       lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL,
@@ -2732,6 +2800,8 @@ CASE state
     WHEN 'provider_accepted'::text THEN ((reason_code IS NULL) OR (reason_code = 'awaiting_user_action'::text))
     WHEN 'needs_human'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['past_due_after_reconnect'::text, 'awaiting_user_timeout'::text, 'media_unreachable'::text, 'no_remote_id'::text, 'credential_unavailable'::text])))
     WHEN 'cancelled'::text THEN ((reason_code IS NULL) OR (reason_code = ANY (ARRAY['policy'::text, 'workspace_deleted'::text, 'already_published'::text])))
+    WHEN 'failed'::text THEN ((reason_code IS NULL) OR (reason_code = 'media_rejected'::text))
+    WHEN 'missed'::text THEN ((reason_code IS NULL) OR (reason_code = 'media_copy_failed'::text))
     ELSE (reason_code IS NULL)
 END),
     CONSTRAINT operations_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'claimed'::text, 'processing'::text, 'dispatching'::text, 'provider_accepted'::text, 'retry_wait'::text, 'paused'::text, 'blocked_reconnect'::text, 'unknown_external_state'::text, 'reconciling'::text, 'needs_human'::text, 'unverified'::text, 'published'::text, 'failed'::text, 'cancelled'::text, 'missed'::text, 'superseded_after_unknown_outcome'::text]))),
@@ -2759,7 +2829,7 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
     s.presence,
     s.published_at,
         CASE
-            WHEN ((s.schedule_state = 'scheduled'::text) AND app.media_held(s.workspace_id, s.frozen_version_id)) THEN 'held_media'::text
+            WHEN ((s.schedule_state = 'scheduled'::text) AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)) THEN 'held_media'::text
             WHEN ((s.schedule_state = 'scheduled'::text) AND (EXISTS ( SELECT 1
                FROM app.queues q
               WHERE ((q.workspace_id = p.workspace_id) AND (q.id = p.queue_id) AND (q.paused_at IS NOT NULL))))) THEN 'held_queue_paused'::text
@@ -3168,6 +3238,14 @@ REVOKE ALL ON FUNCTION app.ledger_settled_guard() FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.ledger_skip(p_ws uuid, p_op uuid, p_state text, p_token bigint) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.ledger_window_start(p_ws uuid, p_variant uuid, p_due timestamp with time zone, p_publish_now boolean) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.sent_profile(snapshot jsonb, channel uuid, locale text, media text) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.copy_failed(p_ws uuid, p_variant uuid, p_version uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) TO shoutory_app;
+GRANT ALL ON FUNCTION app.variant_held(p_ws uuid, p_variant uuid, p_version uuid) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.ledger_state_counts() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.ledger_state_counts() TO shoutory_app;

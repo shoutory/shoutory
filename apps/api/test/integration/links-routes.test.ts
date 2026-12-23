@@ -87,11 +87,13 @@ const ENDPOINT = "https://sho.example.test/v1/shorten";
 const LONG_URL = "https://news.example.test/articles/2026/12/a-very-long-article-title?ref=home";
 const SHORT_URL = "https://sho.example.test/ab12";
 const jsonBody = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
-const shortened = (link = SHORT_URL): EgressResponse => ({
-  status: 200,
+const linkAnswer = (status: number, body: Uint8Array): EgressResponse => ({
+  status,
   headers: { "content-type": "application/json" },
-  body: jsonBody({ link }),
+  body,
+  url: "https://sho.example.test/v1/shorten",
 });
+const shortened = (link = SHORT_URL): EgressResponse => linkAnswer(200, jsonBody({ link }));
 
 const calls: EgressRequest[] = [];
 const happy = async (): Promise<EgressResponse> => shortened();
@@ -340,19 +342,12 @@ describe("the key never leaves the server", () => {
     const take = async (answer: Response) => void answers.push(await answer.text());
     await take(await configure());
     await take(await send(user("owner"), "GET", CONFIG(ws)));
-    reply = async (request) => ({
-      status: 500,
-      headers: { "content-type": "application/json" },
-      body: jsonBody({ echoed: request.headers, sent: String(request.body) }),
-    });
+    reply = async (request) =>
+      linkAnswer(500, jsonBody({ echoed: request.headers, sent: String(request.body) }));
     await take(await send(user("owner"), "POST", `${CONFIG(ws)}/test`, {}));
     const planted = await plantPost();
     await take(await schedule(planted.post));
-    reply = async (request) => ({
-      status: 200,
-      headers: { "content-type": "application/json" },
-      body: jsonBody({ link: SHORT_URL, echoed: request.headers }),
-    });
+    reply = async (request) => linkAnswer(200, jsonBody({ link: SHORT_URL, echoed: request.headers }));
     const second = await plantPost();
     await take(await schedule(second.post));
     await take(await send(user("owner"), "PUT", CONFIG(ws), { endpoint: ENDPOINT, key: `${KEY_CANARY}-b` }));
@@ -431,10 +426,7 @@ describe("the shortener is reached only through the egress policy", () => {
 
 describe("a shortener that fails never blocks a post", () => {
   it.each([
-    [
-      "answers 500",
-      async (): Promise<EgressResponse> => ({ status: 500, headers: {}, body: new Uint8Array() }),
-    ],
+    ["answers 500", async (): Promise<EgressResponse> => linkAnswer(500, new Uint8Array())],
     [
       "times out",
       async (): Promise<EgressResponse> => {
@@ -443,7 +435,7 @@ describe("a shortener that fails never blocks a post", () => {
     ],
     [
       "answers with no link at the path",
-      async (): Promise<EgressResponse> => ({ status: 200, headers: {}, body: jsonBody({ nope: 1 }) }),
+      async (): Promise<EgressResponse> => linkAnswer(200, jsonBody({ nope: 1 })),
     ],
   ])(
     "a shortener that %s keeps the long URL, writes no row and the post schedules with a warning",
@@ -653,7 +645,7 @@ describe("every way of scheduling shortens the same way", () => {
     "%s: a failing shortener keeps the long link and answers with a warning",
     async (_name, act) => {
       await configure();
-      reply = async () => ({ status: 500, headers: {}, body: new Uint8Array() });
+      reply = async () => linkAnswer(500, new Uint8Array());
       const planted = await plantPost();
       const answered = await act(planted.post);
       expect(answered.status, await answered.clone().text()).toBeLessThan(300);

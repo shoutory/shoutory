@@ -1,6 +1,7 @@
 import type { SealedSecret } from "@shoutory/core/crypto";
 import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
 import { isPolicyRefusal } from "@shoutory/provider-sdk/egress/errors";
+import type { FormBody } from "@shoutory/provider-sdk/multipart";
 import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 
@@ -23,7 +24,7 @@ export interface Call {
   readonly method: string;
   readonly kind: Kind;
   readonly json?: Readonly<Record<string, unknown>>;
-  readonly form?: FormData;
+  readonly form?: FormBody;
 }
 
 export type Reply =
@@ -230,14 +231,11 @@ export async function getMe(context: AdapterContext, token: SealedSecret): Promi
 
 export async function callApi(context: AdapterContext, token: SealedSecret, call: Call): Promise<Reply> {
   const url = `https://api.telegram.org/bot${token.expose()}/${call.method}`;
-  const init: RequestInit =
-    call.form === undefined
-      ? {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(call.json ?? {}),
-        }
-      : { method: "POST", body: call.form };
+  const init: RequestInit = {
+    method: "POST",
+    headers: { "content-type": call.form?.contentType ?? "application/json" },
+    body: (call.form?.bytes as Uint8Array<ArrayBuffer> | undefined) ?? JSON.stringify(call.json ?? {}),
+  };
   try {
     const response = await context.fetch(url, init);
     const body = await answerJson(response);

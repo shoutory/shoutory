@@ -3,6 +3,7 @@ import { isImageType, isVideoType } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
+import { storedLimitsOf } from "../../channels/stored-limits.js";
 import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../define-route.js";
 import { boundSearch, foldedMatch, pageAnswer, pageQuery, printable, searchText } from "../input.js";
@@ -43,7 +44,9 @@ const metadataBody = z
   })
   .refine((body) => Object.keys(body).length > 0, { message: "nothing to change" });
 
-const derivativeParams = z.strictObject({ ...mediaParams.shape, profile: z.enum(["thumb", "stripped"]) });
+/** A copy that may be asked for by name: the thumbnail, the plain copy, or one fitted to a channel's limits. */
+export const servedProfile = z.union([z.enum(["thumb", "stripped"]), z.string().regex(/^fit-\d+-\d+$/)]);
+const derivativeParams = z.strictObject({ ...mediaParams.shape, profile: servedProfile });
 
 export async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof listQuery>) {
   await boundSearch(tx, query.q);
@@ -144,7 +147,7 @@ function registerList(app: App): void {
 }
 
 // A stripped copy keeps the type of its original only when that is a media type; a thumbnail is always WebP.
-export const typeOf = (profile: "thumb" | "stripped", mime: string | null) => {
+export const typeOf = (profile: string, mime: string | null) => {
   if (profile === "thumb") return "image/webp";
   return mime !== null && (isImageType(mime) || isVideoType(mime)) ? mime : "application/octet-stream";
 };
@@ -250,9 +253,11 @@ async function fitOf(
      ORDER BY id LIMIT $3`,
     [workspaceId, page.cursor ?? null, page.limit],
   );
+  const ids = channels.rows.map((channel) => channel.id);
+  const stored = await storedLimitsOf(tx, workspaceId, ids);
   return channels.rows.map((channel) => ({
     channel_id: channel.id,
-    ...channelFit(medium, providers, channel.provider_id),
+    ...channelFit(medium, providers, channel.provider_id, stored.get(channel.id)),
   }));
 }
 

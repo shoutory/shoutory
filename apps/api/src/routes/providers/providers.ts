@@ -6,8 +6,8 @@ import { type App, defineRoute } from "../define-route.js";
 
 // The answers are allowlists: nothing of a manifest's scopes, hosts, limit sources or quotas, and nothing of the adapter,
 // leaves the server. The workspace answer carries what the composer needs to count and check text and media: the
-// capabilities, the counting rule, three limits as plain numbers (a limit the manifest lacks is left out) and the
-// follow-up roles.
+// capabilities, the counting rule, the limits as plain numbers (a limit the manifest lacks is left out), the follow-up
+// roles and whether a follow-up is a reply or a message of its own.
 
 type Providers = Readonly<Record<string, HealthProvider>>;
 
@@ -21,9 +21,17 @@ const needsInstanceHost = ({ manifest }: HealthProvider) => manifest.egressHostS
 // Accounts on servers a person names are found from the account typed, not from a host.
 const needsLoginHint = ({ manifest }: HealthProvider) => manifest.egressHostSource === "open";
 
-export function composerLimits({ manifest }: HealthProvider) {
-  const { textLength, textBytes, mediaMaxCount, hashtagMaxCount } = manifest.limits;
+export function composerLimits({ manifest }: Pick<HealthProvider, "manifest">) {
+  const { textLength, textBytes, mediaMaxCount, hashtagMaxCount, captionLength, altTextLength } =
+    manifest.limits;
+  const { videoMaxCount, mediaMaxCountWithVideo, mediaMaxCountWithAnimation } = manifest.limits;
   return {
+    ...(videoMaxCount && { video_max_count: videoMaxCount.value }),
+    ...(mediaMaxCountWithVideo && { media_max_count_with_video: mediaMaxCountWithVideo.value }),
+    ...(mediaMaxCountWithAnimation && { media_max_count_with_animation: mediaMaxCountWithAnimation.value }),
+    ...(captionLength && { caption_length: captionLength.value }),
+    // Zero says the network carries no alt text.
+    ...(altTextLength && { alt_length: altTextLength.value }),
     ...(textLength && { text_length: textLength.value }),
     ...(textBytes && { text_bytes: textBytes.value }),
     ...(mediaMaxCount && { media_max_count: mediaMaxCount.value }),
@@ -99,8 +107,12 @@ export function registerProviders(app: App, providers: Providers, publicOrigin: 
         counting: provider.manifest.counting,
         limits: composerLimits(provider),
         follow_up_roles: provider.manifest.followUpRoles,
+        follow_ups_are_messages: provider.manifest.followUpsAreMessages === true,
         mention_syntax: provider.manifest.mentionSyntax?.template ?? null,
         settings: declaredSettings(provider),
+        settings_in_text_limit: provider.manifest.settingsInTextLimit ?? [],
+        warning_setting: provider.manifest.warningSetting ?? null,
+        sensitive_setting: provider.manifest.sensitiveSetting ?? null,
       })),
   });
   defineRoute(app, {

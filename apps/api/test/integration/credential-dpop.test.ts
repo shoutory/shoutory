@@ -144,6 +144,7 @@ describe("the key and issuer a token is bound to", () => {
       workspace,
       channel,
       watching,
+      {},
     );
     expect(inspected[0]?.providerAccountId).toBe(accountId);
     expect(JSON.parse(inspected[0]?.dpopKey?.expose() ?? "null")).toEqual(KEY);

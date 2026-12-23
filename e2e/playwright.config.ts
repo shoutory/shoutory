@@ -47,6 +47,7 @@ const JOURNEYS_A = [
   "client-approval-journey.spec.ts",
 ];
 const JOURNEYS_B = [
+  "composer-preview-journey.spec.ts",
   "evergreen-journey.spec.ts",
   "feed-journey.spec.ts",
   "import-journey.spec.ts",

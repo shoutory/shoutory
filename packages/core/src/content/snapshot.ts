@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { type Draft, jsonbBytes, targetOf } from "./document.js";
+import { cardSchema, type Draft, jsonbBytes, targetOf } from "./document.js";
 
 // The hash is taken over canonical JSON and never from the `jsonb` text, which reorders keys.
 
@@ -17,6 +17,10 @@ const resolvedSchema = z.strictObject({
       // text, and every follow-up part in the draft's order. Absent, the draft text is what is sent.
       text: z.string().optional(),
       parts: z.array(z.strictObject({ text: z.string() })).optional(),
+      // The files sent as a smaller copy made for this channel, by media id. Absent, every file goes as it is.
+      fit: z.record(z.guid(), z.string().regex(/^fit-\d+-\d+$/)).optional(),
+      // The link card as approved, where the variant has one.
+      card: cardSchema.optional(),
     }),
   ),
   media: z.record(z.guid(), z.string().regex(/^[0-9a-f]{64}$/)),

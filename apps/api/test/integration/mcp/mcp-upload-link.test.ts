@@ -78,6 +78,23 @@ const outcome = async (answer: Response) => ({
   code: ((await answer.clone().json()) as { error?: { code?: string } }).error?.code,
 });
 
+describe("create_upload_link for a HEIC photo", () => {
+  it.each([
+    ["photo.png", "image/heic"],
+    ["photo.HEIC", "image/jpeg"],
+  ])("refuses %s of type %s and says what to send", async (filename, content_type) => {
+    const answer = await call(w, writer, "create_upload_link", {
+      workspace_id: w.ws,
+      filename,
+      content_type,
+      size_bytes: 10,
+    });
+    expect(answer.data).toBeUndefined();
+    expect(answer.body).toContain("HEIC");
+    expect(answer.body).toContain("JPEG");
+  });
+});
+
 describe("create_upload_link", () => {
   it("answers {media_id, upload_url, expires_at, method} with a PUT link of 15 minutes under this server", async () => {
     const made = await link(10);

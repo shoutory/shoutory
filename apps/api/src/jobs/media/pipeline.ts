@@ -17,12 +17,14 @@ import {
 import { type StorageDriver, StorageError } from "@shoutory/core/storage";
 import { type TenantTx, withTenant } from "@shoutory/db/context";
 import type { AppPool } from "@shoutory/db/pool";
+import { z } from "zod";
 import type { Logger } from "../../logging/logger.js";
 import { sniffStored } from "../../storage/sniff.js";
+import type { OutboxHandlers } from "../outbox-relay.js";
 import { FAMILY_OF, runProbe, runRemux } from "./probe-run.js";
 import type { Scan } from "./scan.js";
 import { scratchFor } from "./scratch.js";
-import { runSharpChild } from "./sharp-run.js";
+import { runFitChild, runSharpChild } from "./sharp-run.js";
 
 // Every step is safe to run again: the state of the asset and of its derivatives says where a crashed run stopped, and
 // what it already wrote is never overwritten.
@@ -39,7 +41,9 @@ export interface PipelineDeps {
 }
 
 const PROFILES = ["stripped", "thumb"] as const;
-type Profile = (typeof PROFILES)[number];
+type Profile = (typeof PROFILES)[number] | `fit-${string}`;
+// The byte limit and the longest side of a fitted copy.
+const FIT_PROFILE = /^fit-(\d+)-(\d+)$/;
 
 interface Asset {
   state: string;
@@ -116,6 +120,24 @@ function hashedFile(path: string, signal: AbortSignal | undefined) {
   };
 }
 
+// The state of a derivative's row, which is made `pending` when there is none.
+async function openDerivative(job: Job, ws: string, id: string, profile: Profile): Promise<string> {
+  const known = (
+    await sql<{ state: string }>(
+      job,
+      "SELECT state FROM app.media_derivatives WHERE workspace_id = $1 AND media_id = $2 AND profile = $3",
+      [ws, id, profile],
+    )
+  ).rows[0];
+  if (known !== undefined) return known.state;
+  await sql(job, "SELECT app.media_derivative_put($1, $2, $3, 'pending', NULL, NULL, NULL)", [
+    ws,
+    id,
+    profile,
+  ]);
+  return "pending";
+}
+
 async function putDerivative(
   deps: PipelineDeps,
   job: Job,
@@ -126,20 +148,7 @@ async function putDerivative(
   original: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const known = (
-    await sql<{ state: string }>(
-      job,
-      "SELECT state FROM app.media_derivatives WHERE workspace_id = $1 AND media_id = $2 AND profile = $3",
-      [ws, id, profile],
-    )
-  ).rows[0];
-  if (known?.state === "ready") return;
-  if (known === undefined)
-    await sql(job, "SELECT app.media_derivative_put($1, $2, $3, 'pending', NULL, NULL, NULL)", [
-      ws,
-      id,
-      profile,
-    ]);
+  if ((await openDerivative(job, ws, id, profile)) === "ready") return;
   const key = keyOf(original, profile);
   const file = hashedFile(path, signal);
   let written: { digest: string; size: number };
@@ -241,7 +250,13 @@ function derive(
 type Verdict =
   | {
       ok: true;
-      facts: { width: number; height: number; mime: string; duration_ms?: number; codec?: { name: string } };
+      facts: {
+        width: number;
+        height: number;
+        mime: string;
+        duration_ms?: number;
+        codec?: { name: string } | { animated: true };
+      };
     }
   | { ok: false; reason: RejectReason };
 
@@ -307,7 +322,11 @@ async function judge(
   const derived = await derive(deps, job, ws, id, asset, scanned, signal);
   if (!derived.ok) return derived;
   if (derived.mime !== sniffed) return { ok: false, reason: "type_mismatch" };
-  return { ok: true, facts: { width: derived.width, height: derived.height, mime: derived.mime } };
+  const { width, height, mime, frames } = derived;
+  return {
+    ok: true,
+    facts: { width, height, mime, ...(frames > 1 ? { codec: { animated: true as const } } : {}) },
+  };
 }
 
 // An asset that is not `uploaded`, `scanning` or `processing` is left as it is, so a repeated or late call changes
@@ -322,6 +341,76 @@ export async function processAsset(
   await unlessLost(advanceAsset(deps, job, workspaceId, mediaId, signal));
 }
 
+interface Fit {
+  readonly profile: `fit-${string}`;
+  readonly maxBytes: number;
+  readonly maxEdge: number;
+}
+
+/**
+ * Makes the smaller copy a fit profile names, from the original of a ready asset. A copy that cannot be brought inside
+ * its limits is noted as failed, and no other file stands in for it.
+ */
+export async function fitAsset(
+  deps: PipelineDeps,
+  workspaceId: string,
+  mediaId: string,
+  profile: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const [, maxBytes, maxEdge] = FIT_PROFILE.exec(profile) ?? [];
+  if (maxBytes === undefined) throw new Error("not a fit profile");
+  const job = jobOf(deps, workspaceId);
+  const asset = await readAsset(job, workspaceId, mediaId);
+  if (asset?.state !== "ready") return;
+  const fit: Fit = {
+    profile: profile as Fit["profile"],
+    maxBytes: Number(maxBytes),
+    maxEdge: Number(maxEdge),
+  };
+  await unlessLost(makeFit(deps, job, workspaceId, mediaId, asset, fit, signal));
+}
+
+async function makeFit(
+  deps: PipelineDeps,
+  job: Job,
+  ws: string,
+  id: string,
+  asset: Asset,
+  { profile, maxBytes, maxEdge }: Fit,
+  signal?: AbortSignal,
+): Promise<void> {
+  // A copy that is ready or failed stays so: the same original and limits give the same answer.
+  if ((await openDerivative(job, ws, id, profile)) !== "pending") return;
+  const made = await withOriginal(deps, ws, id, asset, undefined, signal, async (inputPath, outputDir) => {
+    const aborts = signal ? { signal } : {};
+    const result = await runFitChild({ inputPath, outputDir, maxBytes, maxEdge, ...aborts });
+    if (result.ok) await putDerivative(deps, job, ws, id, profile, result.path, asset.object_key, signal);
+    return result;
+  });
+  if (!made.ok) await noteFailedFit(job, ws, id, profile, made.reason);
+}
+
+const noteFailedFit = (job: Job, ws: string, id: string, profile: string, why: string) =>
+  sql(job, "SELECT app.media_derivative_put($1, $2, $3, 'failed', NULL, NULL, $4)", [ws, id, profile, why]);
+
+/** Notes a copy as failed when its runs are spent. One that is ready or already failed is left as it is. */
+async function failFit(
+  deps: PipelineDeps,
+  workspaceId: string,
+  mediaId: string,
+  profile: string,
+): Promise<void> {
+  const job = jobOf(deps, workspaceId);
+  if ((await readAsset(job, workspaceId, mediaId))?.state !== "ready") return;
+  await unlessLost(
+    (async () => {
+      if ((await openDerivative(job, workspaceId, mediaId, profile as Profile)) !== "pending") return;
+      await noteFailedFit(job, workspaceId, mediaId, profile, "processing_failed");
+    })(),
+  );
+}
+
 // An `uploaded` asset goes through `processing`: the move table has no direct `uploaded` to `rejected`.
 export async function failAsset(deps: PipelineDeps, workspaceId: string, mediaId: string): Promise<void> {
   const job = jobOf(deps, workspaceId);
@@ -334,6 +423,20 @@ export async function failAsset(deps: PipelineDeps, workspaceId: string, mediaId
       await advance(job, workspaceId, mediaId, from, "rejected", "processing_failed");
     })(),
   );
+}
+
+// As for an upload, the claims are the retries, and the one after the last ends the copy as failed: a post that waits
+// for it must not wait for ever.
+const MAX_FIT_CLAIMS = 3;
+const fitPayload = z.object({ media_id: z.guid(), profile: z.string().regex(/^fit-\d+-\d+$/) });
+
+export function mediaFitHandler(deps: PipelineDeps): OutboxHandlers[string] {
+  return async (event, signal) => {
+    const { media_id: mediaId, profile } = fitPayload.parse(event.payload);
+    if (event.workspaceId === null) throw new Error("a media.fit event names no workspace");
+    if (event.attempts > MAX_FIT_CLAIMS) await failFit(deps, event.workspaceId, mediaId, profile);
+    else await fitAsset(deps, event.workspaceId, mediaId, profile, signal);
+  };
 }
 
 function jobOf(deps: PipelineDeps, workspaceId: string): Job {

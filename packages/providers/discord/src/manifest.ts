@@ -11,7 +11,7 @@ export const discordManifest = manifestSchema.parse({
   lifecycle: "beta",
   auth: { method: "webhook_url" },
   scopes: [],
-  capabilities: ["text", "image", "edit", "delete"],
+  capabilities: ["text", "image", "video", "edit", "delete", "thread"],
   // A send has no id to look for after a lost answer, so an unknown outcome is never sent again.
   readBackMode: "E",
   idempotency: { mechanism: "none", keyWindowSeconds: 0, resendAfterUnknown: "read_back_only" },
@@ -21,11 +21,14 @@ export const discordManifest = manifestSchema.parse({
   actionWindows: {},
   // Other hosts join after a live check (the first two are the ones the docs name).
   egressHosts: ["discord.com", "discordapp.com"],
-  followUpRoles: [],
-  // VERIFY: the files travel in the commit request, so a 25 MiB commit is bounded by `callTimeoutSeconds` and its lease
-  // (the ledger applies the upload timeout to the prepare step only); 120 seconds allows about 0.2 MiB per second.
+  // A webhook cannot reply (docs.discord.com/developers/resources/webhook, read 2026-12-23): a part is a follow-up
+  // message in the same channel, and there is no first comment apart from it.
+  followUpRoles: ["thread_reply"],
+  followUpsAreMessages: true,
+  // The files travel in the commit request, which gets the most a stopping worker can wait for: 100 seconds allows
+  // about 0.25 MiB per second for a 25 MiB request.
   leaseSeconds: { prepare: 30, commit: 180, readBack: 30, edit: 60, delete: 60 },
-  callTimeoutSeconds: 120,
+  callTimeoutSeconds: 100,
   uploadTimeoutSeconds: 120,
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
@@ -52,7 +55,17 @@ export const discordManifest = manifestSchema.parse({
       source: "https://docs.discord.com/developers/reference",
       checked: CHECKED,
     },
+    // The same page: the upload limit applies to each file, whatever its type.
+    videoMaxBytes: {
+      value: 20_971_520,
+      source: "https://docs.discord.com/developers/reference",
+      checked: "2026-12-23",
+    },
+    // VERIFY: no page read states a file count; ten is Discord's known limit until a live check shows it.
+    mediaMaxCount: { value: 10, source: MESSAGE_DOCS, checked: "2026-12-23" },
+    videoMaxCount: { value: 1, source: MESSAGE_DOCS, checked: "2026-12-23" },
     // VERIFY: stated for create-message; an execute-webhook request is assumed to share it until a live check.
     requestMaxBytes: { value: 26_214_400, source: MESSAGE_DOCS, checked: CHECKED },
+    altTextLength: { value: 1024, source: MESSAGE_DOCS, checked: "2026-12-23" },
   },
 });

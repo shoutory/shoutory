@@ -1,15 +1,17 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { jsonbBytes } from "@shoutory/core/content";
 import { snapshotHash } from "@shoutory/core/content/snapshot";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { withScope } from "@shoutory/db/context/scope";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { snapshotOf } from "@shoutory/provider-sdk/snapshot";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readWorkspaceContext } from "../../src/context/workspace-context.js";
 import { collectMedia } from "../../src/jobs/media/gc.js";
 import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
@@ -17,6 +19,7 @@ import { leaks } from "../support/canary.js";
 import {
   addWorkspaceMember,
   seedChannel,
+  seedLimits,
   seedOrganization,
   seedWorkspace,
   signedUser,
@@ -28,7 +31,7 @@ const DEFAULTS = { max_length: 280, sensitive: false, tag: "x", note: "" };
 // The channel takes video too, within 10 MB, one minute and 2 MP (the image limits are the fixture's own).
 const manifest = manifestSchema.parse({
   ...fixtureOAuthManifest,
-  capabilities: [...fixtureOAuthManifest.capabilities, "video"],
+  capabilities: [...fixtureOAuthManifest.capabilities, "video", "link_card"],
   limits: {
     ...fixtureOAuthManifest.limits,
     videoMaxBytes: { ...fixtureOAuthManifest.limits.imageMaxBytes, value: 10_000_000 },
@@ -38,7 +41,7 @@ const manifest = manifestSchema.parse({
   providerDefault: DEFAULTS,
   settingsAllowed: { tag: ["x", "y"] },
 });
-const DIGEST = snapshotOf(manifest, new Date(0)).manifestDigest;
+const DIGEST = snapshotOf(manifest, new Date(0)).settingsDigest;
 const SEATS = ["owner", "admin", "editor", "approver", "viewer"] as const;
 let fx: Fixture;
 let ws: string;
@@ -51,6 +54,9 @@ const user = (name: string): User => {
 };
 // A provider that declares no capability at all yet (one whose publishing has not shipped): nothing can be scheduled on it.
 const bareManifest: typeof manifest = { ...manifest, id: "fixture_bare", capabilities: [] };
+// The same network run on a server of the channel's own, which states its limits.
+const { egressHosts: _, ...hosted } = manifest;
+const onInstance = { ...hosted, id: "fixture_instance", egressHostSource: "channel" as const };
 let c1: string;
 let cOther: string;
 let cBare: string;
@@ -124,6 +130,10 @@ beforeAll(async () => {
         fixture_bare: {
           adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
           manifest: bareManifest,
+        },
+        fixture_instance: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+          manifest: onInstance,
         },
       },
       fetch,
@@ -735,25 +745,46 @@ const fitRows = async (answer: Response) =>
 // The fixture manifest allows 5 MiB and 25 MP for an image; the channel takes a video within 10 MB and one minute. A
 // medium ready and valid at upload but outside a channel's rule is refused at save, not at publish, and the fit route
 // gives the same verdict before it is attached.
+const video = (bytes: number, durationMs: number) =>
+  plantMedia(ws, "ready", { width: 1280, height: 720, bytes, video: { durationMs } });
 describe("the fit of one medium matches the verdict of a save", () => {
-  const video = (bytes: number, durationMs: number) =>
-    plantMedia(ws, "ready", { width: 1280, height: 720, bytes, video: { durationMs } });
   it.each([
-    ["an image over imageMaxBytes", () => plantMedia(ws, "ready", { bytes: 5_242_881 }), "too_large"],
+    [
+      "a moving image over imageMaxBytes",
+      () => plantMedia(ws, "ready", { mime: "image/gif", bytes: 5_242_881 }),
+      "too_large",
+    ],
+    [
+      "a still one, which goes as a smaller copy",
+      () => plantMedia(ws, "ready", { bytes: 5_242_881 }),
+      undefined,
+      { ok: true, fitted: true },
+    ],
     [
       "an image of a type no channel takes",
       () => plantMedia(ws, "ready", { mime: "image/tiff" }),
       "unsupported_type",
     ],
     [
-      "an image over imageMaxPixels",
-      () => plantMedia(ws, "ready", { width: 5001, height: 5000 }),
+      "a moving image over imageMaxPixels",
+      () => plantMedia(ws, "ready", { mime: "image/gif", width: 5001, height: 5000 }),
       "pixel_limit",
+    ],
+    [
+      "a still one over it",
+      () => plantMedia(ws, "ready", { width: 5001, height: 5000 }),
+      undefined,
+      { ok: true, fitted: true },
     ],
     ["a video whose copy is over videoMaxBytes", () => video(10_000_001, 12_000), "too_large"],
     ["a video over videoMaxDurationMs", () => video(2_000_000, 60_001), "too_long"],
-    ["a video whose copy fits, though its original does not", () => video(2_000_000, 12_000), undefined],
-  ])("%s", async (_name, plant, rule) => {
+    [
+      "a video whose copy fits, though its original does not",
+      () => video(2_000_000, 12_000),
+      undefined,
+      { ok: true },
+    ],
+  ])("%s", async (_name, plant, rule, goes?: object) => {
     const id = await plant();
     const saved = await call(user("editor"), "POST", base(ws), attach(id));
     const fit = (await fitRows(await fitOf(ws, id))).find((row) => row.channel_id === c1);
@@ -762,8 +793,16 @@ describe("the fit of one medium matches the verdict of a save", () => {
       expect(fit).toEqual({ channel_id: c1, ok: false, reason: rule });
     } else {
       expect(saved.status).toBe(201);
-      expect(fit).toEqual({ channel_id: c1, ok: true });
+      expect(fit).toEqual({ channel_id: c1, ...goes });
     }
+  });
+
+  it("says a picture over the size goes as a smaller copy, and nothing of one that fits", async () => {
+    const large = await plantMedia(ws, "ready", { bytes: 5_242_881 });
+    const at = async (id: string) =>
+      (await fitRows(await fitOf(ws, id))).find((row) => row.channel_id === c1);
+    expect(await at(large)).toEqual({ channel_id: c1, ok: true, fitted: true });
+    expect(await at(media.ready)).toEqual({ channel_id: c1, ok: true });
   });
 });
 
@@ -1004,6 +1043,227 @@ describe("what a create stores", () => {
     expect(resolved.manifestDigest).toEqual({ [c1]: DIGEST });
     expect(row.snapshot_hash.toString("hex")).toBe(snapshotHash(row.snapshot).toString("hex"));
   });
+
+  it("a picture over the channel's size is recorded with the copy it goes as, and only that one", async () => {
+    const large = await plantMedia(ws, "ready", { bytes: 5_242_881 });
+    const answer = await call(user("editor"), "POST", base(ws), attach(media.ready, large));
+    const stored = await fx.admin(
+      async (client) =>
+        await client.query("SELECT snapshot FROM app.post_versions WHERE post_id = $1", [
+          (await dataOf(answer)).id,
+        ]),
+    );
+    expect(stored.rows[0].snapshot.resolved.variants[0].fit).toEqual({ [large]: "fit-5242880-400" });
+  });
+});
+
+// The copy a save of this picture names, in the state the pipeline left it.
+const plantCopyRow = (media: string, state: "pending" | "failed") =>
+  fx.admin((client) =>
+    client.query(
+      `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, error)
+       VALUES ($1::uuid, $2::uuid, 'fit-5242880-400', 'ws/' || $1::text || '/' || $2::text || '/1/fit-5242880-400', $3::text,
+         CASE WHEN $3::text = 'failed' THEN 'too_large' END)
+       ON CONFLICT (workspace_id, media_id, profile) DO UPDATE SET state = excluded.state, error = excluded.error`,
+      [ws, media, state],
+    ),
+  );
+const withCopy = async (state: "pending" | "failed") => {
+  const large = await plantMedia(ws, "ready", { bytes: 5_242_881 });
+  const made = await dataOf(await call(user("editor"), "POST", base(ws), attach(large)));
+  await plantCopyRow(large, state);
+  return `${base(ws)}/${made.id}`;
+};
+const send = (url: string, action: "schedule" | "publish") =>
+  call(
+    user("owner"),
+    "POST",
+    `${url}/${action}`,
+    action === "schedule" ? { local_due: "2031-06-01T09:00" } : {},
+    { "idempotency-key": randomUUID() },
+  );
+
+describe("a post whose smaller copy could not be made", () => {
+  it.each(["schedule", "publish"] as const)(
+    "refuses %s with the reason the copy failed for",
+    async (action) => {
+      const answer = await send(await withCopy("failed"), action);
+      expect(await refusedDetails(answer)).toMatchObject([
+        422,
+        { reason: "media_unavailable", rule: "too_large" },
+      ]);
+    },
+  );
+
+  it("is scheduled while the copy is still being made", async () => {
+    expect((await send(await withCopy("pending"), "schedule")).status).toBeLessThan(300);
+  });
+});
+
+describe("a copy that failed is said before the time", () => {
+  const failCopies = () =>
+    fx.admin((client) =>
+      client.query(
+        `UPDATE app.media_derivatives SET state = 'failed', error = 'too_large'
+         WHERE workspace_id = $1 AND profile = 'fit-5242880-400'`,
+        [ws],
+      ),
+    );
+
+  it("names the file and the channel it cannot go to", async () => {
+    const url = await withCopy("failed");
+    const details = (await (await send(url, "schedule")).json()) as { error: { details: object } };
+    expect(details.error.details).toMatchObject({ channel_id: c1, media_id: expect.any(String) });
+  });
+
+  it("is judged invalid by validate, for that file and channel only", async () => {
+    const large = await plantMedia(ws, "ready", { bytes: 5_242_881 });
+    await withCopy("pending");
+    await plantCopyRow(large, "failed");
+    const judge = async (id: string) =>
+      (await dataOf(await call(user("editor"), "POST", `${base(ws)}/validate`, attach(id)))).channels;
+    expect(await judge(large)).toMatchObject([
+      { channel_id: c1, valid: false, issues: [{ code: "media_unavailable", media_id: large }] },
+    ]);
+    expect(await judge(media.ready)).toMatchObject([{ channel_id: c1, valid: true, issues: [] }]);
+  });
+
+  it("is marked on the channel of a post already scheduled, and on no draft", async () => {
+    const marked = async (url: string) =>
+      (
+        (await dataOf(await call(user("owner"), "GET", url))) as unknown as {
+          targets: { copy_failed?: boolean }[];
+        }
+      ).targets.map((target) => target.copy_failed ?? false);
+    const scheduled = await withCopy("pending");
+    await send(scheduled, "schedule");
+    expect(await marked(scheduled)).toEqual([false]);
+    await failCopies();
+    expect(await marked(scheduled)).toEqual([true]);
+    expect(await marked(await withCopy("failed"))).toEqual([false]);
+  });
+});
+
+const cardOf = (mediaId: string, change: object = {}) => ({
+  uri: "https://a.example/x",
+  title: "A title",
+  description: "About it",
+  image: { media_id: mediaId, sha256: createHash("sha256").update(mediaId).digest("hex") },
+  ...change,
+});
+const carded = (card?: object) => draftBody(variant(c1, card ? { card } : {}));
+const storedCard = async (post: string) =>
+  (
+    await fx.admin((client) =>
+      client.query(
+        `SELECT v.card, m.role, m.media_id, m.position::int AS position FROM app.post_variants v
+           LEFT JOIN app.post_media m ON m.variant_id = v.id WHERE v.post_id = $1`,
+        [post],
+      ),
+    )
+  ).rows;
+
+describe("a post with a link card", () => {
+  it("is stored with the card and holds its picture as the card's, not as a file of the post", async () => {
+    const image = await plantMedia(ws, "ready");
+    const answer = await call(user("editor"), "POST", base(ws), carded(cardOf(image)));
+    expect(answer.status).toBe(201);
+    expect(await storedCard((await dataOf(answer)).id as string)).toEqual([
+      { card: cardOf(image), role: "card", media_id: image, position: 0 },
+    ]);
+  });
+
+  it("is read back with its card and without the picture among the files", async () => {
+    const card = cardOf(await plantMedia(ws, "ready"));
+    const id = (await dataOf(await call(user("editor"), "POST", base(ws), carded(card)))).id as string;
+    const read = await dataOf(await call(user("editor"), "GET", `${base(ws)}/${id}`));
+    expect(read.variants).toMatchObject([{ card, media: [] }]);
+  });
+
+  it.each([
+    ["a digest that is not the file's", () => plantMedia(ws, "ready"), { sha256: "cd".repeat(32) }],
+    ["another workspace's file", () => plantMedia(other, "ready"), {}],
+    ["a file still processing", () => plantMedia(ws, "processing"), {}],
+  ])("is refused for %s", async (_name, plant, change) => {
+    const id = await plant();
+    const card = cardOf(id);
+    const answer = await call(
+      user("editor"),
+      "POST",
+      base(ws),
+      carded({ ...card, image: { ...card.image, ...change } }),
+    );
+    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable" }]);
+  });
+});
+
+describe("the picture of a link card, judged alike by a save and validate", () => {
+  it("sends a picture over the size a card takes as a smaller copy", async () => {
+    const image = await plantMedia(ws, "ready", { bytes: 1_000_001 });
+    const answer = await call(user("editor"), "POST", base(ws), carded(cardOf(image)));
+    expect(answer.status).toBe(201);
+    const post = (await dataOf(answer)).id;
+    const { rows } = await fx.admin((client) =>
+      client.query(
+        "SELECT snapshot -> 'resolved' -> 'variants' -> 0 -> 'fit' AS fit FROM app.post_versions WHERE post_id = $1",
+        [post],
+      ),
+    );
+    expect(rows[0]?.fit).toEqual({ [image]: "fit-1000000-400" });
+  });
+
+  it("is refused with a moving picture over the size a card takes", async () => {
+    const image = await plantMedia(ws, "ready", { mime: "image/gif", bytes: 1_000_001 });
+    const answer = await call(user("editor"), "POST", base(ws), carded(cardOf(image)));
+    expect(await refusedDetails(answer)).toEqual([422, { reason: "media_unavailable", rule: "too_large" }]);
+  });
+
+  it.each([
+    ["a digest that is not the file's", () => plantMedia(ws, "ready"), { sha256: "cd".repeat(32) }],
+    ["a file still processing", () => plantMedia(ws, "processing"), {}],
+    [
+      "a moving picture over the size",
+      () => plantMedia(ws, "ready", { mime: "image/gif", bytes: 1_000_001 }),
+      {},
+    ],
+  ])("is judged invalid by validate for %s", async (_name, plant, change) => {
+    const id = await plant();
+    const card = { ...cardOf(id), image: { ...cardOf(id).image, ...change } };
+    const answer = await call(user("editor"), "POST", `${base(ws)}/validate`, carded(card));
+    expect((await dataOf(answer)).channels).toMatchObject([
+      { valid: false, issues: [{ code: "media_unavailable", media_id: id }] },
+    ]);
+  });
+});
+
+describe("a change of a card after scheduling", () => {
+  // A change of the card is a change of what was scheduled; saving the same thing again is none.
+  it.each([
+    ["the same card", true, {}, false],
+    ["another title", true, { title: "Another" }, true],
+    ["a post from before cards, saved as it was", false, {}, false],
+  ])("after scheduling, %s", async (_name, hasCard, change, pending) => {
+    const image = await plantMedia(ws, "ready");
+    const made = await dataOf(
+      await call(user("editor"), "POST", base(ws), carded(hasCard ? cardOf(image) : undefined)),
+    );
+    const url = `${base(ws)}/${made.id}`;
+    const scheduled = await dataOf(
+      await call(
+        user("owner"),
+        "POST",
+        `${url}/schedule`,
+        { local_due: "2031-06-01T09:00" },
+        {
+          "idempotency-key": randomUUID(),
+        },
+      ),
+    );
+    const version = (scheduled.version_id ?? made.version_id) as string;
+    const next = carded(hasCard ? cardOf(image, change) : undefined);
+    const saved = await dataOf(await call(user("editor"), "PATCH", url, next, match(version)));
+    expect((saved.pending_changes as string[]).length).toBe(pending ? 1 : 0);
+  });
 });
 
 describe("the versions of a post", () => {
@@ -1085,6 +1345,184 @@ describe("the autosave limit", () => {
     } finally {
       await forget();
     }
+  });
+});
+
+const long = (channel: string) => draftBody(variant(channel, { text: "x".repeat(11) }));
+const verdictFor = async (who: User, workspace: string, channel: string) => {
+  const answer = await call(who, "POST", `${base(workspace)}/validate`, long(channel));
+  return (await dataOf(answer)).valid;
+};
+const listed = async (who: User, workspace: string, channel: string) => {
+  const answer = await call(who, "GET", `/api/v1/workspaces/${workspace}/channels`);
+  const rows = ((await answer.json()) as { data: { id: string; limits?: { text_length?: number } }[] }).data;
+  return rows.find((row) => row.id === channel)?.limits?.text_length;
+};
+const inContext = async () => {
+  const read = await withScope(
+    fx.db.pool("app"),
+    user("owner").id,
+    { target: ws, write: false, permission: "posts.view" },
+    (tx, scope) =>
+      readWorkspaceContext(tx, scope, new Date(), new Set(["channels"]), {
+        fixture_instance: { manifest: onInstance },
+        fixture_oauth: { manifest },
+      }),
+  );
+  if (!read.ok) throw new Error(`refused: ${read.denial}`);
+  return new Map(read.value.channels?.map((one) => [one.id, one.limits.textLength]));
+};
+
+/** A ready WebP the pipeline saw move. */
+async function plantMoving(): Promise<string> {
+  const id = await plantMedia(ws, "ready", { mime: "image/webp" });
+  await fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(`UPDATE app.media_assets SET codec_facts = '{"animated": true}' WHERE id = $1`, [id]);
+    await client.query("COMMIT");
+  });
+  return id;
+}
+
+describe("a picture that moves", () => {
+  it("is held to the limit of a moving file, a still one is not", async () => {
+    const channel = await seedChannel(fx, ws, "connected", "limits-moving", "fixture_instance");
+    await seedLimits(fx, ws, channel, { animatedMaxBytes: 500 });
+    const still = await plantMedia(ws, "ready", { mime: "image/webp" });
+    const moving = await plantMoving();
+    const fitOn = async (id: string) =>
+      (await fitRows(await fitOf(ws, id))).find((row) => row.channel_id === channel);
+    expect(await fitOn(still)).toEqual({ channel_id: channel, ok: true });
+    expect(await fitOn(moving)).toEqual({ channel_id: channel, ok: false, reason: "too_large" });
+    const attached = variant(channel, { media: [{ media_id: moving, alt_text: null, crop: null }] });
+    const verdict = await call(user("editor"), "POST", `${base(ws)}/validate`, draftBody(attached));
+    expect((await dataOf(verdict)).valid).toBe(false);
+    const saved = await call(user("editor"), "POST", base(ws), draftBody(attached));
+    expect((await errorOf(saved)).details).toEqual({ reason: "media_unavailable", rule: "too_large" });
+  });
+});
+
+const SETS: [string, string, () => Promise<string[]>, number][] = [
+  ["two videos", "video", async () => [await plantClip(), await plantClip()], 1],
+  [
+    "a GIF beside a photo",
+    "multi_image",
+    async () => [await plantMedia(ws, "ready", { mime: "image/gif" }), await plantMedia(ws, "ready")],
+    1,
+  ],
+  [
+    "files too heavy together",
+    "multi_image",
+    async () => Promise.all([1, 2, 3].map(() => plantMedia(ws, "ready"))),
+    2500,
+  ],
+];
+const plantClip = () => plantMedia(ws, "ready", { video: { durationMs: 1000 } });
+
+// Each file is within the channel's limits on its own, so a draft may hold them; together they may not go.
+describe("a set of files a channel does not take together", () => {
+  let channel: string;
+  beforeAll(async () => {
+    channel = await seedChannel(fx, ws, "connected", "limits-sets", "fixture_instance");
+    const set = { videoMaxCount: 1, mediaMaxCountWithAnimation: 1, requestMaxBytes: 2500 };
+    await seedLimits(fx, ws, channel, set);
+  });
+
+  it.each(SETS)("%s cannot be scheduled", async (_name, post_type, plant, limit) => {
+    const attached = (await plant()).map((media_id) => ({ media_id, alt_text: null, crop: null }));
+    const body = draftBody(variant(channel, { post_type, media: attached }));
+    const made = await call(user("editor"), "POST", base(ws), body);
+    expect(made.status).toBe(201);
+    const scheduled = await send(`${base(ws)}/${(await dataOf(made)).id}`, "schedule");
+    expect(await refusedDetails(scheduled)).toMatchObject([
+      422,
+      { reason: "variant_invalid", issues: [{ key: "media", channel_id: channel, limit }] },
+    ]);
+  });
+
+  // A published post is changed by another path than a schedule, which holds the changed target to the same rules.
+  it.each(SETS.slice(0, 1))("%s cannot be added to a published post", async (_n, post_type, plant, limit) => {
+    const published = await publishedPost(channel);
+    const attached = (await plant()).map((media_id) => ({ media_id, alt_text: null, crop: null }));
+    const refused = await call(
+      user("owner"),
+      "POST",
+      `${base(ws)}/${published.id}/edit`,
+      draftBody(variant(channel, { post_type, media: attached })),
+      { "idempotency-key": randomUUID(), ...match(published.version) },
+    );
+    expect(await refusedDetails(refused)).toMatchObject([
+      422,
+      { reason: "variant_invalid", issues: [{ key: "media", channel_id: channel, limit }] },
+    ]);
+  });
+});
+
+// A text post that has gone out: no worker runs here, so what the ledger records of it is planted.
+async function publishedPost(channel: string) {
+  const made = await dataOf(await call(user("editor"), "POST", base(ws), draftBody(variant(channel))));
+  const post = { id: made.id as string, version: made.version_id as string };
+  await fx.admin(async (client) => {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      `UPDATE app.post_variants SET schedule_state = 'settled', frozen_version_id = $2, local_due = '2031-01-05 09:00',
+         due_tz = 'UTC', due_at = now() - interval '10 minutes', external_id = 'remote-1', presence = 'present',
+         published_at = now() - interval '5 minutes'
+       WHERE post_id = $1`,
+      [post.id, post.version],
+    );
+    await client.query("UPDATE app.posts SET status = 'published' WHERE id = $1", [post.id]);
+    await client.query("COMMIT");
+  });
+  return post;
+}
+
+describe("the limits a channel's own server states", () => {
+  let mine: string;
+  let theirs: string;
+  let stale: string;
+  beforeAll(async () => {
+    mine = await seedChannel(fx, ws, "connected", "limits-mine", "fixture_instance");
+    theirs = await seedChannel(fx, other, "connected", "limits-theirs", "fixture_instance");
+    stale = await seedChannel(fx, ws, "connected", "limits-stale", "fixture_oauth");
+    await seedLimits(fx, ws, mine, { textLength: 10, imageMaxBytes: 500 });
+    await seedLimits(fx, ws, stale, { textLength: 10, imageMaxBytes: 500 });
+  });
+
+  it("validate, schedule, the channel list and the workspace context hold one channel to them", async () => {
+    const editor = user("editor");
+    expect(await verdictFor(editor, ws, mine)).toBe(false);
+    const made = await call(editor, "POST", base(ws), long(mine));
+    const url = `${base(ws)}/${(await dataOf(made)).id}/schedule`;
+    const due = { local_due: "2031-06-01T09:00" };
+    const scheduled = await call(user("owner"), "POST", url, due, { "idempotency-key": `limits-${mine}` });
+    expect([scheduled.status, (await errorOf(scheduled)).details?.reason]).toEqual([422, "variant_invalid"]);
+    expect(await listed(editor, ws, mine)).toBe(10);
+    expect((await inContext()).get(mine)).toBe(10);
+    const one = await call(editor, "GET", `/api/v1/workspaces/${ws}/channels/${mine}`);
+    expect((await dataOf(one)).limits).toMatchObject({ text_length: 10 });
+  });
+
+  it("a save and the fit of one medium refuse a file over the server's size", async () => {
+    const gif = await plantMedia(ws, "ready", { mime: "image/gif" });
+    const attached = draftBody(variant(mine, { media: [{ media_id: gif, alt_text: null, crop: null }] }));
+    const saved = await call(user("editor"), "POST", base(ws), attached);
+    expect((await errorOf(saved)).details).toEqual({ reason: "media_unavailable", rule: "too_large" });
+    const fit = (await fitRows(await fitOf(ws, gif))).find((row) => row.channel_id === mine);
+    expect(fit).toEqual({ channel_id: mine, ok: false, reason: "too_large" });
+  });
+
+  it("another workspace's channel on the same network keeps its own limits", async () => {
+    expect(await verdictFor(user("foreign"), other, theirs)).toBe(true);
+    expect(await listed(user("foreign"), other, theirs)).toBe(manifest.limits.textLength?.value);
+  });
+
+  // A network whose limits its manifest states is held to the manifest, whatever an older check stored.
+  it("a network with limits of its own is not held to what a check once stored", async () => {
+    expect(await verdictFor(user("editor"), ws, stale)).toBe(true);
+    expect((await inContext()).get(stale)).toBe(manifest.limits.textLength?.value);
   });
 });
 

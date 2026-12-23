@@ -2,12 +2,26 @@ import { supportsVariant, type Variant } from "../content/document.js";
 import { type MentionSyntax, renderMentions } from "../content/mentions.js";
 import { unresolvedVariables } from "../content/variables.js";
 import { type CountingRule, countText } from "../counting/count-text.js";
-import { type MediaFacts, type MediaRules, mediaFits } from "../media/media.js";
+import {
+  altExcess,
+  asSent,
+  type MediaFacts,
+  type MediaRules,
+  mediaFits,
+  mediaSetExcess,
+} from "../media/media.js";
+
+/** The part of a channel's rules that one message's text is held to. */
+export interface TextRules {
+  readonly counting: CountingRule;
+  readonly limits: MediaRules["limits"];
+  /** Settings whose text the network counts in the limit of every message, links at their full length. */
+  readonly settingsInTextLimit?: readonly string[] | undefined;
+}
 
 /** What a channel's manifest says about a post, as plain data: the one function below never sees a provider. */
-export interface ChannelRules extends MediaRules {
+export interface ChannelRules extends MediaRules, TextRules {
   readonly followUpRoles: readonly string[];
-  readonly counting: CountingRule;
   readonly mentionSyntax?: MentionSyntax | undefined;
 }
 
@@ -16,6 +30,7 @@ export type IssueCode =
   | "empty"
   | "unsupported"
   | "too_many"
+  | "too_large"
   | "variable_unresolved"
   | "media_unavailable"
   | "settings_undeclared"
@@ -42,6 +57,8 @@ export interface Issue {
   part_index?: number;
   limit?: number;
   actual?: number;
+  /** The one file the issue is about, where only one is. */
+  media_id?: string;
   fix_hint: FixHint;
 }
 
@@ -64,6 +81,7 @@ const HINTS: Record<IssueCode, FixHint> = {
   empty: "add_content",
   unsupported: "change_post_type",
   too_many: "reduce_media",
+  too_large: "reduce_media",
   variable_unresolved: "fill_variable",
   media_unavailable: "replace_media",
   settings_undeclared: "change_setting",
@@ -81,35 +99,77 @@ export const issue = (code: IssueCode, field: Issue["field"], more: Partial<Issu
   fix_hint: HINTS[code],
 });
 
+// A setting's text is counted as written: no link is shortened and no mention is cut.
+function countedSettings(settings: Readonly<Record<string, unknown>>, rules: TextRules): number {
+  const asWritten: CountingRule = { unit: rules.counting.unit, weights: rules.counting.weights };
+  return (rules.settingsInTextLimit ?? []).reduce((sum, key) => {
+    const value = settings[key];
+    return sum + (typeof value === "string" ? countText(asWritten, value) : 0);
+  }, 0);
+}
+
+/**
+ * The counted length of one message and the first limit it passes. `captioned` says the text travels with a file, where
+ * a network may hold it to a shorter limit.
+ */
+export function measureText(
+  text: string,
+  rules: TextRules,
+  { captioned = false, settings = {} }: { captioned?: boolean; settings?: Readonly<Record<string, unknown>> },
+) {
+  const { textLength, captionLength, textBytes } = rules.limits;
+  const counted = countText(rules.counting, text) + countedSettings(settings, rules);
+  const limit = ((captioned ? captionLength : undefined) ?? textLength)?.value;
+  const bytes = countText({ unit: "bytes" }, text);
+  const long = limit !== undefined && counted > limit ? { limit, actual: counted } : undefined;
+  const heavy = textBytes && bytes > textBytes.value ? { limit: textBytes.value, actual: bytes } : undefined;
+  return { counted, limit, excess: long ?? heavy };
+}
+
 function textIssues(variant: Variant, rules: ChannelRules): { issues: Issue[]; counts: Count[] } {
-  const limit = rules.limits.textLength?.value;
   const issues: Issue[] = [];
   const counts: Count[] = [];
   const texts = [variant.text, ...variant.parts.map((part) => part.text)];
   texts.forEach((text, at) => {
     const field = at === 0 ? "text" : "parts";
     const place = at === 0 ? {} : { part_index: at - 1 };
-    const counted = countText(rules.counting, renderMentions(text, rules.mentionSyntax));
-    counts.push({ field, ...place, counted_length: counted, ...(limit === undefined ? {} : { limit }) });
-    if (limit !== undefined && counted > limit) {
-      issues.push(issue("too_long", field, { ...place, limit, actual: counted }));
-    }
+    const captioned = at === 0 && variant.media.length > 0;
+    const rendered = renderMentions(text, rules.mentionSyntax);
+    const found = measureText(rendered, rules, { captioned, settings: variant.settings });
+    const { limit } = found;
+    counts.push({
+      field,
+      ...place,
+      counted_length: found.counted,
+      ...(limit === undefined ? {} : { limit }),
+    });
+    if (found.excess) issues.push(issue("too_long", field, { ...place, ...found.excess }));
     if (unresolvedVariables(text).length > 0) issues.push(issue("variable_unresolved", field, place));
   });
   return { issues, counts };
 }
 
+const NOT_READY: MediaFacts = { mime: "", bytes: 0 };
+
 function mediaIssues(variant: Variant, rules: ChannelRules, ready: ReadonlyMap<string, MediaFacts>): Issue[] {
   const out: Issue[] = [];
-  const most = rules.limits.mediaMaxCount?.value;
-  if (most !== undefined && variant.media.length > most) {
-    out.push(issue("too_many", "media", { limit: most, actual: variant.media.length }));
-  }
-  const refused = variant.media.some((one) => {
+  const files = variant.media.map((one) => {
     const facts = ready.get(one.media_id.toLowerCase());
-    return !facts || !mediaFits({ ...facts, count: 1 }, rules).ok;
+    return facts && asSent(facts, rules);
   });
-  if (refused) out.push(issue("media_unavailable", "media"));
+  const together = mediaSetExcess(
+    files.map((facts) => facts ?? NOT_READY),
+    rules,
+  );
+  if (together) {
+    const { heavy, ...found } = together;
+    out.push(issue(heavy ? "too_large" : "too_many", "media", found));
+  }
+  if (files.some((facts) => !facts || !mediaFits({ ...facts, count: 1 }, rules).ok)) {
+    out.push(issue("media_unavailable", "media"));
+  }
+  const long = variant.media.flatMap((one) => altExcess(one.alt_text, rules) ?? []);
+  if (long[0]) out.push(issue("too_long", "media", long[0]));
   return out;
 }
 

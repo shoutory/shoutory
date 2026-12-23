@@ -8,6 +8,7 @@ import { useActions } from "../../auth/auth-frame";
 import { request } from "../../http/client";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
+import { CopyNote } from "../../ui/copy-note";
 import { DirText, isolate } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -27,6 +28,7 @@ import {
 } from "./portal-data";
 import { IdentityDialog, refusalCopy } from "./portal-decide";
 import { PortalFailure, usePortal } from "./portal-shell";
+import { ShownCard, ShownWarning } from "./shown-extras";
 
 // One post in plain words, what the client can do with it now, and the talk about it.
 type Notice = "approved" | "changes" | "undone";
@@ -52,6 +54,7 @@ function VariantBlock({ variant }: { variant: Variant }) {
         <DirText>{variant.channel.display_name}</DirText>
       </h2>
       <Schedule variant={variant} />
+      <ShownWarning warning={variant.warning} sensitive={variant.sensitive} />
       <div data-variant-text={variant.ref} dir="auto" className="whitespace-pre-wrap text-md">
         <Tokens tokens={variant.text} />
       </div>
@@ -73,8 +76,16 @@ function VariantBlock({ variant }: { variant: Variant }) {
             className="max-w-full rounded-md object-contain"
           />
           {medium.alt_text ? null : <NoAltText />}
+          {medium.copy ? (
+            <CopyNote
+              href={
+                medium.copy.ready ? `/api/portal/media/${medium.media_id}/${medium.copy.profile}` : undefined
+              }
+            />
+          ) : null}
         </div>
       ))}
+      <ShownCard card={variant.card} imageSrc={thumbPath} />
     </section>
   );
 }

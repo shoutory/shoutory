@@ -74,10 +74,15 @@ export type ListChannelsAnswer = {
     health_checked_at: string | null;
     id: string;
     limits?: {
+      alt_length?: number;
+      caption_length?: number;
       hashtag_max_count?: number;
       media_max_count?: number;
+      media_max_count_with_animation?: number;
+      media_max_count_with_video?: number;
       text_bytes?: number;
       text_length?: number;
+      video_max_count?: number;
     };
     nickname: string | null;
     provider_id: string;
@@ -133,10 +138,15 @@ export type GetChannelAnswer = {
     health_checked_at: string | null;
     id: string;
     limits?: {
+      alt_length?: number;
+      caption_length?: number;
       hashtag_max_count?: number;
       media_max_count?: number;
+      media_max_count_with_animation?: number;
+      media_max_count_with_video?: number;
       text_bytes?: number;
       text_length?: number;
+      video_max_count?: number;
     };
     nickname: string | null;
     provider_id: string;
@@ -180,16 +190,34 @@ export type UpdateChannelAnswer = {
     health_checked_at: string | null;
     id: string;
     limits?: {
+      alt_length?: number;
+      caption_length?: number;
       hashtag_max_count?: number;
       media_max_count?: number;
+      media_max_count_with_animation?: number;
+      media_max_count_with_video?: number;
       text_bytes?: number;
       text_length?: number;
+      video_max_count?: number;
     };
     nickname: string | null;
     provider_id: string;
     reconnect_deadline: string | null;
     state_reason: string | null;
     token_expires_at: string | null;
+  };
+};
+
+export type ReadLinkCardBody = { url: string };
+
+export type ReadLinkCardAnswer = {
+  data: {
+    card: {
+      description: string;
+      image?: { media_id: string; sha256: string };
+      title: string;
+      uri: string;
+    } | null;
   };
 };
 
@@ -309,6 +337,12 @@ export type ListPostsAnswer = {
 export type CreatePostBody = {
   draft: {
     variants: Array<{
+      card?: {
+        description: string;
+        image?: { media_id: string; sha256: string };
+        title: string;
+        uri: string;
+      };
       channel_id: string;
       locale: string | null;
       media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
@@ -354,6 +388,12 @@ export type CreatePostAnswer = {
 export type ValidatePostBody = {
   draft: {
     variants: Array<{
+      card?: {
+        description: string;
+        image?: { media_id: string; sha256: string };
+        title: string;
+        uri: string;
+      };
       channel_id: string;
       locale: string | null;
       media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
@@ -389,6 +429,7 @@ export type ValidatePostAnswer = {
         field: string;
         fix_hint: string;
         limit?: number;
+        media_id?: string;
         part_index?: number;
       }>;
       valid: boolean;
@@ -529,6 +570,7 @@ export type GetPostAnswer = {
       channel_id: string;
       confirming: boolean;
       confirms: boolean;
+      copy_failed?: boolean;
       due_at: string | null;
       due_disambiguation: string | null;
       due_tz: string | null;
@@ -559,6 +601,12 @@ export type GetPostAnswer = {
     }>;
     updated_at: string;
     variants: Array<{
+      card?: {
+        description: string;
+        image?: { media_id: string; sha256: string };
+        title: string;
+        uri: string;
+      };
       channel_id: string;
       id: string;
       locale: string | null;
@@ -579,6 +627,12 @@ export type GetPostAnswer = {
 export type UpdatePostBody = {
   draft: {
     variants: Array<{
+      card?: {
+        description: string;
+        image?: { media_id: string; sha256: string };
+        title: string;
+        uri: string;
+      };
       channel_id: string;
       locale: string | null;
       media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
@@ -605,6 +659,12 @@ export type UpdatePostAnswer = { data: { id: string; pending_changes: Array<stri
 export type EditPublishedPostBody = {
   draft: {
     variants: Array<{
+      card?: {
+        description: string;
+        image?: { media_id: string; sha256: string };
+        title: string;
+        uri: string;
+      };
       channel_id: string;
       locale: string | null;
       media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
@@ -1026,6 +1086,23 @@ export class Shoutory extends Transport {
         path: "/api/v1/workspaces/{workspace_id}/channels/{channel_id}",
         query: [],
         keyed: false,
+        body: true,
+      },
+      input,
+      options,
+    );
+  }
+
+  readLinkCard(
+    input: { workspace_id: string; body: ReadLinkCardBody },
+    options?: CallOptions,
+  ): Promise<ReadLinkCardAnswer> {
+    return this.send<ReadLinkCardAnswer>(
+      {
+        method: "POST",
+        path: "/api/v1/workspaces/{workspace_id}/link-card",
+        query: [],
+        keyed: true,
         body: true,
       },
       input,

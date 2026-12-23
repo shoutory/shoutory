@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { draftSchema, targetOf } from "../content/document.js";
+import { cardSchema, draftSchema, targetOf } from "../content/document.js";
 
 // What an approver sees of a request and what the routes answer to a decision. The database function reads the
 // request; this file turns the frozen snapshot into what will publish and holds the one schema of every answer.
@@ -85,8 +85,11 @@ export const variantView = z.object({
       media_id: z.uuid(),
       alt_text: z.string().nullable(),
       crop: z.record(z.string(), z.unknown()).nullable(),
+      // The smaller copy this channel is sent, where one is.
+      profile: z.string().optional(),
     }),
   ),
+  card: cardSchema.optional(),
   schedule: z.object({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }),
 });
 export type VariantView = z.infer<typeof variantView>;
@@ -97,6 +100,7 @@ const resolvedVariant = z.object({
   settings: z.record(z.string(), z.unknown()),
   text: z.string().optional(),
   parts: z.array(z.object({ text: z.string() })).optional(),
+  fit: z.record(z.string(), z.string()).optional(),
 });
 const frozenSnapshot = z.object({
   draft: draftSchema,
@@ -141,11 +145,16 @@ export function buildVariantViews(
       text_is_draft: (sent.text ?? draft.text) === draft.text,
       parts: draft.parts.map((part, at) => ({ kind: part.kind, text: sent.parts?.[at]?.text ?? part.text })),
       settings: settingsOf(draft.settings, sent.settings),
-      media: draft.media.map((medium) => ({
-        media_id: medium.media_id,
-        alt_text: medium.alt_text,
-        crop: medium.crop,
-      })),
+      media: draft.media.map((medium) => {
+        const profile = sent.fit?.[medium.media_id.toLowerCase()];
+        return {
+          media_id: medium.media_id,
+          alt_text: medium.alt_text,
+          crop: medium.crop,
+          ...(profile ? { profile } : {}),
+        };
+      }),
+      ...(draft.card ? { card: draft.card } : {}),
       schedule: { local_due: target.local_due, due_tz: target.due_tz, due_at: target.due_at },
     };
   });

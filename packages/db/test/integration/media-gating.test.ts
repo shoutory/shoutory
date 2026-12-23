@@ -70,6 +70,72 @@ describe("completing an upload leaves one media.uploaded event (the trigger of t
   });
 });
 
+// Saves a version that sends these variants and answers the copies it queued.
+const queuedBy = async (variants: object[]) => {
+  const post = (
+    await rows(
+      "INSERT INTO app.posts (workspace_id, author_kind, author_id, status) VALUES ($1, 'user', $2, 'draft') RETURNING id",
+      [WA, U.editor],
+    )
+  )[0]?.id as string;
+  await rows("DELETE FROM app.outbox WHERE type = 'media.fit'");
+  await rows(
+    `INSERT INTO app.post_versions (workspace_id, post_id, version_no, kind, snapshot, snapshot_hash, created_by)
+     VALUES ($1, $2, 1, 'scheduled', $3::jsonb, decode(repeat('ab', 32), 'hex'), $4)`,
+    [WA, post, JSON.stringify({ version: 1, resolved: { variants } }), U.editor],
+  );
+  return rows(
+    "SELECT workspace_id, payload FROM app.outbox WHERE type = 'media.fit' ORDER BY payload->>'profile'",
+  );
+};
+const sent = (medium: string, ...profiles: string[]) =>
+  profiles.map((profile) => ({ fit: { [medium]: profile } }));
+const queued = (medium: string, profile: string) => ({
+  workspace_id: WA,
+  payload: { media_id: medium, profile },
+});
+
+describe("a version that sends a smaller copy of a picture queues it", () => {
+  it("queues nothing where no channel is sent a copy", async () => {
+    expect(await queuedBy([{}])).toEqual([]);
+  });
+
+  it("queues each copy once, however many channels share it", async () => {
+    const medium = await plantAsset("ready");
+    expect(await queuedBy(sent(medium, "fit-9-9", "fit-9-9", "fit-8-8"))).toEqual([
+      queued(medium, "fit-8-8"),
+      queued(medium, "fit-9-9"),
+    ]);
+  });
+
+  it("queues nothing for a later version while the copy has its row", async () => {
+    const medium = await plantAsset("ready");
+    await queuedBy(sent(medium, "fit-9-9"));
+    expect(await queuedBy(sent(medium, "fit-9-9", "fit-7-7"))).toEqual([queued(medium, "fit-7-7")]);
+  });
+
+  it.each([
+    ["by our own time-out or crash, it is made again", "processing_failed", "pending", 1],
+    ["on the file itself, it stays refused", "too_large", "failed", 0],
+  ])("a later save of a copy that failed %s", async (_how, error, state, times) => {
+    const medium = await plantAsset("ready");
+    await queuedBy(sent(medium, "fit-9-9"));
+    await rows("UPDATE app.media_derivatives SET state = 'failed', error = $2 WHERE media_id = $1", [
+      medium,
+      error,
+    ]);
+    expect(await queuedBy(sent(medium, "fit-9-9"))).toEqual(Array(times).fill(queued(medium, "fit-9-9")));
+    expect(await rows("SELECT state FROM app.media_derivatives WHERE media_id = $1", [medium])).toEqual([
+      { state },
+    ]);
+  });
+
+  it("queues nothing for another workspace's file", async () => {
+    const theirs = await plantAsset("ready", WB);
+    expect(await queuedBy(sent(theirs, "fit-9-9"))).toEqual([]);
+  });
+});
+
 const LEDGER: TenantCtx = { principalKind: "job", principalId: randomUUID(), jobPurpose: "ledger" };
 const LEASE = { margin_seconds: 300, lease_seconds: { publish: 60, edit: 60, delete: 60 } };
 

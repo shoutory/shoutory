@@ -1,6 +1,7 @@
 import type { AdapterContext, CommitInput, ProviderAdapter, RemotePost } from "../adapter.js";
 import { type Effect, MAX_RETRY_DELAY_MS, type ProviderErrorClass, type ProviderResult } from "../result.js";
 import { PLANTED, problemWith } from "./kit.js";
+import { throughTransport } from "./run.js";
 
 export type MatrixOperation = "commit" | "readBack" | "delete" | "edit";
 
@@ -54,6 +55,10 @@ export interface MatrixOptions {
   readonly revokedCode: string;
   /** The provider's harness plays upload rows for every image and video capability the manifest declares. */
   readonly uploads?: boolean;
+  /** The provider sends a video inside the commit, so it has no upload to play a fault on. */
+  readonly filesInCommit?: boolean;
+  /** The provider's follow-ups are messages of their own, which name no parent. */
+  readonly unlinkedFollowUps?: boolean;
 }
 
 export interface FaultRow {
@@ -137,7 +142,7 @@ async function seeded(harness: MatrixHarness): Promise<RemotePost> {
   return { externalId: result.externalId };
 }
 
-async function chain(harness: MatrixHarness, texts: readonly string[]): Promise<void> {
+async function chain(harness: MatrixHarness, texts: readonly string[], replies = true): Promise<void> {
   const ids: string[] = [];
   for (const text of texts) {
     const result = await harness.adapter.commit(harness.context, commitInput(text, ids.at(-1)));
@@ -146,7 +151,7 @@ async function chain(harness: MatrixHarness, texts: readonly string[]): Promise<
   }
   const posts = harness.stored().filter((post) => ids.includes(post.externalId));
   const inOrder = posts.map((post) => post.externalId).join() === ids.join();
-  const linked = posts.every((post, index) => post.replyToExternalId === ids[index - 1]);
+  const linked = !replies || posts.every((post, index) => post.replyToExternalId === ids[index - 1]);
   if (!inOrder || !linked)
     throw new Error("the parts were not published in order, each a reply to the one before");
 }
@@ -407,11 +412,27 @@ function uploadRowsFor(kind: UploadKind): FaultRow[] {
 }
 
 // Capabilities whose faults are not played through a publish call: text and delete are the base rows, refresh is
-// covered by the oauth fake's contract test, a lookup is a read covered by the adapter's own simulator test, and a
-// provider that plays uploads has the image and video rows of its own.
+// covered by the oauth fake's contract test, a lookup is a read covered by the adapter's own simulator test, a
+// provider that plays uploads has the image and video rows of its own, and one that sends a file inside the commit
+// covers the file in its adapter tests.
 const PLAYED_ELSEWHERE = new Set(["text", "delete", "refresh", "mentions_lookup"]);
 
-function capabilityRows(capabilities: readonly string[], uploads: boolean): FaultRow[] {
+const linkCardRow: FaultRow = {
+  id: "link-card",
+  title: "a post with a link card is published once",
+  run: async (harness) => {
+    const card = { uri: "https://a.example/matrix", title: "A page", description: "" };
+    const call = () => harness.adapter.commit(harness.context, { ...commitInput(), card });
+    const { result, delta } = await played(harness, "commit", undefined, call);
+    if (!result.ok || result.effect !== "confirmed" || delta !== 1)
+      throw new Error("a post with a link card must be confirmed and count one effect");
+  },
+};
+
+function capabilityRows(
+  capabilities: readonly string[],
+  { uploads = false, filesInCommit = false, unlinkedFollowUps = false }: Partial<MatrixOptions>,
+): FaultRow[] {
   const rows: [string, FaultRow][] = [
     [
       "edit",
@@ -436,8 +457,10 @@ function capabilityRows(capabilities: readonly string[], uploads: boolean): Faul
       "thread",
       {
         id: "thread-parts-in-order",
-        title: "thread parts are published as replies in order",
-        run: (harness) => chain(harness, ["part 1", "part 2", "part 3"]),
+        title: unlinkedFollowUps
+          ? "thread parts are published in order"
+          : "thread parts are published as replies in order",
+        run: (harness) => chain(harness, ["part 1", "part 2", "part 3"], !unlinkedFollowUps),
       },
     ],
     [
@@ -448,12 +471,14 @@ function capabilityRows(capabilities: readonly string[], uploads: boolean): Faul
         run: (harness) => chain(harness, ["post", "first comment"]),
       },
     ],
+    ["link_card", linkCardRow],
   ];
   const media = uploads ? (["image", "video"] as const) : [];
   const missing = capabilities.filter(
     (capability) =>
       !PLAYED_ELSEWHERE.has(capability) &&
       !(capability === "image" && !uploads) &&
+      !(capability === "video" && filesInCommit) &&
       !(media as readonly string[]).includes(capability) &&
       !rows.some(([name]) => name === capability),
   );
@@ -466,12 +491,8 @@ function capabilityRows(capabilities: readonly string[], uploads: boolean): Faul
 
 // The 401, 403 and 409 rows name the situation played and accept only the classes that situation allows; no row maps a
 // status to a class.
-export function faultMatrixRows({
-  manifest,
-  badRequestCodes,
-  revokedCode,
-  uploads = false,
-}: MatrixOptions): readonly FaultRow[] {
+export function faultMatrixRows(options: MatrixOptions): readonly FaultRow[] {
+  const { manifest, badRequestCodes, revokedCode } = options;
   const noReadBack = manifest.readBackMode === "E";
   const rows = [
     {
@@ -484,10 +505,20 @@ export function faultMatrixRows({
     ...operationRows(manifest),
     ...rateLimitRows(manifest),
     ...uncertainRows(),
-    ...capabilityRows(manifest.capabilities, uploads),
+    ...capabilityRows(manifest.capabilities, options),
   ];
-  return noReadBack ? rows.filter((row) => row.id !== "read-back-absent").map(withoutReadBack) : rows;
+  const kept = noReadBack ? rows.filter((row) => row.id !== "read-back-absent").map(withoutReadBack) : rows;
+  return kept.map(onProductionTransport);
 }
+
+const onProductionTransport = (row: FaultRow): FaultRow => ({
+  ...row,
+  run: (harness) =>
+    row.run({
+      ...harness,
+      context: { ...harness.context, fetch: throughTransport(harness.context.fetch) },
+    }),
+});
 
 // A provider with no read-back is never read back: a row that reaches for one fails.
 const withoutReadBack = (row: FaultRow): FaultRow => ({

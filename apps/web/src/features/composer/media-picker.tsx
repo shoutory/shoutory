@@ -17,6 +17,8 @@ function Item({
   medium,
   facts,
   problems,
+  smaller,
+  altLength,
   readOnly,
   onRemove,
   onAlt,
@@ -25,6 +27,10 @@ function Item({
   medium: MediaRef;
   facts: Facts;
   problems: string[];
+  /** Says which channels are sent a smaller copy. */
+  smaller: string[];
+  /** The longest alt text to type; zero where no channel carries it. */
+  altLength: number;
   readOnly: boolean;
   onRemove: () => void;
   onAlt: (alt: string) => void;
@@ -63,12 +69,12 @@ function Item({
           </Button>
         )}
       </div>
-      {row && kindOf(row.mime) === "image" ? (
+      {row && kindOf(row.mime) === "image" && altLength > 0 ? (
         <TextField
           testId="media-alt"
           label={t({ id: "composer.media.alt", message: "Alt text" })}
           value={medium.alt_text ?? ""}
-          maxLength={ALT_MAX}
+          maxLength={altLength}
           isReadOnly={readOnly}
           onChange={onAlt}
         />
@@ -76,6 +82,11 @@ function Item({
       {problems.map((problem) => (
         <p key={problem} data-testid="media-fit" className="text-sm text-danger">
           {problem}
+        </p>
+      ))}
+      {smaller.map((note) => (
+        <p key={note} data-testid="media-fitted" className="text-sm text-text-muted">
+          {note}
         </p>
       ))}
     </li>
@@ -105,7 +116,15 @@ export function Uploads({ entries, onRetry }: { entries: readonly Entry[]; onRet
               <Trans id="composer.upload.duplicate">Already in your library</Trans>
             </span>
           ) : null}
-          {entry.status === "failed" ? (
+          {entry.status === "failed" && entry.error?.details?.reason === "heic_unsupported" ? (
+            <span role="alert" data-testid="upload-heic">
+              <Trans id="composer.upload.heic">
+                HEIC photos are not supported. Export this photo as JPEG and upload that. On an iPhone, choose
+                Settings, Camera, Formats, Most Compatible to take new photos as JPEG.
+              </Trans>
+            </span>
+          ) : null}
+          {entry.status === "failed" && entry.error?.details?.reason !== "heic_unsupported" ? (
             <span className="flex flex-wrap items-center gap-3" role="alert">
               <Trans id="composer.upload.failed">This file was not sent. Nothing was added.</Trans>
               <Button data-testid="upload-retry" onPress={() => onRetry(entry.key)}>
@@ -130,7 +149,6 @@ interface FilesArgs {
 // The list of the tab, its edits (made on the latest document, so two uploads that end together both stay), where
 // each file fits and what the channel's limit leaves.
 function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
-  const { t, i18n } = useLingui();
   const variant = doc.variants.find((one) => variantKey(one) === tab);
   const listIn = (now: Doc): MediaRef[] => {
     const own = now.variants.find((one) => variantKey(one) === tab);
@@ -157,8 +175,30 @@ function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
     );
   };
   const limit = variant ? channels.providerOf(variant.channelId)?.limits.media_max_count : undefined;
+  const channelsHere = variant ? [variant.channelId] : doc.variants.map((one) => one.channelId);
+  return {
+    list,
+    facts,
+    remember,
+    edit,
+    add,
+    limit,
+    ...useFileNotes(channelsHere, fits, channels),
+    full: limit !== undefined && list.length >= limit,
+  };
+}
+
+// Each channel carries its own length of alt text, some none: the field takes the longest of those that do.
+function altLengthOf(ids: readonly string[], channels: Channels): number {
+  const lengths = ids.map((id) => channels.providerOf(id)?.limits.alt_length ?? ALT_MAX);
+  return lengths.length === 0 ? ALT_MAX : Math.min(Math.max(...lengths), ALT_MAX);
+}
+
+// What the channels of this tab say about one file.
+function useFileNotes(ids: readonly string[], fits: ReturnType<typeof useFits>, channels: Channels) {
+  const { t, i18n } = useLingui();
   const problemsOf = (id: string): string[] =>
-    (variant ? [variant.channelId] : doc.variants.map((one) => one.channelId)).flatMap((channel) => {
+    ids.flatMap((channel) => {
       const fit = fits.get(id)?.get(channel);
       const name = channels.nameOf(channel);
       return fit && !fit.ok
@@ -170,16 +210,14 @@ function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
           ]
         : [];
     });
-  return {
-    list,
-    facts,
-    remember,
-    edit,
-    add,
-    limit,
-    problemsOf,
-    full: limit !== undefined && list.length >= limit,
-  };
+  const smallerOf = (id: string): string[] =>
+    ids.flatMap((channel) => {
+      const name = channels.nameOf(channel);
+      return fits.get(id)?.get(channel)?.fitted
+        ? [t({ id: "composer.media.fitted", message: `${name} is sent a smaller copy of this picture.` })]
+        : [];
+    });
+  return { problemsOf, smallerOf, altLength: altLengthOf(ids, channels) };
 }
 
 type Files = ReturnType<typeof useFiles>;
@@ -195,6 +233,8 @@ function Items({ workspace, files, readOnly }: { workspace: string; files: Files
           medium={medium}
           facts={files.facts}
           problems={files.problemsOf(medium.media_id)}
+          smaller={files.smallerOf(medium.media_id)}
+          altLength={files.altLength}
           readOnly={readOnly}
           onRemove={() => edit((now) => now.filter((one) => one.media_id !== medium.media_id))}
           onAlt={(alt) =>

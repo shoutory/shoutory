@@ -815,8 +815,7 @@ CREATE FUNCTION app.evergreen_pool_facts(p_workspace uuid, p_pool uuid, p_limit 
                   WHEN sp.deleted_at IS NOT NULL THEN 'source_deleted'
                   WHEN bool_or(ch.id IS NULL OR qc.channel_id IS NULL) THEN 'channel_not_in_queue'
                   WHEN bool_or(ch.connection_state NOT IN ('connected', 'disabled')) THEN 'channel_not_connected'
-                  WHEN bool_or(EXISTS (SELECT 1 FROM jsonb_array_elements(
-                        CASE jsonb_typeof(e.v -> 'media') WHEN 'array' THEN e.v -> 'media' ELSE '[]'::jsonb END) AS m (x)
+                  WHEN bool_or(EXISTS (SELECT 1 FROM jsonb_array_elements(app.sent_media(e.v)) AS m (x)
                       LEFT JOIN app.media_assets AS a ON a.workspace_id = i.workspace_id
                         AND a.id = (m.x ->> 'media_id')::uuid
                       WHERE a.id IS NULL OR a.state <> 'ready' OR a.deleted_at IS NOT NULL)) THEN 'media_unavailable'
@@ -2082,8 +2081,7 @@ BEGIN
   PERFORM app.approval_lock_grants(post_apply_draft.workspace_id, post_apply_draft.post_id);
   SELECT coalesce(array_agg(DISTINCT (m.value ->> 'media_id')::uuid), '{}') INTO named
     FROM jsonb_array_elements(post_apply_draft.draft -> 'variants') AS e (value),
-      jsonb_array_elements(CASE jsonb_typeof(e.value -> 'media') WHEN 'array' THEN e.value -> 'media' ELSE '[]' END)
-        AS m (value);
+      jsonb_array_elements(app.sent_media(e.value)) AS m (value);
   PERFORM set_config('app.job_purpose', 'post_apply_draft', true);
   PERFORM 1 FROM app.media_assets AS a
     WHERE a.workspace_id = post_apply_draft.workspace_id AND a.id = ANY (named) ORDER BY a.id FOR UPDATE;
@@ -2110,20 +2108,23 @@ BEGIN
         freed := freed || vid;
       END IF;
       UPDATE app.post_variants SET post_type = coalesce(r.post_type, 'text'), "text" = coalesce(r."text", ''),
-        parts = coalesce(r.parts, '[]'), settings = coalesce(r.settings, '{}'), updated_at = clock_timestamp()
+        parts = coalesce(r.parts, '[]'), settings = coalesce(r.settings, '{}'), card = r.element -> 'card',
+        updated_at = clock_timestamp()
         WHERE id = vid;
     ELSE
-      INSERT INTO app.post_variants (workspace_id, post_id, channel_id, locale, post_type, "text", parts, settings)
+      INSERT INTO app.post_variants (workspace_id, post_id, channel_id, locale, post_type, "text", parts, settings, card)
         VALUES (post_apply_draft.workspace_id, post_apply_draft.post_id, r.channel_id, r.locale,
-          coalesce(r.post_type, 'text'), coalesce(r."text", ''), coalesce(r.parts, '[]'), coalesce(r.settings, '{}'))
+          coalesce(r.post_type, 'text'), coalesce(r."text", ''), coalesce(r.parts, '[]'), coalesce(r.settings, '{}'),
+          r.element -> 'card')
         RETURNING id INTO vid;
     END IF;
     kept := kept || vid;
     DELETE FROM app.post_media AS m WHERE m.workspace_id = post_apply_draft.workspace_id AND m.variant_id = vid;
-    INSERT INTO app.post_media (workspace_id, variant_id, position, media_id, alt_text, crop)
+    INSERT INTO app.post_media (workspace_id, variant_id, position, media_id, alt_text, crop, role)
       SELECT post_apply_draft.workspace_id, vid, (m.ord - 1)::integer, (m.value ->> 'media_id')::uuid,
-        m.value ->> 'alt_text', m.value -> 'crop'
-      FROM jsonb_array_elements(coalesce(r.media, '[]')) WITH ORDINALITY AS m (value, ord);
+        m.value ->> 'alt_text', m.value -> 'crop',
+        CASE WHEN r.element ? 'card' THEN 'card' ELSE 'attachment' END
+      FROM jsonb_array_elements(app.sent_media(r.element)) WITH ORDINALITY AS m (value, ord);
     vid := NULL;
   END LOOP;
   FOR gone IN SELECT v.id FROM app.post_variants AS v
@@ -2563,13 +2564,14 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'post_edit', true);
   UPDATE app.post_variants AS v SET post_type = coalesce(p_element ->> 'post_type', 'text'),
       "text" = coalesce(p_element ->> 'text', ''), parts = coalesce(nullif(p_element -> 'parts', 'null'), '[]'),
-      settings = coalesce(nullif(p_element -> 'settings', 'null'), '{}'), updated_at = clock_timestamp()
+      settings = coalesce(nullif(p_element -> 'settings', 'null'), '{}'), card = p_element -> 'card',
+      updated_at = clock_timestamp()
     WHERE v.workspace_id = p_ws AND v.id = p_variant;
   DELETE FROM app.post_media AS m WHERE m.workspace_id = p_ws AND m.variant_id = p_variant;
-  INSERT INTO app.post_media (workspace_id, variant_id, position, media_id, alt_text, crop)
+  INSERT INTO app.post_media (workspace_id, variant_id, position, media_id, alt_text, crop, role)
     SELECT p_ws, p_variant, (m.ord - 1)::integer, (m.value ->> 'media_id')::uuid, m.value ->> 'alt_text',
-      m.value -> 'crop'
-    FROM jsonb_array_elements(coalesce(nullif(p_element -> 'media', 'null'), '[]')) WITH ORDINALITY AS m (value, ord);
+      m.value -> 'crop', CASE WHEN p_element ? 'card' THEN 'card' ELSE 'attachment' END
+    FROM jsonb_array_elements(app.sent_media(p_element)) WITH ORDINALITY AS m (value, ord);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -2712,6 +2714,78 @@ END
 $$;
 
 ALTER FUNCTION app.post_events() OWNER TO shoutory_definer;
+
+-- A copy is queued with its pending row, so it is queued once, however often a post that sends it is saved.
+CREATE FUNCTION app.media_fits_queue(p_ws uuid, p_snapshot jsonb) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $_$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'media_fit_queue', true);
+  -- A copy that failed by our own time-out or crash is asked for again; a refusal of the file itself stays.
+  WITH again AS (
+    UPDATE app.media_derivatives AS d SET state = 'pending', error = NULL
+      FROM jsonb_path_query(p_snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (item)
+      WHERE d.workspace_id = p_ws AND d.media_id = (f.item ->> 'key')::uuid AND d.profile = f.item ->> 'value'
+        AND d.state = 'failed' AND d.error = 'processing_failed'
+      RETURNING d.media_id, d.profile),
+  made AS (
+    INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key)
+      SELECT DISTINCT a.workspace_id, a.id, f.item ->> 'value',
+          'ws/' || a.workspace_id::text || '/' || a.id::text || '/1/' || (f.item ->> 'value')
+        FROM jsonb_path_query(p_snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (item)
+          JOIN app.media_assets AS a ON a.workspace_id = p_ws AND a.id = (f.item ->> 'key')::uuid
+        ORDER BY 2, 3
+      ON CONFLICT DO NOTHING
+      RETURNING media_id, profile)
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    SELECT p_ws, 'media.fit', jsonb_build_object('media_id', m.media_id, 'profile', m.profile)
+      FROM (SELECT * FROM made UNION ALL SELECT * FROM again) AS m;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$_$;
+
+ALTER FUNCTION app.media_fits_queue(p_ws uuid, p_snapshot jsonb) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.queue_media_fits() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM app.media_fits_queue(NEW.workspace_id, NEW.snapshot);
+  RETURN NEW;
+END
+$$;
+
+ALTER FUNCTION app.queue_media_fits() OWNER TO shoutory_definer;
+
+-- An edit that is refused rolls back its version and with it the queued copy, so the route asks for the copy on its
+-- own first. Returns whether any copy the snapshot names is still being made.
+CREATE FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $_$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  waiting boolean;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_edit', true);
+  PERFORM app.media_caller(post_media_fits_queue.workspace_id, 3, false);
+  PERFORM app.media_fits_queue(post_media_fits_queue.workspace_id, post_media_fits_queue.snapshot);
+  PERFORM set_config('app.job_purpose', 'media_fit_queue', true);
+  SELECT EXISTS (SELECT 1
+      FROM jsonb_path_query(post_media_fits_queue.snapshot, '$.resolved.variants[*].fit.keyvalue()') AS f (item)
+        JOIN app.media_derivatives AS d ON d.workspace_id = post_media_fits_queue.workspace_id
+          AND d.media_id = (f.item ->> 'key')::uuid AND d.profile = f.item ->> 'value' AND d.state = 'pending')
+    INTO waiting;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN waiting;
+END
+$_$;
+
+ALTER FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean DEFAULT false) RETURNS TABLE(variant_ids uuid[], outcome text, request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3031,9 +3105,26 @@ CREATE FUNCTION app.post_variant_body(element jsonb) RETURNS jsonb
     'media', coalesce((SELECT jsonb_agg(jsonb_build_object('media_id', (m.value ->> 'media_id')::uuid,
         'alt_text', m.value ->> 'alt_text', 'crop', m.value -> 'crop') ORDER BY m.ord)
       FROM jsonb_array_elements(coalesce(nullif(element -> 'media', 'null'), '[]')) WITH ORDINALITY AS m (value, ord)), '[]'))
+    -- Only where there is one, so a variant without a card reads as it did before cards.
+    || CASE WHEN jsonb_typeof(element -> 'card') = 'object' THEN jsonb_build_object('card', element -> 'card')
+      ELSE '{}'::jsonb END
 $$;
 
 ALTER FUNCTION app.post_variant_body(element jsonb) OWNER TO shoutory_definer;
+
+-- The files a variant sends: its own, or the picture of its link card.
+CREATE FUNCTION app.sent_media(element jsonb) RETURNS jsonb
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN jsonb_typeof(element -> 'card' -> 'image') = 'object'
+      THEN jsonb_build_array(jsonb_build_object('media_id', element -> 'card' -> 'image' ->> 'media_id'))
+    WHEN jsonb_typeof(element -> 'media') = 'array' THEN element -> 'media'
+    ELSE '[]'::jsonb END
+$$;
+
+ALTER FUNCTION app.sent_media(element jsonb) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_variant_revoke_grants() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3073,9 +3164,10 @@ CREATE FUNCTION app.post_variant_stored(workspace_id uuid, variant_id uuid) RETU
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
   SELECT app.post_variant_body(jsonb_build_object('post_type', v.post_type, 'text', v."text", 'parts', v.parts,
-    'settings', v.settings, 'media', coalesce((SELECT jsonb_agg(jsonb_build_object('media_id', m.media_id,
-        'alt_text', m.alt_text, 'crop', m.crop) ORDER BY m.position)
-      FROM app.post_media AS m WHERE m.workspace_id = v.workspace_id AND m.variant_id = v.id), '[]')))
+    'settings', v.settings, 'card', v.card, 'media', coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'media_id', m.media_id, 'alt_text', m.alt_text, 'crop', m.crop) ORDER BY m.position)
+      FROM app.post_media AS m
+      WHERE m.workspace_id = v.workspace_id AND m.variant_id = v.id AND m.role = 'attachment'), '[]')))
   FROM app.post_variants AS v
   WHERE v.workspace_id = post_variant_stored.workspace_id AND v.id = post_variant_stored.variant_id
 $$;
@@ -4637,6 +4729,8 @@ CREATE TABLE app.post_variants (
     due_disambiguation text,
     resume_count integer DEFAULT 0 NOT NULL,
     search_text text GENERATED ALWAYS AS (app.variant_search_text(text, parts)) STORED,
+    card jsonb,
+    CONSTRAINT post_variants_card_check CHECK ((octet_length((card)::text) <= 16384)),
     CONSTRAINT post_variants_resume_count_check CHECK (((resume_count >= 0) AND (resume_count <= 5))),
     CONSTRAINT post_variants_due_disambiguation_check CHECK ((due_disambiguation = ANY (ARRAY['earlier'::text, 'later'::text]))),
     CONSTRAINT post_variants_due_tz_check CHECK (((char_length(due_tz) >= 1) AND (char_length(due_tz) <= 64))),
@@ -4898,9 +4992,9 @@ CREATE TABLE app.import_rows (
     slot_at timestamp with time zone,
     slot_reason text,
     CONSTRAINT import_rows_commit_error_check CHECK ((char_length(commit_error) <= 64)),
-    CONSTRAINT import_rows_commit_error_reason_check CHECK ((commit_error = ANY (ARRAY['channels_required'::text, 'unknown_channel'::text, 'channel_not_connected'::text, 'duplicate_channel'::text, 'bad_date'::text, 'bad_time'::text, 'bad_zone'::text, 'invalid_zone'::text, 'bad_fold'::text, 'text_has_nul'::text, 'unknown_media'::text, 'media_unavailable'::text, 'mixed_media'::text, 'unknown_label'::text, 'too_many_labels'::text, 'unknown_campaign'::text, 'campaign_archived'::text, 'in_the_past'::text, 'local_time_nonexistent'::text, 'local_time_ambiguous'::text, 'text_too_long'::text, 'text_empty'::text, 'post_type_unsupported'::text, 'media_too_many'::text, 'provider_unavailable'::text, 'capability_missing'::text, 'not_importable'::text, 'text_or_media_required'::text, 'too_many_media_urls'::text, 'set_a_schedule_or_write_the_date'::text, 'no_eligible_approver'::text, 'settings_undeclared'::text, 'settings_type'::text, 'library_edit_required'::text, 'posts_edit_required'::text, 'address_not_allowed'::text, 'too_large'::text, 'unsupported_type'::text, 'fetch_failed'::text, 'storage_full'::text, 'pending_uploads_full'::text, 'budget_exceeded'::text, 'fetch_timeout'::text, 'media_fetch_failed'::text, 'no_free_slot'::text, 'queue_choice_required'::text, 'fetching_off'::text]))),
+    CONSTRAINT import_rows_commit_error_reason_check CHECK ((commit_error = ANY (ARRAY['channels_required'::text, 'unknown_channel'::text, 'channel_not_connected'::text, 'duplicate_channel'::text, 'bad_date'::text, 'bad_time'::text, 'bad_zone'::text, 'invalid_zone'::text, 'bad_fold'::text, 'text_has_nul'::text, 'unknown_media'::text, 'media_unavailable'::text, 'mixed_media'::text, 'unknown_label'::text, 'too_many_labels'::text, 'unknown_campaign'::text, 'campaign_archived'::text, 'in_the_past'::text, 'local_time_nonexistent'::text, 'local_time_ambiguous'::text, 'text_too_long'::text, 'text_empty'::text, 'post_type_unsupported'::text, 'media_too_many'::text, 'media_too_large'::text, 'media_too_long'::text, 'provider_unavailable'::text, 'capability_missing'::text, 'not_importable'::text, 'text_or_media_required'::text, 'too_many_media_urls'::text, 'set_a_schedule_or_write_the_date'::text, 'no_eligible_approver'::text, 'settings_undeclared'::text, 'settings_type'::text, 'library_edit_required'::text, 'posts_edit_required'::text, 'address_not_allowed'::text, 'too_large'::text, 'unsupported_type'::text, 'heic_unsupported'::text, 'fetch_failed'::text, 'storage_full'::text, 'pending_uploads_full'::text, 'budget_exceeded'::text, 'fetch_timeout'::text, 'media_fetch_failed'::text, 'no_free_slot'::text, 'queue_choice_required'::text, 'fetching_off'::text]))),
     CONSTRAINT import_rows_errors_check CHECK ((jsonb_typeof(errors) = 'array'::text)),
-    CONSTRAINT import_rows_errors_reason_check CHECK ((jsonb_path_query_array(errors, '$[*]."reason"'::jsonpath) <@ to_jsonb(ARRAY['channels_required'::text, 'unknown_channel'::text, 'channel_not_connected'::text, 'duplicate_channel'::text, 'bad_date'::text, 'bad_time'::text, 'bad_zone'::text, 'invalid_zone'::text, 'bad_fold'::text, 'text_has_nul'::text, 'unknown_media'::text, 'media_unavailable'::text, 'mixed_media'::text, 'unknown_label'::text, 'too_many_labels'::text, 'unknown_campaign'::text, 'campaign_archived'::text, 'in_the_past'::text, 'local_time_nonexistent'::text, 'local_time_ambiguous'::text, 'text_too_long'::text, 'text_empty'::text, 'post_type_unsupported'::text, 'media_too_many'::text, 'provider_unavailable'::text, 'capability_missing'::text, 'not_importable'::text, 'text_or_media_required'::text, 'too_many_media_urls'::text, 'set_a_schedule_or_write_the_date'::text, 'no_eligible_approver'::text, 'settings_undeclared'::text, 'settings_type'::text, 'library_edit_required'::text, 'posts_edit_required'::text, 'address_not_allowed'::text, 'too_large'::text, 'unsupported_type'::text, 'fetch_failed'::text, 'storage_full'::text, 'pending_uploads_full'::text, 'budget_exceeded'::text, 'fetch_timeout'::text, 'media_fetch_failed'::text, 'no_free_slot'::text, 'queue_choice_required'::text, 'fetching_off'::text]))),
+    CONSTRAINT import_rows_errors_reason_check CHECK ((jsonb_path_query_array(errors, '$[*]."reason"'::jsonpath) <@ to_jsonb(ARRAY['channels_required'::text, 'unknown_channel'::text, 'channel_not_connected'::text, 'duplicate_channel'::text, 'bad_date'::text, 'bad_time'::text, 'bad_zone'::text, 'invalid_zone'::text, 'bad_fold'::text, 'text_has_nul'::text, 'unknown_media'::text, 'media_unavailable'::text, 'mixed_media'::text, 'unknown_label'::text, 'too_many_labels'::text, 'unknown_campaign'::text, 'campaign_archived'::text, 'in_the_past'::text, 'local_time_nonexistent'::text, 'local_time_ambiguous'::text, 'text_too_long'::text, 'text_empty'::text, 'post_type_unsupported'::text, 'media_too_many'::text, 'media_too_large'::text, 'media_too_long'::text, 'provider_unavailable'::text, 'capability_missing'::text, 'not_importable'::text, 'text_or_media_required'::text, 'too_many_media_urls'::text, 'set_a_schedule_or_write_the_date'::text, 'no_eligible_approver'::text, 'settings_undeclared'::text, 'settings_type'::text, 'library_edit_required'::text, 'posts_edit_required'::text, 'address_not_allowed'::text, 'too_large'::text, 'unsupported_type'::text, 'heic_unsupported'::text, 'fetch_failed'::text, 'storage_full'::text, 'pending_uploads_full'::text, 'budget_exceeded'::text, 'fetch_timeout'::text, 'media_fetch_failed'::text, 'no_free_slot'::text, 'queue_choice_required'::text, 'fetching_off'::text]))),
     CONSTRAINT import_rows_media_check CHECK ((cardinality(media) <= 40)),
     CONSTRAINT import_rows_raw_check CHECK ((octet_length((raw)::text) <= 65536)),
     CONSTRAINT import_rows_row_no_check CHECK (((row_no >= 1) AND (row_no <= 500))),
@@ -4951,6 +5045,9 @@ CREATE TABLE app.post_media (
     media_id uuid NOT NULL,
     alt_text text,
     crop jsonb,
+    -- A card's picture is held here like any file of the variant, and is no file of the post.
+    role text DEFAULT 'attachment'::text NOT NULL,
+    CONSTRAINT post_media_role_check CHECK ((role = ANY (ARRAY['attachment'::text, 'card'::text]))),
     CONSTRAINT post_media_alt_text_check CHECK ((char_length(alt_text) <= 2000)),
     CONSTRAINT post_media_crop_check CHECK ((octet_length((crop)::text) <= 1024)),
     CONSTRAINT post_media_position_check CHECK ((("position" >= 0) AND ("position" <= 31)))
@@ -5375,6 +5472,11 @@ CREATE UNIQUE INDEX snippets_name_key ON app.snippets USING btree (workspace_id,
 CREATE UNIQUE INDEX templates_name_key ON app.templates USING btree (workspace_id, lower(name));
 
 CREATE UNIQUE INDEX utm_presets_name_key ON app.utm_presets USING btree (workspace_id, lower(name));
+
+
+-- At commit, when the save already holds the files it names, locked in id order: a queued copy reaches its file's row,
+-- and two saves that reached it first would then each wait for the other's lock.
+CREATE CONSTRAINT TRIGGER queue_media_fits AFTER INSERT ON app.post_versions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (jsonb_path_exists(new.snapshot, '$.resolved.variants[*].fit')) EXECUTE FUNCTION app.queue_media_fits();
 
 CREATE TRIGGER post_events AFTER INSERT OR UPDATE OF status ON app.posts FOR EACH ROW EXECUTE FUNCTION app.post_events();
 
@@ -6024,6 +6126,13 @@ REVOKE ALL ON FUNCTION app.post_events() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_media_guard() FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.queue_media_fits() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.media_fits_queue(p_ws uuid, p_snapshot jsonb) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot jsonb) TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) TO shoutory_app;
 
@@ -6045,6 +6154,8 @@ REVOKE ALL ON FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, vari
 GRANT ALL ON FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, variant_ids uuid[]) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_variant_body(element jsonb) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.sent_media(element jsonb) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_variant_revoke_grants() FROM PUBLIC;
 
@@ -6191,6 +6302,8 @@ GRANT UPDATE(text) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(parts) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(settings) ON TABLE app.post_variants TO shoutory_definer;
+
+GRANT UPDATE(card) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(schedule_state) ON TABLE app.post_variants TO shoutory_definer;
 

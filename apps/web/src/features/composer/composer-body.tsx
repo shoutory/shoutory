@@ -22,6 +22,7 @@ import {
   isLive,
   issuesOf,
   localeOnlyChange,
+  mediaOf,
   type Provider,
   revertLocales,
   substitute,
@@ -37,6 +38,7 @@ import { EditBar } from "./edit-bar";
 import { HelpersBar } from "./helpers/helpers-bar";
 import { useVariables } from "./helpers/use-variables";
 import { VariablesProvider } from "./helpers/variables-context";
+import { useMediaFacts } from "./media-state";
 import { Preview } from "./preview";
 import { PublishBar } from "./publish-bar";
 import { RestoreOffer, SaveFailure, SaveIndicator } from "./save-status";
@@ -62,12 +64,21 @@ const createdSchema = z.object({ id: z.string() });
 function useChannelFacts({ providers, channels }: Refs): Channels {
   return useMemo(() => {
     const byId = new Map(channels.map((channel) => [channel.id, channel]));
+    // A channel of a server that states its own limits is held to those.
+    const limited = new Map(
+      channels.flatMap((channel) => {
+        const provider = providers.get(channel.provider_id);
+        if (!provider) return [];
+        const limits = channel.limits ? { ...provider.limits, ...channel.limits } : provider.limits;
+        return [[channel.id, { ...provider, limits }] as const];
+      }),
+    );
     return {
       nameOf: (id) => {
         const channel = byId.get(id);
         return channel?.nickname ?? channel?.display_name ?? id;
       },
-      providerOf: (id) => providers.get(byId.get(id)?.provider_id ?? ""),
+      providerOf: (id) => limited.get(id),
       okOf: (id) => !RECONNECTABLE.has(byId.get(id)?.connection_state ?? ""),
     };
   }, [providers, channels]);
@@ -184,6 +195,18 @@ function useDuplicate(workspace: string, doc: Doc, postId: string | undefined) {
   return { duplicate: () => void duplicate(), failure };
 }
 
+// A save that names a card whose picture is still being prepared is refused, so it waits for the picture.
+function usePreparingCard(workspace: string, doc: Doc): boolean {
+  const ids = doc.variants.flatMap((variant) =>
+    variant.card?.image && mediaOf(doc, variant).length === 0 ? [variant.card.image.media_id] : [],
+  );
+  const { facts } = useMediaFacts(workspace, [...new Set(ids)]);
+  return ids.some((id) => {
+    const state = facts.get(id)?.state;
+    return state !== undefined && state !== "ready" && state !== "rejected";
+  });
+}
+
 // The document being written and its saves; a new post moves to its own address once the server has made it.
 function useDraft(args: {
   workspace: string;
@@ -199,7 +222,9 @@ function useDraft(args: {
   // A post that is live is changed by an edit the person sends, never by a draft saved as they type.
   const editing = isLive(args.targets);
   const session = useRouteLoaderData(SESSION_ROUTE_ID) as Session;
+  const preparing = usePreparingCard(args.workspace, doc);
   const saver = useSaver({
+    notYet: preparing,
     userId: session.user.id,
     workspace: args.workspace,
     postId: args.initial.postId,
@@ -310,7 +335,13 @@ function Fields({
         />
         <ValidationPanel issues={issues} warnings={warnings} nameOf={channels.nameOf} onGo={view.go} />
       </div>
-      <Preview doc={doc} nameOf={channels.nameOf} providerOf={channels.providerOf} tab={view.tab} />
+      <Preview
+        workspace={workspace}
+        doc={doc}
+        nameOf={channels.nameOf}
+        providerOf={channels.providerOf}
+        tab={view.tab}
+      />
     </div>
   );
 }
@@ -390,9 +421,16 @@ function CopyFailure({ error }: { error: ApiError }) {
 }
 
 // What is checked and counted is the text as it will be sent: the values of the variables written in.
-function useChecks(doc: Doc, values: Readonly<Record<string, string>>, channels: Channels) {
+function useChecks(
+  workspace: string,
+  doc: Doc,
+  values: Readonly<Record<string, string>>,
+  channels: Channels,
+) {
   const shown = useMemo(() => substitute(doc, values), [doc, values]);
-  const issues = useMemo(() => issuesOf(shown, channels.providerOf), [shown, channels]);
+  const used = shown.variants.flatMap((variant) => mediaOf(shown, variant).map((one) => one.media_id));
+  const { facts } = useMediaFacts(workspace, [...new Set(used)]);
+  const issues = useMemo(() => issuesOf(shown, channels.providerOf, facts), [shown, channels, facts]);
   const warnings = useMemo(() => hashtagWarningsOf(shown, channels.providerOf), [shown, channels]);
   return { issues, warnings };
 }
@@ -410,7 +448,7 @@ function useComposerState(args: {
   const [refused, setRefused] = useState<Issue[]>([]);
   const { values, reread } = useVariables(args.workspace);
   const draft = useDraft({ ...args, values });
-  const checks = useChecks(draft.doc, values, args.channels);
+  const checks = useChecks(args.workspace, draft.doc, values, args.channels);
   const changeDoc = (next: Doc) => {
     draft.setDoc(next);
     setRefused([]);
@@ -575,6 +613,7 @@ function Footer({
           targets={targets}
           approval={approval}
           channelOk={channels.okOf}
+          nameOf={channels.nameOf}
           issues={issues}
           saveState={saver.state}
           online={saver.online}

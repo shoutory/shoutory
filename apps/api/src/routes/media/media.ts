@@ -7,6 +7,7 @@ import { Refusal } from "../../errors/refusal.js";
 import type { Logger } from "../../logging/logger.js";
 import type { S3Multipart, S3Presigner } from "../../storage/s3-driver.js";
 import { type App, defineRoute } from "../define-route.js";
+import { registerLinkCard } from "../posts/link-card.js";
 import type { Providers } from "../posts/resolve.js";
 import { finishFsParts, registerFsParts } from "./fs-parts.js";
 import { type ImportFetch, registerImport } from "./import.js";
@@ -25,6 +26,7 @@ import {
   callDefiner,
   conflict,
   EDIT_SPLIT,
+  isHeic,
   LIVE,
   markUploaded,
   mediaParams,
@@ -77,6 +79,14 @@ const tooLarge = () =>
   new Refusal("unprocessable_content", "the file is larger than this server takes", {
     details: { reason: "too_large" },
   });
+
+// Refused before its bytes are sent.
+function refuseHeic({ mime, file_name: name }: z.infer<typeof registerBody>): void {
+  if (!isHeic(mime, name)) return;
+  throw new Refusal("unprocessable_content", "a HEIC photo cannot be read", {
+    details: { reason: "heic_unsupported" },
+  });
+}
 
 interface S3Side {
   presigner: S3Presigner | undefined;
@@ -147,6 +157,7 @@ function registerUpload(app: App, { presigner, multipart, logger, parts, cap }: 
     body: registerBody,
     status: 201,
     handler: async ({ scoped, body }) => {
+      refuseHeic(body);
       const large = body.byte_size > MAX_UPLOAD_BYTES;
       if (body.byte_size > MAX_MULTIPART_BYTES || (large && !parts)) throw tooLarge();
       if (large && isImageType(claimedType(body.mime))) throw tooLarge();
@@ -368,7 +379,10 @@ export function registerMedia(
     registerParts(app, { presigner, multipart: presigner ? multipart : undefined, storage });
   if (!presigner) registerPut(app, storage, now);
   if (fs) registerFsParts(app, storage);
-  if (s3.mediaImportFetch) registerImport(app, storage, { getFile: s3.mediaImportFetch, logger, cap });
+  if (s3.mediaImportFetch) {
+    registerImport(app, storage, { getFile: s3.mediaImportFetch, logger, cap });
+    registerLinkCard(app, { storage, getFile: s3.mediaImportFetch, cap });
+  }
   registerRead(app, storage);
   registerLibrary(app, storage, providers);
   registerUploadLink(app, storage);

@@ -785,6 +785,12 @@ describe("what the page says about an item", () => {
       "DELETE FROM app.queue_channels WHERE channel_id IN (SELECT channel_id FROM app.post_variants WHERE post_id = $1)",
       "channel_not_in_queue",
     ],
+    [
+      "a card picture that is gone",
+      `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,card}',
+         '{"image":{"media_id":"00000000-0000-4000-8000-0000000000fe"}}') WHERE post_id = $1`,
+      "media_unavailable",
+    ],
   ];
   it("lists an item that can be used with its providers and no block", async () => {
     await plantFill();

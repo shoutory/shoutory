@@ -69,6 +69,7 @@ const targetSchema = z.object({
   due_tz: z.string().nullable(),
   settings: z.record(z.string(), z.unknown()),
   hold_reason: z.string().nullable(),
+  copy_failed: z.boolean().optional(),
   operation: operationSchema.nullable(),
   evidence: z.array(evidenceSchema).optional(),
   attempts: z.array(attemptSchema).optional(),

@@ -2529,6 +2529,12 @@ GRANT UPDATE(disabled_from_state) ON TABLE app.channels TO shoutory_definer;
 GRANT SELECT ON TABLE app.channel_capability_snapshots TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.channel_capability_snapshots TO shoutory_definer;
 
+-- A job that checks a post holds a channel to the limits its own server stated.
+GRANT SELECT(workspace_id) ON TABLE app.channel_capability_snapshots TO shoutory_worker;
+GRANT SELECT(channel_id) ON TABLE app.channel_capability_snapshots TO shoutory_worker;
+GRANT SELECT(epoch) ON TABLE app.channel_capability_snapshots TO shoutory_worker;
+GRANT SELECT(limits) ON TABLE app.channel_capability_snapshots TO shoutory_worker;
+
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.channel_credentials TO shoutory_definer;
 
 GRANT UPDATE(state) ON TABLE app.channel_credentials TO shoutory_definer;

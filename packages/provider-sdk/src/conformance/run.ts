@@ -73,6 +73,25 @@ export function fetchFor(mode: RunMode): typeof fetch {
   return fetchOf((request) => egressFetch(request, mode.policy));
 }
 
+// Puts the given fetch behind the adapter production sends through, so a test or a simulator run refuses every request
+// that the real transport would refuse.
+export function throughTransport(send: typeof fetch): typeof fetch {
+  return fetchOf(async ({ url, method, headers, body, signal }) => {
+    const answer = await send(url, {
+      ...(method === undefined ? {} : { method }),
+      ...(headers === undefined ? {} : { headers }),
+      ...(body === undefined ? {} : { body: body as RequestInit["body"] & object }),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    return {
+      status: answer.status,
+      headers: Object.fromEntries(answer.headers),
+      body: new Uint8Array(await answer.arrayBuffer()),
+      url: answer.url || url,
+    };
+  });
+}
+
 const headersOf = (headers: Headers): Record<string, string> =>
   Object.fromEntries([...headers.entries()].map(([name, value]) => [name.toLowerCase(), value]));
 
@@ -186,7 +205,7 @@ export async function simulatorExchanges(
     const state = new Map<string, string>();
     const options = {
       conformance,
-      fetch: onto(handle.url),
+      fetch: throughTransport(onto(handle.url)),
       clock,
       account: handle.account,
       badAccount: handle.badAccount,

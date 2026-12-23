@@ -1,9 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { VariantView } from "@shoutory/core/approval/view-model";
 import { useRef } from "react";
+import { CopyNote } from "../../../ui/copy-note";
 import { DirText } from "../../../ui/dir-text";
+import { LinkCard } from "../../../ui/link-card";
 import { LocalizedDateTime } from "../../../ui/localized";
+import { useSettingWords } from "../../../ui/setting-words";
 import { SelectionComment } from "../../comments/comment-compose";
+import { useMediaFacts } from "../../composer/media-state";
 import { humaniseKey, useLanguageName, usePostTypeWord } from "../approval-words";
 
 // One target exactly as it will go out: the text as the network is sent it, every setting with the defaults marked,
@@ -11,8 +15,10 @@ import { humaniseKey, useLanguageName, usePostTypeWord } from "../approval-words
 const isPlain = (value: unknown): value is string | number =>
   typeof value === "string" || typeof value === "number";
 
-function SettingValue({ value }: { value: unknown }) {
+function SettingValue({ name, value }: { name: string; value: unknown }) {
   const { t } = useLingui();
+  const words = useSettingWords();
+  if (typeof value === "string") return <DirText>{words.value(name, value) ?? value}</DirText>;
   if (typeof value === "boolean") {
     return value
       ? t({ id: "approval.setting.yes", message: "Yes" })
@@ -23,7 +29,19 @@ function SettingValue({ value }: { value: unknown }) {
   return t({ id: "approval.setting.custom", message: "Customised" });
 }
 
+// The warning covers the post on the network, so the approver reads it before the words it covers.
+function Warning({ text }: { text: string }) {
+  const words = useSettingWords();
+  if (text === "") return null;
+  return (
+    <p className="font-medium" data-testid="approval-warning">
+      {words.warning}: <DirText>{text}</DirText>
+    </p>
+  );
+}
+
 function Settings({ settings }: { settings: VariantView["settings"] }) {
+  const words = useSettingWords();
   if (settings.length === 0) return null;
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1" data-testid="approval-settings">
@@ -34,9 +52,9 @@ function Settings({ settings }: { settings: VariantView["settings"] }) {
           data-testid="approval-setting"
           data-source={setting.source}
         >
-          <dt className="text-text-muted">{humaniseKey(setting.key)}</dt>
+          <dt className="text-text-muted">{words.name(setting.key) ?? humaniseKey(setting.key)}</dt>
           <dd>
-            <SettingValue value={setting.value} />
+            <SettingValue name={setting.key} value={setting.value} />
             {setting.source === "default" ? (
               <span className="ms-2 text-sm text-text-muted">
                 <Trans id="approval.setting.default">(default)</Trans>
@@ -60,6 +78,15 @@ export function NoAltText() {
 
 function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
   const { t } = useLingui();
+  const fitted = media.filter((medium) => medium.profile !== undefined);
+  const { facts } = useMediaFacts(
+    ws,
+    fitted.map((medium) => medium.media_id),
+  );
+  const copyOf = ({ media_id, profile }: VariantView["media"][number]) =>
+    profile !== undefined && facts.get(media_id)?.derivatives[profile] === "ready"
+      ? `/api/v1/workspaces/${ws}/media/${media_id}/derivatives/${profile}`
+      : undefined;
   if (media.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-3" data-testid="approval-media">
@@ -79,6 +106,7 @@ function Media({ ws, media }: { ws: string; media: VariantView["media"] }) {
               <DirText>{medium.alt_text}</DirText>
             )}
           </span>
+          {medium.profile === undefined ? null : <CopyNote href={copyOf(medium)} />}
           {medium.crop === null ? null : (
             <span className="text-sm text-text-muted">
               {t({ id: "approval.media.cropped", message: "Cropped" })}
@@ -95,9 +123,11 @@ export function VariantCard({
   view,
   commentOn,
   onCommentSent,
+  warningKey,
 }: {
   ws: string;
   view: VariantView;
+  warningKey: string | null;
   commentOn: { postId: string; versionId: string };
   onCommentSent: () => void;
 }) {
@@ -105,6 +135,8 @@ export function VariantCard({
   const words = useRef<HTMLParagraphElement>(null);
   const typeWord = usePostTypeWord();
   const languageName = useLanguageName();
+  const warning = view.settings.find((setting) => setting.key === warningKey);
+  const warned = typeof warning?.value === "string" && warning.value !== "" ? warning.value : "";
   return (
     <article
       data-testid="approval-variant"
@@ -125,6 +157,7 @@ export function VariantCard({
           <span className="text-sm text-text-muted">{languageName(view.locale)}</span>
         )}
       </header>
+      <Warning text={warned} />
       <p ref={words} dir="auto" className="whitespace-pre-wrap" data-testid="approval-text">
         {view.text}
       </p>
@@ -148,7 +181,15 @@ export function VariantCard({
         </p>
       ))}
       <Media ws={ws} media={view.media} />
-      <Settings settings={view.settings} />
+      {view.card ? (
+        <LinkCard
+          card={view.card}
+          imageSrc={
+            view.card.image && `/api/v1/workspaces/${ws}/media/${view.card.image.media_id}/derivatives/thumb`
+          }
+        />
+      ) : null}
+      <Settings settings={view.settings.filter((setting) => !warned || setting !== warning)} />
       <p data-testid="approval-schedule">
         <Trans id="approval.variant.goes_out">Goes out</Trans>{" "}
         <LocalizedDateTime value={new Date(view.schedule.due_at)} timeZone={view.schedule.due_tz} />

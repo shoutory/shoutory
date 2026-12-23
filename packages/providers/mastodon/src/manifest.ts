@@ -51,6 +51,11 @@ export const mastodonManifest = manifestSchema.parse({
   providerDefault: { visibility: "default", sensitive: false, spoiler_text: "" },
   settingsAllowed: { visibility: ["default", "public", "unlisted", "private"] },
   followUpRoles: ["thread_reply", "first_comment"],
+  // The warning counts in the text limit, links at full length (app/validators/status_length_validator.rb).
+  settingsInTextLimit: ["spoiler_text"],
+  warningSetting: "spoiler_text",
+  sensitiveSetting: "sensitive",
+  filesInPrepare: true,
   leaseSeconds: { prepare: 60, commit: 120, readBack: 60, edit: 60, delete: 60 },
   callTimeoutSeconds: 30,
   // VERIFY: the media page gives no upload time or processing limit; both are chosen here until a live run measures them.
@@ -82,5 +87,12 @@ export const mastodonManifest = manifestSchema.parse({
     // The example answer on the instance page (read 2026-11-27); an instance states its own and that one wins.
     imageMaxBytes: { value: 16_777_216, source: INSTANCE_DOCS, checked: "2026-11-27" },
     videoMaxBytes: { value: 103_809_024, source: INSTANCE_DOCS, checked: "2026-11-27" },
+    altTextLength: { value: 1500, source: INSTANCE_DOCS, checked: "2026-11-27" },
+    // A status with a video holds nothing else (app/services/post_status_service.rb in the Mastodon source).
+    mediaMaxCountWithVideo: {
+      value: 1,
+      source: "https://github.com/mastodon/mastodon/blob/main/app/services/post_status_service.rb",
+      checked: "2026-12-23",
+    },
   },
 });

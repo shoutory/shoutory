@@ -629,7 +629,7 @@ async function withMedia() {
          VALUES ($1, $2, $3, 'picture.png', 'image/png', 1000, $4, 'ready', 'upload', $5)`,
         [id, w.ws, `ws/${w.ws}/${key}`, digest(sha), U.editor],
       );
-      for (const profile of ["thumb", "stripped"]) {
+      for (const profile of ["thumb", "stripped", "fit-9-9", "fit-8-8"]) {
         await client.query(
           `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
            VALUES ($1, $2, $3, $4, 'ready', $5, 100)`,
@@ -654,7 +654,9 @@ async function withMedia() {
           },
         ],
       },
-      resolved: { variants: [] },
+      resolved: {
+        variants: [{ channel_id: w.variants[0], locale: null, settings: {}, fit: { [medium]: "fit-9-9" } }],
+      },
       media: {},
       manifestDigest: {},
     };
@@ -679,16 +681,36 @@ describe("portal_media", () => {
       ["byte_size", "mime", "object_key", "sha256"],
     ]);
     expect((await asPortal(w, MEDIA, [w.ws, medium, "stripped"])).error).toBeUndefined();
+    // The smaller copy the shown version names is served; another one of the same file is not.
+    expect((await asPortal(w, MEDIA, [w.ws, medium, "fit-9-9"])).rows).toHaveLength(1);
     const refused = await Promise.all(
       [
         [medium, "original"],
+        [medium, "fit-8-8"],
+        [outside, "fit-9-9"],
         [outside, "thumb"],
         [randomUUID(), "thumb"],
       ].map(([id, profile]) => asPortal(w, MEDIA, [w.ws, id, profile])),
     );
     expect(refused.map((answer) => [answer.error?.code, answer.error?.message])).toEqual(
-      Array(3).fill(["42501", "portal: refused"]),
+      Array(5).fill(["42501", "portal: refused"]),
     );
+  });
+
+  it("is told by the view which of the smaller copies the shown version sends are ready", async () => {
+    const { w, medium } = await withMedia();
+    const ready = async () => {
+      const [row] = (await asPortal(w, VIEW, [w.ws, w.request])).rows;
+      return (row?.view as { ready_copies: string[] } | undefined)?.ready_copies;
+    };
+    expect(await ready()).toEqual([`${medium}/fit-9-9`]);
+    await t.admin((client) =>
+      client.query(
+        "UPDATE app.media_derivatives SET state = 'pending' WHERE media_id = $1 AND profile = 'fit-9-9'",
+        [medium],
+      ),
+    );
+    expect(await ready()).toEqual([]);
   });
 
   it.each(CALLERS.filter((caller) => caller !== "portal"))(

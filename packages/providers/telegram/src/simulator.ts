@@ -37,11 +37,13 @@ interface Bot {
 const TEXT_LIMIT = 4096;
 const CAPTION_LIMIT = 1024;
 const PHOTO_LIMIT = 10_485_760;
+const VIDEO_LIMIT = 52_428_800;
 
 interface Message {
   readonly externalId: string;
-  readonly kind: "t" | "p" | "a";
+  readonly kind: "t" | "p" | "v" | "g" | "a";
   text: string;
+  readonly replyToExternalId?: string;
 }
 
 interface State {
@@ -116,10 +118,16 @@ const authorized =
     return run(fields, files, effect, bot);
   };
 
-function store(state: State, kind: Message["kind"], text: string, count: number, chatId: number): unknown[] {
+function store(
+  state: State,
+  { kind, text, chatId }: { kind: Message["kind"]; text: string; chatId: number },
+  count = 1,
+  replyToExternalId?: string,
+): unknown[] {
   const ids = Array.from({ length: count }, () => state.nextMessage++);
   const externalId = `${kind}:${ids.join(",")}`;
-  state.messages.set(externalId, { externalId, kind, text });
+  const reply = replyToExternalId === undefined ? {} : { replyToExternalId };
+  state.messages.set(externalId, { externalId, kind, text, ...reply });
   for (const id of ids) state.byId.set(id, externalId);
   return ids.map((id) => ({ message_id: id, chat: { id: chatId }, date: 1 }));
 }
@@ -131,20 +139,26 @@ function sendMessage(state: State): Handler {
     const text = String(fields.text ?? "");
     if (text === "") return fail(400, "Bad Request: message text is empty");
     if ([...text].length > TEXT_LIMIT) return fail(400, "Bad Request: message is too long");
+    const reply = fields.reply_parameters as { message_id?: number } | undefined;
+    const parent = reply === undefined ? undefined : state.byId.get(Number(reply.message_id));
+    if (reply !== undefined && parent === undefined) {
+      return fail(400, "Bad Request: message to be replied not found");
+    }
     effect();
-    return answer(store(state, "t", text, 1, chatOf(fields))[0]);
+    return answer(store(state, { kind: "t", text, chatId: chatOf(fields) }, 1, parent)[0]);
   });
 }
 
-function sendPhoto(state: State): Handler {
+// sendPhoto, sendVideo and sendAnimation: one file in the field of its name, under one caption.
+function sendFile(state: State, name: string, kind: Message["kind"], limit: number): Handler {
   return authorized(state, (fields, files, effect) => {
     const caption = String(fields.caption ?? "");
-    const photo = files.get("photo");
-    if (photo === undefined) return fail(400, "Bad Request: wrong file identifier/HTTP URL specified");
-    if (photo.length > PHOTO_LIMIT) return fail(400, "Bad Request: file is too big");
+    const file = files.get(name);
+    if (file === undefined) return fail(400, "Bad Request: wrong file identifier/HTTP URL specified");
+    if (file.length > limit) return fail(400, "Bad Request: file is too big");
     if (caption.length > CAPTION_LIMIT) return fail(400, "Bad Request: message caption is too long");
     effect();
-    return answer(store(state, "p", caption, 1, chatOf(fields))[0]);
+    return answer(store(state, { kind, text: caption, chatId: chatOf(fields) })[0]);
   });
 }
 
@@ -155,7 +169,8 @@ function sendMediaGroup(state: State): Handler {
     const attached = group.every((item) => files.has(item.media.replace("attach://", "")));
     if (!attached) return fail(400, "Bad Request: wrong file identifier/HTTP URL specified");
     effect();
-    return answer(store(state, "a", group[0]?.caption ?? "", group.length, chatOf(fields)));
+    const message = { kind: "a", text: group[0]?.caption ?? "", chatId: chatOf(fields) } as const;
+    return answer(store(state, message, group.length));
   });
 }
 
@@ -262,26 +277,7 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
     nextMessage: 100,
     nextUpdate: 1,
   };
-  const simulator = await startSimulator({
-    "POST /:bot/getMe": authorized(state, (_fields, _files, _effect, bot) => answer(bot)),
-    "POST /:bot/getWebhookInfo": authorized(state, () => answer({ url: state.webhook })),
-    "POST /:bot/getChatMember": authorized(state, (fields, _files, _effect, bot) =>
-      answer(
-        state.members.get(chatOf(fields)) ?? { status: "administrator", can_post_messages: true, user: bot },
-      ),
-    ),
-    // getChat answers the chat's type; a chat nobody has written in is a supergroup.
-    "POST /:bot/getChat": authorized(state, (fields) =>
-      answer({ id: chatOf(fields), type: state.chats.get(chatOf(fields)) ?? "supergroup" }),
-    ),
-    "POST /:bot/getUpdates": getUpdates(state),
-    "POST /:bot/sendMessage": sendMessage(state),
-    "POST /:bot/sendPhoto": sendPhoto(state),
-    "POST /:bot/sendMediaGroup": sendMediaGroup(state),
-    "POST /:bot/editMessageText": edit(state, "text"),
-    "POST /:bot/editMessageCaption": edit(state, "caption"),
-    "POST /:bot/deleteMessage": remove(state),
-  });
+  const simulator = await startSimulator(routesOf(state));
   let issued = 0;
   return {
     ...simulator,
@@ -296,7 +292,7 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
       if (route === undefined) throw new Error(`the Telegram simulator plays no ${operation} fault`);
       simulator.faults.failNext(route, answerTo(fault));
     },
-    stored: () => [...state.messages.values()].map(({ externalId, text }) => ({ externalId, text })),
+    stored: () => [...state.messages.values()].map(({ kind: _kind, ...post }) => post),
     say(chat, text): void {
       const post = { text, chat };
       state.chats.set(chat.id, chat.type);
@@ -307,5 +303,30 @@ export async function startTelegramSimulator(): Promise<TelegramSimulator> {
     setWebhook: (url) => {
       state.webhook = url;
     },
+  };
+}
+
+function routesOf(state: State): Readonly<Record<string, Handler>> {
+  return {
+    "POST /:bot/getMe": authorized(state, (_fields, _files, _effect, bot) => answer(bot)),
+    "POST /:bot/getWebhookInfo": authorized(state, () => answer({ url: state.webhook })),
+    "POST /:bot/getChatMember": authorized(state, (fields, _files, _effect, bot) =>
+      answer(
+        state.members.get(chatOf(fields)) ?? { status: "administrator", can_post_messages: true, user: bot },
+      ),
+    ),
+    // getChat answers the chat's type; a chat nobody has written in is a supergroup.
+    "POST /:bot/getChat": authorized(state, (fields) =>
+      answer({ id: chatOf(fields), type: state.chats.get(chatOf(fields)) ?? "supergroup" }),
+    ),
+    "POST /:bot/getUpdates": getUpdates(state),
+    "POST /:bot/sendMessage": sendMessage(state),
+    "POST /:bot/sendPhoto": sendFile(state, "photo", "p", PHOTO_LIMIT),
+    "POST /:bot/sendVideo": sendFile(state, "video", "v", VIDEO_LIMIT),
+    "POST /:bot/sendAnimation": sendFile(state, "animation", "g", VIDEO_LIMIT),
+    "POST /:bot/sendMediaGroup": sendMediaGroup(state),
+    "POST /:bot/editMessageText": edit(state, "text"),
+    "POST /:bot/editMessageCaption": edit(state, "caption"),
+    "POST /:bot/deleteMessage": remove(state),
   };
 }

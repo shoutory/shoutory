@@ -124,6 +124,8 @@ describe("a server's answer", () => {
     ["media_unavailable", "media upload"],
     ["storage_full", "media library"],
     ["too_large", "smaller file"],
+    ["heic_unsupported", "JPEG"],
+    ["media_preparing", "again"],
     ["some_new_reason", undefined],
   ])("prints the reason %s and what to do next", async (reason, next) => {
     const error = { code: "conflict", message: "It conflicts.", details: { reason }, requestId: "req-1" };

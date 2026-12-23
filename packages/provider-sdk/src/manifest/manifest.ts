@@ -12,7 +12,7 @@ const name = z.string().min(1).max(64);
 
 // A provider limit is a fact about the provider, so it names where it was read and when (never a bare number).
 const limitSchema = z.strictObject({
-  value: z.int().positive(),
+  value: z.int().nonnegative(),
   source: httpsUrl,
   checked: date,
 });
@@ -118,6 +118,8 @@ const manifestShape = z.strictObject({
   // and the default of the key must be one of them.
   settingsAllowed: z.record(name, z.array(z.string().max(256)).min(1).max(32)).optional(),
   followUpRoles: z.array(z.enum(["thread_reply", "first_comment"])).max(2),
+  // True where the network has no reply for a part or a first comment: each arrives as a message of its own.
+  followUpsAreMessages: z.boolean().optional(),
   leaseSeconds: z.strictObject({
     prepare: leaseSeconds,
     commit: leaseSeconds,
@@ -160,6 +162,17 @@ const manifestShape = z.strictObject({
   apiAccess: z.literal("official"),
   apiVersions: z.array(apiVersionSchema).max(16),
   limits: z.record(name, limitSchema),
+  // The only file types the network takes; absent means every type of a kind the capabilities name.
+  mediaTypes: z.array(z.string().max(255)).min(1).max(32).optional(),
+  // The types `animatedMaxBytes` covers; absent means every file that moves.
+  animationTypes: z.array(z.string().max(255)).min(1).max(8).optional(),
+  // Settings whose text the network counts in the text limit of every message, links at their full length.
+  settingsInTextLimit: z.array(name).min(1).max(8).optional(),
+  // The setting that is the post's content warning, and the one that marks its files as sensitive.
+  warningSetting: name.optional(),
+  sensitiveSetting: name.optional(),
+  // True where the files are uploaded in prepare, so the commit sends none of their bytes.
+  filesInPrepare: z.boolean().optional(),
 });
 
 type ManifestShape = z.infer<typeof manifestShape>;
@@ -281,6 +294,19 @@ function allowedIssues({ settingsAllowed = {}, providerDefault = {} }: ManifestS
   });
 }
 
+function markIssues(manifest: ManifestShape): CrossFieldIssue[] {
+  const marks = [
+    ["warningSetting", "string"],
+    ["sensitiveSetting", "boolean"],
+  ] as const;
+  return marks.flatMap(([mark, type]) => {
+    const key = manifest[mark];
+    return key === undefined || typeof manifest.providerDefault?.[key] === type
+      ? []
+      : [{ path: [mark], message: `${mark} names a setting whose default is a ${type}` }];
+  });
+}
+
 function versionIssues({ apiVersions }: ManifestShape): CrossFieldIssue[] {
   return apiVersions.flatMap((version, index) =>
     version.sunset !== undefined && version.sunset < version.introduced
@@ -294,11 +320,20 @@ function versionIssues({ apiVersions }: ManifestShape): CrossFieldIssue[] {
   );
 }
 
+// Zero says one thing only: no description of a file is carried.
+function zeroLimitIssues({ limits }: ManifestShape): CrossFieldIssue[] {
+  return Object.entries(limits)
+    .filter(([key, limit]) => limit.value === 0 && key !== "altTextLength")
+    .map(([key]) => ({ path: ["limits", key, "value"], message: "a limit is above zero" }));
+}
+
 export const manifestSchema = manifestShape.superRefine((manifest, context) => {
   const issues = [
+    ...zeroLimitIssues(manifest),
     ...capabilityIssues(manifest),
     ...versionIssues(manifest),
     ...allowedIssues(manifest),
+    ...markIssues(manifest),
     ...declaredActionIssues(manifest),
     ...resendIssues(manifest),
     ...hostSourceIssues(manifest),

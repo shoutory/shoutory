@@ -268,6 +268,13 @@ describe("what is not an image or a video is refused, whatever it says it is (fl
     await expectNothing(before, 1);
   });
 
+  it("answers heic_unsupported for a HEIC photo, and stores nothing", async () => {
+    serve("/a.heic", Buffer.from("\0\0\0\x18ftypheic\0\0\0\0mif1heic", "latin1"));
+    const before = await snapshot();
+    expect((await refusal(await importUrl(user("editor"), at("/a.heic"))))[2]).toBe("heic_unsupported");
+    await expectNothing(before, 1);
+  });
+
   it("asks for the bytes as they are and refuses an encoded body, however valid the image inside", async () => {
     serve("/packed.png", await png(), { "content-encoding": "gzip" });
     const before = await snapshot();

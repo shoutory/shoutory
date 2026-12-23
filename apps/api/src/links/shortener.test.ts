@@ -51,6 +51,7 @@ const json = (value: unknown, status = 200): EgressResponse => ({
   status,
   headers: {},
   body: new TextEncoder().encode(JSON.stringify(value)),
+  url: "https://sho.example.test/v1/shorten",
 });
 const LONG = "https://news.example.test/a/long/path";
 
@@ -105,7 +106,7 @@ describe("one shortener call", () => {
     ["a link over 2048 characters", () => json({ link: `https://s.test/${"a".repeat(2100)}` }), "bad_path"],
     [
       "an answer that is not JSON",
-      () => ({ status: 200, headers: {}, body: new TextEncoder().encode("<html>") }),
+      () => ({ ...json(""), body: new TextEncoder().encode("<html>") }),
       "bad_path",
     ],
   ])("%s is a failure: %s", async (_what, answer, verdict) => {

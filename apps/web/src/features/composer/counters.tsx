@@ -61,6 +61,13 @@ export function useIssueWords() {
         return t({ id: "composer.issue.empty", message: `Add text or a file for ${channel}` });
       case "too_many":
         return t({ id: "composer.issue.too_many", message: `There are too many files for ${channel}` });
+      case "too_large":
+        return t({
+          id: "composer.issue.too_large",
+          message: `The files together are too large for ${channel}`,
+        });
+      case "alt_too_long":
+        return t({ id: "composer.issue.alt_too_long", message: `The alt text is too long for ${channel}` });
       case "unsupported":
         return t({ id: "composer.issue.unsupported", message: `${channel} cannot post this type` });
       case "variable_unresolved": {

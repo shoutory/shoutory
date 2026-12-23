@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { type Loaded, useLoad } from "../../account/use-load";
-import { type ApiError, request, requestPages } from "../../http/client";
+import { ApiError, request, requestPages } from "../../http/client";
 import { NotFoundPage } from "../../pages/system-pages";
 import { useShellData, type Workspace } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -134,6 +134,12 @@ function useMayEdit(workspace: Workspace) {
   return { canEdit, reason: canEdit ? null : reason };
 }
 
+// A stored draft this page cannot read would otherwise be waited for without end.
+function unreadable(detail: Loaded<Detail | null>, postId: string | undefined, boot: Initial | null) {
+  if (boot || detail.status !== "done" || !detail.data || detail.data.id !== postId) return undefined;
+  return docOfDetail(detail.data) ? undefined : new ApiError("invalid_response", 200);
+}
+
 function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: string | undefined }) {
   const base = `/api/v1/workspaces/${workspace.id}`;
   const { refs, failed } = useRefs(base);
@@ -141,6 +147,7 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
   const [query] = useSearchParams();
   const { boot, markCreated } = useBoot(postId, detail, refs, query.get("channel"), query.get("date"));
   const failure = failed ?? (detail.status === "failed" ? detail : undefined);
+  const error = failure?.status === "failed" ? failure.error : unreadable(detail, postId, boot);
   const { canEdit, reason } = useMayEdit(workspace);
   return (
     <>
@@ -151,7 +158,7 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
           <Trans id="composer.edit.title">Edit post</Trans>
         )}
       </h1>
-      {failure?.status === "failed" ? <Failure error={failure.error} /> : null}
+      {error ? <Failure error={error} /> : null}
       {boot && refs ? (
         <Composer
           workspace={workspace}
@@ -164,7 +171,7 @@ function ComposerLoader({ workspace, postId }: { workspace: Workspace; postId: s
           canEdit={canEdit}
           reason={reason}
         />
-      ) : failure ? null : (
+      ) : error ? null : (
         <Loading />
       )}
     </>

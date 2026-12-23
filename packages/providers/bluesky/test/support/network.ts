@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { AccountAccess, AdapterContext } from "@shoutory/provider-sdk/adapter";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 import { afterEach } from "vitest";
 import {
   type BlueskySimulator,
@@ -81,7 +82,7 @@ export async function network(arming: Arming = {}) {
     seen.push({ url: target.href, method: init?.method ?? "GET", headers, body });
     return fetch(new URL(`${target.pathname}${target.search}`, sim.url), init);
   };
-  const context: AdapterContext = { fetch: send, now: () => NOW };
+  const context: AdapterContext = { fetch: throughTransport(send), now: () => NOW };
   return { seen, context, sim };
 }
 

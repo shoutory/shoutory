@@ -1,10 +1,12 @@
 import { countText } from "@shoutory/core/counting";
 import type { SealedSecret } from "@shoutory/core/crypto";
+import { mediaFits, mediaSetExcess } from "@shoutory/core/media";
 import {
   type AccountAccess,
   type AdapterContext,
   type CommitInput,
   type ConnectAdapter,
+  factsOf,
   type InspectInput,
   type MediaItem,
   MediaReadError,
@@ -12,7 +14,8 @@ import {
   type RemotePost,
   type VerifySecretInput,
 } from "@shoutory/provider-sdk/adapter";
-import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
+import { type FormPart, multipartOf } from "@shoutory/provider-sdk/multipart";
+import { errorResult, type ProviderResult, refusingFile } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import { type Call, callApi, type Found, getMe, lost, mayPostIn, NO_EFFECT, type Reply } from "./api.js";
 import { telegramManifest } from "./manifest.js";
@@ -31,12 +34,25 @@ const limitOf = (name: string): number => {
   return limit.value;
 };
 
-// VERIFY: the page does not list the image types sendPhoto takes; these are the ones it shows in its examples.
-const PHOTO_TYPES: Readonly<Record<string, string>> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
+type FileKind = "photo" | "video" | "animation";
+
+// What a file of each type is to Telegram, and the extension it is sent under.
+const FILE_TYPES: Readonly<Record<string, readonly [FileKind, string]>> = {
+  "image/jpeg": ["photo", "jpg"],
+  "image/png": ["photo", "png"],
+  "image/webp": ["photo", "webp"],
+  "image/gif": ["animation", "gif"],
+  "video/mp4": ["video", "mp4"],
 };
+
+// The method that sends one file alone, and the kind the post's id then keeps.
+const ALONE = {
+  photo: ["sendPhoto", "p"],
+  video: ["sendVideo", "v"],
+  animation: ["sendAnimation", "g"],
+} as const;
+
+const kindOf = (file: FormPart): FileKind => FILE_TYPES[file.type ?? ""]?.[0] ?? "photo";
 
 // Parse mode HTML needs only `<`, `>` and `&` replaced (core.telegram.org/bots/api#html-style); the person's text is
 // text, never markup, so it is escaped here and nowhere else.
@@ -53,9 +69,9 @@ function targetOf(account: AccountAccess | undefined): Target {
   return { token: account.accessToken, chatId: account.providerAccountId };
 }
 
-// A message is `t:` text, `p:` one photo or `a:` an album; an album holds the id of every message it made, because
-// deleting it takes them all. The format is this adapter's own.
-const EXTERNAL_ID = /^([tpa]):(\d+(?:,\d+)*)$/;
+// A message is `t:` text, `p:` a photo, `v:` a video, `g:` an animation or `a:` an album; an album holds the id of
+// every message it made, because deleting it takes them all. The format is this adapter's own.
+const EXTERNAL_ID = /^([tpvga]):(\d+(?:,\d+)*)$/;
 
 function parseId(externalId: string | undefined): { kind: string; ids: number[] } | undefined {
   const found = externalId === undefined ? null : EXTERNAL_ID.exec(externalId);
@@ -70,10 +86,18 @@ function textProblem(text: string, withMedia: boolean): ProviderResult | undefin
   return length > limitOf("textLength") ? refusal("text_too_long") : undefined;
 }
 
+const FILE_REFUSALS: Readonly<Record<string, string>> = {
+  unsupported_type: "media_unsupported",
+  too_large: "media_too_large",
+};
+
 function mediaProblem(items: readonly MediaItem[]): ProviderResult | undefined {
-  if (items.length > limitOf("mediaMaxCount")) return refusal("too_many_media");
-  if (items.some((item) => PHOTO_TYPES[item.mime] === undefined)) return refusal("media_unsupported");
-  if (items.some((item) => item.size > limitOf("imageMaxBytes"))) return refusal("media_too_large");
+  const files = items.map(factsOf);
+  if (mediaSetExcess(files, telegramManifest)) return refusingFile(refusal("too_many_media"));
+  for (const file of files) {
+    const fit = mediaFits(file, telegramManifest);
+    if (!fit.ok) return refusingFile(refusal(FILE_REFUSALS[fit.reason] ?? "media_refused"));
+  }
   return undefined;
 }
 
@@ -92,7 +116,7 @@ const messageSchema = z.object({ message_id: z.int() });
 const albumSchema = z.array(messageSchema).min(2).max(10);
 
 // An album answers one message per file; any other count leaves a message nobody holds the id of.
-function sent(reply: Reply, kind: "t" | "p" | "a", files = 1): ProviderResult {
+function sent(reply: Reply, kind: "t" | "p" | "v" | "g" | "a", files = 1): ProviderResult {
   if (!reply.ok) return reply.result;
   const parsed =
     kind === "a"
@@ -104,26 +128,87 @@ function sent(reply: Reply, kind: "t" | "p" | "a", files = 1): ProviderResult {
   return { ok: true, effect: "confirmed", externalId: `${kind}:${ids}` };
 }
 
-async function readMedia(context: AdapterContext, input: CommitInput): Promise<FormData | ProviderResult> {
+interface Upload extends FormPart {
+  /** What Telegram is told of a video, so that it is shown in its shape and with its length. */
+  readonly shown: Readonly<Record<string, number>>;
+}
+
+function shownOf(item: MediaItem | undefined): Upload["shown"] {
+  if (item === undefined || !item.mime.startsWith("video/")) return {};
+  const { width, height, durationMs } = item;
+  return {
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
+    ...(durationMs === undefined ? {} : { duration: Math.round(durationMs / 1000) }),
+  };
+}
+
+async function readMedia(
+  context: AdapterContext,
+): Promise<{ readonly files: readonly Upload[] } | { readonly refused: ProviderResult }> {
   const media = context.media;
   if (media === undefined) throw new Error("a post with media needs the media reader");
-  const wanted = (input.mediaIds ?? media.items.map((_item, index) => String(index))).map(Number);
-  const form = new FormData();
+  const files: Upload[] = [];
   try {
-    for (const [index, position] of wanted.entries()) {
+    for (const [position, item] of media.items.entries()) {
       const file = await media.read(position);
-      const mime = media.items[position]?.mime ?? "";
-      form.append(
-        `file${index}`,
-        new Blob([new Uint8Array(file.bytes)], { type: mime }),
-        `file${index}.${PHOTO_TYPES[mime]}`,
-      );
+      const filename = `file${position}.${FILE_TYPES[item.mime]?.[1]}`;
+      const shown = shownOf(item);
+      files.push({ name: `file${position}`, filename, type: item.mime, body: file.bytes, shown });
     }
   } catch (error) {
-    if (error instanceof MediaReadError) return refusal("media_unreadable");
+    if (error instanceof MediaReadError) return { refused: refusal("media_unreadable") };
     throw error;
   }
-  return form;
+  return { files };
+}
+
+const formOf = (fields: Readonly<Record<string, string>>, files: readonly FormPart[]) =>
+  multipartOf([...Object.entries(fields).map(([name, body]) => ({ name, body })), ...files]);
+
+async function sendFiles(
+  context: AdapterContext,
+  { token, chatId, parent }: Target & { readonly parent?: object },
+  files: readonly Upload[],
+  caption: string,
+): Promise<ProviderResult> {
+  const [first] = files;
+  const chat = {
+    chat_id: chatId,
+    ...(parent === undefined ? {} : { reply_parameters: JSON.stringify(parent) }),
+  };
+  const captioned: Record<string, string> = caption === "" ? {} : { caption, parse_mode: "HTML" };
+  if (files.length === 1 && first !== undefined) {
+    const [method, id] = ALONE[kindOf(first)];
+    const stated = Object.fromEntries(
+      Object.entries(first.shown).map(([name, value]) => [name, String(value)]),
+    );
+    const form = formOf({ ...chat, ...captioned, ...stated }, [{ ...first, name: kindOf(first) }]);
+    return sentFiles(await callApi(context, token, { method, kind: "unknown", form }), id);
+  }
+  const group = files.map((file, index) => ({
+    type: kindOf(file),
+    media: `attach://${file.name}`,
+    ...file.shown,
+    ...(index === 0 ? captioned : {}),
+  }));
+  const form = formOf({ ...chat, media: JSON.stringify(group) }, files);
+  const reply = await callApi(context, token, { method: "sendMediaGroup", kind: "unknown", form });
+  return sentFiles(reply, "a", files.length);
+}
+
+// Telegram's phrases for a file it does not take, and a request too large to hold the files.
+function sentFiles(reply: Reply, kind: "p" | "v" | "g" | "a", files = 1): ProviderResult {
+  if (!reply.ok && (reply.phrase === "media_refused" || reply.status === 413))
+    return refusingFile(reply.result);
+  return sent(reply, kind, files);
+}
+
+// The message a follow-up answers: the first one of the parent. A parent that is gone fails the send rather than
+// letting it arrive as a message of its own.
+function replyTo(parent: string) {
+  const id = parseId(parent)?.ids[0];
+  return id === undefined ? undefined : { message_id: id, allow_sending_without_reply: false };
 }
 
 async function commit(context: AdapterContext, input: CommitInput): Promise<ProviderResult> {
@@ -131,34 +216,23 @@ async function commit(context: AdapterContext, input: CommitInput): Promise<Prov
   const items = context.media?.items ?? [];
   const refused = textProblem(input.text, items.length > 0) ?? mediaProblem(items);
   if (refused) return refused;
+  const parent = input.replyToExternalId;
+  const reply = parent === undefined ? undefined : replyTo(parent);
+  if (parent !== undefined && reply === undefined) return refusal("bad_external_id");
   const text = escapeHtml(input.text);
   if (items.length === 0) {
-    const call: Call = {
-      method: "sendMessage",
-      kind: "unknown",
-      json: { chat_id: chatId, text, parse_mode: "HTML" },
+    const json = {
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      ...(reply === undefined ? {} : { reply_parameters: reply }),
     };
-    return sent(await callApi(context, token, call), "t");
+    return sent(await callApi(context, token, { method: "sendMessage", kind: "unknown", json }), "t");
   }
-  const form = await readMedia(context, input);
-  if (!(form instanceof FormData)) return form;
-  form.append("chat_id", chatId);
-  const album = items.length > 1;
-  if (!album) {
-    form.append("photo", form.get("file0") as Blob);
-    form.delete("file0");
-    if (text !== "") form.append("caption", text);
-    form.append("parse_mode", "HTML");
-    return sent(await callApi(context, token, { method: "sendPhoto", kind: "unknown", form }), "p");
-  }
-  const group = items.map((_item, index) => ({
-    type: "photo",
-    media: `attach://file${index}`,
-    ...(index === 0 && text !== "" ? { caption: text, parse_mode: "HTML" } : {}),
-  }));
-  form.append("media", JSON.stringify(group));
-  const reply = await callApi(context, token, { method: "sendMediaGroup", kind: "unknown", form });
-  return sent(reply, "a", items.length);
+  const read = await readMedia(context);
+  if ("refused" in read) return read.refused;
+  const to = { token, chatId, ...(reply === undefined ? {} : { parent: reply }) };
+  return sendFiles(context, to, read.files, text);
 }
 
 // A repeated edit or delete is harmless and no read exists, so both say how a lost answer may be retried.

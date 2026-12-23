@@ -195,8 +195,6 @@ describe("a custom role with posts.edit and no library.edit", () => {
 });
 
 describe("a public link", () => {
-  const served = async () => ({ status: 200, headers: {}, body: new Uint8Array(await png()) });
-
   it("is stored as library media of the job's workspace, and a redelivered event registers it once", async () => {
     const job = await plantJob(ws, "https://cdn.example.test/one.png");
     await run(job, ws, served);
@@ -214,8 +212,6 @@ describe("a public link", () => {
 });
 
 describe("the bounds of a row's links", () => {
-  const served = async () => ({ status: 200, headers: {}, body: new Uint8Array(await png()) });
-
   it.each([
     [
       "more than ten links, fetched 0 times",
@@ -267,8 +263,6 @@ describe("the bounds of a row's links", () => {
 });
 
 describe("a row of ten links at the cap of pending uploads", () => {
-  const served = async () => ({ status: 200, headers: {}, body: new Uint8Array(await png()) });
-
   it("gives pending_uploads_full when the workspace holds a hundred pending uploads", async () => {
     const urls = Array.from({ length: 10 }, (_, at) => `https://cdn.example.test/pending-${at}.png`);
     const job = await plantJob(ws, urls.join(";"));
@@ -296,16 +290,17 @@ describe("a row of ten links at the cap of pending uploads", () => {
 describe("a file that cannot be stored", () => {
   it("an oversize or wrong-type file gives a fixed row reason", async () => {
     const wrong = await plantJob(ws, "https://cdn.example.test/page.html");
-    await run(wrong, ws, async () => ({
-      status: 200,
-      headers: {},
-      body: new TextEncoder().encode("<html>"),
-    }));
+    await run(wrong, ws, async () => ({ ...(await served()), body: new TextEncoder().encode("<html>") }));
     expect((await rowOf(wrong)).errors).toEqual([{ reason: "unsupported_type", column: "media_urls" }]);
   });
 });
 
-const served = async () => ({ status: 200, headers: {}, body: new Uint8Array(await png()) });
+const served = async () => ({
+  status: 200,
+  headers: {},
+  body: new Uint8Array(await png()),
+  url: "https://cdn.example.test/one.png",
+});
 const mediaOfRow = async (job: string, rowNo = 1) =>
   fx.admin(
     async (client) =>

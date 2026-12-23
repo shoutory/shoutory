@@ -27,6 +27,7 @@ const ALLOWLIST = [
   "counting",
   "display_name",
   "follow_up_roles",
+  "follow_ups_are_messages",
   "id",
   "lifecycle",
   "limits",
@@ -36,16 +37,23 @@ const ALLOWLIST = [
   "needs_login_hint",
   "needs_public_origin",
   "secret_kind",
+  "sensitive_setting",
   "settings",
+  "settings_in_text_limit",
+  "warning_setting",
 ];
 const NO_STEPS = { needs_login_hint: false, needs_public_origin: false, secret_kind: null };
 const COMPOSER = {
   capabilities: [...fixtureOAuthManifest.capabilities],
   counting: fixtureOAuthManifest.counting,
   follow_up_roles: [...fixtureOAuthManifest.followUpRoles],
+  follow_ups_are_messages: false,
   limits: { text_length: 500, media_max_count: 4 },
   mention_syntax: null,
   settings: [],
+  settings_in_text_limit: [],
+  warning_setting: null,
+  sensitive_setting: null,
 };
 const { textLength: _length, ...limitsWithoutLength } = fixtureOAuthManifest.limits;
 const manifestOf = (id: string, displayName: string, lifecycle: "beta" | "ga") =>
@@ -79,6 +87,7 @@ beforeAll(async () => {
             id: "fixture_secret",
             displayName: "Secret Network",
             auth: { method: "bot_token" },
+            followUpsAreMessages: true,
             mentionSyntax: {
               template: "<{handle}>",
               source: "https://docs.fixture.example/mentions",
@@ -88,9 +97,14 @@ beforeAll(async () => {
               ...limitsWithoutLength,
               textBytes: { ...fixtureOAuthManifest.limits.textLength, value: 1000 },
               hashtagMaxCount: { ...fixtureOAuthManifest.limits.textLength, value: 30 },
+              captionLength: { ...fixtureOAuthManifest.limits.textLength, value: 200 },
+              altTextLength: { ...fixtureOAuthManifest.limits.textLength, value: 0 },
             },
             providerDefault: { tag: "x", sensitive: false, max_length: 280 },
             settingsAllowed: { tag: ["x", "y"] },
+            settingsInTextLimit: ["tag"],
+            warningSetting: "tag",
+            sensitiveSetting: "sensitive",
           }),
         },
         fixture_docs: documentsProvider(),
@@ -206,12 +220,30 @@ describe("what the providers route answers", () => {
     const body = (await (await providers(user("admin"))).json()) as { data: Array<Record<string, unknown>> };
     expect(body.data.find((row) => row.id === id)?.linkable).toBe(linkable);
   });
+});
 
+describe("the limits the providers route states", () => {
   it("states a limit as a number only where the manifest has it, and leaves any other limit out", async () => {
     const body = (await (await providers(user("admin"))).json()) as { data: Array<Record<string, unknown>> };
     const secret = body.data.find((row) => row.id === "fixture_secret");
-    expect(secret?.limits).toEqual({ text_bytes: 1000, media_max_count: 4, hashtag_max_count: 30 });
+    expect(secret?.limits).toEqual({
+      text_bytes: 1000,
+      media_max_count: 4,
+      hashtag_max_count: 30,
+      caption_length: 200,
+      alt_length: 0,
+    });
+    expect(secret?.settings_in_text_limit).toEqual(["tag"]);
+    expect([secret?.warning_setting, secret?.sensitive_setting]).toEqual(["tag", "sensitive"]);
     expect(secret?.mention_syntax).toBe("<{handle}>");
+  });
+});
+
+describe("how the providers route says a part arrives", () => {
+  it("says where a part is sent as a message of its own rather than a reply", async () => {
+    const body = (await (await providers(user("admin"))).json()) as { data: Array<Record<string, unknown>> };
+    const secret = body.data.find((row) => row.id === "fixture_secret");
+    expect(secret?.follow_ups_are_messages).toBe(true);
   });
 });
 

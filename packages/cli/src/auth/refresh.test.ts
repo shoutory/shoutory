@@ -47,6 +47,23 @@ async function signedIn(overrides: Partial<Session>): Promise<Session> {
   return session;
 }
 
+/**
+ * Waits for two commands that race for the lock. No time passes in a wait here, so from the third one on the loser
+ * waits for the other command to end, and does not use up its counted waits while the winner writes its files.
+ */
+function untilOneEnds(onThirdWait: () => void = () => undefined) {
+  const ended = Promise.withResolvers<void>();
+  let waits = 0;
+  const sleep = async () => {
+    waits += 1;
+    if (waits < 3) return new Promise<void>((resolve) => setImmediate(resolve));
+    onThirdWait();
+    await ended.promise;
+  };
+  const watched = <T>(command: Promise<T>) => command.finally(() => ended.resolve());
+  return { sleep, watched };
+}
+
 describe("two commands that find the access token run out", () => {
   it("send one refresh and both use its answer", async () => {
     const gate = Promise.withResolvers<void>();
@@ -57,16 +74,11 @@ describe("two commands that find the access token run out", () => {
       await gate.promise;
       return fresh(sends);
     });
-    // Either command may win the lock. The loser waits without its clock running ahead of the winner's request.
-    let waits = 0;
-    const sleep = async () => {
-      waits += 1;
-      if (waits === 3) gate.resolve();
-      await new Promise((resolve) => setImmediate(resolve));
-    };
+    // Either command may win the lock. The winner's request is answered once the loser is waiting.
+    const { sleep, watched } = untilOneEnds(() => gate.resolve());
     const first = await signedIn({ transport, sleep });
     const second = fakeSession(home, { transport, sleep });
-    const tokens = await Promise.all([currentToken(first), currentToken(second)]);
+    const tokens = await Promise.all([first, second].map((session) => watched(currentToken(session))));
     expect(requests).toHaveLength(1);
     expect(tokens).toEqual(["tok-new1", "tok-new1"]);
   });
@@ -123,8 +135,9 @@ describe("a lock left behind", () => {
     });
     await held.promise;
     const time = later();
-    const waiter = () => fakeSession(home, { transport, now: () => time });
-    const tokens = await Promise.all([currentToken(waiter()), currentToken(waiter())]);
+    const { sleep, watched } = untilOneEnds();
+    const waiter = () => fakeSession(home, { transport, sleep, now: () => time });
+    const tokens = await Promise.all([waiter(), waiter()].map((session) => watched(currentToken(session))));
     release.resolve();
     await holding;
     expect(requests).toHaveLength(1);

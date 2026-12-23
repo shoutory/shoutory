@@ -127,9 +127,9 @@ describe("the media and the channels of one post request", () => {
       { code: "too_many", field: "media", limit: 1, actual: 2, fix_hint: "reduce_media" },
     ],
     [
-      "a file over the channel's size",
+      "a moving file over the channel's size",
       variant({ post_type: "image", media: [{ media_id: MED, ...medium }] }),
-      new Map([[MED, { mime: "image/png", bytes: 5000, width: 10, height: 10 }]]),
+      new Map([[MED, { mime: "image/gif", bytes: 5000, width: 10, height: 10 }]]),
       { code: "media_unavailable", field: "media", fix_hint: "replace_media" },
     ],
     [
@@ -140,6 +140,12 @@ describe("the media and the channels of one post request", () => {
     ],
   ])("%s", (_name, one, media, expected) => {
     expect(issuesOf([one], rules(), media)).toContainEqual(expected);
+  });
+
+  it("takes a still picture over the channel's size, which goes as a smaller copy", () => {
+    const large = new Map([[MED, { mime: "image/png", bytes: 5000, width: 10, height: 10 }]]);
+    const one = variant({ post_type: "image", media: [{ media_id: MED, ...medium }] });
+    expect(issuesOf([one], rules(), large)).toEqual([]);
   });
 
   it("is invalid when any channel is, names each channel, and keeps the issues of one variant apart", () => {
@@ -157,6 +163,120 @@ describe("the media and the channels of one post request", () => {
       [CH, true],
       [other, false],
     ]);
+  });
+});
+
+const limited = (...rows: [string, number][]) => ({
+  ...rules().limits,
+  ...Object.fromEntries(rows.map(([name, value]) => [name, { value }])),
+});
+const two = [MED, MED].map((media_id) => ({ media_id, ...medium }));
+const one = [{ media_id: MED, ...medium }];
+const photo = (over: Partial<Variant> = {}) => variant({ post_type: "image", media: one, ...over });
+const described = photo({ media: [{ media_id: MED, alt_text: "abcd", crop: null }] });
+const files = variant({ post_type: "multi_image", media: two });
+const file = (mime: string) => new Map([[MED, { mime, bytes: 500, width: 10, height: 10 }]]);
+const video = { capabilities: ["text", "image", "video"] };
+const tooLong = (field: string, most: number, actual: number, more = {}) => ({
+  code: "too_long",
+  field,
+  ...more,
+  limit: most,
+  actual,
+  fix_hint: "shorten_text",
+});
+const tooMany = (most: number, actual: number) => ({
+  code: "too_many",
+  field: "media",
+  limit: most,
+  actual,
+  fix_hint: "reduce_media",
+});
+const refusedFile = { code: "media_unavailable", field: "media", fix_hint: "replace_media" };
+const warned = { settingsInTextLimit: ["warning"] };
+
+const LIMIT_ROWS = [
+  [
+    "a text over the byte limit",
+    variant({ text: "ééé" }),
+    { limits: limited(["textBytes", 5]) },
+    ready,
+    [tooLong("text", 5, 6)],
+  ],
+  [
+    "a text with a file over the caption limit",
+    photo({ text: "abcde" }),
+    { limits: limited(["captionLength", 4]) },
+    ready,
+    [tooLong("text", 4, 5)],
+  ],
+  [
+    "a text with no file is no caption",
+    variant({ text: "abcde" }),
+    { limits: limited(["captionLength", 4]) },
+    ready,
+    [],
+  ],
+  [
+    "a counted setting adds to the text, its link at full length",
+    variant({ text: "abcde", settings: { warning: "http://a.test" } }),
+    warned,
+    ready,
+    [tooLong("text", 10, 18)],
+  ],
+  [
+    "a counted setting adds to every part",
+    variant({
+      text: "a",
+      settings: { warning: "w".repeat(5) },
+      parts: [{ kind: "thread_reply", text: "abcdef" }],
+    }),
+    warned,
+    ready,
+    [tooLong("parts", 10, 11, { part_index: 0 })],
+  ],
+  [
+    "a description over its limit",
+    described,
+    { limits: limited(["altTextLength", 3]) },
+    ready,
+    [tooLong("media", 3, 4)],
+  ],
+  ["a description where none is carried", described, { limits: limited(["altTextLength", 0]) }, ready, []],
+  [
+    "files over the request size together",
+    files,
+    { limits: limited(["mediaMaxCount", 4], ["requestMaxBytes", 999]) },
+    ready,
+    [{ ...tooMany(999, 1000), code: "too_large" }],
+  ],
+  [
+    "two videos where one is taken",
+    files,
+    { ...video, limits: limited(["mediaMaxCount", 4], ["videoMaxCount", 1]) },
+    file("video/mp4"),
+    [tooMany(1, 2)],
+  ],
+  [
+    "a video beside another file where it goes alone",
+    files,
+    { ...video, limits: limited(["mediaMaxCount", 4], ["mediaMaxCountWithVideo", 1]) },
+    file("video/mp4"),
+    [tooMany(1, 2)],
+  ],
+  [
+    "an animation beside another file where it goes alone",
+    files,
+    { limits: limited(["mediaMaxCount", 4], ["mediaMaxCountWithAnimation", 1]) },
+    file("image/gif"),
+    [tooMany(1, 2)],
+  ],
+  ["a type the channel does not take", photo(), { mediaTypes: ["image/jpeg"] }, ready, [refusedFile]],
+] as const;
+
+describe("the limits of a caption, a warning, a description and a set of files", () => {
+  it.each(LIMIT_ROWS)("%s", (_name, one, over, media, expected) => {
+    expect(issuesOf([one], rules(over), media)).toEqual(expected);
   });
 });
 

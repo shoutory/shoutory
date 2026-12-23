@@ -3,6 +3,7 @@ import {
   canonicalLocale,
   countersOf,
   type Doc,
+  fromDraft,
   hashtagWarningsOf,
   issuesOf,
   localeOnlyChange,
@@ -10,12 +11,15 @@ import {
   type Provider,
   revertLocales,
   substitute,
+  toDraft,
   type VariantDoc,
   variantKey,
   withLanguage,
 } from "./composer-data";
 
 const provider = (change: Partial<Provider> = {}): Provider => ({
+  warning_setting: null,
+  sensitive_setting: null,
   id: "net",
   display_name: "Net",
   lifecycle: "ga",
@@ -23,6 +27,9 @@ const provider = (change: Partial<Provider> = {}): Provider => ({
   counting: { unit: "graphemes" },
   limits: { text_length: 30 },
   follow_up_roles: ["thread_reply", "first_comment"],
+  follow_ups_are_messages: false,
+  settings_in_text_limit: [],
+  settings: [],
   mention_syntax: null,
   ...change,
 });
@@ -110,6 +117,32 @@ describe("what blocks scheduling because of a variable", () => {
     expect(issuesOf(substitute(doc, long), only(provider()))).toEqual([
       { channelId: "c1", variant: "c1", key: "text", reason: "too_long", over: 13 },
     ]);
+  });
+});
+
+describe("the files of a post counted by their kind", () => {
+  const made = provider({
+    capabilities: ["text", "image", "video"],
+    limits: { media_max_count: 4, video_max_count: 1, media_max_count_with_animation: 1 },
+  });
+  const withFiles = (...ids: string[]): Doc => ({
+    ...docOf("hi", variant({ postType: ids.includes("v1") ? "video" : "multi_image" })),
+    baseMedia: ids.map((media_id) => ({ media_id, alt_text: null, crop: null })),
+  });
+  const facts = new Map([
+    ["v1", { mime: "video/mp4" }],
+    ["v2", { mime: "video/mp4" }],
+    ["gif", { mime: "image/gif" }],
+    ["png", { mime: "image/png" }],
+  ]);
+
+  it.each([
+    ["two videos", ["v1", "v2"], ["too_many"]],
+    ["a GIF beside a photo", ["gif", "png"], ["too_many"]],
+    ["one video", ["v1"], []],
+    ["two photos", ["png", "png"], []],
+  ])("%s", (_name, ids, reasons) => {
+    expect(issuesOf(withFiles(...ids), only(made), facts).map((issue) => issue.reason)).toEqual(reasons);
   });
 });
 
@@ -211,6 +244,21 @@ describe("the variants of one channel", () => {
       ["c2", null, null],
       ["c1", "en", "Salut"],
     ]);
+  });
+});
+
+describe("a variant with a link card", () => {
+  const card = { uri: "https://a.example/x", title: "A page", description: "" };
+  const photo = { media_id: "m1", alt_text: null, crop: null };
+
+  it.each([
+    ["kept while it has no files", [], card],
+    ["gone once it has files of its own", [photo], undefined],
+  ])("is saved as it was opened: %s", (_name, files, sent) => {
+    const draft = toDraft(fromDraft(toDraft(docOf("Hi", variant({ card })))));
+    expect(draft.variants[0]?.card).toEqual(card);
+    const doc = docOf("Hi", variant({ card, mediaOverride: files }));
+    expect(toDraft(doc).variants[0]?.card).toEqual(sent);
   });
 });
 

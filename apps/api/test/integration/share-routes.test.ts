@@ -2,6 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SealedSecret } from "@shoutory/core/crypto";
+import { manifestSchema } from "@shoutory/provider-sdk/manifest";
+import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
+import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { leaks } from "../support/canary.js";
@@ -29,7 +33,7 @@ import {
   signedUser,
   unique,
 } from "../support/tenancy.js";
-import { type Fixture, freshPeer, startFixture } from "./auth/harness.js";
+import { type Fixture, freshPeer, PEPPER, startFixture } from "./auth/harness.js";
 
 let fx: Fixture;
 let org: string;
@@ -41,6 +45,21 @@ beforeAll(async () => {
   fx = await startFixture({
     commentChallenge: async (who) => letThrough?.(who) ?? false,
     storage: createFsDriver(storageDir),
+    channels: {
+      providers: {
+        fixture_oauth: {
+          adapter: createFixtureAdapter({ baseUrl: "http://127.0.0.1:1", clientId: "c" }),
+          manifest: manifestSchema.parse({
+            ...fixtureOAuthManifest,
+            providerDefault: { max_length: 280, sensitive: false, tag: "x" },
+            warningSetting: "tag",
+            sensitiveSetting: "sensitive",
+          }),
+        },
+      },
+      fetch,
+      pepper: new SealedSecret(PEPPER),
+    },
   });
   const founder = await signedUser(fx, "share-routes");
   owner = founder.id;
@@ -380,32 +399,119 @@ describe("preview comments", () => {
   });
 });
 
-describe("share media", () => {
-  const BYTES = Buffer.from("not a real picture, only bytes");
-  async function plantThumb(w: { ws: string; post: string; version: string }, recorded: number) {
-    const media = randomUUID();
-    const key = `ws/${w.ws}/${media}/thumb`;
-    await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(BYTES)]).stream(), 1_000_000);
-    await fx.admin(async (client) => {
-      await client.query(
-        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, sha256, state, source, created_by)
-         VALUES ($1, $2, $3, 'a.png', 'image/png', 10, $4, 'ready', 'upload', $5)`,
-        [media, w.ws, `ws/${w.ws}/${media}`, createHash("sha256").update(media).digest(), owner],
-      );
+const BYTES = Buffer.from("not a real picture, only bytes");
+async function plantThumb(w: { ws: string; post: string; version: string }, recorded: number) {
+  const media = randomUUID();
+  const key = `ws/${w.ws}/${media}/thumb`;
+  await createFsDriver(storageDir).put(key, new Blob([new Uint8Array(BYTES)]).stream(), 1_000_000);
+  await fx.admin(async (client) => {
+    await client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, sha256, state, source, created_by)
+       VALUES ($1, $2, $3, 'a.png', 'image/png', 10, $4, 'ready', 'upload', $5)`,
+      [media, w.ws, `ws/${w.ws}/${media}`, createHash("sha256").update(media).digest(), owner],
+    );
+    await client.query(
+      `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+       VALUES ($1, $2, 'thumb', $3, 'ready', $4, $5)`,
+      [w.ws, media, key, createHash("sha256").update(BYTES).digest(), recorded],
+    );
+    await client.query(
+      `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb)
+       WHERE id = $1`,
+      [w.version, JSON.stringify([{ media_id: media, alt_text: null, crop: null }])],
+    );
+  });
+  return media;
+}
+
+// The copy `fit-9-9`, which the shared version is made to name, and `fit-8-8`, which it does not.
+async function plantFitted(w: { ws: string; version: string }, media: string): Promise<void> {
+  await fx.admin(async (client) => {
+    for (const profile of ["fit-9-9", "fit-8-8"])
       await client.query(
         `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
-         VALUES ($1, $2, 'thumb', $3, 'ready', $4, $5)`,
-        [w.ws, media, key, createHash("sha256").update(BYTES).digest(), recorded],
+         VALUES ($1::uuid, $2::uuid, $3::text, 'ws/' || $1::text || '/' || $2::text || '/1/' || $3::text, 'ready', $4, $5)`,
+        [w.ws, media, profile, createHash("sha256").update(BYTES).digest(), BYTES.length],
       );
-      await client.query(
-        `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{draft,variants,0,media}', $2::jsonb)
-         WHERE id = $1`,
-        [w.version, JSON.stringify([{ media_id: media }])],
-      );
-    });
-    return media;
-  }
+    await client.query(
+      `UPDATE app.post_versions SET snapshot = jsonb_set(snapshot, '{resolved,variants,0,fit}', $2::jsonb) WHERE id = $1`,
+      [w.version, JSON.stringify({ [media]: "fit-9-9" })],
+    );
+  });
+  const bytes = new Blob([new Uint8Array(BYTES)]).stream();
+  await createFsDriver(storageDir).put(`ws/${w.ws}/${media}/1/fit-9-9`, bytes, 1_000_000);
+}
 
+describe("share media of a smaller copy", () => {
+  it("serves the one the shared version names, and no other", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const media = await plantThumb(content, BYTES.length);
+    await plantFitted(content, media);
+    const named = await shareCall(fx, cookie, "GET", `${SHARE_MEDIA}/${media}/fit-9-9`);
+    expect([named.status, named.headers.get("content-type")]).toEqual([200, "image/png"]);
+    expect((await shareCall(fx, cookie, "GET", `${SHARE_MEDIA}/${media}/fit-8-8`)).status).toBe(404);
+    const copy = async () => {
+      const answer = await shareCall(fx, cookie, "GET", "/api/share/preview");
+      const body = (await answer.json()) as { data: { variants: { media: { copy?: object }[] }[] } };
+      return body.data.variants[0]?.media[0]?.copy;
+    };
+    expect(await copy()).toEqual({ profile: "fit-9-9", ready: true });
+    await fx.admin((client) =>
+      client.query(
+        "UPDATE app.media_derivatives SET state = 'pending' WHERE media_id = $1 AND profile = 'fit-9-9'",
+        [media],
+      ),
+    );
+    expect(await copy()).toEqual({ profile: "fit-9-9", ready: false });
+  });
+});
+
+describe("share media of a link card", () => {
+  it("serves the picture the shared version holds, and no other version's link does", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const media = await plantThumb(content, BYTES.length);
+    const card = {
+      uri: "https://a.example/x",
+      title: "A page",
+      description: "",
+      image: { media_id: media, sha256: "ab".repeat(32) },
+    };
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.post_versions SET snapshot = jsonb_set(jsonb_set(snapshot, '{draft,variants,0,media}', '[]'),
+           '{draft,variants,0,card}', $2::jsonb) WHERE id = $1`,
+        [content.version, JSON.stringify(card)],
+      ),
+    );
+    expect((await shareCall(fx, cookie, "GET", `${SHARE_MEDIA}/${media}/thumb`)).status).toBe(200);
+    expect(await (await shareCall(fx, cookie, "GET", "/api/share/preview")).text()).toContain(media);
+    const other = await opened((await shown("preview")).share);
+    expect((await shareCall(fx, other, "GET", `${SHARE_MEDIA}/${media}/thumb`)).status).toBe(404);
+  });
+
+  it("shows the warning, the sensitive mark and the card, and no other setting or digest", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const card = { uri: "https://a.example/x", title: "A page", description: "Its words" };
+    const settings = { tag: "Plot ahead", sensitive: true, visibility: "private-canary" };
+    await fx.admin((client) =>
+      client.query(
+        `UPDATE app.post_versions SET snapshot = jsonb_set(jsonb_set(snapshot, '{draft,variants,0,settings}',
+           $2::jsonb), '{draft,variants,0,card}', $3::jsonb) WHERE id = $1`,
+        [content.version, JSON.stringify(settings), JSON.stringify(card)],
+      ),
+    );
+    const text = await (await shareCall(fx, cookie, "GET", "/api/share/preview")).text();
+    const [variant] = (JSON.parse(text) as { data: { variants: Record<string, unknown>[] } }).data.variants;
+    expect(variant).toMatchObject({ warning: "Plot ahead", sensitive: true, card });
+    expect(text).not.toContain("private-canary");
+    expect(text).not.toContain("visibility");
+  });
+});
+
+describe("share media", () => {
   it("share media carries sandbox headers, nosniff, refuses an oversize body and a wrong kind", async () => {
     const { content, share } = await shown("preview");
     const cookie = await opened(share);

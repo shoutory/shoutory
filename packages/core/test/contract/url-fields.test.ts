@@ -14,6 +14,7 @@ const exceptionIds: string[] = (
 const FIELD_IDS = [
   "server-instance-url",
   "media-import",
+  "link-card-page",
   "provider-issuer",
   "rss-feed-url",
   "link-shortener-endpoint",

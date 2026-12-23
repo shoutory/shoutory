@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import { SealedSecret } from "@shoutory/core/crypto";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMastodonAdapter } from "../../src/adapter.js";
 import { mastodonManifest } from "../../src/manifest.js";
@@ -22,7 +23,7 @@ function recorder() {
     hosts.push(url.host);
     return fetch(new URL(`${url.pathname}${url.search}`, sim.url), init);
   };
-  return { hosts, context: { fetch: send, now: () => new Date() } };
+  return { hosts, context: { fetch: throughTransport(send), now: () => new Date() } };
 }
 const register = (context: ReturnType<typeof recorder>["context"]) => {
   const connect = createMastodonAdapter().connect;
@@ -153,7 +154,33 @@ describe("inspect: verify_credentials decides health", () => {
 describe("inspect: an instance's limits, field by field", () => {
   // A value one past the adapter's bound (1,000,000 characters, 100 attachments, 16 GiB) or a missing field is no limit:
   // that field alone is left to the manifest and named, the others stay and the channel is still healthy.
+  const STORED = [
+    "altTextLength",
+    "imageMaxBytes",
+    "mediaMaxCount",
+    "textLength",
+    "urlWeight",
+    "videoMaxBytes",
+  ];
+
+  it("stores the video, description and pixel limits an instance states", async () => {
+    sim.reset({ limits: { imageMatrixLimit: 100, videoMatrixLimit: 200 } });
+    const accessToken = new SealedSecret(sim.issueToken());
+    const answer = await createMastodonAdapter().inspect(recorder().context, {
+      accessToken,
+      instanceHost: HOST,
+    });
+    expect(answer.limits).toMatchObject({
+      videoMaxBytes: { value: 41_943_040 },
+      altTextLength: { value: 1500 },
+      imageMaxPixels: { value: 100 },
+      videoMaxPixels: { value: 200 },
+    });
+  });
+
   it.each([
+    ["videoSizeLimit", null, "videoMaxBytes"],
+    ["descriptionLimit", null, "altTextLength"],
     ["maxCharacters", 1_000_001, "textLength"],
     ["maxMedia", 101, "mediaMaxCount"],
     ["imageSizeLimit", 17_179_869_185, "imageMaxBytes"],
@@ -169,9 +196,7 @@ describe("inspect: an instance's limits, field by field", () => {
         instanceHost: HOST,
       });
       expect(answer).toMatchObject({ ok: true, health: "ok", limitsFromManifest: [field] });
-      expect(Object.keys(answer.limits ?? {}).sort()).toEqual(
-        ["imageMaxBytes", "mediaMaxCount", "textLength", "urlWeight"].filter((key) => key !== field),
-      );
+      expect(Object.keys(answer.limits ?? {}).sort()).toEqual(STORED.filter((key) => key !== field));
     },
   );
 });

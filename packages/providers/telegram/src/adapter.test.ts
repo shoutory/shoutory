@@ -1,7 +1,9 @@
 import { SealedSecret } from "@shoutory/core/crypto";
 import type { AdapterContext } from "@shoutory/provider-sdk/adapter";
+import { throughTransport } from "@shoutory/provider-sdk/conformance/run";
 import { describe, expect, it } from "vitest";
 import { createTelegramAdapter } from "./adapter.js";
+import { telegramManifest } from "./manifest.js";
 
 const TOKEN = '777000:canary-bot-token"1';
 const CHAT = "-1001234567890";
@@ -11,6 +13,7 @@ const now = () => new Date("2026-11-27T00:00:00Z");
 interface Call {
   readonly method: string;
   readonly url: string;
+  readonly contentType: string | null;
   readonly body: unknown;
 }
 
@@ -28,13 +31,20 @@ function fake(answers: Readonly<Record<string, Answer | Answer[]>>): {
     const url = String(input instanceof Request ? input.url : input);
     const method = url.slice(url.lastIndexOf("/") + 1);
     const text = typeof init?.body === "string" ? init.body : null;
-    calls.push({ method, url, body: text === null ? init?.body : JSON.parse(text) });
+    const contentType = new Headers(init?.headers).get("content-type");
+    calls.push({ method, url, contentType, body: text === null ? init?.body : JSON.parse(text) });
     const answer = queues.get(method)?.shift();
     if (answer === undefined) throw new Error(`no answer armed for ${method}`);
     if (answer instanceof Error) throw answer;
     return answer.clone();
   };
-  return { context: { fetch: send, now }, calls };
+  return { context: { fetch: throughTransport(send), now }, calls };
+}
+
+// The parts of the multipart body a send put on the wire.
+async function formOf(call: Call | undefined): Promise<FormData> {
+  const headers = { "content-type": call?.contentType ?? "" };
+  return new Response(call?.body as Uint8Array<ArrayBuffer>, { headers }).formData();
 }
 
 const ok = (result: unknown) => Response.json({ ok: true, result });
@@ -48,6 +58,13 @@ const forms = (secret: string): string[] => [
   Buffer.from(secret).toString("base64"),
   JSON.stringify(secret).slice(1, -1),
 ];
+
+// The files travel in the call that makes the post, so that call gets the most a stopping worker can wait for.
+it("gives a send with files 100 seconds, inside its lease and its in-flight limit", () => {
+  expect(telegramManifest.callTimeoutSeconds).toBe(100);
+  expect(telegramManifest.leaseSeconds.commit).toBeGreaterThan(telegramManifest.callTimeoutSeconds);
+  expect(telegramManifest.maxInFlightSeconds).toBeGreaterThan(telegramManifest.callTimeoutSeconds);
+});
 
 describe("the bot token never leaves the adapter in an answer", () => {
   const leaking = `https://api.telegram.org/bot${TOKEN}/sendMessage`;
@@ -219,6 +236,40 @@ const mediaOf = (
   read: async () => ({ bytes: photo.bytes, altText: null }),
 });
 
+describe("a final answer to a send says whether the file is the cause", () => {
+  it.each([
+    [400, "Bad Request: file is too big", 1, true],
+    [400, "Bad Request: PHOTO_INVALID_DIMENSIONS", 1, true],
+    [400, "Bad Request: IMAGE_PROCESS_FAILED", 2, true],
+    [413, "Request Entity Too Large", 1, true],
+    [400, "Bad Request: message is too long", 1, undefined],
+    [400, "Bad Request: not enough rights to send photos to the chat", 1, undefined],
+    [400, "Bad Request: something new", 1, undefined],
+    [429, "Too Many Requests: retry after 1", 1, undefined],
+    [502, "Bad Gateway: file is too big", 1, undefined],
+  ])("%i %s", async (status, description, files, fileRefused) => {
+    const { context } = fake({
+      sendPhoto: refusal(status, description),
+      sendMediaGroup: refusal(status, description),
+    });
+    const result = await createTelegramAdapter().commit(
+      { ...context, media: mediaOf(files) },
+      { idempotencyKey: "refused-1", text: "t", account, mediaIds: Array.from({ length: files }, String) },
+    );
+    expect([result.ok, result.fileRefused]).toEqual([false, fileRefused]);
+  });
+
+  it("says nothing of a file where the post has none", async () => {
+    const { context } = fake({ sendMessage: refusal(413, "Request Entity Too Large") });
+    const result = await createTelegramAdapter().commit(context, {
+      idempotencyKey: "refused-2",
+      text: "t",
+      account,
+    });
+    expect([result.ok, result.fileRefused]).toEqual([false, undefined]);
+  });
+});
+
 describe("images and albums", () => {
   it("one image goes as a multipart photo with the escaped text as its caption", async () => {
     const { context, calls } = fake({ sendPhoto: ok({ message_id: 9 }) });
@@ -227,13 +278,15 @@ describe("images and albums", () => {
       { idempotencyKey: "photo-1", text: "a < b", account, mediaIds: ["0"] },
     );
     expect(result).toMatchObject({ ok: true, externalId: "p:9" });
-    const form = calls[0]?.body as FormData;
+    const form = await formOf(calls[0]);
     expect([form.get("chat_id"), form.get("caption"), form.get("parse_mode")]).toEqual([
       CHAT,
       "a &lt; b",
       "HTML",
     ]);
-    expect(form.get("photo")).toBeInstanceOf(Blob);
+    const sent = form.get("photo") as File;
+    expect([sent.name, sent.type]).toEqual(["file0.png", "image/png"]);
+    expect([...new Uint8Array(await sent.arrayBuffer())]).toEqual([...photo.bytes]);
   });
 
   it("an album keeps the id of every message and the caption sits on the first", async () => {
@@ -245,12 +298,17 @@ describe("images and albums", () => {
       { idempotencyKey: "album-1", text: "caption", account, mediaIds: ["0", "1", "2"] },
     );
     expect(result).toMatchObject({ ok: true, externalId: "a:11,12,13" });
-    const form = calls[0]?.body as FormData;
+    const form = await formOf(calls[0]);
     const group = JSON.parse(String(form.get("media")));
     expect(group.map((item: { caption?: string }) => item.caption)).toEqual([
       "caption",
       undefined,
       undefined,
+    ]);
+    expect(group.map((item: { media: string }) => (form.get(item.media.slice(9)) as File).name)).toEqual([
+      "file0.png",
+      "file1.png",
+      "file2.png",
     ]);
   });
 
@@ -273,12 +331,51 @@ describe("images and albums", () => {
   });
 });
 
+describe("a send that holds fewer ids than files", () => {
+  it("still sends every file of the post", async () => {
+    const { context, calls } = fake({ sendMediaGroup: ok([{ message_id: 4 }, { message_id: 5 }]) });
+    const result = await createTelegramAdapter().commit(
+      { ...context, media: mediaOf(2) },
+      { idempotencyKey: "short-1", text: "t", account, mediaIds: ["0"] },
+    );
+    expect(result).toMatchObject({ ok: true, externalId: "a:4,5" });
+    expect(JSON.parse(String((await formOf(calls[0])).get("media")))).toHaveLength(2);
+  });
+});
+
+const shaped = (width: number, height: number): NonNullable<AdapterContext["media"]> => ({
+  ...mediaOf(1),
+  items: [{ mime: photo.mime, size: photo.bytes.length, altText: null, width, height }],
+});
+
+const moving = (size: number): NonNullable<AdapterContext["media"]> => ({
+  ...mediaOf(1),
+  items: [{ mime: "image/webp", size, altText: null, animated: true }],
+});
+
 describe("what is checked before an image is sent", () => {
+  it("accepts an alt text, which Telegram carries nowhere, and does not send it", async () => {
+    const { context, calls } = fake({ sendPhoto: ok({ message_id: 5 }) });
+    const media = {
+      items: [{ mime: photo.mime, size: photo.bytes.length, altText: "alt-words" }],
+      read: async () => ({ bytes: photo.bytes, altText: "alt-words" }),
+    };
+    const result = await createTelegramAdapter().commit(
+      { ...context, media },
+      { idempotencyKey: "alt-1", text: "t", account, mediaIds: ["0"] },
+    );
+    expect(result).toMatchObject({ ok: true, externalId: "p:5" });
+    expect(Buffer.from(calls[0]?.body as Uint8Array).toString("latin1")).not.toContain("alt-words");
+  });
+
   it.each([
     ["a caption over 1024 characters", "x".repeat(1025), mediaOf(1), "caption_too_long"],
     ["eleven images", "ok", mediaOf(11), "too_many_media"],
-    ["a video type", "ok", mediaOf(1, "video/mp4"), "media_unsupported"],
+    ["a video type Telegram does not play", "ok", mediaOf(1, "video/webm"), "media_unsupported"],
     ["a photo one byte over 10 MB", "ok", mediaOf(1, "image/png", 10_000_001), "media_too_large"],
+    ["a moving WebP, sent as a photo, over 10 MB", "ok", moving(10_000_001), "media_too_large"],
+    ["a width and height over 10000 together", "ok", shaped(6000, 4001), "media_refused"],
+    ["a photo over 20 times longer than wide", "ok", shaped(2001, 100), "media_refused"],
   ])("%s is refused before anything is sent", async (_name, text, media, code) => {
     const { context, calls } = fake({});
     const result = await createTelegramAdapter().prepare(
@@ -286,6 +383,7 @@ describe("what is checked before an image is sent", () => {
       { idempotencyKey: "refuse-1", text, account },
     );
     expect(result).toMatchObject({ ok: false, effect: "none", errorClass: "permanent", providerCode: code });
+    expect(result.fileRefused).toBe(code === "caption_too_long" ? undefined : true);
     expect(calls).toHaveLength(0);
   });
 
@@ -306,6 +404,154 @@ describe("what is checked before an image is sent", () => {
   });
 });
 
+const lostAnswers = [
+  ["a 5xx", () => new Response("upstream error", { status: 502 })],
+  ["a cut connection", () => new Error("socket hang up")],
+] as const;
+
+describe("a video, a GIF and a mixed album", () => {
+  // [the file, the method, the field its bytes go in, the file name, the kind the id keeps]
+  it.each([
+    ["video/mp4", "sendVideo", "video", "file0.mp4", "v"],
+    ["image/gif", "sendAnimation", "animation", "file0.gif", "g"],
+  ])("sends %s with %s", async (mime, method, field, filename, kind) => {
+    const { context, calls } = fake({ [method]: ok({ message_id: 9 }) });
+    const result = await createTelegramAdapter().commit(
+      { ...context, media: mediaOf(1, mime) },
+      { idempotencyKey: "kind-1", text: "a <b", account, mediaIds: ["0"] },
+    );
+    expect(result).toMatchObject({ ok: true, externalId: `${kind}:9` });
+    const form = await formOf(calls[0]);
+    expect((form.get(field) as File).name).toBe(filename);
+    expect(form.get("caption")).toBe("a &lt;b");
+  });
+
+  it("names each file of a mixed album by what it is", async () => {
+    const { context, calls } = fake({ sendMediaGroup: ok([{ message_id: 4 }, { message_id: 5 }]) });
+    const media: NonNullable<AdapterContext["media"]> = {
+      items: ["image/png", "video/mp4"].map((mime) => ({ mime, size: 4, altText: null })),
+      read: async () => ({ bytes: photo.bytes, altText: null }),
+    };
+    const result = await createTelegramAdapter().commit(
+      { ...context, media },
+      { idempotencyKey: "mixed-1", text: "t", account },
+    );
+    expect(result).toMatchObject({ ok: true, externalId: "a:4,5" });
+    const group = JSON.parse(String((await formOf(calls[0])).get("media")));
+    expect(group.map((item: { type: string }) => item.type)).toEqual(["photo", "video"]);
+  });
+});
+
+describe("the shape and length of a video", () => {
+  const measured = (mime: string, facts: object): NonNullable<AdapterContext["media"]> => ({
+    items: [{ mime, size: 4, altText: null, ...facts }],
+    read: async () => ({ bytes: photo.bytes, altText: null }),
+  });
+  const full = { width: 640, height: 360, durationMs: 12_600 };
+
+  // [what, the file, what is known of it, the method, width, height and duration as sent]
+  it.each([
+    ["a video with its size and length", "video/mp4", full, "sendVideo", ["640", "360", "13"]],
+    ["a video nothing is known of", "video/mp4", {}, "sendVideo", [null, null, null]],
+    ["an animation", "image/gif", full, "sendAnimation", [null, null, null]],
+  ])("states of %s", async (_name, mime, facts, method, stated) => {
+    const { context, calls } = fake({ [method]: ok({ message_id: 9 }) });
+    await createTelegramAdapter().commit(
+      { ...context, media: measured(mime, facts) },
+      { idempotencyKey: "size-1", text: "t", account, mediaIds: ["0"] },
+    );
+    const form = await formOf(calls[0]);
+    expect(["width", "height", "duration"].map((name) => form.get(name))).toEqual(stated);
+  });
+
+  it("states the size and length of a video in an album, on its own entry", async () => {
+    const { context, calls } = fake({ sendMediaGroup: ok([{ message_id: 4 }, { message_id: 5 }]) });
+    const media: NonNullable<AdapterContext["media"]> = {
+      items: ["image/png", "video/mp4"].map((mime) => ({ mime, size: 4, altText: null, ...full })),
+      read: async () => ({ bytes: photo.bytes, altText: null }),
+    };
+    await createTelegramAdapter().commit(
+      { ...context, media },
+      { idempotencyKey: "size-2", text: "", account },
+    );
+    const group = JSON.parse(String((await formOf(calls[0])).get("media")));
+    expect(group).toEqual([
+      { type: "photo", media: "attach://file0" },
+      { type: "video", media: "attach://file1", width: 640, height: 360, duration: 13 },
+    ]);
+  });
+});
+
+// A send of files that may have arrived is never made again by the adapter, and nothing can read it back.
+describe("a video, a GIF or a mixed album whose answer is lost is an unknown outcome", () => {
+  const files = (...mimes: string[]): NonNullable<AdapterContext["media"]> => ({
+    items: mimes.map((mime) => ({ mime, size: photo.bytes.length, altText: null })),
+    read: async () => ({ bytes: photo.bytes, altText: null }),
+  });
+  it.each(
+    (
+      [
+        ["sendVideo", files("video/mp4")],
+        ["sendAnimation", files("image/gif")],
+        ["sendMediaGroup", files("image/png", "video/mp4")],
+      ] as const
+    ).flatMap(([method, media]) =>
+      lostAnswers.map(([name, answer]) => [method, name, media, answer] as const),
+    ),
+  )("%s answered with %s", async (method, _name, media, answer) => {
+    const { context, calls } = fake({ [method]: answer() });
+    const result = await createTelegramAdapter().commit(
+      { ...context, media },
+      { idempotencyKey: "video-1", text: "t", account },
+    );
+    expect(result).toMatchObject({ ok: false, effect: "possible", errorClass: "unknown" });
+    expect(calls.map((call) => call.method)).toEqual([method]);
+  });
+});
+
+describe("a reply part or a first comment", () => {
+  const reply = (replyToExternalId: string) => ({
+    idempotencyKey: "reply-1",
+    text: "next",
+    account,
+    replyToExternalId,
+  });
+
+  it("is one of the follow-up messages the manifest declares", () => {
+    expect([...telegramManifest.followUpRoles].sort()).toEqual(["first_comment", "thread_reply"]);
+  });
+
+  // [the parent's id, the message replied to]: an album is answered at its first message
+  it.each([
+    ["t:5", 5],
+    ["p:6", 6],
+    ["a:7,8", 7],
+  ])("replies to %s and never goes out as a plain message", async (parent, id) => {
+    const { context, calls } = fake({ sendMessage: ok({ message_id: 9 }) });
+    const result = await createTelegramAdapter().commit(context, reply(parent));
+    expect(result).toMatchObject({ ok: true, externalId: "t:9" });
+    expect(calls[0]?.body).toMatchObject({
+      reply_parameters: { message_id: id, allow_sending_without_reply: false },
+    });
+  });
+
+  it("sends nothing for a parent id that names no message", async () => {
+    const { context, calls } = fake({ sendMessage: ok({ message_id: 9 }) });
+    const result = await createTelegramAdapter().commit(context, reply("x:5"));
+    expect(result).toMatchObject({ ok: false, effect: "none", errorClass: "permanent" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(lostAnswers)("is an unknown outcome after %s, with one request", async (_name, answer) => {
+    const { context, calls } = fake({ sendMessage: answer() });
+    const result = await createTelegramAdapter().commit(context, reply("t:5"));
+    expect(result).toMatchObject({ ok: false, effect: "possible", errorClass: "unknown" });
+    expect(calls.map((call) => call.body)).toEqual([
+      expect.objectContaining({ reply_parameters: expect.anything() }),
+    ]);
+  });
+});
+
 const post = (externalId: string) => ({ externalId, account });
 
 describe("editing and deleting", () => {
@@ -313,6 +559,8 @@ describe("editing and deleting", () => {
     ["text", "t:5", "editMessageText", { text: "new &lt;" }],
     ["a photo caption", "p:5", "editMessageCaption", { caption: "new &lt;" }],
     ["the first message of an album", "a:5,6", "editMessageCaption", { caption: "new &lt;" }],
+    ["a video caption", "v:5", "editMessageCaption", { caption: "new &lt;" }],
+    ["a GIF caption", "g:5", "editMessageCaption", { caption: "new &lt;" }],
   ])("an edit of %s", async (_name, externalId, method, fields) => {
     const { context, calls } = fake({ [method]: ok({ message_id: 5 }) });
     const result = await createTelegramAdapter().edit?.(context, post(externalId), { text: "new <" });

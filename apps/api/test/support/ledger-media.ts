@@ -15,6 +15,8 @@ export interface Pin {
   noDerivative?: true;
   alt?: string | null;
   mime?: string;
+  /** The profile of the pinned derivative; the plain copy when absent. */
+  profile?: string;
 }
 
 export const workspaceOf = async (id: string) =>
@@ -48,8 +50,16 @@ export async function pinMedia(
       const derivativeId = randomUUID();
       await client.query(
         `INSERT INTO app.media_derivatives (id, workspace_id, media_id, profile, object_key, state, sha256, byte_size)
-         VALUES ($1, $2, $3, 'stripped', $4, 'ready', $5, $6)`,
-        [derivativeId, ws, asset, derivative, sha(pin.pinned ?? pin.stored), pin.rowSize ?? stored.length],
+         VALUES ($1, $2, $3, $7, $4, 'ready', $5, $6)`,
+        [
+          derivativeId,
+          ws,
+          asset,
+          derivative,
+          sha(pin.pinned ?? pin.stored),
+          pin.rowSize ?? stored.length,
+          pin.profile ?? "stripped",
+        ],
       );
       await client.query(
         `INSERT INTO app.operation_media (workspace_id, operation_id, position, media_id, derivative_id, derivative_sha256)

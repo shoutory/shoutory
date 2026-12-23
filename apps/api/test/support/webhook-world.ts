@@ -38,7 +38,8 @@ export function fakeReceiver() {
     const given = held === undefined ? answer : await held;
     if (given.location !== undefined && request.followRedirects === false)
       throw redirectRefused(request.url, given.status, given.location);
-    return { status: given.status, headers: {}, body: new TextEncoder().encode(given.body ?? "") };
+    const body = new TextEncoder().encode(given.body ?? "");
+    return { status: given.status, headers: {}, body, url: request.url };
   };
   return {
     sent,

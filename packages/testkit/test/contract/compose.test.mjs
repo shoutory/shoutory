@@ -109,6 +109,18 @@ test("the app passes the OTLP endpoint and headers when they are set where compo
   }
 });
 
+// Compose removes a name listed with no value when the host does not set it, so the image's own value goes too.
+test("no name the image sets is listed in an environment without a value", () => {
+  const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
+  const final = dockerfile.split(/^FROM /m).at(-1);
+  const set = [...final.matchAll(/^ENV ([A-Z0-9_]+)=/gm)].map((match) => match[1]);
+  assert.ok(set.includes("SHOUTORY_FFPROBE_PATH"), "the ENV lines of the final image were not read");
+  for (const [name, service] of Object.entries(services)) {
+    const unset = set.filter((key) => service.environment?.[key] === null);
+    assert.deepEqual(unset, [], name);
+  }
+});
+
 test("every README operator variable is in a compose service environment", () => {
   const readme = readFileSync(join(root, "README.md"), "utf8");
   const table = readme.slice(readme.indexOf("## Configuration"));
@@ -116,6 +128,8 @@ test("every README operator variable is in a compose service environment", () =>
   const exempt = new Set([
     "SHOUTORY_RELEASE_CHANNEL",
     "SHOUTORY_WEB_ROOT",
+    "SHOUTORY_FFPROBE_PATH",
+    "SHOUTORY_FFMPEG_PATH",
     "SHOUTORY_DATA_DIR",
     "SHOUTORY_PORT",
     "SHOUTORY_HOST",

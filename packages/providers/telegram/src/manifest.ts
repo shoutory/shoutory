@@ -10,7 +10,7 @@ export const telegramManifest = manifestSchema.parse({
   lifecycle: "beta",
   auth: { method: "bot_token" },
   scopes: [],
-  capabilities: ["text", "image", "edit", "delete"],
+  capabilities: ["text", "image", "video", "edit", "delete", "thread", "first_comment"],
   // A mention is `@username`, a `mention` entity of a message (core.telegram.org/bots/api#messageentity, read
   // 2026-12-02). VERIFY: the sendMessage text rule for a username that names no member; no user search exists to look
   // one up.
@@ -32,13 +32,16 @@ export const telegramManifest = manifestSchema.parse({
   // `deleteMessage` removes a message within 48 hours (core.telegram.org/bots/api#deletemessage, read 2026-11-27).
   actionWindows: { delete: 172_800 },
   egressHosts: ["api.telegram.org"],
-  followUpRoles: [],
-  leaseSeconds: { prepare: 30, commit: 60, readBack: 30, edit: 60, delete: 60 },
-  callTimeoutSeconds: 30,
+  // A follow-up is a reply to the message before it (core.telegram.org/bots/api#replyparameters, read 2026-12-23).
+  followUpRoles: ["thread_reply", "first_comment"],
+  // A send carries its files, so the commit call gets the most a stopping worker can wait for, inside its lease and
+  // the in-flight limit.
+  leaseSeconds: { prepare: 30, commit: 180, readBack: 30, edit: 60, delete: 60 },
+  callTimeoutSeconds: 100,
   uploadTimeoutSeconds: 120,
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
-  maxInFlightSeconds: 60,
+  maxInFlightSeconds: 180,
   readBackGapSeconds: 30,
   maxAttempts: 5,
   unverifiedHorizonDays: 30,
@@ -51,13 +54,29 @@ export const telegramManifest = manifestSchema.parse({
   counting: { unit: "utf16" },
   apiAccess: "official",
   apiVersions: [],
+  // VERIFY: the page does not list the image types sendPhoto takes; these are the ones it shows in its examples. A GIF
+  // goes out as an animation, and Telegram plays MPEG4 video (other formats may arrive as a document).
+  mediaTypes: ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4"],
+  // Only a GIF goes out by `sendAnimation`; a moving WebP goes by `sendPhoto`, under a photo's limits.
+  animationTypes: ["image/gif"],
   limits: {
     textLength: { value: 4096, source: `${BOT_API}#sendmessage`, checked: CHECKED },
     captionLength: { value: 1024, source: `${BOT_API}#sendphoto`, checked: CHECKED },
     mediaMaxCount: { value: 10, source: `${BOT_API}#sendmediagroup`, checked: CHECKED },
-    // "10 MB max size for photos" by multipart upload, 5 MB by URL; only photos are sent here
+    // VERIFY: "up to 50 MB" for a video and for an animation; the unit is read the smaller way, as for photos.
+    videoMaxBytes: { value: 50_000_000, source: `${BOT_API}#sendvideo`, checked: "2026-12-23" },
+    animatedMaxBytes: { value: 50_000_000, source: `${BOT_API}#sendanimation`, checked: "2026-12-23" },
+    videoMaxCount: { value: 1, source: `${BOT_API}#sendmediagroup`, checked: "2026-12-23" },
+    // An animation cannot be part of an album: sendMediaGroup takes none.
+    mediaMaxCountWithAnimation: { value: 1, source: `${BOT_API}#sendmediagroup`, checked: "2026-12-23" },
+    // "10 MB max size for photos" by multipart upload, 5 MB by URL
     // (core.telegram.org/bots/api#sending-files, read 2026-11-27). VERIFY: the page does not say whether an MB is
     // 10^6 or 2^20 bytes, so the smaller is used.
     imageMaxBytes: { value: 10_000_000, source: `${BOT_API}#sending-files`, checked: CHECKED },
+    // A photo's width and height "must not exceed 10000 in total", and its ratio "must be at most 20" (sendPhoto).
+    imageMaxSideSum: { value: 10_000, source: `${BOT_API}#sendphoto`, checked: "2026-12-23" },
+    imageMaxRatio: { value: 20, source: `${BOT_API}#sendphoto`, checked: "2026-12-23" },
+    // No method takes a description of a file, so none is carried.
+    altTextLength: { value: 0, source: `${BOT_API}#sendphoto`, checked: "2026-12-23" },
   },
 });

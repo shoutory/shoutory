@@ -116,6 +116,49 @@ async function settle<T>(read: () => Promise<T>, wanted: (value: T) => boolean):
   }
 }
 
+describe("a smaller copy has a lane of its own", () => {
+  // An upload can take half an hour; the post waiting for a copy must not wait with it.
+  it("is made while an upload before it is still being read", async () => {
+    const read = storage.get.bind(storage);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    const waiting: string[] = [];
+    const spy = vi.spyOn(storage, "get").mockImplementation(async (key) => {
+      if (waiting.length === 0) {
+        waiting.push(key);
+        await held;
+      }
+      return read(key);
+    });
+    try {
+      const upload = await plant("uploaded", 0);
+      await settle(
+        async () => waiting.length,
+        (count) => count === 1,
+      );
+      const copy = await plant("uploaded", 0);
+      await admin((client) =>
+        client.query(
+          `UPDATE app.outbox SET type = 'media.fit',
+             payload = payload || '{"profile": "fit-1000000-64"}' WHERE id = $1`,
+          [copy.event],
+        ),
+      );
+      const seen = await settle(
+        () => look(copy),
+        (now) => now.done,
+      );
+      expect(seen.done).toBe(true);
+      expect(await look(upload)).toMatchObject({ done: false });
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("the relay runs the pipeline for a media.uploaded event", () => {
   it("a run that crashes leaves the asset processing, and the next claim finishes it", async () => {
     const real = await vi.importActual<typeof import("node:child_process")>("node:child_process");

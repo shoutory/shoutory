@@ -6,12 +6,15 @@ import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { Select } from "../../ui/select";
 import { TextArea } from "../../ui/text-area";
+import { CardEditor } from "./card-editor";
+import { ChannelSettings } from "./channel-settings";
 import {
   countersOf,
   type Doc,
   hasRecord,
   type Issue,
   isLive,
+  mediaOf,
   type PostType,
   type Provider,
   postTypesOf,
@@ -117,7 +120,8 @@ function BaseTab(props: EditorProps) {
                 <TextCounter
                   testId={`counter-${variantKey(variant)}`}
                   provider={provider}
-                  text={textOf(doc, variant)}
+                  doc={doc}
+                  variant={variant}
                 />
               ) : null}
             </div>
@@ -137,9 +141,11 @@ function BaseTab(props: EditorProps) {
 }
 
 // The counters of a text as it will be sent: the values of its variables written in.
-function TextCounter({ testId, provider, text }: { testId: string; provider: Provider; text: string }) {
+function TextCounter(props: { testId: string; provider: Provider; doc: Doc; variant: VariantDoc }) {
   const shown = useShown();
-  return <CounterLine testId={testId} counters={countersOf(provider, shown(text))} />;
+  const { testId, provider, doc, variant } = props;
+  const sent = { captioned: mediaOf(doc, variant).length > 0, settings: variant.settings };
+  return <CounterLine testId={testId} counters={countersOf(provider, shown(textOf(doc, variant)), sent)} />;
 }
 
 // The language of the variant and the way to add another one; the language is fixed once the variant has a record.
@@ -215,7 +221,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
         {...(error === "" ? {} : { errorMessage: error })}
       />
       {provider ? (
-        <TextCounter testId="variant-counter" provider={provider} text={textOf(doc, variant)} />
+        <TextCounter testId="variant-counter" provider={provider} doc={doc} variant={variant} />
       ) : null}
       {overridden && !readOnly ? (
         <div>
@@ -270,9 +276,26 @@ function FollowUps({
   };
   return (
     <>
+      <ChannelSettings {...shared} onChange={(settings) => shared.onChange({ settings })} />
       {provider.capabilities.includes("thread") ? <PartsBuilder {...shared} /> : null}
       {provider.follow_up_roles.includes("first_comment") ? <FirstComment {...shared} /> : null}
+      {provider.capabilities.includes("link_card") ? <VariantCard variant={variant} props={props} /> : null}
     </>
+  );
+}
+
+// The card arrives after a read, so it is written into the newest document, not the one the read was asked from.
+function VariantCard({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
+  const { doc, workspace, readOnly, onUpdate } = props;
+  return (
+    <CardEditor
+      workspace={workspace}
+      text={textOf(doc, variant)}
+      card={variant.card}
+      hasFiles={mediaOf(doc, variant).length > 0}
+      readOnly={readOnly}
+      onCard={(card) => onUpdate((now) => withVariant(now, variantKey(variant), { card }))}
+    />
   );
 }
 

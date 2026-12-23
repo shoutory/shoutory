@@ -81,9 +81,17 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
       <p role="status" data-testid="parts-live" className="sr-only">
         {said}
       </p>
-      <p className="text-sm text-text-muted">
-        <Trans id="composer.parts.explain">This channel posts the parts as a thread.</Trans>
-      </p>
+      {provider.follow_ups_are_messages ? (
+        <p data-testid="follow-ups-as-messages" className="text-sm text-text-muted">
+          <Trans id="composer.parts.messages">
+            This channel sends each part as a new message, not as a reply.
+          </Trans>
+        </p>
+      ) : (
+        <p className="text-sm text-text-muted">
+          <Trans id="composer.parts.explain">This channel posts the parts as a thread.</Trans>
+        </p>
+      )}
       <ol className="flex flex-col gap-3">
         {parts.map((text, at) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a part has no identity but its place
@@ -99,7 +107,10 @@ export function PartsBuilder({ variant, provider, readOnly, onChange, onBlur }: 
               onBlur={onBlur}
               onChange={(value) => set(parts.map((one, place) => (place === at ? value : one)))}
             />
-            <CounterLine testId={`part-counter-${at}`} counters={countersOf(provider, shown(text))} />
+            <CounterLine
+              testId={`part-counter-${at}`}
+              counters={countersOf(provider, shown(text), { settings: variant.settings })}
+            />
             {readOnly ? null : (
               <div className="flex flex-wrap gap-2">
                 <Button data-testid="part-up" aria-disabled={at === 0} onPress={() => move(at, -1)}>
@@ -160,7 +171,10 @@ export function FirstComment({ variant, provider, readOnly, onChange, onBlur }: 
         onBlur={onBlur}
         onChange={(firstComment) => onChange({ firstComment })}
       />
-      <CounterLine testId="comment-counter" counters={countersOf(provider, shown(variant.firstComment))} />
+      <CounterLine
+        testId="comment-counter"
+        counters={countersOf(provider, shown(variant.firstComment), { settings: variant.settings })}
+      />
     </div>
   );
 }

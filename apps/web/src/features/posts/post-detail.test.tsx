@@ -121,6 +121,15 @@ describe("the media hold", () => {
     expect(text(arabic.host, "target-hold")).toContain("بانتظار الوسائط");
   });
 
+  it("says a picture of a scheduled target could not be prepared, in both languages", async () => {
+    const lost = target(1, { ...waiting, schedule_state: "scheduled", copy_failed: true });
+    const english = await visit(showing(lost));
+    expect(text(english.host, "target-copy-failed")).toContain("Change the picture");
+    closeApp();
+    const arabic = await visit(showing(lost), "ar");
+    expect(text(arabic.host, "target-copy-failed")).toContain("غيّر الصورة");
+  });
+
   it("shows the Queue paused hold of a variant in a paused queue, in both languages", async () => {
     const held = target(1, { ...waiting, schedule_state: "scheduled", hold_reason: "held_queue_paused" });
     const english = await visit(showing(held));
@@ -284,7 +293,7 @@ describe("the settings", () => {
     };
     const { host } = await visit(showing(target(1, { settings })));
     const shown = byId(host, "target-settings")?.textContent ?? "";
-    for (const part of ["public", "3", "Yes", "Not set"]) expect(shown).toContain(part);
+    for (const part of ["Everyone", "3", "Yes", "Not set"]) expect(shown).toContain(part);
     expect(shown).toContain('["a","b"]');
   });
 

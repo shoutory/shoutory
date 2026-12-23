@@ -829,16 +829,31 @@
                           },
                           "limits": {
                             "properties": {
+                              "alt_length": {
+                                "type": "number"
+                              },
+                              "caption_length": {
+                                "type": "number"
+                              },
                               "hashtag_max_count": {
                                 "type": "number"
                               },
                               "media_max_count": {
                                 "type": "number"
                               },
+                              "media_max_count_with_animation": {
+                                "type": "number"
+                              },
+                              "media_max_count_with_video": {
+                                "type": "number"
+                              },
                               "text_bytes": {
                                 "type": "number"
                               },
                               "text_length": {
+                                "type": "number"
+                              },
+                              "video_max_count": {
                                 "type": "number"
                               }
                             },
@@ -1140,16 +1155,31 @@
                         },
                         "limits": {
                           "properties": {
+                            "alt_length": {
+                              "type": "number"
+                            },
+                            "caption_length": {
+                              "type": "number"
+                            },
                             "hashtag_max_count": {
                               "type": "number"
                             },
                             "media_max_count": {
                               "type": "number"
                             },
+                            "media_max_count_with_animation": {
+                              "type": "number"
+                            },
+                            "media_max_count_with_video": {
+                              "type": "number"
+                            },
                             "text_bytes": {
                               "type": "number"
                             },
                             "text_length": {
+                              "type": "number"
+                            },
+                            "video_max_count": {
                               "type": "number"
                             }
                           },
@@ -1441,16 +1471,31 @@
                         },
                         "limits": {
                           "properties": {
+                            "alt_length": {
+                              "type": "number"
+                            },
+                            "caption_length": {
+                              "type": "number"
+                            },
                             "hashtag_max_count": {
                               "type": "number"
                             },
                             "media_max_count": {
                               "type": "number"
                             },
+                            "media_max_count_with_animation": {
+                              "type": "number"
+                            },
+                            "media_max_count_with_video": {
+                              "type": "number"
+                            },
                             "text_bytes": {
                               "type": "number"
                             },
                             "text_length": {
+                              "type": "number"
+                            },
+                            "video_max_count": {
                               "type": "number"
                             }
                           },
@@ -1492,6 +1537,222 @@
                         "capability_epoch",
                         "actions"
                       ],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["data"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "enum": [
+                            "validation_failed",
+                            "credential_in_url",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "not_found",
+                            "csrf_rejected",
+                            "unauthenticated",
+                            "api_key_revoked",
+                            "api_key_expired",
+                            "invalid_credentials",
+                            "email_not_verified",
+                            "forbidden",
+                            "conflict",
+                            "precondition_failed",
+                            "precondition_required",
+                            "unprocessable_content",
+                            "limit_reached",
+                            "invitation_unusable",
+                            "link_unusable",
+                            "route_sunset",
+                            "step_up_required",
+                            "password_reset_required",
+                            "sso_required",
+                            "too_many_requests",
+                            "service_unavailable",
+                            "internal_error"
+                          ],
+                          "type": "string"
+                        },
+                        "details": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "key": {
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "variant": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["variant", "key", "reason"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "channel_name": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["operation"],
+                                      "type": "string"
+                                    },
+                                    "post_id": {
+                                      "type": "string"
+                                    },
+                                    "state": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["kind", "id", "post_id", "channel_name", "state"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              }
+                            ]
+                          },
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["code", "message", "requestId"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["error"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error answer"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/link-card": {
+      "post": {
+        "operationId": "readLinkCard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "url": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["url"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "card": {
+                          "properties": {
+                            "description": {
+                              "type": "string"
+                            },
+                            "image": {
+                              "properties": {
+                                "media_id": {
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["media_id", "sha256"],
+                              "type": "object"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "uri": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["uri", "title", "description"],
+                          "type": ["object", "null"]
+                        }
+                      },
+                      "required": ["card"],
                       "type": "object"
                     }
                   },
@@ -3742,6 +4003,37 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "card": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "media_id": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["media_id", "sha256"],
+                                  "type": "object"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "uri": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["uri", "title", "description"],
+                              "type": "object"
+                            },
                             "channel_id": {
                               "format": "uuid",
                               "type": "string"
@@ -4033,6 +4325,37 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "card": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "media_id": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["media_id", "sha256"],
+                                  "type": "object"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "uri": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["uri", "title", "description"],
+                              "type": "object"
+                            },
                             "channel_id": {
                               "format": "uuid",
                               "type": "string"
@@ -4190,6 +4513,9 @@
                                     },
                                     "limit": {
                                       "type": "number"
+                                    },
+                                    "media_id": {
+                                      "type": "string"
                                     },
                                     "part_index": {
                                       "type": "integer"
@@ -4885,6 +5211,9 @@
                               "confirms": {
                                 "type": "boolean"
                               },
+                              "copy_failed": {
+                                "type": "boolean"
+                              },
                               "due_at": {
                                 "type": ["string", "null"]
                               },
@@ -5019,6 +5348,33 @@
                         "variants": {
                           "items": {
                             "properties": {
+                              "card": {
+                                "properties": {
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "image": {
+                                    "properties": {
+                                      "media_id": {
+                                        "type": "string"
+                                      },
+                                      "sha256": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["media_id", "sha256"],
+                                    "type": "object"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "uri": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["uri", "title", "description"],
+                                "type": "object"
+                              },
                               "channel_id": {
                                 "type": "string"
                               },
@@ -5289,6 +5645,37 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "card": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "media_id": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["media_id", "sha256"],
+                                  "type": "object"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "uri": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["uri", "title", "description"],
+                              "type": "object"
+                            },
                             "channel_id": {
                               "format": "uuid",
                               "type": "string"
@@ -5594,6 +5981,37 @@
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "card": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "description": {
+                                  "type": "string"
+                                },
+                                "image": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "media_id": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["media_id", "sha256"],
+                                  "type": "object"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "uri": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["uri", "title", "description"],
+                              "type": "object"
+                            },
                             "channel_id": {
                               "format": "uuid",
                               "type": "string"

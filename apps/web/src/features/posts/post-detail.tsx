@@ -1,4 +1,4 @@
-import { Trans } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { readZone } from "../../account/prefs";
@@ -10,6 +10,7 @@ import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
+import { useSettingWords } from "../../ui/setting-words";
 import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
 import { SelectionComment } from "../comments/comment-compose";
@@ -30,7 +31,7 @@ import {
   type Target,
   wordOf,
 } from "./post-facts";
-import { useAttemptWords, useSettingLabel } from "./post-labels";
+import { useAttemptWords } from "./post-labels";
 import { type Names, useNames } from "./post-names";
 import {
   EvidenceWords,
@@ -152,7 +153,10 @@ function formatValue(value: unknown): string | null {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function SettingValue({ value }: { value: unknown }) {
+function SettingValue({ name, value }: { name: string; value: unknown }) {
+  const words = useSettingWords();
+  const word = typeof value === "string" ? words.value(name, value) : undefined;
+  if (word !== undefined) return word;
   if (value === true) return <Trans id="posts.settings.yes">Yes</Trans>;
   if (value === false) return <Trans id="posts.settings.no">No</Trans>;
   const shown = formatValue(value);
@@ -161,7 +165,9 @@ function SettingValue({ value }: { value: unknown }) {
 
 // Every key the answer has, with its value: the stored settings already hold the channel's defaults.
 function Settings({ settings }: { settings: Readonly<Record<string, unknown>> }) {
-  const label = useSettingLabel();
+  const words = useSettingWords();
+  const { t } = useLingui();
+  const other = t({ id: "posts.setting.other", message: "Other setting" });
   const entries = Object.entries(settings);
   return (
     <div data-testid="target-settings" className="text-sm">
@@ -176,9 +182,9 @@ function Settings({ settings }: { settings: Readonly<Record<string, unknown>> })
         <dl className="grid grid-cols-[auto_1fr] gap-x-3">
           {entries.map(([key, value]) => (
             <div key={key} className="contents">
-              <dt className="text-text-muted">{label(key)}</dt>
+              <dt className="text-text-muted">{words.name(key) ?? other}</dt>
               <dd>
-                <SettingValue value={value} />
+                <SettingValue name={key} value={value} />
               </dd>
             </div>
           ))}
@@ -316,6 +322,7 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
           deadline={dateOf(named.row?.reconnect_deadline ?? null)}
           partIndex={facts.partIndex}
           effect={facts.effect}
+          reason={facts.reason}
         />
       </p>
       {target.hold_reason === "held_media" ||
@@ -331,6 +338,7 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
           )}
         </p>
       ) : null}
+      {target.copy_failed ? <CopyFailedNote channel={named.channel} /> : null}
       <p className="text-sm text-text-muted">
         <TargetTimes target={target} />
       </p>
@@ -341,6 +349,17 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
       )}
       {address === null ? null : <PostLink address={address} provider={named.provider} />}
     </>
+  );
+}
+
+function CopyFailedNote({ channel }: { channel: string }) {
+  return (
+    <p data-testid="target-copy-failed" className="text-sm font-medium">
+      <Trans id="posts.detail.copy_failed">
+        A picture could not be prepared for {channel}. Change the picture, or nothing will be posted to{" "}
+        {channel}.
+      </Trans>
+    </p>
   );
 }
 

@@ -84,6 +84,42 @@ describe("a post in the client's review", () => {
     const { host } = await openApp(PATH);
     expect(host.querySelector('[data-testid="portal-variant"]')?.textContent).toContain("No alt text");
   });
+});
+
+describe("a post in the client's review: what goes with it", () => {
+  it("shows the content warning, the sensitive mark and the card of a link", async () => {
+    const base = requestView().variants[0] as Record<string, unknown>;
+    const image = "0190a000-0000-7000-8000-0000000000e2";
+    const card = {
+      uri: "https://example.com/a",
+      title: "Page title",
+      description: "",
+      image_media_id: image,
+    };
+    const shown = { ...base, warning: "Plot", sensitive: true, card };
+    stubPortal({ view: () => json({ data: requestView({ variants: [shown] }) }) });
+    await openApp(PATH);
+    await settle();
+    expect(byId("shown-warning")?.textContent).toContain("Plot");
+    expect(byId("shown-sensitive")).not.toBeNull();
+    expect(byId("link-card")?.querySelector("img")?.getAttribute("src")).toBe(
+      `/api/portal/media/${image}/thumb`,
+    );
+  });
+
+  const COPY = "0190a000-0000-7000-8000-0000000000e3";
+  it.each([
+    ["ready", true, `/api/portal/media/${COPY}/fit-9-9`],
+    ["still being made", false, undefined],
+  ])("says the channel gets a smaller copy that is %s", async (_title, ready, href) => {
+    const base = requestView().variants[0] as Record<string, unknown>;
+    const media = [{ media_id: COPY, alt_text: null, copy: { profile: "fit-9-9", ready } }];
+    stubPortal({ view: () => json({ data: requestView({ variants: [{ ...base, media }] }) }) });
+    await openApp(PATH);
+    await settle();
+    expect(byId("copy-note")?.textContent).toContain("smaller copy");
+    expect(byId("copy-note")?.querySelector("a")?.getAttribute("href")).toBe(href);
+  });
 
   it("says a link opens a new tab", async () => {
     stubPortal();
