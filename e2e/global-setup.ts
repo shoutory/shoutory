@@ -7,19 +7,17 @@ import {
 } from "./fixtures/simulators";
 import { APP_HOST, BROWSER_ARGS_VARIABLE } from "./fixtures/simulators-plan";
 import { assertAppNameResolves } from "./support/lookup-probe";
-import { flagRemovalDate, REMOVE_BY_VARIABLE, STATE_DIR, type Stack, startStack } from "./support/stack";
+import { STATE_DIR, type Stack, startStack } from "./support/stack";
 
 export default async function globalSetup(): Promise<() => void> {
   await assertAppNameResolves(APP_HOST);
   mkdirSync(STATE_DIR, { recursive: true });
-  const removeBy = flagRemovalDate();
   const files = await prepareSimulators();
   let stack: Stack | undefined;
   try {
-    stack = startStack(removeBy, files.env);
+    stack = startStack(files.env);
     process.env.SHOUTORY_E2E_MAIL_URL = stack.mailUrl;
     process.env.SHOUTORY_E2E_PROJECT = stack.project;
-    process.env[REMOVE_BY_VARIABLE] = removeBy;
     publishSimulators(files, {
       port: stack.simulatorPort,
       controlPort: stack.controlPort,

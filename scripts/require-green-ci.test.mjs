@@ -62,6 +62,7 @@ const NEVER_REPORTED = [
   ["a run still going", [run(null)]],
   ["a `ci` of another app", [OTHER_APP]],
   ["a picture run only", [PICTURES]],
+  ["an early run only", [run("success", { name: "early run, not the gate" })]],
 ];
 
 for (const [title, runs] of NEVER_REPORTED) {

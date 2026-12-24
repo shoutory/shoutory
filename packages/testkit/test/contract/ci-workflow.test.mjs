@@ -11,6 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const dir = join(root, ".github/workflows");
 const files = () => readdirSync(dir).filter((file) => /\.ya?ml$/.test(file));
 const read = (file) => readFileSync(join(dir, file), "utf8");
+const EARLY = "early run, not the gate";
 const checkCommand = /^pnpm verify --only (\S+)$/;
 const checkSteps = (job) => (job.steps ?? []).filter((step) => checkCommand.test(step.run ?? ""));
 const { ci: aggregate, ...jobs } = parse(read("ci.yml")).jobs;
@@ -41,9 +42,30 @@ test("the ci aggregate job runs always and needs every other job", () => {
 });
 
 test("the required status `ci` is the aggregate's name except in a run that takes new pictures", () => {
-  assert.equal(aggregate.name, "${{ inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}");
+  assert.equal(
+    aggregate.name,
+    `\${{ inputs.early-run && '${EARLY}' || inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}`,
+  );
   const step = jobs.tests.steps.find((one) => one.id === "testkit-contract");
   assert.equal(step.env?.SHOUTORY_VISUAL_PICTURES_PENDING, "${{ inputs.update-visual-snapshots }}");
+});
+
+test("an early run is asked for by hand, leaves out only the browser jobs and names itself", () => {
+  const ci = parse(read("ci.yml"));
+  const input = ci.on.workflow_dispatch.inputs["early-run"];
+  assert.deepEqual([input?.type, input?.default], ["boolean", false]);
+  // Empty keeps the run's usual title.
+  assert.equal(ci["run-name"], `\${{ inputs.early-run && '${EARLY}' || '' }}`);
+  // A full run of the same branch never waits behind an early one.
+  assert.match(ci.concurrency.group, /inputs\.early-run/);
+  const conditional = Object.entries(jobs).filter(([, job]) => JSON.stringify(job).includes("early-run"));
+  assert.deepEqual(
+    conditional.map(([id]) => id),
+    ["e2e"],
+  );
+  assert.equal(jobs.e2e.if, "${{ !inputs.early-run }}");
+  const judged = aggregate.steps.find((step) => step.run === "node scripts/ci-aggregate.mjs");
+  assert.equal(judged.env.EARLY_RUN, "${{ inputs.early-run }}");
 });
 
 const ran = () =>
@@ -64,6 +86,21 @@ const PREPARATIONS = {
   ),
 };
 const guardAfter = (id) => GUARD.replace(" }}", ` && steps.${id}.outcome == 'success' }}`);
+
+// The public repository is on the free plan: 20 jobs at once
+// (https://docs.github.com/en/actions/reference/limits, read 2026-12-24). A job past that waits for whichever ends
+// first, which may be a long one, so the jobs that wait are chosen here.
+const JOBS_AT_ONCE = 20;
+const copies = (job) => Object.values(job.strategy?.matrix ?? {}).reduce((n, list) => n * list.length, 1);
+
+test("no more jobs start at once than the plan runs, and a job that waits runs whatever the other one found", () => {
+  const atStart = Object.values(jobs).filter((job) => !job.needs);
+  const total = atStart.reduce((sum, job) => sum + copies(job), 0);
+  assert.ok(total <= JOBS_AT_ONCE, `${total} jobs start at once`);
+  for (const [id, job] of Object.entries(jobs).filter(([, one]) => one.needs)) {
+    assert.equal(job.if, "${{ !cancelled() }}", id);
+  }
+});
 
 test("every check is run by exactly one job and every job runs checks", () => {
   assert.deepEqual(

@@ -15,7 +15,7 @@ const { APP_HOST } = await import("../../e2e/fixtures/simulators-plan.ts");
 const resolveName = dns.promises.lookup;
 dns.promises.lookup = (host, options) => resolveName(host === APP_HOST ? "127.0.0.1" : host, options);
 
-const { startStack, flagRemovalDate, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+const { startStack, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
 const { prepareSimulators, publishSimulators, removeSimulatorFiles, simulatorBrowserArgs } = await import(
   "../../e2e/fixtures/simulators.ts"
 );
@@ -66,7 +66,7 @@ async function load(browser, state, url) {
 }
 
 const files = await prepareSimulators();
-const stack = startStack(flagRemovalDate(), files.env);
+const stack = startStack(files.env);
 try {
   process.env.SHOUTORY_E2E_MAIL_URL = stack.mailUrl;
   publishSimulators(files, {

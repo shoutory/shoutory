@@ -1,11 +1,16 @@
 {
   "a11y-en": ["a11y-en"],
   "a11y-ar": ["a11y-ar"],
-  "visual-en": ["visual-en"],
-  "visual-ar": ["visual-ar"],
+  "visual-en-light": ["visual-en-light"],
+  "visual-en-dark": ["visual-en-dark"],
+  "visual-ar-390": ["visual-ar-390"],
+  "visual-ar-768": ["visual-ar-768"],
+  "visual-ar-1440": ["visual-ar-1440"],
   "quality": ["quality"],
-  "states": ["states"],
-  "founder": ["founder", "ux", "secret-scan", "telemetry"],
+  "states-errors": ["states-errors"],
+  "states-empty": ["states-empty"],
+  "founder": ["founder", "secret-scan", "telemetry"],
+  "ux": ["ux", "secret-scan", "telemetry"],
   "journeys-a": ["journeys-a", "secret-scan", "telemetry"],
   "journeys-b": ["journeys-b", "secret-scan", "telemetry"]
 }

@@ -23,7 +23,7 @@ import {
   wholeArgument,
 } from "./baseline/api-latency.mjs";
 
-const { startStack, flagRemovalDate } = await import("../e2e/support/stack.ts");
+const { startStack } = await import("../e2e/support/stack.ts");
 const { prepareSimulators, removeSimulatorFiles } = await import("../e2e/fixtures/simulators.ts");
 
 const BUDGET_MS = 300;
@@ -140,7 +140,7 @@ async function main() {
   const reads = wholeArgument(2, 200, "the number of reads");
   assertAlone();
   const files = await prepareSimulators();
-  const stack = startStack(flagRemovalDate(), files.env);
+  const stack = startStack(files.env);
   try {
     process.env.SHOUTORY_E2E_MAIL_URL = stack.mailUrl;
     const database = containerOf(stack.project, "postgres");

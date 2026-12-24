@@ -1,4 +1,5 @@
 name: ci
+run-name: ${{ inputs.early-run && 'early run, not the gate' || '' }}
 
 # Every check is one step of the local check command (`pnpm verify --only <step>`), so a local run and a CI run are
 # the same checks. Quick checks share a job, where each runs even when an earlier one failed. The final job fails
@@ -16,11 +17,15 @@ on:
         description: Write new screenshot baselines and upload them as an artifact
         type: boolean
         default: false
+      early-run:
+        description: Leave out the browser jobs for an early answer; such a run is never the gate
+        type: boolean
+        default: false
 
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ inputs.early-run && '-early' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,6 +53,9 @@ jobs:
       - id: typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only typecheck
+      - id: messages
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm verify --only messages
       - id: guard
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm verify --only guard
@@ -75,8 +83,12 @@ jobs:
       - id: verify
         run: pnpm verify --only unit
 
+  # The plan runs 20 jobs at once. Four short ones each wait for another short one, so that GitHub never holds back a
+  # long one instead; they run whatever that one found.
   unit-chatham:
     name: unit-chatham
+    needs: tests
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: { contents: read } # check out the repository
@@ -179,6 +191,8 @@ jobs:
 
   sdk:
     name: sdk
+    needs: static
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: { contents: read } # check out the repository
@@ -290,6 +304,7 @@ jobs:
 
   e2e:
     name: e2e (${{ matrix.shard }})
+    if: ${{ !inputs.early-run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: { contents: read } # check out the repository
@@ -297,7 +312,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [a11y-en, a11y-ar, visual-en, visual-ar, quality, states, founder, journeys-a, journeys-b]
+        shard:
+          - a11y-en
+          - a11y-ar
+          - visual-en-light
+          - visual-en-dark
+          - visual-ar-390
+          - visual-ar-768
+          - visual-ar-1440
+          - quality
+          - states-errors
+          - states-empty
+          - founder
+          - ux
+          - journeys-a
+          - journeys-b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -358,6 +387,8 @@ jobs:
 
   image-smoke:
     name: image-smoke (${{ matrix.runner }})
+    needs: security
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     # The image is built and run natively on each architecture, on its own runner (no emulation).
@@ -441,8 +472,9 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
 
   ci:
-    # A run that takes pictures skips the picture check, so it never reports the required status.
-    name: ${{ inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}
+    # A run that takes pictures skips the picture check and an early run the browser jobs, so neither reports the
+    # required status.
+    name: ${{ inputs.early-run && 'early run, not the gate' || inputs.update-visual-snapshots && 'ci (pictures)' || 'ci' }}
     if: always()
     needs:
       - static
@@ -465,3 +497,4 @@ jobs:
       - run: node scripts/ci-aggregate.mjs
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EARLY_RUN: ${{ inputs.early-run }}

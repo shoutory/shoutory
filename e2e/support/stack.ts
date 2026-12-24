@@ -129,24 +129,20 @@ function removeStale(): void {
 }
 
 const OWNER = "e2e-owner";
-export const REMOVE_BY_VARIABLE = "SHOUTORY_E2E_FLAG_REMOVE_BY";
+const REMOVE_BY = "2099-01-01";
 
-export const flagRemovalDate = () => new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
-
-// The migrations seed no flags, so the flags screen would have nothing to show. The specs call this without an
-// argument and get the run's date from the environment.
-export function plantedFlags(removeBy = process.env[REMOVE_BY_VARIABLE]) {
-  if (!removeBy) throw new Error("the stack has not published the flags' removal date");
+// The migrations seed no flags, so the flags screen would have nothing to show.
+export function plantedFlags() {
   return {
-    live: { key: "e2e_live_flag", owner: OWNER, removeBy, defaultOn: false },
-    defaultOn: { key: "e2e_default_on_flag", owner: OWNER, removeBy, defaultOn: true },
+    live: { key: "e2e_live_flag", owner: OWNER, removeBy: REMOVE_BY, defaultOn: false },
+    defaultOn: { key: "e2e_default_on_flag", owner: OWNER, removeBy: REMOVE_BY, defaultOn: true },
     expired: { key: "e2e_expired_flag", owner: OWNER, removeBy: "2000-01-01", defaultOn: false },
   } as const;
 }
 
 // The flag table has no app grant, so the rows go in as the database superuser.
-function plantFlags(project: string, env: NodeJS.ProcessEnv, removeBy: string): void {
-  const rows = Object.values(plantedFlags(removeBy)).map(
+function plantFlags(project: string, env: NodeJS.ProcessEnv): void {
+  const rows = Object.values(plantedFlags()).map(
     (flag) =>
       `('${flag.key}', 'planted by the e2e stack', '${flag.owner}', date '${flag.removeBy}', ${flag.defaultOn})`,
   );
@@ -217,7 +213,7 @@ function saveServerSide(project: string, env: NodeJS.ProcessEnv): void {
 }
 
 /** `folders` are the simulators' certificate and bundle folders (compose reads them from the environment). */
-export function startStack(removeBy: string, folders: NodeJS.ProcessEnv): Stack {
+export function startStack(folders: NodeJS.ProcessEnv): Stack {
   removeStale();
   const project = `${PREFIX}${randomBytes(4).toString("hex")}`;
   const image = `${project}:local`;
@@ -233,7 +229,7 @@ export function startStack(removeBy: string, folders: NodeJS.ProcessEnv): Stack 
     const simulatorPort = publishedPort(project, env, "simulators", "443");
     const controlPort = publishedPort(project, env, "simulators", "8080");
     const controlToken = env.SHOUTORY_E2E_CONTROL_TOKEN ?? "";
-    plantFlags(project, env, removeBy);
+    plantFlags(project, env);
     return {
       project,
       mailUrl: `http://127.0.0.1:${mailPort}`,

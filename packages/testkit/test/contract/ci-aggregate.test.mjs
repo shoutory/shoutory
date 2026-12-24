@@ -52,6 +52,42 @@ for (const [title, needs, listed, problems] of CASES) {
   });
 }
 
+// An early run leaves out the browser jobs, and nothing else may be missing from it.
+const EARLY_CASES = [
+  ["its browser jobs were left out", { e2e: done("skipped"), a: done("success", "") }, 0],
+  ["a browser job failed all the same", { e2e: done("failure") }, 1],
+  ["a browser job was cancelled", { e2e: done("cancelled") }, 1],
+  ["another job was skipped", { e2e: done("skipped"), a: done("skipped") }, 1],
+  ["nothing but the browser jobs is listed", { e2e: done("skipped") }, 1],
+];
+
+for (const [title, needs, problems] of EARLY_CASES) {
+  test(`the aggregate judges an early run: ${title}`, () => {
+    assert.equal(judge(needs, [], { early: true }).length, problems);
+  });
+}
+
+test("only an early run may leave out the browser jobs, and its summary says what it is", () => {
+  const needs = { e2e: done("skipped"), a: done("success", "") };
+  const dir = mkdtempSync(join(tmpdir(), "summary-"));
+  try {
+    const run = (early) => {
+      const summary = join(dir, `${early}.md`);
+      const env = { ...process.env, NEEDS: JSON.stringify(needs), GITHUB_STEP_SUMMARY: summary };
+      const { status } = spawnSync(process.execPath, [script], { env: { ...env, EARLY_RUN: early } });
+      return [status, readFileSync(summary, "utf8")];
+    };
+    assert.equal(run("false")[0], 1);
+    assert.equal(run("")[0], 1);
+    const [status, summary] = run("true");
+    assert.equal(status, 0);
+    assert.match(summary, /early run, not the gate/);
+    assert.doesNotMatch(summary, /every check passed/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a red step is named by its job and its own name", () => {
   const needs = { tests: joined("success", { build: ran("failure") }) };
   assert.deepEqual(judge(needs, []), ["tests/build: failure"]);

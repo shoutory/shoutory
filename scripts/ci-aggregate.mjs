@@ -39,18 +39,31 @@ function jobProblems(job, { result, outputs }, listed) {
   return [...failed, ...empty, ...stepProblems(job, checks, listed)];
 }
 
-export function judge(needs, listed) {
-  const none = Object.keys(needs).length === 0 ? ["no job result was given"] : [];
-  return [...none, ...Object.entries(needs).flatMap(([job, found]) => jobProblems(job, found, listed))];
+// An early run, asked for by hand, leaves out the browser jobs. Its aggregate has another name than the required
+// status, and only those jobs may be missing from it.
+const LEFT_OUT_EARLY = ["e2e"];
+
+export function judge(needs, listed, { early = false } = {}) {
+  const read = Object.entries(needs).filter(
+    ([job, found]) => !(early && LEFT_OUT_EARLY.includes(job) && found.result === "skipped"),
+  );
+  const none = read.length === 0 ? ["no job result was given"] : [];
+  return [...none, ...read.flatMap(([job, found]) => jobProblems(job, found, listed))];
 }
+
+const passed = (early) =>
+  early
+    ? "early run, not the gate: the browser jobs were left out, the other checks passed"
+    : "every check passed";
 
 if (import.meta.main) {
   const file = join(root, ".github/ci-placeholders.json");
   const listed = JSON.parse(readFileSync(file, "utf8")).map((entry) => entry.name);
-  const problems = judge(JSON.parse(process.env.NEEDS), listed);
+  const early = process.env.EARLY_RUN === "true";
+  const problems = judge(JSON.parse(process.env.NEEDS), listed, { early });
   for (const problem of problems) console.error(`FAIL ${problem}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const lines = problems.length === 0 ? ["every check passed"] : problems.map((one) => `- ${one}`);
+    const lines = problems.length === 0 ? [passed(early)] : problems.map((one) => `- ${one}`);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
   }
   process.exit(problems.length === 0 ? 0 : 1);

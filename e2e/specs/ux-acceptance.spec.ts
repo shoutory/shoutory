@@ -862,8 +862,18 @@ for (const locale of ["en", "ar"] as const) {
 // up through an invitation they never accepted, so they have no workspace and are shown the form that makes one.
 test("a creator-only account shows no organization, client or billing UI, and gets its workspace from one form", async ({
   browser,
+  page: inviter,
 }) => {
-  const { account, secret } = loadMember("paste");
+  test.setTimeout(180_000);
+  const { workspace } = await loadFounder();
+  const { account, secret } = await createMember({
+    browser,
+    inviter,
+    label: "creator-only",
+    workspaces: [workspace],
+    // The person needs the invitation to sign up, not the workspace: the invitation stays pending.
+    accept: false,
+  });
   await inPage(browser, { audience: "signed-out", locale: "en", theme: "light" }, async (page) => {
     await signIn(page, account);
     await page.waitForURL(/\/mfa/);

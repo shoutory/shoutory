@@ -20,10 +20,10 @@ pnpm verify
 ```
 
 `pnpm verify` is the one check command. It runs the type check, lint, dead-code check, unit, integration and contract
-tests, and the repository guard, and prints the files each step ran. `pnpm verify --quick` runs the fast checks (type
-check, lint, dead-code check, the invariants and the repository contract tests) and the database catalogue tests. It
-needs the variables of the [local database](#local-database) exported and Docker running (the repository contract tests
-call it); it does not replace the full run.
+tests, the check that no language lacks a translation, and the repository guard, and prints the files each step ran.
+`pnpm verify --quick` runs the fast checks (type check, lint, dead-code check, the invariants and the repository contract
+tests) and the database catalogue tests. It needs the variables of the [local database](#local-database) exported and
+Docker running (the repository contract tests call it); it does not replace the full run.
 
 CI runs the same checks, each as its own step under the name `pnpm verify --only` takes. The one required status, `ci`,
 is green only when every check passed, and its run summary names each red check as job/check. A release, a package
@@ -31,44 +31,17 @@ publish and the nightly image are built only from a commit whose `ci` run is gre
 
 ## Local database
 
-The integration tests and `shoutory migrate` need PostgreSQL 18 with the database roles of `docker/postgres/init.sql`. The
-official image runs that file on first start and reads each role's password from the environment. Use low-entropy
-development values only; never reuse a real password.
+The integration tests and `shoutory migrate` need PostgreSQL 18 with the database roles of `docker/postgres/init.sql`. In
+a POSIX shell (Git Bash on Windows):
 
 ```sh
-export SHOUTORY_DATABASE_PASSWORD_OWNER=owner-dev-password
-export SHOUTORY_DATABASE_PASSWORD_APP=app-dev-password
-export SHOUTORY_DATABASE_PASSWORD_WORKER=worker-dev-password
-export SHOUTORY_DATABASE_PASSWORD_AUTH=auth-dev-password
-export SHOUTORY_DATABASE_PASSWORD_READONLY=readonly-dev-password
-
-docker run -d --name shoutory-pg -p 5432:5432 \
-  -e POSTGRES_DB=shoutory -e POSTGRES_PASSWORD=postgres-dev-password \
-  -e SHOUTORY_DATABASE_PASSWORD_OWNER -e SHOUTORY_DATABASE_PASSWORD_APP -e SHOUTORY_DATABASE_PASSWORD_WORKER \
-  -e SHOUTORY_DATABASE_PASSWORD_AUTH -e SHOUTORY_DATABASE_PASSWORD_READONLY \
-  -v "$PWD/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro" \
-  postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+eval "$(node scripts/test-db.mjs up)"   # starts the database and exports the variables the tests read
+node scripts/test-db.mjs down           # removes it with its data
 ```
 
-On Windows in Git Bash, start the same container with `MSYS_NO_PATHCONV=1` in front of `docker run` and `$(pwd -W)` in
-place of `$PWD` in the `-v` option. Without them the mount is empty, the roles are never created and the tests fail with
-`role "shoutory_owner" does not exist`.
-
-These development database values are for the container and the tests only; the API refuses them at start-up.
-
-Then point the connection settings at it. Each role has its own URL, and the tests also take an administrator URL that
-only they read:
-
-```sh
-export SHOUTORY_DATABASE_URL_OWNER=postgres://shoutory_owner:owner-dev-password@localhost:5432/shoutory
-export SHOUTORY_DATABASE_URL_APP=postgres://shoutory_app:app-dev-password@localhost:5432/shoutory
-export SHOUTORY_DATABASE_URL_WORKER=postgres://shoutory_worker:worker-dev-password@localhost:5432/shoutory
-export SHOUTORY_DATABASE_URL_AUTH=postgres://shoutory_auth:auth-dev-password@localhost:5432/shoutory
-export SHOUTORY_DATABASE_URL_READONLY=postgres://shoutory_readonly:readonly-dev-password@localhost:5432/shoutory
-export SHOUTORY_TEST_ADMIN_URL=postgres://postgres:postgres-dev-password@localhost:5432/shoutory
-```
-
-A test run without a reachable database fails; it never skips. Remove the container with `docker rm -f shoutory-pg`.
+Its passwords are low-entropy development values; never reuse a real password. These development database values are for
+the container and the tests only; the API refuses them at start-up. A test run without a reachable database fails; it
+never skips.
 
 ### Local S3 simulator
 
@@ -87,8 +60,9 @@ An unsigned request to it is answered 403, which is how to tell it is up. A test
 never skips. `pnpm verify` does not start containers. Remove it with `docker rm -f shoutory-s3`.
 
 `docker/compose.yml` starts the same PostgreSQL bound to `127.0.0.1` only. It takes every credential from the
-environment and refuses to start when one is unset, so export the five `SHOUTORY_DATABASE_PASSWORD_*` values above and a
-superuser password first, then run `docker compose -f docker/compose.yml up -d`:
+environment and refuses to start when one is unset, so export a password for each role
+(`SHOUTORY_DATABASE_PASSWORD_OWNER`, `_APP`, `_WORKER`, `_AUTH`, `_READONLY`) and a superuser password first, then run
+`docker compose -f docker/compose.yml up -d`:
 
 ```sh
 export SHOUTORY_POSTGRES_PASSWORD=postgres-dev-password

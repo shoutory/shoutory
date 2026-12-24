@@ -28,8 +28,12 @@ code never lands in this repository, and this repository never branches on a clo
   call it).
 - `pnpm verify --only <step>`: one step of the check, to rerun only what failed (for example after a network error in the
   vulnerability lookup, never the whole command).
+- Starting the `ci` workflow by hand with `early-run` leaves out the browser jobs for an earlier answer. The run and
+  its last job are named "early run, not the gate"; only a full run reports the status `ci`.
 - The `measure` workflow (`.github/workflows/measure.yml`) is started by hand from GitHub Actions; it builds the production
   image, runs the `perf` scripts against it and uploads the raw files. It never runs on a push or a pull request.
+- `eval "$(node scripts/test-db.mjs up)"` starts the database of the integration tests and exports its variables;
+  `node scripts/test-db.mjs down` removes it.
 - `pnpm test:focus <directory>`: tests of one package by directory name (`core`, `db`, `api`).
 - `node --test "packages/testkit/test/contract/*.test.mjs"`: the contract tests.
 - `node scripts/sdk-generate.mjs`: writes the SDKs' types and methods from `apps/api/openapi/v1.json`; run it after the
@@ -44,8 +48,8 @@ code never lands in this repository, and this repository never branches on a clo
   what the definer role reaches or how its writes end for every purpose, table and command (exit 0 equal, 1 differ,
   2 error); it lists the tables that took no generic row. Same prerequisites as the catalog diff.
 - `node scripts/take-visual-baselines.mjs <run-id> [--screen <screen-name> ...]`: after a CI run started with `update-visual-snapshots`,
-  copies each locale's new screenshots from its own artifact into `e2e/specs/rtl-visual.spec.ts-snapshots/`. Never copy
-  the artifacts by hand: each also holds the other locale's stale pictures. With `--dry <folder outside the repo>` it only
+  copies each visual shard's new screenshots from its own artifact into `e2e/specs/rtl-visual.spec.ts-snapshots/`. Never
+  copy the artifacts by hand: each also holds the other shards' stale pictures. With `--dry <folder outside the repo>` it only
   downloads the new and changed pictures into that folder, so they can be looked at before any baseline is committed.
 
 ## Rules

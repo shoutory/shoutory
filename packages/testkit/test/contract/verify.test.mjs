@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -7,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   affectedSteps,
+  linkedGit,
   loadPlaceholders,
   pathsFromNul,
   RERUN_TRIGGERS,
@@ -19,13 +21,14 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const ok = [process.execPath, "-e", ""];
 const bad = [process.execPath, "-e", "process.exit(3)"];
 
-function run(steps, { files = {}, placeholders = [] } = {}) {
+function run(steps, { files = {}, placeholders = [], before } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "verify-"));
   try {
     for (const [name, content] of Object.entries(files)) {
       mkdirSync(dirname(join(cwd, name)), { recursive: true });
       writeFileSync(join(cwd, name), content);
     }
+    before?.(cwd);
     const lines = [];
     const status = runSteps(steps, { cwd, placeholders, log: (line) => lines.push(line) });
     return { status, output: lines.join("\n") };
@@ -253,6 +256,88 @@ test("a malformed shard value fails the step instead of running everything", () 
   } finally {
     delete process.env.SHARD_X;
   }
+});
+
+const SCANS = [
+  ["commits were scanned", "INF 12 commits scanned.", 0],
+  ["no commit was scanned", "INF 0 commits scanned.", 1],
+  ["the scan never says how many", "INF no leaks found", 1],
+];
+
+for (const [title, said, expected] of SCANS) {
+  test(`the secret scan exits zero and ${title}`, () => {
+    const { scans } = STEPS.find((step) => step.name === "gitleaks");
+    const command = [process.execPath, "-e", `console.error(${JSON.stringify(said)})`];
+    const { status, output } = run([{ name: "gitleaks", globs: ["src/*.txt"], scans, command }], withFile);
+    assert.equal(status, expected);
+    if (expected) assert.match(output, /scanned no commit/);
+  });
+}
+
+// A repository with one commit, then `change` committed on it. A hook's GIT_DIR must not aim these at the real one.
+function historyWith(cwd, change) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  const who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"];
+  const git = (...args) => {
+    const done = spawnSync("git", [...who, ...args], { cwd, env, encoding: "utf8" });
+    assert.equal(done.status, 0, done.stderr);
+  };
+  const commit = () => {
+    git("add", "--all");
+    git("commit", "--quiet", "--no-verify", "--message", "c");
+  };
+  git("init", "--quiet");
+  commit();
+  git("tag", "base");
+  change(cwd);
+  commit();
+}
+
+const addLine = (cwd) => writeFileSync(join(cwd, "src/a.txt"), "a\nb\n");
+const deleteAndAddBinary = (cwd) => {
+  rmSync(join(cwd, "src/a.txt"));
+  writeFileSync(join(cwd, "src/b.bin"), Buffer.from([0, 1, 2, 0]));
+};
+
+const EMPTY_SCANS = [
+  ["a range with an added text line", "base..HEAD", addLine, 1],
+  ["a range that only deletes and adds a binary", "base..HEAD", deleteAndAddBinary, 0],
+  ["a range git cannot read", "gone..HEAD", deleteAndAddBinary, 1],
+];
+
+for (const [title, range, change, expected] of EMPTY_SCANS) {
+  test(`a secret scan of no commit over ${title} exits ${expected}`, () => {
+    const { scans } = STEPS.find((step) => step.name === "gitleaks");
+    const command = [process.execPath, "-e", "console.error('INF 0 commits scanned.')"];
+    const step = { name: "gitleaks", globs: ["src/*"], scans, range, command };
+    const { status } = run([step], { ...withFile, before: (cwd) => historyWith(cwd, change) });
+    assert.equal(status, expected);
+  });
+}
+
+test("from a linked worktree the container also gets the repository the .git file points to", () => {
+  const dir = mkdtempSync(join(tmpdir(), "linked-"));
+  try {
+    const common = join(dir, "main", ".git");
+    const own = join(common, "worktrees", "other");
+    mkdirSync(own, { recursive: true });
+    mkdirSync(join(dir, "other"));
+    writeFileSync(join(own, "commondir"), "../..\n");
+    writeFileSync(join(dir, "other", ".git"), `gitdir: ${own.replaceAll("\\", "/")}\n`);
+    assert.deepEqual(linkedGit(join(dir, "other")), [
+      ...["--mount", `type=bind,source=${common},target=/git,readonly`],
+      ...["-e", "GIT_DIR=/git/worktrees/other", "-e", "GIT_COMMON_DIR=/git", "-e", "GIT_WORK_TREE=/src"],
+    ]);
+    assert.deepEqual(linkedGit(join(dir, "main")), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the message step runs lingui's check for missing texts when a catalog changes", () => {
+  const step = STEPS.find((one) => one.name === "messages");
+  assert.deepEqual(step?.globs, ["apps/web/src/messages/*.po"]);
+  assert.deepEqual(step.command.slice(-5), ["@shoutory/web", "exec", "lingui", "check", "missing"]);
 });
 
 test("git's NUL-separated path lists keep a name with a space or a newline whole", () => {

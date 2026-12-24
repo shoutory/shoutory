@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Copies the screenshot baselines a CI run made into the committed folder, each locale from its own artifact.
-// Every artifact holds the whole folder, so the other locale's pictures in it are stale and are never copied.
+// Copies the screenshot baselines a CI run made into the committed folder, each part's pictures from its own artifact.
+// Every artifact holds the whole folder, so the other parts' pictures in it are stale and are never copied.
 // Only pictures that differ from the committed file (or are new) are taken. Without --screen all of them are copied;
 // with --screen, a changed picture of a screen not named stops the run with nothing copied.
 // With --dry <folder>, the changed pictures are only downloaded into that folder (outside the repo) to be looked at.
@@ -16,10 +16,17 @@ const SNAPSHOTS = join(root, "e2e", "specs", "rtl-visual.spec.ts-snapshots");
 const REPO = "shoutory/shoutory";
 
 // <screen>-<width>-<en|ar>-<light|dark>-visual-linux.png
-const NAME = /^(?<screen>.+)-\d+-(?<locale>en|ar)-(?:light|dark)-visual-linux\.png$/;
+const NAME = /^(?<screen>.+)-(?<width>\d+)-(?<locale>en|ar)-(?<theme>light|dark)-visual-linux\.png$/;
 
-export function wanted(file, locale) {
-  return NAME.exec(file)?.groups?.locale === locale;
+// The visual shards of e2e/shards.json: visual-<language>-<theme or width>.
+export const PARTS = Object.keys(JSON.parse(readFileSync(join(root, "e2e", "shards.json"), "utf8"))).filter(
+  (shard) => shard.startsWith("visual-"),
+);
+
+export function wanted(file, part) {
+  const { locale, theme, width } = NAME.exec(file)?.groups ?? {};
+  const [, language, cut] = part.split("-");
+  return locale === language && (cut === theme || cut === width);
 }
 
 const USAGE =
@@ -44,23 +51,18 @@ export function parseArgs(argv) {
   return { runId, prefixes, dry };
 }
 
-function download(runId, locale, tmp) {
-  const dir = join(tmp, locale);
+function download(runId, part, tmp) {
+  const dir = join(tmp, part);
+  const artifact = `visual-baselines-${part}`;
   try {
-    execFileSync(
-      "gh",
-      ["run", "download", runId, "--repo", REPO, "-n", `visual-baselines-visual-${locale}`, "-D", dir],
-      {
-        stdio: ["ignore", "ignore", "inherit"],
-      },
-    );
-  } catch (error) {
-    throw new Error(`artifact visual-baselines-visual-${locale} of run ${runId} could not be downloaded`, {
-      cause: error,
+    execFileSync("gh", ["run", "download", runId, "--repo", REPO, "-n", artifact, "-D", dir], {
+      stdio: ["ignore", "ignore", "inherit"],
     });
+  } catch (error) {
+    throw new Error(`artifact ${artifact} of run ${runId} could not be downloaded`, { cause: error });
   }
   return readdirSync(dir)
-    .filter((file) => wanted(file, locale))
+    .filter((file) => wanted(file, part))
     .map((file) => join(dir, file));
 }
 
@@ -89,7 +91,7 @@ function main() {
   const { runId, prefixes, dry } = parseArgs(process.argv.slice(2));
   const tmp = mkdtempSync(join(tmpdir(), "visual-baselines-"));
   try {
-    const downloaded = ["en", "ar"].flatMap((locale) => download(runId, locale, tmp));
+    const downloaded = PARTS.flatMap((part) => download(runId, part, tmp));
     const missing = unfound(
       downloaded.map((path) => basename(path)),
       prefixes,

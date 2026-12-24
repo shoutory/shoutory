@@ -66,9 +66,24 @@ const RESTORE_RUN = process.env.SHOUTORY_E2E_RESTORE === "true";
 // per-address limits of sign-up and sign-in count a project's people apart from every other project's.
 const from = (n: number) => ({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${n}` } });
 const JOURNEY = { name: "journey", testMatch: "onboarding.spec.ts", use: from(1) };
+// The states and the pictures are too long for one job each, so each is cut into projects a shard holds alone. A
+// state is named in its test's title, a picture's width, language and theme in the brackets at the end.
+const STATE_PARTS = [
+  { name: "states-errors", grep: / in its (error|offline) state /, address: 12 },
+  { name: "states-empty", grep: / in its (empty|denied) state /, address: 15 },
+];
+const VISUAL_PARTS = [
+  { name: "visual-en-light", grep: /\(\d+ px, en, light\)$/, address: 5 },
+  { name: "visual-en-dark", grep: /\(\d+ px, en, dark\)$/, address: 16 },
+  { name: "visual-ar-390", grep: /\(390 px, ar, /, address: 6 },
+  { name: "visual-ar-768", grep: /\(768 px, ar, /, address: 17 },
+  { name: "visual-ar-1440", grep: /\(1440 px, ar, /, address: 18 },
+];
+const STATE_NAMES = STATE_PARTS.map((part) => part.name);
 // Screenshots differ between platforms, so baselines are made and compared on Linux only. A listing runs nothing, so it
 // may show the visual cells on any machine for the contract tests.
 const LINUX = process.platform === "linux" || process.argv.includes("--list");
+const VISUAL_NAMES = LINUX ? VISUAL_PARTS.map((part) => part.name) : [];
 
 // A worker loads this file again with arguments of its own, so only the runner checks the command line.
 const selectsRestore = process.argv.some(
@@ -123,38 +138,27 @@ const FULL = [
     dependencies: ["founder", "a11y-en", "a11y-ar"],
     use: { storageState: FOUNDER_STATE, ...from(4) },
   },
-  {
-    name: "states",
+  ...STATE_PARTS.map(({ name, grep, address }) => ({
+    name,
     testMatch: STATES,
+    grep,
     dependencies: ["founder", "quality"],
-    use: { storageState: FOUNDER_STATE, ...from(12) },
-  },
+    use: { storageState: FOUNDER_STATE, ...from(address) },
+  })),
   // Before the UX checks, which change the workspace's members.
-  ...(LINUX
-    ? [
-        {
-          name: "visual-en",
-          testMatch: VISUAL,
-          grep: /\(\d+ px, en, /,
-          snapshotPathTemplate: VISUAL_SNAPSHOT_PATH,
-          dependencies: ["quality", "a11y-en", "a11y-ar", "states"],
-          use: { storageState: FOUNDER_STATE, ...from(5) },
-        },
-        {
-          name: "visual-ar",
-          testMatch: VISUAL,
-          grep: /\(\d+ px, ar, /,
-          snapshotPathTemplate: VISUAL_SNAPSHOT_PATH,
-          dependencies: ["quality", "a11y-en", "a11y-ar", "states", "visual-en"],
-          use: { storageState: FOUNDER_STATE, ...from(6) },
-        },
-      ]
-    : []),
+  ...VISUAL_PARTS.filter(() => LINUX).map(({ name, grep, address }, at) => ({
+    name,
+    testMatch: VISUAL,
+    grep,
+    snapshotPathTemplate: VISUAL_SNAPSHOT_PATH,
+    dependencies: ["quality", "a11y-en", "a11y-ar", ...STATE_NAMES, ...VISUAL_NAMES.slice(0, at)],
+    use: { storageState: FOUNDER_STATE, ...from(address) },
+  })),
   // Its last test gives the pending invitee an organization of their own, so nothing after it may count on that person.
   {
     name: "ux",
     testMatch: UX,
-    dependencies: ["quality", "a11y-en", "a11y-ar", "states", ...(LINUX ? ["visual-en", "visual-ar"] : [])],
+    dependencies: ["quality", "a11y-en", "a11y-ar", ...STATE_NAMES, ...VISUAL_NAMES],
     use: { storageState: FOUNDER_STATE, ...from(7) },
   },
   // After the checks that read the workspace, and in file order: the schedule journey sends to the channels the publish
@@ -163,14 +167,14 @@ const FULL = [
     name: "journeys-a",
     testMatch: JOURNEYS_A,
     timeout: JOURNEY_TIMEOUT,
-    dependencies: ["founder", "quality", "a11y-en", "a11y-ar", "states", "ux"],
+    dependencies: ["founder", "quality", "a11y-en", "a11y-ar", ...STATE_NAMES, "ux"],
     use: { storageState: FOUNDER_STATE, ...from(9) },
   },
   {
     name: "journeys-b",
     testMatch: JOURNEYS_B,
     timeout: JOURNEY_TIMEOUT,
-    dependencies: ["founder", "quality", "a11y-en", "a11y-ar", "states", "ux", "journeys-a"],
+    dependencies: ["founder", "quality", "a11y-en", "a11y-ar", ...STATE_NAMES, "ux", "journeys-a"],
     use: { storageState: FOUNDER_STATE, ...from(13) },
   },
   // What a shard's specs wrote, after all of them: the publish journey's own scan misses the journeys that follow it.
@@ -189,7 +193,7 @@ const FULL = [
       "quality",
       "a11y-en",
       "a11y-ar",
-      "states",
+      ...STATE_NAMES,
       "ux",
       "journeys-a",
       "journeys-b",

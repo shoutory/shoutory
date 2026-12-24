@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
+import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { decide, parseArgs, unfound, wanted } from "./take-visual-baselines.mjs";
+import { decide, PARTS, parseArgs, unfound, wanted } from "./take-visual-baselines.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -21,29 +22,38 @@ test("--dry outside the repository is accepted with screens", () => {
 });
 
 const cases = [
-  ["en picture in the en artifact", "org-members-1440-en-dark-visual-linux.png", "en", true],
-  ["ar picture in the en artifact", "org-members-1440-ar-dark-visual-linux.png", "en", false],
-  ["en picture in the ar artifact", "org-members-1440-en-dark-visual-linux.png", "ar", false],
+  ["a picture of the part's theme", "org-members-1440-en-dark-visual-linux.png", "visual-en-dark", true],
+  ["the other theme's picture", "org-members-1440-en-light-visual-linux.png", "visual-en-dark", false],
+  ["a picture of the part's width", "org-members-768-ar-dark-visual-linux.png", "visual-ar-768", true],
+  ["another width's picture", "org-members-390-ar-dark-visual-linux.png", "visual-ar-768", false],
+  ["another language's picture", "org-members-768-en-dark-visual-linux.png", "visual-ar-768", false],
   [
-    "a screen name with -ar- in the en artifact is still an en picture",
+    "a screen name with -ar- is still an en picture",
     "search-ar-1440-en-dark-visual-linux.png",
-    "en",
+    "visual-en-dark",
     true,
   ],
   [
-    "a screen name with -ar- in the ar artifact is not taken as ar when it is en",
+    "a screen name with -ar- does not make an en picture an ar one",
     "search-ar-1440-en-dark-visual-linux.png",
-    "ar",
+    "visual-ar-1440",
     false,
   ],
-  ["a file that is not a picture", "org-members-1440-en-dark.txt", "en", false],
+  ["a file that is not a picture", "org-members-1440-en-dark.txt", "visual-en-dark", false],
 ];
 
-for (const [name, file, locale, expected] of cases) {
+for (const [name, file, part, expected] of cases) {
   test(name, () => {
-    assert.equal(wanted(file, locale), expected);
+    assert.equal(wanted(file, part), expected);
   });
 }
+
+test("every committed picture belongs to exactly one part of the shard table", () => {
+  const pictures = readdirSync(join(HERE, "..", "e2e/specs/rtl-visual.spec.ts-snapshots"));
+  assert.ok(pictures.length > 0);
+  const lost = pictures.filter((file) => PARTS.filter((part) => wanted(file, part)).length !== 1);
+  assert.deepEqual(lost, []);
+});
 
 const AR_ONLY = [
   "loading-posts-1440-ar-light-visual-linux.png",

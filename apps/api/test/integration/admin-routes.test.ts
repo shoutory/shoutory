@@ -41,9 +41,9 @@ beforeAll(async () => {
   await fx.admin(async (client) => {
     await client.query(
       `INSERT INTO app.feature_flags (key, description, owner, remove_by, default_on) VALUES
-         ('${OFF}', 'off by default', 'admin-owner', current_date + 90, false),
-         ('${SET}', 'set on for the instance', 'admin-owner', current_date + 90, false),
-         ('${NEG}', 'on by default, set off', 'admin-owner', current_date + 90, true),
+         ('${OFF}', 'off by default', 'admin-owner', '2099-01-01', false),
+         ('${SET}', 'set on for the instance', 'admin-owner', '2099-01-01', false),
+         ('${NEG}', 'on by default, set off', 'admin-owner', '2099-01-01', true),
          ('${OLD}', 'past its date', 'admin-owner', date '2000-01-01', false)`,
     );
     await client.query(

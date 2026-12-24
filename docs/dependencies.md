@@ -484,7 +484,8 @@ adoption), and had no advisory in `pnpm audit --audit-level=high` at adoption (r
 ## @lingui/cli 6.11.0
 
 - Used for: reading `lingui.config.mjs` and compiling the PO catalogs for the Vite plugin (a development dependency, a peer
-  of `@lingui/vite-plugin`). Catalog extraction is not run: the PO files are written by hand with explicit ids.
+  of `@lingui/vite-plugin`), and `lingui check missing` in `pnpm verify`, which fails on a text without a translation.
+  Catalog extraction is not run: the PO files are written by hand with explicit ids.
 - Licence: MIT. Published 2026-10-29, more than 14 days before adoption. Its install scripts: none.
 - Advisories: `pnpm audit --audit-level=high` reported none after adding it. Re-read at each upgrade.
 - Rejected: compiled catalogs committed to the repository (nothing generated is committed).

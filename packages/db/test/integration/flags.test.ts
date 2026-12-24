@@ -56,7 +56,7 @@ async function seed(a: Client): Promise<void> {
 async function seedFlags(a: Client): Promise<void> {
   await a.query(
     `INSERT INTO app.feature_flags (key, description, owner, remove_by, default_on) VALUES
-       ('${LIVE}', 'a live flag', 'flags-owner', current_date + 90, false),
+       ('${LIVE}', 'a live flag', 'flags-owner', '2099-01-01', false),
        ('${EXPIRED}', 'a flag past its date', 'flags-owner', date '2000-01-01', false)`,
   );
   await a.query(

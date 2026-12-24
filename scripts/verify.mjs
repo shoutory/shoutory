@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, globSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join, matchesGlob, relative, resolve } from "node:path";
+import { appendFileSync, existsSync, globSync, readFileSync, rmSync, statSync } from "node:fs";
+import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,6 +84,21 @@ const trustMount = [
   "GIT_CONFIG_VALUE_0=/src",
 ];
 const gitleaksRange = [`--log-opts=${process.env.GITLEAKS_LOG_OPTS || "HEAD"}`];
+
+// In a linked worktree `.git` is a file naming a folder outside the checkout, which the container cannot follow, so the
+// repository behind it is mounted too and git is told where each part is.
+export function linkedGit(dir) {
+  const dotGit = join(dir, ".git");
+  if (!existsSync(dotGit) || statSync(dotGit).isDirectory()) return [];
+  const [, named] = readFileSync(dotGit, "utf8").match(/^gitdir: *(.+?)\s*$/m);
+  const own = resolve(dir, named);
+  const common = resolve(own, readFileSync(join(own, "commondir"), "utf8").trim());
+  const inside = ["/git", ...relative(common, own).split(sep)].filter(Boolean).join("/");
+  return [
+    ...["--mount", `type=bind,source=${common},target=/git,readonly`],
+    ...["-e", `GIT_DIR=${inside}`, "-e", "GIT_COMMON_DIR=/git", "-e", "GIT_WORK_TREE=/src"],
+  ];
+}
 const pnpm = (...args) => {
   const exe = process.env.npm_execpath ?? "pnpm";
   return /\.c?js$/.test(exe) ? [process.execPath, exe, ...args] : [exe, ...args];
@@ -123,6 +138,11 @@ export const STEPS = [
     name: "knip",
     globs: ["knip.json", "package.json", "{apps,packages}/*/package.json"],
     command: node(binOf("knip", "knip")),
+  },
+  {
+    name: "messages",
+    globs: ["apps/web/src/messages/*.po"],
+    command: pnpm("--filter", "@shoutory/web", "exec", "lingui", "check", "missing"),
   },
   { name: "unit", globs: unitTests, ...vitest("unit", "unit", "web") },
   { name: "unit-chatham", globs: unitTests, ...vitest("unit-chatham", "unit-chatham", "web-chatham") },
@@ -237,9 +257,11 @@ export const STEPS = [
     globs: ["**/*"],
     command: container(
       "gitleaks",
-      ["git", "--redact", "--no-banner", "--exit-code", "1", ...gitleaksRange, "."],
-      trustMount,
+      ["git", "--redact", "--no-banner", "--no-color", "--exit-code", "1", ...gitleaksRange, "."],
+      [...trustMount, ...linkedGit(root)],
     ),
+    scans: /(\d+) commits scanned/,
+    range: process.env.GITLEAKS_LOG_OPTS,
   },
   {
     name: "osv-scanner",
@@ -339,12 +361,38 @@ function fileBatches(files) {
   return batches;
 }
 
+// Whether git reads the range and finds no added line of text in it; a binary file counts `-`, not a number.
+function addsNoText(range, cwd) {
+  const args = ["log", "--numstat", "--format=", ...range.split(/\s+/)];
+  const log = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  return log.status === 0 && !/^[1-9]\d*\t/m.test(log.stdout);
+}
+
+// A scan of no commit finds no leak and exits zero. Only a range that adds no text has no commit to count.
+function scanned(step, stderr, cwd) {
+  const count = step.scans.exec(stderr)?.[1];
+  if (Number(count) > 0) return true;
+  return count === "0" && Boolean(step.range) && addsNoText(step.range, cwd);
+}
+
+// Why one run of a step's command failed, or null.
+function failureOf(step, run, cwd) {
+  if (run.error) return `command could not start: ${run.error.message}`;
+  if (run.status !== 0) return `command exited with ${run.status ?? run.signal}`;
+  if (step.scans && !scanned(step, run.stderr, cwd)) return "scanned no commit";
+  return null;
+}
+
 // Runs the command once per batch of files; the first failure ends it. Returns the failure text or the printed output.
 function runBatches(step, files, cwd) {
   const [bin, ...args] = step.command;
   const input = step.input?.();
   const capture = step.skips === "node-test";
-  const stdio = [input === undefined ? "inherit" : "pipe", capture ? "pipe" : "inherit", "inherit"];
+  const stdio = [
+    input === undefined ? "inherit" : "pipe",
+    capture ? "pipe" : "inherit",
+    step.scans ? "pipe" : "inherit",
+  ];
   const batches = step.appendFiles ? fileBatches(files) : [[]];
   let stdout = "";
   for (const batch of batches) {
@@ -357,8 +405,9 @@ function runBatches(step, files, cwd) {
     });
     const printed = run.stdout ?? "";
     if (capture) process.stdout.write(printed);
-    if (run.error) return { error: `command could not start: ${run.error.message}` };
-    if (run.status !== 0) return { error: `command exited with ${run.status ?? run.signal}` };
+    if (step.scans) process.stderr.write(run.stderr ?? "");
+    const failure = failureOf(step, run, cwd);
+    if (failure) return { error: failure };
     stdout += printed;
   }
   return { stdout };

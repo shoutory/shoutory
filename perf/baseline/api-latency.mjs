@@ -24,7 +24,7 @@ register(
   import.meta.url,
 );
 
-const { startStack, flagRemovalDate, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+const { startStack, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
 const { prepareSimulators, removeSimulatorFiles } = await import("../../e2e/fixtures/simulators.ts");
 const { waitForLink } = await import("../../e2e/support/mail.ts");
 
@@ -225,7 +225,7 @@ async function main() {
   const IDLE_SECONDS = wholeArgument(2, 300, "the idle seconds");
   assertAlone();
   const files = await prepareSimulators();
-  const stack = startStack(flagRemovalDate(), files.env);
+  const stack = startStack(files.env);
   try {
     process.env.SHOUTORY_E2E_MAIL_URL = stack.mailUrl;
     const app = containerOf(stack.project, "shoutory");

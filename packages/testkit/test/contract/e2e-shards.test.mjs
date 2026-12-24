@@ -15,10 +15,17 @@ const SHARED = ["journey", "seed", "secret-scan", "telemetry"];
 // Listed in one project only: the seed makes the state the founder's specs make, the scan reads what the shard did.
 const OWN_PROJECT = { "shard-setup.spec.ts": "seed", "secret-scan.spec.ts": "secret-scan" };
 
-// The specs that run twice, once per language, and the two projects that share their tests between them.
-const PER_LANGUAGE = {
+// The specs too long for one job, and the projects that share their tests between them.
+const IN_PARTS = {
   "a11y.spec.ts": ["a11y-ar", "a11y-en"],
-  "rtl-visual.spec.ts": ["visual-ar", "visual-en"],
+  "rtl-visual.spec.ts": [
+    "visual-ar-1440",
+    "visual-ar-390",
+    "visual-ar-768",
+    "visual-en-dark",
+    "visual-en-light",
+  ],
+  "states.spec.ts": ["states-empty", "states-errors"],
 };
 
 // What `playwright test --list` reports for one shard (none = the whole run). Listing loads the specs and reports them;
@@ -110,9 +117,9 @@ test("a shard without the founder's specs seeds their state, and only such a sha
 test("every shard with the founder's or a journey's specs scans for secrets and for telemetry", () => {
   const { perShard } = allListings();
   const checked = Object.entries(SHARDS).filter(([, projects]) =>
-    projects.some((project) => project === "founder" || project.startsWith("journeys-")),
+    projects.some((project) => ["founder", "ux"].includes(project) || project.startsWith("journeys-")),
   );
-  assert.ok(checked.length >= 3);
+  assert.ok(checked.length >= 4);
   for (const [name] of checked) {
     const tests = identities(perShard[name]);
     assert.ok(
@@ -171,7 +178,7 @@ test("every spec file is in exactly one project, the seed and the scan in their 
   // A new journey spec is named by no project until the config says where it runs.
   for (const file of files.filter((name) => name !== "restore-drill.spec.ts")) {
     const projects = projectsOf(file);
-    if (PER_LANGUAGE[file]) assert.deepEqual(projects, PER_LANGUAGE[file], file);
+    if (IN_PARTS[file]) assert.deepEqual(projects, IN_PARTS[file], file);
     else assert.equal(projects.length, 1, `${file} is in ${projects.length} projects: ${projects}`);
   }
   for (const [file, project] of Object.entries(OWN_PROJECT)) {
@@ -198,9 +205,9 @@ function testsOfFile(file) {
   }
 }
 
-test("the two languages of a spec run each of its tests exactly once", () => {
+test("the parts of a spec run each of its tests exactly once", () => {
   const whole = identities(allListings().whole);
-  for (const file of Object.keys(PER_LANGUAGE)) {
+  for (const file of Object.keys(IN_PARTS)) {
     const all = testsOfFile(file);
     assert.ok(all.length > 0, `${file} holds no test`);
     const run = whole.filter((one) => fileOf(one) === file).map(titleOf);

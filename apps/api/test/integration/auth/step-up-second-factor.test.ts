@@ -25,7 +25,7 @@ beforeAll(async () => {
   await fx.admin((client) =>
     client.query(
       `INSERT INTO app.feature_flags (key, description, owner, remove_by, default_on)
-       VALUES ($1, 'for the second-factor step-up row', 'step-up-owner', current_date + 90, false)`,
+       VALUES ($1, 'for the second-factor step-up row', 'step-up-owner', '2099-01-01', false)`,
       [FLAG],
     ),
   );
