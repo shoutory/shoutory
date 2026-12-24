@@ -1,11 +1,33 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useState } from "react";
 import { Form } from "react-aria-components";
+import type { Words } from "../auth/auth-copy";
+import type { ApiError } from "../http/client";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { ErrorPanel } from "../ui/error-panel";
 import { TextField } from "../ui/text-field";
 import { changeCopy, useChange } from "./member-actions";
+
+/** The words of the field where what is typed is not a name. */
+interface FieldWords {
+  label: string;
+  expected: ReactNode;
+  need: string;
+}
+
+function useNameWords(expected: string): FieldWords {
+  const { t } = useLingui();
+  return {
+    label: t({ id: "typed_confirm.label", message: "Type the name to confirm" }),
+    expected: (
+      <Trans id="typed_confirm.expected">
+        The name is <bdi dir="auto">{expected}</bdi>.
+      </Trans>
+    ),
+    need: t({ id: "typed_confirm.need_name", message: "Type the name exactly to continue." }),
+  };
+}
 
 /**
  * Asks for a name to be typed before something that is hard to undo. It is an alert dialog: it names what ends and what
@@ -18,6 +40,8 @@ export function TypedConfirm({
   isOpen,
   onClose,
   run,
+  field,
+  copyFor,
   children,
 }: {
   title: ReactNode;
@@ -26,9 +50,12 @@ export function TypedConfirm({
   isOpen: boolean;
   onClose: () => void;
   run: (typed: string) => Promise<void>;
+  field?: FieldWords;
+  copyFor?: (error: ApiError) => Words | undefined;
   children: ReactNode;
 }) {
-  const { t } = useLingui();
+  const nameWords = useNameWords(expected);
+  const words = field ?? nameWords;
   const [typed, setTyped] = useState("");
   const action = useChange(async () => {
     await run(typed.trim());
@@ -62,7 +89,7 @@ export function TypedConfirm({
       >
         <div className="flex flex-col gap-3">{children}</div>
         <TextField
-          label={t({ id: "typed_confirm.label", message: "Type the name to confirm" })}
+          label={words.label}
           testId="typed-confirm-input"
           value={typed}
           onChange={setTyped}
@@ -71,13 +98,13 @@ export function TypedConfirm({
           autoFocus
           isRequired
         />
-        <p className="text-sm text-text-muted">
-          <Trans id="typed_confirm.expected">
-            The name is <bdi dir="auto">{expected}</bdi>.
-          </Trans>
-        </p>
+        <p className="text-sm text-text-muted">{words.expected}</p>
         {action.failure ? (
-          <ErrorPanel focusOnMount error={action.failure} {...changeCopy(action.failure)} />
+          <ErrorPanel
+            focusOnMount
+            error={action.failure}
+            {...(copyFor?.(action.failure) ?? changeCopy(action.failure))}
+          />
         ) : null}
         <div className="flex flex-wrap gap-3">
           <Button
@@ -85,11 +112,7 @@ export function TypedConfirm({
             data-testid="typed-confirm-submit"
             busy={action.pending}
             aria-disabled={!matches || action.pending || !action.online}
-            {...(matches
-              ? {}
-              : {
-                  reason: t({ id: "typed_confirm.need_name", message: "Type the name exactly to continue." }),
-                })}
+            {...(matches ? {} : { reason: words.need })}
           >
             {label}
           </Button>

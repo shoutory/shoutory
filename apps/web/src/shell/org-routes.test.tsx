@@ -38,6 +38,7 @@ describe("the organization and settings routes", () => {
     ["a personal organization's clients", "/o/o1/clients", personal],
     ["an unknown workspace's members", "/w/zzz/settings/members", {}],
     ["a personal organization's members", "/w/w1/settings/members", personal],
+    ["a personal organization's client branding", "/w/w1/settings/branding", personal],
     ["the clients of an organization a workspace-only member is not in", "/o/o1/clients", workspaceOnly],
     ["the billing of an organization a workspace-only member is not in", "/o/o1/billing", workspaceOnly],
   ])("%s open the not-found page and make no call", async (_name, path, api) => {

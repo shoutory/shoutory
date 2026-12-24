@@ -120,7 +120,12 @@ export function Sessions() {
             </table>
           </div>
           {state.data.some((device) => !device.current) ? (
-            <div>
+            <div className="flex flex-col items-start gap-2">
+              <p>
+                <Trans id="account.security.end_others_note">
+                  Signing out other devices also forgets other browsers: the next sign-in there counts as new.
+                </Trans>
+              </p>
               <Button onPress={() => void others.run()} busy={others.pending} aria-disabled={others.pending}>
                 <Trans id="account.security.end_others">Sign out other devices</Trans>
               </Button>

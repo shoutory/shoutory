@@ -396,6 +396,7 @@ GetMediaAnswerData = TypedDict(
     "GetMediaAnswerData",
     {
         "actions": list[Literal["edit", "delete"] | str],
+        "alt_text": str | None,
         "byte_size": int | None,
         "created_at": str,
         "derivatives": GetMediaAnswerDataDerivatives,
@@ -588,7 +589,7 @@ CreatePostBodyDraftVariantsItemCard = TypedDict(
 CreatePostBodyDraftVariantsItemMediaItem = TypedDict(
     "CreatePostBodyDraftVariantsItemMediaItem",
     {
-        "alt_text": str | None,
+        "alt_text": NotRequired[str | None],
         "crop": dict[str, object] | None,
         "media_id": str,
     },
@@ -667,7 +668,7 @@ ValidatePostBodyDraftVariantsItemCard = TypedDict(
 ValidatePostBodyDraftVariantsItemMediaItem = TypedDict(
     "ValidatePostBodyDraftVariantsItemMediaItem",
     {
-        "alt_text": str | None,
+        "alt_text": NotRequired[str | None],
         "crop": dict[str, object] | None,
         "media_id": str,
     },
@@ -1016,7 +1017,7 @@ UpdatePostBodyDraftVariantsItemCard = TypedDict(
 UpdatePostBodyDraftVariantsItemMediaItem = TypedDict(
     "UpdatePostBodyDraftVariantsItemMediaItem",
     {
-        "alt_text": str | None,
+        "alt_text": NotRequired[str | None],
         "crop": dict[str, object] | None,
         "media_id": str,
     },
@@ -1095,7 +1096,7 @@ EditPublishedPostBodyDraftVariantsItemCard = TypedDict(
 EditPublishedPostBodyDraftVariantsItemMediaItem = TypedDict(
     "EditPublishedPostBodyDraftVariantsItemMediaItem",
     {
-        "alt_text": str | None,
+        "alt_text": NotRequired[str | None],
         "crop": dict[str, object] | None,
         "media_id": str,
     },

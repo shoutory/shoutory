@@ -84,6 +84,9 @@ export function AccountMenu() {
             <Link to="/account/connected-apps" onClick={() => setOpen(false)} className="text-link underline">
               <Trans id="connected_apps.title">Connected apps</Trans>
             </Link>
+            <Link to="/account/data" onClick={() => setOpen(false)} className="text-link underline">
+              <Trans id="account.data.title">Your data</Trans>
+            </Link>
             <Link to="/about" onClick={() => setOpen(false)} className="text-link underline">
               <Trans id="system.about.link">About Shoutory</Trans>
             </Link>

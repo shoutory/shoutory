@@ -448,6 +448,10 @@ msgid "composer.upload.duplicate"
 msgstr "موجود بالفعل في مكتبتك"
 
 #. js-lingui-explicit-id
+msgid "composer.upload.done"
+msgstr "أُرسل"
+
+#. js-lingui-explicit-id
 msgid "composer.media.alt"
 msgstr "النص البديل"
 
@@ -1025,6 +1029,18 @@ msgid "org.clients.template_hint"
 msgstr "يُنسخ اللون والمنطقة الزمنية ومهلة التأخير. لا تُنسخ القنوات ولا المنشورات ولا الأعضاء."
 
 #. js-lingui-explicit-id
+msgid "system.mail_off.title"
+msgstr "البريد غير مُعدّ"
+
+#. js-lingui-explicit-id
+msgid "system.mail_off.ask"
+msgstr "لم يُرسل شيء. اطلب ممن يدير هذا الخادم إعداد البريد."
+
+#. js-lingui-explicit-id
+msgid "system.mail_off.meaning"
+msgstr "لم يُرسل شيء. على من يدير هذا الخادم إعداد البريد أولاً. المشرف الذي لا يستطيع تسجيل الدخول يشغّل هذا الأمر على الخادم:"
+
+#. js-lingui-explicit-id
 msgid "system.error.copy"
 msgstr "نسخ"
 
@@ -1576,7 +1592,7 @@ msgstr "صور"
 
 #. js-lingui-explicit-id
 msgid "media.empty.meaning"
-msgstr "ستظهر هنا الصور ومقاطع الفيديو التي تضيفها إلى المنشورات."
+msgstr "تظهر هنا الصور ومقاطع الفيديو التي ترفعها هنا أو تضيفها إلى المنشورات."
 
 #. js-lingui-explicit-id
 msgid "avatar.empty.body"
@@ -2113,10 +2129,6 @@ msgstr "اكتب منشورًا"
 #. js-lingui-explicit-id
 msgid "connect.result.first_post.later"
 msgstr "لاحقًا"
-
-#. js-lingui-explicit-id
-msgid "shell.workspace.empty_title"
-msgstr "لا يوجد شيء هنا بعد"
 
 #. js-lingui-explicit-id
 msgid "composer.publish.nothing"
@@ -3405,6 +3417,10 @@ msgid "account.security.end_others"
 msgstr "تسجيل خروج الأجهزة الأخرى"
 
 #. js-lingui-explicit-id
+msgid "account.security.end_others_note"
+msgstr "وننسى أيضًا المتصفحات الأخرى، فيُعامَل الدخول التالي منها كأنه من متصفح جديد."
+
+#. js-lingui-explicit-id
 msgid "admin.signup.title"
 msgstr "التسجيل"
 
@@ -3845,10 +3861,6 @@ msgid "media.reason.infected"
 msgstr "وجد الفحص الأمني تهديداً في هذا الملف."
 
 #. js-lingui-explicit-id
-msgid "shell.workspace.empty_body"
-msgstr "شاشات مساحة العمل هذه غير متاحة في هذا الإصدار بعد."
-
-#. js-lingui-explicit-id
 msgid "system.startup_failure.body"
 msgstr "ردّ الخادم بخطأ، لذلك لم يُحمَّل شيء ولم يتغيّر شيء. إن كنت تدير هذا الخادم فراجع سجلاته، وإلا فاسأل من يديره."
 
@@ -4068,6 +4080,86 @@ msgstr "لم يُرسل هذا الملف. لم تتم إضافة شيء."
 #. js-lingui-explicit-id
 msgid "composer.upload.heic"
 msgstr "صور HEIC غير مدعومة. صدّر هذه الصورة بصيغة JPEG ثم ارفعها. على iPhone اختر الإعدادات ثم الكاميرا ثم التنسيقات ثم الأكثر توافقًا لالتقاط الصور الجديدة بصيغة JPEG."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.title"
+msgstr "إنشاء حساب مشرف"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.recover_title"
+msgstr "استعادة حساب"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_held.what"
+msgstr "هذا العنوان يسجّل الدخول بحساب الشركة"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_held.meaning"
+msgstr "استخدم عنوانًا على نطاق آخر. ما زال الرابط صالحًا."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.loading"
+msgstr "جارٍ فتح الرابط"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.create"
+msgstr "إنشاء حساب المشرف"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.set_password"
+msgstr "تعيين كلمة المرور"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.recover"
+msgstr "يعيّن هذا الرابط كلمة مرور جديدة لحساب واحد، ويجعله مشرفًا، ويسجّل خروجه من كل الأجهزة."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.promote"
+msgstr "اجعل هذا الحساب مشرفًا"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.signed_in"
+msgstr "أنت مسجّل الدخول باسم <0>{email}</0>."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.dead"
+msgstr "ربما انتهت صلاحيته أو استُخدم أو حلّ محله رابط أحدث. شغّل هذا الأمر على الخادم للحصول على رابط جديد:"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.done"
+msgstr "هذا الحساب مشرف الآن."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.continue"
+msgstr "متابعة"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.no_undo"
+msgstr "لا يمكن التراجع عن هذا من الشاشة."
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_taken.what"
+msgstr "هذا العنوان له حساب بالفعل"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_taken.meaning"
+msgstr "سجّل الدخول به ثم افتح الرابط من جديد. ما زال الرابط صالحًا."
+
+#. js-lingui-explicit-id
+msgid "auth.sign_up.no_mail"
+msgstr "إنشاء حساب بكلمة مرور يحتاج إلى البريد، والبريد غير مُعدّ على هذا الخادم. اطلب ممن يديره إعداد البريد."
+
+#. js-lingui-explicit-id
+msgid "step_up.none.admin"
+msgstr "ليست لديك كلمة مرور بعد، والبريد غير مُعدّ. شغّل هذا الأمر على الخادم مع عنوانك:"
+
+#. js-lingui-explicit-id
+msgid "step_up.none.no_mail"
+msgstr "ليست لديك كلمة مرور بعد، والبريد غير مُعدّ. اطلب ممن يدير هذا الخادم إعداد البريد."
+
+#. js-lingui-explicit-id
+msgid "auth.sign_up.no_admin"
+msgstr "لا يوجد مشرف لهذا التثبيت بعد، لذا لا يمكن لأحد إنشاء حساب. شغّل هذا الأمر على الخادم وافتح الرابط الذي يطبعه:"
 
 #. js-lingui-explicit-id
 msgid "auth.sign_up.closed"
@@ -4366,6 +4458,46 @@ msgstr "لا يُفحص وجود تحديثات: لا يجري هذا التثب
 #. js-lingui-explicit-id
 msgid "media.updating"
 msgstr "جارٍ التحديث"
+
+#. js-lingui-explicit-id
+msgid "media.upload.not_kept"
+msgstr "رُفع ما يلي، لكنه ليس ضمن الملفات المحتفظ بها. افتح كل ملف منه واختر «احتفظ بهذا الملف»، وإلا فقد يُحذف بعد {days} يومًا."
+
+#. js-lingui-explicit-id
+msgid "media.alt.label"
+msgstr "النص البديل الافتراضي"
+
+#. js-lingui-explicit-id
+msgid "media.alt.note"
+msgstr "وصف للصورة لمن لا يستطيع رؤيتها. يُنسخ إلى كل منشور تضيف إليه هذه الصورة، ويمكنك تعديله هناك."
+
+#. js-lingui-explicit-id
+msgid "media.alt.save"
+msgstr "حفظ النص البديل"
+
+#. js-lingui-explicit-id
+msgid "media.alt.failed.what"
+msgstr "تعذر حفظ النص البديل"
+
+#. js-lingui-explicit-id
+msgid "media.sort.label"
+msgstr "الترتيب"
+
+#. js-lingui-explicit-id
+msgid "media.sort.newest"
+msgstr "الأحدث أولًا"
+
+#. js-lingui-explicit-id
+msgid "media.sort.oldest"
+msgstr "الأقدم أولًا"
+
+#. js-lingui-explicit-id
+msgid "media.sort.name"
+msgstr "الاسم"
+
+#. js-lingui-explicit-id
+msgid "media.sort.size"
+msgstr "الأكبر حجمًا أولًا"
 
 #. js-lingui-explicit-id
 msgid "composer.media.upload"
@@ -7020,7 +7152,7 @@ msgstr "عنوان، للقنوات التي تقبله منصتها (مذكور
 
 #. js-lingui-explicit-id
 msgid "import.help.alt"
-msgstr "وصف للملفات لمن لا يستطيع رؤيتها. مثال:"
+msgstr "وصف للملفات لمن لا يستطيع رؤيتها. إن تركت الخانة فارغة أخذ كل ملف وصفه المحفوظ في المكتبة. مثال:"
 
 #. js-lingui-explicit-id
 msgid "import.help.first_comment"
@@ -11378,6 +11510,10 @@ msgstr "افتح إعدادات الإشعارات"
 #. js-lingui-explicit-id
 msgid "settings.notifications.title"
 msgstr "الإشعارات"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.mail_off"
+msgstr "البريد غير مُعدّ على هذا الخادم، لذا لا تُرسل الإشعارات البريدية ولا الملخّص. اطلب ممن يديره إعداد البريد."
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.link"
@@ -15825,3 +15961,315 @@ msgstr "العميل"
 #. js-lingui-explicit-id
 msgid "activity.actor.key_or_app"
 msgstr "مفتاح أو تطبيق محذوف"
+
+#. js-lingui-explicit-id
+msgid "today.next.title"
+msgstr "المنشورات التالية"
+
+#. js-lingui-explicit-id
+msgid "today.next.loading"
+msgstr "جارٍ تحميل المنشورات التالية"
+
+#. js-lingui-explicit-id
+msgid "today.next.failed"
+msgstr "تعذر تحميل المنشورات التالية"
+
+#. js-lingui-explicit-id
+msgid "today.next.empty"
+msgstr "لا يوجد منشور مجدول."
+
+#. js-lingui-explicit-id
+msgid "today.next.write"
+msgstr "اكتب منشورًا"
+
+#. js-lingui-explicit-id
+msgid "today.next.calendar"
+msgstr "افتح التقويم"
+
+#. js-lingui-explicit-id
+msgid "today.recent.title"
+msgstr "آخر النتائج"
+
+#. js-lingui-explicit-id
+msgid "today.recent.loading"
+msgstr "جارٍ تحميل آخر النتائج"
+
+#. js-lingui-explicit-id
+msgid "today.recent.failed"
+msgstr "تعذر تحميل آخر النتائج"
+
+#. js-lingui-explicit-id
+msgid "today.recent.empty"
+msgstr "لم يُنشر أي منشور بعد."
+
+#. js-lingui-explicit-id
+msgid "today.recent.action"
+msgstr "عرض كل المنشورات"
+
+#. js-lingui-explicit-id
+msgid "today.planned_for"
+msgstr "الموعد المقرر: <0/>"
+
+#. js-lingui-explicit-id
+msgid "today.failed.meaning"
+msgstr "لم يتغير شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.failed"
+msgstr "تعذر التحقق مما بقي من الإعداد"
+
+#. js-lingui-explicit-id
+msgid "media.filter.kept"
+msgstr "الاحتفاظ"
+
+#. js-lingui-explicit-id
+msgid "media.filter.kept.yes"
+msgstr "الملفات المحتفظ بها"
+
+#. js-lingui-explicit-id
+msgid "media.filter.kept.no"
+msgstr "غير المحتفظ بها"
+
+#. js-lingui-explicit-id
+msgid "media.keep.label"
+msgstr "احتفظ بهذا الملف"
+
+#. js-lingui-explicit-id
+msgid "media.keep.note"
+msgstr "يُحذف الملف الذي لا يستخدمه أي منشور بعد {days} يومًا ما لم تحتفظ به."
+
+#. js-lingui-explicit-id
+msgid "media.keep.failed.what"
+msgstr "تعذر تغيير الاحتفاظ بهذا الملف"
+
+#. js-lingui-explicit-id
+msgid "media.detail.player"
+msgstr "فيديو {name}"
+
+#. js-lingui-explicit-id
+msgid "media.detail.download"
+msgstr "تنزيل <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "account.email.title"
+msgstr "بريد تسجيل الدخول"
+
+#. js-lingui-explicit-id
+msgid "account.email.social_unread"
+msgstr "تعذر التحقق من وسائل تسجيل الدخول الأخرى المربوطة بحسابك. ما كان منها مربوطًا يبقى مربوطًا."
+
+#. js-lingui-explicit-id
+msgid "account.email.social_stays"
+msgstr "يبقى تسجيل الدخول بحساب <0>{staying}</0> مربوطًا بحسابك."
+
+#. js-lingui-explicit-id
+msgid "account.email.grants_stay"
+msgstr "تبقى التطبيقات والوكلاء ومفاتيح API التي سمحت بها تعمل."
+
+#. js-lingui-explicit-id
+msgid "account.email.ends"
+msgstr "بعد تأكيد العنوان الجديد يُسجَّل خروج أجهزتك الأخرى وتتوقف الدعوات المرسلة إلى عنوانك القديم."
+
+#. js-lingui-explicit-id
+msgid "account.email.new"
+msgstr "البريد الإلكتروني الجديد"
+
+#. js-lingui-explicit-id
+msgid "account.email.send"
+msgstr "أرسل رابط التأكيد"
+
+#. js-lingui-explicit-id
+msgid "account.email.sent"
+msgstr "أرسلنا رابطًا إلى العنوان الجديد. يبقى بريد تسجيل الدخول كما هو إلى أن تؤكده من هناك."
+
+#. js-lingui-explicit-id
+msgid "account.email.sso.what"
+msgstr "تسجيل دخول الشركة يدير هذا العنوان"
+
+#. js-lingui-explicit-id
+msgid "account.email.sso.meaning"
+msgstr "عنوانك الحالي أو الجديد يتبع شركة تتولى تسجيل دخول أصحابه، فلا يمكن إجراء التغيير من هنا. لم يتغيّر شيء."
+
+#. js-lingui-explicit-id
+msgid "account.email.no_password.what"
+msgstr "عيّن كلمة مرور أولًا"
+
+#. js-lingui-explicit-id
+msgid "account.email.no_password.meaning"
+msgstr "العنوان الجديد يسجّل الدخول بكلمة مرور. اطلب رابط إعادة التعيين لتعيّنها ثم حاول من جديد."
+
+#. js-lingui-explicit-id
+msgid "account.email.same.what"
+msgstr "هذا هو بريد تسجيل الدخول الحالي"
+
+#. js-lingui-explicit-id
+msgid "account.email.same.meaning"
+msgstr "أدخل عنوانًا مختلفًا. لم يُرسل شيء."
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.title"
+msgstr "أكّد بريدك الإلكتروني الجديد"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.again"
+msgstr "اطلب من جديد من أمان الحساب"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.done"
+msgstr "تغيّر عنوان تسجيل الدخول. سجّل الدخول بالعنوان الجديد من الآن."
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.submit"
+msgstr "تأكيد العنوان الجديد"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.sign_in.what"
+msgstr "سجّل الدخول لتأكيد العنوان الجديد"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.sign_in.meaning"
+msgstr "سجّل الدخول بعنوانك الحالي ثم افتح الرابط مرة أخرى. لم يُستخدم الرابط بعد."
+
+#. js-lingui-explicit-id
+msgid "account.data.title"
+msgstr "بياناتك"
+
+#. js-lingui-explicit-id
+msgid "account.data.export.title"
+msgstr "تصدير بياناتك"
+
+#. js-lingui-explicit-id
+msgid "account.data.export.intro"
+msgstr "نسخة مما يُحفظ عنك: ملفك الشخصي وعضوياتك وجلسات تسجيل دخولك وإجراءاتك وصورتك. تبقى 7 أيام ثم تُحذف."
+
+#. js-lingui-explicit-id
+msgid "account.data.none"
+msgstr "لم تطلب أي تصدير بعد."
+
+#. js-lingui-explicit-id
+msgid "account.data.ready"
+msgstr "جاهز. يمكن تنزيل الملفات حتى <0/>."
+
+#. js-lingui-explicit-id
+msgid "account.data.limit.what"
+msgstr "لديك 20 تصديرًا بالفعل"
+
+#. js-lingui-explicit-id
+msgid "account.data.limit.meaning"
+msgstr "يُحذف التصدير بعد 7 أيام، وبعدها يمكنك الطلب من جديد. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.title"
+msgstr "محو حسابك"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.goes"
+msgstr "يُحذف حسابك وعضوياتك في كل مساحات العمل والمؤسسات."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.stays"
+msgstr "تبقى المنشورات في مساحة عملها. وتُحذف بياناتك من النسخ الاحتياطية بعد 35 يومًا."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.final"
+msgstr "لا يمكن التراجع عن هذا."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.confirm"
+msgstr "امحُ حسابي"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.dialog_title"
+msgstr "هل تريد محو حسابك؟"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.field"
+msgstr "اكتب عنوان بريدك الإلكتروني للتأكيد"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.expected"
+msgstr "عنوانك هو <0>{email}</0>."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.need"
+msgstr "اكتب عنوان بريدك الإلكتروني كما هو للمتابعة."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.queued"
+msgstr "وصل طلبك. يُمحى الحساب خلال دقيقة، وعندها يُسجَّل خروجك."
+
+#. js-lingui-explicit-id
+msgid "account.data.sole_owner.what"
+msgstr "أنت المالك الوحيد لشيء ما"
+
+#. js-lingui-explicit-id
+msgid "account.data.sole_owner.meaning"
+msgstr "ستبقى مساحة عمل أو مؤسسة بلا مالك. اجعل شخصًا آخر مالكها أو احذفها ثم اطلب من جديد. لم يُمحَ شيء."
+
+#. js-lingui-explicit-id
+msgid "account.data.last_admin.what"
+msgstr "أنت آخر مشرف على هذا الخادم"
+
+#. js-lingui-explicit-id
+msgid "account.data.last_admin.meaning"
+msgstr "لن يستطيع أحد تشغيل الخادم من دونك. أنشئ مشرفًا آخر أولًا ثم اطلب من جديد. لم يُمحَ شيء. شغّل على الخادم:"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.title"
+msgstr "العلامة التجارية أمام العملاء"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.intro"
+msgstr "الألوان والشعار كما يراها عملاؤك في البوابة وفي الرسائل المرسلة إليهم. والاسم الذي يرونه هو اسم مساحة العمل."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.read_only"
+msgstr "دورك لا يسمح بتغيير الألوان أو الشعار."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_none"
+msgstr "ليس لمساحة العمل هذه شعار خاص بها."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_waiting"
+msgstr "الشعار ليس جاهزًا بعد. يمكنك الحفظ حين يجهز."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_failed"
+msgstr "تعذرت معالجة هذا الملف. اختر ملفًا آخر."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_limits"
+msgstr "صورة PNG أو JPEG لا يزيد حجمها على {size} كيلوبايت ولا يزيد أي ضلع فيها على {side} بكسل."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_removing"
+msgstr "يُزال الشعار حين تحفظ."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_use_saved"
+msgstr "استخدام الشعار المحفوظ"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_check"
+msgstr "تحقّق مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_refused"
+msgstr "استخدم صورة PNG أو JPEG لا يزيد حجمها على {size} كيلوبايت ولا يزيد أي ضلع فيها على {side} بكسل."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_not_kept"
+msgstr "رُفع الشعار، لكنه ليس ضمن الملفات المحتفظ بها في المكتبة. افتحه في المكتبة واختر الاحتفاظ به."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.none"
+msgstr "لم تُحدَّد ألوان. يرى العملاء المظهر الافتراضي."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.incomplete"
+msgstr "املأ الألوان الأربعة كلها أو لا شيء منها. راجع: {names}."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.reset"
+msgstr "إزالة الألوان"

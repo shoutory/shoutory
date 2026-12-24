@@ -21,7 +21,7 @@ import { LocalizedDateTime } from "../ui/localized";
 import { readZone } from "./prefs";
 import { useLoad } from "./use-load";
 
-const linked = z.object({
+export const linked = z.object({
   accounts: z.array(z.object({ id: z.string(), provider: z.string(), linked_at: z.string() })),
   can_unlink: z.boolean(),
 });

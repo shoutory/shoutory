@@ -1,6 +1,7 @@
 import { act } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeApp, mount } from "../../test/support/app";
+import { closeApp, json, mount, settle, stubApi } from "../../test/support/app";
 import { ApiError } from "../http/client";
 import { ErrorPanel } from "./error-panel";
 
@@ -70,5 +71,44 @@ describe("ErrorPanel", () => {
     const host = render(new ApiError("internal_error", 500, "req-42"));
     act(() => button(host, "Copy")?.click());
     expect(writeText).toHaveBeenCalledWith("req-42");
+  });
+});
+
+describe("ErrorPanel on a server with no mail", () => {
+  const noMail = new ApiError("conflict", 409, "r", { details: { reason: "mail_not_set_up" } });
+
+  it("says mail is not set up, and what to do, in place of the caller's own words", () => {
+    const host = mount(<ErrorPanel operator what="Not sent" meaning="Nothing was changed." error={noMail} />);
+    expect(host.textContent).toContain("Mail is not set up");
+    expect(host.textContent).toContain("shoutory admin link --email");
+    expect(host.textContent).not.toContain("Not sent");
+  });
+
+  it("tells a client of the portal or a signed-in member to ask, with no server command", () => {
+    const host = render(noMail);
+    expect(host.textContent).toContain("Ask the person who runs this server");
+    expect(host.textContent).not.toContain("shoutory admin link");
+  });
+
+  it.each([
+    ["an instance admin", true, /shoutory admin link --email/],
+    ["anyone else", false, /person who runs this server/],
+  ])("tells %s with no password and no mail what to do", async (_name, admin, words) => {
+    stubApi({
+      signUpMode: () => json({ data: { open: false, admin: true, mail: false } }),
+      admin: () => json({ data: { admin } }),
+    });
+    const host = mount(
+      <MemoryRouter>
+        <ErrorPanel
+          what="Not done"
+          meaning="Nothing was changed."
+          error={new ApiError("step_up_required", 403, "r", { details: { method: "none" } })}
+        />
+      </MemoryRouter>,
+    );
+    await settle();
+    expect(host.textContent).toMatch(words);
+    expect(host.querySelector('a[href="/forgot"]')).toBeNull();
   });
 });

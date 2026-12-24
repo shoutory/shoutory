@@ -3,10 +3,12 @@ import { type FormEvent, useId, useState } from "react";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { useLoad } from "../account/use-load";
+import { useInstanceMode } from "../auth/instance-mode";
 import { ApiError, request } from "../http/client";
 import { NotFoundPage } from "../pages/system-pages";
 import { useNeedsServer, useOnline } from "../shell/offline-banner";
 import { isUnknownWorkspace, useShellData } from "../shell/shell-data";
+import { Banner } from "../ui/banner";
 import { Button } from "../ui/button";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -309,19 +311,43 @@ export function NotificationSettingsLink({ workspace }: { workspace: string }) {
     <Link
       to={`/w/${workspace}/settings/notifications`}
       data-testid="notification-settings-link"
-      className="w-fit underline underline-offset-2"
+      className="inline-flex min-h-6 w-fit pointer-coarse:min-h-11 items-center underline underline-offset-2"
     >
       <Trans id="settings.notifications.link">Notification settings</Trans>
     </Link>
   );
 }
 
-function NotificationsSettings({ workspace, initial }: { workspace: string; initial: Preferences }) {
+// The choices are still saved: they apply as soon as mail is set up.
+function NoMailNote({ mail }: { mail: boolean }) {
+  if (mail) return null;
+  return (
+    <div data-testid="mail-not-set-up">
+      <Banner tone="attention">
+        <Trans id="settings.notifications.mail_off">
+          Mail is not set up on this server, so email notices and the digest are not sent. Ask the person who
+          runs it to set up mail.
+        </Trans>
+      </Banner>
+    </div>
+  );
+}
+
+function NotificationsSettings({
+  workspace,
+  initial,
+  mail,
+}: {
+  workspace: string;
+  initial: Preferences;
+  mail: boolean;
+}) {
   return (
     <section className="flex flex-col gap-8" data-testid="notifications-settings">
       <h1 className="font-heading text-2xl">
         <Trans id="settings.notifications.title">Notifications</Trans>
       </h1>
+      <NoMailNote mail={mail} />
       <Matrix workspace={workspace} initial={initial.groups} />
       <Digest workspace={workspace} digest={initial.digest} />
       <TargetsBlock workspace={workspace} kinds={initial.target_kinds} zone={initial.digest.workspace_zone} />
@@ -333,6 +359,7 @@ export function NotificationsSettingsPage() {
   const { ws = "" } = useParams();
   const shell = useShellData();
   const loaded = useLoad(preferencesSchema, preferencesPath(ws));
+  const { mail, waiting } = useInstanceMode();
   if (isUnknownWorkspace(shell, ws)) return <NotFoundPage />;
   if (loaded.state.status === "failed") {
     return (
@@ -347,7 +374,8 @@ export function NotificationsSettingsPage() {
       />
     );
   }
-  if (loaded.state.status === "loading") {
+  // The note about mail sits above the choices, so it has to be known before they are shown.
+  if (loaded.state.status === "loading" || waiting) {
     return (
       <LoadingStatus
         shape="form"
@@ -357,5 +385,5 @@ export function NotificationsSettingsPage() {
       />
     );
   }
-  return <NotificationsSettings workspace={ws} initial={loaded.state.data} />;
+  return <NotificationsSettings workspace={ws} initial={loaded.state.data} mail={mail} />;
 }

@@ -67,7 +67,7 @@ interface Send<A, T> {
   lost: string;
 }
 
-function useSend<A, T>({ send, done, settle, lost }: Send<A, T>) {
+export function useSend<A, T>({ send, done, settle, lost }: Send<A, T>) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
   const expired = useSignIn();

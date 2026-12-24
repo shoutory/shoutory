@@ -29,6 +29,7 @@ import { type MoreLink, MoreMenu } from "./more-menu";
 import { OfflineBanner } from "./offline-banner";
 import { type ShellData, useCan, useCanEditPosts, useShellData } from "./shell-data";
 import { Switchers } from "./switcher";
+import { TodayCard } from "./today-cards";
 
 const HELP_URL = "https://docs.shoutory.com";
 
@@ -450,13 +451,22 @@ export function WorkspaceHome() {
       <h1 className="font-heading text-2xl" data-testid="workspace-name">
         <DirText>{current.name}</DirText>
       </h1>
-      <UnfinishedSteps ws={current.id} permissions={current.permissions} />
-      {current.permissions.includes("posts.view") ? <AttentionList ws={current.id} /> : null}
-      <EmptyState kind="first-use" title={<Trans id="shell.workspace.empty_title">Nothing here yet</Trans>}>
-        <Trans id="shell.workspace.empty_body">
-          The screens for this workspace are not available in this version yet.
-        </Trans>
-      </EmptyState>
+      <AttentionList ws={current.id} />
+      <div key={current.id} className="grid gap-5 md:grid-cols-2">
+        {(["next", "recent"] as const).map((list) => (
+          <TodayCard
+            key={list}
+            ws={current.id}
+            list={list}
+            canCompose={!current.archived_at && current.permissions.includes("posts.edit")}
+          />
+        ))}
+      </div>
+      {/* Last, so that a card that turns out to have nothing left to say moves no other card. An archived workspace
+          is read-only, so nothing is left to set up in it. */}
+      {current.archived_at ? null : (
+        <UnfinishedSteps key={current.id} ws={current.id} permissions={current.permissions} />
+      )}
     </>
   );
 }

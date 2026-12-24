@@ -240,6 +240,7 @@ export type ImportMediaAnswer = { data: { duplicate: boolean; id: string } };
 export type GetMediaAnswer = {
   data: {
     actions: Array<"edit" | "delete" | (string & {})>;
+    alt_text: string | null;
     byte_size: number | null;
     created_at: string;
     derivatives: { stripped?: string; thumb?: string };
@@ -345,7 +346,7 @@ export type CreatePostBody = {
       };
       channel_id: string;
       locale: string | null;
-      media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
+      media: Array<{ alt_text?: string | null; crop: Record<string, unknown> | null; media_id: string }>;
       parts: Array<{ kind: "thread_reply" | "first_comment"; text: string }>;
       post_type:
         | "text"
@@ -396,7 +397,7 @@ export type ValidatePostBody = {
       };
       channel_id: string;
       locale: string | null;
-      media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
+      media: Array<{ alt_text?: string | null; crop: Record<string, unknown> | null; media_id: string }>;
       parts: Array<{ kind: "thread_reply" | "first_comment"; text: string }>;
       post_type:
         | "text"
@@ -635,7 +636,7 @@ export type UpdatePostBody = {
       };
       channel_id: string;
       locale: string | null;
-      media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
+      media: Array<{ alt_text?: string | null; crop: Record<string, unknown> | null; media_id: string }>;
       parts: Array<{ kind: "thread_reply" | "first_comment"; text: string }>;
       post_type:
         | "text"
@@ -667,7 +668,7 @@ export type EditPublishedPostBody = {
       };
       channel_id: string;
       locale: string | null;
-      media: Array<{ alt_text: string | null; crop: Record<string, unknown> | null; media_id: string }>;
+      media: Array<{ alt_text?: string | null; crop: Record<string, unknown> | null; media_id: string }>;
       parts: Array<{ kind: "thread_reply" | "first_comment"; text: string }>;
       post_type:
         | "text"

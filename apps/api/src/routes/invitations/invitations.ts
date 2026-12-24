@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { type MailLocale, requestLocale } from "../../mail/templates.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -124,6 +125,7 @@ function registerCreate(app: App, auth: AuthService): void {
     params,
     body: create,
     handler: async ({ c, params: path, body, clientAddress, tx }) => {
+      requireMail(auth);
       await auth.throttle.spend("invite", c.get("session").userId);
       await auth.throttle.spendIp("invite", clientAddress);
       return createInvitation(auth, (run) => run(tx), {

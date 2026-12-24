@@ -156,6 +156,32 @@ export const AUTH_PATHS: readonly AuthPath[] = [
   },
   ...SECOND_FACTOR_PATHS,
   ...PASSWORD_PATHS,
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/email-change`,
+    policy: "step_up",
+    ours: true,
+    body: z.strictObject({ newEmail: email }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/email-change/confirm`,
+    policy: "session",
+    ours: true,
+    body: z.strictObject({ token: z.string().min(1).max(256) }),
+  },
+  {
+    method: "POST",
+    path: `${AUTH_BASE}/admin-link`,
+    policy: "public",
+    ours: true,
+    body: z.strictObject({
+      token: z.string().min(1).max(256),
+      name: personName.optional(),
+      email: email.optional(),
+      password: passwordPolicy.optional(),
+    }),
+  },
   { method: "GET", path: `${AUTH_BASE}/get-session`, policy: "session", ours: true },
   {
     method: "POST",

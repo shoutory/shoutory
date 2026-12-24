@@ -5,12 +5,14 @@ import { Refusal } from "../errors/refusal.js";
 
 type Scope =
   | "login_account"
+  | "login_known"
   | "login_ip"
   | "verification_resend"
   | "link_confirm"
   | "two_factor"
   | "totp_code"
   | "password_reset"
+  | "email_change"
   | "invite"
   | "invite_accept"
   | "unsubscribe"
@@ -58,6 +60,7 @@ type Scope =
 
 // A successful sign-in refunds the whole account bucket: `bucket_take` accepts a cost down to minus the capacity.
 const LOGIN_ACCOUNT_CAPACITY = 100;
+const LOGIN_KNOWN_CAPACITY = 10;
 
 export const emailDigest = (pepper: SealedSecret, address: string): string =>
   pepperDigest(pepper, "email_suppression", address.toLowerCase());
@@ -93,6 +96,8 @@ export interface Throttle {
   tryTake(scope: Scope, subject: string): Promise<boolean>;
   tryAccount(email: string): Promise<boolean>;
   refundAccount(subject: string): Promise<void>;
+  /** Gives a known browser's own bucket all of it back; its subject is the cookie's nonce. */
+  refundKnown(nonce: string): Promise<void>;
 }
 
 export function createThrottle(pool: AppPool, pepper: SealedSecret): Throttle {
@@ -126,6 +131,9 @@ export function createThrottle(pool: AppPool, pepper: SealedSecret): Throttle {
     },
     async refundAccount(subject) {
       await take("login_account", subject.toLowerCase(), -LOGIN_ACCOUNT_CAPACITY);
+    },
+    async refundKnown(nonce) {
+      await take("login_known", nonce, -LOGIN_KNOWN_CAPACITY);
     },
   };
 }

@@ -150,12 +150,15 @@ describe("archive on the workspace General page", () => {
     expect(host.querySelector('[data-testid="workspace-restore"]')).not.toBeNull();
   });
 
-  it("a workspace of a personal organization has no Archive control", async () => {
-    stubApi({ workspaces: withW1({ organization_type: "personal" }) });
-    const { host } = await openApp(PATH);
-    expect(input(host, "name")?.value).toBe("Acme One");
-    expect(host.querySelector('[data-testid="workspace-archive"]')).toBeNull();
-  });
+  it.each(["workspace-archive", "brand-settings-link"])(
+    "a workspace of a personal organization has no %s control",
+    async (control) => {
+      stubApi({ workspaces: withW1({ organization_type: "personal" }) });
+      const { host } = await openApp(PATH);
+      expect(input(host, "name")?.value).toBe("Acme One");
+      expect(host.querySelector(`[data-testid="${control}"]`)).toBeNull();
+    },
+  );
 
   it("a save refused because the workspace was archived meanwhile says so, not that the name is taken", async () => {
     const archived = () => refusal("conflict", 409, { reason: "workspace_archived" });

@@ -4,8 +4,8 @@ import { FileTrigger } from "react-aria-components";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { LibraryDialog } from "../composer/library-dialog";
-import { Uploads } from "../composer/media-picker";
 import { useMediaFacts, useUploader } from "../composer/media-state";
+import { Uploads } from "../composer/uploads";
 
 const idsOf = (cell: string): string[] =>
   cell

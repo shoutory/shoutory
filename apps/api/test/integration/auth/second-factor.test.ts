@@ -137,27 +137,27 @@ describe("the second-factor challenge", () => {
     expect(live).toEqual([]);
   });
 
-  it("the challenge branch refunds the account bucket in full and creates no owner claim", async () => {
+  it("the challenge branch refunds the account bucket in full", async () => {
     const { email } = await sharedUser();
     const key = bucketKey("login_account", email);
-    await fx.admin(async (client) => {
-      await client.query("DELETE FROM app.instance_admins");
-      await client.query(
+    await fx.admin((client) =>
+      client.query(
         `INSERT INTO app.rate_buckets (scope, key, tokens) VALUES ('login_account', $1, 40)
          ON CONFLICT (scope, key) DO UPDATE SET tokens = 40, refilled_at = clock_timestamp()`,
         [key],
-      );
-    });
+      ),
+    );
     expect((await fx.challenged(email)).answer.status).toBe(200);
-    const [tokens, admins] = await fx.admin(async (client) => [
-      (
-        await client.query("SELECT tokens FROM app.rate_buckets WHERE scope = 'login_account' AND key = $1", [
-          key,
-        ])
-      ).rows[0].tokens,
-      Number((await client.query("SELECT count(*) FROM app.instance_admins")).rows[0].count),
-    ]);
-    expect([Math.round(tokens), admins]).toEqual([100, 0]);
+    const tokens = await fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            "SELECT tokens FROM app.rate_buckets WHERE scope = 'login_account' AND key = $1",
+            [key],
+          )
+        ).rows[0].tokens,
+    );
+    expect(Math.round(tokens)).toBe(100);
   });
 });
 

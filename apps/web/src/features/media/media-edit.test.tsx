@@ -58,6 +58,27 @@ describe("what the caller may do with one media file", () => {
 
 const field = (id: string) => byId(document.body, id) as HTMLInputElement;
 
+describe("the default alt text of a file", () => {
+  it.each<[string, string, string | null]>([
+    ["a new text", "A blue door", "A blue door"],
+    ["an emptied field", "", null],
+  ])("saves %s", async (_what, typed, sent) => {
+    const { host, stub } = await visit({ medium: () => medium({ alt_text: "A red door" }) });
+    expect(field("media-default-alt").value).toBe("A red door");
+    type(field("media-default-alt"), typed);
+    await click(byId(host, "media-default-alt-save") as HTMLElement);
+    await settle();
+    const [, init] = callsTo(stub, "PATCH", `/media/${ID}`)[0] ?? [];
+    expect(JSON.parse(String(init?.body))).toEqual({ alt_text: sent });
+  });
+
+  it("is shown, with no way to change it, to one who may not edit", async () => {
+    const { host } = await visit({ medium: () => medium({ alt_text: "A red door", actions: [] }) });
+    expect(byId(host, "media-default-alt")?.textContent).toContain("A red door");
+    expect(byId(host, "media-default-alt-save")).toBeNull();
+  });
+});
+
 async function openEdit(host: HTMLElement) {
   await click(byId(host, "detail-edit") as HTMLElement);
   await settle();

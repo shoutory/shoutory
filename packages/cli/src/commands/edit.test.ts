@@ -93,6 +93,16 @@ describe("posts edit of a post nobody has seen yet", () => {
     expect(run.variants).toEqual([sentAs(first, "From a file")]);
   });
 
+  it("leaves out of a file's draft what the file leaves out, and keeps a null it says", async () => {
+    const media = [
+      { media_id: picture, crop: null },
+      { media_id: older, alt_text: null, crop: null },
+    ];
+    const path = await draftFile([{ ...variant(first, "From a file"), media: media as never }]);
+    const run = await edit(["--file", path, "--if-version", older], routes());
+    expect(run.variants[0].media).toStrictEqual(media);
+  });
+
   it.each([
     ["--file without --if-version", async () => ["--file", await draftFile([])], "--if-version"],
     [

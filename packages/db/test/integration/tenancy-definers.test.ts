@@ -14,7 +14,7 @@ const POLICIES = [
   ["rate_buckets", "bucket_take"],
   ["session_step_ups", "step_up_read"],
   ["user_profiles", "password_recheck_set"],
-  ["instance_admins", "instance_admin_claim"],
+  ["instance_admins", "instance_admin_exists"],
 ] as const;
 const U1 = randomUUID();
 

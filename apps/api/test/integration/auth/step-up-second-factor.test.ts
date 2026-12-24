@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makeInstanceAdmin } from "../../support/instance-admin.js";
 import {
   addWorkspaceMember,
   seedOrganization,
@@ -11,13 +12,13 @@ import { type Enrolled, type Fixture, type Jar, PASSWORD, startFixture, totpAt }
 let fx: Fixture;
 let workspace: string;
 let viewerId: string;
-// The first verified user is the instance admin, so the admin row uses it.
 let instanceAdmin: Enrolled;
 const FLAG = "second-factor-flag";
 
 beforeAll(async () => {
   fx = await startFixture();
   instanceAdmin = await fx.enrolled("second-factor-admin-1@example.test");
+  await fx.admin((client) => makeInstanceAdmin(client, instanceAdmin.email));
   const orgOwner = await signedUser(fx, "second-factor-org");
   workspace = await seedWorkspace(fx, await seedOrganization(fx, orgOwner.id));
   viewerId = (await signedUser(fx, "second-factor-viewer")).id;

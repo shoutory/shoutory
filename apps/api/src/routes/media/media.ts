@@ -19,6 +19,7 @@ import {
   registerParts,
   startMultipart,
 } from "./multipart.js";
+import { rangedAnswer } from "./range.js";
 import {
   type Asset,
   assetOf,
@@ -238,23 +239,6 @@ function registerComplete(app: App, storage: StorageDriver, s3: Pick<S3Side, "mu
   });
 }
 
-type ByteRange = "full" | "unsatisfiable" | { start: number; end: number };
-
-/** RFC 9110 14.1.2 for one range; a syntax this does not serve (several ranges, an inverted one) is read as no range. */
-function parseRange(header: string | undefined, size: number): ByteRange {
-  const parts = header ? /^bytes=(\d{0,15})-(\d{0,15})$/i.exec(header.trim()) : null;
-  if (!parts || (parts[1] === "" && parts[2] === "")) return "full";
-  const [, from = "", to = ""] = parts;
-  if (from === "") {
-    const length = Number(to);
-    return length === 0 ? "unsatisfiable" : { start: Math.max(0, size - length), end: size - 1 };
-  }
-  const start = Number(from);
-  if (to !== "" && Number(to) < start) return "full";
-  if (start >= size) return "unsatisfiable";
-  return { start, end: to === "" ? size - 1 : Math.min(Number(to), size - 1) };
-}
-
 function registerRead(app: App, storage: StorageDriver): void {
   defineRoute(app, {
     method: "get",
@@ -269,39 +253,20 @@ function registerRead(app: App, storage: StorageDriver): void {
       }));
       if (!LIVE.includes(asset.state) || asset.byte_size === null || asset.sha256 === null)
         throw new Refusal("not_found", "media is not uploaded");
-      const size = Number(asset.byte_size);
-      // RFC 9110 13.1.5: a range is honoured only while If-Range names the current version (the ETag, never a date).
-      const ifRange = c.req.header("if-range");
-      const current = ifRange === undefined || ifRange.trim() === `"${asset.sha256}"`;
-      const asked = current ? c.req.header("range") : undefined;
-      const range = parseRange(asked, size);
-      if (range === "unsatisfiable")
-        return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
-      const body = await storage.get(
-        originalKey(workspaceId, asset.id),
-        range === "full" ? undefined : range,
-      );
-      if (body === null) throw new Refusal("not_found", "media object is missing");
-      const headers: Record<string, string> = {
-        "content-type": "application/octet-stream",
-        "x-content-type-options": "nosniff",
-        // Bytes a member uploaded are downloaded, never rendered as a page of this origin.
-        "content-disposition": "attachment",
-        "accept-ranges": "bytes",
-        etag: `"${asset.sha256}"`,
-        "cache-control": "private, no-cache",
-      };
-      if (range === "full")
-        return new Response(body, { status: 200, headers: { ...headers, "content-length": String(size) } });
-      const length = range.end - range.start + 1;
-      return new Response(body, {
-        status: 206,
+      const answer = await rangedAnswer(c.req.raw, {
+        size: Number(asset.byte_size),
+        sha256: asset.sha256,
         headers: {
-          ...headers,
-          "content-range": `bytes ${range.start}-${range.end}/${size}`,
-          "content-length": String(length),
+          "content-type": "application/octet-stream",
+          "x-content-type-options": "nosniff",
+          // Bytes a member uploaded are downloaded, never rendered as a page of this origin.
+          "content-disposition": "attachment",
+          "cache-control": "private, no-cache",
         },
+        open: (range) => storage.get(originalKey(workspaceId, asset.id), range),
       });
+      if (answer === null) throw new Refusal("not_found", "media object is missing");
+      return answer;
     },
   });
 }

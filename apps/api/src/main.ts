@@ -236,6 +236,8 @@ function createServerAuth(
     clientMetadataFetch: importFetch(config),
     ssoOperator: operatorOf(config),
     ssoResolveTxt: domainTxt(config),
+    // The two mail settings come together or not at all.
+    mailConfigured: config.smtpUrl !== undefined,
     logger,
   });
 }
@@ -354,7 +356,6 @@ async function startWorkerRole(
     storage = createStorageDriver(config.storage);
     await assertMigrationsApplied(pool);
     await checkVideoTools(config, logger);
-    if (config.mailFrom === undefined) throw new Error("SHOUTORY_MAIL_FROM is required");
     const mail = {
       keys: config.keys,
       pepper: config.hmacPepper,

@@ -15,6 +15,7 @@ import { createLogger } from "../../../src/logging/logger.js";
 import { emailLinkAad } from "../../../src/mail/enqueue.js";
 import type { RateLimiter } from "../../../src/public/v1/rate-limit.js";
 import { createEventHub, type EventHub } from "../../../src/realtime/hub.js";
+import { plantAbsentAdmin } from "../../support/instance-admin.js";
 import { SocialFake } from "./social-fake.js";
 
 export const env = readTestEnv();
@@ -33,6 +34,9 @@ export const SAMPLE: Record<string, unknown> = {
   "/api/auth/social/unlink": { accountId: "00000000-0000-7000-8000-000000000001" },
   "/api/auth/magic-link/confirm": { token: "token-sample-1" },
   "/api/auth/sign-out": {},
+  "/api/auth/email-change": { newEmail: "table-2@example.test" },
+  "/api/auth/email-change/confirm": { token: "token-sample-1" },
+  "/api/auth/admin-link": { token: "token-sample-1" },
   "/api/auth/device/lookup": { user_code: "BCDF-GHJK" },
   "/api/auth/device/approve": {
     user_code: "BCDF-GHJK",
@@ -140,6 +144,8 @@ export interface HibpFake {
   down: boolean;
   /** When set, the whole answer body, whatever the range asked for. */
   body: string | undefined;
+  /** Runs once, inside the next breach check: what happens elsewhere while a password is being screened. */
+  during: (() => Promise<unknown>) | undefined;
   readonly fetch: (request: EgressRequest) => Promise<EgressResponse>;
 }
 
@@ -149,8 +155,12 @@ export function createHibpFake(): HibpFake {
     urls: [],
     down: false,
     body: undefined,
+    during: undefined,
     fetch: async ({ url }) => {
       fake.urls.push(url);
+      const meanwhile = fake.during;
+      fake.during = undefined;
+      await meanwhile?.();
       if (fake.down) throw new EgressError({ class: "connect", host: new URL(url).hostname });
       const answer = (text: string): EgressResponse => ({
         status: 200,
@@ -305,13 +315,32 @@ async function verifiedSession(
   return cookieOf(answer);
 }
 
+/** A signed-in account on an instance whose sign-up is closed: the switch is on for this one sign-up only. */
+export async function signedInWhileOpen(fx: Fixture, email: string): Promise<string> {
+  const opened = await fx.admin((client) =>
+    client.query(
+      `INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb)
+         ON CONFLICT DO NOTHING`,
+    ),
+  );
+  const cookie = await fx.signedIn(email);
+  if (opened.rowCount === 1) {
+    await fx.admin((client) =>
+      client.query("DELETE FROM app.instance_settings WHERE key = 'signup_enabled'"),
+    );
+  }
+  return cookie;
+}
+
 export interface FixtureOptions {
   /** The server's own address, for a test that serves the app on a port; absent, `ORIGIN`. */
   readonly publicOrigin?: string;
   readonly pepper?: SealedSecret;
   readonly secrets?: readonly string[];
-  /** Sign-up is open to anyone unless a test says `false`: the first verified user closes it by becoming the owner. */
+  /** Sign-up is open to anyone unless a test says `false`. */
   readonly signupOpen?: boolean;
+  /** The instance has an admin nobody signs in as unless a test says `false`: without one sign-up is closed. */
+  readonly admin?: boolean;
   readonly now?: () => number;
   /** The fetch a company sign-in reaches its provider with (the simulator's); absent, none is configured. */
   readonly ssoFetch?: typeof fetch;
@@ -431,10 +460,17 @@ function accountHelpers({
   };
 }
 
-const openSignup = (database: string) =>
-  withAdminClient(env, database, (client) =>
-    client.query("INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb)"),
-  );
+// Sign-up opens only on an instance that has its admin, so a test of sign-up starts with both.
+async function seedInstance(database: string, options: FixtureOptions): Promise<void> {
+  await withAdminClient(env, database, async (client) => {
+    if (options.signupOpen !== false) {
+      await client.query(
+        "INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb)",
+      );
+    }
+    if (options.admin !== false) await plantAbsentAdmin(client);
+  });
+}
 
 interface Parts {
   readonly logger: ReturnType<typeof createLogger>;
@@ -532,7 +568,7 @@ function buildOn(
 
 export async function startFixture(options: FixtureOptions = {}): Promise<Fixture> {
   const db = await cloneTemplate(env, inject("shoutoryTemplate"));
-  if (options.signupOpen !== false) await openSignup(db.name);
+  await seedInstance(db.name, options);
   const logged: string[] = [];
   const logger = createLogger({
     secrets: [SECRET, PEPPER, ...(options.secrets ?? [])],

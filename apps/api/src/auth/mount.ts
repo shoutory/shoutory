@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { Refusal } from "../errors/refusal.js";
+import { requireMail } from "../mail/configured.js";
 import { requestLocale } from "../mail/templates.js";
 import { type App, defineRoute } from "../routes/define-route.js";
 import { avatarAtOf } from "../routes/me/avatar.js";
+import { ADMIN_LINK_HANDLERS } from "./admin-link.js";
 import type { AuthService } from "./auth.js";
 import { liveSessionCookie } from "./cookie.js";
 import { CREDENTIAL_HANDLERS } from "./credential-handlers.js";
+import { cancelPending, EMAIL_CHANGE_HANDLERS } from "./email-change.js";
 import { refusalFromLinkError } from "./error-map.js";
 import {
   audit,
@@ -43,6 +46,7 @@ async function answerClosed(ctx: Ctx, email: string): Promise<Response> {
 }
 
 const signUp: Handler = async (ctx) => {
+  requireMail(ctx.auth);
   const email = text(ctx, "email").toLowerCase();
   await ctx.auth.throttle.spend("verification_resend", email);
   await ctx.auth.throttle.spendIp("verification_resend", ctx.ip);
@@ -57,6 +61,7 @@ const signUp: Handler = async (ctx) => {
 };
 
 const resend: Handler = async (ctx) => {
+  requireMail(ctx.auth);
   const email = text(ctx, "email").toLowerCase();
   await ctx.auth.throttle.spend("verification_resend", email);
   await ctx.auth.throttle.spendIp("verification_resend", ctx.ip);
@@ -78,13 +83,27 @@ async function refuseBreached(ctx: Ctx, cookies: readonly string[]): Promise<nev
   throw new Refusal("password_reset_required", "the password is in a breach list");
 }
 
+/**
+ * Takes one try for this attempt, from the known browser's own bucket or else the account's, and answers what gives
+ * that bucket back; nothing when it is empty.
+ */
+async function takeTry(ctx: Ctx, email: string): Promise<(() => Promise<void>) | undefined> {
+  const { throttle, knownBrowsers } = ctx.auth;
+  const nonce = await knownBrowsers.recognise(email, ctx.c.req.raw.headers);
+  if (nonce === undefined) {
+    return (await throttle.tryAccount(email)) ? () => throttle.refundAccount(email) : undefined;
+  }
+  return (await throttle.tryTake("login_known", nonce)) ? () => throttle.refundKnown(nonce) : undefined;
+}
+
 const signIn: Handler = async (ctx) => {
   const email = text(ctx, "email");
   await ctx.auth.throttle.spendIp("login_ip", ctx.ip);
   await refuseIfEnforced(ctx, email);
-  if (!(await ctx.auth.throttle.tryAccount(email))) return refuseLocked(ctx);
+  const giveBack = await takeTry(ctx, email);
+  if (!giveBack) return refuseLocked(ctx);
   const { data, cookies } = await forward(ctx);
-  await ctx.auth.throttle.refundAccount(email);
+  await giveBack();
   const userId = (data.user as { id: string } | undefined)?.id ?? (await userIdByEmail(ctx, email));
   if (userId && (await ctx.auth.passwords.recheckHit(userId, text(ctx, "password")))) {
     return refuseBreached(ctx, cookies);
@@ -96,9 +115,8 @@ const signIn: Handler = async (ctx) => {
     await audit(ctx, "auth.sign_in", created.userId, "password");
     await announceBreakGlass(ctx, email);
     await ctx.auth.stepUp.record(created, "password");
+    cookies.push(await ctx.auth.knownBrowsers.remember(created.userId));
   }
-  // The first verified user becomes owner; this repeats the claim of the verification hook, which a failure can skip.
-  if (userId) await ctx.auth.claimOwner(userId);
   return respond(ctx.c, data, cookies);
 };
 
@@ -155,8 +173,11 @@ const revoke: Handler = async (ctx) => {
 };
 
 const revokeOthers: Handler = async (ctx) => {
-  await revokeOtherSessions(ctx.auth, ctx.c.get("session"));
-  return respond(ctx.c, { data: { revoked: true } }, []);
+  const session = ctx.c.get("session");
+  await revokeOtherSessions(ctx.auth, session);
+  await cancelPending(ctx, session.userId);
+  const known = await ctx.auth.knownBrowsers.forgetOthers(session.userId, ctx.c.req.raw.headers);
+  return respond(ctx.c, { data: { revoked: true } }, known === undefined ? [] : [known]);
 };
 
 // One return address for every provider: the company sign-in has its own steps after the library's.
@@ -165,7 +186,9 @@ const callback: Handler = (ctx) =>
   ctx.c.req.param("id") === "sso" ? ssoCallback(ctx) : (SOCIAL_HANDLERS[CALLBACK] as Handler)(ctx);
 
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  ...ADMIN_LINK_HANDLERS,
   ...CREDENTIAL_HANDLERS,
+  ...EMAIL_CHANGE_HANDLERS,
   ...LINK_HANDLERS,
   ...SOCIAL_HANDLERS,
   ...SSO_HANDLERS,

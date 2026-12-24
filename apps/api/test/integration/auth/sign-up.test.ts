@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cookieOf, type Fixture, PASSWORD, startFixture, tokenOf } from "./harness.js";
 
 let fx: Fixture;
@@ -74,39 +74,10 @@ describe("email verification", () => {
   });
 });
 
-describe("the instance owner", () => {
-  it("a replayed verification POST changes nothing and claims no second owner", async () => {
-    await fx.signedIn("owner-1@example.test");
-    await fx.signedIn("owner-2@example.test");
-    const [mail] = await fx.mails("owner-2@example.test");
-    const replay = await fx.request("/api/auth/verify-email", { body: { token: tokenOf(mail) } });
-    expect(replay.status).toBe(200);
+describe("the instance admin", () => {
+  it("signing up and verifying makes nobody an instance admin", async () => {
+    await fx.signedIn("plain-person-1@example.test");
     const admins = await fx.admin(
-      async (client) =>
-        (
-          await client.query(
-            `SELECT u.email, a.granted_by FROM app.instance_admins a JOIN auth."user" u ON u.id = a.user_id`,
-          )
-        ).rows,
-    );
-    // verify-1 was the first verified user of this database, so it is the only owner.
-    expect(admins).toEqual([{ email: "verify-1@example.test", granted_by: null }]);
-  });
-});
-
-// Each test needs an instance nobody has claimed. Cloning one is slow when the host is busy, so it is done in a hook,
-// which has the long hook timeout, and not in the test, whose 5 s must hold only the sign-ins.
-describe("the instance owner's claim", () => {
-  let fx2: Fixture;
-  beforeEach(async () => {
-    fx2 = await startFixture();
-  });
-  afterEach(() => fx2.close());
-
-  it("a second verified user is not owner, whatever ran before", async () => {
-    await fx2.signedIn("first-owner-1@example.test");
-    await fx2.signedIn("second-user-1@example.test");
-    const admins = await fx2.admin(
       async (client) =>
         (
           await client.query(
@@ -114,25 +85,7 @@ describe("the instance owner's claim", () => {
           )
         ).rows,
     );
-    expect(admins).toEqual([{ email: "first-owner-1@example.test" }]);
-  });
-
-  it("a first user whose claim failed at verification becomes owner at the next sign-in", async () => {
-    await fx2.request("/api/auth/sign-up/email", {
-      body: { name: "T", email: "stranded-1@example.test", password: PASSWORD },
-    });
-    await fx2.admin((client) => client.query(`UPDATE auth."user" SET email_verified = true`));
-    const answer = await fx2.request("/api/auth/sign-in/email", {
-      body: { email: "stranded-1@example.test", password: PASSWORD },
-    });
-    expect(answer.status).toBe(200);
-    const owners = await fx2.admin(async (client) =>
-      Number(
-        (await client.query("SELECT count(*) AS n FROM app.instance_admins WHERE granted_by IS NULL")).rows[0]
-          .n,
-      ),
-    );
-    expect(owners).toBe(1);
+    expect(admins).toEqual([{ email: "absent-admin@example.test" }]);
   });
 });
 
@@ -153,7 +106,6 @@ describe("a password in another Unicode form", () => {
   });
 });
 
-// After the owner rows: this user verifies, so it must not be the first verified user of the shared fixture.
 describe("a long password", () => {
   it("the policy's longest password, 128 astral characters of 256 UTF-16 units, can sign in", async () => {
     const email = "astral-1@example.test";

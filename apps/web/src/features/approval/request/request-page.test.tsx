@@ -242,7 +242,9 @@ describe("a picture the channel gets in a smaller copy", () => {
     const facts = { id, file_name: "p.png", mime: "image/png", state: "ready", reject_reason: null };
     await open(requestView({ variants: [{ ...base, media }] }), (call) =>
       call.path === `media/${id}`
-        ? json({ data: { ...facts, tags: [], derivatives: { "fit-9-9": state }, actions: [] } })
+        ? json({
+            data: { ...facts, tags: [], alt_text: null, derivatives: { "fit-9-9": state }, actions: [] },
+          })
         : undefined,
     );
     expect(byId("copy-note")?.textContent).toContain("smaller copy");

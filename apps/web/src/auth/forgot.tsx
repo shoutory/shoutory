@@ -59,7 +59,7 @@ export function ForgotPage() {
         </SubmitButton>
       </Form>
       {forgot.failure ? (
-        <ErrorPanel focusOnMount error={forgot.failure} {...authCopy("link", forgot.failure)} />
+        <ErrorPanel focusOnMount operator error={forgot.failure} {...authCopy("link", forgot.failure)} />
       ) : null}
     </AuthFrame>
   );

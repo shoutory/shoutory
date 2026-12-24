@@ -1620,12 +1620,14 @@ const medium = (id: string, fileName: string) => ({
   state: "ready",
   reject_reason: null,
   tags: ["launch"],
+  alt_text: "A banner that says the launch is here",
   derivatives: { thumb: "pending", stripped: "ready" },
   byte_size: 482_133,
   width: 1200,
   height: 630,
   duration_ms: null,
   created_at: "2026-11-22T10:00:00.000Z",
+  in_library: true,
   actions: ["edit", "delete"],
 });
 
@@ -1670,6 +1672,30 @@ async function fulfilLibrary(page: Page, workspace: string): Promise<void> {
   );
   await page.route(`**/api/v1/workspaces/${workspace}/media/*`, (route) =>
     route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : route.fallback(),
+  );
+}
+
+async function fulfilEmptyLibrary(page: Page, workspace: string): Promise<void> {
+  await page.route(
+    (url) => url.pathname.endsWith(`/workspaces/${workspace}/media`),
+    (route) => route.fulfill(reply({ data: [], meta: { next_cursor: null } })),
+  );
+}
+
+// A workspace with a logo set, so the brand screen shows it and offers to remove it.
+const LOGO_ID = "0190a000-0000-7000-8000-0000000002d1";
+
+async function fulfilLogo(page: Page, workspace: string): Promise<void> {
+  const base = `**/api/v1/workspaces/${workspace}`;
+  await page.route(`${base}/branding`, (route) =>
+    route.fulfill(reply({ data: { colours: null, logo_media_id: LOGO_ID } })),
+  );
+  const logo = { ...medium(LOGO_ID, "logo.png"), derivatives: { thumb: "ready", stripped: "ready" } };
+  await page.route(`${base}/media/${LOGO_ID}`, (route) =>
+    route.fulfill(reply({ data: { ...logo, post_count: 0 } })),
+  );
+  await page.route(`${base}/media/${LOGO_ID}/derivatives/thumb`, (route) =>
+    route.fulfill({ contentType: "image/png", body: PIXEL }),
   );
 }
 
@@ -1864,11 +1890,26 @@ export const SCREENS: readonly Screen[] = [
   // The challenge screen is open only after a password step; the spec makes that step before it opens this.
   signedOut("mfa", "/mfa"),
   signedOut("sign-up", "/sign-up"),
+  // The stack has its admin, so the answer of an install without one is planted.
+  {
+    ...signedOut("sign-up-no-admin", "/sign-up"),
+    open: async (page, context) => {
+      await page.route(
+        (url) => url.pathname === "/api/v1/instance/signup",
+        (route) => route.fulfill({ json: { data: { open: false, admin: false, mail: true } } }),
+      );
+      await visit(() => "/sign-up")(page, context);
+    },
+  },
+  // As the mailed links, the printed one is read and not spent by opening it.
+  signedOut("admin-link", "/auth/admin", `/auth/admin#${LINK_PART}`),
+  signedOut("admin-link-dead", "/auth/admin"),
   signedOut("forgot", "/forgot"),
   signedOut("verify", "/auth/verify", `/auth/verify#${LINK_PART}`),
   signedOut("reset", "/auth/reset", `/auth/reset#${LINK_PART}`),
   signedOut("link", "/auth/link", `/auth/link#token=${LINK_PART}`),
   signedOut("link-dead", "/auth/link"),
+  signedOut("email-change", "/auth/email-change", `/auth/email-change#token=${LINK_PART}`),
   // The page read only hands out a nonce; nothing is opened until the button is pressed.
   signedOut("review", "/review", `/review#token=${LINK_PART}`),
   portalScreen("portal", "/portal", "/portal"),
@@ -1980,6 +2021,7 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   founder("two-factor-setup", "/account/security/two-factor", () => "/account/security/two-factor"),
+  founder("your-data", "/account/data", () => "/account/data"),
   {
     id: "connected-apps",
     pattern: "/account/connected-apps",
@@ -2046,6 +2088,7 @@ export const SCREENS: readonly Screen[] = [
   },
   founder("general", "/w/:ws/settings/general", (c) => `/w/${c.workspace}/settings/general`),
   founder("data-export", "/w/:ws/settings/data", (c) => `/w/${c.workspace}/settings/data`),
+  founder("client-branding", "/w/:ws/settings/branding", (c) => `/w/${c.workspace}/settings/branding`),
   founder("danger", "/w/:ws/settings/danger", (c) => `/w/${c.workspace}/settings/danger`),
   founder("utm-presets", "/w/:ws/utm-presets", (c) => `/w/${c.workspace}/utm-presets`),
   founder(
@@ -2459,6 +2502,24 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilMedium(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/media/${MEDIUM_ID}`)(page, context);
+    },
+  },
+  {
+    id: "media-empty",
+    pattern: "/w/:ws/media",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilEmptyLibrary(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/media`)(page, context);
+    },
+  },
+  {
+    id: "client-branding-logo",
+    pattern: "/w/:ws/settings/branding",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilLogo(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/settings/branding`)(page, context);
     },
   },
   // The outcome that needs no channel read, so the screen is the same on every run.

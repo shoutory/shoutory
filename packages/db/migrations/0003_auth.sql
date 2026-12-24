@@ -30,14 +30,14 @@ DECLARE
   open_now boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'signup_gate', true);
-  open_now := NOT EXISTS (SELECT 1 FROM app.instance_admins AS a)
-    OR EXISTS (SELECT 1 FROM app.instance_settings AS s WHERE s.key = 'signup_enabled' AND s.value = 'true'::jsonb)
-    OR EXISTS (SELECT 1 FROM app.invitations AS i WHERE i.email = lower(signup_gate.email)
-      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
-      AND NOT app.user_suspended(i.invited_by))
-    OR EXISTS (SELECT 1 FROM app.organization_invitations AS i WHERE i.email = lower(signup_gate.email)
-      AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
-      AND NOT app.user_suspended(i.invited_by));
+  open_now := EXISTS (SELECT 1 FROM app.instance_admins AS a)
+    AND (EXISTS (SELECT 1 FROM app.instance_settings AS s WHERE s.key = 'signup_enabled' AND s.value = 'true'::jsonb)
+      OR EXISTS (SELECT 1 FROM app.invitations AS i WHERE i.email = lower(signup_gate.email)
+        AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
+        AND NOT app.user_suspended(i.invited_by))
+      OR EXISTS (SELECT 1 FROM app.organization_invitations AS i WHERE i.email = lower(signup_gate.email)
+        AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
+        AND NOT app.user_suspended(i.invited_by)));
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN open_now;
 END
@@ -54,8 +54,8 @@ DECLARE
   open_now boolean;
 BEGIN
   PERFORM set_config('app.job_purpose', 'signup_open', true);
-  open_now := NOT EXISTS (SELECT 1 FROM app.instance_admins AS a)
-    OR EXISTS (SELECT 1 FROM app.instance_settings AS s WHERE s.key = 'signup_enabled' AND s.value = 'true'::jsonb);
+  open_now := EXISTS (SELECT 1 FROM app.instance_admins AS a)
+    AND EXISTS (SELECT 1 FROM app.instance_settings AS s WHERE s.key = 'signup_enabled' AND s.value = 'true'::jsonb);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN open_now;
 END
@@ -251,6 +251,7 @@ CREATE TABLE auth."user" (
     two_factor_enabled boolean DEFAULT false,
     suspended_at timestamp with time zone,
     last_sign_in_at timestamp with time zone,
+    known_browser_epoch integer DEFAULT 0 NOT NULL,
     CONSTRAINT user_email_check CHECK ((email = lower(email)))
 );
 
@@ -592,6 +593,8 @@ GRANT SELECT(provider_id) ON TABLE auth.account TO shoutory_definer;
 GRANT SELECT(user_id) ON TABLE auth.account TO shoutory_definer;
 
 GRANT SELECT(password) ON TABLE auth.account TO shoutory_definer;
+-- A recovery link writes the password of the account it names, in the transaction that spends it.
+GRANT UPDATE(password, updated_at), INSERT(account_id, provider_id, user_id, password) ON TABLE auth.account TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.session TO shoutory_auth;
 GRANT DELETE ON TABLE auth.session TO shoutory_definer;
@@ -636,6 +639,11 @@ GRANT SELECT(id) ON TABLE auth.verification TO shoutory_definer;
 
 GRANT SELECT(expires_at) ON TABLE auth.verification TO shoutory_definer;
 
+-- The confirmed change of a sign-in address reads its pending row, moves the address and ends the other sessions.
+GRANT SELECT(identifier, value) ON TABLE auth.verification TO shoutory_definer;
+GRANT UPDATE(email, email_verified, updated_at) ON TABLE auth."user" TO shoutory_definer;
+GRANT SELECT(known_browser_epoch), UPDATE(known_browser_epoch) ON TABLE auth."user" TO shoutory_definer;
+
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_client TO shoutory_auth;
 GRANT SELECT(id, client_id, scopes, disabled, name, uri, icon, registration_kind, created_at, reference_id, redirect_uris, application_type) ON TABLE auth.oauth_client TO shoutory_definer;
 GRANT UPDATE(name, reference_id, registration_kind, updated_at) ON TABLE auth.oauth_client TO shoutory_definer;
@@ -657,3 +665,23 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.oauth_consent TO shoutory_auth;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.device_code TO shoutory_auth;
 GRANT SELECT(id, expires_at),DELETE ON TABLE auth.device_code TO shoutory_definer;
+
+-- Every write of a password, by whichever path, forgets the browsers known before it and drops a pending change of
+-- the sign-in address, in the transaction that wrote it.
+CREATE FUNCTION app.account_password_written() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  UPDATE auth."user" AS u SET known_browser_epoch = u.known_browser_epoch + 1 WHERE u.id = NEW.user_id;
+  DELETE FROM auth.verification AS v WHERE v.identifier = 'email-change:' || NEW.user_id::text;
+  RETURN NULL;
+END
+$$;
+
+REVOKE ALL ON FUNCTION app.account_password_written() FROM PUBLIC;
+
+CREATE TRIGGER account_password_set AFTER INSERT ON auth.account
+    FOR EACH ROW WHEN (NEW.password IS NOT NULL) EXECUTE FUNCTION app.account_password_written();
+CREATE TRIGGER account_password_changed AFTER UPDATE OF password ON auth.account
+    FOR EACH ROW WHEN (NEW.password IS DISTINCT FROM OLD.password) EXECUTE FUNCTION app.account_password_written();

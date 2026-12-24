@@ -275,6 +275,7 @@ const REASONS: ReadonlySet<string> = new Set([
   "not_in_grace",
   "organization_in_deletion",
   "sole_owner",
+  "last_admin",
   "self",
   "one_decider",
   "stale_version",

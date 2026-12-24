@@ -74,9 +74,17 @@ test("compose takes every credential from the environment and refuses an unset o
   const entries = Object.values(services).flatMap((service) => Object.entries(service.environment ?? {}));
   const sensitive = entries.filter(([key]) => SENSITIVE.test(key));
   assert.ok(sensitive.length >= 6, "the superuser and the role passwords must be listed");
-  // The optional S3 settings are passed through unset (no value): the app refuses an empty one.
-  const required = sensitive.filter(([key]) => !key.startsWith("SHOUTORY_S3_"));
-  for (const [key, value] of required) assert.match(String(value), /^\$\{[A-Z0-9_]+:\?[^}]+\}$/, key);
+  // The optional S3 and mail server settings are passed through unset (no value): the app refuses an empty one.
+  const optional = (key) => key.startsWith("SHOUTORY_S3_") || key === "SHOUTORY_SMTP_URL";
+  for (const [key, value] of sensitive.filter(([name]) => !optional(name)))
+    assert.match(String(value), /^\$\{[A-Z0-9_]+:\?[^}]+\}$/, key);
+});
+
+test("compose starts with no mail server: both mail settings pass through only when they are set", () => {
+  for (const name of ["SHOUTORY_SMTP_URL", "SHOUTORY_MAIL_FROM"]) {
+    assert.ok(Object.keys(services.shoutory.environment).includes(name), name);
+    assert.equal(services.shoutory.environment[name], null, `${name} is passed through with no value`);
+  }
 });
 
 test("the app service receives no owner or readonly database URL and no database password", () => {

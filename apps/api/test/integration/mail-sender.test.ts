@@ -199,6 +199,37 @@ describe("a notice mail that has no link", () => {
   });
 });
 
+describe("with no mail server", () => {
+  const unset = { smtpUrl: undefined, from: undefined };
+  const due = () =>
+    withAdminClient(env, db.name, (a) => a.query("UPDATE app.email_outbox SET next_attempt_at = now()"));
+  const notSet = () => lines.filter((line) => line.includes("mail_not_set"));
+
+  it("a queued mail is retried and then failed, with one mail_not_set line", async () => {
+    const id = await queue(PLAIN_LINK);
+    const worker = sender(unset);
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      expect(await worker.tick()).toBe(0);
+      const state = attempt < 5 ? "pending" : "failed";
+      expect(await row(id)).toMatchObject({ state, attempts: attempt });
+      await due();
+    }
+    expect(notSet()).toHaveLength(1);
+    expect(JSON.parse(notSet()[0] ?? "{}")).toMatchObject({ event: "mail_not_set", id });
+    expect(lines.join("\n")).not.toContain("mail send failed");
+    expect(sink.connections).toBe(0);
+  });
+
+  it("mail set up before the last try sends what still waits", async () => {
+    const id = await queue(PLAIN_LINK);
+    expect(await sender(unset).tick()).toBe(0);
+    await due();
+    expect(await sender().tick()).toBe(1);
+    expect(sink.messages[0]).toContain(PLAIN_LINK);
+    expect((await row(id)).state).toBe("sent");
+  });
+});
+
 describe("STARTTLS for smtp: URLs", () => {
   it.each(["smtp://", "SMTP://", "Smtp://"])(
     "a %s URL to a server without STARTTLS is not delivered",

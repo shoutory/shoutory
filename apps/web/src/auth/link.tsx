@@ -95,7 +95,7 @@ export function LinkPage() {
         </SubmitButton>
       </Form>
       {confirm.failure ? (
-        <ErrorPanel focusOnMount error={confirm.failure} {...authCopy("link", confirm.failure)} />
+        <ErrorPanel focusOnMount operator error={confirm.failure} {...authCopy("link", confirm.failure)} />
       ) : null}
     </AuthFrame>
   );
@@ -154,7 +154,7 @@ export function EmailLinkForm({ email, returnTo, onEmail, onBack }: EmailLinkFor
         ) : null}
       </p>
       {ask.failure ? (
-        <ErrorPanel focusOnMount error={ask.failure} {...authCopy("link", ask.failure)} />
+        <ErrorPanel focusOnMount operator error={ask.failure} {...authCopy("link", ask.failure)} />
       ) : null}
       <Button onPress={onBack}>
         <Trans id="auth.link.back">Use a password instead</Trans>

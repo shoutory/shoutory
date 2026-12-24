@@ -454,6 +454,38 @@ const LINK_TEMPLATES = {
       },
     },
   }),
+  email_change_confirm: template({
+    class: "transactional",
+    vars: NO_VARS,
+    copy: {
+      en: {
+        subject: () => "Confirm your new sign-in address",
+        text: ({ link }) =>
+          `This address was given as the new sign-in address of a Shoutory account. Sign in with the present address, open this link, then press Confirm. It works once and for one hour:\n\n${link}\n\n${IGNORE}\n`,
+      },
+      ar: {
+        subject: () => "أكّد عنوان تسجيل الدخول الجديد",
+        text: ({ link }) =>
+          `أُدخل هذا العنوان ليكون عنوان تسجيل الدخول الجديد لحساب في Shoutory. سجّل الدخول بالعنوان الحالي، ثم افتح هذا الرابط واضغط تأكيد. يعمل مرة واحدة ولمدة ساعة:\n\n${link}\n\n${IGNORE_AR}\n`,
+      },
+    },
+  }),
+  email_change_asked: template({
+    class: "transactional",
+    vars: NO_VARS,
+    copy: {
+      en: {
+        subject: () => "A new sign-in address was asked for",
+        text: ({ link }) =>
+          `Someone signed in to your Shoutory account asked to change its sign-in address. This address stays in use until the new one is confirmed. If this was not you, open this link now to choose a new password:\n\n${link}\n\nA new password cancels the change.\n`,
+      },
+      ar: {
+        subject: () => "طُلب تغيير عنوان تسجيل الدخول",
+        text: ({ link }) =>
+          `طلب شخص دخل إلى حسابك في Shoutory تغيير عنوان تسجيل الدخول. يبقى هذا العنوان مستخدمًا إلى أن يُؤكَّد الجديد. إن لم تكن أنت، فافتح هذا الرابط الآن لاختيار كلمة مرور جديدة:\n\n${link}\n\nكلمة المرور الجديدة تلغي التغيير.\n`,
+      },
+    },
+  }),
   magic_link: template({
     class: "transactional",
     vars: NO_VARS,
@@ -648,6 +680,25 @@ const ACCOUNT_SECURITY = template({
   },
 });
 
+// Goes to the address that was left, so it carries no link.
+const EMAIL_CHANGE_DONE = template({
+  class: "transactional",
+  sealedLink: false,
+  vars: NO_VARS,
+  copy: {
+    en: {
+      subject: () => "Your sign-in address was changed",
+      text: () =>
+        "The sign-in address of your Shoutory account was changed, so this address no longer signs in to it. If this was not you, ask the person who runs this instance for help.\n",
+    },
+    ar: {
+      subject: () => "تغيّر عنوان تسجيل الدخول",
+      text: () =>
+        "تغيّر عنوان تسجيل الدخول لحسابك في Shoutory، ولم يعد هذا العنوان يدخل إليه. إن لم تكن أنت، فاطلب المساعدة ممن يدير هذه النسخة.\n",
+    },
+  },
+});
+
 // The two company sign-in mails every Owner of an organization gets; they name the change in words and carry no link.
 const ssoNotice = (copy: Record<MailLocale, { subject: string; text: string }>) =>
   template({
@@ -751,6 +802,7 @@ export const TEMPLATES = {
   digest: DIGEST,
   portal_link_locked: PORTAL_LINK_LOCKED,
   account_security: ACCOUNT_SECURITY,
+  email_change_done: EMAIL_CHANGE_DONE,
   ...SSO_NOTICES,
 } as const;
 
@@ -763,6 +815,7 @@ export const QUEUED_TEMPLATE_NAMES = [
   ...TEMPLATE_NAMES,
   "portal_link_locked",
   "account_security",
+  "email_change_done",
   "sso_enforcement_dropped",
   "sso_break_glass_used",
 ] as const;

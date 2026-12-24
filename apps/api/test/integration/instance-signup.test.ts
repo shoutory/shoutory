@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { signedUser } from "../support/tenancy.js";
 import { type Fixture, startFixture } from "./auth/harness.js";
 
 const PATH = "/api/v1/instance/signup";
@@ -10,14 +9,13 @@ describe("GET /api/v1/instance/signup", () => {
   let clock = 1_000_000;
   beforeAll(async () => {
     fx = await startFixture({ signupOpen: false, now: () => clock });
-    await signedUser(fx, "mode-founder");
   });
   afterAll(() => fx.close());
 
-  it("answers only { open } to an anonymous caller", async () => {
+  it("answers only whether it is open, has an admin and has mail to an anonymous caller", async () => {
     const anonymous = await fx.request(PATH);
     expect(anonymous.status).toBe(200);
-    expect(await anonymous.json()).toEqual({ data: { open: false } });
+    expect(await anonymous.json()).toEqual({ data: { open: false, admin: true, mail: true } });
   });
 
   const mode = async () =>

@@ -120,12 +120,13 @@ async function finishSignIn(ctx: Ctx, cell: SsoCell, cookies: string[]): Promise
     if (cell.decision?.outcome === "link") await audit(ctx, "auth.sso_link", created.userId, "sso");
     const earlier = (await ctx.auth.resolveSession(ctx.c.req.raw.headers))?.session;
     if (earlier && earlier.id !== created.id) await revokeSession(ctx.auth, earlier, earlier.id);
+    const known = await ctx.auth.knownBrowsers.remember(created.userId);
+    return sendTo(ctx, DONE_PATH, [...cookies, known]);
   } catch (error) {
     await revokeSession(ctx.auth, created, created.id);
     ctx.auth.logger.warn({ event: "sso_sign_in_refused", err: error }, "the company sign-in left no session");
     return refuse(ctx, "no_access");
   }
-  return sendTo(ctx, DONE_PATH, cookies);
 }
 
 async function challenge(ctx: Ctx, cell: SsoCell, social: SocialCell, cookies: string[]): Promise<Response> {

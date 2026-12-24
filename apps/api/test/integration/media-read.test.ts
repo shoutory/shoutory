@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseStorageEnv } from "@shoutory/core/config";
 import type { StorageDriver } from "@shoutory/core/storage";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createStorageDriver } from "../../src/storage/driver.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { createBucket, s3Env } from "../support/s3.js";
@@ -19,6 +19,8 @@ type Rig = {
   ws: string;
   asset: string;
   pending: string;
+  video: string;
+  foreign: string;
   viewer: string;
   outsider: string;
 };
@@ -46,10 +48,31 @@ async function rig(name: "fs" | "s3", storage: StorageDriver): Promise<Rig> {
     await storage.put(`ws/${ws}/${id}/1/original`, new Blob([BYTES]).stream(), 1024);
     return id;
   };
+  const theirs = await seedWorkspace(fx, await seedOrganization(fx, outsider.id));
+  const plantVideo = async (workspace: string) => {
+    const id = randomUUID();
+    const key = `ws/${workspace}/${id}/1/stripped`;
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, source, created_by, state, sha256, byte_size, mime)
+         VALUES ($1, $2, $3, 'v.mp4', 'upload', $4, 'ready', sha256(convert_to($3, 'UTF8')), 10, 'video/mp4')`,
+        [id, workspace, key, founder.id],
+      );
+      await client.query(
+        `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
+         VALUES ($1, $2, 'stripped', $3, 'ready', decode($4, 'hex'), 10)`,
+        [workspace, id, key, SHA],
+      );
+    });
+    await storage.put(key, new Blob([BYTES]).stream(), 1024);
+    return id;
+  };
   return {
     fx,
     storage,
     ws,
+    video: await plantVideo(ws),
+    foreign: await plantVideo(theirs),
     asset: await plant("uploaded"),
     pending: await plant("pending_upload"),
     viewer: viewer.cookie,
@@ -114,6 +137,9 @@ const ROWS: [string, Record<string, string>, number, string, string | null][] = 
   ],
 ];
 
+// The copy is read by the same code as the original, so a part and a refusal show it is used there.
+const COPY_ROWS = ROWS.filter(([label]) => ["the first four bytes", "a start at the size"].includes(label));
+
 describe.each(["fs", "s3"] as const)("%s driver: the range read of an original", (name) => {
   it.each(ROWS)(
     "answers %s with the status, bytes and Content-Range of RFC 9110",
@@ -133,6 +159,63 @@ describe.each(["fs", "s3"] as const)("%s driver: the range read of an original",
       }
     },
   );
+});
+
+// A player seeks in the plain copy, so it is read in ranges like the original.
+describe.each(["fs", "s3"] as const)("%s driver: the range read of the copy a player plays", (name) => {
+  const copyOf = (id: string, method: string, headers: Record<string, string>) => {
+    const r = rigs.get(name) as Rig;
+    return r.fx.request(`/api/v1/workspaces/${r.ws}/media/${id}/derivatives/stripped`, {
+      method,
+      headers: { cookie: r.viewer, ...headers },
+    });
+  };
+
+  it.each(COPY_ROWS)(
+    "answers %s with the status, bytes and Content-Range of RFC 9110",
+    async (_label, headers, status, body, contentRange) => {
+      const r = rigs.get(name) as Rig;
+      const answer = await copyOf(r.video, "GET", headers);
+      expect(answer.status).toBe(status);
+      expect(await answer.text()).toBe(body);
+      expect(answer.headers.get("content-range")).toBe(contentRange);
+      if (status !== 416) {
+        expect(answer.headers.get("content-type")).toBe("video/mp4");
+        expect(answer.headers.get("content-length")).toBe(String(body.length));
+        expect(answer.headers.get("accept-ranges")).toBe("bytes");
+        expect(answer.headers.get("etag")).toBe(`"${SHA}"`);
+        expect(answer.headers.get("content-security-policy")).toBe("sandbox");
+      }
+    },
+  );
+
+  // RFC 9110 14.2: a Range on a method that is not GET is ignored.
+  it.each(["original", "derivatives/stripped"])(
+    "answers HEAD of %s with the whole size, no range, and nothing read from storage",
+    async (path) => {
+      const r = rigs.get(name) as Rig;
+      const read = vi.spyOn(r.storage, "get");
+      const id = path === "original" ? r.asset : r.video;
+      const answer = await r.fx.request(`/api/v1/workspaces/${r.ws}/media/${id}/${path}`, {
+        method: "HEAD",
+        headers: { cookie: r.viewer, ...range("bytes=0-3") },
+      });
+      expect([
+        answer.status,
+        answer.headers.get("content-length"),
+        answer.headers.get("content-range"),
+      ]).toEqual([200, "10", null]);
+      expect(await answer.text()).toBe("");
+      expect(read).not.toHaveBeenCalled();
+      read.mockRestore();
+    },
+  );
+
+  it("answers a range of another workspace's copy with 404", async () => {
+    const r = rigs.get(name) as Rig;
+    const answer = await copyOf(r.foreign, "GET", range("bytes=0-3"));
+    expect(answer.status).toBe(404);
+  });
 });
 
 // Who may read does not depend on the driver, so it runs on one rig.

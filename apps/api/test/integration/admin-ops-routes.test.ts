@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { signedUser } from "../support/tenancy.js";
 import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
 
@@ -15,6 +16,7 @@ let outsider: { id: string; cookie: string };
 beforeAll(async () => {
   fx = await startFixture();
   const first = await signedUser(fx, "ops-first");
+  await fx.admin((client) => makeInstanceAdmin(client, first.id));
   adminId = first.id;
   adminEmail = (
     await fx.admin((client) => client.query('SELECT email FROM auth."user" WHERE id = $1', [first.id]))

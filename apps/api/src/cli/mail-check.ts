@@ -13,6 +13,10 @@ export async function mailCheckCommand(
   io: CliIo,
   resolve: TxtResolver = systemResolver,
 ): Promise<number> {
+  if (!env.SHOUTORY_SMTP_URL && !env.SHOUTORY_MAIL_FROM) {
+    io.stderr("mail is not set up: set SHOUTORY_SMTP_URL and SHOUTORY_MAIL_FROM, then run the check again");
+    return 1;
+  }
   const sender = { from: env.SHOUTORY_MAIL_FROM, dkimSelector: env.SHOUTORY_MAIL_DKIM_SELECTOR };
   const { domain, records } = await checkMailDns(sender, resolve);
   if (!domain) {

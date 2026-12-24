@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { revokeAllSessions } from "../../auth/sessions.js";
 import type { Logger } from "../../logging/logger.js";
+import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { requestLocale } from "../../mail/templates.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -120,6 +121,7 @@ function registerInvitationCreate(app: App, auth: AuthService): void {
     params: organizationParams,
     body: invite,
     handler: async ({ c, params, body, clientAddress, inUserTx }) => {
+      requireMail(auth);
       await auth.throttle.spend("invite", c.get("session").userId);
       await auth.throttle.spendIp("invite", clientAddress);
       const token = randomBytes(32);

@@ -54,6 +54,19 @@ describe("the Better-Auth mount guards", () => {
   );
 });
 
+describe("the paths that change who an account belongs to", () => {
+  it.each(["email-change", "email-change/confirm", "admin-link"])(
+    "POST %s refuses a cross-site request",
+    async (path) => {
+      const answer = await fx.request(`/api/auth/${path}`, {
+        body: {},
+        headers: { "sec-fetch-site": "cross-site", origin: "https://evil.example.test" },
+      });
+      expect([answer.status, (await errorOf(answer)).code]).toEqual([403, "csrf_rejected"]);
+    },
+  );
+});
+
 describe("the session cookie", () => {
   it("every Set-Cookie on a sign-in, refresh or sign-out is one __Host- cookie with Secure, Path=/ and no Domain", async () => {
     const cookie = await fx.signedIn("cookie-1@example.test");
@@ -68,7 +81,8 @@ describe("the session cookie", () => {
       await fx.request("/api/auth/sign-out", { body: {}, headers: { cookie } }),
     ];
     const lines = answers.flatMap((answer) => answer.headers.getSetCookie());
-    expect(lines.length).toBe(3);
+    // The sign-in also sets the known-browser cookie.
+    expect(lines.length).toBe(4);
     for (const line of lines) {
       expect(line).toMatch(/^__Host-[^=]+=/);
       expect(line).toMatch(/;\s*Secure/i);
@@ -76,7 +90,10 @@ describe("the session cookie", () => {
       expect(line).toMatch(/;\s*HttpOnly/i);
       expect(line).not.toMatch(/;\s*Domain=/i);
     }
-    expect(new Set(lines.map((line) => line.split("=")[0])).size).toBe(1);
+    expect([...new Set(lines.map((line) => line.split("=")[0]))]).toEqual([
+      "__Host-shoutory_session",
+      "__Host-shoutory_known",
+    ]);
     const signIn = lines[0] ?? "";
     expect(signIn).toMatch(/;\s*SameSite=Lax/i);
     expect(signIn).toMatch(/;\s*Max-Age=604800(;|$)/i);

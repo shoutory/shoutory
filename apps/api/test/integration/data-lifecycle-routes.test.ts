@@ -220,7 +220,65 @@ describe("a person's own export and erasure through the routes", () => {
     expect(text).not.toContain("routes-them");
     expect((await ask(theirs, `/api/v1/me/exports/${id}/files/data.json`)).status).toBe(404);
   });
+});
 
+describe("the files an export says it holds", () => {
+  it.each([
+    ["set after the export was built", false, ["data.json"]],
+    ["removed after the export was built", true, ["data.json", "avatar.webp"]],
+  ])("answers the files that were written when the picture was %s", async (_name, hadOne, files) => {
+    const mine = await signedUser(fx, `routes-files-${hadOne ? "had" : "none"}`);
+    const picture = `users/${mine.id}/avatar.webp`;
+    const putPicture = () => store.storage.put(picture, bodyOf("webp"), 100);
+    if (hadOne) await putPicture();
+    const made = await ask(mine, "/api/v1/me/exports", { method: "POST" });
+    const id = (await json(made)).data?.id as string;
+    const newest = async () => (await json(await ask(mine, "/api/v1/me/exports"))).data?.files;
+    expect(await newest()).toEqual([]);
+    await runExport(
+      { pool: worker(), storage: store.storage, now: new Date() },
+      { exportId: id, workspaceId: null },
+    );
+    await (hadOne ? store.storage.delete(picture) : putPicture());
+    expect(await newest()).toEqual(files);
+    expect((await json(await ask(mine, `/api/v1/me/exports/${id}`))).data?.files).toEqual(files);
+  });
+});
+
+describe("the newest export of a person", () => {
+  it("answers the caller's newest own export, never another person's or a workspace's", async () => {
+    const mine = await signedUser(fx, "routes-newest");
+    const theirs = await signedUser(fx, "routes-newest-other");
+    const ws = await seedWorkspace(fx, await seedOrganization(fx, mine.id));
+    await addWorkspaceMember(fx, ws, mine.id, "owner");
+    const newest = async (who: User) => {
+      const answer = await ask(who, "/api/v1/me/exports");
+      expect(answer.status).toBe(200);
+      return (await json(answer)).data as { id: string; state: string } | null;
+    };
+    const request = async (who: User, path: string) => {
+      const made = await ask(who, path, { method: "POST" });
+      expect(made.status).toBe(201);
+      return (await json(made)).data?.id as string;
+    };
+    expect(await newest(mine)).toBeNull();
+    await request(mine, "/api/v1/me/exports");
+    const second = await request(mine, "/api/v1/me/exports");
+    await request(mine, exports(ws));
+    const other = await request(theirs, "/api/v1/me/exports");
+    expect(await newest(mine)).toMatchObject({ id: second, state: "queued" });
+    expect((await newest(theirs))?.id).toBe(other);
+    await fx.admin((a) =>
+      a.query(
+        "UPDATE app.data_export_jobs SET state = 'ready', expires_at = now() - interval '1 minute' WHERE id = $1",
+        [second],
+      ),
+    );
+    expect(await newest(mine)).toMatchObject({ id: second, state: "expired" });
+  });
+});
+
+describe("a person's own erasure through the routes", () => {
   it("queues an erasure for a person and refuses a sole Owner with the reason", async () => {
     const lone = await signedUser(fx, "routes-lone");
     const queued = await ask(lone, "/api/v1/me/erasure", { method: "POST", body: { confirm: true } });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   callsTo,
   click,
@@ -8,12 +8,16 @@ import {
   needsPasswordFor,
   openApp,
   pageOf,
+  refusal,
   roleOf,
   settle,
   stubApi,
 } from "../../test/support/app";
 
 afterEach(closeApp);
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const PATH = "/w/w1/settings/data";
 const EXPORTS = "/api/v1/workspaces/w1/data-exports";
@@ -94,6 +98,29 @@ describe("the export states", () => {
   it("does not offer links for an expired export", async () => {
     const { host } = await open(withRows([row({ state: "expired" })]));
     expect(host.querySelectorAll("main a")).toHaveLength(0);
+  });
+});
+
+describe("an export being prepared", () => {
+  it("keeps the list when a poll fails, and polls again", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let reads = 0;
+    const exports = () => {
+      if (++reads === 2) return refusal("internal_error", 500);
+      const rows = [row({ state: reads < 3 ? "generating" : "ready" })];
+      return json({ data: rows, meta: { next_cursor: null } });
+    };
+    const { host, stub } = await open({ lifecycle: { exports } });
+    const poll = async () => {
+      await vi.advanceTimersByTimeAsync(5100);
+      await settle();
+    };
+    await poll();
+    expect(callsTo(stub, "GET", EXPORTS)).toHaveLength(2);
+    expect(host.querySelector('[data-testid="export-generating"]')).not.toBeNull();
+    expect(host.querySelector('main [role="alert"]')).toBeNull();
+    await poll();
+    expect(host.querySelector('[data-testid="export-ready"]')).not.toBeNull();
   });
 });
 

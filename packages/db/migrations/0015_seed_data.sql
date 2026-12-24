@@ -190,6 +190,7 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.session', 'auth.session', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.verification', 'auth.verification', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.admin_links', 'app.admin_links', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_workspace_grants', 'app.oauth_workspace_grants', 'window', 'revoked_at', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.agent_budget_counters', 'app.agent_budget_counters', 'window', 'day', '90 days', NULL);
@@ -356,7 +357,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_grants', 'workspace', false, true, NULL, NULL, 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policies', 'workspace', true, true, NULL, '{id,workspace_id,active,deletes_need_approval,covered_origins,version,created_at,updated_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channels', 'workspace', true, true, NULL, '{id,workspace_id,provider_id,account_kind,provider_account_id,instance_host,display_name,handle,nickname,avatar,connection_state,state_reason,health,health_checked_at,disconnected_at,reconnect_deadline,token_expires_at,capability_epoch,disabled_from_state,connected_via_share_link_id}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since,alt_text}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_derivatives', 'workspace', false, true, NULL, NULL, 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_evidence', 'workspace', true, true, NULL, '{id,workspace_id,operation_id,part_index,kind,level,outcome_kind,external_id,permalink,observed_at,source}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation,card}', 1);
@@ -877,14 +878,12 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('instance_admins', 'select', 'feature_flag_override_set', false),
   ('instance_admins', 'select', 'instance_admin', false),
   ('instance_admins', 'select', 'instance_admin_check', false),
-  ('instance_admins', 'select', 'instance_admin_claim', false),
   ('instance_admins', 'select', 'instance_setting_set', false),
   ('instance_admins', 'select', 'instance_settings_read', false),
   ('instance_admins', 'select', 'signup_gate', false),
   ('instance_admins', 'select', 'signup_open', false),
   ('instance_admins', 'select', 'social_provider_set', false),
   ('instance_admins', 'select', 'social_secret_generation', false),
-  ('instance_admins', 'insert', 'instance_admin_claim', false),
   ('instance_settings', 'select', 'instance_setting_set', false),
   ('instance_settings', 'select', 'instance_settings_read', false),
   ('instance_settings', 'select', 'instance_settings_reseal_batch', false),
@@ -3034,6 +3033,40 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
       'oauth_workspace_grants', 'agent_budget_counters']) AS t (name)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- The change of a sign-in address: the domains it asks about, and what a confirmed change voids.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('organization_sso_domains', 'select', 'email_change_held', false),
+  ('erasure_requests', 'select', 'email_change_confirm', false),
+  ('invitations', 'select', 'email_change_confirm', false),
+  ('invitations', 'update', 'email_change_confirm', true),
+  ('organization_invitations', 'select', 'email_change_confirm', false),
+  ('organization_invitations', 'update', 'email_change_confirm', true),
+  ('email_outbox', 'select', 'email_change_confirm', false),
+  ('email_outbox', 'delete', 'email_change_confirm', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- The link that makes an instance admin: the command that prints it, its one use, and the admins it reads and adds.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('admin_links', 'select', 'admin_link_create', false),
+  ('admin_links', 'insert', 'admin_link_create', false),
+  ('admin_links', 'delete', 'admin_link_create', false),
+  ('admin_links', 'select', 'admin_link_claim', false),
+  ('admin_links', 'update', 'admin_link_claim', true),
+  ('admin_links', 'select', 'admin_link_release', false),
+  ('admin_links', 'update', 'admin_link_release', true),
+  ('admin_links', 'select', 'admin_link_spend', false),
+  ('admin_links', 'delete', 'admin_link_spend', false),
+  ('erasure_requests', 'select', 'admin_link_spend', false),
+  ('erasure_requests', 'select', 'instance_admin', false),
+  ('admin_links', 'select', 'purge_expired', false),
+  ('admin_links', 'delete', 'purge_expired', false),
+  ('instance_admins', 'select', 'admin_link_spend', false),
+  ('instance_admins', 'insert', 'admin_link_spend', false),
+  ('instance_admins', 'select', 'instance_admin_exists', false),
+  ('instance_admins', 'select', 'erasure_request', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+CALL app.rebuild_definer_policies('admin_links');
 CALL app.rebuild_definer_policies('agent_policies');
 CALL app.rebuild_definer_policies('agent_budget_counters');
 CALL app.rebuild_definer_policies('api_keys');

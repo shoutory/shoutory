@@ -151,12 +151,14 @@ async function plantOperation(
 // The post is made through the route, so its draft is one the manifest accepts; the later stages are planted around it.
 async function plant(
   stage: Stage,
-  o: { workspace?: string; channel?: string; author?: User; ageSeconds?: number } = {},
+  o: { workspace?: string; channel?: string; author?: User; ageSeconds?: number; variant?: object } = {},
 ) {
   const home = o.workspace ?? ws;
   const target = o.channel ?? channel;
   const who = o.author ?? (home === ws ? user("author") : user("foreign"));
-  const made = await send(who, "POST", base(home), { draft: { variants: [variantOf(target)] } });
+  const made = await send(who, "POST", base(home), {
+    draft: { variants: [o.variant ?? variantOf(target)] },
+  });
   const created = await dataOf(made);
   const p: Planted = {
     post: created.id as string,
@@ -845,22 +847,50 @@ describe("an edit of a published post", () => {
   });
 });
 
+describe("an edit of a published post that leaves a file's alt text out", () => {
+  it("keeps the post's own text although the file's default says something else", async () => {
+    const media = await plantPicture(1000);
+    const post = (alt?: string) => ({
+      ...variantOf(channel, "hello"),
+      post_type: "image",
+      media: [{ media_id: media, ...(alt === undefined ? {} : { alt_text: alt }), crop: null }],
+    });
+    const p = await plant("published", { variant: post("Its own words") });
+    await rowsOf("UPDATE app.media_assets SET alt_text = 'The default' WHERE id = $1", [media]);
+    const answered = await send(
+      user("owner"),
+      "POST",
+      routeNamed("edit").path(p),
+      { draft: { variants: [{ ...post(), text: "edited" }] } },
+      { "idempotency-key": key(), ...ifMatch(p) },
+    );
+    expect(answered.status).toBe(200);
+    const [stored] = await rowsOf(
+      "SELECT snapshot -> 'draft' #>> '{variants,0,media,0,alt_text}' AS alt FROM app.post_versions WHERE id = $1",
+      [(await dataOf(answered)).version_id],
+    );
+    expect(stored).toEqual({ alt: "Its own words" });
+  });
+});
+
 // A ready picture over the fixture's image limit, so a channel is sent a smaller copy of it.
-async function plantLarge(): Promise<string> {
+const plantLarge = () => plantPicture(5242881);
+
+async function plantPicture(bytes: number): Promise<string> {
   const id = randomUUID();
   await fx.admin(async (client) => {
     await client.query(
       `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, width, height, byte_size, source,
          created_by, state, sha256)
        VALUES ($1::uuid, $2::uuid, 'ws/' || $2::text || '/' || $1::text || '/1/original', 'big.png', 'image/png', 400,
-         300, 5242881, 'upload', $3::uuid, 'ready', sha256(convert_to($1::text, 'UTF8')))`,
-      [id, ws, user("owner").id],
+         300, $4, 'upload', $3::uuid, 'ready', sha256(convert_to($1::text, 'UTF8')))`,
+      [id, ws, user("owner").id, bytes],
     );
     await client.query(
       `INSERT INTO app.media_derivatives (workspace_id, media_id, profile, object_key, state, sha256, byte_size)
        VALUES ($1::uuid, $2::uuid, 'stripped', 'ws/' || $1::text || '/' || $2::text || '/1/stripped', 'ready',
-         sha256(convert_to($2::text, 'UTF8')), 5242881)`,
-      [ws, id],
+         sha256(convert_to($2::text, 'UTF8')), $3)`,
+      [ws, id, bytes],
     );
   });
   return id;

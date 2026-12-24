@@ -1,52 +1,71 @@
 import { Trans } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { z } from "zod";
+import { type ZodType, z } from "zod";
+import { useLoad } from "../account/use-load";
 import { request } from "../http/client";
+import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 
-const pageSchema = z.object({ data: z.array(z.unknown()) }).loose();
+// Null stands for a list the role may not read, which is never asked for.
+const pageSchema = z
+  .object({ data: z.array(z.unknown()) })
+  .loose()
+  .nullable();
+const readPage = <T,>(schema: ZodType<T>, path: string) => request(schema, path, { envelope: false });
+const notAsked = <T,>(schema: ZodType<T>) => Promise.resolve(schema.parse(null));
 
 type Step = "channel" | "post";
 
-// A step is unfinished while the server holds no channel, or no post, in the workspace: nothing is stored about the
-// steps themselves. An answer that fails leaves the card out, never a guess.
-function useUnfinishedSteps(ws: string): Step[] {
-  const [steps, setSteps] = useState<Step[]>([]);
-  useEffect(() => {
-    let current = true;
-    const base = `/api/v1/workspaces/${ws}`;
-    Promise.all([
-      request(pageSchema, `${base}/channels?limit=1`, { envelope: false }),
-      request(pageSchema, `${base}/posts?limit=1`, { envelope: false }),
-    ]).then(
-      ([channels, posts]) => {
-        if (!current) return;
-        setSteps([
-          ...(channels.data.length === 0 ? (["channel"] as const) : []),
-          ...(posts.data.length === 0 ? (["post"] as const) : []),
-        ]);
-      },
-      () => {
-        if (current) setSteps([]);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [ws]);
-  return steps;
-}
+const Title = () => (
+  <h2 className="font-heading text-lg">
+    <Trans id="onboarding.unfinished.title">Finish setting up</Trans>
+  </h2>
+);
 
-// The post step is shown only to a role that may edit posts, by the same check that shows the navigation link.
+// A step is unfinished while the server holds no channel, or no post, in the workspace: nothing is stored about the
+// steps themselves. A read that fails shows no step, never a guess. The channel step is read and shown only to a role
+// that may connect a channel, and the post step only to one that may edit posts.
 export function UnfinishedSteps({ ws, permissions }: { ws: string; permissions: readonly string[] }) {
-  const canCompose = permissions.includes("posts.edit");
-  const steps = useUnfinishedSteps(ws).filter((step) => step === "channel" || canCompose);
+  const base = `/api/v1/workspaces/${ws}`;
+  const mayChannel = permissions.includes("channels.view") && permissions.includes("channels.manage");
+  const mayPost = permissions.includes("posts.edit");
+  const channels = useLoad(pageSchema, `${base}/channels?limit=1`, 0, mayChannel ? readPage : notAsked);
+  const posts = useLoad(pageSchema, `${base}/posts?limit=1`, 0, mayPost ? readPage : notAsked);
+  const retry = () => {
+    channels.reload();
+    posts.reload();
+  };
+  const failure =
+    channels.state.status === "failed"
+      ? channels.state.error
+      : posts.state.status === "failed"
+        ? posts.state.error
+        : null;
+  if (!mayChannel && !mayPost) return null;
+  if (failure) {
+    return (
+      <section data-testid="unfinished-steps" className="flex flex-col gap-2">
+        <Title />
+        <ErrorPanel
+          what={<Trans id="onboarding.unfinished.failed">We could not check what is left to set up</Trans>}
+          meaning={<Trans id="today.failed.meaning">Nothing was changed. Try again.</Trans>}
+          error={failure}
+          onRetry={retry}
+        />
+      </section>
+    );
+  }
+  if (channels.state.status !== "done" || posts.state.status !== "done") {
+    return <LoadingStatus shape="detail" label={<Trans id="system.loading">Loading</Trans>} retry={retry} />;
+  }
+  const steps: Step[] = [
+    ...(channels.state.data?.data.length === 0 ? (["channel"] as const) : []),
+    ...(posts.state.data?.data.length === 0 ? (["post"] as const) : []),
+  ];
   if (steps.length === 0) return null;
   return (
     <section data-testid="unfinished-steps" className="flex flex-col gap-2">
-      <h2 className="font-heading text-lg">
-        <Trans id="onboarding.unfinished.title">Finish setting up</Trans>
-      </h2>
+      <Title />
       <ul className="flex flex-col gap-1">
         {steps.map((step) => (
           <li key={step} data-testid="unfinished-step" data-step={step}>

@@ -236,6 +236,28 @@ describe("what a duplicate leaves out and where it reads from", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["the saved version", false],
+    ["a sent body that leaves it out", true],
+  ])("a file keeps the source's alt text over its default, copied from %s", async (_from, sent) => {
+    const channel = await seedChannel(fx, ws, "connected", `dup-alt-${sent}`, "fixture_oauth");
+    const media = await plantMedia();
+    const own = { media_id: media, alt_text: "The source's words", crop: null };
+    const post = await makePost(user("editor"), ws, [
+      { ...variantOf(channel, "launch", [media]), media: [own] },
+    ]);
+    await sql("UPDATE app.media_assets SET alt_text = 'The default' WHERE id = $1", [media]);
+    const unsaid = { ...variantOf(channel, "launch", [media]), media: [{ media_id: media, crop: null }] };
+    const body = sent ? { draft: { variants: [unsaid] } } : {};
+    const copy = (await dataOf(await duplicate(user("editor"), post, body))) as { id: string };
+    const stored = await sql(
+      `SELECT m.alt_text FROM app.post_media AS m
+         JOIN app.post_variants AS v ON v.id = m.variant_id WHERE v.post_id = $1`,
+      [copy.id],
+    );
+    expect(stored).toEqual([{ alt_text: "The source's words" }]);
+  });
+
   it("the composer's body is what is copied when it is sent, and the saved version when it is not", async () => {
     const channel = await seedChannel(fx, ws, "connected", "dup-c5", "fixture_oauth");
     const post = await makePost(user("editor"), ws, [variantOf(channel, "saved text")]);

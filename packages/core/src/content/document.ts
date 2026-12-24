@@ -32,6 +32,9 @@ const chars = (min: number, max: number) =>
     message: `${min} to ${max} characters of well-formed text with no U+0000`,
   });
 
+/** The text of a picture or video for people who cannot see it, on a use in a post and as a file's default. */
+export const altTextSchema = chars(0, 2000);
+
 const encoder = new TextEncoder();
 const textBytes = (text: string) => encoder.encode(text).length;
 // Postgres writes `, ` between members and `: ` after a key; the escapes inside strings are those of JSON.stringify.
@@ -133,7 +136,12 @@ const PARTS_DOCUMENTED = {
 };
 const mediumSchema = z.strictObject({
   media_id: z.guid(),
-  alt_text: chars(0, 2000).nullable(),
+  alt_text: altTextSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Left out, a file already on that variant keeps its text and a file new to it copies the file's default text; null means no text.",
+    ),
   crop: withinBytes(jsonObject, 1024, { type: "object" }).nullable().meta(OBJECT_OR_NULL),
 });
 // A name or password before the host reads as another site's address.

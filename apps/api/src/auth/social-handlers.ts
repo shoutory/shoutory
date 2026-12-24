@@ -165,12 +165,12 @@ async function finishSignIn(ctx: Ctx, provider: SocialId, cell: SocialCell, cook
     if (cell.linked) await audit(ctx, "auth.social_link", created.userId, "social", provider);
     const earlier = (await ctx.auth.resolveSession(ctx.c.req.raw.headers))?.session;
     if (earlier && earlier.id !== created.id) await revokeSession(ctx.auth, earlier, earlier.id);
-    await ctx.auth.claimOwner(created.userId);
+    const known = await ctx.auth.knownBrowsers.remember(created.userId);
+    return sendTo(ctx, DONE_PATH, [...cookies, known]);
   } catch (error) {
     await revokeSession(ctx.auth, created, created.id);
     throw error;
   }
-  return sendTo(ctx, DONE_PATH, cookies);
 }
 
 async function finishLink(ctx: Ctx, provider: SocialId, cell: SocialCell, cookies: string[]) {

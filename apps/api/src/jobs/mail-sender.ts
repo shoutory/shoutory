@@ -15,8 +15,9 @@ export interface MailSenderOptions {
   readonly pool: AppPool;
   readonly keys: KeyProvider;
   readonly pepper: SealedSecret;
-  readonly smtpUrl: SealedSecret;
-  readonly from: string;
+  // Both absent on an instance with no mail server, and then nothing is sent.
+  readonly smtpUrl?: SealedSecret | undefined;
+  readonly from?: string | undefined;
   // Marketing mail is refused without a sender different from `from`.
   readonly marketingFrom?: string | undefined;
   // A worker may lack it, and then marketing mail is refused.
@@ -110,8 +111,13 @@ interface Envelope {
 
 // Marketing mail needs its own sender and an https unsubscribe URL (both List-Unsubscribe headers, RFC 8058); any gap
 // refuses it here, before an SMTP connection.
-function envelopeOf(options: MailSenderOptions, template: MailTemplate, recipient: string): Envelope {
-  const { from, marketingFrom, publicOrigin, pepper } = options;
+function envelopeOf(
+  options: MailSenderOptions,
+  from: string,
+  template: MailTemplate,
+  recipient: string,
+): Envelope {
+  const { marketingFrom, publicOrigin, pepper } = options;
   if (template.class === "transactional") return { from };
   if (!marketingFrom) throw new MarketingRefused("no_marketing_sender");
   if (addressOf(marketingFrom) === addressOf(from)) throw new MarketingRefused("same_sender");
@@ -143,11 +149,38 @@ function logFailure(logger: Logger, row: Claimed, error: unknown): void {
   );
 }
 
+interface MailServer {
+  readonly from: string;
+  transport(): Transporter;
+  close(): void;
+}
+
+function mailServer({ smtpUrl, from }: MailSenderOptions): MailServer | undefined {
+  if (smtpUrl === undefined || from === undefined) return undefined;
+  let transport: Transporter | undefined;
+  return {
+    from,
+    transport: () => {
+      const url = smtpUrl.expose();
+      // A plain smtp: URL must upgrade with STARTTLS; `?requireTLS=false` in the URL opts out (it wins over this).
+      transport ??= createTransport({
+        url,
+        requireTLS: new URL(url).protocol === "smtp:",
+        connectionTimeout: CONNECT_TIMEOUT_MS,
+        greetingTimeout: CONNECT_TIMEOUT_MS,
+        socketTimeout: SOCKET_TIMEOUT_MS,
+      });
+      return transport;
+    },
+    close: () => transport?.close(),
+  };
+}
+
 interface Sending {
   readonly options: MailSenderOptions;
   readonly templates: Readonly<Record<string, MailTemplate>>;
   readonly sendTimeoutMs: number;
-  transport(): Transporter;
+  readonly server: MailServer | undefined;
 }
 
 interface Brand {
@@ -200,11 +233,11 @@ function refusedSender(error: unknown): boolean {
   return code === "EENVELOPE" && command === "MAIL FROM" && SENDER_REFUSALS.includes(responseCode);
 }
 
-async function send(ctx: Sending, row: Claimed): Promise<void> {
+async function send(ctx: Sending, server: MailServer, row: Claimed): Promise<void> {
   const found = ctx.templates[row.template];
   if (!found) throw new Error("the mail template is not registered");
   // The guard runs before the link is opened: a refused mail never touches the sealed link or the network.
-  const envelope = envelopeOf(ctx.options, found, row.recipient);
+  const envelope = envelopeOf(ctx.options, server.from, found, row.recipient);
   const link = found.sealedLink ? openLink(row, ctx.options.keys) : "";
   const locale = mailLocale(row.locale);
   const { subject, text } = found.render(locale, link, row.vars);
@@ -224,7 +257,7 @@ async function send(ctx: Sending, row: Claimed): Promise<void> {
   };
   const started = Date.now();
   const transmit = (from: Envelope["from"], budgetMs: number) =>
-    within(ctx.transport().sendMail({ ...envelope, from, ...message }), budgetMs);
+    within(server.transport().sendMail({ ...envelope, from, ...message }), budgetMs);
   const { sender_address: address, sender_name: name } = brand ?? { sender_address: null, sender_name: null };
   if (address === null) return void (await transmit(envelope.from, ctx.sendTimeoutMs));
   try {
@@ -242,16 +275,26 @@ async function send(ctx: Sending, row: Claimed): Promise<void> {
   }
 }
 
+// With no mail server the row is tried as often as any other, so mail set up meanwhile sends it; the log says why once.
+async function attempt(ctx: Sending, row: Claimed): Promise<boolean> {
+  const { logger } = ctx.options;
+  if (ctx.server === undefined) {
+    if (row.attempts === 1) logger.warn({ event: "mail_not_set", id: row.id }, "no mail server is set");
+    return false;
+  }
+  try {
+    await send(ctx, ctx.server, row);
+    return true;
+  } catch (error) {
+    logFailure(logger, row, error);
+    return false;
+  }
+}
+
 // The link is opened only inside send, once per attempt, and the mark erases it.
 async function deliver(ctx: Sending, row: Claimed): Promise<boolean> {
   const { pool, logger } = ctx.options;
-  let ok = true;
-  try {
-    await send(ctx, row);
-  } catch (error) {
-    ok = false;
-    logFailure(logger, row, error);
-  }
+  const ok = await attempt(ctx, row);
   const marked = await withSystem(pool, "mail_sender", (tx) =>
     tx.query<{ ok: boolean }>("SELECT app.email_outbox_mark($1, $2, $3) AS ok", [row.id, row.attempts, ok]),
   );
@@ -265,24 +308,8 @@ async function deliver(ctx: Sending, row: Claimed): Promise<boolean> {
 export function createMailSender(options: MailSenderOptions): MailSender {
   const { pool, logger, batch = DEFAULT_BATCH, now = Date.now } = options;
   const { sendTimeoutMs = DEFAULT_SEND_TIMEOUT_MS } = options;
-  let transport: Transporter | undefined;
-  const ctx: Sending = {
-    options,
-    templates: options.templates ?? TEMPLATES,
-    sendTimeoutMs,
-    transport: () => {
-      const url = options.smtpUrl.expose();
-      // A plain smtp: URL must upgrade with STARTTLS; `?requireTLS=false` in the URL opts out (it wins over this).
-      transport ??= createTransport({
-        url,
-        requireTLS: new URL(url).protocol === "smtp:",
-        connectionTimeout: CONNECT_TIMEOUT_MS,
-        greetingTimeout: CONNECT_TIMEOUT_MS,
-        socketTimeout: SOCKET_TIMEOUT_MS,
-      });
-      return transport;
-    },
-  };
+  const templates = options.templates ?? TEMPLATES;
+  const ctx: Sending = { options, templates, sendTimeoutMs, server: mailServer(options) };
   let stopped = false;
 
   async function tick(): Promise<number> {
@@ -311,7 +338,7 @@ export function createMailSender(options: MailSenderOptions): MailSender {
     async stop() {
       stopped = true;
       await loop.stop();
-      transport?.close();
+      ctx.server?.close();
     },
   };
 }

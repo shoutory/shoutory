@@ -75,7 +75,7 @@ export function ResetPage() {
         </SubmitButton>
       </Form>
       {reset.failure ? (
-        <ErrorPanel focusOnMount error={reset.failure} {...authCopy("reset", reset.failure)} />
+        <ErrorPanel focusOnMount operator error={reset.failure} {...authCopy("reset", reset.failure)} />
       ) : null}
     </AuthFrame>
   );

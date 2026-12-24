@@ -9,6 +9,7 @@ import {
   PASSWORD,
   PEPPER,
   SECRET,
+  signedInWhileOpen,
   startFixture,
   tokenOf,
   totpAt,
@@ -507,7 +508,7 @@ describe("magic link: the mail queue and a closed instance", () => {
   it("a closed instance gives an unknown address the same answer as a known one", async () => {
     const closed = await startFixture({ signupOpen: false });
     try {
-      await closed.signedIn("magic-closed-1@example.test");
+      await signedInWhileOpen(closed, "magic-closed-1@example.test");
       const answers = [];
       for (const email of ["magic-closed-1@example.test", "magic-closed-2@example.test"]) {
         const answer = await closed.request(REQUEST, { body: { email } });

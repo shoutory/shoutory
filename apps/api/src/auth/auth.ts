@@ -35,6 +35,7 @@ import type { RouteAuth } from "../routes/define-route.js";
 import { keyDigest } from "./api-key.js";
 import { OAUTH_STATE_COOKIE, SESSION_COOKIE, TWO_FACTOR_COOKIE } from "./cookie.js";
 import { createPasswordGuard, type PasswordGuard } from "./hibp.js";
+import { createKnownBrowsers, type KnownBrowsers } from "./known-browser.js";
 import { boundTokenDigest, linkSecondFactor, MAGIC_LINK_SECONDS } from "./magic-link.js";
 import { cimdOptions } from "./oauth-provider/cimd.js";
 import { digestDeviceCodes } from "./oauth-provider/device-code-store.js";
@@ -91,7 +92,9 @@ export interface AuthOptions {
   readonly pepper: SealedSecret;
   readonly keys: KeyProvider;
   readonly db: AuthDb;
-  /** The `shoutory_auth` role: throttle buckets, the owner claim and the mail queue. */
+  /** `false` on an instance with no mail server; absent, mail is set up. */
+  readonly mailConfigured?: boolean;
+  /** The `shoutory_auth` role: throttle buckets, the admin link and the mail queue. */
   readonly pool: AppPool;
   /** The `shoutory_app` role: a user reads their own re-check mark through it. */
   readonly appPool: AppPool;
@@ -119,7 +122,10 @@ export interface AuthService extends RouteAuth {
   /** The audit rows of a client that registers itself with no session. */
   readonly registrationAudit: RegistrationAudit;
   readonly mail: MailDeps;
+  /** Whether a queued mail can ever leave. Every path that only mail can finish asks first. */
+  readonly mailConfigured: boolean;
   readonly stepUp: StepUp;
+  readonly knownBrowsers: KnownBrowsers;
   readonly passwords: PasswordGuard;
   /** The operator's Google and GitHub credentials, cached for a short time. */
   readonly social: SocialCredentials;
@@ -127,8 +133,6 @@ export interface AuthService extends RouteAuth {
   readonly socialAccounts: SocialAccounts;
   /** What a company sign-in reaches the outside with. */
   readonly sso: SsoRuntime;
-  /** The first verified user becomes instance owner; the call is idempotent. */
-  claimOwner(userId: string): Promise<void>;
   signupGate(email: string): Promise<boolean>;
   /**
    * The sign-up answer is the same open or closed, so a caller cannot learn which addresses exist; the mail goes
@@ -206,7 +210,6 @@ const ADVANCED = {
 
 interface Effects {
   queue(mail: QueuedMail): Promise<void>;
-  claimOwner(userId: string): Promise<void>;
   setLocale(userId: string, locale: MailLocale): Promise<void>;
   localeOf(userId: string): Promise<MailLocale>;
 }
@@ -235,7 +238,7 @@ const pageLinkOn =
   (path: string, token?: string): string =>
     `${publicOrigin}${path}${token ? `#token=${token}` : ""}`;
 
-function mailOptions({ queue, claimOwner }: Effects, publicOrigin: string) {
+function mailOptions({ queue }: Effects, publicOrigin: string) {
   const pageLink = pageLinkOn(publicOrigin);
   return {
     emailAndPassword: {
@@ -274,8 +277,6 @@ function mailOptions({ queue, claimOwner }: Effects, publicOrigin: string) {
           locale: requestLocale(request?.headers),
           link: pageLink("/auth/verify", token),
         }),
-      // Runs after the committed update and never on a replay; sign-in claims again if this call fails.
-      afterEmailVerification: async (user: { id: string }) => claimOwner(user.id),
     },
   };
 }
@@ -444,9 +445,6 @@ const effectsOf = (options: AuthOptions, deps: MailDeps): Effects => ({
   queue: async (mail) => {
     await enqueueMail(options.pool, { workspaceId: null, vars: {}, ...mail }, deps);
   },
-  claimOwner: async (userId) => {
-    await options.pool.query("SELECT app.instance_admin_claim($1)", [userId]);
-  },
   setLocale: async (userId, locale) => {
     await options.pool.query("SELECT app.user_locale_set($1, $2)", [userId, locale]);
   },
@@ -537,7 +535,9 @@ export function createAuth(options: AuthOptions): AuthService {
     publicOrigin: options.publicOrigin,
     throttle,
     mail: deps,
+    mailConfigured: options.mailConfigured ?? true,
     stepUp,
+    knownBrowsers: createKnownBrowsers(options.pool, options.pepper),
     passwords: createPasswordGuard(options),
     social,
     logger: options.logger,
@@ -558,7 +558,6 @@ export function createAuth(options: AuthOptions): AuthService {
     spendPortalRead: async (address) => {
       await throttle.spendIp("portal_read", address);
     },
-    claimOwner: effects.claimOwner,
     signupGate,
     ...notices(effects, `${options.publicOrigin}/auth/sign-in`),
     notifyAccountSecurity: accountSecurity(effects),

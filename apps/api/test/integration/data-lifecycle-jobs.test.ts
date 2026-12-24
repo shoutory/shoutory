@@ -324,8 +324,20 @@ describe("an erasure removes the person's objects before their rows and records 
     await put(`exports/users/${user.id}/abc/data.json`);
     await put("users/someone-else/avatar.webp");
     const before = await ledgerIds();
+    // A change of the sign-in address the person asked for and never confirmed.
+    await fx.admin((a) =>
+      a.query(
+        `INSERT INTO auth.verification (identifier, value, expires_at)
+         VALUES ('email-change:' || $1::text, '{}', now() + interval '1 hour')`,
+        [user.id],
+      ),
+    );
     expect(await runErasures({ pool: worker(), storage: store.storage, now: new Date() })).toBe(1);
     expect(await userExists(user.id)).toBe(false);
+    const pending = await fx.admin((a) =>
+      a.query("SELECT 1 FROM auth.verification WHERE identifier = 'email-change:' || $1::text", [user.id]),
+    );
+    expect(pending.rowCount).toBe(0);
     expect(await keysUnder(`users/${user.id}/`)).toEqual([]);
     expect(await keysUnder(`exports/users/${user.id}/`)).toEqual([]);
     expect(await keysUnder("users/someone-else/")).toEqual(["users/someone-else/avatar.webp"]);

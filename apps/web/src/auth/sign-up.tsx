@@ -1,36 +1,89 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Form } from "react-aria-components";
 import { Link } from "react-router";
 import { z } from "zod";
-import { ApiError, request } from "../http/client";
+import { request } from "../http/client";
 import { Banner } from "../ui/banner";
 import { ErrorPanel } from "../ui/error-panel";
+import { LoadingStatus } from "../ui/loading-status";
 import { TextField } from "../ui/text-field";
+import { AdminCommand } from "./admin-command";
 import { authCopy } from "./auth-copy";
 import { AuthFrame, SubmitButton, useAction } from "./auth-frame";
+import { useInstanceMode } from "./instance-mode";
 import { NewPasswordField, useNewPassword } from "./new-password";
 
-const mode = z.object({ open: z.boolean() });
 // The answer is alike for a new, a known and a closed address, so only its shape is checked.
 const created = z.object({ user: z.object({ emailVerified: z.boolean() }) });
 
-// A failed read is a normal answer: the form stays, the server decides.
-function useInvitationOnly(): boolean {
-  const [closed, setClosed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    request(mode, "/api/v1/instance/signup").then(
-      (answer) => current && setClosed(!answer.open),
-      (error: unknown) => {
-        if (!(error instanceof ApiError)) throw error;
-      },
+// A password account is confirmed by a mailed link, so without mail the form could never finish.
+function NoMail() {
+  return (
+    <section className="flex flex-col gap-3" data-testid="sign-up-no-mail">
+      <p>
+        <Trans id="auth.sign_up.no_mail">
+          Signing up with a password needs mail, and mail is not set up on this server. Ask the person who
+          runs it to set up mail.
+        </Trans>
+      </p>
+      <Link to="/sign-in" className="text-link underline">
+        <Trans id="system.sign_in.title">Sign in</Trans>
+      </Link>
+    </section>
+  );
+}
+
+// An installation with no admin takes no sign-up, so the form would promise what cannot happen.
+function NoAdmin() {
+  return (
+    <section className="flex flex-col gap-3" data-testid="sign-up-no-admin">
+      <p>
+        <Trans id="auth.sign_up.no_admin">
+          This installation has no admin yet, so nobody can sign up. Run this on the server and open the link
+          it prints:
+        </Trans>
+      </p>
+      <AdminCommand />
+    </section>
+  );
+}
+
+function SignUpStep({ sent, onSent }: { sent: boolean; onSent: () => void }) {
+  const { open, admin, mail, waiting } = useInstanceMode();
+  if (sent) {
+    return (
+      <>
+        <p role="status" data-testid="sign-up-sent">
+          <Trans id="auth.sign_up.sent">
+            Check your email. If this address can sign up, we sent a link to confirm it.
+          </Trans>
+        </p>
+        <Link to="/sign-in" className="text-link underline">
+          <Trans id="system.sign_in.title">Sign in</Trans>
+        </Link>
+      </>
     );
-    return () => {
-      current = false;
-    };
-  }, []);
-  return closed;
+  }
+  // A form shown before the answer could be taken away while it is filled in.
+  if (waiting) {
+    return <LoadingStatus shape="form" label={<Trans id="system.loading">Loading</Trans>} />;
+  }
+  if (!admin) return <NoAdmin />;
+  if (!mail) return <NoMail />;
+  return (
+    <>
+      {open ? null : (
+        <Banner tone="info" announce={false}>
+          <Trans id="auth.sign_up.closed">
+            This installation is invitation-only. If you were invited, use the address the invitation was sent
+            to.
+          </Trans>
+        </Banner>
+      )}
+      <SignUpForm onSent={onSent} />
+    </>
+  );
 }
 
 function SignUpForm({ onSent }: { onSent: () => void }) {
@@ -96,37 +149,13 @@ function SignUpForm({ onSent }: { onSent: () => void }) {
 }
 
 export function SignUpPage() {
-  const closed = useInvitationOnly();
   const [sent, setSent] = useState(false);
   return (
     <AuthFrame
       title={<Trans id="auth.sign_up.title">Create your account</Trans>}
       step={sent ? "sent" : "form"}
     >
-      {sent ? (
-        <>
-          <p role="status" data-testid="sign-up-sent">
-            <Trans id="auth.sign_up.sent">
-              Check your email. If this address can sign up, we sent a link to confirm it.
-            </Trans>
-          </p>
-          <Link to="/sign-in" className="text-link underline">
-            <Trans id="system.sign_in.title">Sign in</Trans>
-          </Link>
-        </>
-      ) : (
-        <>
-          {closed ? (
-            <Banner tone="info" announce={false}>
-              <Trans id="auth.sign_up.closed">
-                This installation is invitation-only. If you were invited, use the address the invitation was
-                sent to.
-              </Trans>
-            </Banner>
-          ) : null}
-          <SignUpForm onSent={() => setSent(true)} />
-        </>
-      )}
+      <SignUpStep sent={sent} onSent={() => setSent(true)} />
     </AuthFrame>
   );
 }

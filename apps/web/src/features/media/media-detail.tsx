@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
+import { Checkbox } from "react-aria-components";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
@@ -8,6 +9,7 @@ import { type ApiError, request } from "../../http/client";
 import { formatNumber } from "../../i18n/i18n";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { ErrorPanel } from "../../ui/error-panel";
@@ -32,7 +34,8 @@ import {
   UNKNOWN_REASON,
   UNKNOWN_STATE,
 } from "./media";
-import { type EditHandlers, MediaActions } from "./media-edit";
+import { DefaultAlt } from "./media-alt";
+import { type EditHandlers, MediaActions, useSend } from "./media-edit";
 import { KindIcon } from "./media-library";
 
 type DetailState =
@@ -178,8 +181,31 @@ function useFit(base: string, onNotReady: () => boolean) {
   return { state, loadMore, checkAgain: () => setAttempt((now) => now + 1) };
 }
 
-function Preview({ medium, ws }: { medium: Detail; ws: string }) {
+// The stripped copy plays; `#t=0.1` makes the browser draw its own first frame as the poster.
+function Player({ medium, base, onBroken }: { medium: Detail; base: string; onBroken: () => void }) {
+  const { t } = useLingui();
+  const name = medium.file_name;
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: an uploaded file has no captions to offer.
+    <video
+      data-testid="detail-video"
+      src={`${base}/derivatives/stripped#t=0.1`}
+      controls
+      preload="metadata"
+      aria-label={t({ id: "media.detail.player", message: `Video ${name}` })}
+      width={medium.width ?? 16}
+      height={medium.height ?? 9}
+      onError={onBroken}
+      className="h-auto max-h-[70vh] w-full max-w-md rounded-md bg-surface-2"
+    />
+  );
+}
+
+function Preview({ medium, ws, base }: { medium: Detail; ws: string; base: string }) {
   const [broken, setBroken] = useState(false);
+  const playable = medium.state === "ready" && medium.derivatives.stripped === "ready";
+  if (kindOf(medium.mime) === "video" && playable && !broken)
+    return <Player medium={medium} base={base} onBroken={() => setBroken(true)} />;
   return (
     <div className="flex aspect-video w-full max-w-md items-center justify-center overflow-hidden rounded-md bg-surface-2">
       {hasThumb(medium) && !broken ? (
@@ -194,6 +220,71 @@ function Preview({ medium, ws }: { medium: Detail; ws: string }) {
         <KindIcon kind={kindOf(medium.mime)} testId="detail-icon" />
       )}
     </div>
+  );
+}
+
+// A file that no post uses is cleaned up after this long, unless it is kept.
+const UNUSED_DAYS = 30;
+
+// The box shows what the server last said: it moves only when the change is saved.
+function Keep({ medium, base, handlers }: { medium: Detail; base: string; handlers: EditHandlers }) {
+  const { t } = useLingui();
+  const days = formatNumber(UNUSED_DAYS, useFormatPrefs());
+  const save = useSend({
+    send: (keep: boolean) => request(detailSchema, base, { method: "PATCH", body: { in_library: keep } }),
+    done: handlers.onSaved,
+    settle: (error) => {
+      if (error.status === 404) handlers.onGone();
+      return error.status === 404;
+    },
+    lost: t({ id: "media.keep.failed.what", message: "We could not change whether this file is kept" }),
+  });
+  return (
+    <div className="flex flex-col items-start gap-2" aria-busy={save.busy}>
+      <Checkbox
+        data-testid="media-keep"
+        isSelected={medium.in_library}
+        isReadOnly={save.busy}
+        onChange={save.run}
+        className="group flex min-h-6 pointer-coarse:min-h-11 items-center gap-3 outline-none"
+      >
+        <Box />
+        <Trans id="media.keep.label">Keep this file</Trans>
+      </Checkbox>
+      <p data-testid="media-keep-note" className="text-sm text-text-muted">
+        <Trans id="media.keep.note">
+          A file that no post uses is removed after {days} days unless you keep it.
+        </Trans>
+      </p>
+      {save.failure ? (
+        <ErrorPanel
+          focusOnMount
+          error={save.failure}
+          what={<Trans id="media.keep.failed.what">We could not change whether this file is kept</Trans>}
+          meaning={<Trans id="media.failed.meaning">Nothing was changed. Try again.</Trans>}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function Download({ medium, base }: { medium: Detail; base: string }) {
+  const name = medium.file_name;
+  if (medium.state === "pending_upload") return null;
+  return (
+    <a
+      data-testid="media-download"
+      href={`${base}/original`}
+      download={name}
+      className="inline-flex min-h-6 pointer-coarse:min-h-11 items-center self-start wrap-anywhere text-link underline"
+    >
+      {/* One flex item: as separate ones, the space between the words and the name is dropped. */}
+      <span>
+        <Trans id="media.detail.download">
+          Download <DirText>{name}</DirText>
+        </Trans>
+      </span>
+    </a>
   );
 }
 
@@ -453,7 +544,19 @@ function Body({ medium, read, ws, base, handlers, notReady }: BodyProps) {
       </h1>
       <StateLine medium={medium} />
       <MediaActions medium={medium} base={base} handlers={handlers} />
-      <Preview key={medium.derivatives.thumb ?? "none"} medium={medium} ws={ws} />
+      <Preview
+        key={`${medium.derivatives.thumb}:${medium.derivatives.stripped}`}
+        medium={medium}
+        ws={ws}
+        base={base}
+      />
+      <Download medium={medium} base={base} />
+      {medium.actions.includes("edit") && medium.state !== "rejected" ? (
+        <Keep medium={medium} base={base} handlers={handlers} />
+      ) : null}
+      {kindOf(medium.mime) === "image" ? (
+        <DefaultAlt medium={medium} base={base} handlers={handlers} />
+      ) : null}
       <Facts medium={medium} />
       <Copies medium={medium} />
       {medium.state === "ready" ? <ReadyFit key={read} base={base} ws={ws} notReady={notReady} /> : null}

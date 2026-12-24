@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type HeadStore, headStore } from "../support/audit-seed.js";
+import { makeInstanceAdmin } from "../support/instance-admin.js";
 import {
   addOrganizationMember,
   addWorkspaceMember,
@@ -10,7 +11,7 @@ import {
 import { type Fixture, startFixture } from "./auth/harness.js";
 
 // Each action that needs a recent step-up is called by its path and method with a step-up that is eleven minutes old:
-// the answer is 403 step_up_required and the audit log gains nothing. The first user of the instance is its admin.
+// the answer is 403 step_up_required and the audit log gains nothing.
 type User = { id: string; cookie: string };
 interface Call {
   readonly method: string;
@@ -143,6 +144,7 @@ beforeAll(async () => {
     },
   });
   instanceAdmin = await signedUser(fx, "step-up-contract-admin");
+  await fx.admin((a) => makeInstanceAdmin(a, instanceAdmin.id));
   [wsOwner, orgOwner] = await Promise.all([
     signedUser(fx, "step-up-contract-ws"),
     signedUser(fx, "step-up-contract-org"),

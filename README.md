@@ -6,6 +6,36 @@ twice and an unclear outcome is never reported as success.
 
 This repository is the open core, licensed under AGPL-3.0-only.
 
+## Quick start
+
+You need Docker with Compose 2.24 or later, and Git. These lines are for Linux and a shell such as bash:
+
+```sh
+git clone https://github.com/shoutory/shoutory.git
+cd shoutory
+docker build -f docker/Dockerfile --build-arg SHOUTORY_RELEASE_CHANNEL=stable -t shoutory .
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -w /work shoutory init http://localhost:3000
+echo SHOUTORY_IMAGE=shoutory >> docker/.env
+docker compose -f docker/compose.yml up -d --wait
+docker compose -f docker/compose.yml run --rm shoutory admin link
+```
+
+Open the link the last line prints within an hour, and set your name, address and password. That account is the admin of
+this installation; running the last line again with `--email <address>` is how an admin who lost the password gets back in.
+
+- `init` writes `docker/.env` and `docker/keys.env` with new random passwords and keys. Keep a safe copy of
+  `keys.env`: the stored secrets cannot be read without it. It never overwrites either file.
+- Open the app with Chrome, Edge or Firefox on the same computer. Safari, and any other computer, need HTTPS: put a
+  reverse proxy with TLS in front, give `init` that address, and see [Self-hosting](#self-hosting).
+- A database volume left from an earlier try keeps its old passwords, which the new files do not match. When there is
+  nothing to keep, `docker compose -f docker/compose.yml down --volumes` removes it.
+- Without a mail server, password sign-up, invitations and the other mail actions say that mail is not set up; set
+  `SHOUTORY_SMTP_URL` and `SHOUTORY_MAIL_FROM` in `docker/.env` and run the `up` line again to turn them on.
+- A hosting panel with a console inside the app's container, and no Compose, runs the command as
+  `/nodejs/bin/node /app/apps/api/dist/main.js admin link`.
+
+The rest of this page is for people who work on the code, and the reference for running it.
+
 ## Requirements
 
 - Node.js 26.13.1 (see `.nvmrc`)
@@ -162,8 +192,8 @@ requires `TZ=UTC`.
 | `SHOUTORY_AUDIT_SIGNING_KEY`, `SHOUTORY_AUDIT_SIGNING_KEY_ID`               | Optional, no default. The Ed25519 key that signs each closed audit day: base64 of a PKCS#8 DER key, with its id (1-32 characters from `a-z`, `0-9` and `-`). The start refuses a key of the wrong size, an all-zero key, or one that repeats the pepper, the session secret or a key-encryption key. Without it audit days stay "unsigned" |
 | `SHOUTORY_AUDIT_PUBLIC_KEY_<ID>`                                            | A public key that audit heads are verified against: base64 of an SPKI DER key, the id in uppercase with `-` as `_`. The signing key's own public half is always known; keep the public keys of retired signing keys here so old days still verify |
 | `SHOUTORY_SESSION_SECRET`                                                   | The session and two-factor secret: at least 32 bytes                                                                                                                                                                                                   |
-| `SHOUTORY_SMTP_URL`                                                         | The mail server, `smtp://` (STARTTLS required; add `?requireTLS=false` for a loopback relay with no TLS) or `smtps://`, with its credentials                                                                                                           |
-| `SHOUTORY_MAIL_FROM`                                                        | The sender of transactional mail (`user@domain` or `Name <user@domain>`); required for the `worker` and `all` roles                                                                                                                                    |
+| `SHOUTORY_SMTP_URL`                                                         | The mail server, `smtp://` (STARTTLS required; add `?requireTLS=false` for a loopback relay with no TLS) or `smtps://`, with its credentials; set it and `SHOUTORY_MAIL_FROM` together or neither                                                      |
+| `SHOUTORY_MAIL_FROM`                                                        | The sender of transactional mail (`user@domain` or `Name <user@domain>`); set it with `SHOUTORY_SMTP_URL` or not at all                                                                                                                                |
 | `SHOUTORY_MAIL_MARKETING_FROM`                                              | The sender of marketing mail; optional, and it must differ from `SHOUTORY_MAIL_FROM`: marketing mail is refused without it                                                                                                                             |
 | `SHOUTORY_MAIL_DKIM_SELECTOR`                                               | The DKIM selector `shoutory mail check` looks up; required for an organization's own sender address to verify                                                                                                                                          |
 | `SHOUTORY_RELEASE_CHANNEL`                                                  | The release channel of this build, `stable` (default), `beta` or `nightly`; the image sets it, and the admin screen shows it                                                                                                                           |
@@ -251,6 +281,11 @@ aws s3api put-bucket-lifecycle-configuration --bucket <bucket> --lifecycle-confi
 
 `shoutory storage check` reads the bucket's rules (it never writes one) and warns when none does this.
 
+In the app, the Media screen lists the library by date, name or size, takes uploads (a file sent there is kept), plays
+videos and sets a picture's default alt text, which a new post that adds the picture copies. A workspace that shares with
+clients sets its colours and logo under Client branding; the logo is a PNG or JPEG of at most 256 KiB and 1024 pixels on
+each side.
+
 A member who may edit the library, or a key or app with `drafts:create`, can also import one image or video by URL: `POST /api/v1/workspaces/{workspace_id}/media/import`
 with `{ "url": "https://…", "file_name": "optional" }` answers `201 { id }`. The server fetches the URL itself, through the
 same network policy as every outbound request: https on port 443 only, no user name or password in the URL, no private,
@@ -269,7 +304,8 @@ most 2 at once and answers 429 with `Retry-After` beyond that (with several inst
 Keys and apps hold at most one of the two, so a program cannot keep a person from importing.
 
 A member who may edit posts can import up to 500 posts from one CSV file (`PUT …/imports`, `GET …/imports/template.csv` for the
-columns; its example row names the first connected channel of the workspace for a caller who may view channels). Besides the text and the time, a row may carry `link` (kept at the end of the text), `title`, `alt_text`,
+columns; its example row names the first connected channel of the workspace for a caller who may view channels). Besides the text and the time, a row may carry `link` (kept at the end of the text), `title`, `alt_text`
+(left empty, each file takes its default from the library),
 `first_comment` and `media_urls`: up to ten public links, fetched by the `worker` role under the same network policy as a
 media import, at most once each, and 2 GiB for the whole file. `POST …/imports/{id}/validate` only starts the work; the job
 then moves from `fetching` to `validated` (a fetch that has not ended after two hours ends with `media_fetch_failed` on the
@@ -425,10 +461,14 @@ in `SHOUTORY_EGRESS_ALLOW_CIDRS`; a cloud instance never allows one.
 
 ### Mail
 
-A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Marketing mail is a
-separate class on its own sender and carries one-click unsubscribe headers; no marketing mail exists yet. `shoutory mail
-check` reads the sending domain of `SHOUTORY_MAIL_FROM` and prints whether its SPF, DMARC and DKIM records are present; a
-missing record is advice and the command still exits 0. What each record is and how to read it with `dig`:
+A `worker` or `all` process sends the queued mail over `SHOUTORY_SMTP_URL` from `SHOUTORY_MAIL_FROM`. Both are optional
+and go together: the app refuses to start with one of them alone. With neither, it starts and sends nothing: a queued mail
+is retried like any failed send and then ends `failed`, with one `mail_not_set` line in the log, so mail set up before the
+last try still goes out.
+
+Marketing mail is a separate class on its own sender and carries one-click unsubscribe headers; no marketing mail exists
+yet. `shoutory mail check` reads the sending domain of `SHOUTORY_MAIL_FROM` and prints whether its SPF, DMARC and DKIM
+records are present; a missing record is advice and the command still exits 0. What each record is and how to read it with `dig`:
 [docs/self-host/mail-authentication.md](docs/self-host/mail-authentication.md).
 
 Every mail goes out as text and as HTML. The HTML of each template in each language is built from `@react-email/components` at

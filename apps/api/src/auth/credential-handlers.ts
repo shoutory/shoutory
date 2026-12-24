@@ -1,4 +1,5 @@
 import { Refusal } from "../errors/refusal.js";
+import { requireMail } from "../mail/configured.js";
 import type { AccountSecurityEvent } from "../mail/templates.js";
 import { liveSessionCookie } from "./cookie.js";
 import { audit, type Ctx, forward, type Handler, pass, respond, sessionAfter, text } from "./forward.js";
@@ -68,12 +69,15 @@ const backupCodesChange = guarded(async (ctx) => {
   return answer;
 });
 
+// A code that signed the person in makes the browser known.
+async function afterLiveCode(ctx: Ctx, userId: string, hadSession: boolean, cookies: string[]) {
+  if (!hadSession) cookies.push(await ctx.auth.knownBrowsers.remember(userId));
+}
+
 /**
- * A code of the second factor. With no live session it is a sign-in: it completes the challenge and claims the owner
- * place. With a live session the library lets that session win over a leftover challenge cookie, so the code (a TOTP
- * or a backup code) only proves identity again. Either way the audit row comes first, then the step-up record: a
- * backup-code sign-in records `backup_code` as a TOTP sign-in records `totp`, so a person without the device can still
- * step up.
+ * A code of the second factor. With no live session it completes a sign-in. With one, the library lets the session win
+ * over a leftover challenge cookie, so the code only proves identity again. The audit row comes before the step-up
+ * record, and a backup code records `backup_code`, so a person without the device can still step up.
  */
 const secondFactorCode =
   (method: "totp" | "backup_code"): Handler =>
@@ -88,7 +92,7 @@ const secondFactorCode =
       await noteFactorUse(ctx, method, before, session);
       await audit(ctx, hadSession ? "auth.step_up" : "auth.sign_in", session.userId, method);
       await ctx.auth.stepUp.record(session, method);
-      if (liveSessionCookie(cookies)) await ctx.auth.claimOwner(session.userId);
+      if (liveSessionCookie(cookies)) await afterLiveCode(ctx, session.userId, hadSession, cookies);
     }
     return respond(ctx.c, data, cookies);
   };
@@ -135,15 +139,23 @@ async function finishCompanySignIn(ctx: Ctx, session: AuthSession, pending: Pend
   if (pending.settling.decision?.outcome === "link") await audit(ctx, "auth.sso_link", session.userId, "sso");
 }
 
+/** The answer of a password write also makes this browser known again, as the write forgot every browser. */
+async function remembered(ctx: Ctx, answer: Response, userId: string): Promise<Response> {
+  answer.headers.append("set-cookie", await ctx.auth.knownBrowsers.remember(userId));
+  return answer;
+}
+
 const changePassword = guarded(async (ctx) => {
   const outcome = await ctx.auth.passwords.screen(text(ctx, "newPassword"));
   const answer = await pass(ctx);
-  await ctx.auth.passwords.settle(ctx.c.get("session").userId, outcome);
-  return answer;
+  const { userId } = ctx.c.get("session");
+  await ctx.auth.passwords.settle(userId, outcome);
+  return remembered(ctx, answer, userId);
 });
 
 /** One answer for a known and an unknown email: both spend the same buckets and the library answers alike. */
 const requestReset: Handler = async (ctx) => {
+  requireMail(ctx.auth);
   await ctx.auth.throttle.spend("password_reset", text(ctx, "email").toLowerCase());
   await ctx.auth.throttle.spendIp("password_reset", ctx.ip);
   return pass(ctx);
@@ -166,7 +178,7 @@ const resetPassword: Handler = async (ctx) => {
   await ctx.auth.passwords.settle(token.value, outcome);
   // A completed recovery unlocks the address, as the sign-in bucket's lockout would otherwise outlast it.
   if (user) await ctx.auth.throttle.refundAccount(user.email);
-  return answer;
+  return user ? remembered(ctx, answer, user.id) : answer;
 };
 
 export const CREDENTIAL_HANDLERS: Readonly<Record<string, Handler>> = {

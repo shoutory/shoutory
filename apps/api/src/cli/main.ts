@@ -1,7 +1,9 @@
 import type { LoadedRing } from "../keys/loader.js";
 import { collectSecrets, createScrubber } from "../logging/scrub.js";
 import type { Composition } from "../main.js";
+import { adminLinkCommand } from "./admin-link.js";
 import { auditVerifyCommand } from "./audit-verify.js";
+import { initCommand } from "./init.js";
 import { mailCheckCommand } from "./mail-check.js";
 import { migrateCommand } from "./migrate.js";
 import { restoreCommand } from "./restore.js";
@@ -15,7 +17,7 @@ export interface CliIo {
 }
 
 const USAGE =
-  "usage: shoutory <command>; commands: migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD]";
+  "usage: shoutory <command>; commands: init <origin>, admin link [--email <address>], migrate, restore, mail check, storage check, secrets check, secrets reseal, audit verify [YYYY-MM-DD]";
 
 type Command = (
   env: NodeJS.ProcessEnv,
@@ -40,17 +42,31 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map([
   ["restore", restoreCommand],
 ]);
 
+function adminLink(args: readonly string[]): Command | undefined {
+  if (args.length === 0) return (env, io) => adminLinkCommand(env, io, undefined);
+  const [flag, address] = args;
+  return args.length === 2 && flag === "--email"
+    ? (env, io) => adminLinkCommand(env, io, address)
+    : undefined;
+}
+
+// The commands with an argument of their own; each checks it itself. `init` writes under the folder it runs in.
+function withArgument(argv: readonly string[]): Command | undefined {
+  const [first = "", second = ""] = argv;
+  if (first === "audit" && second === "verify")
+    return (env, io) => auditVerifyCommand(env, io, argv.slice(2));
+  if (first === "init" && argv.length === 2) return (_env, io) => initCommand(second, process.cwd(), io);
+  if (first === "admin" && second === "link") return adminLink(argv.slice(2));
+  return undefined;
+}
+
 export async function run(
   argv: readonly string[],
   env: NodeJS.ProcessEnv,
   io: CliIo,
   composition?: Composition,
 ): Promise<number> {
-  // `audit verify` is the one command with an argument of its own (a day); it checks that argument itself.
-  const withDay = argv[0] === "audit" && argv[1] === "verify";
-  const command = withDay
-    ? (e: NodeJS.ProcessEnv, i: CliIo) => auditVerifyCommand(e, i, argv.slice(2))
-    : COMMANDS.get(argv.join(" "));
+  const command = withArgument(argv) ?? COMMANDS.get(argv.join(" "));
   if (!command) {
     io.stderr(USAGE);
     return 2;

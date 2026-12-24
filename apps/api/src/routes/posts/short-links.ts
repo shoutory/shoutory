@@ -254,7 +254,7 @@ async function shortenedVersion(
   if (shorts.size === 0) return plan.version;
   const args = [scope.workspaceId, plan.draft, input.providers, input.now()] as const;
   const plain = await resolveDraft(tx, ...args);
-  const short = await resolveDraft(tx, ...args, shorts);
+  const short = await resolveDraft(tx, ...args, { shortUrls: shorts });
   const stored = await storedHash(tx, scope, input.postId, plan.version);
   if (short.hash.equals(plain.hash) || (stored !== undefined && short.hash.equals(stored)))
     return plan.version;

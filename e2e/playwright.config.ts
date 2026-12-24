@@ -28,6 +28,8 @@ const FOUNDER_JOURNEYS = [
   "data-lifecycle-journey.spec.ts",
   "developers-journey.spec.ts",
   "device-journey.spec.ts",
+  "email-change-journey.spec.ts",
+  "library-journey.spec.ts",
   "upload-journey.spec.ts",
   "links-journey.spec.ts",
   "magic-link-journey.spec.ts",
@@ -93,8 +95,8 @@ if (RESTORE_RUN && !process.env.TEST_WORKER_INDEX && !selectsRestore) {
   throw new Error("SHOUTORY_E2E_RESTORE=true runs only the restore drill: add --project restore");
 }
 
-// The first journey creates the founder, since sign-up closes after the first administrator; every other spec runs
-// after it, as that founder, one at a time because they share the stack.
+// The first journey creates the founder with the admin link, since sign-up stays closed until there is an
+// administrator; every other spec runs after it, as that founder, one at a time because they share the stack.
 const FULL = [
   JOURNEY,
   {

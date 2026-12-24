@@ -12,6 +12,7 @@ import {
 } from "../../../../test/support/app";
 import { inboxPage, inboxRow, REQ, stubApprovalApi } from "../../../../test/support/approval-api";
 import { allById, byId, callsOf } from "../../../../test/support/composer-api";
+import { mouseDown, mouseUp } from "../../../../test/support/pointer";
 
 // The inbox: the waiting requests, the rows that cannot be approved in bulk and say why on the row, and the bulk approval
 // with its summary before and one line per request after.
@@ -60,6 +61,28 @@ describe("the waiting requests", () => {
     await settle();
     expect(router.state.location.pathname).toBe(`/w/w1/approvals/${REQ(1)}`);
   });
+
+  it.each([
+    ["nothing selected", [], 0],
+    ["another request selected", [1], 1],
+  ])(
+    "a mouse press on a post's link goes there once and selects nothing, %s",
+    async (_name, before, kept) => {
+      const { router } = await open([inboxRow(1), inboxRow(2)]);
+      await pick(...before);
+      const selected = () => rows().filter((row) => box(row).checked).length;
+      const words = (rows()[0] as HTMLElement).querySelector("a")?.firstElementChild as Element;
+      await mouseDown(words);
+      expect(selected()).toBe(kept);
+      await mouseUp(words);
+      await settle();
+      expect(router.state.location.pathname).toBe(`/w/w1/approvals/${REQ(1)}`);
+      // One step back is the inbox again: the press did not add the address twice.
+      await act(async () => router.navigate(-1));
+      await settle();
+      expect(router.state.location.pathname).toBe("/w/w1/approvals");
+    },
+  );
 
   it("writes the due time in the zone the person saved, not the zone of the run", async () => {
     localStorage.setItem("shoutory.zone", "Asia/Dubai");

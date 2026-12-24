@@ -18,6 +18,7 @@ import { listenLoopback } from "@shoutory/provider-sdk/loopback";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { z } from "zod";
 import { type Composition, main, type Started } from "../../src/main.js";
+import { plantAbsentAdmin } from "../support/instance-admin.js";
 
 vi.mock("@shoutory/provider-sdk/egress/policy", async (original) => {
   const actual = await original<typeof import("@shoutory/provider-sdk/egress/policy")>();
@@ -100,11 +101,19 @@ afterAll(async () => {
 
 // `worker` runs no HTTP, `all` runs HTTP and the worker in one process; both beat before the start returns.
 describe("process roles", () => {
-  it.each(["worker", "all"] as const)("role %s beats at once, and only `all` listens", async (role) => {
+  const NO_MAIL = { SHOUTORY_SMTP_URL: undefined, SHOUTORY_MAIL_FROM: undefined };
+
+  it.each([
+    ["worker", "a mail server", {}],
+    ["all", "a mail server", {}],
+    ["worker", "no mail server", NO_MAIL],
+    ["all", "no mail server", NO_MAIL],
+  ] as const)("role %s with %s beats at once, and only `all` listens", async (role, _mail, unset) => {
     const db = await cloneTemplate(testEnv, inject("shoutoryTemplate"));
     const sink = io();
     const port = await freePort();
-    const started = await main([], envFor(db, { SHOUTORY_ROLE: role, SHOUTORY_PORT: String(port) }), sink.io);
+    const env = { ...envFor(db, { SHOUTORY_ROLE: role, SHOUTORY_PORT: String(port) }), ...unset };
+    const started = await main([], env, sink.io);
     try {
       const beats = await withAdminClient(testEnv, db.name, (admin) =>
         admin.query("SELECT role FROM app.worker_heartbeats"),
@@ -112,6 +121,10 @@ describe("process roles", () => {
       expect(beats.rows).toEqual([{ role }]);
       expect("server" in started).toBe(role === "all");
       if (role === "worker") await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
+      else {
+        const mode = await (await fetch(`http://127.0.0.1:${port}/api/v1/instance/signup`)).json();
+        expect(mode).toMatchObject({ data: { mail: _mail === "a mail server" } });
+      }
     } finally {
       const running = "server" in started ? started.server : "worker" in started ? started.worker : undefined;
       await running?.close();
@@ -127,6 +140,11 @@ describe("process entry refusals", () => {
       "a missing public origin",
       (db: TestDatabase) => ({ ...envFor(db, {}), SHOUTORY_PUBLIC_ORIGIN: undefined }),
       "SHOUTORY_PUBLIC_ORIGIN",
+    ],
+    [
+      "a mail server with no sender",
+      (db: TestDatabase) => ({ ...envFor(db, {}), SHOUTORY_MAIL_FROM: undefined }),
+      "SHOUTORY_MAIL_FROM",
     ],
   ])(
     "main refuses %s before listening, names it and prints no secret value",
@@ -322,6 +340,7 @@ async function sessionOn(db: TestDatabase, base: string): Promise<string> {
   await withAdminClient(testEnv, db.name, (admin) =>
     admin.query("INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb)"),
   );
+  await withAdminClient(testEnv, db.name, plantAbsentAdmin);
   const up = await fetch(`${base}/api/auth/sign-up/email`, {
     method: "POST",
     headers: WEB,

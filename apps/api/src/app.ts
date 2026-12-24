@@ -96,6 +96,7 @@ import { registerShareLinks } from "./routes/share/links.js";
 import { registerShareOpen } from "./routes/share/open.js";
 import { registerShareMedia, registerSharePreview } from "./routes/share/preview.js";
 import { registerShareView } from "./routes/share/view.js";
+import { registerToday } from "./routes/today/today.js";
 import { registerUnsubscribe } from "./routes/unsubscribe.js";
 import { registerWebhookDeliveries } from "./routes/webhooks/deliveries.js";
 import { registerWebhookEndpoints } from "./routes/webhooks/endpoints.js";
@@ -431,6 +432,7 @@ export function createApp(options: AppOptions): App {
   const providers = channelRoutes?.check.providers ?? {};
   registerPlanningRoutes(app, providers, options, originPolicy);
   registerCalendar(app, providers, options);
+  registerToday(app, options.now ?? Date.now);
   registerBoard(app, providers, options);
   if (channelRoutes) registerConnect(app, options.auth, channelRoutes);
   if (channelRoutes) registerMentions(app, channelRoutes.check);
@@ -449,7 +451,7 @@ export function createApp(options: AppOptions): App {
   registerAudit(app, auditDeps(options));
   registerNotices(app);
   registerUnsubscribe(app, options.auth, options.pool);
-  registerInstance(app, options.pool, options.now ?? Date.now);
+  registerInstance(app, options.pool, options.now ?? Date.now, options.auth);
   registerAdminRoutes(app, options);
   registerStorageRoutes(app, providers, options);
   registerLast(app, options, shell);

@@ -84,7 +84,11 @@ describe("one media file", () => {
     ["a ready image", {}, "thumb"],
     ["an image named .MP4", { file_name: "clip.MP4" }, "thumb"],
     ["an image whose thumbnail is pending", { derivatives: { thumb: "pending" } }, "image"],
-    ["a video named .png", { mime: "video/mp4", file_name: "clip.png", duration_ms: 4000 }, "video"],
+    [
+      "a video named .png with no copy to play",
+      { mime: "video/mp4", file_name: "clip.png", duration_ms: 4000, derivatives: { thumb: "ready" } },
+      "video",
+    ],
   ])("%s gets its preview from the stored type, never the name", async (_name, change, look) => {
     const { host } = await visit({ medium: () => medium(change) });
     const thumb = byId(host, "detail-thumb") as HTMLImageElement | null;
@@ -164,6 +168,90 @@ describe("the size of one media file", () => {
   ])("%d bytes read %s", async (bytes, words) => {
     const { host } = await visit({ medium: () => medium({ byte_size: bytes }) });
     expect(byId(host, "fact-size")?.querySelector("dd")?.textContent).toBe(words);
+  });
+});
+
+describe("keeping a file", () => {
+  const editable = (change: Record<string, unknown> = {}) => medium({ actions: ["edit"], ...change });
+  const keep = (host: ParentNode) => byId(host, "media-keep")?.querySelector("input") ?? null;
+
+  it.each([
+    ["keeps an unkept file", false, true],
+    ["lets a kept file go", true, false],
+  ])("%s, and shows it only when the server has answered", async (_name, before, after) => {
+    const later = deferred();
+    const sent: unknown[] = [];
+    const { host } = await visit({
+      medium: () => editable({ in_library: before }),
+      mediaPatch: (_id, body) => {
+        sent.push(body);
+        return later.answer();
+      },
+    });
+    expect(keep(host)?.checked).toBe(before);
+    click(keep(host) as HTMLElement);
+    await settle();
+    expect(sent).toEqual([{ in_library: after }]);
+    expect(keep(host)?.checked).toBe(before);
+    later.release(editable({ in_library: after }));
+    await settle();
+    expect(keep(host)?.checked).toBe(after);
+  });
+
+  it.each(["en", "ar"] as const)(
+    "says in %s that an unkept unused file goes after 30 days",
+    async (locale) => {
+      const { host } = await visit({ medium: () => editable({ in_library: false }) }, locale);
+      expect(text(host, "media-keep-note")).toContain("30");
+      expect(ARABIC.test(text(host, "media-keep-note"))).toBe(locale === "ar");
+    },
+  );
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a Viewer, who may not edit", { actions: [] }],
+    ["a rejected file, which cannot be kept", { state: "rejected", reject_reason: "corrupt" }],
+  ])("is not offered to %s", async (_name, change) => {
+    const { host } = await visit({ medium: () => editable(change) });
+    expect(pageState(host)).toBe("ready");
+    expect(byId(host, "media-keep")).toBeNull();
+  });
+});
+
+describe("playing and downloading a file", () => {
+  const file = `/api/v1/workspaces/${CONNECT_WS}/media/${ID}`;
+  const video = (change: Record<string, unknown> = {}) =>
+    medium({ mime: "video/mp4", duration_ms: 4000, derivatives: { stripped: "ready" }, ...change });
+
+  it("plays a video from its stripped copy, with the first frame as the poster", async () => {
+    const { host } = await visit({ medium: () => video() });
+    const player = byId(host, "detail-video");
+    expect(player?.tagName).toBe("VIDEO");
+    expect(player?.getAttribute("src")).toBe(`${file}/derivatives/stripped#t=0.1`);
+    expect(player?.hasAttribute("controls")).toBe(true);
+    expect(player?.getAttribute("preload")).toBe("metadata");
+  });
+
+  it.each<[string, () => Response]>([
+    ["a video whose copy is not ready", () => video({ derivatives: { stripped: "pending" } })],
+    ["an image", () => medium()],
+  ])("has no player for %s", async (_name, answer) => {
+    const { host } = await visit({ medium: answer });
+    expect(pageState(host)).toBe("ready");
+    expect(byId(host, "detail-video")).toBeNull();
+  });
+
+  it.each<[string, () => Response]>([
+    ["a video", () => video()],
+    ["an image, for a Viewer too", () => medium({ actions: [] })],
+  ])("offers the original of %s for download", async (_name, answer) => {
+    const { host } = await visit({ medium: answer });
+    expect(byId(host, "media-download")?.getAttribute("href")).toBe(`${file}/original`);
+  });
+
+  it("offers no download before the file has arrived", async () => {
+    const { host } = await visit({ medium: () => medium({ state: "pending_upload", derivatives: {} }) });
+    expect(pageState(host)).toBe("ready");
+    expect(byId(host, "media-download")).toBeNull();
   });
 });
 

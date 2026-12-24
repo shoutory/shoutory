@@ -97,7 +97,8 @@ describe("withAdvisoryLock on a connection the server ends", () => {
   });
 });
 
-describe.each<["channel" | "maintenance", number]>([
+describe.each<["channel" | "maintenance" | "instance_admins", number]>([
+  ["instance_admins", 4],
   ["channel", 2],
   ["maintenance", 3],
 ])("withAdvisoryLock %s class", (lockClass, classId) => {

@@ -21,6 +21,10 @@ vi.mock("@shoutory/provider-sdk/egress/policy", async (original) => {
   return { ...actual, createOperatorPolicy: vi.fn(actual.createOperatorPolicy) };
 });
 
+// Replaced, so that no row can write into the folder the tests run in.
+const init = vi.hoisted(() => vi.fn(async () => 0));
+vi.mock("./init.js", () => ({ initCommand: init }));
+
 // The real command stays in place; one row makes it throw so the assertion is on `run`'s own output.
 vi.mock("./migrate.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./migrate.js")>();
@@ -47,16 +51,21 @@ function io() {
 }
 
 describe("shoutory command entry", () => {
-  it.each([[[]], [["nonsense"]], [["secrets"]], [["secrets", "rotate"]], [["migrate", "now"]]])(
-    "an unknown or missing command (%j) writes one usage line and returns 2",
-    async (argv) => {
-      const sink = io();
-      expect(await run(argv, {}, sink.io)).toBe(2);
-      expect(sink.err).toHaveLength(1);
-      expect(sink.err[0]).toContain("migrate");
-      expect(sink.out).toEqual([]);
-    },
-  );
+  it.each([
+    [[]],
+    [["nonsense"]],
+    [["secrets"]],
+    [["secrets", "rotate"]],
+    [["migrate", "now"]],
+    [["init"]],
+    [["init", "a", "b"]],
+  ])("an unknown or missing command (%j) writes one usage line and returns 2", async (argv) => {
+    const sink = io();
+    expect(await run(argv, {}, sink.io)).toBe(2);
+    expect(sink.err).toHaveLength(1);
+    expect(sink.err[0]).toContain("migrate");
+    expect(sink.out).toEqual([]);
+  });
 
   it.each([["secrets check"], ["secrets reseal"]])(
     "%s reaches its command: with no worker URL it reports that variable and fails",
@@ -66,6 +75,12 @@ describe("shoutory command entry", () => {
       expect(sink.err.join("\n")).toContain("SHOUTORY_DATABASE_URL_WORKER");
     },
   );
+
+  it("init reaches its command with the origin and the folder it runs in", async () => {
+    const sink = io();
+    expect(await run(["init", "https://shoutory.example.test"], {}, sink.io)).toBe(0);
+    expect(init).toHaveBeenCalledWith("https://shoutory.example.test", process.cwd(), sink.io);
+  });
 
   it("migrate reaches migrateCommand: with no owner URL it reports that variable and fails", async () => {
     const sink = io();

@@ -529,8 +529,8 @@ $$;
 ALTER FUNCTION app.media_upload_link_take(link_hmac bytea) OWNER TO shoutory_definer;
 
 -- add_tags are merged after the row lock, the tags the asset has first and 32 at most. The answer is true when the
--- asset now has a tag it did not have.
-CREATE FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[] DEFAULT NULL::text[]) RETURNS boolean
+-- asset now has a tag it did not have. An alt_text left null is not changed; an empty one clears it.
+CREATE FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[] DEFAULT NULL::text[], alt_text text DEFAULT NULL::text) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -558,6 +558,7 @@ BEGIN
   END IF;
   UPDATE app.media_assets AS a SET file_name = coalesce(media_set_metadata.file_name, a.file_name),
       tags = kept, in_library = coalesce(media_set_metadata.in_library, a.in_library),
+      alt_text = CASE WHEN media_set_metadata.alt_text IS NULL THEN a.alt_text ELSE nullif(media_set_metadata.alt_text, '') END,
       unreferenced_since = CASE WHEN media_set_metadata.in_library THEN NULL ELSE a.unreferenced_since END
     WHERE a.workspace_id = media_set_metadata.workspace_id AND a.id = media_set_metadata.asset_id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -565,7 +566,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]) OWNER TO shoutory_definer;
+ALTER FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[], alt_text text) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.media_set_multipart(workspace_id uuid, asset_id uuid, upload_id text, digest bytea, byte_size bigint) RETURNS text
     LANGUAGE plpgsql SECURITY DEFINER
@@ -668,6 +669,8 @@ CREATE TABLE app.media_assets (
     deleted_at timestamp with time zone,
     object_removed_at timestamp with time zone,
     unreferenced_since timestamp with time zone,
+    alt_text text,
+    CONSTRAINT media_assets_alt_text_check CHECK ((char_length(alt_text) <= 2000)),
     CONSTRAINT media_assets_byte_size_check CHECK ((byte_size > 0)),
     CONSTRAINT media_assets_codec_facts_check CHECK ((octet_length((codec_facts)::text) <= 16384)),
     CONSTRAINT media_assets_duration_ms_check CHECK ((duration_ms > 0)),
@@ -886,8 +889,8 @@ GRANT ALL ON FUNCTION app.media_object_removed(workspace_id uuid, asset_id uuid)
 REVOKE ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_register(workspace_id uuid, file_name text, mime text, source text, source_ref text, multipart_upload_id text, part_size integer, declared_size bigint, workspace_max_bytes bigint) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[], alt_text text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.media_set_metadata(workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[], alt_text text) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.media_upload_link_set(workspace_id uuid, asset_id uuid, link_hmac bytea) TO shoutory_app;
@@ -944,6 +947,8 @@ GRANT UPDATE(deleted_at) ON TABLE app.media_assets TO shoutory_definer;
 GRANT UPDATE(object_removed_at) ON TABLE app.media_assets TO shoutory_definer;
 
 GRANT UPDATE(unreferenced_since) ON TABLE app.media_assets TO shoutory_definer;
+
+GRANT UPDATE(alt_text) ON TABLE app.media_assets TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.media_derivatives TO shoutory_app;
 GRANT SELECT ON TABLE app.media_derivatives TO shoutory_worker;

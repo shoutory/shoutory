@@ -1,4 +1,5 @@
 import type { AuthorizedScope } from "@shoutory/core/authz/scope";
+import { altTextSchema } from "@shoutory/core/content";
 import { isImageType, isVideoType } from "@shoutory/core/media";
 import type { StorageDriver } from "@shoutory/core/storage";
 import type { TenantTx } from "@shoutory/db/context";
@@ -8,6 +9,8 @@ import { Refusal } from "../../errors/refusal.js";
 import { type App, defineRoute } from "../define-route.js";
 import { boundSearch, foldedMatch, pageAnswer, pageQuery, printable, searchText } from "../input.js";
 import { channelFit, type Providers, readyMediaOf } from "../posts/resolve.js";
+import { CURSOR_MAX, cursorAfter, orderOf, SORTS, startOf } from "./library-order.js";
+import { rangedAnswer } from "./range.js";
 import {
   assetOf,
   BASE,
@@ -21,12 +24,15 @@ import {
 
 // An allowlist of columns: the storage key, the uploader, the codec facts and the deletion stamp are never answered.
 const ANSWER = `a.id, a.file_name, a.mime, a.byte_size::float8 AS byte_size, a.width, a.height, a.duration_ms,
-  encode(a.sha256, 'hex') AS sha256, a.state, a.reject_reason, a.in_library, a.tags, a.source, a.created_at,
+  encode(a.sha256, 'hex') AS sha256, a.state, a.reject_reason, a.in_library, a.tags, a.alt_text, a.source,
+  a.created_at,
   (SELECT coalesce(jsonb_object_agg(d.profile, d.state), '{}') FROM app.media_derivatives AS d
     WHERE d.workspace_id = a.workspace_id AND d.media_id = a.id) AS derivatives`;
 
 const listQuery = z.strictObject({
   ...pageQuery.shape,
+  cursor: z.string().max(CURSOR_MAX).optional(),
+  sort: z.enum(SORTS).optional(),
   q: searchText(255).optional(),
   type: z.enum(["image", "video"]).optional(),
   state: z.enum(["pending_upload", "uploaded", "scanning", "processing", "ready", "rejected"]).optional(),
@@ -41,6 +47,8 @@ const metadataBody = z
     tags: z.array(printable(64)).max(32).optional(),
     add_tags: z.array(printable(64)).max(32).optional(),
     in_library: z.boolean().optional(),
+    // The file's default; null clears it.
+    alt_text: altTextSchema.nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, { message: "nothing to change" });
 
@@ -49,25 +57,30 @@ export const servedProfile = z.union([z.enum(["thumb", "stripped"]), z.string().
 const derivativeParams = z.strictObject({ ...mediaParams.shape, profile: servedProfile });
 
 export async function list(tx: TenantTx, workspaceId: string, query: z.infer<typeof listQuery>) {
-  await boundSearch(tx, query.q);
+  const sort = query.sort ?? "newest";
+  const order = orderOf(sort);
+  const start = startOf(sort, query.cursor);
+  // An order by a value no index holds reads every row of the workspace, so it is bounded in time like a search.
+  await boundSearch(tx, query.q ?? (order.value ? sort : undefined));
   const found = await tx.query(
     `SELECT ${ANSWER} FROM app.media_assets AS a
-     WHERE a.workspace_id = $1 AND a.state <> 'deleted' AND ($2::uuid IS NULL OR a.id < $2::uuid)
+     WHERE a.workspace_id = $1 AND a.state <> 'deleted' AND ($2::uuid IS NULL OR ${order.after})
        AND ${foldedMatch("$3", "app.search_fold(a.file_name)")}
        AND ($4::text IS NULL OR a.mime LIKE $4 || '/%')
        AND ($5::text IS NULL OR a.state = $5)
        AND ($6::text IS NULL OR $6 = ANY (a.tags))
        AND ($7::boolean IS NULL OR a.in_library = $7)
-     ORDER BY a.id DESC LIMIT $8`,
+     ORDER BY ${order.by} LIMIT $8`,
     [
       workspaceId,
-      query.cursor ?? null,
+      start.id,
       query.q ?? null,
       query.type ?? null,
       query.state ?? null,
       query.tag ?? null,
       query.in_library === undefined ? null : query.in_library === "true",
       query.limit,
+      ...(order.value ? [start.value] : []),
     ],
   );
   return found.rows;
@@ -95,6 +108,7 @@ const mediumOutput = z.object({
   reject_reason: z.string().nullable(),
   in_library: z.boolean(),
   tags: z.array(z.string()),
+  alt_text: z.string().nullable().describe("The default text a new use of the file copies."),
   source: z.enum(["upload", "url_import", "ai", "editor"]),
   created_at: z.date(),
   derivatives: z.object({ thumb: z.string().optional(), stripped: z.string().optional() }),
@@ -130,7 +144,9 @@ function registerList(app: App): void {
           actions: actionsOf(scope, row.state),
         })),
       );
-      return pageAnswer(c, rows, query.limit);
+      const last = rows.length === query.limit ? rows.at(-1) : undefined;
+      const next = last ? cursorAfter(query.sort ?? "newest", last) : null;
+      return c.json({ data: rows, meta: { next_cursor: next } }, 200);
     },
   });
   defineRoute(app, {
@@ -166,7 +182,7 @@ function registerDerivative(app: App, storage: StorageDriver): void {
     policy: "session",
     access: VIEW_SPLIT,
     params: derivativeParams,
-    handler: async ({ scoped, params }) => {
+    handler: async ({ c, scoped, params }) => {
       const found = await scoped(false, (tx, scope) =>
         tx.query<Derivative>(
           `SELECT d.object_key, encode(d.sha256, 'hex') AS sha256, d.byte_size::float8 AS byte_size, a.mime
@@ -179,17 +195,18 @@ function registerDerivative(app: App, storage: StorageDriver): void {
       );
       const derivative = found.rows[0];
       if (!derivative) throw new Refusal("not_found", "derivative not ready");
-      const body = await storage.get(derivative.object_key);
-      if (body === null) throw new Refusal("not_found", "derivative object is missing");
-      return new Response(body, {
-        status: 200,
+      const answer = await rangedAnswer(c.req.raw, {
+        size: derivative.byte_size,
+        sha256: derivative.sha256,
         headers: {
           "content-type": typeOf(params.profile, derivative.mime),
           "x-content-type-options": "nosniff",
-          etag: `"${derivative.sha256}"`,
           "cache-control": "private, no-cache",
         },
+        open: (range) => storage.get(derivative.object_key, range),
       });
+      if (answer === null) throw new Refusal("not_found", "derivative object is missing");
+      return answer;
     },
   });
 }
@@ -206,7 +223,7 @@ function registerChanges(app: App): void {
       scoped(true, async (tx, scope) => {
         const set = await callDefiner<{ added: boolean }>(
           tx,
-          "SELECT app.media_set_metadata($1, $2, $3, $4, $5, $6) AS added",
+          "SELECT app.media_set_metadata($1, $2, $3, $4, $5, $6, $7) AS added",
           [
             scope.workspaceId,
             params.media_id,
@@ -214,6 +231,8 @@ function registerChanges(app: App): void {
             body.tags ?? null,
             body.in_library ?? null,
             body.add_tags ?? null,
+            // The definer keeps the text on null and clears it on an empty string.
+            body.alt_text === undefined ? null : (body.alt_text ?? ""),
           ],
         );
         return { ...(await one(tx, scope, params.media_id)), tags_added: set.added };

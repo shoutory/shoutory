@@ -24,6 +24,7 @@ import {
   machine,
   refillBuckets,
   registerFounder,
+  registerPerson,
   session,
 } from "../baseline/api-latency.mjs";
 import { DAY_MS, plantSql } from "../calendar-kit.mjs";
@@ -243,7 +244,7 @@ async function seedBase(run, world) {
 async function helperPerson(name = "measure helper") {
   const founder = session.cookies;
   try {
-    await registerFounder(name);
+    await registerPerson(name);
     return session.cookies;
   } finally {
     session.cookies = founder;
@@ -288,7 +289,7 @@ async function setup(run, world, suite) {
 
   const founder = await registerFounder("measure owner");
   world.signIn = founder.signIn;
-  // Once an instance has an admin, a new address may sign up only when invited or when the instance setting is on; the
+  // A new address may sign up only when invited or when the instance setting is on; the
   // helper person and the web phase's account sign up without an invitation. The route that sets it needs a step-up.
   await world.client.query(
     "INSERT INTO app.instance_settings (key, value) VALUES ('signup_enabled', 'true'::jsonb) ON CONFLICT DO NOTHING",
@@ -495,7 +496,7 @@ async function webPhase(run, world, { deadline }) {
     throw new Error("the slow-page self-test failed, so the web numbers cannot be trusted");
   const { SCREENS, setPreferences } = await import("../../e2e/support/screens.ts");
   const account = await uiAccount("measure");
-  // The first person to verify an address on the instance is its admin, and that is the API founder made in the setup; this
+  // The instance's admin is the API founder made in the setup; this
   // account is a second person, so every admin page would answer not found. The admin screens are measured as an admin.
   await world.client.query(
     `INSERT INTO app.instance_admins (user_id, granted_by)

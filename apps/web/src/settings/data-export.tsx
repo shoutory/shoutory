@@ -138,13 +138,13 @@ function RequestButton({ workspace, onRequested }: { workspace: string; onReques
   );
 }
 
-function ExportList({ workspace, rows, refresh }: { workspace: string; rows: Row[]; refresh: () => void }) {
+function ExportList({ workspace, rows, poll }: { workspace: string; rows: Row[]; poll: () => void }) {
   const waiting = rows.some((row) => row.state === "queued" || row.state === "generating");
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(refresh, POLL_MS);
+    const timer = setInterval(poll, POLL_MS);
     return () => clearInterval(timer);
-  }, [waiting, refresh]);
+  }, [waiting, poll]);
   if (rows.length === 0)
     return (
       <EmptyState kind="cleared" title={<Trans id="data_export.none">No exports yet</Trans>}>
@@ -187,7 +187,7 @@ export function DataExportPage() {
           </p>
           <RequestButton workspace={ws} onRequested={load.reload} />
           <Listed state={load.state} reload={load.reload} shape="table">
-            {(rows) => <ExportList workspace={ws} rows={rows} refresh={load.refresh} />}
+            {(rows) => <ExportList workspace={ws} rows={rows} poll={load.poll} />}
           </Listed>
         </section>
       ) : (

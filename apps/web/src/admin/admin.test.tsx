@@ -12,6 +12,7 @@ import {
   settle,
   stubApi,
 } from "../../test/support/app";
+import { stubHome } from "../../test/support/today";
 
 afterEach(closeApp);
 
@@ -25,7 +26,7 @@ describe("the Admin entry and frame", () => {
     ["a non-admin", NOT_ADMIN],
     ["a failed admin read", FAILED],
   ])("%s sees no Admin entry and no error page", async (_who, api) => {
-    stubApi(api);
+    stubHome(api);
     const { host } = await openApp("/w/w1");
     expect(host.querySelector('nav a[href="/admin"]')).toBeNull();
     expect(host.querySelector("nav")).not.toBeNull();

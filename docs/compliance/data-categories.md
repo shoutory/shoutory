@@ -49,6 +49,7 @@ for 30 days, with credential patterns removed.
 | `app.user_profiles` | `account` |
 | `app.session_step_ups` | `account` |
 | `app.instance_admins` | `account` |
+| `app.admin_links` | `account` |
 | `app.email_outbox` | `account` |
 | `app.notifications` | `tenancy` |
 | `app.email_suppressions` | `account` |

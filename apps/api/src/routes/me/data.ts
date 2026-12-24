@@ -1,4 +1,6 @@
 import type { StorageDriver } from "@shoutory/core/storage";
+import type { TenantTx } from "@shoutory/db/context";
+import { withAdvisoryLock } from "@shoutory/db/locks";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { Refusal } from "../../errors/refusal.js";
@@ -14,10 +16,8 @@ export interface MeDataDeps {
 
 const uuid = z.uuid().transform((id) => id.toLowerCase());
 const exportParams = z.strictObject({ export_id: uuid });
-const fileParams = z.strictObject({
-  export_id: uuid,
-  name: z.enum(["data.json", "avatar.webp"]),
-});
+const FILES = ["data.json", "avatar.webp"] as const;
+const fileParams = z.strictObject({ export_id: uuid, name: z.enum(FILES) });
 // The person says they mean it; the step-up has already proved who they are.
 const erasureBody = z.strictObject({ confirm: z.literal(true) });
 
@@ -39,6 +39,18 @@ const view = (row: ExportRow, now: Date) => ({
   created_at: row.created_at,
   expires_at: row.expires_at,
 });
+
+// The store is asked, not the account: the picture may have been set or removed since the export was built.
+async function heldFiles(storage: StorageDriver, row: ExportRow, now: Date): Promise<string[]> {
+  if (row.state !== "ready" || row.object_key === null || row.expires_at <= now) return [];
+  const held = await Promise.all(FILES.map((name) => storage.head(`${row.object_key}${name}`)));
+  return FILES.filter((_name, at) => held[at] !== null);
+}
+
+async function withFiles(deps: MeDataDeps, row: ExportRow) {
+  const now = new Date(deps.now());
+  return { ...view(row, now), files: await heldFiles(deps.storage, row, now) };
+}
 
 function registerExport(app: App, deps: MeDataDeps): void {
   defineRoute(app, {
@@ -62,6 +74,26 @@ function registerExport(app: App, deps: MeDataDeps): void {
   });
 }
 
+// The newest one, so that a screen loaded again finds the export it asked for. Row security leaves the caller's own.
+function registerNewestExport(app: App, deps: MeDataDeps): void {
+  defineRoute(app, {
+    method: "get",
+    path: "/api/v1/me/exports",
+    policy: "session",
+    access: "user",
+    handler: async ({ inUserTx }) => {
+      const newest = await inUserTx(async (tx) => {
+        const found = await tx.query<ExportRow>(
+          `SELECT id, state, reason, byte_size, object_key, created_at, expires_at
+           FROM app.data_export_jobs WHERE scope = 'user' ORDER BY created_at DESC, id DESC LIMIT 1`,
+        );
+        return found.rows[0];
+      });
+      return newest ? withFiles(deps, newest) : null;
+    },
+  });
+}
+
 function registerExportRead(app: App, deps: MeDataDeps): void {
   defineRoute(app, {
     method: "get",
@@ -69,16 +101,18 @@ function registerExportRead(app: App, deps: MeDataDeps): void {
     policy: "session",
     access: "user",
     params: exportParams,
-    handler: ({ params, inUserTx }) =>
-      inUserTx(async (tx) => {
+    handler: async ({ params, inUserTx }) => {
+      const row = await inUserTx(async (tx) => {
         const found = await tx.query<ExportRow>(
           `SELECT id, state, reason, byte_size, object_key, created_at, expires_at
            FROM app.data_export_jobs WHERE id = $1 AND scope = 'user'`,
           [params.export_id],
         );
-        if (!found.rows[0]) throw new Refusal("not_found", "no such export");
-        return view(found.rows[0], new Date(deps.now()));
-      }),
+        return found.rows[0];
+      });
+      if (!row) throw new Refusal("not_found", "no such export");
+      return withFiles(deps, row);
+    },
   });
 }
 
@@ -129,26 +163,32 @@ function registerErasure(app: App, deps: MeDataDeps): void {
       requireIdempotencyKey(c);
       return inUserTx(async (tx) => {
         const userId = c.get("session").userId;
-        const made = await callDefiner<{ id: string }>(
-          tx,
-          "SELECT app.request_erasure($1, $2, $3, $4, $5, $6) AS id",
-          [
+        const request = () =>
+          callDefiner<{ id: string }>(tx, "SELECT app.request_erasure($1, $2, $3, $4, $5, $6) AS id", [
             "user",
             userId,
             null,
             c.get("requestId"),
             deps.auth.ipHmac(clientAddress),
             deps.auth.subjectHmac(userId),
-          ],
-        );
+          ]);
+        const made = await oneAdminAtATime(tx, request);
         return { id: made.id, state: "queued" };
       });
     },
   });
 }
 
+// Admins who ask to be erased take turns, so two cannot each count the other and leave the instance with neither.
+async function oneAdminAtATime<T>(tx: TenantTx, request: () => Promise<T>): Promise<T> {
+  const found = await tx.query("SELECT app.instance_admin_check() AS admin");
+  const admin = (found.rows[0] as { admin?: boolean } | undefined)?.admin === true;
+  return admin ? withAdvisoryLock(tx, "instance_admins", request, "all") : request();
+}
+
 export function registerMeData(app: App, deps: MeDataDeps): void {
   registerExport(app, deps);
+  registerNewestExport(app, deps);
   registerExportRead(app, deps);
   registerExportFile(app, deps);
   registerErasure(app, deps);

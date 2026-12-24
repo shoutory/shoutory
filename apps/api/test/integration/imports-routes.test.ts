@@ -1077,16 +1077,81 @@ describe("a row with a set of files its channel does not take together", () => {
   });
 });
 
+const describeMedium = (id: string, text: string) =>
+  fx.admin((client) => client.query("UPDATE app.media_assets SET alt_text = $2 WHERE id = $1", [id, text]));
+
 describe("a row with alt text longer than its channel allows", () => {
-  it("is invalid and says it is the alt text", async () => {
-    const short = await seedChannel(fx, ws, "connected", "import-alt", "fixture_instance");
+  let short: string;
+  beforeAll(async () => {
+    short = await seedChannel(fx, ws, "connected", "import-alt", "fixture_instance");
     await seedLimits(fx, ws, short, { altTextLength: 5 });
-    const row = line({ channels: short, text: "ok", media_ids: await plantMedium("ready") });
-    const job = await staged(user("editor"), ws, `${HEADER},alt_text\n${row},too long`);
+  });
+
+  it.each([
+    ["written in the cell", "too long", null],
+    ["taken from the file for an empty cell", "", "too long"],
+  ])("is invalid and says it is the alt text, %s", async (_how, cell, described) => {
+    const media = await plantMedium("ready");
+    if (described !== null) await describeMedium(media, described);
+    const row = line({ channels: short, text: "ok", media_ids: media });
+    const job = await staged(user("editor"), ws, `${HEADER},alt_text\n${row},${cell}`);
     await validate(user("editor"), job);
     expect((await rowsOf(user("editor"), job, "?only=invalid"))[0]?.errors).toEqual([
       expect.objectContaining({ reason: "media_too_long", column: "media_ids" }),
     ]);
+  });
+
+  it("is told by validate when a draft leaves it out and the file's default is past the limit", async () => {
+    const media = await plantMedium("ready");
+    await describeMedium(media, "too long");
+    const variant = {
+      channel_id: short,
+      locale: null,
+      post_type: "image",
+      text: "ok",
+      parts: [],
+      settings: {},
+      media: [{ media_id: media, crop: null }],
+    };
+    const body = JSON.stringify({ draft: { variants: [variant] } });
+    const answered = await send(user("editor"), "POST", `${base(ws)}/posts/validate`, body, {
+      "content-type": "application/json",
+    });
+    expect(await dataOf(answered)).toMatchObject({
+      valid: false,
+      channels: [{ issues: [expect.objectContaining({ code: "too_long", field: "media" })] }],
+    });
+  });
+
+  it("fails that row alone when the file's default grows past the channel after the check", async () => {
+    const media = await plantMedium("ready");
+    await describeMedium(media, "door");
+    const row = line({ channels: short, text: "ok", media_ids: media });
+    const job = await staged(user("editor"), ws, file(row, line({ text: "other" })));
+    await validate(user("editor"), job);
+    await describeMedium(media, "too long");
+    const done = await commit(user("editor"), job);
+    expect(await dataOf(done)).toMatchObject({ state: "done", imported: 1, failed: 1 });
+    expect((await rowsOf(user("editor"), job))[0]).toMatchObject({ commit_error: "media_too_long" });
+  });
+});
+
+describe("the alt text of an imported row", () => {
+  it.each([
+    ["an empty cell takes the file's default", "", "A red door"],
+    ["a filled cell wins over the default", "Its own words", "Its own words"],
+  ])("%s", async (_name, cell, kept) => {
+    const media = await plantMedium("ready");
+    await fx.admin((client) =>
+      client.query("UPDATE app.media_assets SET alt_text = 'A red door' WHERE id = $1", [media]),
+    );
+    const job = await staged(user("editor"), ws, `${HEADER},alt_text\n${line({ media_ids: media })},${cell}`);
+    await validate(user("editor"), job);
+    expect((await commit(user("editor"), job)).status).toBe(200);
+    const stored = await fx.admin((client) =>
+      client.query("SELECT alt_text FROM app.post_media WHERE media_id = $1", [media]),
+    );
+    expect(stored.rows).toEqual([{ alt_text: kept }]);
   });
 });
 

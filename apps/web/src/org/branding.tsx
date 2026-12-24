@@ -1,7 +1,6 @@
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { brandFailures, HEX_COLOR } from "@shoutory/core/branding/contrast";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { useParams } from "react-router";
@@ -10,25 +9,33 @@ import { useLoad } from "../account/use-load";
 import { SubmitButton } from "../auth/auth-frame";
 import { LibraryDialog } from "../features/composer/library-dialog";
 import { type ApiError, request } from "../http/client";
-import { catalogOf, formatNumber, type Locale } from "../i18n/i18n";
+import { catalogOf, type Locale } from "../i18n/i18n";
 import { NotFoundPage } from "../pages/system-pages";
+import {
+  brandColours,
+  type ColourDraft,
+  ColourFields,
+  ContrastFailure,
+  colourDraftOf,
+  coloursOf,
+  contrastPairs,
+  LiveNotes,
+  NO_COLOURS,
+} from "../settings/brand-colours";
 import { changeCopy, Listed, useChange, useHeadingFocus } from "../settings/member-actions";
 import { type Organization, useShellData } from "../shell/shell-data";
 import { Banner } from "../ui/banner";
 import { BrandScope } from "../ui/brand";
 import { Button } from "../ui/button";
-import { ColourField } from "../ui/colour-field";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
-import { useFormatPrefs } from "../ui/localized";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
 
-const colourSet = z.object({ primary: z.string(), on_primary: z.string() });
 const config = z.object({
   product_name: z.string().nullable(),
-  colours: z.object({ light: colourSet, dark: colourSet }).nullable(),
+  colours: brandColours,
   logo: z.object({ workspace_id: z.string(), media_id: z.string() }).nullable(),
   sender: z
     .object({
@@ -50,12 +57,10 @@ const done = z.unknown();
 const path = (org: Organization, tail = "") => `/api/v1/organizations/${org.id}/branding${tail}`;
 // A TXT value or a record name has no space to break at.
 const BREAKS = "[overflow-wrap:anywhere]";
-const FIELDS = ["light_primary", "light_on_primary", "dark_primary", "dark_on_primary"] as const;
-type Field = (typeof FIELDS)[number];
 
 interface Draft {
   name: string;
-  colours: Record<Field, string>;
+  colours: ColourDraft;
   logo: { workspace_id: string; media_id: string; file_name: string | null } | null;
   address: string;
   sender: string;
@@ -63,12 +68,7 @@ interface Draft {
 
 const draftOf = (data: Config): Draft => ({
   name: data.product_name ?? "",
-  colours: {
-    light_primary: data.colours?.light.primary ?? "",
-    light_on_primary: data.colours?.light.on_primary ?? "",
-    dark_primary: data.colours?.dark.primary ?? "",
-    dark_on_primary: data.colours?.dark.on_primary ?? "",
-  },
+  colours: colourDraftOf(data.colours),
   logo: data.logo ? { ...data.logo, file_name: null } : null,
   address: data.sender?.address ?? "",
   sender: data.sender?.name ?? "",
@@ -76,94 +76,15 @@ const draftOf = (data: Config): Draft => ({
 
 const BLANK: Draft = {
   name: "",
-  colours: { light_primary: "", light_on_primary: "", dark_primary: "", dark_on_primary: "" },
+  colours: NO_COLOURS,
   logo: null,
   address: "",
   sender: "",
 };
 
-// The colours as the server takes them: all four or none; a half-filled set is a person's mistake, named before anything
-// is sent.
-type Parsed = { ok: true; colours: Config["colours"] } | { ok: false };
-function coloursOf(colours: Draft["colours"]): Parsed {
-  const filled = FIELDS.filter((field) => colours[field] !== "");
-  if (filled.length === 0) return { ok: true, colours: null };
-  if (filled.length < FIELDS.length || FIELDS.some((field) => !HEX_COLOR.test(colours[field]))) {
-    return { ok: false };
-  }
-  return {
-    ok: true,
-    colours: {
-      light: { primary: colours.light_primary, on_primary: colours.light_on_primary },
-      dark: { primary: colours.dark_primary, on_primary: colours.dark_on_primary },
-    },
-  };
-}
-
-// What the server refuses for colour is a pair of a theme: each is named in words with the ratio it has.
-const PAIRS = ["light:on_primary", "dark:on_primary", "light:focus_ring", "dark:focus_ring"] as const;
-type Pair = (typeof PAIRS)[number];
-const isPair = (pair: string): pair is Pair => PAIRS.some((known) => known === pair);
-
-function PairWords({ pair }: { pair: string }) {
-  if (!isPair(pair)) return <Trans id="org.branding.pair.other">A pair of colours</Trans>;
-  switch (pair) {
-    case "light:on_primary":
-      return (
-        <Trans id="org.branding.pair.light_on_primary">Text on the primary colour in the light theme</Trans>
-      );
-    case "dark:on_primary":
-      return (
-        <Trans id="org.branding.pair.dark_on_primary">Text on the primary colour in the dark theme</Trans>
-      );
-    case "light:focus_ring":
-      return <Trans id="org.branding.pair.light_focus">The focus ring in the light theme</Trans>;
-    case "dark:focus_ring":
-      return <Trans id="org.branding.pair.dark_focus">The focus ring in the dark theme</Trans>;
-  }
-}
-
-// The ratio is cut, not rounded, so a pair just below its minimum never reads as having reached it.
-function Ratio({ ratio, minimum }: { ratio: number; minimum: number }) {
-  const prefs = useFormatPrefs();
-  const options = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
-  const shown = formatNumber(Math.floor(ratio * 10) / 10, prefs, options);
-  const least = formatNumber(minimum, prefs, options);
-  return (
-    <Trans id="org.branding.ratio">
-      ({shown} / {least})
-    </Trans>
-  );
-}
-
-function contrastPairs(error: ApiError): string[] {
-  return error.details?.reason === "contrast" ? [...(error.lists?.pairs ?? [])].map(String) : [];
-}
-
 function BrandingFailure({ error }: { error: ApiError | null }) {
   if (error === null) return null;
-  const pairs = contrastPairs(error);
-  if (pairs.length > 0) {
-    return (
-      <ErrorPanel
-        focusOnMount
-        error={error}
-        what={<Trans id="org.branding.contrast.what">These colours are too faint to read</Trans>}
-        meaning={
-          <>
-            <Trans id="org.branding.contrast.meaning">
-              Choose colours with more contrast. Nothing was changed. Too faint:
-            </Trans>{" "}
-            {pairs.map((pair) => (
-              <span key={pair} className="block">
-                <PairWords pair={pair} />
-              </span>
-            ))}
-          </>
-        }
-      />
-    );
-  }
+  if (contrastPairs(error).length > 0) return <ContrastFailure error={error} />;
   if (error.code === "validation_failed") {
     return (
       <ErrorPanel
@@ -322,39 +243,6 @@ function PreviewCards({
   );
 }
 
-function ColourFields({ draft, set }: { draft: Draft; set: (next: Partial<Draft>) => void }) {
-  const { t } = useLingui();
-  const labels: Record<Field, string> = {
-    light_primary: t({ id: "org.branding.light_primary", message: "Primary colour, light theme" }),
-    light_on_primary: t({ id: "org.branding.light_on_primary", message: "Text on primary, light theme" }),
-    dark_primary: t({ id: "org.branding.dark_primary", message: "Primary colour, dark theme" }),
-    dark_on_primary: t({ id: "org.branding.dark_on_primary", message: "Text on primary, dark theme" }),
-  };
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {FIELDS.map((field) => (
-        <ColourField
-          key={field}
-          label={labels[field]}
-          name={field}
-          testId={`branding-${field}`}
-          placeholder={t({ id: "org.branding.ph.colour", message: "#1a73e8" })}
-          value={draft.colours[field]}
-          onChange={(value) => set({ colours: { ...draft.colours, [field]: value } })}
-          {...(draft.colours[field] !== "" && !HEX_COLOR.test(draft.colours[field])
-            ? {
-                errorMessage: t({
-                  id: "org.branding.hex_bad",
-                  message: "Use six lower-case hex digits after #, like #0b5fd1.",
-                }),
-              }
-            : {})}
-        />
-      ))}
-    </div>
-  );
-}
-
 function LogoField({
   org,
   draft,
@@ -505,44 +393,9 @@ function Fields({
         value={draft.name}
         onChange={(name) => set({ name })}
       />
-      <ColourFields draft={draft} set={set} />
+      <ColourFields value={draft.colours} onChange={(colours) => set({ colours })} />
       <SenderFields draft={draft} set={set} nameMissing={nameMissing} />
     </>
-  );
-}
-
-function ContrastNote({ colours }: { colours: Config["colours"] }) {
-  if (colours === null) return null;
-  const failures = brandFailures({
-    light: { primary: colours.light.primary, onPrimary: colours.light.on_primary },
-    dark: { primary: colours.dark.primary, onPrimary: colours.dark.on_primary },
-  });
-  if (failures.length === 0) return null;
-  return (
-    <Banner tone="attention" announce={false}>
-      <Trans id="org.branding.contrast.live">These colours are too faint and will be refused:</Trans>{" "}
-      {failures.map((f) => (
-        <span key={`${f.theme}:${f.pair}`} className="block">
-          <PairWords pair={`${f.theme}:${f.pair}`} /> <Ratio ratio={f.ratio} minimum={f.minimum} />
-        </span>
-      ))}
-    </Banner>
-  );
-}
-
-// One status region, on the page from the start, speaks what typing the colours finds: a region that appears with its
-// text is not reliably announced.
-function LiveNotes({ draft, colours }: { draft: Draft; colours: Config["colours"] }) {
-  const notHex = FIELDS.some((field) => draft.colours[field] !== "" && !HEX_COLOR.test(draft.colours[field]));
-  return (
-    <div role="status" data-testid="branding-live" className="flex flex-col gap-3">
-      {notHex ? (
-        <p className="sr-only">
-          <Trans id="org.branding.hex_bad">Use six lower-case hex digits after #, like #0b5fd1.</Trans>
-        </p>
-      ) : null}
-      <ContrastNote colours={colours} />
-    </div>
   );
 }
 
@@ -735,7 +588,7 @@ function BrandingForm({ org, data, reload }: { org: Organization; data: Config; 
       >
         <Fields draft={draft} set={set} nameMissing={tried && nameMissing} />
         <LogoField org={org} draft={draft} set={set} />
-        <LiveNotes draft={draft} colours={colours} />
+        <LiveNotes draft={draft.colours} colours={colours} />
         {invalid ? (
           <Banner tone="danger">
             <Trans id="org.branding.colours_incomplete">

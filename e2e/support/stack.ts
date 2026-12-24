@@ -259,6 +259,15 @@ function dockerOutput(args: string[], maxBuffer = LOG_BUFFER_BYTES): { stdout: s
   return result;
 }
 
+/** The link `shoutory admin link` prints in the app's container, as the operator reads it. */
+export function printedAdminLink(container = containerOf("shoutory")): string {
+  const command = ["/nodejs/bin/node", "/app/apps/api/dist/main.js", "admin", "link"];
+  const printed = dockerOutput(["exec", container, ...command]).stdout.split("\n");
+  const link = printed.find((line) => line.startsWith(APP_ORIGIN));
+  if (!link) throw new Error("`admin link` printed no link");
+  return link.trim();
+}
+
 // Names of the stack's own services never reach the sidecar. Nothing is filtered out here: an unexpected name is for
 // the caller to see.
 export function lookedUpNames(): string[] {

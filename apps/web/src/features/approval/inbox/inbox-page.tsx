@@ -11,6 +11,7 @@ import {
   Cell,
   Checkbox,
   Column,
+  Pressable,
   Row,
   type Selection,
   Table,
@@ -125,11 +126,16 @@ function PostCell({ ws, item, why }: { ws: string; item: InboxItem; why: Why | n
       <div className="flex items-center gap-3">
         <Thumb ws={ws} item={item} />
         <div className="flex min-w-0 flex-col">
-          <Link to={`/w/${ws}/approvals/${item.request_id}`} className="text-link underline">
-            <DirText>
-              {item.preview === "" ? t({ id: "approval.inbox.no_text", message: "(no text)" }) : item.preview}
-            </DirText>
-          </Link>
+          {/* The press stays on the link: with a selection, the row around it would select as well. */}
+          <Pressable>
+            <Link to={`/w/${ws}/approvals/${item.request_id}`} className="text-link underline">
+              <DirText>
+                {item.preview === ""
+                  ? t({ id: "approval.inbox.no_text", message: "(no text)" })
+                  : item.preview}
+              </DirText>
+            </Link>
+          </Pressable>
           <span className="text-sm text-text-muted">
             <DirText>{item.channels.join(", ")}</DirText>
           </span>

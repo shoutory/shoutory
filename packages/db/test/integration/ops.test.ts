@@ -80,6 +80,7 @@ const RETAINED = [
   ["auth.verification", "auth.verification"],
   ["auth.device_code", "auth.device_code"],
   ["app.session_step_ups", "app.session_step_ups"],
+  ["app.admin_links", "app.admin_links"],
   ["app.invitations", "app.invitations"],
   ["app.organization_invitations", "app.organization_invitations"],
   ["app.media_uploads", "app.media_uploads"],

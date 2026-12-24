@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { seedFrozenVersion } from "../support/ledger-seed.js";
 import { seedChannel, seedOrganization, seedWorkspace, signedUser, unique } from "../support/tenancy.js";
 import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
@@ -58,6 +59,7 @@ async function plantIn(workspace: Seat, state: string): Promise<void> {
 beforeAll(async () => {
   fx = await startFixture();
   const first = await signedUser(fx, "ledger-admin");
+  await fx.admin((client) => makeInstanceAdmin(client, first.id));
   adminEmail = (
     await fx.admin((client) => client.query('SELECT email FROM auth."user" WHERE id = $1', [first.id]))
   ).rows[0].email;

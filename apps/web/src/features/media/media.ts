@@ -16,6 +16,7 @@ export const mediaSchema = z.object({
   state: z.string(),
   reject_reason: z.string().nullable(),
   tags: z.array(z.string()),
+  alt_text: z.string().nullable(),
   derivatives: z.record(z.string(), z.string()),
   actions: z.array(z.string()),
 });
@@ -27,6 +28,7 @@ export const detailSchema = mediaSchema.extend({
   height: z.number().nullable(),
   duration_ms: z.number().nullable(),
   created_at: z.iso.datetime({ offset: true }),
+  in_library: z.boolean(),
   post_count: z.number().int(),
 });
 export type Detail = z.infer<typeof detailSchema>;

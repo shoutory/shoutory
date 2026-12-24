@@ -63,8 +63,15 @@ const roleVariable = (prefix: string, role: Role) => `${prefix}${role.toUpperCas
 const schema = z.object({
   SHOUTORY_HMAC_PEPPER: strong("the pepper"),
   SHOUTORY_SESSION_SECRET: strong("the session secret"),
-  SHOUTORY_SMTP_URL: text.refine(isUrl(["smtp:", "smtps:"]), "must be an smtp:// or smtps:// URL"),
+  SHOUTORY_SMTP_URL: text.refine(isUrl(["smtp:", "smtps:"]), "must be an smtp:// or smtps:// URL").optional(),
 });
+
+// An instance may run with no mail server; one with half of the two settings is a mistake.
+function assertMailPair(url: string | undefined, from: string | undefined): void {
+  if ((url === undefined) === (from === undefined)) return;
+  const missing = url === undefined ? "SHOUTORY_SMTP_URL" : "SHOUTORY_MAIL_FROM";
+  throw new ConfigError(missing, `${missing} is required when the other mail setting is set`);
+}
 
 const URL_ROLES: Readonly<Record<"api" | "worker" | "all", readonly Role[]>> = {
   api: ["app", "auth"],
@@ -156,10 +163,6 @@ const httpSchema = z
   .superRefine((value, ctx) => {
     if (value.SHOUTORY_ROLE !== "worker" && value.SHOUTORY_PUBLIC_ORIGIN === undefined) {
       ctx.addIssue({ code: "custom", path: ["SHOUTORY_PUBLIC_ORIGIN"], message: "is required" });
-    }
-    // A role that sends mail needs the sender; the api role only queues it.
-    if (value.SHOUTORY_ROLE !== "api" && value.SHOUTORY_MAIL_FROM === undefined) {
-      ctx.addIssue({ code: "custom", path: ["SHOUTORY_MAIL_FROM"], message: "is required" });
     }
   });
 
@@ -329,7 +332,7 @@ export interface Config {
   auditKeys: AuditKeys;
   hmacPepper: SealedSecret;
   sessionSecret: SealedSecret;
-  smtpUrl: SealedSecret;
+  smtpUrl: SealedSecret | undefined;
   mailFrom: string | undefined;
   mailMarketingFrom: string | undefined;
   mailDkimSelector: string | undefined;
@@ -429,7 +432,8 @@ export function parseEnvWithoutKeys(env: Env): Omit<Config, "keys"> {
   const urls = z.object(Object.fromEntries(urlNames.map((name) => [name, databaseUrl]))).safeParse(env);
   if (!urls.success) throw refusal(urls.error);
   assertDistinctSecrets(env);
-  const value: Record<string, string> = { ...parsed.data, ...urls.data };
+  assertMailPair(parsed.data.SHOUTORY_SMTP_URL, http.data.SHOUTORY_MAIL_FROM);
+  const value: Record<string, string | undefined> = { ...parsed.data, ...urls.data };
   const secret = (name: string) => new SealedSecret(value[name] as string);
   return {
     role: http.data.SHOUTORY_ROLE,
@@ -442,7 +446,7 @@ export function parseEnvWithoutKeys(env: Env): Omit<Config, "keys"> {
     auditKeys: parseAuditKeysEnv(env),
     hmacPepper: secret("SHOUTORY_HMAC_PEPPER"),
     sessionSecret: secret("SHOUTORY_SESSION_SECRET"),
-    smtpUrl: secret("SHOUTORY_SMTP_URL"),
+    smtpUrl: value.SHOUTORY_SMTP_URL === undefined ? undefined : secret("SHOUTORY_SMTP_URL"),
     mailFrom: http.data.SHOUTORY_MAIL_FROM,
     mailMarketingFrom: http.data.SHOUTORY_MAIL_MARKETING_FROM,
     mailDkimSelector: http.data.SHOUTORY_MAIL_DKIM_SELECTOR,

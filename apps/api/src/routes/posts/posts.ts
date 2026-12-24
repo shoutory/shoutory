@@ -578,7 +578,9 @@ function registerChange(
       // A key is held to its own request budget; the autosave bucket is a person's.
       if (kind === "autosave" && !c.get("apiKey"))
         await throttle.spend("post_autosave", c.get("session").userId);
-      const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, body.draft, providers, now());
+      const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, body.draft, providers, now(), {
+        postId: params.post_id,
+      });
       const outcome = await callDefiner(tx, CHANGES[kind], [
         scope.workspaceId,
         params.post_id,

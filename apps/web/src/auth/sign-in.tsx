@@ -40,7 +40,9 @@ function ResendLink({ email }: { email: string }) {
           <Trans id="auth.sign_in.resent">We sent the link again.</Trans>
         </p>
       ) : null}
-      {resend.failure ? <ErrorPanel error={resend.failure} {...authCopy("sign-in", resend.failure)} /> : null}
+      {resend.failure ? (
+        <ErrorPanel operator error={resend.failure} {...authCopy("sign-in", resend.failure)} />
+      ) : null}
     </div>
   );
 }
@@ -133,6 +135,7 @@ export function SignInPage() {
       {failure ? (
         <ErrorPanel
           focusOnMount
+          operator
           error={failure}
           onRetry={() => {
             // The panel goes while Retry runs; focus waits on the submit button, not on the page.

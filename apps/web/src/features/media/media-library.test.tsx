@@ -1,5 +1,6 @@
 import { REJECT_REASONS } from "@shoutory/core/media";
-import { afterEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type Api,
   CONNECT_WS,
@@ -11,13 +12,19 @@ import {
   openApp,
   press,
   refusal,
+  roleOf,
   settle,
   stubApi,
   type,
   uuidWorkspaces,
 } from "../../../test/support/app";
+import { choose, until } from "../../../test/support/files";
+import { mouseDown, mouseUp } from "../../../test/support/pointer";
 
-afterEach(closeApp);
+afterEach(() => {
+  closeApp();
+  vi.useRealTimers();
+});
 
 const PATH = `/w/${CONNECT_WS}/media`;
 const idOf = (n: number) => `0190a000-0000-7000-8000-00000000f${String(n).padStart(3, "0")}`;
@@ -112,6 +119,56 @@ describe("the media library tiles", () => {
   });
 });
 
+describe("pressing a tile", () => {
+  const chosen = (host: ParentNode) => tiles(host).map((one) => one.getAttribute("aria-selected") === "true");
+  const open = async (before: number[]) => {
+    const opened = await visit(listOf(row(1), row(2)));
+    for (const n of before) {
+      await click(part(opened.host, n, "tile-select")?.querySelector("input") as HTMLElement);
+    }
+    const link = part(opened.host, 1, "tile-link") as HTMLElement;
+    return { ...opened, link, name: link.firstElementChild as Element };
+  };
+  const opensFirst = `${PATH}/${idOf(1)}`;
+
+  it.each([
+    ["nothing selected", [], [false, false]],
+    ["another file selected", [2], [false, true]],
+  ])("a mouse press on a name opens the file and selects nothing, %s", async (_name, before, kept) => {
+    const { host, router, name } = await open(before);
+    await mouseDown(name);
+    expect(chosen(host)).toEqual(kept);
+    await mouseUp(name);
+    await settle();
+    expect(router.state.location.pathname).toBe(opensFirst);
+  });
+
+  it("Enter on a name opens the file and selects nothing", async () => {
+    const { host, router, link } = await open([]);
+    await act(async () => link.focus());
+    await act(async () => {
+      // As a browser does it: Enter on a link clicks it unless the press was taken over.
+      if (
+        link.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+      ) {
+        expect(chosen(host)).toEqual([false, false]);
+        link.click();
+      }
+      link.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+    });
+    await settle();
+    expect(router.state.location.pathname).toBe(opensFirst);
+  });
+
+  it("a mouse press on the rest of a tile selects it", async () => {
+    const { host } = await open([]);
+    const rest = part(host, 1, "tile-state") as Element;
+    await mouseDown(rest);
+    await mouseUp(rest);
+    expect(chosen(host)).toEqual([true, false]);
+  });
+});
+
 describe("the media library page", () => {
   it.each<[string, () => Api, string]>([
     ["loading", () => ({ mediaList: deferred().answer }), "loading"],
@@ -161,6 +218,32 @@ describe("the media library page", () => {
   });
 });
 
+describe("kept files", () => {
+  it.each([
+    ["true", "true"],
+    ["false", "false"],
+  ])("the Kept select set to %s sends in_library=%s", async (choice, sent) => {
+    const { host, stub } = await visit(listOf(row(1)));
+    click(byId(host, "media-kept-filter") as HTMLElement);
+    click(byId(document.body, `media-kept-filter-${choice}`) as HTMLElement);
+    await settle();
+    expect(listCalls(stub).at(-1)?.searchParams.get("in_library")).toBe(sent);
+  });
+});
+
+describe("a sorted list", () => {
+  it("shows the next page of a list whose cursor is not a file's id", async () => {
+    const cursor = "eyJzIjoic2l6ZSJ9";
+    const { host, stub } = await visit({
+      mediaList: (query) => (query.has("cursor") ? mediaPage([row(2)]) : mediaPage([row(1)], cursor)),
+    });
+    click(byId(host, "media-more") as HTMLElement);
+    await settle();
+    expect(listCalls(stub).at(-1)?.searchParams.get("cursor")).toBe(cursor);
+    expect(tiles(host)).toHaveLength(2);
+  });
+});
+
 describe("searching and filtering", () => {
   const filtered = (query: URLSearchParams) =>
     query.size === 0 || query.has("cursor") ? mediaPage([row(1), row(2)], idOf(2)) : mediaPage([]);
@@ -186,6 +269,7 @@ describe("searching and filtering", () => {
   it.each<[string, string, string]>([
     ["media-type", "type", "video"],
     ["media-state-filter", "state", "rejected"],
+    ["media-sort", "sort", "size"],
   ])("the %s select sends %s", async (testId, key, value) => {
     const { host, stub } = await visit({ mediaList: filtered });
     click(byId(host, testId) as HTMLElement);
@@ -328,5 +412,177 @@ describe("Show more", () => {
       mediaList: () => json({ data: [{ id: "x" }], meta: { next_cursor: null } }),
     });
     expect(stateOf(host)).toBe("failed");
+  });
+});
+
+const registration = (init?: RequestInit) =>
+  (JSON.parse(String(init?.body)) as { file_name: string }).file_name === "bad.png"
+    ? refusal("service_unavailable", 503)
+    : json({ data: { id: idOf(1), duplicate: false } }, 201);
+
+const readAs = (arrived: Record<string, unknown>) =>
+  Promise.resolve(json({ data: { ...row(1, { file_name: "good.png", ...arrived }), post_count: 0 } }));
+
+// `good.png` is registered and completed once `held` lets it; `bad.png` is refused at its registration.
+// `instead` answers a call in the server's place; `arrived` is how the completed file is listed.
+function serverOfUploads(
+  held: ReturnType<typeof deferred>,
+  instead: (method: string, pathname: string, query: URLSearchParams) => Promise<Response> | undefined = () =>
+    undefined,
+  arrived: Record<string, unknown> = {},
+) {
+  const rows: unknown[] = [];
+  stubApi({ workspaces: uuidWorkspaces(), mediaList: () => mediaPage(rows) });
+  const inner = globalThis.fetch;
+  const stub = vi.fn((path: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const { pathname, searchParams } = new URL(path, "http://same-origin.invalid");
+    const other = instead(method, pathname, searchParams);
+    if (other) return other;
+    if (method === "POST" && pathname.endsWith("/media")) return Promise.resolve(registration(init));
+    if (method === "POST" && pathname.endsWith("/complete")) {
+      rows.push(row(1, { file_name: "good.png", ...arrived }));
+      return held.answer().then((answer) => answer.clone());
+    }
+    if (method === "PATCH" || (method === "GET" && pathname.endsWith(`/media/${idOf(1)}`)))
+      return readAs(arrived);
+    return inner(path, init);
+  });
+  vi.stubGlobal("fetch", stub);
+  return stub;
+}
+
+describe("uploading on the library screen", () => {
+  it("shows each file's progress and failure, and lists the file that arrived as a kept one", async () => {
+    const held = deferred();
+    const stub = serverOfUploads(held);
+    const { host } = await openApp(PATH);
+    await settle();
+    await choose(host, ["good.png", "bad.png"]);
+    await until(() => stub.mock.calls.some(([url]) => url.endsWith("/complete")));
+    expect(all(host, "upload-entry").map((entry) => entry.dataset.status)).toEqual([
+      "uploading",
+      "uploading",
+    ]);
+    expect(host.querySelectorAll("progress").length).toBeGreaterThan(0);
+
+    held.release(json({ data: { id: idOf(1), duplicate: false } }));
+    await until(() => byId(host, "upload-retry") !== null);
+    await settle();
+    expect(all(host, "upload-entry").map((entry) => entry.dataset.status)).toEqual(["done", "failed"]);
+    expect(all(host, "upload-entry")[0]?.textContent).toContain("Sent");
+    const patches = stub.mock.calls.filter(([, init]) => init?.method === "PATCH");
+    expect(patches.map(([url, init]) => [url.split("/").at(-1), JSON.parse(String(init?.body))])).toEqual([
+      [idOf(1), { in_library: true }],
+    ]);
+    expect(tiles(host).map((one) => one.dataset.mediaId)).toEqual([idOf(1)]);
+  });
+
+  it.each([
+    ["an editor", "editor", true],
+    ["a Viewer", "viewer", false],
+  ])("offers %s the upload: %s", async (_who, role, offered) => {
+    stubApi({ workspaces: roleOf(role), mediaList: () => mediaPage([]) });
+    const { host } = await openApp("/w/w1/media");
+    await settle();
+    expect(byId(host, "media-upload") !== null).toBe(offered);
+  });
+});
+
+describe("the list after an upload on the library screen", () => {
+  it("shows the new file first and keeps the pages loaded and the selection", async () => {
+    serverOfUploads(arriving(), (method, pathname, query) => {
+      if (method !== "GET" || !pathname.endsWith("/media")) return undefined;
+      return Promise.resolve(query.has("cursor") ? mediaPage([row(3)]) : mediaPage([row(2)], idOf(2)));
+    });
+    const { host } = await openApp(PATH);
+    await settle();
+    await click(byId(host, "media-more") as HTMLElement);
+    await click(part(host, 3, "tile-select")?.querySelector("input") as HTMLElement);
+    await choose(host, ["good.png"]);
+    await until(() => tiles(host).length === 3);
+    await settle();
+    expect(tiles(host).map((one) => one.dataset.mediaId)).toEqual([idOf(1), idOf(2), idOf(3)]);
+    expect(tile(host, 3)?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("does not list a file twice when the list already holds it", async () => {
+    const stub = serverOfUploads(arriving(), (method, pathname) =>
+      method === "GET" && pathname.endsWith("/media")
+        ? Promise.resolve(mediaPage([row(2), row(1)]))
+        : undefined,
+    );
+    const { host } = await openApp(PATH);
+    await settle();
+    await choose(host, ["good.png"]);
+    await until(() => stub.mock.calls.some(([, init]) => init?.method === "PATCH"));
+    await settle();
+    expect(tiles(host).map((one) => one.dataset.mediaId)).toEqual([idOf(2), idOf(1)]);
+  });
+});
+
+async function uploadOne(...given: Parameters<typeof serverOfUploads>) {
+  serverOfUploads(...given);
+  const { host } = await openApp(PATH);
+  await settle();
+  await choose(host, ["good.png"]);
+  return host;
+}
+const arriving = () => {
+  const held = deferred();
+  held.release(json({ data: { id: idOf(1), duplicate: false } }));
+  return held;
+};
+const statuses = (host: ParentNode) => all(host, "upload-entry").map((entry) => entry.dataset.status);
+
+describe("an upload on the library screen that does not end at once", () => {
+  it("says a file was not sent while offline, and sends it on the next try", async () => {
+    let online = false;
+    const host = await uploadOne(arriving(), (method, pathname) =>
+      !online && method === "POST" && pathname.endsWith("/media")
+        ? Promise.reject(new TypeError("offline"))
+        : undefined,
+    );
+    await until(() => byId(host, "upload-retry") !== null);
+    expect([statuses(host), tiles(host).length]).toEqual([["failed"], 0]);
+    online = true;
+    await click(byId(host, "upload-retry") as HTMLElement);
+    await until(() => tiles(host).length === 1);
+    expect(statuses(host)).toEqual(["done"]);
+  });
+
+  it("says a file is still being prepared, and then that it is ready", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // A turn of the faked clock also lets the real digest of the file go on.
+    const turn = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    let reads = 0;
+    const answerOf = (state: string) =>
+      Promise.resolve(json({ data: { ...row(1, { state }), post_count: 0 } }));
+    const host = await uploadOne(
+      arriving(),
+      (method, pathname) => {
+        if (method !== "GET" || !pathname.endsWith(`/media/${idOf(1)}`)) return undefined;
+        reads += 1;
+        return answerOf(reads === 1 ? "processing" : "ready");
+      },
+      { state: "processing", derivatives: {} },
+    );
+    for (let n = 0; n < 500 && tiles(host).length !== 1; n += 1) await turn(1);
+    expect(part(host, 1, "tile-state")?.dataset.state).toBe("processing");
+    await turn(3000);
+    expect(part(host, 1, "tile-state")?.dataset.state).toBe("ready");
+  });
+
+  it("names the file that arrived but could not be kept, until it is kept", async () => {
+    let broken = true;
+    const host = await uploadOne(arriving(), (method) =>
+      broken && method === "PATCH" ? Promise.resolve(refusal("service_unavailable", 503)) : undefined,
+    );
+    await until(() => byId(host, "media-not-kept") !== null);
+    expect(byId(host, "media-not-kept")?.textContent).toContain("good.png");
+    broken = false;
+    await choose(host, ["good.png"]);
+    await until(() => byId(host, "media-not-kept") === null);
+    expect(byId(host, "media-not-kept")).toBeNull();
   });
 });

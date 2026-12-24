@@ -28,10 +28,12 @@ CREATE FUNCTION app.bucket_limits(scope text) RETURNS TABLE(capacity integer, re
     AS $$
   SELECT l.capacity, l.refill_seconds FROM (VALUES
     ('login_account', 100, 86400),
+    ('login_known', 10, 8640),
     ('login_ip', 60, 900),
     ('verification_resend', 5, 3600),
     ('two_factor', 10, 900),
     ('password_reset', 5, 3600),
+    ('email_change', 5, 3600),
     ('totp_code', 1, 90),
     ('link_confirm', 20, 900),
     ('invite', 20, 3600),
@@ -539,27 +541,131 @@ $$;
 
 ALTER FUNCTION app.instance_admin_check() OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.instance_admin_claim(user_id uuid) RETURNS boolean
+CREATE FUNCTION app.instance_admin_exists() RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
 DECLARE
   prior text := current_setting('app.job_purpose', true);
-  inserted bigint;
+  found_one boolean;
 BEGIN
-  PERFORM set_config('app.job_purpose', 'instance_admin_claim', true);
-  INSERT INTO app.instance_admins (user_id)
-    SELECT u.id FROM auth."user" AS u
-    WHERE u.id = instance_admin_claim.user_id AND u.email_verified
-      AND NOT EXISTS (SELECT 1 FROM app.instance_admins AS a)
-    ON CONFLICT DO NOTHING;
-  GET DIAGNOSTICS inserted = ROW_COUNT;
+  PERFORM set_config('app.job_purpose', 'instance_admin_exists', true);
+  found_one := EXISTS (SELECT 1 FROM app.instance_admins AS a);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
-  RETURN inserted = 1;
+  RETURN found_one;
 END
 $$;
 
-ALTER FUNCTION app.instance_admin_claim(user_id uuid) OWNER TO shoutory_definer;
+ALTER FUNCTION app.instance_admin_exists() OWNER TO shoutory_definer;
+
+-- A link printed by the server's command is the only way a person becomes an instance admin. A newer link voids the
+-- older ones. With an address the link is bound to that account, and the answer says why none was made.
+CREATE FUNCTION app.admin_link_create(p_digest text, p_email text, p_held_as text, p_request_id text) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  bound uuid;
+  suspended timestamptz;
+BEGIN
+  IF p_email IS NOT NULL THEN
+    SELECT u.id, u.suspended_at INTO bound, suspended FROM auth."user" AS u WHERE u.email = p_email;
+    IF bound IS NULL THEN RETURN 'unknown'; END IF;
+    IF suspended IS NOT NULL THEN RETURN 'suspended'; END IF;
+    IF app.sso_enforced(p_held_as) THEN RETURN 'sso'; END IF;
+  END IF;
+  PERFORM set_config('app.job_purpose', 'admin_link_create', true);
+  DELETE FROM app.admin_links;
+  INSERT INTO app.admin_links (token_digest, user_id, expires_at)
+    VALUES (p_digest, bound, clock_timestamp() + interval '1 hour');
+  PERFORM app.audit_insert_instance('auth.admin_link_printed', 'system', 'cli', p_request_id, NULL, '{}'::jsonb);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN 'ok';
+END
+$$;
+
+ALTER FUNCTION app.admin_link_create(p_digest text, p_email text, p_held_as text, p_request_id text) OWNER TO shoutory_definer;
+
+-- Holds the link for one use, so that no account is made for a link another request is using. A claim lapses, so a
+-- process that died does not keep the link.
+CREATE FUNCTION app.admin_link_claim(p_digest text) RETURNS TABLE(bound_user uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'admin_link_claim', true);
+  RETURN QUERY UPDATE app.admin_links AS l SET claimed_until = clock_timestamp() + interval '2 minutes'
+    WHERE l.token_digest = p_digest AND l.expires_at > clock_timestamp()
+      AND (l.claimed_until IS NULL OR l.claimed_until <= clock_timestamp())
+      AND NOT EXISTS (SELECT 1 FROM auth."user" AS u WHERE u.id = l.user_id AND u.suspended_at IS NOT NULL)
+    RETURNING l.user_id;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.admin_link_claim(p_digest text) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.admin_link_release(p_digest text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+BEGIN
+  PERFORM set_config('app.job_purpose', 'admin_link_release', true);
+  UPDATE app.admin_links AS l SET claimed_until = NULL WHERE l.token_digest = p_digest;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.admin_link_release(p_digest text) OWNER TO shoutory_definer;
+
+-- Consumes the link and, in the same transaction, verifies the account and makes it an admin. A link bound to an
+-- account also writes that account's password and ends its sessions, so a recovery is done whole or not at all.
+-- False when the link or the account can no longer be used.
+CREATE FUNCTION app.admin_link_spend(p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  bound uuid;
+  changed bigint;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'admin_link_spend', true);
+  DELETE FROM app.admin_links AS l WHERE l.token_digest = p_digest AND (l.user_id IS NULL OR l.user_id = p_user)
+    RETURNING l.user_id INTO bound;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed = 1 THEN
+    UPDATE auth."user" AS u SET email_verified = true, updated_at = now()
+      WHERE u.id = p_user AND u.suspended_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM app.erasure_requests AS e WHERE e.subject_kind = 'user'
+          AND e.subject_id = p_user AND e.state IN ('queued', 'applied', 'grace'));
+    GET DIAGNOSTICS changed = ROW_COUNT;
+  END IF;
+  IF changed = 1 THEN
+    INSERT INTO app.instance_admins (user_id) VALUES (p_user) ON CONFLICT DO NOTHING;
+    IF bound IS NOT NULL THEN
+      UPDATE auth.account AS a SET password = p_password_hash, updated_at = now()
+        WHERE a.user_id = p_user AND a.provider_id = 'credential';
+      IF NOT FOUND THEN
+        INSERT INTO auth.account (account_id, provider_id, user_id, password)
+          VALUES (p_user::text, 'credential', p_user, p_password_hash);
+      END IF;
+      DELETE FROM auth.session AS s WHERE s.user_id = p_user;
+    END IF;
+    PERFORM app.audit_insert_instance('auth.admin_link_used', 'user', p_user::text, p_request_id, p_ip_hmac,
+      '{}'::jsonb);
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN changed = 1;
+END
+$$;
+
+ALTER FUNCTION app.admin_link_spend(p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.instance_admin_enter(fname text) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
@@ -709,6 +815,11 @@ DECLARE
 BEGIN
   PERFORM set_config('app.job_purpose', 'instance_admin', true);
   IF p_user = caller THEN RAISE EXCEPTION 'instance_user_suspend: self' USING ERRCODE = 'SH409'; END IF;
+  -- An admin on the way out cannot take the others with them: the instance would be left with nobody to run it.
+  IF p_suspended AND EXISTS (SELECT 1 FROM app.erasure_requests AS e WHERE e.subject_kind = 'user'
+      AND e.subject_id = caller AND e.state IN ('queued', 'applied', 'grace')) THEN
+    RAISE EXCEPTION 'instance_user_suspend: refused' USING ERRCODE = '42501';
+  END IF;
   UPDATE auth."user" AS u SET suspended_at = CASE WHEN p_suspended THEN clock_timestamp() END WHERE u.id = p_user;
   IF NOT FOUND THEN RAISE EXCEPTION 'instance_user_suspend: refused' USING ERRCODE = '42501'; END IF;
   IF p_suspended THEN
@@ -1409,7 +1520,7 @@ CREATE TABLE app.rate_buckets (
     pause_reason text,
     CONSTRAINT rate_buckets_key_check CHECK ((key ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT rate_buckets_pause_reason_check CHECK (((pause_reason IS NULL) OR ((char_length(pause_reason) >= 1) AND (char_length(pause_reason) <= 64)))),
-    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
+    CONSTRAINT rate_buckets_scope_check CHECK ((scope = ANY (ARRAY['login_account'::text, 'login_known'::text,'login_ip'::text, 'verification_resend'::text, 'invite'::text, 'invite_accept'::text, 'unsubscribe'::text, 'two_factor'::text, 'password_reset'::text, 'email_change'::text, 'totp_code'::text, 'link_confirm'::text, 'tenant_create'::text, 'connect_start'::text, 'connect_callback'::text, 'post_autosave'::text, 'account'::text, 'chat'::text, 'webhook'::text, 'instance'::text, 'app'::text, 'mention_lookup'::text, 'link_card'::text, 'shortener_test'::text, 'magic_link_send_email'::text, 'magic_link_send_ip'::text, 'magic_link_guess_ip'::text, 'portal_ip'::text, 'portal_link'::text, 'portal_new_link'::text, 'portal_lock_notice'::text, 'portal_mail'::text, 'portal_read'::text, 'portal_decide'::text, 'portal_comment'::text, 'share_ip'::text, 'share_link'::text, 'share_comment'::text, 'connect_link_ip'::text, 'connect_link'::text, 'connect_link_callback'::text, 'target_test_message'::text, 'sso_discover_ip'::text, 'sso_start_ip'::text, 'branding_check'::text, 'api_key'::text, 'api_user'::text, 'ip'::text, 'api_validate'::text, 'cimd_fetch_ip'::text, 'cimd_fetch_host'::text, 'cimd_fetch_global'::text, 'oauth_register_ip'::text, 'oauth_register_global'::text, 'webhook_test'::text, 'webhook_workspace'::text,'oauth_token_ip'::text, 'device_code_ip'::text, 'device_guess_user'::text, 'device_guess_ip'::text, 'oauth_revoke_ip'::text, 'oauth_refused_ip'::text, 'oauth_refused_global'::text])))
 );
 
 ALTER TABLE ONLY app.rate_buckets FORCE ROW LEVEL SECURITY;
@@ -1485,7 +1596,20 @@ ALTER TABLE ONLY app.retention_classes
 ALTER TABLE ONLY app.worker_heartbeats
     ADD CONSTRAINT worker_heartbeats_pkey PRIMARY KEY (worker_id);
 
-CREATE UNIQUE INDEX instance_admins_founder_idx ON app.instance_admins USING btree ((true)) WHERE (granted_by IS NULL);
+
+CREATE TABLE app.admin_links (
+    token_digest text NOT NULL,
+    user_id uuid,
+    expires_at timestamp with time zone NOT NULL,
+    claimed_until timestamp with time zone,
+    CONSTRAINT admin_links_pkey PRIMARY KEY (token_digest),
+    CONSTRAINT admin_links_token_digest_check CHECK ((token_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT admin_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth."user"(id) ON DELETE CASCADE
+);
+
+ALTER TABLE app.admin_links OWNER TO shoutory_owner;
+ALTER TABLE app.admin_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ONLY app.admin_links FORCE ROW LEVEL SECURITY;
 
 SET ROLE shoutory_definer;
 CREATE TRIGGER outbox_notify_trigger AFTER INSERT ON app.outbox FOR EACH STATEMENT EXECUTE FUNCTION app.outbox_notify();
@@ -1586,8 +1710,20 @@ GRANT ALL ON FUNCTION app.heartbeat(p_id uuid, p_token bigint, p_owner text, p_e
 REVOKE ALL ON FUNCTION app.instance_admin_check() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.instance_admin_check() TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.instance_admin_claim(user_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.instance_admin_claim(user_id uuid) TO shoutory_auth;
+REVOKE ALL ON FUNCTION app.instance_admin_exists() FROM PUBLIC;
+GRANT ALL ON FUNCTION app.instance_admin_exists() TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.admin_link_create(p_digest text, p_email text, p_held_as text, p_request_id text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.admin_link_create(p_digest text, p_email text, p_held_as text, p_request_id text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.admin_link_claim(p_digest text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.admin_link_claim(p_digest text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.admin_link_release(p_digest text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.admin_link_release(p_digest text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.admin_link_spend(p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.admin_link_spend(p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea) TO shoutory_auth;
 
 REVOKE ALL ON FUNCTION app.instance_admin_enter(fname text) FROM PUBLIC;
 
@@ -1727,6 +1863,8 @@ GRANT UPDATE(holder) ON TABLE app.idempotency_keys TO shoutory_definer;
 GRANT UPDATE(expires_at) ON TABLE app.idempotency_keys TO shoutory_definer;
 
 GRANT SELECT,INSERT ON TABLE app.instance_admins TO shoutory_definer;
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.admin_links TO shoutory_definer;
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.instance_settings TO shoutory_definer;
 

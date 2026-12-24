@@ -365,10 +365,13 @@ const PUBLIC = [
   "/api/auth/oauth2/token",
   "/api/auth/device/code",
   "/api/auth/oauth2/revoke",
+  // The token from the server's command is the proof, so no session is needed.
+  "/api/auth/admin-link",
 ];
 
 const STEP_UP = [
   "/api/auth/change-password",
+  "/api/auth/email-change",
   "/api/auth/social/link",
   "/api/auth/social/unlink",
   "/api/auth/two-factor/disable",

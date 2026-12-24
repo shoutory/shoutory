@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import type { ApiError } from "../http/client";
 import { Button } from "./button";
 import { DirText } from "./dir-text";
+import { isMailNotSetUp, MailNotSetUpMeaning, MailNotSetUpTitle } from "./mail-not-set-up";
 import { hasNoPassword, NoPassword } from "./no-password";
 
 // Trying again can help when the server or the network was unavailable; a refusal of the call will answer the same.
@@ -25,6 +26,22 @@ function CopyReference({ id }: { id: string }) {
   );
 }
 
+// No caller's own words fit a person who has no password to confirm with, or a server with no mail.
+function wordsOf(
+  own: { what: ReactNode; meaning: ReactNode },
+  error: ApiError | undefined,
+  operator: boolean,
+): readonly [ReactNode, ReactNode] {
+  if (error && hasNoPassword(error)) {
+    const title = <Trans id="step_up.none.title">This needs a password to confirm</Trans>;
+    return [title, <NoPassword key="none" error={error} />];
+  }
+  if (error && isMailNotSetUp(error)) {
+    return [<MailNotSetUpTitle key="mail" />, <MailNotSetUpMeaning key="meaning" operator={operator} />];
+  }
+  return [own.what, own.meaning];
+}
+
 export function ErrorPanel({
   what,
   meaning,
@@ -32,6 +49,7 @@ export function ErrorPanel({
   detail,
   onRetry,
   focusOnMount = false,
+  operator = false,
 }: {
   what: ReactNode;
   meaning: ReactNode;
@@ -40,10 +58,11 @@ export function ErrorPanel({
   onRetry?: () => void;
   /** A failed submit moves focus here, so the user is told what failed. */
   focusOnMount?: boolean;
+  /** Set on the signed-out screens where the reader may be the one who runs the server. */
+  operator?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  // No caller's own words fit a person who has no password to confirm with.
-  const unconfirmable = error && hasNoPassword(error) ? error : undefined;
+  const [title, explanation] = wordsOf({ what, meaning }, error, operator);
   useEffect(() => {
     if (focusOnMount) ref.current?.focus();
   }, [focusOnMount]);
@@ -54,10 +73,8 @@ export function ErrorPanel({
       role="alert"
       className="flex flex-col gap-3 rounded-md border-s-4 border-danger bg-danger-bg px-5 py-4"
     >
-      <div className="text-md font-medium">
-        {unconfirmable ? <Trans id="step_up.none.title">This needs a password to confirm</Trans> : what}
-      </div>
-      <p className="text-sm">{unconfirmable ? <NoPassword error={unconfirmable} /> : meaning}</p>
+      <div className="text-md font-medium">{title}</div>
+      <p className="text-sm">{explanation}</p>
       {onRetry && error && isRetryable(error) ? (
         <div>
           <Button onPress={onRetry}>

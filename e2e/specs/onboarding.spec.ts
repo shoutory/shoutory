@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   confirmEmail,
+  createAdmin,
   createOrganization,
   enrolTotp,
   newAccount,
@@ -12,13 +13,12 @@ import {
 } from "../support/journey";
 import { waitForLink } from "../support/mail";
 
-test("the onboarding journey: sign up, confirm by mail, enrol TOTP, sign in with a code, create a workspace, invite, the member accepts and sees it", async ({
+test("the onboarding journey: take the admin link, create a workspace, enrol TOTP, sign in with a code, invite, the member signs up, accepts and sees it", async ({
   page,
   browser,
 }) => {
   const founder = newAccount("founder");
-  await signUp(page, founder);
-  await confirmEmail(page, await waitForLink({ to: founder.email, path: "/auth/verify" }));
+  await createAdmin(page, founder);
   await signIn(page, founder);
 
   const workspace = await createOrganization(page, {
@@ -39,7 +39,7 @@ test("the onboarding journey: sign up, confirm by mail, enrol TOTP, sign in with
   await page.getByTestId("invite-submit").click();
   await expect(page.getByTestId("invite-email")).toBeHidden();
 
-  // The invited address can sign up although sign-up closed with the first administrator.
+  // The invited address can sign up although sign-up is closed to others.
   const guest = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const guestPage = await guest.newPage();
   await signUp(guestPage, member);

@@ -17,7 +17,8 @@ const VOLATILE: Readonly<Record<string, readonly string[]>> = {
   workspace: [HEADING],
   "archived-workspace": [HEADING],
   profile: ['main input[name="name"]', 'main input[type="email"]'],
-  security: cells("sessions-scroll", 1, 2),
+  security: ['[data-testid="change-email-current"]', ...cells("sessions-scroll", 1, 2)],
+  "security-providers": ['[data-testid="change-email-current"]'],
   general: ['main input[name="name"]', 'main input[name="slug"]', '[data-testid="workspace-avatar"]'],
   members: [...cells("members-scroll", 1), ...cells("invitations-scroll", 1, 3)],
   // A custom role is named with a run's tag by the journeys, and its member and invitation counts follow them.

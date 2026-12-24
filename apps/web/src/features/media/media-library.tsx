@@ -1,11 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useRef, useState } from "react";
-import { Checkbox, GridList, GridListItem, Button as PlainButton } from "react-aria-components";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Checkbox, GridList, GridListItem, Button as PlainButton, Pressable } from "react-aria-components";
 import { Link, useParams } from "react-router";
 import { z } from "zod";
 import { type ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
-import { isUnknownWorkspace, useShellData } from "../../shell/shell-data";
+import { isUnknownWorkspace, useCan, useShellData } from "../../shell/shell-data";
 import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
@@ -15,6 +15,8 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { SearchBox } from "../../ui/search-box";
 import { Select } from "../../ui/select";
 import { useSignIn } from "../channels/channels-hub";
+import { Uploads } from "../composer/uploads";
+import { NotKept, UploadButton, useKeptUploads } from "./library-upload";
 import {
   asApiError,
   hasThumb,
@@ -33,7 +35,7 @@ import { BulkBar, type Kept, KeptWords, type SelectionState, useSelection } from
 
 const pageSchema = z.object({
   data: z.array(mediaSchema),
-  meta: z.object({ next_cursor: z.uuid().nullable() }),
+  meta: z.object({ next_cursor: z.string().nullable() }),
 });
 type Page = z.infer<typeof pageSchema>;
 
@@ -42,11 +44,18 @@ interface Filters {
   type: string;
   state: string;
   tag: string;
+  kept: string;
+  /** An order of the list, not a filter of it. */
+  sort: string;
 }
-const NO_FILTERS: Filters = { q: "", type: "all", state: "all", tag: "" };
+const NO_FILTERS: Filters = { q: "", type: "all", state: "all", tag: "", kept: "all", sort: "newest" };
 const NO_ROWS: Media[] = [];
 const isFiltered = (filters: Filters) =>
-  filters.q !== "" || filters.type !== "all" || filters.state !== "all" || filters.tag !== "";
+  filters.q !== "" ||
+  filters.type !== "all" ||
+  filters.state !== "all" ||
+  filters.tag !== "" ||
+  filters.kept !== "all";
 
 function queryOf(filters: Filters, cursor?: string): string {
   const query = new URLSearchParams();
@@ -54,6 +63,8 @@ function queryOf(filters: Filters, cursor?: string): string {
   if (filters.type !== "all") query.set("type", filters.type);
   if (filters.state !== "all") query.set("state", filters.state);
   if (filters.tag !== "") query.set("tag", filters.tag);
+  if (filters.kept !== "all") query.set("in_library", filters.kept);
+  if (filters.sort !== "newest") query.set("sort", filters.sort);
   if (cursor !== undefined) query.set("cursor", cursor);
   const text = query.toString();
   return text === "" ? "" : `?${text}`;
@@ -226,13 +237,16 @@ function Tile({ media, ws, words, onTag, selectable, kept }: TileProps) {
       </div>
       <div className="flex min-w-0 flex-col gap-1">
         <span data-testid="tile-name" className="font-medium wrap-anywhere">
-          <Link
-            data-testid="tile-link"
-            to={`/w/${ws}/media/${media.id}`}
-            className="inline-block min-h-6 max-w-full pointer-coarse:leading-11 text-link underline"
-          >
-            <DirText>{media.file_name}</DirText>
-          </Link>
+          {/* The press stays on the link: the tile around it would select, and move under the pointer. */}
+          <Pressable>
+            <Link
+              data-testid="tile-link"
+              to={`/w/${ws}/media/${media.id}`}
+              className="inline-block min-h-6 max-w-full pointer-coarse:leading-11 text-link underline"
+            >
+              <DirText>{media.file_name}</DirText>
+            </Link>
+          </Pressable>
         </span>
         <span data-testid="tile-state" data-state={stateOf(media.state)} className="text-sm">
           {words.state(media)}
@@ -308,14 +322,46 @@ function Toolbar({ filters, words, onChange }: ToolbarProps) {
           ...LISTED_STATES.map((state) => ({ value: state, label: i18n._(STATE_WORDS[state]) })),
         ]}
       />
+      <Select
+        label={t({ id: "media.filter.kept", message: "Kept" })}
+        testId="media-kept-filter"
+        value={filters.kept}
+        onChange={(kept) => set({ kept })}
+        options={[
+          { value: "all", label: words.all },
+          { value: "true", label: t({ id: "media.filter.kept.yes", message: "Kept files" }) },
+          { value: "false", label: t({ id: "media.filter.kept.no", message: "Not kept" }) },
+        ]}
+      />
+      <SortSelect value={filters.sort} onChange={(sort) => set({ sort })} />
       {tag === "" ? null : (
         <Button data-testid="media-tag-active" onPress={() => set({ tag: "" })}>
-          <Trans id="media.filter.tag_active">
-            Remove the tag filter <DirText>{tag}</DirText>
-          </Trans>
+          <span>
+            <Trans id="media.filter.tag_active">
+              Remove the tag filter <DirText>{tag}</DirText>
+            </Trans>
+          </span>
         </Button>
       )}
     </div>
+  );
+}
+
+function SortSelect({ value, onChange }: { value: string; onChange: (sort: string) => void }) {
+  const { t } = useLingui();
+  return (
+    <Select
+      label={t({ id: "media.sort.label", message: "Sort by" })}
+      testId="media-sort"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "newest", label: t({ id: "media.sort.newest", message: "Newest first" }) },
+        { value: "oldest", label: t({ id: "media.sort.oldest", message: "Oldest first" }) },
+        { value: "name", label: t({ id: "media.sort.name", message: "Name" }) },
+        { value: "size", label: t({ id: "media.sort.size", message: "Largest first" }) },
+      ]}
+    />
   );
 }
 
@@ -372,7 +418,10 @@ function Loaded({ state, ws, words, filters, onChange, loadMore, retry, selectio
     return (
       <>
         {notice}
-        <Empty filtered={isFiltered(filters)} onClear={() => onChange(NO_FILTERS)} />
+        <Empty
+          filtered={isFiltered(filters)}
+          onClear={() => onChange({ ...NO_FILTERS, sort: filters.sort })}
+        />
       </>
     );
   return (
@@ -434,7 +483,7 @@ function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }
   }
   return (
     <EmptyState kind="first-use" title={<Trans id="media.empty.title">No media yet</Trans>}>
-      <Trans id="media.empty.meaning">Images and videos you add to posts will appear here.</Trans>
+      <Trans id="media.empty.meaning">Images and videos you upload here or add to posts appear here.</Trans>
     </EmptyState>
   );
 }
@@ -464,8 +513,13 @@ const stateName = (state: ListState, filters: Filters) => {
 function MediaLibrary({ ws }: { ws: string }) {
   const [filters, setFilters] = useState(NO_FILTERS);
   const [attempt, setAttempt] = useState(0);
-  const { state, loadMore, update } = useMediaList(ws, filters, attempt);
+  const { state: listed, loadMore, update } = useMediaList(ws, filters, attempt);
+  const uploads = useKeptUploads(ws, update);
+  const mayUpload = useCan(ws, "library.edit");
   const words = useWords();
+  const listedRows = listed.status === "ready" ? listed.rows : NO_ROWS;
+  const freshRows = useMemo(() => listedRows.map(uploads.current), [listedRows, uploads.current]);
+  const state: ListState = listed.status === "ready" ? { ...listed, rows: freshRows } : listed;
   const rows = state.status === "ready" ? state.rows : NO_ROWS;
   const selection = useSelection(rows);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -474,14 +528,19 @@ function MediaLibrary({ ws }: { ws: string }) {
   if (state.status === "failed" && state.error.state === "forbidden") return <ForbiddenPage />;
   return (
     <div data-testid="media-state" data-state={stateName(state, filters)} className="flex flex-col gap-5">
-      <h1
-        ref={heading}
-        tabIndex={-1}
-        data-testid="media-heading"
-        className="font-heading text-2xl outline-none"
-      >
-        <Trans id="media.title">Media</Trans>
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          data-testid="media-heading"
+          className="font-heading text-2xl outline-none"
+        >
+          <Trans id="media.title">Media</Trans>
+        </h1>
+        {mayUpload ? <UploadButton onPick={(files) => void uploads.uploader.add(files)} /> : null}
+      </div>
+      <Uploads entries={uploads.uploader.entries} onRetry={uploads.uploader.retry} />
+      <NotKept files={uploads.notKept} />
       <Toolbar filters={filters} words={words} onChange={setFilters} />
       {selectable ? (
         <BulkBar

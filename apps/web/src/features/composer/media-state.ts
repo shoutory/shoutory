@@ -28,40 +28,60 @@ export function useStateWord() {
 const RECHECK_MS = 3000;
 const MOST_RECHECKS = 40;
 const SETTLED = ["ready", "rejected"];
+export const isSettled = (state: string) => SETTLED.includes(state);
+
+// A read that may go through next time; any other answer is final.
+const mayPass = ({ code, status }: ApiError) => code === "network" || status === 429 || status >= 500;
+
+// Reads a file until it is settled; a read that failed and may pass counts as one of the tries.
+function useReader(workspace: string, keep: (row: Media) => void) {
+  const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const read = useCallback(
+    (id: string, again: number) => {
+      const later = () => {
+        if (again >= MOST_RECHECKS) return setStopped((now) => new Set(now).add(id));
+        timers.current.add(setTimeout(() => read(id, again + 1), RECHECK_MS));
+      };
+      request(mediaSchema, `/api/v1/workspaces/${workspace}/media/${id}`).then(
+        (row) => {
+          keep(row);
+          if (!SETTLED.includes(row.state)) later();
+        },
+        (error: unknown) => {
+          if (!(error instanceof ApiError)) throw error;
+          if (mayPass(error)) later();
+        },
+      );
+    },
+    [workspace, keep],
+  );
+  const check = (id: string) => {
+    setStopped((now) => new Set([...now].filter((one) => one !== id)));
+    read(id, 0);
+  };
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  return { read, stopped, check };
+}
 
 /**
- * The name, type and state of each file the draft uses, kept, and read again while the file is being prepared; a file
- * that cannot be read has no entry.
+ * The name, type and state of each file the draft uses, kept, and read again while the file is being prepared or after
+ * a failed read. `stopped` names the files no longer read, which `check` reads on.
  */
 export function useMediaFacts(workspace: string, ids: readonly string[]) {
   const [facts, setFacts] = useState<Map<string, Media>>(new Map());
   const asked = useRef(new Set<string>());
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const wanted = ids.join(",");
-  const read = useCallback(
-    (id: string, again: number) => {
-      request(mediaSchema, `/api/v1/workspaces/${workspace}/media/${id}`).then(
-        (row) => {
-          setFacts((now) => new Map(now).set(id, row));
-          if (SETTLED.includes(row.state) || again >= MOST_RECHECKS) return;
-          timers.current.add(setTimeout(() => read(id, again + 1), RECHECK_MS));
-        },
-        (error: unknown) => {
-          if (!(error instanceof ApiError)) throw error;
-        },
-      );
-    },
-    [workspace],
-  );
+  const keep = useCallback((row: Media) => setFacts((now) => new Map(now).set(row.id, row)), []);
+  const { read, stopped, check } = useReader(workspace, keep);
   const remember = useCallback(
     (row: Media) => {
       asked.current.add(row.id);
-      setFacts((now) => new Map(now).set(row.id, row));
+      keep(row);
       if (!SETTLED.includes(row.state)) read(row.id, 0);
     },
-    [read],
+    [read, keep],
   );
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `wanted` stands for `ids`
   useEffect(() => {
     for (const id of ids.filter((one) => !asked.current.has(one))) {
@@ -69,7 +89,7 @@ export function useMediaFacts(workspace: string, ids: readonly string[]) {
       read(id, 0);
     }
   }, [read, wanted]);
-  return { facts, remember };
+  return { facts, remember, stopped, check };
 }
 
 /** The address of a file's thumbnail, once it has one: asking sooner would show a broken picture. */
@@ -116,14 +136,28 @@ interface Held {
   session?: Session;
 }
 
+const startingEntry = (key: number, name: string): Entry => ({
+  key,
+  name,
+  percent: 0,
+  status: "uploading",
+  duplicate: false,
+  error: null,
+});
+
 /** Uploads files one at a time, each with its progress; a failed one is tried again from where it stopped. */
-export function useUploader(workspace: string, onUploaded: (id: string, mime: string) => void) {
+export function useUploader(
+  workspace: string,
+  onUploaded: (id: string, mime: string, duplicate: boolean, name: string, key: number) => void,
+) {
   // The newest handler, so a file that ends later adds itself to the newest document.
   const onDone = useRef(onUploaded);
   onDone.current = onUploaded;
   const [entries, setEntries] = useState<Entry[]>([]);
   const held = useRef(new Map<number, Held>());
   const next = useRef(0);
+  // The file last picked or tried again; a screen that holds one file takes only that one.
+  const last = useRef(-1);
   const change = useCallback(
     (key: number, patch: Partial<Entry>) =>
       setEntries((now) => now.map((entry) => (entry.key === key ? { ...entry, ...patch } : entry))),
@@ -144,7 +178,7 @@ export function useUploader(workspace: string, onUploaded: (id: string, mime: st
           onProgress: (percent) => change(key, { percent }),
         });
         change(key, { status: "done", duplicate: done.duplicate, percent: 100 });
-        onDone.current(done.id, one.file.type);
+        onDone.current(done.id, one.file.type, done.duplicate, one.file.name, key);
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
         change(key, { status: "failed", error });
@@ -157,20 +191,15 @@ export function useUploader(workspace: string, onUploaded: (id: string, mime: st
     async (files: readonly File[]) => {
       const fresh = files.map((file) => ({ key: next.current++, file }));
       for (const { key, file } of fresh) held.current.set(key, { file });
-      setEntries((now) => [
-        ...now,
-        ...fresh.map(({ key, file }) => ({
-          key,
-          name: file.name,
-          percent: 0,
-          status: "uploading" as const,
-          duplicate: false,
-          error: null,
-        })),
-      ]);
+      last.current = next.current - 1;
+      setEntries((now) => [...now, ...fresh.map(({ key, file }) => startingEntry(key, file.name))]);
       for (const { key } of fresh) await run(key);
     },
     [run],
   );
-  return { entries, add, retry: (key: number) => void run(key) };
+  const retry = (key: number) => {
+    last.current = key;
+    void run(key);
+  };
+  return { entries, add, retry, last };
 }

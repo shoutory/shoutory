@@ -41,6 +41,7 @@ export const authUser = auth.table("user", {
   twoFactorEnabled: boolean("two_factor_enabled").default(false),
   suspendedAt: stamp("suspended_at"),
   lastSignInAt: stamp("last_sign_in_at"),
+  knownBrowserEpoch: integer("known_browser_epoch").notNull().default(0),
 });
 
 const userId = () =>
@@ -316,6 +317,13 @@ export const instanceAdmins = app.table("instance_admins", {
     .primaryKey()
     .references(() => authUser.id, { onDelete: "cascade" }),
   grantedBy: uuid("granted_by"),
+});
+
+export const adminLinks = app.table("admin_links", {
+  tokenDigest: text("token_digest").primaryKey(),
+  userId: uuid("user_id").references(() => authUser.id, { onDelete: "cascade" }),
+  expiresAt: stamp("expires_at").notNull(),
+  claimedUntil: stamp("claimed_until"),
 });
 
 // The runtime role reads these tables; organization and membership writes come from definer functions.
@@ -746,6 +754,7 @@ export const mediaAssets = app.table("media_assets", {
   state: text("state").notNull().default("pending_upload"),
   rejectReason: text("reject_reason"),
   inLibrary: boolean("in_library").notNull().default(false),
+  altText: text("alt_text"),
   tags: text("tags").array().notNull().default(sql`'{}'`),
   source: text("source").notNull(),
   sourceRef: text("source_ref"),

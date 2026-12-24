@@ -1,10 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Scope } from "@shoutory/core/authz/scopes";
 import type { StorageDriver } from "@shoutory/core/storage";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { collectMedia } from "../../src/jobs/media/gc.js";
+import { createLogger } from "../../src/logging/logger.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
 import { bearer, mintKey } from "../support/public-posts-world.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
@@ -99,6 +101,7 @@ const ROUTES: Route[] = [
   ["fit-9-9", "GET", (w, id) => `${base(w)}/${id}/derivatives/fit-9-9`],
   ["patch", "PATCH", (w, id) => `${base(w)}/${id}`, { tags: ["floor"] }],
   ["delete", "DELETE", (w, id) => `${base(w)}/${id}`],
+  ["patch-alt", "PATCH", (w, id) => `${base(w)}/${id}`, { alt_text: "A red door" }],
   ["fit", "GET", (w, id) => `${base(w)}/${id}/fit`],
   ["parts", "GET", (w, id) => `${base(w)}/${id}/parts`],
 ];
@@ -112,10 +115,10 @@ describe("each route answers 404 for another workspace's medium and the list nev
       expect(answer.status).toBe(404);
       const row = (
         await fx.admin((client) =>
-          client.query("SELECT state, tags FROM app.media_assets WHERE id = $1", [foreign]),
+          client.query("SELECT state, tags, alt_text FROM app.media_assets WHERE id = $1", [foreign]),
         )
       ).rows[0];
-      expect(row).toEqual({ state: "ready", tags: [] });
+      expect(row).toEqual({ state: "ready", tags: [], alt_text: null });
     },
   );
 
@@ -366,6 +369,181 @@ describe("one medium", () => {
   });
 });
 
+interface Capped {
+  fx: Fixture;
+  owner: User;
+  viewer: User;
+  stranger: User;
+  home: string;
+}
+
+// Room for two files of 8 bytes and no more, so what still counts shows in what an upload may still take.
+async function startCapped(): Promise<Capped> {
+  const capped = await startFixture({ storage, mediaWorkspaceMaxBytes: 16 });
+  const owner = await signedUser(capped, "keep-owner");
+  const viewer = await signedUser(capped, "keep-viewer");
+  const stranger = await signedUser(capped, "keep-stranger");
+  const home = await seedWorkspace(capped, await seedOrganization(capped, owner.id));
+  await addWorkspaceMember(capped, home, viewer.id, "viewer");
+  const theirs = await seedWorkspace(capped, await seedOrganization(capped, stranger.id));
+  await addWorkspaceMember(capped, theirs, stranger.id, "owner");
+  return { fx: capped, owner, viewer, stranger, home };
+}
+
+// A file no post has used for longer than the clean-up waits.
+async function unused({ fx: capped, home, owner }: Capped): Promise<string> {
+  const id = randomUUID();
+  const key = `ws/${home}/${id}/1/original`;
+  await capped.admin((client) =>
+    client.query(
+      `INSERT INTO app.media_assets (id, workspace_id, object_key, file_name, mime, byte_size, source, created_by,
+         state, sha256, unreferenced_since)
+       VALUES ($1, $2, $3, 'old.png', 'image/png', 8, 'upload', $4, 'ready', sha256(convert_to($3, 'UTF8')),
+         now() - interval '31 days')`,
+      [id, home, key, owner.id],
+    ),
+  );
+  await storage.put(key, bytesOf("original"), 1024);
+  return id;
+}
+const keep = (at: Capped, who: User, id: string) =>
+  at.fx.request(`${base(at.home)}/${id}`, {
+    method: "PATCH",
+    headers: { cookie: who.cookie },
+    body: { in_library: true },
+  });
+const marked = async (at: Capped, id: string) =>
+  (
+    await at.fx.admin((client) =>
+      client.query("SELECT state, in_library FROM app.media_assets WHERE id = $1", [id]),
+    )
+  ).rows[0];
+const upload = (at: Capped, bytes: number) =>
+  at.fx.request(base(at.home), {
+    method: "POST",
+    headers: { cookie: at.owner.cookie },
+    body: {
+      file_name: "more.png",
+      mime: "image/png",
+      byte_size: bytes,
+      sha256: createHash("sha256").update(`more ${bytes}`).digest("hex"),
+    },
+  });
+
+describe("a kept file and the clean-up (floor)", () => {
+  let at: Capped;
+  beforeAll(async () => {
+    at = await startCapped();
+  });
+  afterAll(() => at.fx.close());
+
+  it("a kept file outlives the clean-up and is still counted in the storage used, an unkept one neither", async () => {
+    const [kept, unkept] = [await unused(at), await unused(at)];
+    expect((await keep(at, at.owner, kept)).status).toBe(200);
+    const logger = createLogger({ secrets: [], stream: { write: () => undefined } });
+    await collectMedia({ pool: at.fx.db.pool("worker"), storage, logger });
+
+    expect(await marked(at, kept)).toEqual({ state: "ready", in_library: true });
+    expect((await marked(at, unkept))?.state).toBe("deleted");
+    expect(await storage.head(`ws/${at.home}/${kept}/1/original`)).not.toBeNull();
+    expect(await storage.head(`ws/${at.home}/${unkept}/1/original`)).toBeNull();
+    // 8 of the 16 bytes are the kept file's: 9 more do not fit and 8 do.
+    expect((await upload(at, 9)).status).toBe(422);
+    expect((await upload(at, 8)).status).toBe(201);
+  });
+
+  it.each([
+    ["a Viewer", (seats: Capped) => seats.viewer, 403],
+    ["a member of another workspace", (seats: Capped) => seats.stranger, 404],
+  ])("refuses the mark to %s and changes nothing", async (_who, as, status) => {
+    const id = await unused(at);
+    expect((await keep(at, as(at), id)).status).toBe(status);
+    expect(await marked(at, id)).toEqual({ state: "ready", in_library: false });
+  });
+});
+
+const ORDER_TAG = "order-run";
+// Two files share a name and a size, so a page edge falls inside a tie; two have no size yet.
+const FILES: [key: string, name: string, size: number | null][] = [
+  ["a", "A.png", 10],
+  ["b", "b.png", 20],
+  ["twin", "b.png", 20],
+  ["c", "c.png", null],
+  ["d", "d.png", 30],
+  ["e", "E.png", null],
+];
+
+async function walk(sort: string): Promise<string[]> {
+  const seen: string[] = [];
+  let cursor = "";
+  for (let page = 0; page < FILES.length; page++) {
+    const path = `${base(ws)}?tag=${ORDER_TAG}&limit=2&sort=${sort}${cursor}`;
+    const answer = await send(user("viewer"), "GET", path);
+    expect(answer.status).toBe(200);
+    const body = (await answer.json()) as { data: { id: string }[]; meta: { next_cursor: string | null } };
+    seen.push(...body.data.map((row) => row.id));
+    if (body.meta.next_cursor === null) break;
+    cursor = `&cursor=${encodeURIComponent(body.meta.next_cursor)}`;
+  }
+  return seen;
+}
+
+describe("the library list in each order", () => {
+  const planted = new Map<string, string>();
+  beforeAll(async () => {
+    for (const [key, name, size] of FILES) {
+      const state = size === null ? { state: "pending_upload" } : {};
+      const id = await plant({ file_name: name, tags: [ORDER_TAG], ...state });
+      await fx.admin((client) =>
+        client.query("UPDATE app.media_assets SET byte_size = $2 WHERE id = $1", [id, size]),
+      );
+      planted.set(key, id);
+    }
+  });
+  const idOf = (key: string) => planted.get(key) as string;
+  const byId = () => FILES.map(([key]) => key).sort((left, right) => idOf(left).localeCompare(idOf(right)));
+
+  const ordered = (sort: string, cursor?: string) =>
+    send(
+      user("viewer"),
+      "GET",
+      `${base(ws)}?tag=${ORDER_TAG}&limit=2&sort=${sort}${cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`}`,
+    );
+  const cursorFrom = async (sort: string) =>
+    ((await (await ordered(sort)).json()) as { meta: { next_cursor: string } }).meta.next_cursor;
+
+  it.each<[string, string, () => Promise<string>]>([
+    ["the name order's, on size", "size", () => cursorFrom("name")],
+    ["the oldest order's, on newest", "newest", () => cursorFrom("oldest")],
+    ["the newest order's, on oldest", "oldest", () => cursorFrom("newest")],
+    ["a malformed one", "name", async () => "bm90LWEtY3Vyc29y"],
+    ["one too long", "name", async () => "a".repeat(4096)],
+  ])("refuses as invalid input a cursor that is %s", async (_what, sort, cursor) => {
+    const given = await cursor();
+    expect([(await ordered(sort)).status, (await ordered(sort, given)).status]).toEqual([200, 400]);
+  });
+
+  // Each inner list is a tie, in any order; a file with no size comes after every file that has one.
+  it.each<[string, () => string[][]]>([
+    [
+      "newest",
+      () =>
+        byId()
+          .reverse()
+          .map((key) => [key]),
+    ],
+    ["oldest", () => byId().map((key) => [key])],
+    ["name", () => [["a"], ["b", "twin"], ["c"], ["d"], ["e"]]],
+    ["size", () => [["d"], ["b", "twin"], ["a"], ["c", "e"]]],
+  ])("sort=%s reaches every file once, across page edges", async (sort, groups) => {
+    const seen = await walk(sort);
+    const wanted = groups().map((group) => group.map(idOf).sort());
+    const rest = [...seen];
+    const got = wanted.map((group) => rest.splice(0, group.length).sort());
+    expect([got, seen.length]).toEqual([wanted, FILES.length]);
+  });
+});
+
 describe("changing one medium", () => {
   it.each([
     ["sets the tags", {}, { tags: ["spring", "launch"] }, 200, { tags: ["spring", "launch"] }],
@@ -392,6 +570,14 @@ describe("changing one medium", () => {
       400,
       undefined,
     ],
+    [
+      "takes a default alt text as long as a use may carry",
+      {},
+      { alt_text: "a".repeat(2000) },
+      200,
+      { alt_text: "a".repeat(2000) },
+    ],
+    ["refuses a default alt text longer than that", {}, { alt_text: "a".repeat(2001) }, 400, undefined],
     ["refuses an empty change", {}, {}, 400, undefined],
     ["says that a tag was new", { tags: ["a"] }, { tags: ["a", "b"] }, 200, { tags_added: true }],
     ["says that no tag was new", { tags: ["a", "b"] }, { tags: ["b", "a"] }, 200, { tags_added: false }],

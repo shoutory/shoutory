@@ -1,3 +1,4 @@
+import { withAdvisoryLock } from "@shoutory/db/locks";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -49,12 +50,15 @@ function registerUsers(app: App, deps: LifecycleAdminDeps): void {
     handler: ({ c, params, body, clientAddress, inUserTx }) => {
       requireIdempotencyKey(c);
       return inUserTx(async (tx) => {
-        await callDefiner(tx, "SELECT app.instance_user_suspend($1, $2, $3, $4)", [
-          params.user_id,
-          body.suspended,
-          c.get("requestId"),
-          deps.auth.ipHmac(clientAddress),
-        ]);
+        const suspend = () =>
+          callDefiner(tx, "SELECT app.instance_user_suspend($1, $2, $3, $4)", [
+            params.user_id,
+            body.suspended,
+            c.get("requestId"),
+            deps.auth.ipHmac(clientAddress),
+          ]);
+        // The lock an admin's erasure request takes, so neither passes while the other is half done.
+        await withAdvisoryLock(tx, "instance_admins", suspend, "all");
         return { id: params.user_id, suspended: body.suspended };
       });
     },

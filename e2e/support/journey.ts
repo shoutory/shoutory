@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Browser, expect, type Page } from "@playwright/test";
 import { waitForLink } from "./mail";
-import { STATE_DIR } from "./stack";
+import { printedAdminLink, STATE_DIR } from "./stack";
 import { nextTotp } from "./totp";
 
 export const FOUNDER_STATE = `${STATE_DIR}/founder-session.json`;
@@ -44,6 +44,16 @@ export async function signUp(page: Page, account: Account): Promise<void> {
   await field(page, "sign-up-password").fill(account.password);
   await field(page, "sign-up-submit").click();
   await expect(field(page, "sign-up-sent")).toBeVisible();
+}
+
+/** Makes `account` the instance's admin with the printed link, as the operator does on a new install. */
+export async function createAdmin(page: Page, account: Account, link = printedAdminLink()): Promise<void> {
+  await page.goto(link);
+  await field(page, "admin-link-name").fill(account.name);
+  await field(page, "admin-link-email").fill(account.email);
+  await field(page, "admin-link-password").fill(account.password);
+  await field(page, "admin-link-submit").click();
+  await expect(field(page, "admin-link-done")).toBeVisible();
 }
 
 export async function confirmEmail(page: Page, link: string): Promise<void> {

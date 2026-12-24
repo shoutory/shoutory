@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { seedOrganization, seedWorkspace, signedUser } from "../../support/tenancy.js";
-import { type Fixture, PASSWORD, startFixture, tokenOf } from "./harness.js";
+import { seedOrganization, seedWorkspace } from "../../support/tenancy.js";
+import { type Fixture, PASSWORD, startFixture } from "./harness.js";
 
 // The mail's language comes from the request; the account, if any, never sets it.
 const ARABIC = { "accept-language": "ar-EG,ar;q=0.9,en;q=0.8" };
@@ -80,16 +80,19 @@ const SIGN_UPS: [string, string, number, string][] = [
 
 describe("a closed instance", () => {
   let fx: Fixture;
-  let founder: { id: string; cookie: string };
-  let founderEmail: string;
+  const founderEmail = "gate-founder@example.test";
   beforeAll(async () => {
     fx = await startFixture({ signupOpen: false });
-    // No instance admin exists yet, so this first sign-up is open; its verification makes the user the owner.
-    founder = await signedUser(fx, "gate-founder");
-    founderEmail = (
-      await fx.admin((client) => client.query('SELECT email FROM auth."user" WHERE id = $1', [founder.id]))
-    ).rows[0].email;
-    await plantInvitees(fx, founder.id);
+    const founder = await fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            `INSERT INTO auth."user" (name, email, email_verified) VALUES ('Founder', $1, true) RETURNING id`,
+            [founderEmail],
+          )
+        ).rows[0].id as string,
+    );
+    await plantInvitees(fx, founder);
   });
   afterAll(() => fx.close());
 
@@ -117,27 +120,17 @@ describe("a closed instance", () => {
   });
 });
 
-describe("a fresh instance", () => {
+describe("an instance with no admin yet", () => {
   let fx: Fixture;
   beforeAll(async () => {
-    fx = await startFixture({ signupOpen: false });
+    fx = await startFixture({ admin: false });
   });
   afterAll(() => fx.close());
 
-  it("lets two concurrent first sign-ups through, makes exactly one founder, then closes", async () => {
-    const emails = ["gate-race-1@example.test", "gate-race-2@example.test"];
-    const answers = await Promise.all(emails.map((email) => signUp(fx, email)));
-    expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
-    expect(await Promise.all(emails.map((email) => users(fx, email)))).toEqual([1, 1]);
-    const mails = await Promise.all(emails.map((email) => fx.mails(email)));
-    await Promise.all(
-      mails.map(([mail]) => fx.request("/api/auth/verify-email", { body: { token: tokenOf(mail) } })),
-    );
-    const founders = await fx.admin(async (client) =>
-      Number((await client.query("SELECT count(*) AS n FROM app.instance_admins")).rows[0].n),
-    );
-    expect(founders).toBe(1);
-    await signUp(fx, "gate-race-3@example.test");
-    expect(await users(fx, "gate-race-3@example.test")).toBe(0);
+  it("creates no account although the switch is on, and tells the address sign-up is closed", async () => {
+    const email = "gate-early-1@example.test";
+    expect((await signUp(fx, email)).status).toBe(200);
+    expect(await users(fx, email)).toBe(0);
+    expect((await fx.mails(email)).map((mail) => mail.template)).toEqual(["signup_closed_notice"]);
   });
 });

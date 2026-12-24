@@ -134,7 +134,8 @@ describe("every rate bucket and step-up definer restores the caller's job purpos
     ["step_up_record", "SELECT app.step_up_record($1, $2, 'password')", [randomUUID(), user]],
     ["step_up_read", "SELECT * FROM app.step_up_read($1, $2)", [randomUUID(), user]],
     ["password_recheck_set", "SELECT app.password_recheck_set($1, now())", [user]],
-    ["instance_admin_claim", "SELECT app.instance_admin_claim($1)", [user]],
+    ["admin_link_claim", "SELECT * FROM app.admin_link_claim($1)", [key]],
+    ["admin_link_release", "SELECT app.admin_link_release($1)", [key]],
   ];
 
   it.each(

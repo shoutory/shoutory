@@ -58,6 +58,7 @@ export const RETENTION_CLASSES = [
   "auth.session",
   "auth.verification",
   "app.session_step_ups",
+  "app.admin_links",
   "app.invitations",
   "app.organization_invitations",
   "app.oauth_flows",

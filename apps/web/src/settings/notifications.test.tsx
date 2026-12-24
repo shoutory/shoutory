@@ -65,6 +65,34 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
 const switchOf = (group: string, column: number) =>
   document.querySelectorAll(`[data-testid="group-${group}"] input`)[column] as HTMLInputElement;
 
+describe("an instance with no mail server", () => {
+  it("shows no choices before it knows about mail, so the note never pushes them down", async () => {
+    stubComposerApi({
+      signUpMode: () => new Promise<Response>(() => undefined),
+      answer: (call) =>
+        call.path === "notification-preferences" ? json({ data: preferences() }) : undefined,
+    });
+    const { host } = await openApp("/w/w1/settings/notifications");
+    await settle();
+    expect(host.querySelector('[data-testid="notifications-settings"]')).toBeNull();
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])("with mail %s, says beside the choices that nothing is mailed: %s", async (mail, said) => {
+    stubComposerApi({
+      signUpMode: () => json({ data: { open: true, admin: true, mail } }),
+      answer: (call) =>
+        call.path === "notification-preferences" ? json({ data: preferences() }) : undefined,
+    });
+    await openApp("/w/w1/settings/notifications");
+    await settle();
+    expect(byId("mail-not-set-up") !== null).toBe(said);
+  });
+});
+
 describe("the digest form shows an example zone", () => {
   it("names a time zone before anything is typed", async () => {
     await open();

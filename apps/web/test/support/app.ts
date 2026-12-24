@@ -189,6 +189,11 @@ export interface Api {
   verifyTotp?: Answer;
   verifyBackupCode?: Answer;
   verifyPassword?: Answer;
+  myExport?: Answer;
+  requestMyExport?: Answer;
+  eraseMe?: Answer;
+  brand?: Answer;
+  saveBrand?: Answer;
   resend?: Answer;
   signUpMode?: Answer;
   signUp?: Answer;
@@ -213,6 +218,9 @@ export interface Api {
   changePassword?: Answer;
   twoFactorStatus?: Answer;
   generateCodes?: Answer;
+  emailChange?: Answer;
+  emailChangeConfirm?: Answer;
+  adminLink?: Answer;
   members?: Answer;
   roles?: Answer;
   createRole?: Answer;
@@ -320,6 +328,7 @@ export const mediaRow = (change: Record<string, unknown> = {}) => ({
   reject_reason: null,
   in_library: true,
   tags: [],
+  alt_text: null,
   source: "upload",
   created_at: "2026-11-22T10:00:00.000Z",
   derivatives: { thumb: "ready", stripped: "ready" },
@@ -963,6 +972,9 @@ function securityAnswers(api: Api): Record<string, Answer> {
       api.twoFactorStatus ?? (() => json({ data: { enabled: false, recovery_codes_left: null } })),
     "/api/auth/two-factor/generate-backup-codes":
       api.generateCodes ?? (() => json({ status: true, backupCodes: [] })),
+    "/api/auth/email-change": api.emailChange ?? (() => json({ status: true })),
+    "/api/auth/email-change/confirm": api.emailChangeConfirm ?? (() => json({ status: true })),
+    "/api/auth/admin-link": api.adminLink ?? (() => json({ status: true })),
   };
 }
 
@@ -981,7 +993,8 @@ function moreAnswers(api: Api): Record<string, Answer> {
     "/api/v1/me/avatar:PUT":
       api.putPicture ?? (() => json({ data: { avatar_at: "2026-11-26T10:00:00.000Z" } })),
     "/api/v1/me/avatar:DELETE": api.deletePicture ?? (() => new Response(null, { status: 204 })),
-    "/api/v1/instance/signup": api.signUpMode ?? (() => json({ data: { open: true } })),
+    "/api/v1/instance/signup":
+      api.signUpMode ?? (() => json({ data: { open: true, admin: true, mail: true } })),
     "/api/auth/sign-up/email":
       api.signUp ?? (() => json({ user: { name: "T", email: "new@example.test", emailVerified: false } })),
     // The verify route answers in our envelope; the reset routes are library answers, bare.
@@ -1001,6 +1014,19 @@ export const adminSocialRows = (configured: string[]) =>
     configured: configured.includes(id),
     redirect_uri: `https://app.example.test/api/auth/callback/${id}`,
   }));
+
+// The person's own export and erasure, and the colours of the first workspace.
+function accountDataAnswers(api: Api): Record<string, Answer> {
+  const brand = "/api/v1/workspaces/w1/branding";
+  return {
+    "/api/v1/me/exports:GET": api.myExport ?? (() => json({ data: null })),
+    "/api/v1/me/exports:POST":
+      api.requestMyExport ?? (() => json({ data: { id: "e1", state: "queued" } }, 201)),
+    "/api/v1/me/erasure:POST": api.eraseMe ?? (() => json({ data: { id: "r1", state: "queued" } }, 201)),
+    [`${brand}:GET`]: api.brand ?? (() => json({ data: { colours: null, logo_media_id: null } })),
+    [`${brand}:PUT`]: api.saveBrand ?? (() => json({ data: { saved: true } })),
+  };
+}
 
 // The social routes answer bare, like the library's; the admin write is in our envelope.
 function socialAnswers(api: Api): Record<string, Answer> {
@@ -1038,6 +1064,7 @@ export function stubApi(api: Api = {}) {
     "/api/auth/send-verification-email": api.resend ?? (() => json({ status: true })),
     ...moreAnswers(api),
     ...socialAnswers(api),
+    ...accountDataAnswers(api),
     ...securityAnswers(api),
   };
   const stub = vi.fn((path: string, init?: RequestInit) => {

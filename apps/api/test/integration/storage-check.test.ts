@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { run } from "../../src/cli/main.js";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
+import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { signedUser } from "../support/tenancy.js";
 import { cookieOf, PASSWORD, startFixture } from "./auth/harness.js";
 
@@ -38,6 +39,7 @@ describe("admin storage check route: the answer and the log carry no path", () =
     const fx = await startFixture({ storage: createFsDriver(missing) });
     try {
       const first = await signedUser(fx, "storage-admin");
+      await fx.admin((client) => makeInstanceAdmin(client, first.id));
       const email = (
         await fx.admin((client) => client.query('SELECT email FROM auth."user" WHERE id = $1', [first.id]))
       ).rows[0].email;

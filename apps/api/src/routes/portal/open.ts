@@ -3,6 +3,7 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
+import { requireMail } from "../../mail/configured.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { contactMailLocale, queueReviewMail } from "../../portal/review-mail.js";
 import {
@@ -120,6 +121,7 @@ function registerNewLink(app: App, deps: Deps): void {
     access: "none",
     body: newLinkBody,
     handler: async ({ c, body, clientAddress }) => {
+      requireMail(deps.auth);
       const { throttle } = deps.auth;
       await throttle.spendIp("portal_ip", clientAddress);
       checkNonce(c, body.nonce);

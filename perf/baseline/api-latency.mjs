@@ -24,7 +24,7 @@ register(
   import.meta.url,
 );
 
-const { startStack, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+const { startStack, printedAdminLink, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
 const { prepareSimulators, removeSimulatorFiles } = await import("../../e2e/fixtures/simulators.ts");
 const { waitForLink } = await import("../../e2e/support/mail.ts");
 
@@ -130,22 +130,38 @@ export const containerOf = (project, service) =>
     `label=com.docker.compose.service=${service}`,
   );
 
-/** Signs a new person up, confirms the address from the mail catcher and signs in; the cookies become the session's. */
+const newPerson = (name) => ({
+  name,
+  email: `perf-${randomBytes(4).toString("hex")}@e2e.test`,
+  password: randomBytes(18).toString("base64url"),
+});
+
+async function signedIn(account) {
+  const signIn = async () =>
+    call("POST", "/api/auth/sign-in/email", { email: account.email, password: account.password });
+  session.cookies = (await signIn()).jar.join("; ");
+  return { account, signIn };
+}
+
+/** Makes the instance's admin with the link `admin link` prints and signs in; the cookies become the session's. */
 export async function registerFounder(name) {
-  const account = {
-    name,
-    email: `perf-${randomBytes(4).toString("hex")}@e2e.test`,
-    password: randomBytes(18).toString("base64url"),
-  };
+  const account = newPerson(name);
+  // A measurement runs alone, so the one app container is the stack's.
+  const app = docker("ps", "-q", "--filter", "label=com.docker.compose.service=shoutory");
+  const token = new URL(printedAdminLink(app)).hash.slice(1);
+  await call("POST", "/api/auth/admin-link", { token, ...account });
+  return signedIn(account);
+}
+
+/** Signs a new person up, confirms the address from the mail catcher and signs in; needs sign-up open. */
+export async function registerPerson(name) {
+  const account = newPerson(name);
   await call("POST", "/api/auth/sign-up/email", account);
   const link = await waitForLink({ to: account.email, path: "/auth/verify" });
   await call("POST", "/api/auth/verify-email", {
     token: new URLSearchParams(new URL(link).hash.slice(1)).get("token"),
   });
-  const signIn = async () =>
-    call("POST", "/api/auth/sign-in/email", { email: account.email, password: account.password });
-  session.cookies = (await signIn()).jar.join("; ");
-  return { account, signIn };
+  return signedIn(account);
 }
 
 // A person may make 10 organizations and workspaces a day and sign in 100 times a day: the measurement empties those

@@ -115,7 +115,8 @@ const COLUMNS: readonly Column[] = [
     format: (
       <>
         <Trans id="import.help.alt">
-          A description of the files for people who cannot see them. For example:
+          A description of the files for people who cannot see them. Leave it empty and each file takes its
+          description from the library. For example:
         </Trans>{" "}
         <Example>A red kettle on a table</Example>
       </>

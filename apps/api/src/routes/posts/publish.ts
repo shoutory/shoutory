@@ -466,8 +466,10 @@ async function resolveEdit(
   at: { workspaceId: string; postId: string; expected: string },
   draft: Draft,
 ) {
-  const resolved = await resolveDraft(tx, at.workspaceId, draft, deps.providers, deps.now());
-  const changed = await changedTargets(tx, at, draft, resolved.snapshot);
+  const resolved = await resolveDraft(tx, at.workspaceId, draft, deps.providers, deps.now(), {
+    postId: at.postId,
+  });
+  const changed = await changedTargets(tx, at, resolved.snapshot.draft, resolved.snapshot);
   await checkVariants(tx, at.workspaceId, changed, deps.providers);
   return resolved;
 }
@@ -482,7 +484,9 @@ async function copiesPending(
   draft: Draft,
 ): Promise<boolean> {
   await livePost(tx, scope, postId);
-  const { snapshot } = await resolveDraft(tx, scope.workspaceId, draft, deps.providers, deps.now());
+  const { snapshot } = await resolveDraft(tx, scope.workspaceId, draft, deps.providers, deps.now(), {
+    postId,
+  });
   const found = await tx
     .query<{ waiting: boolean }>("SELECT app.post_media_fits_queue($1, $2::jsonb) AS waiting", [
       scope.workspaceId,

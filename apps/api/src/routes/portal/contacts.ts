@@ -3,6 +3,7 @@ import type { TenantTx } from "@shoutory/db/context";
 import { z } from "zod";
 import type { AuthService } from "../../auth/auth.js";
 import { Refusal } from "../../errors/refusal.js";
+import { requireMail } from "../../mail/configured.js";
 import { queueReviewMail } from "../../portal/review-mail.js";
 import { digestOfSecret, newSecret } from "../../portal/session.js";
 import { type App, defineRoute } from "../define-route.js";
@@ -119,6 +120,7 @@ function registerGrants(app: App, auth: AuthService, policy: OriginPolicy): void
     params,
     body: issueBody,
     handler: async ({ c, tx, scope, body }) => {
+      requireMail(auth);
       await auth.throttle.spend("portal_mail", c.get("session").userId);
       return issueAndMail(auth, policy, tx, scope, body.contact_id);
     },
@@ -134,6 +136,7 @@ function registerGrantActions(app: App, auth: AuthService, policy: OriginPolicy)
     access: MANAGE,
     params: grantParams,
     handler: async ({ c, tx, scope, params: path }) => {
+      requireMail(auth);
       await auth.throttle.spend("portal_mail", c.get("session").userId);
       const held = await tx.query<{ portal_contact_id: string; scope: string }>(
         "SELECT portal_contact_id, scope FROM app.portal_grants WHERE workspace_id = $1 AND id = $2",

@@ -229,8 +229,12 @@ const present = (key: string, text: string): Record<string, string> => (text ===
 
 // The link stays as written at the end of the text; a title and a first comment are settings a network must declare.
 function draftOf(value: RowValue, { media: kinds, declared }: Loaded): Draft {
-  const alt = value.altText === "" ? null : value.altText;
-  const media = value.mediaIds.map((id) => ({ media_id: id, alt_text: alt, crop: null }));
+  // An empty cell leaves the alt text out, so each file brings its own default.
+  const media = value.mediaIds.map((id) => ({
+    media_id: id,
+    ...present("alt_text", value.altText),
+    crop: null,
+  }));
   const post_type = typeFor(media, (id) => kinds.get(id) ?? "image");
   const text = [value.text, value.link].filter((part) => part !== "").join("\n");
   const settings = {
@@ -260,7 +264,8 @@ async function serverChecks(
 ): Promise<Pick<CommitItem, "snapshot" | "snapshot_hash" | "variants">> {
   const draft = draftOf(value, context);
   const { snapshot, hash } = await resolveDraft(tx, workspaceId, draft, deps.providers, deps.now());
-  await checkVariants(tx, workspaceId, draft, deps.providers);
+  // The stored draft, so a file's default is held to the channel's limits too.
+  await checkVariants(tx, workspaceId, snapshot.draft, deps.providers);
   if (deps.time === "skip") return { snapshot, snapshot_hash: hash.toString("hex"), variants: [] };
   if (value.localDue === null) {
     throw new Refusal("unprocessable_content", "the row has no time", {

@@ -1,0 +1,232 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { plantTarget } from "../support/calendar-plant.js";
+import {
+  addWorkspaceMember,
+  seedChannel,
+  seedOrganization,
+  seedWorkspace,
+  signedUser,
+} from "../support/tenancy.js";
+import { type Fixture, startFixture } from "./auth/harness.js";
+
+// The two post lists of the workspace home: who reads them, and which targets each one holds, in which order.
+type User = { id: string; cookie: string };
+type Row = {
+  post_id: string;
+  channel_id: string;
+  channel_name: string;
+  state: string;
+  excerpt: string;
+  at: string;
+  zone: string;
+  hold_reason: string | null;
+};
+type Space = { ws: string; channel: string; owner: User };
+let fx: Fixture;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+beforeAll(async () => {
+  fx = await startFixture();
+}, 60_000);
+afterAll(() => fx.close());
+
+async function space(label: string): Promise<Space> {
+  const owner = await signedUser(fx, `today-${label}`);
+  const ws = await seedWorkspace(fx, await seedOrganization(fx, owner.id));
+  await addWorkspaceMember(fx, ws, owner.id, "owner");
+  const channel = await seedChannel(fx, ws, "connected", `today-${label}-channel`, "fixture_oauth");
+  return { ws, channel, owner };
+}
+
+interface Target {
+  dueInMs: number;
+  text: string;
+  scheduleState?: string;
+  opState?: string;
+  effect?: string;
+  publishedAgoMs?: number;
+}
+
+async function plant(at: Space, target: Target) {
+  const planted = await plantTarget(fx, at.ws, at.channel, at.owner.id, {
+    opState: "pending",
+    effect: "none",
+    ...target,
+  });
+  await fx.admin((client) =>
+    client.query(
+      `UPDATE app.post_variants SET text = $2,
+         published_at = CASE WHEN $3::bigint IS NULL THEN NULL ELSE now() - ($3 || ' milliseconds')::interval END
+       WHERE id = $1`,
+      [planted.variant, target.text, target.publishedAgoMs ?? null],
+    ),
+  );
+  return planted;
+}
+
+const ask = (cookie: string | undefined, ws: string, list: string) =>
+  fx.request(`/api/v1/workspaces/${ws}/today/posts?list=${list}`, {
+    headers: cookie === undefined ? {} : { cookie },
+  });
+async function read(at: Space, list: "next" | "recent"): Promise<Row[]> {
+  const answer = await ask(at.owner.cookie, at.ws, list);
+  expect(answer.status).toBe(200);
+  return ((await answer.json()) as { data: { items: Row[] } }).data.items;
+}
+
+describe("who reads the post lists of the home", () => {
+  let mine: Space;
+  let theirs: Space;
+  const users: Record<string, User | undefined> = {};
+
+  beforeAll(async () => {
+    mine = await space("mine");
+    theirs = await space("theirs");
+    for (const role of ["editor", "viewer"]) {
+      const who = await signedUser(fx, `today-${role}`);
+      await addWorkspaceMember(fx, mine.ws, who.id, role);
+      users[role] = who;
+    }
+    users.owner = mine.owner;
+    users.outsider = theirs.owner;
+    for (const at of [mine, theirs]) {
+      const text = at === mine ? "my words" : "their words";
+      await plant(at, { dueInMs: DAY, text });
+      await plant(at, {
+        dueInMs: -DAY,
+        text,
+        scheduleState: "settled",
+        opState: "published",
+        effect: "confirmed",
+        publishedAgoMs: DAY,
+      });
+    }
+  }, 60_000);
+
+  it.each(["next", "recent"] as const)("%s holds the workspace's rows and only them", async (list) => {
+    for (const role of ["owner", "editor", "viewer"]) {
+      const answer = await ask(users[role]?.cookie, mine.ws, list);
+      expect([role, answer.status]).toEqual([role, 200]);
+      const text = await answer.text();
+      expect(text).toContain("my words");
+      expect(text).toContain("today-mine-channel");
+      expect(text).not.toContain("their words");
+      expect(text).not.toContain("today-theirs-channel");
+    }
+  });
+
+  it.each([
+    ["a member of another workspace", "outsider", "next", 404],
+    ["a member of another workspace", "outsider", "recent", 404],
+    ["nobody signed in", "nobody", "next", 401],
+    ["a list that does not exist", "owner", "everything", 400],
+  ])("%s asking for %s gets %s", async (_who, name, list, status) => {
+    const answer = await ask(users[name]?.cookie, mine.ws, list);
+    expect(answer.status).toBe(status);
+    expect(await answer.text()).not.toContain("my words");
+  });
+});
+
+describe("what each list holds", () => {
+  it("next gives the five soonest scheduled targets due after now, however far the fifth is", async () => {
+    const at = await space("next");
+    for (const days of [3, 1, 80, 2, 70, 4]) await plant(at, { dueInMs: days * DAY, text: `day ${days}` });
+    await plant(at, { dueInMs: -HOUR, text: "past due" });
+    await plant(at, {
+      dueInMs: HOUR,
+      text: "not scheduled",
+      scheduleState: "approved",
+      opState: "cancelled",
+    });
+    const rows = await read(at, "next");
+    expect(rows.map((one) => one.excerpt)).toEqual(["day 1", "day 2", "day 3", "day 4", "day 70"]);
+    expect(rows.every((one) => one.state === "scheduled" && one.zone === "UTC")).toBe(true);
+  });
+});
+
+describe("what the recent list holds", () => {
+  it("recent gives the five newest published, failed and missed targets and no other state", async () => {
+    const at = await space("recent");
+    const done = (text: string, opState: string, effect: string, dueHours: number) =>
+      plant(at, { dueInMs: -dueHours * HOUR, text, scheduleState: "settled", opState, effect });
+    // Planted out of order; "published late" was due long ago, so only its publish time can put it first.
+    const published = (text: string, agoHours: number, dueHours = agoHours) =>
+      plant(at, {
+        dueInMs: -dueHours * HOUR,
+        text,
+        scheduleState: "settled",
+        opState: "published",
+        effect: "confirmed",
+        publishedAgoMs: agoHours * HOUR,
+      });
+    await published("published four", 4);
+    await published("published late", 1, 100);
+    await published("published six", 6);
+    await published("published five", 5);
+    await done("failed two", "failed", "none", 2);
+    await done("missed three", "missed", "none", 3);
+    for (const [state, effect] of [
+      ["cancelled", "none"],
+      ["needs_human", "possible"],
+      ["unverified", "possible"],
+      ["unknown_external_state", "possible"],
+    ] as const)
+      await done(`still ${state}`, state, effect, 0.5);
+    await plant(at, { dueInMs: DAY, text: "scheduled" });
+    const rows = await read(at, "recent");
+    expect(rows.map((one) => [one.excerpt, one.state])).toEqual([
+      ["published late", "published"],
+      ["failed two", "failed"],
+      ["missed three", "missed"],
+      ["published four", "published"],
+      ["published five", "published"],
+    ]);
+    const hoursAgo = rows.map((one) => Math.round((Date.now() - Date.parse(one.at)) / HOUR));
+    expect(hoursAgo).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("why a scheduled row will not go out", () => {
+  it("gives a target of a paused queue with its reason, and no reason to the others", async () => {
+    const at = await space("held");
+    const held = await plant(at, { dueInMs: HOUR, text: "held" });
+    await plant(at, { dueInMs: DAY, text: "free" });
+    await fx.admin((client) =>
+      client.query(
+        `WITH made AS (INSERT INTO app.queues (workspace_id, name, tz, paused_at)
+           VALUES ($1, 'paused-queue', 'UTC', now()) RETURNING id)
+         UPDATE app.posts SET queue_id = made.id FROM made WHERE app.posts.id = $2`,
+        [at.ws, held.post],
+      ),
+    );
+    const rows = await read(at, "next");
+    expect(rows.map((one) => [one.excerpt, one.hold_reason])).toEqual([
+      ["held", "held_queue_paused"],
+      ["free", null],
+    ]);
+  });
+});
+
+describe("what a row holds", () => {
+  it("gives a post on two channels two rows, each with its own channel's first 140 characters", async () => {
+    const at = await space("two");
+    const long = "a".repeat(150);
+    const planted = await plant(at, { dueInMs: DAY, text: long });
+    const second = await seedChannel(fx, at.ws, "connected", "today-two-second", "fixture_oauth");
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.post_variants (workspace_id, post_id, channel_id, text, schedule_state, due_at, local_due, due_tz)
+         VALUES ($1, $2, $3, 'second words', 'scheduled', now() + interval '2 days', now(), 'Africa/Cairo')`,
+        [at.ws, planted.post, second],
+      ),
+    );
+    const rows = await read(at, "next");
+    expect(rows.map((one) => [one.post_id, one.channel_id, one.channel_name, one.excerpt, one.zone])).toEqual(
+      [
+        [planted.post, at.channel, "today-two-channel", "a".repeat(140), "UTC"],
+        [planted.post, second, "today-two-second", "second words", "Africa/Cairo"],
+      ],
+    );
+  });
+});

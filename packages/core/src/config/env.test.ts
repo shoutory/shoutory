@@ -311,12 +311,21 @@ describe("start-up: mail senders", () => {
   const mail = valid;
   const noFrom = (role: string): Env => ({ ...without("SHOUTORY_MAIL_FROM"), SHOUTORY_ROLE: role });
 
-  it.each(["worker", "all"])("requires SHOUTORY_MAIL_FROM for the %s role, which sends mail", (role) => {
+  it.each(["api", "worker", "all"])("starts the %s role with no mail server and no sender", (role) => {
+    const { SHOUTORY_SMTP_URL: _url, SHOUTORY_MAIL_FROM: _from, ...rest } = valid;
+    const env: Env = { ...rest, SHOUTORY_ROLE: role };
+    expect(refusedVariable(env)).toBeUndefined();
+    expect(parseEnv(env)).toMatchObject({ smtpUrl: undefined, mailFrom: undefined });
+  });
+
+  it.each(["api", "worker", "all"])("refuses a mail server with no sender for the %s role", (role) => {
     expect(refusedVariable(noFrom(role))).toBe("SHOUTORY_MAIL_FROM");
   });
 
-  it("does not require SHOUTORY_MAIL_FROM for the api role", () => {
-    expect(refusedVariable(noFrom("api"))).toBeUndefined();
+  it.each(["api", "worker", "all"])("refuses a sender with no mail server for the %s role", (role) => {
+    expect(refusedVariable({ ...without("SHOUTORY_SMTP_URL"), SHOUTORY_ROLE: role })).toBe(
+      "SHOUTORY_SMTP_URL",
+    );
   });
 
   it.each([

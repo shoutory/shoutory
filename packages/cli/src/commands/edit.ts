@@ -17,7 +17,8 @@ const variant = z.object({
     .array(
       z.object({
         media_id: z.string(),
-        alt_text: z.string().nullable().default(null),
+        // Left out and null differ: the server fills in the first and keeps the second.
+        alt_text: z.string().nullable().optional(),
         crop: z.unknown().default(null),
       }),
     )
@@ -70,7 +71,7 @@ async function revised(
     const next = text === undefined ? one : { ...one, text };
     if (post_type === undefined) return next;
     const kept = new Map(one.media.map((medium) => [medium.media_id, medium]));
-    const files = media.map((media_id) => kept.get(media_id) ?? { media_id, alt_text: null, crop: null });
+    const files = media.map((media_id) => kept.get(media_id) ?? { media_id, crop: null });
     return { ...next, post_type, media: files };
   });
 }

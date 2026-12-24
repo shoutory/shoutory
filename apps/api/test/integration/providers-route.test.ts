@@ -4,6 +4,7 @@ import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { startFixtureOAuthSimulator } from "@shoutory/testkit/fixture-oauth/simulator";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { FAKE_CLIENT } from "../support/oauth-fake.js";
 import { addWorkspaceMember, seedOrganization, seedWorkspace, signedUser } from "../support/tenancy.js";
 import { type Fixture, ORIGIN, PEPPER, startFixture } from "./auth/harness.js";
@@ -121,8 +122,8 @@ beforeAll(async () => {
       pepper: new SealedSecret(PEPPER),
     },
   });
-  // The first account of an install is its instance admin.
   const founder = await signedUser(fx, "prov-org");
+  await fx.admin((client) => makeInstanceAdmin(client, founder.id));
   users.instanceAdmin = founder;
   ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
   for (const name of [...SEATS, "outsider", "foreign"]) users[name] = await signedUser(fx, `prov-${name}`);

@@ -31,6 +31,7 @@ import type { HealthProvider } from "../../channels/health.js";
 import { channelManifest, type StoredLimits, storedLimitsOf } from "../../channels/stored-limits.js";
 import { Refusal } from "../../errors/refusal.js";
 import { isPast, zoneOf } from "../operations/operations.js";
+import { withAltText } from "./alt-text.js";
 
 export type Providers = Readonly<Record<string, HealthProvider>>;
 type Defaults = Readonly<Record<string, string | number | boolean>>;
@@ -169,17 +170,19 @@ function settingsRules(channels: Map<string, HealthProvider>) {
 export async function verdictOf(
   tx: TenantTx,
   workspaceId: string,
-  draft: Draft,
+  given: Draft,
   providers: Providers,
   asked: AskedTime = {},
 ) {
   const channels = await providersOfChannels(
     tx,
     workspaceId,
-    draft,
+    given,
     providers,
     () => new Refusal("not_found", "channel row not visible"),
   );
+  // Judged as a create would write it.
+  const draft = await withAltText(tx, workspaceId, given);
   const ids = [...new Set(draft.variants.flatMap(sentMediaIds))];
   const ready = ids.length === 0 ? new Map() : await readyMediaOf(tx, workspaceId, ids);
   const rules = new Map([...channels].map(([id, provider]) => [id, provider.manifest]));
@@ -535,12 +538,14 @@ function fitsOf(
 export async function resolveDraft(
   tx: TenantTx,
   workspaceId: string,
-  draft: Draft,
+  given: Draft,
   providers: Providers,
   now: Date,
-  shortUrls?: ShortUrls,
+  // `postId` is the post the draft is written over, whose uses keep a left-out alt text.
+  { shortUrls, postId }: { shortUrls?: ShortUrls; postId?: string } = {},
 ) {
-  const channels = await providersOfChannels(tx, workspaceId, draft, providers);
+  const channels = await providersOfChannels(tx, workspaceId, given, providers);
+  const draft = await withAltText(tx, workspaceId, given, postId);
   // A provider that declares no capability at all (its publishing has not shipped) can take no post.
   if ([...channels.values()].some((provider) => provider.manifest.capabilities.length === 0)) {
     throw unprocessable("capability_missing");

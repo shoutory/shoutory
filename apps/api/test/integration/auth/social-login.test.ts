@@ -336,14 +336,18 @@ describe("sign-up through a provider", () => {
     ]);
   });
 
-  it("the first verified user of an instance becomes its owner through a provider sign-up", async () => {
-    // Claim happens after the audit row, as a password sign-in does.
+  it("a provider sign-up makes nobody an instance admin", async () => {
     const empty = await startFixture();
     try {
       empty.social.install();
       expect((await configure(empty, "google")).status).toBe(200);
-      // The operator who saved the credentials is removed, so the next verified user is the first.
-      await empty.admin((client) => client.query("DELETE FROM app.instance_admins"));
+      // The operator who saved the credentials is removed again: only the fixture's own admin is left.
+      await empty.admin((client) =>
+        client.query(
+          `DELETE FROM app.instance_admins WHERE user_id IN (SELECT id FROM auth."user" WHERE email = $1)`,
+          [OWNER_EMAIL],
+        ),
+      );
       const email = unique("first-owner");
       empty.social.google.set("code-owner-1", { sub: "sub-owner-1", email, email_verified: true });
       await login(empty, "google", "code-owner-1");
@@ -354,7 +358,8 @@ describe("sign-up through a provider", () => {
           )
         ).rows.map((row) => row.email as string),
       );
-      expect(admins).toEqual([email]);
+      expect(await usersWith(empty, email)).toBe(1);
+      expect(admins).toEqual(["absent-admin@example.test"]);
     } finally {
       empty.social.restore();
       await empty.close();

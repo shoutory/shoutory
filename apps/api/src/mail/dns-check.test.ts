@@ -32,6 +32,7 @@ describe("the shared mail check", () => {
       const printed: string[] = [];
       await mailCheckCommand(
         {
+          SHOUTORY_SMTP_URL: "smtp://mail.example.test:587",
           SHOUTORY_MAIL_FROM: FROM,
           ...(selector ? { SHOUTORY_MAIL_DKIM_SELECTOR: selector } : {}),
         },

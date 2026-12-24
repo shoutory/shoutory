@@ -1,18 +1,6 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  byText,
-  callsTo,
-  click,
-  closeApp,
-  json,
-  openApp,
-  pageOf,
-  refusal,
-  settle,
-  stubApi,
-  WORKSPACES,
-} from "../../test/support/app";
+import { byText, click, closeApp, json, openApp, refusal, settle, stubApi } from "../../test/support/app";
 
 afterEach(closeApp);
 
@@ -124,20 +112,5 @@ describe("the date of an attention item", () => {
     stubApi({ attention: list([{ ...channelItem, at: "2026-03-10T09:00:00.000Z" }]) });
     const { host } = await openApp("/w/w1");
     expect(card(host)?.textContent).toMatch(/March 10, 2026.*9:00.*UTC/);
-  });
-});
-
-describe("the attention card for a role", () => {
-  it("is left out, and asks nothing, for a person who cannot view posts", async () => {
-    const stub = stubApi({
-      workspaces: pageOf(
-        WORKSPACES.map((one) =>
-          one.id === "w1" ? { ...one, role_name: "Custom", permissions: ["channels.view"] } : one,
-        ),
-      ),
-    });
-    const { host } = await openApp("/w/w1");
-    expect(card(host)).toBeNull();
-    expect(callsTo(stub, "GET", "/attention")).toHaveLength(0);
   });
 });

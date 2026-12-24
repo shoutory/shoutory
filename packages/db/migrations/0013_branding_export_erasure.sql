@@ -140,6 +140,8 @@ BEGIN
     DELETE FROM app.organization_members AS m WHERE m.user_id = r.subject_id;
     DELETE FROM app.invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
     DELETE FROM app.organization_invitations AS i WHERE i.invited_by = r.subject_id OR i.accepted_by = r.subject_id;
+    -- A change of the sign-in address still waiting holds the address, and no foreign key takes it.
+    DELETE FROM auth.verification AS v WHERE v.identifier = 'email-change:' || r.subject_id::text;
     DELETE FROM auth."user" AS u WHERE u.id = r.subject_id;
   END IF;
   IF p_replayed_ledger IS NULL THEN
@@ -666,6 +668,14 @@ BEGIN
   IF FOUND THEN
     PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
     RETURN new_id;
+  END IF;
+  -- The last admin who can still sign in cannot erase the account: the instance would be left with nobody to run it.
+  IF p_kind = 'user' AND EXISTS (SELECT 1 FROM app.instance_admins AS a WHERE a.user_id = p_subject)
+    AND NOT EXISTS (SELECT 1 FROM app.instance_admins AS a JOIN auth."user" AS u ON u.id = a.user_id
+      WHERE a.user_id <> p_subject AND u.suspended_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM app.erasure_requests AS e WHERE e.subject_kind = 'user'
+          AND e.subject_id = a.user_id AND e.state IN ('queued', 'applied', 'grace'))) THEN
+    RAISE EXCEPTION 'request_erasure: last_admin' USING ERRCODE = 'SH409';
   END IF;
   new_id := uuidv7();
   INSERT INTO app.erasure_requests (id, subject_kind, subject_id, workspace_id, requested_by, subject_hmac, state, created_at)

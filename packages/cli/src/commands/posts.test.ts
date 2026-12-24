@@ -49,7 +49,8 @@ describe("posts create", () => {
     const { variants } = sentBody(run.requests).draft;
     expect(variants.map((variant: { channel_id: string }) => variant.channel_id)).toEqual([first, second]);
     expect(variants[0]).toMatchObject({ locale: null, post_type: type, text: "Hello", parts: [] });
-    expect(variants[0].media).toEqual(media.map((media_id) => ({ media_id, alt_text: null, crop: null })));
+    // The alt text is left out, so the server copies each file's own.
+    expect(variants[0].media).toStrictEqual(media.map((media_id) => ({ media_id, crop: null })));
     expect(run.requests.at(-1)?.headers.get("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
   });
 

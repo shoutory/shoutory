@@ -97,15 +97,18 @@ describe("purge limits", () => {
 
   // purge_expired ends retention, erase_subject deletes the person an erasure names, instance_user_suspend ends that
   // person's sessions, oauth_app_delete removes a third-party app a workspace registered, and oauth_tokens_end deletes
-  // only the tokens of one person with one app, and only while that person has no live grant of it. No other
-  // definer-owned function may delete from an auth table.
-  it("only purge_expired, erase_subject, instance_user_suspend, oauth_app_delete and oauth_tokens_end are definer-owned functions that delete from an auth table", async () => {
+  // only the tokens of one person with one app, and only while that person has no live grant of it. admin_link_spend
+  // ends the sessions of the account a link recovers, and email_change_confirm removes the pending change, the mailed
+  // links of the old address and the other sessions. No other definer-owned function may delete from an auth table.
+  it("only the named definer-owned functions delete from an auth table", async () => {
     const found = await rows(
       `SELECT proname FROM pg_proc WHERE pronamespace = 'app'::regnamespace
          AND pg_get_userbyid(proowner) = 'shoutory_definer' AND prosrc ~* 'delete\\s+from\\s+(auth\\.|%)'
        ORDER BY proname`,
     );
     expect(found).toEqual([
+      { proname: "admin_link_spend" },
+      { proname: "email_change_confirm" },
       { proname: "erase_subject" },
       { proname: "instance_user_suspend" },
       { proname: "oauth_app_delete" },

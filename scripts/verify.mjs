@@ -229,6 +229,13 @@ export const STEPS = [
     watch: IMAGE_INPUTS,
     command: pnpm("run", "image-smoke"),
   },
+  {
+    name: "quick-start",
+    docker: true,
+    globs: ["scripts/quick-start.mjs"],
+    watch: [...IMAGE_INPUTS, "README.md", "scripts/quick-start.mjs"],
+    command: pnpm("run", "quick-start"),
+  },
   { name: "upgrade", globs: ["e2e/upgrade/**"], command: pnpm("run", "upgrade") },
   {
     name: "semgrep",

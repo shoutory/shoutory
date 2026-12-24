@@ -2,7 +2,15 @@ import { Trans } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import type { ApiError } from "../http/client";
 
-export type Screen = "sign-in" | "challenge" | "step-up" | "step-up-code" | "sign-up" | "reset" | "link";
+export type Screen =
+  | "sign-in"
+  | "challenge"
+  | "step-up"
+  | "step-up-code"
+  | "sign-up"
+  | "reset"
+  | "link"
+  | "admin-link";
 export interface Words {
   what: ReactNode;
   meaning: ReactNode;
@@ -38,6 +46,25 @@ const BY_CODE: Record<Screen, Record<string, Words>> = {
   "sign-up": { validation_failed: PASSWORD_REFUSED },
   reset: { validation_failed: PASSWORD_REFUSED },
   link: {},
+  "admin-link": {
+    validation_failed: PASSWORD_REFUSED,
+    conflict: {
+      what: <Trans id="auth.copy.admin_taken.what">This address already has an account</Trans>,
+      meaning: (
+        <Trans id="auth.copy.admin_taken.meaning">
+          Sign in with it, then open the link again. The link still works.
+        </Trans>
+      ),
+    },
+    sso_required: {
+      what: <Trans id="auth.copy.admin_held.what">This address signs in with a company account</Trans>,
+      meaning: (
+        <Trans id="auth.copy.admin_held.meaning">
+          Use an address on another domain. The link still works.
+        </Trans>
+      ),
+    },
+  },
   "sign-in": {
     invalid_credentials: {
       what: <Trans id="auth.copy.sign_in.what">We could not sign you in</Trans>,
@@ -100,6 +127,10 @@ const GENERIC: Record<Screen, Words> = {
     meaning: <Trans id="auth.copy.failed.meaning">Nothing was changed. Try again.</Trans>,
   },
   link: {
+    what: <Trans id="auth.copy.link_failed.what">We could not complete that</Trans>,
+    meaning: <Trans id="auth.copy.failed.meaning">Nothing was changed. Try again.</Trans>,
+  },
+  "admin-link": {
     what: <Trans id="auth.copy.link_failed.what">We could not complete that</Trans>,
     meaning: <Trans id="auth.copy.failed.meaning">Nothing was changed. Try again.</Trans>,
   },

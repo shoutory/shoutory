@@ -87,10 +87,34 @@ describe("the sign-up form (security floor)", () => {
 
 describe("the sign-up modes and failures", () => {
   it("an invitation-only instance keeps the form and says so", async () => {
-    stubApi({ signUpMode: () => json({ data: { open: false } }) });
+    stubApi({ signUpMode: () => json({ data: { open: false, admin: true, mail: true } }) });
     const { host } = await openApp("/sign-up");
     expect(host.textContent).toMatch(/invitation/i);
     expect(field(host, "email")).not.toBeNull();
+  });
+
+  it("an instance with no admin names the command and offers no form", async () => {
+    stubApi({ signUpMode: () => json({ data: { open: false, admin: false, mail: true } }) });
+    const { host } = await openApp("/sign-up");
+    expect(host.querySelector("code")?.textContent).toBe(
+      "docker compose -f docker/compose.yml run --rm shoutory admin link",
+    );
+    expect(field(host, "email")).toBeNull();
+  });
+
+  it("an instance with no mail says password sign-up needs it and offers no form", async () => {
+    stubApi({ signUpMode: () => json({ data: { open: true, admin: true, mail: false } }) });
+    const { host } = await openApp("/sign-up");
+    expect(host.textContent).toMatch(/mail is not set up/i);
+    expect(field(host, "email")).toBeNull();
+    expect(host.textContent).not.toMatch(/check your email/i);
+  });
+
+  it("shows a loading state, and no form, until the mode is answered", async () => {
+    stubApi({ signUpMode: () => new Promise<Response>(() => undefined) });
+    const { host } = await openApp("/sign-up");
+    expect(field(host, "email")).toBeNull();
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull();
   });
 
   it("a failed read of the mode keeps the form", async () => {

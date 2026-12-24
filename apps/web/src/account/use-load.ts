@@ -15,14 +15,15 @@ export function useLoad<T>(
   read: (schema: ZodType<T>, path: string) => Promise<T> = request,
 ) {
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
-  const [version, setVersion] = useState(0);
+  // `keep` names the path whose answer on screen stays when the next read of it fails.
+  const [version, setVersion] = useState<{ n: number; keep: string | null }>({ n: 0, keep: null });
+  const again = (keep: string | null) => setVersion((now) => ({ n: now.n + 1, keep }));
   // The path the answer on screen belongs to: a path that changed has its answer still to come.
   const [answered, setAnswered] = useState(path);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   useEffect(() => {
     let current = true;
-    void version;
     void stamp;
     read(schema, path).then(
       (data) => {
@@ -37,7 +38,9 @@ export function useLoad<T>(
         if (error.state === "session_expired") {
           void navigate(`/sign-in?return-to=${encodeURIComponent(pathname + search)}`);
         } else {
-          setState({ status: "failed", error });
+          setState((now) =>
+            version.keep === path && now.status === "done" ? now : { status: "failed", error },
+          );
         }
       },
     );
@@ -50,10 +53,12 @@ export function useLoad<T>(
     /** The path changed and its answer has not come: the data on screen is the answer to the one before. */
     pending: answered !== path,
     replace: (data: T) => setState({ status: "done", data }),
-    refresh: () => setVersion((now) => now + 1),
+    refresh: () => again(null),
+    /** A refresh on a timer: a read that fails leaves the last answer, and the next tick asks again. */
+    poll: () => again(path),
     reload: () => {
       setState({ status: "loading" });
-      setVersion((now) => now + 1);
+      again(null);
     },
   };
 }

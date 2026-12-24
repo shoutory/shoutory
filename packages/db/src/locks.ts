@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 // A code path takes classes in the order listed here.
-const CLASS_IDS = { migrate: 1, channel: 2, maintenance: 3 } as const;
+const CLASS_IDS = { migrate: 1, channel: 2, maintenance: 3, instance_admins: 4 } as const;
 export type LockClass = keyof typeof CLASS_IDS;
 
 export interface QueryOnly {
@@ -20,7 +20,7 @@ export function withAdvisoryLock<T>(
 // Transaction-scoped: `tx` must already be inside a transaction, which releases the lock.
 export function withAdvisoryLock<T>(
   tx: QueryOnly,
-  lockClass: "channel" | "maintenance",
+  lockClass: "channel" | "maintenance" | "instance_admins",
   run: () => Promise<T>,
   key: string,
 ): Promise<T>;

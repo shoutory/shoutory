@@ -448,6 +448,10 @@ msgid "composer.upload.duplicate"
 msgstr "Already in your library"
 
 #. js-lingui-explicit-id
+msgid "composer.upload.done"
+msgstr "Sent"
+
+#. js-lingui-explicit-id
 msgid "composer.media.alt"
 msgstr "Alt text"
 
@@ -1025,6 +1029,18 @@ msgid "org.clients.template_hint"
 msgstr "Copies the colour, the time zone and the late-publish window. Channels, posts and members are not copied."
 
 #. js-lingui-explicit-id
+msgid "system.mail_off.title"
+msgstr "Mail is not set up"
+
+#. js-lingui-explicit-id
+msgid "system.mail_off.ask"
+msgstr "Nothing was sent. Ask the person who runs this server to set up mail."
+
+#. js-lingui-explicit-id
+msgid "system.mail_off.meaning"
+msgstr "Nothing was sent. The person who runs this server has to set up mail first. An admin who cannot sign in runs this on the server:"
+
+#. js-lingui-explicit-id
 msgid "system.error.copy"
 msgstr "Copy"
 
@@ -1184,6 +1200,14 @@ msgstr "You have no password yet. Set one to confirm this."
 #. js-lingui-explicit-id
 msgid "step_up.none.link"
 msgstr "Set a password"
+
+#. js-lingui-explicit-id
+msgid "step_up.none.admin"
+msgstr "You have no password yet, and mail is not set up. Run this on the server with your address:"
+
+#. js-lingui-explicit-id
+msgid "step_up.none.no_mail"
+msgstr "You have no password yet, and mail is not set up. Ask the person who runs this server to set up mail."
 
 #. js-lingui-explicit-id
 msgid "step_up.none.sso"
@@ -1576,7 +1600,7 @@ msgstr "Images"
 
 #. js-lingui-explicit-id
 msgid "media.empty.meaning"
-msgstr "Images and videos you add to posts will appear here."
+msgstr "Images and videos you upload here or add to posts appear here."
 
 #. js-lingui-explicit-id
 msgid "avatar.empty.body"
@@ -2113,10 +2137,6 @@ msgstr "Write a post"
 #. js-lingui-explicit-id
 msgid "connect.result.first_post.later"
 msgstr "Do this later"
-
-#. js-lingui-explicit-id
-msgid "shell.workspace.empty_title"
-msgstr "Nothing here yet"
 
 #. js-lingui-explicit-id
 msgid "composer.publish.nothing"
@@ -3405,6 +3425,10 @@ msgid "account.security.end_others"
 msgstr "Sign out other devices"
 
 #. js-lingui-explicit-id
+msgid "account.security.end_others_note"
+msgstr "Signing out other devices also forgets other browsers: the next sign-in there counts as new."
+
+#. js-lingui-explicit-id
 msgid "admin.signup.title"
 msgstr "Sign-up"
 
@@ -3845,10 +3869,6 @@ msgid "media.reason.infected"
 msgstr "The safety check found a threat in this file."
 
 #. js-lingui-explicit-id
-msgid "shell.workspace.empty_body"
-msgstr "The screens for this workspace are not available in this version yet."
-
-#. js-lingui-explicit-id
 msgid "system.startup_failure.body"
 msgstr "The server answered with an error, so nothing was loaded and nothing was changed. If you run this server, check its logs; otherwise ask the person who does."
 
@@ -4068,6 +4088,78 @@ msgstr "This file was not sent. Nothing was added."
 #. js-lingui-explicit-id
 msgid "composer.upload.heic"
 msgstr "HEIC photos are not supported. Export this photo as JPEG and upload that. On an iPhone, choose Settings, Camera, Formats, Most Compatible to take new photos as JPEG."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.title"
+msgstr "Make an admin account"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.recover_title"
+msgstr "Recover an account"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_held.what"
+msgstr "This address signs in with a company account"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_held.meaning"
+msgstr "Use an address on another domain. The link still works."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.loading"
+msgstr "Opening the link"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.create"
+msgstr "Create the admin account"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.set_password"
+msgstr "Set the password"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.recover"
+msgstr "This link sets a new password for one account, makes it an admin and signs it out everywhere."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.promote"
+msgstr "Make this account an admin"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.signed_in"
+msgstr "You are signed in as <0>{email}</0>."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.dead"
+msgstr "It may have expired, been used, or been replaced by a newer link. Run this on the server for a new one:"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.done"
+msgstr "This account is now an admin."
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.continue"
+msgstr "Continue"
+
+#. js-lingui-explicit-id
+msgid "auth.admin_link.no_undo"
+msgstr "There is no undo for this on screen."
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_taken.what"
+msgstr "This address already has an account"
+
+#. js-lingui-explicit-id
+msgid "auth.copy.admin_taken.meaning"
+msgstr "Sign in with it, then open the link again. The link still works."
+
+#. js-lingui-explicit-id
+msgid "auth.sign_up.no_mail"
+msgstr "Signing up with a password needs mail, and mail is not set up on this server. Ask the person who runs it to set up mail."
+
+#. js-lingui-explicit-id
+msgid "auth.sign_up.no_admin"
+msgstr "This installation has no admin yet, so nobody can sign up. Run this on the server and open the link it prints:"
 
 #. js-lingui-explicit-id
 msgid "auth.sign_up.closed"
@@ -4366,6 +4458,46 @@ msgstr "Updates are not checked: this installation makes no outbound call to loo
 #. js-lingui-explicit-id
 msgid "media.updating"
 msgstr "Updating"
+
+#. js-lingui-explicit-id
+msgid "media.upload.not_kept"
+msgstr "Uploaded, but not kept. Open each file below and choose “Keep this file”, or it may be removed after {days} days."
+
+#. js-lingui-explicit-id
+msgid "media.alt.label"
+msgstr "Default alt text"
+
+#. js-lingui-explicit-id
+msgid "media.alt.note"
+msgstr "A description for people who cannot see the picture. It is copied to every post you add this picture to, where you can change it."
+
+#. js-lingui-explicit-id
+msgid "media.alt.save"
+msgstr "Save alt text"
+
+#. js-lingui-explicit-id
+msgid "media.alt.failed.what"
+msgstr "We could not save the alt text"
+
+#. js-lingui-explicit-id
+msgid "media.sort.label"
+msgstr "Sort by"
+
+#. js-lingui-explicit-id
+msgid "media.sort.newest"
+msgstr "Newest first"
+
+#. js-lingui-explicit-id
+msgid "media.sort.oldest"
+msgstr "Oldest first"
+
+#. js-lingui-explicit-id
+msgid "media.sort.name"
+msgstr "Name"
+
+#. js-lingui-explicit-id
+msgid "media.sort.size"
+msgstr "Largest first"
 
 #. js-lingui-explicit-id
 msgid "composer.media.upload"
@@ -7020,7 +7152,7 @@ msgstr "A title, for the channels whose platform takes one (listed below). For e
 
 #. js-lingui-explicit-id
 msgid "import.help.alt"
-msgstr "A description of the files for people who cannot see them. For example:"
+msgstr "A description of the files for people who cannot see them. Leave it empty and each file takes its description from the library. For example:"
 
 #. js-lingui-explicit-id
 msgid "import.help.first_comment"
@@ -11378,6 +11510,10 @@ msgstr "Open the notification settings"
 #. js-lingui-explicit-id
 msgid "settings.notifications.title"
 msgstr "Notifications"
+
+#. js-lingui-explicit-id
+msgid "settings.notifications.mail_off"
+msgstr "Mail is not set up on this server, so email notices and the digest are not sent. Ask the person who runs it to set up mail."
 
 #. js-lingui-explicit-id
 msgid "settings.notifications.link"
@@ -15827,3 +15963,315 @@ msgstr "Client"
 #. js-lingui-explicit-id
 msgid "activity.actor.key_or_app"
 msgstr "Removed key or app"
+
+#. js-lingui-explicit-id
+msgid "today.next.title"
+msgstr "Next posts"
+
+#. js-lingui-explicit-id
+msgid "today.next.loading"
+msgstr "Loading the next posts"
+
+#. js-lingui-explicit-id
+msgid "today.next.failed"
+msgstr "We could not load the next posts"
+
+#. js-lingui-explicit-id
+msgid "today.next.empty"
+msgstr "No post is scheduled."
+
+#. js-lingui-explicit-id
+msgid "today.next.write"
+msgstr "Write a post"
+
+#. js-lingui-explicit-id
+msgid "today.next.calendar"
+msgstr "Open the calendar"
+
+#. js-lingui-explicit-id
+msgid "today.recent.title"
+msgstr "Last results"
+
+#. js-lingui-explicit-id
+msgid "today.recent.loading"
+msgstr "Loading the last results"
+
+#. js-lingui-explicit-id
+msgid "today.recent.failed"
+msgstr "We could not load the last results"
+
+#. js-lingui-explicit-id
+msgid "today.recent.empty"
+msgstr "No post has gone out yet."
+
+#. js-lingui-explicit-id
+msgid "today.recent.action"
+msgstr "See all posts"
+
+#. js-lingui-explicit-id
+msgid "today.planned_for"
+msgstr "Planned for <0/>"
+
+#. js-lingui-explicit-id
+msgid "today.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "onboarding.unfinished.failed"
+msgstr "We could not check what is left to set up"
+
+#. js-lingui-explicit-id
+msgid "media.filter.kept"
+msgstr "Kept"
+
+#. js-lingui-explicit-id
+msgid "media.filter.kept.yes"
+msgstr "Kept files"
+
+#. js-lingui-explicit-id
+msgid "media.filter.kept.no"
+msgstr "Not kept"
+
+#. js-lingui-explicit-id
+msgid "media.keep.label"
+msgstr "Keep this file"
+
+#. js-lingui-explicit-id
+msgid "media.keep.note"
+msgstr "A file that no post uses is removed after {days} days unless you keep it."
+
+#. js-lingui-explicit-id
+msgid "media.keep.failed.what"
+msgstr "We could not change whether this file is kept"
+
+#. js-lingui-explicit-id
+msgid "media.detail.player"
+msgstr "Video {name}"
+
+#. js-lingui-explicit-id
+msgid "media.detail.download"
+msgstr "Download <0>{name}</0>"
+
+#. js-lingui-explicit-id
+msgid "account.email.title"
+msgstr "Sign-in email"
+
+#. js-lingui-explicit-id
+msgid "account.email.social_unread"
+msgstr "We could not check which other sign-ins are linked to your account. Any that are stay linked."
+
+#. js-lingui-explicit-id
+msgid "account.email.social_stays"
+msgstr "Signing in with <0>{staying}</0> stays linked to your account."
+
+#. js-lingui-explicit-id
+msgid "account.email.grants_stay"
+msgstr "Apps, agents and API keys you allowed keep working."
+
+#. js-lingui-explicit-id
+msgid "account.email.ends"
+msgstr "Once the new address is confirmed, your other devices are signed out and invitations sent to your old address stop working."
+
+#. js-lingui-explicit-id
+msgid "account.email.new"
+msgstr "New email"
+
+#. js-lingui-explicit-id
+msgid "account.email.send"
+msgstr "Send the confirmation link"
+
+#. js-lingui-explicit-id
+msgid "account.email.sent"
+msgstr "We sent a link to the new address. Your sign-in email stays the same until you confirm it there."
+
+#. js-lingui-explicit-id
+msgid "account.email.sso.what"
+msgstr "A company sign-in manages this address"
+
+#. js-lingui-explicit-id
+msgid "account.email.sso.meaning"
+msgstr "A company signs in the people of your current address or the new one, so the change cannot be made here. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "account.email.no_password.what"
+msgstr "Set a password first"
+
+#. js-lingui-explicit-id
+msgid "account.email.no_password.meaning"
+msgstr "The new address signs in with a password. Ask for a reset link to set one, then try again."
+
+#. js-lingui-explicit-id
+msgid "account.email.same.what"
+msgstr "That is already your sign-in email"
+
+#. js-lingui-explicit-id
+msgid "account.email.same.meaning"
+msgstr "Enter a different address. Nothing was sent."
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.title"
+msgstr "Confirm your new email"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.again"
+msgstr "Ask again from Account security"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.done"
+msgstr "Your sign-in address was changed. Sign in with the new one from now on."
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.submit"
+msgstr "Confirm the new address"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.sign_in.what"
+msgstr "Sign in to confirm the new address"
+
+#. js-lingui-explicit-id
+msgid "auth.email_change.sign_in.meaning"
+msgstr "Sign in with your present address and open the link again. The link has not been used."
+
+#. js-lingui-explicit-id
+msgid "account.data.title"
+msgstr "Your data"
+
+#. js-lingui-explicit-id
+msgid "account.data.export.title"
+msgstr "Export your data"
+
+#. js-lingui-explicit-id
+msgid "account.data.export.intro"
+msgstr "A copy of what is kept about you: your profile, your memberships, your sign-in sessions, your own actions and your picture. It stays for 7 days and then it is removed."
+
+#. js-lingui-explicit-id
+msgid "account.data.none"
+msgstr "You have not asked for an export yet."
+
+#. js-lingui-explicit-id
+msgid "account.data.ready"
+msgstr "Ready. The files can be downloaded until <0/>."
+
+#. js-lingui-explicit-id
+msgid "account.data.limit.what"
+msgstr "You already have 20 exports"
+
+#. js-lingui-explicit-id
+msgid "account.data.limit.meaning"
+msgstr "An export is removed after 7 days, and then you can ask again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.title"
+msgstr "Erase your account"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.goes"
+msgstr "Your account and your memberships of every workspace and organization are deleted."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.stays"
+msgstr "Posts stay with their workspace. Copies in backups age out after 35 days."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.final"
+msgstr "This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.confirm"
+msgstr "Erase my account"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.dialog_title"
+msgstr "Erase your account?"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.field"
+msgstr "Type your email address to confirm"
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.expected"
+msgstr "Your address is <0>{email}</0>."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.need"
+msgstr "Type your email address exactly to continue."
+
+#. js-lingui-explicit-id
+msgid "account.data.erasure.queued"
+msgstr "Your request is in. The account is erased within a minute, and you are signed out then."
+
+#. js-lingui-explicit-id
+msgid "account.data.sole_owner.what"
+msgstr "You are the only Owner of something"
+
+#. js-lingui-explicit-id
+msgid "account.data.sole_owner.meaning"
+msgstr "A workspace or an organization would be left without an Owner. Make someone else its Owner, or delete it, then ask again. Nothing was erased."
+
+#. js-lingui-explicit-id
+msgid "account.data.last_admin.what"
+msgstr "You are the last admin of this server"
+
+#. js-lingui-explicit-id
+msgid "account.data.last_admin.meaning"
+msgstr "Nobody could run the server without you. Make another admin first, then ask again. Nothing was erased. On the server, run:"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.title"
+msgstr "Client branding"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.intro"
+msgstr "The colours and logo your clients see in the portal and in mail sent to them. The name they see is the workspace's."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.read_only"
+msgstr "Your role cannot change the colours or the logo."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_none"
+msgstr "This workspace has no logo of its own."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_waiting"
+msgstr "The logo is not ready yet. You can save once it is."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_failed"
+msgstr "This file could not be processed. Choose another one."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_limits"
+msgstr "A PNG or JPEG of at most {size} KB and {side} pixels on each side."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_removing"
+msgstr "The logo is removed when you save."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_use_saved"
+msgstr "Use the saved logo"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_check"
+msgstr "Check again"
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_refused"
+msgstr "Use a PNG or JPEG of at most {size} KB and {side} pixels on each side."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.logo_not_kept"
+msgstr "The logo was uploaded, but it is not among the files kept in the library. Open it in the library and choose to keep it."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.none"
+msgstr "No colours are set. Clients see the default look."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.incomplete"
+msgstr "Fill in all four colours, or none of them. Check: {names}."
+
+#. js-lingui-explicit-id
+msgid "settings.brand.reset"
+msgstr "Remove the colours"

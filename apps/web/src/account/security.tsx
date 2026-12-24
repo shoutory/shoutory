@@ -2,6 +2,7 @@ import { Trans } from "@lingui/react/macro";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { Banner } from "../ui/banner";
+import { ChangeEmail } from "./change-email";
 import { ChangePassword } from "./change-password";
 import { LinkedAccounts } from "./linked-accounts";
 import { Sessions } from "./sessions";
@@ -22,6 +23,7 @@ export function SecurityPage() {
           <Trans id="account.social.linked_notice">The provider is linked to your account.</Trans>
         </Banner>
       ) : null}
+      <ChangeEmail />
       <ChangePassword onChanged={() => setChanges((now) => now + 1)} />
       <TwoFactorBlock />
       <LinkedAccounts />

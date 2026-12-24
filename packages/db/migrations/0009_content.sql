@@ -395,9 +395,9 @@ BEGIN
           'unknown_media', 'media_unavailable', 'mixed_media', 'unknown_label', 'too_many_labels',
           'unknown_campaign', 'campaign_archived', 'in_the_past', 'local_time_nonexistent',
           'local_time_ambiguous', 'text_too_long', 'text_empty', 'post_type_unsupported', 'media_too_many',
-          'provider_unavailable', 'capability_missing', 'not_importable', 'library_edit_required',
-          'posts_edit_required', 'no_free_slot', 'queue_choice_required', 'set_a_schedule_or_write_the_date',
-          'settings_undeclared', 'settings_type']) THEN
+          'media_too_large', 'media_too_long', 'provider_unavailable', 'capability_missing', 'not_importable',
+          'library_edit_required', 'posts_edit_required', 'no_free_slot', 'queue_choice_required',
+          'set_a_schedule_or_write_the_date', 'settings_undeclared', 'settings_type']) THEN
         RAISE EXCEPTION 'import: the batch is out of bounds' USING ERRCODE = '22023';
       END IF;
       UPDATE app.import_rows AS r SET commit_error = reason

@@ -1,4 +1,5 @@
 import type { AuthService } from "../../auth/auth.js";
+import { requireMail } from "../../mail/configured.js";
 import { checkMailDns } from "../../mail/dns-check.js";
 import { enqueueMail } from "../../mail/enqueue.js";
 import { requestLocale } from "../../mail/templates.js";
@@ -21,6 +22,7 @@ export function registerMailChecks(app: App, auth: AuthService, settings: MailSe
     access: "user",
     handler: async ({ inUserTx }) => {
       await asAdmin(inUserTx, async () => undefined);
+      requireMail(auth);
       const { domain, records } = await checkMailDns(settings);
       return { domain: domain ?? null, records };
     },
@@ -32,6 +34,7 @@ export function registerMailChecks(app: App, auth: AuthService, settings: MailSe
     access: "user",
     handler: async ({ c, inUserTx }) => {
       await asAdminWrite(auth, c, inUserTx, async () => undefined);
+      requireMail(auth);
       const { email } = c.get("session");
       await auth.throttle.spend("verification_resend", email);
       await inUserTx((tx) =>

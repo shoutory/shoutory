@@ -2360,6 +2360,10 @@
                           },
                           "type": "array"
                         },
+                        "alt_text": {
+                          "description": "The default text a new use of the file copies.",
+                          "type": ["string", "null"]
+                        },
                         "byte_size": {
                           "type": ["integer", "null"]
                         },
@@ -2443,6 +2447,7 @@
                         "reject_reason",
                         "in_library",
                         "tags",
+                        "alt_text",
                         "source",
                         "created_at",
                         "derivatives",
@@ -4046,6 +4051,7 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "alt_text": {
+                                    "description": "Left out, a file already on that variant keeps its text and a file new to it copies the file's default text; null means no text.",
                                     "type": ["string", "null"]
                                   },
                                   "crop": {
@@ -4056,7 +4062,7 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": ["media_id", "alt_text", "crop"],
+                                "required": ["media_id", "crop"],
                                 "type": "object"
                               },
                               "maxItems": 32,
@@ -4368,6 +4374,7 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "alt_text": {
+                                    "description": "Left out, a file already on that variant keeps its text and a file new to it copies the file's default text; null means no text.",
                                     "type": ["string", "null"]
                                   },
                                   "crop": {
@@ -4378,7 +4385,7 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": ["media_id", "alt_text", "crop"],
+                                "required": ["media_id", "crop"],
                                 "type": "object"
                               },
                               "maxItems": 32,
@@ -5688,6 +5695,7 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "alt_text": {
+                                    "description": "Left out, a file already on that variant keeps its text and a file new to it copies the file's default text; null means no text.",
                                     "type": ["string", "null"]
                                   },
                                   "crop": {
@@ -5698,7 +5706,7 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": ["media_id", "alt_text", "crop"],
+                                "required": ["media_id", "crop"],
                                 "type": "object"
                               },
                               "maxItems": 32,
@@ -6024,6 +6032,7 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "alt_text": {
+                                    "description": "Left out, a file already on that variant keeps its text and a file new to it copies the file's default text; null means no text.",
                                     "type": ["string", "null"]
                                   },
                                   "crop": {
@@ -6034,7 +6043,7 @@
                                     "type": "string"
                                   }
                                 },
-                                "required": ["media_id", "alt_text", "crop"],
+                                "required": ["media_id", "crop"],
                                 "type": "object"
                               },
                               "maxItems": 32,

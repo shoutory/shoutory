@@ -5,28 +5,38 @@ import { type App, defineRoute } from "./define-route.js";
 // protection beyond that is the operator's proxy, as for every public read).
 const CACHE_MS = 5_000;
 
-export function registerInstance(app: App, pool: AppPool, now: () => number): void {
-  let cached: { readonly at: number; readonly open: Promise<boolean> } | undefined;
-  const mode = (): Promise<boolean> => {
+interface SignupMode {
+  readonly open: boolean;
+  readonly admin: boolean;
+}
+
+export function registerInstance(
+  app: App,
+  pool: AppPool,
+  now: () => number,
+  instance: { readonly mailConfigured: boolean },
+): void {
+  let cached: { readonly at: number; readonly answer: Promise<SignupMode> } | undefined;
+  const mode = (): Promise<SignupMode> => {
     const at = now();
     // A clock that steps back counts as lapsed: the entry would otherwise outlive its 5 s.
-    if (cached && at >= cached.at && at - cached.at < CACHE_MS) return cached.open;
-    const open = pool
-      .query("SELECT app.signup_open() AS open")
-      .then((answer) => answer.rows[0]?.open === true);
-    const entry = { at, open };
+    if (cached && at >= cached.at && at - cached.at < CACHE_MS) return cached.answer;
+    const answer = pool
+      .query("SELECT app.signup_open() AS open, app.instance_admin_exists() AS admin")
+      .then((found) => ({ open: found.rows[0]?.open === true, admin: found.rows[0]?.admin === true }));
+    const entry = { at, answer };
     cached = entry;
     // A failed read is never kept: the next request asks again.
-    open.catch(() => {
+    answer.catch(() => {
       if (cached === entry) cached = undefined;
     });
-    return open;
+    return answer;
   };
   defineRoute(app, {
     method: "get",
     path: "/api/v1/instance/signup",
     policy: "public",
     access: "none",
-    handler: async () => ({ open: await mode() }),
+    handler: async () => ({ ...(await mode()), mail: instance.mailConfigured }),
   });
 }

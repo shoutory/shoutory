@@ -93,7 +93,8 @@ export async function draftSource(input: Input): Promise<DraftBody> {
   if (!text && media.length === 0) throw new CliError(EXIT.usage, "give --text or --media");
   return async (api, workspace) => {
     const post_type = await postType(api, workspace, media);
-    const files = media.map((media_id) => ({ media_id, alt_text: null, crop: null }));
+    // No alt_text: the server copies each file's own.
+    const files = media.map((media_id) => ({ media_id, crop: null }));
     const variants = channels.map((channel_id) => {
       return { channel_id, locale: null, post_type, text: text ?? "", parts: [], settings: {}, media: files };
     });

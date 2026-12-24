@@ -149,7 +149,7 @@ export function buildVariantViews(
         const profile = sent.fit?.[medium.media_id.toLowerCase()];
         return {
           media_id: medium.media_id,
-          alt_text: medium.alt_text,
+          alt_text: medium.alt_text ?? null,
           crop: medium.crop,
           ...(profile ? { profile } : {}),
         };

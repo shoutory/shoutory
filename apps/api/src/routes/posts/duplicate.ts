@@ -68,7 +68,10 @@ export function registerDuplicate(app: App, providers: Providers, now: () => Dat
           details: { reason: "no_channel_left" },
         });
       }
-      const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, kept, providers, now());
+      // The source's uses, so a text the body leaves out stays as the source has it.
+      const { snapshot, hash } = await resolveDraft(tx, scope.workspaceId, kept, providers, now(), {
+        postId: path.post_id,
+      });
       const made = await callDefiner<{ post_id: string; version_id: string }>(
         tx,
         "SELECT * FROM app.post_create($1, $2::jsonb, $3)",

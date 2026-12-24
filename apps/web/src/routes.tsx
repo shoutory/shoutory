@@ -40,12 +40,16 @@ const TITLES = {
   twoFactorSetup: msg({ id: "auth.setup.title", message: "Set up two-step verification" }),
   profile: msg({ id: "account.profile.title", message: "Profile" }),
   security: msg({ id: "account.security.title", message: "Security" }),
+  yourData: msg({ id: "account.data.title", message: "Your data" }),
+  clientBrand: msg({ id: "settings.brand.title", message: "Client branding" }),
   invite: msg({ id: "auth.invite.title", message: "Accept your invitation" }),
   signUp: msg({ id: "auth.sign_up.title", message: "Create your account" }),
   forgot: msg({ id: "auth.forgot.title", message: "Reset your password" }),
   verify: msg({ id: "auth.verify.title", message: "Confirm your email" }),
   reset: msg({ id: "auth.reset.title", message: "Choose a new password" }),
   link: msg({ id: "auth.link.title", message: "Sign in from your link" }),
+  emailChange: msg({ id: "auth.email_change.title", message: "Confirm your new email" }),
+  adminLink: msg({ id: "auth.admin_link.title", message: "Make an admin account" }),
   review: msg({ id: "portal.review.title", message: "Open your review" }),
   portalWaiting: msg({ id: "portal.waiting.title", message: "Waiting for you" }),
   portalDecided: msg({ id: "portal.history.title", message: "Decided" }),
@@ -269,6 +273,17 @@ export const routes: RouteObject[] = [
         lazy: lazyPage(() => import("./auth/reset"), "ResetPage"),
       },
       {
+        path: "auth/email-change",
+        handle: handle(TITLES.emailChange),
+        lazy: lazyPage(() => import("./auth/email-change"), "EmailChangePage"),
+      },
+      // Printed by the server's command; the token is the whole fragment.
+      {
+        path: "auth/admin",
+        handle: handle(TITLES.adminLink),
+        lazy: lazyPage(() => import("./auth/admin-link"), "AdminLinkPage"),
+      },
+      {
         path: "auth/link",
         handle: handle(TITLES.link),
         lazy: lazyPage(() => import("./auth/link"), "LinkPage"),
@@ -421,6 +436,11 @@ export const routes: RouteObject[] = [
                 path: "account/security",
                 handle: handle(TITLES.security),
                 lazy: lazyPage(() => import("./account/security"), "SecurityPage"),
+              },
+              {
+                path: "account/data",
+                handle: handle(TITLES.yourData),
+                lazy: lazyPage(() => import("./account/data"), "DataPage"),
               },
               {
                 path: "account/security/two-factor",
@@ -585,6 +605,11 @@ export const routes: RouteObject[] = [
                 path: "w/:ws/settings/general",
                 handle: titled(TITLES.general, (shell, params) => isUnknownWorkspace(shell, params.ws)),
                 lazy: lazyPage(() => import("./settings/general"), "GeneralPage"),
+              },
+              {
+                path: "w/:ws/settings/branding",
+                handle: titled(TITLES.clientBrand, (shell, params) => isUnknownWorkspace(shell, params.ws)),
+                lazy: lazyPage(() => import("./settings/branding"), "BrandPage"),
               },
               {
                 path: "w/:ws/settings/data",

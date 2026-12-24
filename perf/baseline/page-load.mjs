@@ -15,14 +15,13 @@ const { APP_HOST } = await import("../../e2e/fixtures/simulators-plan.ts");
 const resolveName = dns.promises.lookup;
 dns.promises.lookup = (host, options) => resolveName(host === APP_HOST ? "127.0.0.1" : host, options);
 
-const { startStack, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
+const { startStack, printedAdminLink, APP_ORIGIN } = await import("../../e2e/support/stack.ts");
 const { prepareSimulators, publishSimulators, removeSimulatorFiles, simulatorBrowserArgs } = await import(
   "../../e2e/fixtures/simulators.ts"
 );
-const { confirmEmail, createOrganization, newAccount, signIn, signUp, workspaceIdOf } = await import(
+const { createAdmin, createOrganization, newAccount, signIn, workspaceIdOf } = await import(
   "../../e2e/support/journey.ts"
 );
-const { waitForLink } = await import("../../e2e/support/mail.ts");
 const { chromium } = await import("@playwright/test");
 
 const LOADS = wholeArgument(2, 20, "the loads per page");
@@ -82,8 +81,7 @@ try {
   });
   const page = await owner.newPage();
   const account = newAccount("perf");
-  await signUp(page, account);
-  await confirmEmail(page, await waitForLink({ to: account.email, path: "/auth/verify" }));
+  await createAdmin(page, account, printedAdminLink(containerOf(stack.project, "shoutory")));
   await signIn(page, account);
   await createOrganization(page, { organization: "Perf organization", workspace: "Perf workspace" });
   const workspace = workspaceIdOf(page.url());

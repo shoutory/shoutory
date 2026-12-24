@@ -1,5 +1,6 @@
 import type { EgressRequest, EgressResponse } from "@shoutory/provider-sdk/egress";
-import { type Fixture, Jar, ORIGIN, PASSWORD } from "./harness.js";
+import { makeInstanceAdmin } from "../../support/instance-admin.js";
+import { type Fixture, Jar, ORIGIN, PASSWORD, signedInWhileOpen } from "./harness.js";
 
 export const STATE_COOKIE = "__Host-shoutory_oauth_state";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -164,7 +165,8 @@ export async function ownerSession(fx: Fixture): Promise<string> {
   ownerCookie ??= new WeakMap();
   const known = ownerCookie.get(fx);
   if (known) return known;
-  const cookie = await fx.signedIn(OWNER_EMAIL);
+  const cookie = await signedInWhileOpen(fx, OWNER_EMAIL);
+  await fx.admin((client) => makeInstanceAdmin(client, OWNER_EMAIL));
   ownerCookie.set(fx, cookie);
   return cookie;
 }

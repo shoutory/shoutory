@@ -1730,6 +1730,86 @@ $$;
 
 ALTER FUNCTION app.sso_enforced(email text) OWNER TO shoutory_definer;
 
+-- Whether the address is on a domain that requires company sign-in, with no exception for a break-glass Owner.
+CREATE FUNCTION app.email_change_held(email text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  domain_name constant text := app.sso_email_domain(email_change_held.email);
+  held boolean;
+BEGIN
+  IF domain_name IS NULL THEN RETURN false; END IF;
+  PERFORM set_config('app.job_purpose', 'email_change_held', true);
+  SELECT EXISTS (
+    SELECT 1 FROM app.organization_sso_domains AS d
+    WHERE d.domain = domain_name AND d.verified_at IS NOT NULL AND d.enforced) INTO held;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN held;
+END
+$$;
+
+ALTER FUNCTION app.email_change_held(email text) OWNER TO shoutory_definer;
+
+-- The confirmed change of a sign-in address and everything it voids. The pending row goes whatever the outcome: a
+-- link works once. No row answers when the change is not made.
+CREATE FUNCTION app.email_change_confirm(p_user uuid, p_digest text, p_keep_session uuid, p_request_id text, p_ip_hmac bytea) RETURNS TABLE(old_email text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  pending jsonb;
+  old_address text;
+  changed bigint := 0;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'email_change_confirm', true);
+  -- The account before its pending row, as a new request does. A password write reaches the account only after its own
+  -- row, so the two can still deadlock: the caller tries once more when this side loses.
+  PERFORM 1 FROM auth."user" AS u WHERE u.id = p_user FOR UPDATE;
+  DELETE FROM auth.verification AS v
+    WHERE v.identifier = 'email-change:' || p_user::text AND v.value::jsonb ->> 'digest' = p_digest
+      AND v.expires_at > clock_timestamp()
+    RETURNING v.value::jsonb INTO pending;
+  old_address := pending ->> 'from';
+  IF old_address IS NOT NULL THEN
+    BEGIN
+      UPDATE auth."user" AS u SET email = pending ->> 'to', email_verified = true, updated_at = now(),
+          known_browser_epoch = u.known_browser_epoch + 1
+        WHERE u.id = p_user AND u.email = old_address AND u.suspended_at IS NULL
+          AND NOT app.email_change_held(pending -> 'checked' ->> 0)
+          AND NOT app.email_change_held(pending -> 'checked' ->> 1)
+          AND NOT EXISTS (SELECT 1 FROM app.erasure_requests AS e WHERE e.subject_kind = 'user'
+            AND e.subject_id = p_user AND e.state IN ('queued', 'applied', 'grace'));
+      GET DIAGNOSTICS changed = ROW_COUNT;
+    EXCEPTION WHEN unique_violation THEN
+      changed := 0;
+    END;
+  END IF;
+  IF changed = 1 THEN
+    -- Reset rows name the account. A sign-in link row names the address, and is told by how its value begins: the
+    -- table is shared, and reading another row's text as JSON can fail.
+    DELETE FROM auth.verification AS v WHERE v.value = p_user::text
+      OR starts_with(v.value, '{"type":"magic-link","email":' || to_json(old_address)::text);
+    UPDATE app.invitations AS i SET revoked_at = now()
+      WHERE i.email = old_address AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
+    UPDATE app.organization_invitations AS i SET revoked_at = now()
+      WHERE i.email = old_address AND i.accepted_at IS NULL AND i.revoked_at IS NULL;
+    -- A portal's mail to the same address is its contact's, not the account's.
+    DELETE FROM app.email_outbox AS o WHERE lower(o.recipient) = old_address AND o.state <> 'sent'
+      AND o.template NOT IN ('email_change_asked', 'email_change_done') AND NOT starts_with(o.template, 'portal_');
+    DELETE FROM auth.session AS s WHERE s.user_id = p_user AND s.id IS DISTINCT FROM p_keep_session;
+    PERFORM app.audit_insert_instance('auth.email_change', 'user', p_user::text, p_request_id, p_ip_hmac, '{}'::jsonb);
+    old_email := old_address;
+    RETURN NEXT;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.email_change_confirm(p_user uuid, p_digest text, p_keep_session uuid, p_request_id text, p_ip_hmac bytea) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.sso_enforcement_set(organization_id uuid, domain_id uuid, enforced boolean, request_id text, ip_hmac bytea) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -3392,6 +3472,12 @@ REVOKE ALL ON FUNCTION app.sso_email_domain(email text) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.sso_enforced(email text) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_enforced(email text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.email_change_held(email text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.email_change_held(email text) TO shoutory_auth;
+
+REVOKE ALL ON FUNCTION app.email_change_confirm(p_user uuid, p_digest text, p_keep_session uuid, p_request_id text, p_ip_hmac bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.email_change_confirm(p_user uuid, p_digest text, p_keep_session uuid, p_request_id text, p_ip_hmac bytea) TO shoutory_auth;
 
 REVOKE ALL ON FUNCTION app.sso_enforcement_set(organization_id uuid, domain_id uuid, enforced boolean, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.sso_enforcement_set(organization_id uuid, domain_id uuid, enforced boolean, request_id text, ip_hmac bytea) TO shoutory_app;

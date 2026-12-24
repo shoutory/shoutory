@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mailCheckCommand, type TxtResolver } from "./mail-check.js";
 
 const ENV = {
+  SHOUTORY_SMTP_URL: "smtp://mail.example.test:587",
   SHOUTORY_MAIL_FROM: "Shoutory <noreply@mail.example.test>",
   SHOUTORY_MAIL_DKIM_SELECTOR: "s1",
 };
@@ -43,6 +44,14 @@ describe("shoutory mail check", () => {
         `${record} ${state}`,
       ).toBe(true);
     }
+  });
+
+  it("says mail is not set up and exits 1 with no mail server", async () => {
+    const err: string[] = [];
+    const { SHOUTORY_SMTP_URL: _url, SHOUTORY_MAIL_FROM: _from, ...noMail } = ENV;
+    const io = { stdout: () => undefined, stderr: (line: string) => err.push(line) };
+    expect(await mailCheckCommand(noMail, io, resolverWith([]))).toBe(1);
+    expect(err.join("\n")).toMatch(/mail is not set up/i);
   });
 
   it("prints 'DKIM: not checked (no selector)' and exits 0 when no selector is set", async () => {

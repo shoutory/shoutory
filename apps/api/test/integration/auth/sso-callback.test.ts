@@ -11,7 +11,6 @@ let fx: Fixture;
 
 beforeAll(async () => {
   fx = await startFixture({ ssoFetch: sim.fetch, secrets: [SIM_CLIENT_SECRET] });
-  // The first verified user owns the instance, which closes sign-up: a company sign-in must work anyway.
   await fx.signedIn("instance-owner-sso@example.test");
 });
 afterAll(() => fx.close());

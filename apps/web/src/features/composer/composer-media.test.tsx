@@ -1,17 +1,28 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { click, closeApp, json, mediaPage, mediaRow, openApp, settle } from "../../../test/support/app";
+import {
+  click,
+  closeApp,
+  json,
+  mediaPage,
+  mediaRow,
+  openApp,
+  refusal,
+  settle,
+} from "../../../test/support/app";
 import {
   allById,
   byId,
   type Call,
   CH,
+  callsOf,
   detailOf,
   POST,
   stubComposerApi,
   typeInto,
   variantRow,
 } from "../../../test/support/composer-api";
+import { choose, until } from "../../../test/support/files";
 
 afterEach(closeApp);
 
@@ -85,6 +96,62 @@ describe("files from the library", () => {
     expect((document.querySelector('[data-testid="media-alt"]') as HTMLInputElement).value).toBe(
       "A red door",
     );
+  });
+});
+
+describe("the default alt text of a file", () => {
+  const altField = () => document.querySelector<HTMLInputElement>('[data-testid="media-alt"]');
+
+  it("is copied onto the post when the file is added, and stays editable for that post", async () => {
+    const { stub } = await open({
+      answer: (call) =>
+        call.method === "GET" && call.path === "media"
+          ? mediaPage([mediaRow({ id: ID_1, alt_text: "A red door" })])
+          : undefined,
+    });
+    await chooseFromLibrary();
+    expect(altField()?.value).toBe("A red door");
+
+    typeInto(altField() as HTMLInputElement, "A red door at night");
+    await settle();
+    expect(altField()?.value).toBe("A red door at night");
+    // The text of this post is its own: the file is not written to.
+    const written = stub.mock.calls.filter(
+      ([url, init]) => init?.method === "PATCH" && url.includes("/media/"),
+    );
+    expect(written).toEqual([]);
+  });
+
+  it("comes with a file that is uploaded again", async () => {
+    await open({
+      answer: (call) => {
+        if (call.method === "POST" && call.path === "media")
+          return json({ data: { id: ID_1, duplicate: true } }, 201);
+        if (call.method !== "GET" || call.path !== `media/${ID_1}`) return undefined;
+        return json({ data: { ...mediaRow({ id: ID_1, alt_text: "A red door" }), post_count: 0 } });
+      },
+    });
+    await choose(document.body, ["door.png"]);
+    await until(() => altField()?.value === "A red door");
+    expect(altField()?.value).toBe("A red door");
+  });
+
+  it("is left for the server to fill in when the file cannot be read", async () => {
+    const { stub } = await open({
+      answer: (call) => {
+        if (call.method === "POST" && call.path === "media")
+          return json({ data: { id: ID_1, duplicate: true } }, 201);
+        return call.method === "GET" && call.path === `media/${ID_1}`
+          ? refusal("service_unavailable", 503)
+          : undefined;
+      },
+    });
+    await choose(document.body, ["door.png"]);
+    const saves = () => callsOf(stub, "PATCH", `/posts/${POST}`);
+    await until(() => saves().length > 0);
+    const [save] = saves();
+    const body = save?.body as { draft: { variants: { media: unknown[] }[] } };
+    expect(body.draft.variants[0]?.media).toStrictEqual([{ media_id: ID_1, crop: null }]);
   });
 });
 

@@ -326,7 +326,19 @@ const DEFINERS: Definer[] = [
     args: "user_id uuid, due timestamp with time zone",
     callers: ["shoutory_auth"],
   },
-  { name: "instance_admin_claim", args: "user_id uuid", callers: ["shoutory_auth"] },
+  { name: "instance_admin_exists", args: "", callers: ["shoutory_app"] },
+  {
+    name: "admin_link_create",
+    args: "p_digest text, p_email text, p_held_as text, p_request_id text",
+    callers: ["shoutory_auth"],
+  },
+  { name: "admin_link_claim", args: "p_digest text", callers: ["shoutory_auth"] },
+  { name: "admin_link_release", args: "p_digest text", callers: ["shoutory_auth"] },
+  {
+    name: "admin_link_spend",
+    args: "p_digest text, p_user uuid, p_password_hash text, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_auth"],
+  },
   { name: "bucket_limits", args: "scope text", callers: [], helper: true },
   {
     name: "email_outbox_enqueue",
@@ -1089,6 +1101,12 @@ const DEFINERS: Definer[] = [
   { name: "sso_config", args: "organization_id uuid", callers: ["shoutory_app"] },
   { name: "sso_domain_open", args: "organization_id uuid, domain_id uuid", callers: ["shoutory_app"] },
   { name: "sso_enforced", args: "email text", callers: ["shoutory_auth"] },
+  { name: "email_change_held", args: "email text", callers: ["shoutory_auth"] },
+  {
+    name: "email_change_confirm",
+    args: "p_user uuid, p_digest text, p_keep_session uuid, p_request_id text, p_ip_hmac bytea",
+    callers: ["shoutory_auth"],
+  },
   { name: "sso_discover", args: "domain text", callers: ["shoutory_auth"] },
   { name: "sso_provider_for_domain", args: "domain text", callers: ["shoutory_auth"] },
   { name: "sso_provider_open", args: "provider_id uuid", callers: ["shoutory_auth"] },
@@ -1716,7 +1734,7 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "media_set_metadata",
-    args: "workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[]",
+    args: "workspace_id uuid, asset_id uuid, file_name text, tags text[], in_library boolean, add_tags text[], alt_text text",
     callers: ["shoutory_app"],
   },
   {

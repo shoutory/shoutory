@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Refusal } from "../errors/refusal.js";
+import { requireMail } from "../mail/configured.js";
 import { requestLocale } from "../mail/templates.js";
 import { authCookies, cookieValue, LINK_NONCE_COOKIE, liveSessionCookie } from "./cookie.js";
 import { refusalFromLinkError, refusalFromThrown } from "./error-map.js";
@@ -20,6 +21,7 @@ const clearedNonce = nonceLine("", 0);
 // link and an unknown one gets a notice, which is the same work. A second request from the same browser replaces
 // the nonce, so the link of the first one stops working.
 const requestLink: Handler = async (ctx) => {
+  requireMail(ctx.auth);
   const email = text(ctx, "email").toLowerCase();
   await ctx.auth.throttle.spend("magic_link_send_email", email);
   await ctx.auth.throttle.spendIp("magic_link_send_ip", ctx.ip);
@@ -87,10 +89,10 @@ const confirmLink: Handler = async (ctx) => {
     await audit(ctx, "auth.sign_in", created.userId, "magic_link");
     await announceBreakGlass(ctx, created.email);
     if (existing) await revokeSession(ctx.auth, existing, existing.id);
-    // Repeats the claim of the verification hook, which a failure can skip, as the password sign-in does.
-    await ctx.auth.claimOwner(created.userId);
+    const known = await ctx.auth.knownBrowsers.remember(created.userId);
     const { name, email, emailVerified } = response.user;
-    return respond(ctx.c, { user: { id: created.userId, name, email, emailVerified } }, cookies);
+    const user = { id: created.userId, name, email, emailVerified };
+    return respond(ctx.c, { user }, [...cookies, known]);
   } catch (error) {
     // The link is spent and no cookie will reach the browser, so the session it made must not outlive the answer.
     await (await ctx.auth.library.$context).internalAdapter.deleteSession(response.token);

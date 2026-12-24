@@ -119,7 +119,7 @@ with the environment file.
 
 ## Test your backups
 
-The repository has a drill that does all of the above on a throwaway stack: it signs up the first administrator,
+The repository has a drill that does all of the above on a throwaway stack: it makes the first administrator with `admin link`,
 takes the dump, deletes the database volume, restores, and signs in again with a second-factor code. Run it with
 
 ```

@@ -59,7 +59,9 @@ const closedWithAdmin = async (a: Client, plant?: (a: Client) => Promise<unknown
 
 describe("sign-up gate", () => {
   it.each<[string, (a: Client) => Promise<unknown>, string, boolean]>([
-    ["no instance admin exists", async () => undefined, EMAIL.other, true],
+    ["no instance admin exists", async () => undefined, EMAIL.other, false],
+    ["no instance admin exists although the setting is true", setting, EMAIL.other, false],
+    ["no instance admin exists although the address is invited", invite({}), EMAIL.invitee, false],
     ["the setting is true", (a) => closedWithAdmin(a, setting), EMAIL.other, true],
     [
       "a pending unexpired invitation is addressed to the email",
@@ -455,6 +457,13 @@ const PURGE_CASES: [string, string, string, (number | string)[]][] = [
        ('${id(41)}', '${id(12)}', 'password', ${ago("25 hours")}), ('${id(42)}', '${id(12)}', 'password', ${ago("23 hours")})`,
     "SELECT session_id AS id FROM app.session_step_ups",
     [42],
+  ],
+  [
+    "app.admin_links",
+    `${purgeUser(91, true)}; ${purgeUser(92, true)}; INSERT INTO app.admin_links (token_digest, user_id, expires_at) VALUES
+       ('${"c".repeat(64)}', '${id(91)}', ${ago("25 hours")}), ('${"d".repeat(64)}', '${id(92)}', ${ago("23 hours")})`,
+    "SELECT user_id AS id FROM app.admin_links",
+    [92],
   ],
   [
     "app.rate_buckets",

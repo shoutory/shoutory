@@ -83,7 +83,7 @@ jobs:
       - id: verify
         run: pnpm verify --only unit
 
-  # The plan runs 20 jobs at once. Four short ones each wait for another short one, so that GitHub never holds back a
+  # The plan runs 20 jobs at once. Five short ones each wait for another short one, so that GitHub never holds back a
   # long one instead; they run whatever that one found.
   unit-chatham:
     name: unit-chatham
@@ -406,6 +406,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify --only image-smoke
 
+  # The README's quick start on a clean machine, down to the signed-in admin.
+  quick-start:
+    name: quick-start
+    needs: unit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read } # check out the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version-file: .nvmrc, package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify --only quick-start
+
   security:
     name: security
     runs-on: ubuntu-24.04
@@ -485,6 +502,7 @@ jobs:
       - tests
       - e2e
       - image-smoke
+      - quick-start
       - security
     runs-on: ubuntu-24.04
     timeout-minutes: 5

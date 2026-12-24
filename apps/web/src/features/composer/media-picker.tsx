@@ -1,13 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useRef, useState } from "react";
 import { FileTrigger } from "react-aria-components";
+import { request } from "../../http/client";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { TextField } from "../../ui/text-field";
-import { fitWords, hasThumb, kindOf, REASON_WORDS, reasonOf } from "../media/media";
+import { asApiError, fitWords, hasThumb, kindOf, mediaSchema, REASON_WORDS, reasonOf } from "../media/media";
 import { type Doc, type MediaRef, mediaOf, variantKey, withMedia, withVariant } from "./composer-data";
 import { LibraryDialog } from "./library-dialog";
-import { type Entry, type Facts, useFits, useMediaFacts, useStateWord, useUploader } from "./media-state";
+import { type Facts, useFits, useMediaFacts, useStateWord, useUploader } from "./media-state";
+import { Uploads } from "./uploads";
 import type { Channels } from "./variant-editor";
 
 const ALT_MAX = 2000;
@@ -93,51 +95,6 @@ function Item({
   );
 }
 
-export function Uploads({ entries, onRetry }: { entries: readonly Entry[]; onRetry: (key: number) => void }) {
-  if (entries.length === 0) return null;
-  return (
-    <ul className="flex flex-col gap-2" aria-live="polite">
-      {entries.map((entry) => (
-        <li
-          key={entry.key}
-          data-testid="upload-entry"
-          data-status={entry.status}
-          className="flex flex-col gap-1"
-        >
-          <DirText>{entry.name}</DirText>
-          {entry.status === "uploading" ? (
-            <span className="flex items-center gap-2">
-              <progress value={entry.percent} max={100} aria-label={entry.name} />
-              <Trans id="composer.upload.percent">{entry.percent}% sent</Trans>
-            </span>
-          ) : null}
-          {entry.status === "done" && entry.duplicate ? (
-            <span data-testid="upload-duplicate">
-              <Trans id="composer.upload.duplicate">Already in your library</Trans>
-            </span>
-          ) : null}
-          {entry.status === "failed" && entry.error?.details?.reason === "heic_unsupported" ? (
-            <span role="alert" data-testid="upload-heic">
-              <Trans id="composer.upload.heic">
-                HEIC photos are not supported. Export this photo as JPEG and upload that. On an iPhone, choose
-                Settings, Camera, Formats, Most Compatible to take new photos as JPEG.
-              </Trans>
-            </span>
-          ) : null}
-          {entry.status === "failed" && entry.error?.details?.reason !== "heic_unsupported" ? (
-            <span className="flex flex-wrap items-center gap-3" role="alert">
-              <Trans id="composer.upload.failed">This file was not sent. Nothing was added.</Trans>
-              <Button data-testid="upload-retry" onPress={() => onRetry(entry.key)}>
-                <Trans id="composer.upload.retry">Try again</Trans>
-              </Button>
-            </span>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 interface FilesArgs {
   workspace: string;
   doc: Doc;
@@ -168,11 +125,11 @@ function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
   };
   const edit = (change: (list: MediaRef[]) => MediaRef[]) =>
     onUpdate((now) => withMedia(now, tab, change(listIn(now)), how));
-  const add = (id: string, mime?: string) => {
-    if (mime) mimes.current.set(id, mime);
-    edit((now) =>
-      now.some((one) => one.media_id === id) ? now : [...now, { media_id: id, alt_text: null, crop: null }],
-    );
+  // `alt` is the file's default text, which the post then holds as its own; unknown leaves it to the server.
+  const add = (id: string, mime: string, alt: string | null | undefined) => {
+    mimes.current.set(id, mime);
+    const medium = { media_id: id, ...(alt === undefined ? {} : { alt_text: alt }), crop: null };
+    edit((now) => (now.some((one) => one.media_id === id) ? now : [...now, medium]));
   };
   const limit = variant ? channels.providerOf(variant.channelId)?.limits.media_max_count : undefined;
   const channelsHere = variant ? [variant.channelId] : doc.variants.map((one) => one.channelId);
@@ -186,6 +143,21 @@ function useFiles({ workspace, doc, onUpdate, tab, channels }: FilesArgs) {
     ...useFileNotes(channelsHere, fits, channels),
     full: limit !== undefined && list.length >= limit,
   };
+}
+
+// An uploaded file the workspace already had brings its default text; a new one has none. A file that cannot be read
+// is added with the text left out.
+function useUploadInto(workspace: string, add: Files["add"]) {
+  return useUploader(workspace, (id, mime, duplicate) => {
+    if (!duplicate) return add(id, mime, null);
+    request(mediaSchema, `/api/v1/workspaces/${workspace}/media/${id}`).then(
+      (row) => add(id, mime, row.alt_text),
+      (error: unknown) => {
+        asApiError(error);
+        add(id, mime, undefined);
+      },
+    );
+  });
 }
 
 // Each channel carries its own length of alt text, some none: the field takes the longest of those that do.
@@ -257,7 +229,7 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
   const [browsing, setBrowsing] = useState(false);
   const variant = doc.variants.find((one) => variantKey(one) === props.tab);
   const files = useFiles(props);
-  const uploader = useUploader(workspace, files.add);
+  const uploader = useUploadInto(workspace, files.add);
   const full = files.full
     ? t({ id: "composer.media.full", message: `This channel takes up to ${files.limit} files.` })
     : undefined;
@@ -310,7 +282,7 @@ export function MediaSection(props: FilesArgs & { readOnly: boolean }) {
           chosen={files.list.map((one) => one.media_id)}
           onAdd={(row) => {
             files.remember(row);
-            files.add(row.id, row.mime);
+            files.add(row.id, row.mime, row.alt_text);
             setBrowsing(false);
           }}
           onClose={() => setBrowsing(false)}

@@ -115,7 +115,7 @@ async function draftOf(
         text: input.text,
         parts: [],
         settings: {},
-        media: media.map((id) => ({ media_id: id, alt_text: null, crop: null })),
+        media: media.map((id) => ({ media_id: id, crop: null })),
       })),
     },
   };
@@ -293,7 +293,7 @@ const createDraft = tool({
   fileParams: ["files"],
   title: "Create a draft",
   description:
-    "Creates a draft post for one or more channels, with optional media (media_ids, media_urls to import, or files from the chat, at most 4 of the last two), existing labels and an existing campaign by name. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. The draft is not scheduled. Send the same idempotency_key to repeat a call safely. Use schedule_post next to give it a time. Not for publishing at once and not for editing a post (use update_post).",
+    "Creates a draft post for one or more channels, with optional media (media_ids, media_urls to import, or files from the chat, at most 4 of the last two), existing labels and an existing campaign by name. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. The draft is not scheduled. Send the same idempotency_key to repeat a call safely. Use schedule_post next to give it a time. Not for publishing at once and not for editing a post (use update_post). Each file takes its default alt text from the library.",
   scope: "drafts:create",
   kind: "create",
   input: draftShape,
@@ -754,9 +754,7 @@ function revised(
       crop: medium.crop,
     }));
     const kept = new Map(had.map((medium) => [medium.media_id, medium]));
-    const media = replaced
-      ? replaced.ids.map((id) => kept.get(id) ?? { media_id: id, alt_text: null, crop: null })
-      : had;
+    const media = replaced ? replaced.ids.map((id) => kept.get(id) ?? { media_id: id, crop: null }) : had;
     return {
       channel_id: variant.channel_id,
       locale: variant.locale,
@@ -834,7 +832,7 @@ const updatePost = tool({
   fileParams: ["files"],
   title: "Edit a draft's text and media",
   description:
-    "Replaces the text of a draft or scheduled post's variants and, when media_ids, media_urls or files are given, the media on every variant (at most 4 addresses and files). Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording or swap media. labels are added to the post's own and none is ever removed, an empty list included; campaign replaces the post's. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. Not for a post that is already published, and not for changing its time (use schedule_post).",
+    "Replaces the text of a draft or scheduled post's variants and, when media_ids, media_urls or files are given, the media on every variant (at most 4 addresses and files). Send the version_id from get_post_status; a stale version is refused so no one's newer edit is overwritten. Use it to fix wording or swap media. labels are added to the post's own and none is ever removed, an empty list included; campaign replaces the post's. A path on the person's computer never works: upload such a file with create_upload_link or `shoutory-cli media upload`, then pass its media id. Not for a post that is already published, and not for changing its time (use schedule_post). A file already on a variant keeps its alt text there, and a file new to it takes its default from the library.",
   scope: "drafts:create",
   kind: "write",
   input: revision,

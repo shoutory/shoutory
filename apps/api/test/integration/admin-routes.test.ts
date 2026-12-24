@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFsDriver } from "../../src/storage/fs-driver.js";
+import { makeInstanceAdmin } from "../support/instance-admin.js";
 import { signedUser } from "../support/tenancy.js";
 import { cookieOf, type Fixture, PASSWORD, startFixture } from "./auth/harness.js";
 
@@ -34,6 +35,7 @@ beforeAll(async () => {
     },
   });
   const first = await signedUser(fx, "admin-first");
+  await fx.admin((client) => makeInstanceAdmin(client, first.id));
   adminEmail = (
     await fx.admin((client) => client.query('SELECT email FROM auth."user" WHERE id = $1', [first.id]))
   ).rows[0].email;

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { makeInstanceAdmin } from "../../support/instance-admin.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -14,8 +15,8 @@ let founder: { id: string; cookie: string };
 let organization: string;
 beforeAll(async () => {
   fx = await startFixture();
-  // The first verified person is the server admin.
   founder = await signedUser(fx, "approver-founder");
+  await fx.admin((client) => makeInstanceAdmin(client, founder.id));
   organization = await seedOrganization(fx, founder.id);
 }, 60_000);
 afterAll(() => fx.close());
