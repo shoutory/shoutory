@@ -15,6 +15,7 @@ import { useFormatPrefs } from "../../ui/localized";
 import { useTemporal } from "../../zones/zone-pair";
 import { cityOf } from "../../zones/zone-picker";
 import { type Impact, impactSchema, type Queue, queueSchema, weekdayDate } from "./queue-data";
+import { QueuePosts } from "./queue-posts";
 
 const PREVIEW = 10;
 
@@ -260,6 +261,11 @@ function Effect({ action, paused }: { action: Action; paused: boolean }) {
           This cannot be undone.
         </Trans>
       </p>
+      <p>
+        <Trans id="queues.delete.feeds">
+          A feed that adds to this queue keeps its new items as drafts from then on.
+        </Trans>
+      </p>
       {paused ? (
         <p>
           <Trans id="queues.delete.paused">
@@ -425,6 +431,7 @@ export function QueueCard({
 }) {
   const { i18n } = useLingui();
   const [asking, setAsking] = useState<Action | null>(null);
+  const [arranging, setArranging] = useState(false);
   const city = cityOf(queue.tz, i18n.locale === "ar" ? "ar" : "en");
   return (
     <li
@@ -452,6 +459,13 @@ export function QueueCard({
           <Button data-testid="queue-edit" onPress={onEdit}>
             <Trans id="queues.edit">Edit slots</Trans>
           </Button>
+          <Button
+            data-testid="queue-arrange"
+            aria-expanded={arranging}
+            onPress={() => setArranging((open) => !open)}
+          >
+            <Trans id="queues.arrange">Arrange posts</Trans>
+          </Button>
           <Button data-testid="queue-toggle" onPress={() => setAsking(queue.paused ? "resume" : "pause")}>
             {queue.paused ? <Trans id="queues.resume">Resume</Trans> : <Trans id="queues.pause">Pause</Trans>}
           </Button>
@@ -459,6 +473,9 @@ export function QueueCard({
             <Trans id="queues.delete">Delete</Trans>
           </Button>
         </div>
+      ) : null}
+      {canEdit && arranging ? (
+        <QueuePosts ws={workspace} queue={queue} onVersion={(version) => onChanged({ ...queue, version })} />
       ) : null}
       {asking === null ? null : (
         <ImpactDialog

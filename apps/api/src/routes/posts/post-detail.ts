@@ -15,8 +15,10 @@ import {
 // the caller may see the evidence line and $4 the attempts: a field the caller may not see is left out, never null.
 // A provider's words (the code and the excerpt of an attempt) are never selected.
 
-// The one reading of why a scheduled target waits: its media is not ready. `s` is the variant row.
-export const HOLD_REASON = `CASE WHEN s.schedule_state = 'scheduled' AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
+// The one reading of why a target waits: a client's hold, which a draft can carry too, or what stops a scheduled
+// one. `s` is the variant row.
+export const HOLD_REASON = `CASE WHEN s.held_at IS NOT NULL THEN 'held_client'
+          WHEN s.schedule_state = 'scheduled' AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)
             THEN 'held_media'
           WHEN s.schedule_state = 'scheduled' AND EXISTS (SELECT 1 FROM app.posts AS hp
               JOIN app.queues AS hq ON hq.workspace_id = hp.workspace_id AND hq.id = hp.queue_id
@@ -102,6 +104,8 @@ export interface DetailFacts {
   readonly authorId: string | null;
   /** Who asked for each live approval request of the post. */
   readonly requesters: readonly string[];
+  /** A signed-in person asks, not an API key or an app. */
+  readonly person: boolean;
   readonly now: Date;
 }
 
@@ -122,6 +126,8 @@ export function actionFactsOf(target: RawTarget, facts: DetailFacts): ActionFact
     permissions: facts.scope.permissions,
     provider: providerFactsOf(manifestOf(target, facts)),
     requesters: facts.requesters,
+    onHold: target.hold_reason === "held_client",
+    person: facts.person,
     now: facts.now,
   };
 }

@@ -254,6 +254,85 @@ describe("a post in the client's review after a decision", () => {
   });
 });
 
+const sending = (send: string, over: Record<string, unknown> = {}) =>
+  requestView({
+    state: "approved",
+    can_decide: false,
+    decide_reason: "already_decided",
+    decisions: [APPROVED],
+    variants: [{ ...(requestView().variants[0] as Record<string, unknown>), send }],
+    ...over,
+  });
+
+describe("an approved post that has not gone out", () => {
+  it("is held only with a note, and then says per channel what happened", async () => {
+    let view = sending("waiting", { can_hold: true });
+    const stub = stubPortal({ view: () => json({ data: view }) });
+    await openApp(PATH);
+    click(byId("portal-hold") as HTMLElement);
+    await settle();
+    expect(dialog()?.textContent).toMatch(/Only .?Acme One.? can lift the hold/);
+    expect(dialog()?.textContent).toContain("only this date is held");
+    expect(dialog()?.textContent).toContain("Channels that have not started will wait");
+    act(() => void window.dispatchEvent(new Event("offline")));
+    const confirm = byId("portal-hold-confirm") as HTMLElement;
+    expect(confirm.parentElement?.textContent).toContain("You are offline");
+    act(() => void window.dispatchEvent(new Event("online")));
+    click(byId("portal-hold-confirm") as HTMLElement);
+    await settle();
+    expect(callsTo(stub, "POST", `${BASE}/hold`)).toHaveLength(0);
+    expect(dialog()?.textContent).toContain("Write why this post should wait");
+    typeInto(byId("portal-hold-note") as HTMLElement, "Wait for the new price");
+    view = sending("on_hold", { held: true });
+    click(byId("portal-hold-confirm") as HTMLElement);
+    await settle();
+    expect(bodyOf(stub, `${BASE}/hold`)).toEqual({ note: "Wait for the new price" });
+    expect(dialog()).toBeNull();
+    expect(byId("portal-hold-answer")?.textContent).toContain("Acme Page");
+    expect(byId("portal-hold-answer")?.textContent).toContain("On hold");
+    expect(byId("portal-hold")).toBeNull();
+    expect(document.activeElement).toBe(byId("portal-hold-answer"));
+  });
+});
+
+describe("an approved post that can no longer be held, or only be held", () => {
+  it.each([
+    ["on_hold", "On hold"],
+    ["being_sent", "Already being sent"],
+    ["not_waiting", "Not waiting to be sent"],
+  ])("says %s on its channel, and no longer that it will go out", async (send, words) => {
+    stubPortal({ view: () => json({ data: sending(send) }) });
+    const { host } = await openApp(PATH);
+    const channel = host.querySelector('[data-testid="portal-variant"]');
+    expect(channel?.textContent).toContain(words);
+    expect(channel?.textContent).not.toContain("This will go to");
+    expect(byId("portal-hold")).toBeNull();
+  });
+
+  it("offers the hold to a client who can no longer take the approval back", async () => {
+    stubPortal({ view: () => json({ data: sending("waiting", { can_hold: true }) }) });
+    const { host } = await openApp(PATH);
+    expect(byId("portal-hold")).not.toBeNull();
+    expect(host.textContent).not.toContain("nothing more to do");
+    expect(host.textContent).not.toContain("can no longer be taken back");
+  });
+
+  it("names a refusal in the client's words and keeps the note", async () => {
+    stubPortal({
+      view: () => json({ data: sending("waiting", { can_hold: true }) }),
+      hold: () => refusal("conflict", 409, { reason: "already_being_sent" }),
+    });
+    await openApp(PATH);
+    click(byId("portal-hold") as HTMLElement);
+    await settle();
+    typeInto(byId("portal-hold-note") as HTMLElement, "Too late?");
+    click(byId("portal-hold-confirm") as HTMLElement);
+    await settle();
+    expect(dialog()?.textContent).toContain("This post is already being sent");
+    expect((byId("portal-hold-note") as HTMLTextAreaElement).value).toBe("Too late?");
+  });
+});
+
 describe("the client's comments", () => {
   it("lists open threads and folds the resolved ones, with the team's reply marked", async () => {
     stubPortal();
@@ -262,6 +341,16 @@ describe("the client's comments", () => {
     expect(byId("portal-resolved")?.textContent).toContain("Resolved (1)");
     expect(byId("portal-resolved")?.textContent).toContain("Acme One");
     expect(host.textContent).toContain("Visible to client");
+  });
+});
+
+describe("a comment whose words changed", () => {
+  it("says Edited on that comment alone", async () => {
+    const changed = { ...COMMENTS[1], resolved: false, edited: true };
+    stubPortal({ comments: () => json({ data: [COMMENTS[0], changed], meta: { next_cursor: null } }) });
+    const { host } = await openApp(PATH);
+    const rows = [...host.querySelectorAll('[data-testid="portal-comment"]')];
+    expect(rows.map((row) => row.textContent?.includes("Edited"))).toEqual([false, true]);
   });
 });
 

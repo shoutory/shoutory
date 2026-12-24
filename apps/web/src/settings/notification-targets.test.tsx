@@ -144,6 +144,13 @@ describe("the test message", () => {
 });
 
 describe("adding a target", () => {
+  it("offers no published group to a team chat", async () => {
+    await open({ targets: () => json({ data: [] }) });
+    await press("target-add");
+    expect(document.querySelector('[data-testid="target-group-post_failed"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="target-group-published"]')).toBeNull();
+  });
+
   const fill = async () => {
     typeInto(byId("target-name") as HTMLInputElement, "Alerts");
     typeInto(byId("target-url") as HTMLInputElement, "https://hooks.example.test/services/a/b/c");

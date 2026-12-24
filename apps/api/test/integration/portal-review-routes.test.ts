@@ -211,6 +211,12 @@ const ROUTES: RouteSpec[] = [
     body: (r) => ({ request_ids: [r.request], ...NAME }),
   },
   { name: "undo", method: "POST", path: (r) => `/api/portal/review/${r.request}/undo`, body: () => ({}) },
+  {
+    name: "hold",
+    method: "POST",
+    path: (r) => `/api/portal/review/${r.request}/hold`,
+    body: () => ({ note: "please wait" }),
+  },
   { name: "comments list", method: "GET", path: (r) => `/api/portal/review/${r.request}/comments` },
   {
     name: "comment",
@@ -277,6 +283,7 @@ describe("a portal answer holds only what the allow-list names", () => {
         "/api/portal/shell",
         "/api/portal/review",
         "/api/portal/review?decided=true",
+        "/api/portal/review?unsent=true",
         `/api/portal/review/${r.request}`,
         `/api/portal/review/${r.request}/comments`,
       ].map(async (path) => ({
@@ -285,7 +292,7 @@ describe("a portal answer holds only what the allow-list names", () => {
         text: await (await call(r, "GET", path)).text(),
       })),
     );
-    expect(answers.map((a) => a.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(answers.map((a) => a.status)).toEqual([200, 200, 200, 200, 200, 200]);
     const secrets = [
       CANARY.setting,
       CANARY.teamComment,
@@ -302,6 +309,99 @@ describe("a portal answer holds only what the allow-list names", () => {
     const all = answers.map((a) => a.text).join("");
     for (const allowed of [r.request, r.post, r.version]) expect(all).toContain(allowed);
     expect(all).not.toMatch(/channel_id|variant_id|author_id|organization_id|"settings"/);
+  });
+});
+
+type Read = (r: Reviewer) => Promise<unknown>;
+function pageOfAHold(
+  approved: () => Promise<Reviewer>,
+  hold: (r: Reviewer, note: unknown) => Promise<Response>,
+  seen: Read,
+  unsent: Read,
+): void {
+  it("the page offers the hold, answers per channel by its number, then says it is on hold", async () => {
+    const r = await approved();
+    expect(await seen(r)).toMatchObject({ can_hold: true, held: false, variants: [{ send: "waiting" }] });
+    expect(await unsent(r)).toMatchObject([{ request_id: r.request, held: false }]);
+    const answer = await hold(r, "please wait");
+    expect((await body(answer)).data).toEqual({
+      request_id: r.request,
+      channels: [{ ref: 0, answer: "held" }],
+    });
+    expect(await seen(r)).toMatchObject({ can_hold: false, held: true, variants: [{ send: "on_hold" }] });
+    expect(await unsent(r)).toMatchObject([{ request_id: r.request, held: true }]);
+  });
+
+  it("before the approval the page offers no hold and lists nothing as not sent", async () => {
+    const r = await reviewer();
+    expect(await seen(r)).toMatchObject({ can_hold: false, held: false, variants: [{ send: null }] });
+    expect(await unsent(r)).toEqual([]);
+  });
+}
+
+describe("putting an approved post on hold", () => {
+  const hold = (r: Reviewer, note: unknown) =>
+    call(r, "POST", `/api/portal/review/${r.request}/hold`, { note });
+  const heldBy = (r: Reviewer) =>
+    fx.admin(
+      async (client) =>
+        (
+          await client.query(
+            "SELECT to_jsonb(v) ->> 'held_by_contact' AS by FROM app.post_variants v WHERE v.id = $1",
+            [r.variant],
+          )
+        ).rows[0].by as string | null,
+    );
+  const approved = async () => {
+    const r = await reviewer();
+    const decided = await call(r, "POST", `/api/portal/review/${r.request}/decide`, {
+      decision: "approve",
+      ...NAME,
+    });
+    expect(decided.status).toBe(200);
+    return r;
+  };
+
+  it("the client who approved holds it", async () => {
+    const r = await approved();
+    expect((await hold(r, "please wait")).status).toBe(200);
+    expect(await heldBy(r)).toBe(r.world.contact);
+  });
+
+  const seen = async (r: Reviewer) =>
+    (await body(await call(r, "GET", `/api/portal/review/${r.request}`))).data;
+  const unsent = async (r: Reviewer) =>
+    (await body(await call(r, "GET", "/api/portal/review?unsent=true"))).data;
+  pageOfAHold(approved, hold, seen, unsent);
+
+  it.each([
+    ["no note", undefined],
+    ["a blank note", "   "],
+  ])("with %s is refused", async (_title, note) => {
+    const r = await approved();
+    const answer = await hold(r, note);
+    expect((await body(answer)).error?.code).toBe("validation_failed");
+    expect(await heldBy(r)).toBeNull();
+  });
+});
+
+describe("a team-only comment from a preview link", () => {
+  it("never reaches the portal, its typed name included", async () => {
+    const r = await reviewer();
+    await fx.admin(async (client) => {
+      await client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id,
+           body, author_name)
+         VALUES ($1, $2, $3, 'team', 'share', $4, 'canary-note-2', 'canary-name-2')`,
+        [r.world.ws, r.post, r.version, randomUUID()],
+      );
+    });
+    const texts = await Promise.all(
+      [`/api/portal/review/${r.request}`, `/api/portal/review/${r.request}/comments`].map(async (path) =>
+        (await call(r, "GET", path)).text(),
+      ),
+    );
+    expect(leaks(texts.join("\n"), ["canary-note-2", "canary-name-2"])).toEqual([]);
   });
 });
 
@@ -462,6 +562,27 @@ describe("the portal comment list", () => {
       first.data.at(-1)?.id,
       5,
       null,
+    ]);
+  });
+});
+
+describe("a member's comment whose words changed", () => {
+  it("is marked as edited to the client, and an untouched one is not", async () => {
+    const r = await reviewer();
+    await fx.admin((client) =>
+      client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id,
+           body, edited_at)
+         VALUES ($1, $2, $3, 'client', 'member', $4, 'first', NULL),
+                ($1, $2, $3, 'client', 'member', $4, 'second', now())`,
+        [r.world.ws, r.post, r.version, owner],
+      ),
+    );
+    const answer = await call(r, "GET", `/api/portal/review/${r.request}/comments`);
+    const { data } = (await answer.json()) as { data: { body: { text: string }[]; edited?: boolean }[] };
+    expect(data.map((one) => [one.body[0]?.text, one.edited])).toEqual([
+      ["first", false],
+      ["second", true],
     ]);
   });
 });

@@ -14,13 +14,18 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { TextField } from "../../ui/text-field";
 import {
   addressOf,
+  capOf,
   channelRows,
+  DRAFTS,
   type Feed,
   feedSchema,
   intervalOf,
   MAX_INTERVAL,
   MIN_INTERVAL,
+  type QueueValue,
+  queueBody,
 } from "./rss-data";
+import { QueueFields, type Queues, SignatureBox, useQueueRefusal } from "./rss-queue";
 
 // Why a save was refused, in the words of its reason: what happened and what to do. The server names no host.
 type Words = Record<string, [string, string]>;
@@ -104,7 +109,12 @@ function useCaseWords(): Words {
 
 function Refusal({ error }: { error: ApiError }) {
   const { t } = useLingui();
-  const words = { ...useAddressWords(), ...useReadWords(), ...useCaseWords() };
+  const words: Words = {
+    ...useAddressWords(),
+    ...useReadWords(),
+    ...useCaseWords(),
+    channel_not_in_queue: useQueueRefusal(),
+  };
   const [what, meaning] = words[error.details?.reason ?? ""] ?? [
     t({ id: "rss.refused.failed", message: "We could not read this feed" }),
     t({
@@ -157,7 +167,7 @@ function ChannelBoxes({
   return (
     <fieldset className="flex flex-col gap-2" data-testid="rss-channels">
       <legend className="text-sm font-medium">
-        <Trans id="rss.add.channels">Post drafts to</Trans>
+        <Trans id="rss.add.channels">Post to</Trans>
       </legend>
       {channels.state.data.map((channel) => (
         <Checkbox
@@ -211,7 +221,7 @@ function SubmitRow({ busy, blocked, onClose }: { busy: boolean; blocked: boolean
   const online = useOnline();
   return (
     <div className="flex flex-wrap justify-end gap-3">
-      <Button onPress={onClose}>
+      <Button data-testid="rss-add-cancel" onPress={onClose}>
         <Trans id="rss.add.cancel">Cancel</Trans>
       </Button>
       <Button
@@ -233,12 +243,41 @@ function SubmitRow({ busy, blocked, onClose }: { busy: boolean; blocked: boolean
   );
 }
 
+function useAdd(workspace: string, onSaved: (feed: Feed) => void) {
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<ApiError | null>(null);
+  const [post] = useState(keyedPost);
+  const running = useRef<AbortController | null>(null);
+  // Closing the dialog ends the save's request, so the server stops reading a feed nobody waits for.
+  useEffect(() => () => running.current?.abort(), []);
+  const save = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    setRefused(null);
+    const call = new AbortController();
+    running.current = call;
+    try {
+      const path = `/api/v1/workspaces/${workspace}/rss-feeds`;
+      onSaved(await post(feedSchema, path, body, { signal: call.signal }));
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (call.signal.aborted) return;
+      setRefused(error);
+      setBusy(false);
+    }
+  };
+  return { busy, refused, save };
+}
+
 export function AddFeed({
   workspace,
+  queues,
+  policy,
   onClose,
   onSaved,
 }: {
   workspace: string;
+  queues: Queues;
+  policy: boolean;
   onClose: () => void;
   onSaved: (feed: Feed) => void;
 }) {
@@ -246,34 +285,21 @@ export function AddFeed({
   const [url, setUrl] = useState("");
   const [interval, setInterval] = useState("60");
   const [chosen, setChosen] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<ApiError | null>(null);
-  const [post] = useState(keyedPost);
-  const running = useRef<AbortController | null>(null);
-  // Closing the dialog ends the save's request, so the server stops reading a feed nobody waits for.
-  useEffect(() => () => running.current?.abort(), []);
+  const [signed, setSigned] = useState(false);
+  const [queue, setQueue] = useState<QueueValue>({ queue: DRAFTS, cap: "10" });
+  const { busy, refused, save } = useAdd(workspace, onSaved);
   const minutes = intervalOf(interval);
+  const badCap = queue.queue !== DRAFTS && capOf(queue.cap) === null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || addressOf(url) === "" || minutes === null || chosen.length === 0) return;
-    setBusy(true);
-    setRefused(null);
-    const call = new AbortController();
-    running.current = call;
-    try {
-      const saved = await post(
-        feedSchema,
-        `/api/v1/workspaces/${workspace}/rss-feeds`,
-        { url: addressOf(url), interval_minutes: minutes, channel_ids: chosen },
-        { signal: call.signal },
-      );
-      onSaved(saved);
-    } catch (error) {
-      if (!(error instanceof ApiError)) throw error;
-      if (call.signal.aborted) return;
-      setRefused(error);
-      setBusy(false);
-    }
+    if (busy || addressOf(url) === "" || minutes === null || chosen.length === 0 || badCap) return;
+    await save({
+      url: addressOf(url),
+      interval_minutes: minutes,
+      channel_ids: chosen,
+      ...(queue.queue === DRAFTS ? {} : queueBody(queue)),
+      ...(signed ? { add_signature: true } : {}),
+    });
   };
   return (
     <Dialog
@@ -298,13 +324,13 @@ export function AddFeed({
         />
         <IntervalField value={interval} onChange={setInterval} valid={minutes !== null} />
         <ChannelBoxes workspace={workspace} chosen={chosen} onChange={setChosen} />
+        <SignatureBox selected={signed} onChange={setSigned} />
+        <QueueFields queues={queues} value={queue} policy={policy} onChange={setQueue} />
         <p className="text-sm text-text-muted">
-          <Trans id="rss.add.baseline">
-            Items already in the feed are not posted. Each new item becomes a draft.
-          </Trans>
+          <Trans id="rss.add.baseline">Items already in the feed are not posted.</Trans>
         </p>
         {refused === null ? null : <Refusal error={refused} />}
-        <SubmitRow busy={busy} blocked={chosen.length === 0} onClose={onClose} />
+        <SubmitRow busy={busy} blocked={chosen.length === 0 || badCap} onClose={onClose} />
       </form>
     </Dialog>
   );

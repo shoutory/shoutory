@@ -11,17 +11,24 @@ export interface UtmValues {
 
 const UTM_KEYS = ["source", "medium", "campaign", "content", "term"] as const;
 
-function mergeOne(url: string, utm: UtmValues): string {
+function splitUrl(url: string): { base: string; query: string; fragment: string } {
   const hashAt = url.indexOf("#");
   const fragment = hashAt === -1 ? "" : url.slice(hashAt);
   const beforeFragment = hashAt === -1 ? url : url.slice(0, hashAt);
   const queryAt = beforeFragment.indexOf("?");
   const base = queryAt === -1 ? beforeFragment : beforeFragment.slice(0, queryAt);
   const query = queryAt === -1 ? "" : beforeFragment.slice(queryAt + 1);
+  return { base, query, fragment };
+}
+
+const pairOf = (key: string, value: string) => `utm_${key}=${encodeURIComponent(value)}`;
+
+function mergeOne(url: string, utm: UtmValues): string {
+  const { base, query, fragment } = splitUrl(url);
   const present = new Set(query.split("&").map((pair) => pair.split("=")[0]?.toLowerCase()));
   const added = UTM_KEYS.flatMap((key) => {
     const value = utm[key];
-    return value && !present.has(`utm_${key}`) ? [`utm_${key}=${encodeURIComponent(value)}`] : [];
+    return value && !present.has(`utm_${key}`) ? [pairOf(key, value)] : [];
   });
   if (added.length === 0) return url;
   const kept = query.replace(/&+$/, "");
@@ -29,18 +36,38 @@ function mergeOne(url: string, utm: UtmValues): string {
   return `${base}?${joined}${fragment}`;
 }
 
+// The preset's pairs at the end of the query, which is where merging puts them.
+function unmergeOne(url: string, utm: UtmValues): string {
+  const { base, query, fragment } = splitUrl(url);
+  const own = new Set(UTM_KEYS.flatMap((key) => (utm[key] ? [pairOf(key, utm[key])] : [])));
+  const pairs = query.split("&");
+  const all = pairs.length;
+  while (own.has(pairs.at(-1) ?? "")) pairs.pop();
+  if (pairs.length === all) return url;
+  return `${base}${pairs.length === 0 ? "" : `?${pairs.join("&")}`}${fragment}`;
+}
+
+function eachUrl(text: string, change: (url: string) => string): string {
+  let out = "";
+  let cursor = 0;
+  for (const { start, url } of findUrls(text)) {
+    out += text.slice(cursor, start) + change(url);
+    cursor = start + url.length;
+  }
+  return out + text.slice(cursor);
+}
+
 /**
  * Adds the preset's parameters to every link in `text`. A `utm_` key a link already holds keeps its value; the other
  * keys, their order and their bytes, and the fragment stay as written, which a parse and re-serialise would change.
  */
 export function mergeUtm(text: string, utm: UtmValues): string {
-  let out = "";
-  let cursor = 0;
-  for (const { start, url } of findUrls(text)) {
-    out += text.slice(cursor, start) + mergeOne(url, utm);
-    cursor = start + url.length;
-  }
-  return out + text.slice(cursor);
+  return eachUrl(text, (url) => mergeOne(url, utm));
+}
+
+/** `text` with the preset's parameters taken off the end of every link. */
+export function unmergeUtm(text: string, utm: UtmValues): string {
+  return eachUrl(text, (url) => unmergeOne(url, utm));
 }
 
 /**

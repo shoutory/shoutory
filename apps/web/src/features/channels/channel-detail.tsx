@@ -15,6 +15,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus, useFirstSettled } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextField } from "../../ui/text-field";
+import { ChannelDefaults } from "./channel-defaults";
 import { DisconnectButton } from "./channel-disconnect";
 import {
   CapabilityChips,
@@ -224,6 +225,7 @@ function Body({ ws, base, row, info, health, onChange, onReload }: BodyProps) {
       <ChannelHealth load={health} />
       <div className="flex flex-col items-start gap-5">
         {has("rename") ? <Rename row={row} base={base} onChange={onChange} /> : null}
+        {has("rename") ? <ChannelDefaults ws={ws} base={base} row={row} onChange={onChange} /> : null}
         {has("disable") ? <Move move="disable" base={base} onChange={onChange} /> : null}
         {has("enable") ? <Move move="enable" base={base} onChange={onChange} /> : null}
         {has("confirm") ? <Move move="confirm" base={base} onChange={onChange} /> : null}

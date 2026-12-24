@@ -18,6 +18,8 @@ const noticeSchema = z.object({
       name: z.string().optional(),
       days: z.number().optional(),
       post_id: z.string().optional(),
+      published: z.number().optional(),
+      channels: z.number().optional(),
       replacement_stopped: z.boolean().optional(),
     })
     .catch({}),
@@ -47,13 +49,18 @@ const isReminder = (level: string): boolean => {
   return step !== undefined && Number(step) > 0;
 };
 
-function useScanSentence() {
+function useWho() {
+  const { t } = useLingui();
+  const fallback = t({ id: "notices.a_channel", message: "a channel" });
+  return (notice: Notice): string => (notice.vars.name === undefined ? fallback : isolate(notice.vars.name));
+}
+
+function useChannelSentence() {
   const { t } = useLingui();
   const prefs = useFormatPrefs();
-  const fallback = t({ id: "notices.a_channel", message: "a channel" });
+  const whoOf = useWho();
   return (notice: Notice): string | undefined => {
-    const reminded = isReminder(notice.level) ? "yes" : "no";
-    const who = notice.vars.name === undefined ? fallback : isolate(notice.vars.name);
+    const who = whoOf(notice);
     const days = daysOf(notice);
     const shown = formatNumber(days, prefs);
     switch (notice.kind) {
@@ -73,6 +80,24 @@ function useScanSentence() {
             other: `${who} is not connected. Its waiting posts are kept for ${shown} more days.`,
           }),
         });
+      case "channel_at_risk":
+        return t({
+          id: "notices.channel_at_risk",
+          message: `The network refused our connection to ${who} at the last check. Posts to it may not go out.`,
+        });
+      default:
+        return undefined;
+    }
+  };
+}
+
+function useScanSentence() {
+  const { t } = useLingui();
+  const whoOf = useWho();
+  return (notice: Notice): string | undefined => {
+    const reminded = isReminder(notice.level) ? "yes" : "no";
+    const who = whoOf(notice);
+    switch (notice.kind) {
       case "needs_human":
         return t({
           id: "notices.needs_human",
@@ -109,6 +134,36 @@ function useScanSentence() {
       default:
         return undefined;
     }
+  };
+}
+
+// What the sweeps find. A published post is named by its opening words; one with no words is only "your post".
+function useSweepSentence() {
+  const { t } = useLingui();
+  const prefs = useFormatPrefs();
+  return (notice: Notice): string | undefined => {
+    if (notice.kind === "approval_reminder") {
+      return t({
+        id: "notices.approval_reminder",
+        message: "A post still needs your approval, and its time is near.",
+      });
+    }
+    if (notice.kind !== "post_published") return undefined;
+    const { name, published = 1, channels = 1 } = notice.vars;
+    const title = name === undefined ? undefined : isolate(name);
+    const what =
+      title === undefined
+        ? t({ id: "notices.your_post", message: "Your post" })
+        : t({ id: "notices.your_post_titled", message: `Your post “${title}”` });
+    const sent = formatNumber(published, prefs);
+    const total = formatNumber(channels, prefs);
+    return t({
+      id: "notices.post_published",
+      message: plural(channels, {
+        one: `${what} went out.`,
+        other: `${what} went out on ${sent} of ${total} channels.`,
+      }),
+    });
   };
 }
 
@@ -181,6 +236,11 @@ function usePostSentence() {
   return (notice: Notice): string | undefined => {
     const who = notice.vars.name === undefined ? fallback : isolate(notice.vars.name);
     switch (notice.kind) {
+      case "client_hold":
+        return t({
+          id: "notices.client_hold",
+          message: "A client put a post on hold. It is not sent until someone releases it.",
+        });
       case "operation_failed":
         return t({ id: "notices.operation_failed", message: `A post to ${who} could not be published.` });
       case "operation_late_evidence":
@@ -211,11 +271,14 @@ function usePostSentence() {
 /** What a notification says: the words of its kind, with the channel named only where the notice carries it. */
 export function useSentence(): (notice: Notice) => string {
   const { t } = useLingui();
+  const channel = useChannelSentence();
   const scan = useScanSentence();
   const request = useRequestSentence();
   const post = usePostSentence();
+  const sweep = useSweepSentence();
   const unknown = t({ id: "notices.unknown", message: "Something needs your attention." });
-  return (notice) => scan(notice) ?? request(notice) ?? post(notice) ?? unknown;
+  return (notice) =>
+    channel(notice) ?? sweep(notice) ?? scan(notice) ?? request(notice) ?? post(notice) ?? unknown;
 }
 
 /** What marking everything read answers: how many items it changed, or nothing before it has been asked. */
@@ -260,14 +323,17 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
   switch (notice.kind) {
     case "token_expiry":
     case "reconnect_deadline":
+    case "channel_at_risk":
       return { to: `/w/${ws}/channels`, label: "channels" };
     case "needs_human":
     case "unverified":
     case "held_media":
       return { to: `/w/${ws}/posts`, label: "posts" };
     case "drafts_day_30":
+    case "post_published":
     case "approval_blocked":
     case "approval_grant_revoked":
+    case "client_hold":
       return { to: `/w/${ws}/posts/${notice.subject_id}`, label: "post" };
     case "feed_failing":
       return { to: `/w/${ws}/rss`, label: "feeds" };
@@ -276,6 +342,7 @@ function nextStep(notice: Notice, ws: string): { to: string; label: StepLabel } 
     case "webhook_disabled":
       return { to: `/w/${ws}/settings/webhooks`, label: "webhooks" };
     case "approval_requested":
+    case "approval_reminder":
     case "agent_budget_request":
     case "approval_progress":
       return { to: `/w/${ws}/approvals/${notice.subject_id}`, label: "request" };

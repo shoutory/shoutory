@@ -173,6 +173,9 @@ const COLUMN_GRANTS = [
     "version",
     "created_at",
     "updated_at",
+    "queue_id",
+    "daily_cap",
+    "add_signature",
   ].map((column) => `shoutory_app rss_feeds.${column} SELECT`),
   // The sealed key of the link shortener is the one set of columns the app role never reads.
   ...[
@@ -262,7 +265,7 @@ const COLUMN_GRANTS = [
     "created_by_actor_ref",
     "created_at",
   ].map((column) => `shoutory_app api_keys.${column} SELECT`),
-  // The digests of a share link are the two columns the app role never reads.
+  // The app role never reads the two digests of a share link, or the counters of the comments made through it.
   ...[
     "id",
     "workspace_id",
@@ -271,7 +274,6 @@ const COLUMN_GRANTS = [
     "revoked_at",
     "last_used_at",
     "consumed_at",
-    "comment_at",
     "created_by",
     "created_at",
   ].map((column) => `shoutory_app share_links.${column} SELECT`),

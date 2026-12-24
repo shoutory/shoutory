@@ -386,7 +386,7 @@ $$;
 
 ALTER FUNCTION app.channel_enable(workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb) RETURNS boolean
+CREATE FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb, refused boolean DEFAULT false) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -424,7 +424,13 @@ BEGIN
       WHERE c.workspace_id = channel_health_record.workspace_id AND c.id = channel_health_record.channel_id;
   END IF;
   IF channel_health_record.health IS NOT NULL THEN
-    UPDATE app.channels AS c SET health = channel_health_record.health, health_checked_at = clock_timestamp()
+    -- An episode starts with a refusal by the network and ends when the channel is fine again, so it is told once.
+    UPDATE app.channels AS c SET health = channel_health_record.health, health_checked_at = clock_timestamp(),
+        health_episode = c.health_episode + CASE WHEN channel_health_record.health = 'failing'
+          AND channel_health_record.refused AND NOT c.health_refused THEN 1 ELSE 0 END,
+        health_refused = CASE WHEN channel_health_record.health = 'ok' THEN false
+          WHEN channel_health_record.health = 'failing' AND channel_health_record.refused THEN true
+          ELSE c.health_refused END
       WHERE c.workspace_id = channel_health_record.workspace_id AND c.id = channel_health_record.channel_id
         AND c.connection_state = 'connected';
   END IF;
@@ -433,7 +439,68 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb) OWNER TO shoutory_definer;
+ALTER FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb, refused boolean) OWNER TO shoutory_definer;
+
+-- The channels worth looking at now: first those with a post due within half an hour and not seen since half an hour
+-- before it, then, for the networks named, those not seen for a day. The check itself is stamped by
+-- channel_check_begin, so this takes only what that then allows.
+CREATE FUNCTION app.channel_checks_due(p_limit integer, p_daily text[] DEFAULT '{}') RETURNS TABLE(workspace_id uuid, channel_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  soon record;
+  taken uuid[] := '{}';
+BEGIN
+  PERFORM app.ledger_caller();
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
+    RAISE EXCEPTION 'channel_checks_due: the limit is 1 to 500' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'channel_checks_due', true);
+  -- Read from the posts due soon, not from every channel. The bounds take the statement's clock, so an index serves
+  -- them.
+  FOR soon IN
+    SELECT c.workspace_id AS ws, c.id AS channel
+      FROM (SELECT v.workspace_id, v.channel_id, max(v.due_at) AS due FROM app.post_variants AS v
+          JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+          WHERE v.schedule_state = 'scheduled' AND v.held_at IS NULL AND p.deleted_at IS NULL
+            AND p.status <> 'archived' AND v.due_at > statement_timestamp()
+            AND v.due_at <= statement_timestamp() + interval '30 minutes'
+          GROUP BY v.workspace_id, v.channel_id) AS d
+      JOIN app.channels AS c ON c.workspace_id = d.workspace_id AND c.id = d.channel_id
+      JOIN app.workspaces AS w ON w.id = c.workspace_id
+      JOIN app.organizations AS o ON o.id = w.organization_id
+      WHERE c.connection_state = 'connected'
+        AND w.archived_at IS NULL AND w.deletion_requested_at IS NULL AND o.deletion_requested_at IS NULL
+        AND (c.health_checked_at IS NULL OR (c.health_checked_at <= clock_timestamp() - interval '60 seconds'
+          AND c.health_checked_at < d.due - interval '30 minutes'))
+      ORDER BY c.health_checked_at NULLS FIRST, c.id
+      LIMIT p_limit
+      FOR UPDATE OF c SKIP LOCKED
+  LOOP
+    taken := taken || soon.channel;
+    workspace_id := soon.ws;
+    channel_id := soon.channel;
+    RETURN NEXT;
+  END LOOP;
+  RETURN QUERY
+    SELECT c.workspace_id, c.id
+      FROM app.channels AS c
+      JOIN app.workspaces AS w ON w.id = c.workspace_id
+      JOIN app.organizations AS o ON o.id = w.organization_id
+      WHERE c.connection_state = 'connected' AND c.provider_id = ANY (p_daily) AND c.id <> ALL (taken)
+        AND w.archived_at IS NULL AND w.deletion_requested_at IS NULL AND o.deletion_requested_at IS NULL
+        AND (c.health_checked_at IS NULL OR c.health_checked_at < statement_timestamp() - interval '24 hours')
+      ORDER BY c.health_checked_at NULLS FIRST, c.id
+      LIMIT p_limit - cardinality(taken)
+      FOR UPDATE OF c SKIP LOCKED;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.channel_checks_due(p_limit integer, p_daily text[]) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.channel_quota_used(p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1932,6 +1999,10 @@ CREATE TABLE app.channels (
     capability_epoch integer DEFAULT 0 NOT NULL,
     disabled_from_state text,
     connected_via_share_link_id uuid,
+    default_signature_id uuid,
+    default_utm_preset_id uuid,
+    health_episode integer DEFAULT 0 NOT NULL,
+    health_refused boolean DEFAULT false NOT NULL,
     CONSTRAINT channels_account_kind_check CHECK (((char_length(account_kind) >= 1) AND (char_length(account_kind) <= 32))),
     CONSTRAINT channels_avatar_check CHECK (((char_length(avatar) >= 1) AND (char_length(avatar) <= 2048))),
     CONSTRAINT channels_capability_epoch_check CHECK ((capability_epoch >= 0)),
@@ -2324,6 +2395,7 @@ REVOKE ALL ON FUNCTION app.bot_claim_release() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.channel_check_begin(workspace_id uuid, channel_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.channel_check_begin(workspace_id uuid, channel_id uuid) TO shoutory_app;
+GRANT ALL ON FUNCTION app.channel_check_begin(workspace_id uuid, channel_id uuid) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.channel_connect(workspace_id uuid, provider_id text, account_kind text, provider_account_id text, instance_host text, display_name text, handle text, avatar text, reconnect_channel_id uuid, request_id text, ip_hmac bytea, taken_challenge_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.channel_connect(workspace_id uuid, provider_id text, account_kind text, provider_account_id text, instance_host text, display_name text, handle text, avatar text, reconnect_channel_id uuid, request_id text, ip_hmac bytea, taken_challenge_id uuid) TO shoutory_app;
@@ -2344,9 +2416,12 @@ GRANT ALL ON FUNCTION app.channel_disconnect(workspace_id uuid, channel_id uuid,
 REVOKE ALL ON FUNCTION app.channel_enable(workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.channel_enable(workspace_id uuid, channel_id uuid, request_id text, ip_hmac bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb) TO shoutory_app;
-GRANT ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb) TO shoutory_worker;
+REVOKE ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb, refused boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb, refused boolean) TO shoutory_app;
+GRANT ALL ON FUNCTION app.channel_health_record(workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb, refused boolean) TO shoutory_worker;
+
+REVOKE ALL ON FUNCTION app.channel_checks_due(p_limit integer, p_daily text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.channel_checks_due(p_limit integer, p_daily text[]) TO shoutory_worker;
 
 REVOKE ALL ON FUNCTION app.channel_quota_used(p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.channel_quota_used(p_ws uuid, p_channel uuid, p_quota_key text, p_window_seconds integer) TO shoutory_app;
@@ -2525,6 +2600,14 @@ GRANT UPDATE(capability_epoch) ON TABLE app.channels TO shoutory_definer;
 GRANT SELECT(capability_epoch) ON TABLE app.channels TO shoutory_worker;
 
 GRANT UPDATE(disabled_from_state) ON TABLE app.channels TO shoutory_definer;
+
+GRANT UPDATE(default_signature_id) ON TABLE app.channels TO shoutory_definer;
+
+GRANT UPDATE(default_utm_preset_id) ON TABLE app.channels TO shoutory_definer;
+
+GRANT UPDATE(health_episode) ON TABLE app.channels TO shoutory_definer;
+
+GRANT UPDATE(health_refused) ON TABLE app.channels TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.channel_capability_snapshots TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.channel_capability_snapshots TO shoutory_definer;

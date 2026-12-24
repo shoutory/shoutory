@@ -31,6 +31,8 @@ async function visit(api: ChannelApi = {}, path = PATH) {
     workspaces: uuidWorkspaces(),
     providers: providersWith(provider),
     channel: () => answer(),
+    snippets: () => json({ data: [], meta: { next_cursor: null } }),
+    presets: () => json({ data: { items: [] } }),
     ...api,
   });
   const opened = await openApp(path);

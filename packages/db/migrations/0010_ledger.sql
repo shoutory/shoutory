@@ -100,6 +100,7 @@ BEGIN
           AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
           AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
             AND q.paused_at IS NOT NULL)
+          AND v.held_at IS NULL
           AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= now_ts)
           AND jsonb_exists(p_providers, c.provider_id)
           AND v.due_at <= now_ts + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
@@ -284,6 +285,7 @@ BEGIN
         AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL AND p.deleted_at IS NULL AND p.status <> 'archived'
         AND NOT EXISTS (SELECT 1 FROM app.queues AS q WHERE q.workspace_id = p.workspace_id AND q.id = p.queue_id
           AND q.paused_at IS NOT NULL)
+        AND v.held_at IS NULL
         AND (v.admit_skip_until IS NULL OR v.admit_skip_until <= clock_timestamp())
         AND jsonb_exists(p_providers, c.provider_id)
         AND v.due_at <= clock_timestamp() + make_interval(secs => (p_providers -> c.provider_id ->> 'margin_seconds')::float8)
@@ -2237,6 +2239,10 @@ BEGIN
   END IF;
   only_given_up := p_kind = 'supersede' AND proven;
   p_again := p_again AND NOT only_given_up;
+  IF sends AND NOT only_given_up AND EXISTS (SELECT 1 FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.id = seen.variant_id AND v.held_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'resolve_operation: held_by_client' USING ERRCODE = 'SH409';
+  END IF;
   absent_ok := jsonb_exists(p_args, 'absence_evidence_id') AND EXISTS (SELECT 1 FROM app.operation_evidence AS e
     WHERE e.workspace_id = p_ws AND e.operation_id = p_op AND e.id = (p_args ->> 'absence_evidence_id')::uuid
       AND e.kind = 'absent' AND e.observed_at > coalesce((SELECT a.started_at FROM app.operation_attempts AS a
@@ -2829,6 +2835,7 @@ CREATE VIEW app.calendar_items_v WITH (security_invoker='true') AS
     s.presence,
     s.published_at,
         CASE
+            WHEN (s.held_at IS NOT NULL) THEN 'held_client'::text
             WHEN ((s.schedule_state = 'scheduled'::text) AND app.variant_held(s.workspace_id, s.id, s.frozen_version_id)) THEN 'held_media'::text
             WHEN ((s.schedule_state = 'scheduled'::text) AND (EXISTS ( SELECT 1
                FROM app.queues q

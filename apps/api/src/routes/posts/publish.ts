@@ -27,6 +27,9 @@ const scheduleBody = z.strictObject({
   ...timeFields,
   ...targets,
   ...ask,
+  // Lifts a client's hold on the named targets. The database refuses it to a key, an app and an agent, so the
+  // document leaves it out.
+  confirm_hold_release: z.boolean().optional().meta({ "x-refused": true }),
 });
 const targetsBody = z.strictObject(targets);
 const publishBody = z.strictObject({ ...targets, ...ask });
@@ -39,6 +42,8 @@ interface Scheduled {
   ids: string[];
   outcome: "scheduled" | "needs_approval";
   request_id: string | null;
+  // The targets whose client hold a confirmed schedule lifted.
+  released?: string[];
 }
 // What the edit and delete definers answer: the operations made now, or the request that holds the work for approval.
 interface EditOrDelete {
@@ -52,7 +57,7 @@ const SCHEDULED_COLUMNS = "variant_ids AS ids, outcome, request_id";
 async function callSchedule(tx: TenantTx, args: unknown[]): Promise<Scheduled> {
   const done = await tx
     .query<Scheduled>(
-      `SELECT ${SCHEDULED_COLUMNS} FROM app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8, $9)`,
+      `SELECT ${SCHEDULED_COLUMNS}, released FROM app.post_schedule($1, $2, $3::uuid[], $4, $5, $6, false, $7, $8, $9, $10)`,
       args,
     )
     .catch((error: unknown) => {
@@ -75,7 +80,23 @@ async function auditScheduled(
     JSON.stringify({ variants: done.ids, outcome: done.outcome }),
     action,
   ]);
+  await auditReleased(tx, done.released ?? [], audit);
   await auditRequested(tx, done.request_id, audit);
+}
+
+// One row when a client's hold was lifted, by the release or by a confirmed schedule.
+async function auditReleased(
+  tx: TenantTx,
+  variants: string[],
+  audit: { postId: string; requestId: string; ip: Buffer },
+): Promise<void> {
+  if (variants.length === 0) return;
+  await tx.query("SELECT app.audit_insert('post.released', 'post', $1, $2, $3, $4::jsonb)", [
+    audit.postId,
+    audit.requestId,
+    audit.ip,
+    JSON.stringify({ variants }),
+  ]);
 }
 
 async function auditRequested(
@@ -159,6 +180,7 @@ async function writeSchedule(
     call.version,
     chosen,
     body.require_approval === true,
+    body.confirm_hold_release === true,
   ]);
   await auditScheduled(tx, "post.scheduled", done, call.audit);
   return withWarnings(
@@ -340,6 +362,35 @@ function registerUnschedule(app: App, ipHmac: IpHmac): void {
         ipHmac(clientAddress),
         JSON.stringify({ variants: ids }),
       ]);
+      return {
+        post_id: params.post_id,
+        variant_ids: ids,
+        state: await statusOf(tx, scope.workspaceId, params.post_id),
+      };
+    },
+  });
+}
+
+// Sends what the client held, as approved and at its time. Only a signed-in member; the definer refuses anyone else.
+function registerRelease(app: App, ipHmac: IpHmac): void {
+  defineRoute(app, {
+    method: "post",
+    path: `${BASE}/release`,
+    policy: "session",
+    access: EDIT,
+    params: postParams,
+    body: z.strictObject({}),
+    handler: async ({ c, tx, scope, params, clientAddress }) => {
+      await livePost(tx, scope, params.post_id);
+      const { ids } = await callDefiner<{ ids: string[] }>(tx, "SELECT app.post_release($1, $2) AS ids", [
+        scope.workspaceId,
+        params.post_id,
+      ]);
+      await auditReleased(tx, ids, {
+        postId: params.post_id,
+        requestId: c.get("requestId"),
+        ip: ipHmac(clientAddress),
+      });
       return {
         post_id: params.post_id,
         variant_ids: ids,
@@ -698,6 +749,7 @@ export function registerPublish(app: App, ipHmac: IpHmac, deps: Deps): void {
   registerPublishNow(app, deps, ipHmac);
   registerCancelAsk(app, ipHmac);
   registerUnschedule(app, ipHmac);
+  registerRelease(app, ipHmac);
   registerResume(app);
   registerEdit(app, deps, ipHmac);
   registerDelete(app, deps, ipHmac);

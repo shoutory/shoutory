@@ -1,11 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { APPROVAL_LIMITS, type PlannedStep } from "@shoutory/core/approval/policy";
 import { useState } from "react";
-import { GridList, GridListItem, Button as PlainButton, useDragAndDrop } from "react-aria-components";
+import { GridList, GridListItem, useDragAndDrop } from "react-aria-components";
 import { formatNumber } from "../../../i18n/i18n";
 import type { Member } from "../../../settings/members";
 import type { RoleRow } from "../../../settings/roles";
 import { Button } from "../../../ui/button";
+import { DragGrip } from "../../../ui/drag-grip";
 import { useFormatPrefs } from "../../../ui/localized";
 import { type Draft, type DraftStep, moveStep, planOf } from "./policy-data";
 import {
@@ -108,17 +109,10 @@ function StepRow({ step, at, count, sentence, onMove, onEdit, onRemove }: RowPro
       className="rounded-md border border-border p-3 outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <span aria-hidden="true" className="cursor-grab select-none px-1 text-text-muted">
-          ⋮⋮
-        </span>
-        <PlainButton
-          slot="drag"
-          aria-label={t({ id: "approval.step.drag", message: `Drag step ${n}` })}
-          data-testid="approval-step-drag"
-          className="sr-only focus-visible:not-sr-only focus-visible:min-h-6 focus-visible:min-w-6 focus-visible:rounded-md focus-visible:border focus-visible:border-border-control focus-visible:px-2 focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          <span aria-hidden="true">⋮⋮</span>
-        </PlainButton>
+        <DragGrip
+          label={t({ id: "approval.step.drag", message: `Drag step ${n}` })}
+          testId="approval-step-drag"
+        />
         <p className="min-w-48 flex-1">
           <strong>
             <Trans id="approval.step.label">Step {n}</Trans>

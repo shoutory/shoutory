@@ -20,6 +20,7 @@ export const JOB_QUEUES = {
   // Scheduled only for the filesystem driver.
   sweep_upload_parts: { payload: z.strictObject({}), cron: "23 3 * * *" },
   credential_refresh: { payload: z.strictObject({}), cron: "* * * * *" },
+  channel_check: { payload: z.strictObject({}), cron: "* * * * *" },
   // Domains of a company sign-in are looked at again after 30 days; the daily run takes those that are due.
   sso_domain_reverify: { payload: z.strictObject({}), cron: "43 4 * * *" },
   // Each provider is asked every 15 minutes whether a person it signed in still has access.
@@ -58,6 +59,7 @@ export const RETENTION_CLASSES = [
   "auth.session",
   "auth.verification",
   "app.session_step_ups",
+  "app.post_undo",
   "app.admin_links",
   "app.invitations",
   "app.organization_invitations",

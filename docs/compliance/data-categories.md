@@ -67,6 +67,7 @@ for 30 days, with credential patterns removed.
 | `app.queue_channels` | `none` |
 | `app.queue_slots` | `none` |
 | `app.queue_slot_claims` | `none` |
+| `app.post_undo` | `none` |
 | `app.recurrence_rules` | `none` |
 | `app.labels` | `none` |
 | `app.campaigns` | `none` |

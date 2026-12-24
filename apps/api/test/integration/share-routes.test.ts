@@ -215,7 +215,7 @@ describe("cross-kind sessions", () => {
       path.endsWith("/decide")
         ? { decision: "approve", name: "A Client", email: "client@example.test" }
         : path.endsWith("/comments") || path === SHARE_COMMENT
-          ? { body: "a note" }
+          ? { body: "a note", ...(path === SHARE_COMMENT ? { name: "A Visitor" } : {}) }
           : undefined;
     const statuses = async (cookie: string, routes: readonly (readonly [string, string])[]) =>
       Promise.all(
@@ -353,7 +353,8 @@ describe("the open throttle", () => {
 describe("preview comments", () => {
   it("are limited per IP and per link; a challenge hook yes lets in and no answers 429", async () => {
     const send = async (_w: ShareWorld, cookie: string, peer: string) =>
-      (await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "a preview note" }, peer)).status;
+      (await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "a preview note", name: "Sam" }, peer))
+        .status;
     const peerA = freshPeer();
     const a = (await shown("preview")).share;
     const cookieA = await opened(a, peerA);
@@ -377,14 +378,13 @@ describe("preview comments", () => {
     letThrough = undefined;
   });
 
-  it("stores one comment per link, refuses a second, and the member list marks it as from a share link", async () => {
+  it("stores a second comment on a link, and the member list marks them as from a share link", async () => {
     const { content, share } = await shown("preview");
     const cookie = await opened(share);
-    expect((await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "first" }, freshPeer())).status).toBe(
-      201,
-    );
-    const second = await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body: "second" }, freshPeer());
-    expect(second.status).toBeGreaterThanOrEqual(400);
+    for (const body of ["first", "second"]) {
+      const sent = await shareCall(fx, cookie, "POST", SHARE_COMMENT, { body, name: "Sam" }, freshPeer());
+      expect(sent.status).toBe(201);
+    }
     const member = await signedUser(fx, "share-comment-member");
     await addWorkspaceMember(fx, content.ws, member.id, "editor");
     const listed = await shareCall(
@@ -394,8 +394,56 @@ describe("preview comments", () => {
       `/api/v1/workspaces/${content.ws}/posts/${content.post}/comments`,
     );
     const rows = ((await listed.json()) as { data: { author_kind: string; author_id?: string }[] }).data;
-    expect(rows.filter((row) => row.author_kind === "share")).toHaveLength(1);
+    expect(rows.filter((row) => row.author_kind === "share")).toHaveLength(2);
     expect(rows.some((row) => "author_id" in row)).toBe(false);
+  });
+});
+
+describe("the name a preview visitor types", () => {
+  const send = (cookie: string, body: unknown) =>
+    shareCall(fx, cookie, "POST", SHARE_COMMENT, body, freshPeer());
+  const codeOf = async (answer: Response) =>
+    ((await answer.json()) as { error?: { code: string } }).error?.code;
+  const listed = async (workspace: string, post: string) => {
+    const member = await signedUser(fx, "share-name-member");
+    await addWorkspaceMember(fx, workspace, member.id, "editor");
+    const path = `/api/v1/workspaces/${workspace}/posts/${post}/comments`;
+    const answer = await shareCall(fx, member.cookie, "GET", path);
+    const { data } = (await answer.json()) as {
+      data: { author_kind: string; author_name: string | null; body: string }[];
+    };
+    return data.filter((row) => row.author_kind === "share");
+  };
+
+  it("with markup in it is stored and listed as the text that was typed", async () => {
+    const { content, share } = await shown("preview");
+    const name = '<img src=x onerror="a()">';
+    const answer = await send(await opened(share), { body: "a note", name });
+    expect(answer.status).toBe(201);
+    expect((await listed(content.ws, content.post)).map((row) => [row.author_name, row.body])).toEqual([
+      [name, "a note"],
+    ]);
+  });
+
+  it.each([
+    ["no name", {}],
+    ["a blank name", { name: "   " }],
+    ["a name over 80 characters", { name: "n".repeat(81) }],
+  ])("a comment with %s is refused and nothing is stored", async (_title, extra) => {
+    const { content, share } = await shown("preview");
+    const answer = await send(await opened(share), { body: "a note", ...extra });
+    expect(await codeOf(answer)).toBe("validation_failed");
+    expect(await listed(content.ws, content.post)).toEqual([]);
+  });
+
+  it("a team-only comment and its name never come back through the link", async () => {
+    const { content, share } = await shown("preview");
+    const cookie = await opened(share);
+    const answer = await send(cookie, { body: "canary-note-1", name: "canary-name-1" });
+    expect(answer.status).toBe(201);
+    expect(await listed(content.ws, content.post)).toHaveLength(1);
+    const view = await (await shareCall(fx, cookie, "GET", SHARE_PREVIEW)).text();
+    expect(leaks(view, ["canary-note-1", "canary-name-1"])).toEqual([]);
   });
 });
 

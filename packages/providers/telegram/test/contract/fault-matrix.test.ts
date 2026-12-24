@@ -65,9 +65,9 @@ function harness(): MatrixHarness {
 
 describe("the Telegram simulator answers what a health check reads", () => {
   it.each([
-    ["an administrator of a group the bot never saw", -1002, undefined, "ok"],
-    ["a plain member of a channel", -1001, { status: "member" }, "degraded"],
-  ])("%s", async (_name, chatId, member, health) => {
+    ["an administrator of a group the bot never saw", -1002, undefined, { ok: true, health: "ok" }],
+    ["a plain member of a channel", -1001, { status: "member" }, { ok: false, errorClass: "permanent" }],
+  ])("%s", async (_name, chatId, member, answer) => {
     sim.say({ id: -1001, type: "channel", title: "News" }, "hello");
     if (member) sim.setMember(chatId, member);
     const { context } = { context: harness().context };
@@ -75,7 +75,7 @@ describe("the Telegram simulator answers what a health check reads", () => {
       accessToken: new SealedSecret(sim.issueToken()),
       providerAccountId: String(chatId),
     });
-    expect(result).toMatchObject({ ok: true, health });
+    expect(result).toMatchObject(answer);
   });
 });
 

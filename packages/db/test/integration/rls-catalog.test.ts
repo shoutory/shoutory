@@ -656,6 +656,22 @@ const DEFINERS: Definer[] = [
     lockTimeout: "2s",
   },
   {
+    name: "queue_slot_take",
+    args: "p_ws uuid, p_queue uuid, p_post uuid, p_candidates timestamp with time zone[], p_after timestamp with time zone",
+    callers: [],
+    helper: true,
+  },
+  {
+    name: "rss_item_schedule",
+    args: "p_ws uuid, p_post uuid, p_version uuid, p_queue uuid, p_zone text, p_slot timestamp with time zone, p_creator uuid",
+    callers: [],
+  },
+  {
+    name: "rss_feed_queue_set",
+    args: "workspace_id uuid, feed_id uuid, expected_version integer, queue_id uuid, daily_cap integer, add_signature boolean",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "allocate_queue_slot",
     args: "workspace_id uuid, queue_id uuid, post_id uuid, mode text, candidates timestamp with time zone[], lead_seconds integer, expected_version uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_disambiguation text, ask boolean",
     callers: ["shoutory_app"],
@@ -782,7 +798,7 @@ const DEFINERS: Definer[] = [
   { name: "import_sweep", args: "", callers: ["shoutory_worker"] },
   {
     name: "rss_feed_save",
-    args: "workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]",
+    args: "workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[], add_signature boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -1218,6 +1234,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   {
+    name: "channel_defaults_set",
+    args: "workspace_id uuid, channel_id uuid, signature_id uuid, utm_preset_id uuid",
+    callers: ["shoutory_app"],
+  },
+  {
     name: "channel_rename",
     args: "workspace_id uuid, channel_id uuid, nickname text",
     callers: ["shoutory_app"],
@@ -1225,12 +1246,13 @@ const DEFINERS: Definer[] = [
   { name: "credential_destroy", args: "workspace_id uuid, channel_id uuid", callers: APP_WORKER },
   {
     name: "post_schedule",
-    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean",
+    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean, confirm_hold_release boolean",
     callers: ["shoutory_app"],
   },
+  { name: "post_release", args: "workspace_id uuid, post_id uuid", callers: ["shoutory_app"] },
   {
     name: "post_schedule_apply",
-    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text",
+    args: "workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, confirm_hold_release boolean",
     callers: [],
   },
   {
@@ -1304,6 +1326,12 @@ const DEFINERS: Definer[] = [
   {
     name: "comment_create",
     args: "p_ws uuid, p_post uuid, p_version uuid, p_anchor jsonb, p_visibility text, p_body text, p_suggestion jsonb",
+    callers: ["shoutory_app"],
+  },
+  { name: "comment_edit", args: "p_ws uuid, p_comment uuid, p_body text", callers: ["shoutory_app"] },
+  {
+    name: "comment_delete",
+    args: "p_ws uuid, p_comment uuid, p_request_id text, p_ip bytea",
     callers: ["shoutory_app"],
   },
   {
@@ -1388,7 +1416,7 @@ const DEFINERS: Definer[] = [
   { name: "share_preview", args: "p_ws uuid", callers: ["shoutory_app"] },
   {
     name: "share_preview_comment",
-    args: "p_ws uuid, p_body text, p_request_id text, p_ip bytea",
+    args: "p_ws uuid, p_body text, p_name text, p_request_id text, p_ip bytea",
     callers: ["shoutory_app"],
   },
   { name: "share_media", args: "p_ws uuid, p_media uuid, p_profile text", callers: ["shoutory_app"] },
@@ -1427,9 +1455,10 @@ const DEFINERS: Definer[] = [
   },
   {
     name: "portal_review_list",
-    args: "p_ws uuid, p_decided boolean, p_after jsonb",
+    args: "p_ws uuid, p_decided boolean, p_after jsonb, p_unsent boolean",
     callers: ["shoutory_app"],
   },
+  { name: "portal_send_answer", args: "p_ws uuid, p_variant uuid", callers: [], helper: true },
   { name: "portal_review_view", args: "p_ws uuid, p_request uuid", callers: ["shoutory_app"] },
   { name: "portal_shell", args: "p_ws uuid", callers: ["shoutory_app"] },
   {
@@ -1443,6 +1472,11 @@ const DEFINERS: Definer[] = [
     callers: ["shoutory_app"],
   },
   { name: "portal_media", args: "p_ws uuid, p_media uuid, p_profile text", callers: ["shoutory_app"] },
+  {
+    name: "portal_hold",
+    args: "p_ws uuid, p_request uuid, p_note text, p_request_id text, p_ip bytea",
+    callers: ["shoutory_app"],
+  },
   {
     name: "portal_undo",
     args: "p_ws uuid, p_request uuid, p_request_id text, p_ip bytea",
@@ -1499,6 +1533,19 @@ const DEFINERS: Definer[] = [
   {
     name: "post_reschedule",
     args: "p_ws uuid, p_variant uuid, p_args jsonb",
+    callers: ["shoutory_app"],
+  },
+  { name: "approval_lock_open_all", args: "p_ws uuid, p_posts uuid[]", callers: [] },
+  { name: "post_bulk_discard", args: "p_ws uuid, p_post uuid", callers: ["shoutory_app"] },
+  { name: "post_undiscard", args: "p_ws uuid, p_post uuid", callers: ["shoutory_app"] },
+  {
+    name: "post_shift",
+    args: "p_ws uuid, p_post uuid, p_first timestamp with time zone, p_targets jsonb, p_confirm boolean",
+    callers: ["shoutory_app"],
+  },
+  {
+    name: "queue_arrange",
+    args: "p_ws uuid, p_queue uuid, p_version integer, p_moves jsonb, p_confirm boolean",
     callers: ["shoutory_app"],
   },
   {
@@ -1585,6 +1632,7 @@ const DEFINERS: Definer[] = [
   { name: "user_locale_set", args: "p_user_id uuid, p_locale text", callers: ["shoutory_auth"] },
   { name: "user_locale_of", args: "p_user_id uuid", callers: ["shoutory_auth"] },
   { name: "notice_candidates", args: "p_limit integer", callers: ["shoutory_worker"] },
+  { name: "notice_people", args: "workspace_id uuid, kind text, subject_id uuid", callers: [] },
   {
     name: "notice_escalation_advance",
     args: "p_workspace_id uuid, p_operation_id uuid, p_step integer",
@@ -1625,11 +1673,20 @@ const DEFINERS: Definer[] = [
     args: "workspace_id uuid, channel_id uuid",
     callers: ["shoutory_worker"],
   },
-  { name: "channel_check_begin", args: "workspace_id uuid, channel_id uuid", callers: ["shoutory_app"] },
+  {
+    name: "channel_check_begin",
+    args: "workspace_id uuid, channel_id uuid",
+    callers: ["shoutory_app", "shoutory_worker"],
+  },
   {
     name: "channel_health_record",
-    args: "workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb",
+    args: "workspace_id uuid, channel_id uuid, health text, manifest_digest text, api_version text, sunset_at timestamp with time zone, capabilities jsonb, limits jsonb, refused boolean",
     callers: APP_WORKER,
+  },
+  {
+    name: "channel_checks_due",
+    args: "p_limit integer, p_daily text[]",
+    callers: ["shoutory_worker"],
   },
   {
     name: "oauth_flow_put",
@@ -1936,6 +1993,12 @@ const DEFINERS: Definer[] = [
   },
   { name: "post_variant_body", args: "element jsonb", callers: [], helper: true },
   { name: "post_variant_stored", args: "workspace_id uuid, variant_id uuid", callers: [], helper: true },
+  {
+    name: "post_variant_changed",
+    args: "p_ws uuid, p_channel uuid, p_locale text, p_frozen uuid, p_current uuid",
+    callers: [],
+    helper: true,
+  },
   {
     name: "post_guard_variant",
     args: "workspace_id uuid, variant_id uuid, dropped boolean",

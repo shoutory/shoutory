@@ -12,13 +12,15 @@ import { useOnline } from "../../shell/offline-banner";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
-import { DirText } from "../../ui/dir-text";
+import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { useFormatPrefs } from "../../ui/localized";
 import { AddFeed } from "./rss-add";
 import { type Feed, feedList, feedSchema } from "./rss-data";
+import { Destination, QueueDialog, type Queues, queueList } from "./rss-queue";
+import { QueueCounts } from "./rss-read";
 
 // The workspace's feeds: what each one is, what it posts to and what its last read said, in words that come only from the
 // server's last fetch. A viewer reads; a member with posts.edit also adds, pauses, resumes and deletes.
@@ -76,6 +78,8 @@ function Status({ feed }: { feed: Feed }) {
 function Counts({ feed }: { feed: Feed }) {
   const prefs = useFormatPrefs();
   if (feed.last_counts === null) return null;
+  const { queued, drafts = {} } = feed.last_counts;
+  if (queued !== undefined) return <QueueCounts queued={queued} drafts={drafts} />;
   const made = formatNumber(feed.last_counts.created, prefs);
   const listed = formatNumber(feed.last_counts.listed, prefs);
   return (
@@ -198,12 +202,16 @@ function useChange(workspace: string, onDone: (feed: Feed | null, id: string) =>
 function FeedRow({
   feed,
   canEdit,
+  queues,
+  onQueue,
   onAsk,
   onResume,
   resuming,
 }: {
   feed: Feed;
   canEdit: boolean;
+  queues: Queues;
+  onQueue: () => void;
   onAsk: (kind: "pause" | "delete") => void;
   onResume: () => void;
   resuming: boolean;
@@ -211,6 +219,7 @@ function FeedRow({
   const { t } = useLingui();
   const online = useOnline();
   const every = formatNumber(feed.interval_minutes, useFormatPrefs());
+  const name = isolate(feed.url);
   const locked = canEdit
     ? {}
     : {
@@ -239,6 +248,17 @@ function FeedRow({
             <DirText>{channel.name}</DirText>
           </div>
         ))}
+        <p className="my-2 text-sm text-text-muted" data-testid="rss-destination">
+          <Destination feed={feed} queues={queues} />
+        </p>
+        <Button
+          data-testid="rss-queue-change"
+          aria-label={t({ id: "rss.queue.change_named", message: `Settings for ${name}` })}
+          onPress={onQueue}
+          {...locked}
+        >
+          <Trans id="rss.queue.change">Settings</Trans>
+        </Button>
       </td>
       <td className="align-top py-3 pe-4" data-testid="rss-status">
         <Status feed={feed} />
@@ -275,12 +295,14 @@ function FeedRow({
 // Each says first what it will do and what stays: the drafts a feed already made are never touched.
 function AskDialog({
   kind,
+  queued,
   busy,
   refused,
   onClose,
   onConfirm,
 }: {
   kind: "pause" | "delete";
+  queued: boolean;
   busy: boolean;
   refused: ApiError | null;
   onClose: () => void;
@@ -298,16 +320,24 @@ function AskDialog({
         )
       }
       body={
-        pause ? (
-          <Trans id="rss.pause.impact">
-            Nothing new is read while it is paused. Drafts already made stay in your posts.
-          </Trans>
-        ) : (
-          <Trans id="rss.delete.impact">
-            The feed stops and its list of items seen is forgotten. Drafts already made stay in your posts.
-            This cannot be undone.
-          </Trans>
-        )
+        <>
+          {pause ? (
+            <Trans id="rss.pause.impact">
+              Nothing new is read while it is paused. Drafts already made stay in your posts.
+            </Trans>
+          ) : (
+            <Trans id="rss.delete.impact">
+              The feed stops and its list of items seen is forgotten. Drafts already made stay in your posts.
+              This cannot be undone.
+            </Trans>
+          )}
+          {queued ? (
+            <>
+              {" "}
+              <Trans id="rss.queued.stay">Posts already in the queue stay scheduled and still go out.</Trans>
+            </>
+          ) : null}
+        </>
       }
       confirm={
         pause ? (
@@ -324,19 +354,98 @@ function AskDialog({
   );
 }
 
+function FeedHead() {
+  return (
+    <thead>
+      <tr className="text-start text-sm text-text-muted">
+        <th scope="col" className="pb-2 pe-4 text-start font-medium">
+          <Trans id="rss.col.feed">Feed</Trans>
+        </th>
+        <th scope="col" className="pb-2 pe-4 text-start font-medium">
+          <Trans id="rss.col.channels">Channels</Trans>
+        </th>
+        <th scope="col" className="pb-2 pe-4 text-start font-medium">
+          <Trans id="rss.col.status">Last read</Trans>
+        </th>
+        <th scope="col" className="pb-2 pe-4 text-start font-medium">
+          <Trans id="rss.col.when">When</Trans>
+        </th>
+        <th scope="col" className="pb-2 text-start font-medium">
+          <Trans id="rss.col.actions">Actions</Trans>
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+function FeedGrid({
+  feeds,
+  canEdit,
+  queues,
+  onQueue,
+  onAsk,
+  onResume,
+  resuming,
+}: {
+  feeds: Feed[];
+  canEdit: boolean;
+  queues: Queues;
+  onQueue: (feed: Feed) => void;
+  onAsk: (kind: "pause" | "delete", feed: Feed) => void;
+  onResume: (feed: Feed) => void;
+  resuming: boolean;
+}) {
+  const { t } = useLingui();
+  // A scroll box is a tab stop, so a keyboard user can scroll a wide table.
+  return (
+    <section
+      className="relative overflow-x-auto"
+      aria-label={t({ id: "rss.table.caption", message: "Feeds of this workspace" })}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
+      tabIndex={0}
+      data-testid="rss-feeds-scroll"
+    >
+      <table className="w-full text-start" data-testid="rss-table">
+        <caption className="sr-only">
+          <Trans id="rss.table.caption">Feeds of this workspace</Trans>
+        </caption>
+        <FeedHead />
+        <tbody>
+          {feeds.map((feed) => (
+            <FeedRow
+              key={feed.id}
+              feed={feed}
+              canEdit={canEdit}
+              queues={queues}
+              onQueue={() => onQueue(feed)}
+              onAsk={(kind) => onAsk(kind, feed)}
+              onResume={() => onResume(feed)}
+              resuming={resuming}
+            />
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function FeedTable({
   workspace,
   feeds,
+  queues,
+  policy,
   canEdit,
   onChanged,
 }: {
   workspace: string;
   feeds: Feed[];
+  queues: Queues;
+  policy: boolean;
   canEdit: boolean;
   onChanged: (feed: Feed | null, id: string) => void;
 }) {
-  const { t } = useLingui();
   const [asking, setAsking] = useState<Asking>(null);
+  const [choosing, setChoosing] = useState<Feed | null>(null);
   const change = useChange(workspace, (feed, id) => {
     onChanged(feed, id);
     setAsking(null);
@@ -344,54 +453,18 @@ function FeedTable({
   const done = async (kind: "pause" | "resume" | "delete", feed: Feed) => void (await change.run(feed, kind));
   return (
     <>
-      {/* A scroll box is a tab stop, so a keyboard user can scroll a wide table. */}
-      <section
-        className="relative overflow-x-auto"
-        aria-label={t({ id: "rss.table.caption", message: "Feeds of this workspace" })}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: the labelled region must be reachable to scroll it
-        tabIndex={0}
-        data-testid="rss-feeds-scroll"
-      >
-        <table className="w-full text-start" data-testid="rss-table">
-          <caption className="sr-only">
-            <Trans id="rss.table.caption">Feeds of this workspace</Trans>
-          </caption>
-          <thead>
-            <tr className="text-start text-sm text-text-muted">
-              <th scope="col" className="pb-2 pe-4 text-start font-medium">
-                <Trans id="rss.col.feed">Feed</Trans>
-              </th>
-              <th scope="col" className="pb-2 pe-4 text-start font-medium">
-                <Trans id="rss.col.channels">Drafts go to</Trans>
-              </th>
-              <th scope="col" className="pb-2 pe-4 text-start font-medium">
-                <Trans id="rss.col.status">Last read</Trans>
-              </th>
-              <th scope="col" className="pb-2 pe-4 text-start font-medium">
-                <Trans id="rss.col.when">When</Trans>
-              </th>
-              <th scope="col" className="pb-2 text-start font-medium">
-                <Trans id="rss.col.actions">Actions</Trans>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {feeds.map((feed) => (
-              <FeedRow
-                key={feed.id}
-                feed={feed}
-                canEdit={canEdit}
-                onAsk={(kind) => {
-                  change.clear();
-                  setAsking({ feed, kind });
-                }}
-                onResume={() => void done("resume", feed)}
-                resuming={change.busy && asking === null}
-              />
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <FeedGrid
+        feeds={feeds}
+        canEdit={canEdit}
+        queues={queues}
+        onQueue={setChoosing}
+        onAsk={(kind, feed) => {
+          change.clear();
+          setAsking({ feed, kind });
+        }}
+        onResume={(feed) => void done("resume", feed)}
+        resuming={change.busy && asking === null}
+      />
       {change.refused !== null && asking === null ? (
         <ErrorPanel
           focusOnMount
@@ -400,8 +473,22 @@ function FeedTable({
           meaning={<Trans id="rss.change.failed.meaning">Nothing was changed. Try again.</Trans>}
         />
       ) : null}
+      {choosing === null ? null : (
+        <QueueDialog
+          workspace={workspace}
+          feed={choosing}
+          queues={queues}
+          policy={policy}
+          onClose={() => setChoosing(null)}
+          onSaved={(feed) => {
+            onChanged(feed, feed.id);
+            setChoosing(null);
+          }}
+        />
+      )}
       {asking === null ? null : (
         <AskDialog
+          queued={asking.feed.queue_id !== null}
           kind={asking.kind}
           busy={change.busy}
           refused={change.refused}
@@ -416,15 +503,18 @@ function FeedTable({
 function Loaded({
   workspace,
   feeds,
+  policy,
   canEdit,
   onReplace,
 }: {
   workspace: string;
   feeds: Feed[];
+  policy: boolean;
   canEdit: boolean;
   onReplace: (feeds: Feed[]) => void;
 }) {
   const { t } = useLingui();
+  const queues = useLoad(queueList, `/api/v1/workspaces/${workspace}/queues`);
   const [adding, setAdding] = useState(false);
   const readOnly = {
     "aria-disabled": true as const,
@@ -457,14 +547,16 @@ function Loaded({
             : {})}
         >
           <Trans id="rss.empty.body">
-            Add the address of an RSS or Atom feed. Each new item becomes a draft on the channels you choose;
-            nothing is scheduled or published for you.
+            Add the address of an RSS or Atom feed. Each new item becomes a draft on the channels you choose,
+            or goes into a queue if you choose one.
           </Trans>
         </EmptyState>
       ) : (
         <FeedTable
           workspace={workspace}
           feeds={feeds}
+          queues={queues}
+          policy={policy}
           canEdit={canEdit}
           onChanged={(feed, id) =>
             onReplace(
@@ -478,6 +570,8 @@ function Loaded({
       {adding ? (
         <AddFeed
           workspace={workspace}
+          queues={queues}
+          policy={policy}
           onClose={() => setAdding(false)}
           onSaved={(feed) => {
             onReplace([...feeds.filter((one) => one.id !== feed.id), feed]);
@@ -517,12 +611,14 @@ export function RssPage() {
       />
     );
   }
+  const { items, approval_policy: policy } = feeds.state.data;
   return (
     <Loaded
       workspace={ws}
-      feeds={feeds.state.data.items}
+      feeds={items}
+      policy={policy}
       canEdit={canEdit}
-      onReplace={(items) => feeds.replace({ items })}
+      onReplace={(items) => feeds.replace({ items, approval_policy: policy })}
     />
   );
 }

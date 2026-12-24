@@ -12,6 +12,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { type Channel, RECONNECTABLE } from "../channels/channel-facts";
 import { SavedPostFiling } from "../labels/post-filing";
 import { duplicated } from "../posts/post-effects";
+import { layersOf } from "./channel-layer";
 import { ChannelPicker } from "./channel-picker";
 import {
   type Approval,
@@ -74,6 +75,7 @@ function useChannelFacts({ providers, channels }: Refs): Channels {
       }),
     );
     return {
+      layerOf: layersOf(channels),
       nameOf: (id) => {
         const channel = byId.get(id);
         return channel?.nickname ?? channel?.display_name ?? id;
@@ -157,6 +159,7 @@ function SaveSurface({
           theirs={saver.conflict}
           mine={doc}
           nameOf={channels.nameOf}
+          layerOf={channels.layerOf}
           onKeepMine={() => saver.keepMine(saver.conflict ?? "")}
           onUseTheirs={(theirs) => saver.adopt(theirs, saver.conflict ?? "")}
         />
@@ -516,7 +519,7 @@ export function Composer({
           onDoc={state.changeDoc}
           targets={targets}
           onUpdate={state.updateDoc}
-          onChannels={(ids) => setDoc((now) => withChannels(now, ids))}
+          onChannels={(ids) => setDoc((now) => withChannels(now, ids, channels.layerOf))}
           channels={channels}
           view={view}
           refused={state.refused}
@@ -598,6 +601,7 @@ function Footer({
           workspace={workspace}
           postId={saver.postId}
           nameOf={channels.nameOf}
+          layerOf={channels.layerOf}
           beforeRestore={saver.saveNow}
           currentVersion={saver.currentVersion}
           onRestored={saver.adopt}

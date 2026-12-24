@@ -130,6 +130,7 @@ ALTER TABLE ONLY app.ledger_transitions FORCE ROW LEVEL SECURITY;
 ALTER TABLE ONLY app.notification_kind_groups NO FORCE ROW LEVEL SECURITY;
 
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_requested', 'approval_requests', true, true, false);
+INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_reminder', 'approval_requests', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('agent_budget_request', 'approval_requests', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_progress', 'approval_requests', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_no_approver', 'approval_requests', true, true, false);
@@ -142,6 +143,7 @@ INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, def
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_invalidated', 'approval_results', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_manifest_changed', 'approval_results', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('approval_withdrawn', 'approval_results', true, true, false);
+INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('client_hold', 'approval_results', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('operation_failed', 'post_failed', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('operation_late_evidence', 'post_failed', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('operation_missed', 'post_missed', true, true, false);
@@ -151,6 +153,8 @@ INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, def
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('unverified', 'needs_check', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('token_expiry', 'channel_access', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('reconnect_deadline', 'channel_access', true, true, false);
+INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('channel_at_risk', 'channel_access', true, true, false);
+INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('post_published', 'published', false, false, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('feed_failing', 'feed_stopped', true, false, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('target_failing', 'channel_access', true, true, false);
 INSERT INTO app.notification_kind_groups (kind, event_group, default_in_app, default_email, default_digest) VALUES ('webhook_disabled', 'webhooks', true, true, false);
@@ -190,6 +194,7 @@ INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.session', 'auth.session', 'window', 'expires_at', '7 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('auth.verification', 'auth.verification', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.session_step_ups', 'app.session_step_ups', 'window', 'at', '1 day', NULL);
+INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.post_undo', 'app.post_undo', 'window', 'expires_at', '1 hour', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.admin_links', 'app.admin_links', 'window', 'expires_at', '1 day', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.api_keys', 'app.api_keys', 'window', 'LEAST(revoked_at, expires_at)', '90 days', NULL);
 INSERT INTO app.retention_classes (class, table_name, kind, event_column, retain, partition_unit) VALUES ('app.oauth_workspace_grants', 'app.oauth_workspace_grants', 'window', 'revoked_at', '90 days', NULL);
@@ -293,7 +298,7 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channel_credentials', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('client_review_items', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('connect_challenges', 'workspace', false, true, NULL, NULL, 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('content_comments', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_id,anchor,visibility,author_kind,author_id,body,suggestion,applied_version_id,resolved_at,created_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('content_comments', 'workspace', true, true, NULL, '{id,workspace_id,post_id,version_id,anchor,visibility,author_kind,author_id,body,suggestion,applied_version_id,resolved_at,created_at,author_name,edited_at,deleted_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('data_export_jobs', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('evergreen_items', 'workspace', true, true, NULL, '{id,workspace_id,pool_id,post_id,source_version_id,last_used_at,uses,created_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('evergreen_pools', 'workspace', true, true, NULL, '{id,workspace_id,queue_id,min_gap_days,created_by,version,last_fill_at,last_fill_status,created_at,updated_at}', 0);
@@ -332,10 +337,11 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('provider_quota_ledger', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_channels', 'workspace', true, true, NULL, '{workspace_id,queue_id,channel_id}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_slot_claims', 'workspace', false, true, NULL, NULL, 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_undo', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('queue_slots', 'workspace', true, true, NULL, '{id,workspace_id,queue_id,weekday,local_time}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('recurrence_rules', 'workspace', true, true, NULL, '{id,workspace_id,template_post_id,name,rule,local_time,tz,starts_on,active,pause_reason,last_expanded_local,version,created_by,created_at,updated_at}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_feed_channels', 'workspace', true, true, NULL, '{workspace_id,feed_id,channel_id}', 0);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_feeds', 'workspace', true, true, NULL, '{id,workspace_id,url,mode,interval_minutes,etag,last_modified,failures,next_fetch_at,last_fetched_at,last_status,last_counts,active,pause_reason,notice_streak,created_by,version,created_at,updated_at}', 0);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_feeds', 'workspace', true, true, NULL, '{id,workspace_id,url,mode,interval_minutes,etag,last_modified,failures,next_fetch_at,last_fetched_at,last_status,last_counts,active,pause_reason,notice_streak,created_by,version,created_at,updated_at,queue_id,daily_cap,add_signature}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('rss_items', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_link_connect', 'workspace', false, true, NULL, NULL, 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('share_link_devices', 'workspace', false, true, NULL, NULL, 0);
@@ -356,11 +362,11 @@ INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('workspace_members', 'workspace', true, true, NULL, '{id,workspace_id,user_id,role_id,status,needs_approval}', 0);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_grants', 'workspace', false, true, NULL, NULL, 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('approval_policies', 'workspace', true, true, NULL, '{id,workspace_id,active,deletes_need_approval,covered_origins,version,created_at,updated_at}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channels', 'workspace', true, true, NULL, '{id,workspace_id,provider_id,account_kind,provider_account_id,instance_host,display_name,handle,nickname,avatar,connection_state,state_reason,health,health_checked_at,disconnected_at,reconnect_deadline,token_expires_at,capability_epoch,disabled_from_state,connected_via_share_link_id}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('channels', 'workspace', true, true, NULL, '{id,workspace_id,provider_id,account_kind,provider_account_id,instance_host,display_name,handle,nickname,avatar,connection_state,state_reason,health,health_checked_at,disconnected_at,reconnect_deadline,token_expires_at,capability_epoch,disabled_from_state,connected_via_share_link_id,default_signature_id,default_utm_preset_id,health_episode,health_refused}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_assets', 'workspace', true, true, NULL, '{id,workspace_id,object_key,file_name,mime,byte_size,width,height,duration_ms,codec_facts,sha256,state,reject_reason,in_library,tags,source,source_ref,created_by,created_at,deleted_at,object_removed_at,unreferenced_since,alt_text}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('media_derivatives', 'workspace', false, true, NULL, NULL, 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('operation_evidence', 'workspace', true, true, NULL, '{id,workspace_id,operation_id,part_index,kind,level,outcome_kind,external_id,permalink,observed_at,source}', 1);
-INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation,card}', 1);
+INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('post_variants', 'workspace', true, true, NULL, '{id,workspace_id,post_id,channel_id,locale,post_type,text,parts,settings,schedule_state,local_due,due_tz,due_at,frozen_version_id,presence,external_id,permalink,published_at,created_at,updated_at,publish_now,due_disambiguation,card,held_at,held_by_contact}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('posts', 'workspace', true, true, NULL, '{id,workspace_id,author_kind,author_id,origin,status,targets_total,targets_published,targets_published_not_live,current_version_id,first_due_at,published_at,deleted_at,created_at,updated_at,queue_id,queue_slot_at,recurrence_rule_id,occurrence_local,campaign_id,evergreen_item_id,approval_asked_by}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('roles', 'workspace', true, true, NULL, '{id,workspace_id,key,name,permissions,archived_at}', 1);
 INSERT INTO app.tenant_data_catalog (table_name, scope, exported, purged, exempt_reason, export_columns, purge_rank) VALUES ('campaigns', 'workspace', true, true, NULL, '{id,workspace_id,name,colour,archived_at,version,created_at,updated_at}', 2);
@@ -387,6 +393,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('approval_decisions', 'select', 'approval_core', false),
   ('approval_decisions', 'select', 'erasure_apply', false),
   ('approval_decisions', 'select', 'export_run', false),
+  ('approval_decisions', 'select', 'notice_recipients', false),
   ('approval_decisions', 'select', 'notification_fan_out', false),
   ('approval_decisions', 'select', 'portal_session', false),
   ('approval_decisions', 'select', 'purge_rows', false),
@@ -432,6 +439,8 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('approval_requests', 'select', 'role_named_in_approvals', false),
   ('approval_requests', 'insert', 'approval_core', false),
   ('approval_requests', 'update', 'approval_core', true),
+  ('approval_requests', 'select', 'notice_candidates', false),
+  ('approval_requests', 'select', 'notice_recipients', false),
   ('approval_requests', 'delete', 'purge_rows', false),
   ('approval_step_approvers', 'select', 'approval_core', false),
   ('approval_step_approvers', 'select', 'approval_policy_save', false),
@@ -555,6 +564,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'select', 'channel_disable', false),
   ('channels', 'select', 'channel_disconnect', false),
   ('channels', 'select', 'channel_enable', false),
+  ('channels', 'select', 'channel_defaults_set', false),
   ('channels', 'select', 'channel_rename', false),
   ('channels', 'select', 'channel_health_record', false),
   ('channels', 'select', 'channel_quota_used', false),
@@ -578,6 +588,13 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'select', 'export_run', false),
   ('channels', 'select', 'mention_cache_put', false),
   ('channels', 'select', 'notice_candidates', false),
+  ('channels', 'select', 'notice_recipients', false),
+  ('channels', 'select', 'channel_checks_due', false),
+  ('channels', 'update', 'channel_checks_due', true),
+  ('workspaces', 'select', 'channel_checks_due', false),
+  ('organizations', 'select', 'channel_checks_due', false),
+  ('post_variants', 'select', 'channel_checks_due', false),
+  ('posts', 'select', 'channel_checks_due', false),
   ('channels', 'select', 'notification_fan_out', false),
   ('channels', 'select', 'oauth_flow_put', false),
   ('channels', 'select', 'operation_attempt_start', false),
@@ -610,6 +627,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('channels', 'update', 'channel_disable', true),
   ('channels', 'update', 'channel_disconnect', true),
   ('channels', 'update', 'channel_enable', true),
+  ('channels', 'update', 'channel_defaults_set', true),
   ('channels', 'update', 'channel_rename', true),
   ('channels', 'update', 'channel_health_record', true),
   ('channels', 'update', 'channel_revoke_confirmed', true),
@@ -1194,6 +1212,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('operations', 'select', 'operation_record_progress', false),
   ('operations', 'select', 'operation_rollup', false),
   ('operations', 'select', 'operation_transition', false),
+  ('operations', 'select', 'portal_session', false),
   ('operations', 'select', 'post_autosave', false),
   ('operations', 'select', 'post_delete', false),
   ('operations', 'select', 'post_edit', false),
@@ -1293,6 +1312,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organization_members', 'select', 'channel_disable', false),
   ('organization_members', 'select', 'channel_disconnect', false),
   ('organization_members', 'select', 'channel_enable', false),
+  ('organization_members', 'select', 'channel_defaults_set', false),
   ('organization_members', 'select', 'channel_rename', false),
   ('organization_members', 'select', 'channel_health_record', false),
   ('organization_members', 'select', 'comment_create', false),
@@ -1496,6 +1516,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('organizations', 'select', 'channel_disable', false),
   ('organizations', 'select', 'channel_disconnect', false),
   ('organizations', 'select', 'channel_enable', false),
+  ('organizations', 'select', 'channel_defaults_set', false),
   ('organizations', 'select', 'channel_rename', false),
   ('organizations', 'select', 'deletion_request', false),
   ('organizations', 'select', 'erasure_apply', false),
@@ -1831,6 +1852,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('post_versions', 'select', 'evergreen_pools_page', false),
   ('post_versions', 'select', 'export_run', false),
   ('post_versions', 'select', 'notice_candidates', false),
+  ('post_versions', 'select', 'notice_recipients', false),
   ('post_versions', 'select', 'notification_fan_out', false),
   ('post_versions', 'select', 'operation_media_lock', false),
   ('post_versions', 'select', 'operation_media_pin', false),
@@ -2104,6 +2126,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('roles', 'select', 'channel_disable', false),
   ('roles', 'select', 'channel_disconnect', false),
   ('roles', 'select', 'channel_enable', false),
+  ('roles', 'select', 'channel_defaults_set', false),
   ('roles', 'select', 'channel_rename', false),
   ('roles', 'select', 'channel_health_record', false),
   ('roles', 'select', 'channels_expiring_unrefreshable', false),
@@ -2275,6 +2298,30 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('rss_items', 'update', 'record_feed_items', true),
   ('rss_items', 'delete', 'purge_expired', false),
   ('rss_items', 'delete', 'purge_rows', false),
+  ('approval_policies', 'select', 'record_feed_items', false),
+  ('channel_capability_snapshots', 'select', 'rss_feeds_claim', false),
+  ('organization_members', 'select', 'rss_feed_queue_set', false),
+  ('queue_channels', 'select', 'record_feed_items', false),
+  ('queue_channels', 'select', 'rss_feed_queue_set', false),
+  ('queue_slot_claims', 'select', 'record_feed_items', false),
+  ('queue_slot_claims', 'select', 'rss_feeds_claim', false),
+  ('queue_slot_claims', 'insert', 'record_feed_items', false),
+  ('queue_slot_claims', 'delete', 'record_feed_items', false),
+  ('queue_slots', 'select', 'rss_feeds_claim', false),
+  ('queues', 'select', 'record_feed_items', false),
+  ('queues', 'select', 'rss_feed_queue_set', false),
+  ('queues', 'select', 'rss_feeds_claim', false),
+  -- A row lock is judged by the update policy, which lets nothing be written.
+  ('queues', 'update', 'record_feed_items', false),
+  ('queues', 'update', 'rss_feed_queue_set', false),
+  ('roles', 'select', 'rss_feed_queue_set', false),
+  ('rss_feed_channels', 'select', 'rss_feed_queue_set', false),
+  ('rss_feeds', 'select', 'queue_delete', false),
+  ('rss_feeds', 'select', 'rss_feed_queue_set', false),
+  ('rss_feeds', 'update', 'queue_delete', false),
+  ('rss_feeds', 'update', 'rss_feed_queue_set', true),
+  ('workspace_members', 'select', 'rss_feed_queue_set', false),
+  ('workspaces', 'select', 'rss_feed_queue_set', false),
   ('session_step_ups', 'select', 'purge_expired', false),
   ('session_step_ups', 'select', 'step_up_read', false),
   ('session_step_ups', 'insert', 'step_up_record', false),
@@ -2313,8 +2360,13 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('short_links', 'select', 'short_link_record', false),
   ('short_links', 'insert', 'short_link_record', false),
   ('short_links', 'delete', 'purge_rows', false),
+  ('snippets', 'select', 'channel_defaults_set', false),
+  ('snippets', 'update', 'channel_defaults_set', false),
+  ('utm_presets', 'select', 'channel_defaults_set', false),
+  ('utm_presets', 'update', 'channel_defaults_set', false),
   ('snippets', 'select', 'export_run', false),
   ('snippets', 'select', 'purge_rows', false),
+  ('snippets', 'select', 'rss_feeds_claim', false),
   ('snippets', 'select', 'snippet_delete', false),
   ('snippets', 'select', 'snippet_save', false),
   ('snippets', 'insert', 'snippet_save', false),
@@ -2414,6 +2466,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('user_profiles', 'delete', 'password_recheck_set', false),
   ('utm_presets', 'select', 'export_run', false),
   ('utm_presets', 'select', 'purge_rows', false),
+  ('utm_presets', 'select', 'rss_feeds_claim', false),
   ('utm_presets', 'select', 'utm_preset_delete', false),
   ('utm_presets', 'select', 'utm_preset_save', false),
   ('utm_presets', 'insert', 'utm_preset_save', false),
@@ -2469,6 +2522,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspace_members', 'select', 'channel_disable', false),
   ('workspace_members', 'select', 'channel_disconnect', false),
   ('workspace_members', 'select', 'channel_enable', false),
+  ('workspace_members', 'select', 'channel_defaults_set', false),
   ('workspace_members', 'select', 'channel_rename', false),
   ('workspace_members', 'select', 'channel_health_record', false),
   ('workspace_members', 'select', 'comment_create', false),
@@ -2641,6 +2695,7 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'channel_disable', false),
   ('workspaces', 'select', 'channel_disconnect', false),
   ('workspaces', 'select', 'channel_enable', false),
+  ('workspaces', 'select', 'channel_defaults_set', false),
   ('workspaces', 'select', 'channel_rename', false),
   ('workspaces', 'select', 'channel_health_record', false),
   ('workspaces', 'select', 'channel_revoke_confirmed', false),
@@ -2968,6 +3023,68 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('workspaces', 'select', 'post_discard', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
+-- Arranging a queue: who may call, the queue and its slots, and the posts, targets and slot claims that move. No send
+-- is cancelled, so the operations are only read.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('operations', 'select', 'queue_arrange', false),
+  ('organization_members', 'select', 'queue_arrange', false),
+  ('outbox', 'insert', 'queue_arrange', false),
+  ('post_variants', 'select', 'queue_arrange', false),
+  ('post_variants', 'update', 'queue_arrange', true),
+  ('posts', 'select', 'queue_arrange', false),
+  ('posts', 'update', 'queue_arrange', true),
+  ('queue_slot_claims', 'select', 'queue_arrange', false),
+  ('queue_slot_claims', 'insert', 'queue_arrange', false),
+  ('queue_slot_claims', 'delete', 'queue_arrange', false),
+  ('queue_slots', 'select', 'queue_arrange', false),
+  ('queues', 'select', 'queue_arrange', false),
+  ('queues', 'update', 'queue_arrange', true),
+  ('roles', 'select', 'queue_arrange', false),
+  ('workspace_members', 'select', 'queue_arrange', false),
+  ('workspaces', 'select', 'queue_arrange', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- A bulk delete and its undo: who may call, the post, its targets, sends and slot, and the record the undo reads.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('operations', 'select', 'post_bulk_discard', false),
+  ('operations', 'update', 'post_bulk_discard', true),
+  ('organization_members', 'select', 'post_bulk_discard', false),
+  ('outbox', 'insert', 'post_bulk_discard', false),
+  ('post_undo', 'select', 'post_bulk_discard', false),
+  ('post_undo', 'insert', 'post_bulk_discard', false),
+  ('post_undo', 'update', 'post_bulk_discard', true),
+  ('post_variants', 'select', 'post_bulk_discard', false),
+  ('post_variants', 'update', 'post_bulk_discard', true),
+  ('posts', 'select', 'post_bulk_discard', false),
+  ('posts', 'update', 'post_bulk_discard', true),
+  ('queue_slot_claims', 'select', 'post_bulk_discard', false),
+  ('queue_slot_claims', 'delete', 'post_bulk_discard', false),
+  ('recurrence_rules', 'select', 'post_bulk_discard', false),
+  ('roles', 'select', 'post_bulk_discard', false),
+  ('workspace_members', 'select', 'post_bulk_discard', false),
+  ('workspaces', 'select', 'post_bulk_discard', false),
+  ('organization_members', 'select', 'post_undiscard', false),
+  ('outbox', 'insert', 'post_undiscard', false),
+  ('post_undo', 'select', 'post_undiscard', false),
+  ('post_undo', 'update', 'post_undiscard', true),
+  ('post_undo', 'delete', 'post_undiscard', false),
+  ('post_variants', 'select', 'post_undiscard', false),
+  ('post_variants', 'update', 'post_undiscard', true),
+  ('posts', 'select', 'post_undiscard', false),
+  ('posts', 'update', 'post_undiscard', true),
+  ('queue_slot_claims', 'select', 'post_undiscard', false),
+  ('queue_slot_claims', 'insert', 'post_undiscard', false),
+  ('queues', 'select', 'post_undiscard', false),
+  ('queues', 'update', 'post_undiscard', true),
+  ('roles', 'select', 'post_undiscard', false),
+  ('workspace_members', 'select', 'post_undiscard', false),
+  ('workspaces', 'select', 'post_undiscard', false),
+  ('post_undo', 'select', 'purge_expired', false),
+  ('post_undo', 'delete', 'purge_expired', false),
+  ('post_undo', 'select', 'purge_rows', false),
+  ('post_undo', 'delete', 'purge_rows', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
 -- Resuming the unpublished parts of a partially published target: who may call, which rows are read and locked, the
 -- grant that a changed fingerprint revokes, and the one operation inserted for each partial variant.
 INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
@@ -2987,6 +3104,52 @@ INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) V
   ('roles', 'select', 'resume_target_parts', false),
   ('workspace_members', 'select', 'resume_target_parts', false),
   ('workspaces', 'select', 'resume_target_parts', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- A client's hold: the request, decision and review item that allow it, the rows it locks, marks and cancels, the note
+-- and the announcement of the cancelled send.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('approval_decisions', 'select', 'portal_hold', false),
+  ('approval_requests', 'select', 'portal_hold', false),
+  ('client_review_items', 'select', 'portal_hold', false),
+  ('content_comments', 'insert', 'portal_hold', false),
+  ('operations', 'select', 'portal_hold', false),
+  ('operations', 'update', 'portal_hold', true),
+  ('outbox', 'insert', 'portal_hold', false),
+  ('post_variants', 'select', 'portal_hold', false),
+  ('post_variants', 'update', 'portal_hold', true),
+  ('posts', 'select', 'portal_hold', false),
+  ('posts', 'update', 'portal_hold', true),
+  ('workspaces', 'select', 'portal_hold', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- Editing and deleting a comment: the row itself and the caller's seat.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed)
+  SELECT t.table_name, t.command, p.purpose, t.check_allowed
+    FROM (VALUES ('content_comments', 'select', false), ('content_comments', 'update', true),
+        ('organization_members', 'select', false), ('roles', 'select', false), ('workspace_members', 'select', false),
+        ('workspaces', 'select', false)) AS t(table_name, command, check_allowed)
+    CROSS JOIN (VALUES ('comment_edit'), ('comment_delete')) AS p(purpose)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- Releasing a held post: who may, the post and its held variants, the two versions compared and the live approvals.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('approval_grants', 'select', 'post_release', false),
+  ('organization_members', 'select', 'post_release', false),
+  ('post_variants', 'select', 'post_release', false),
+  ('post_variants', 'update', 'post_release', true),
+  ('post_versions', 'select', 'post_release', false),
+  ('posts', 'select', 'post_release', false),
+  ('posts', 'update', 'post_release', false),
+  ('roles', 'select', 'post_release', false),
+  ('workspace_members', 'select', 'post_release', false),
+  ('workspaces', 'select', 'post_release', false)
+  ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
+
+-- A renewed portal link reads what its contact approved and whether it is still to be sent.
+INSERT INTO app.definer_purposes (table_name, command, purpose, check_allowed) VALUES
+  ('approval_decisions', 'select', 'portal_grant_admin', false),
+  ('post_variants', 'select', 'portal_grant_admin', false)
   ON CONFLICT ON CONSTRAINT definer_purposes_pkey DO NOTHING;
 
 -- The workspace notes and the workspace expiry check: the rows each reads and writes.
@@ -3147,6 +3310,7 @@ CALL app.rebuild_definer_policies('post_labels');
 CALL app.rebuild_definer_policies('post_media');
 CALL app.rebuild_definer_policies('post_variants');
 CALL app.rebuild_definer_policies('post_versions');
+CALL app.rebuild_definer_policies('post_undo');
 CALL app.rebuild_definer_policies('posts');
 CALL app.rebuild_definer_policies('provider_apps');
 CALL app.rebuild_definer_policies('provider_instance_apps');

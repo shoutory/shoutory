@@ -16,6 +16,7 @@ afterEach(() => {
 const GROUP_IDS = [
   "approval_requests",
   "approval_results",
+  "published",
   "post_failed",
   "post_missed",
   "post_held",
@@ -114,9 +115,9 @@ describe("the states of the notification settings", () => {
     expect(byId("notification-matrix")).toBeNull();
   });
 
-  it("lists the nine groups with their defaults, the web push column marked, and no digest failure", async () => {
+  it("lists the ten groups with their defaults, the web push column marked, and no digest failure", async () => {
     await open();
-    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(9);
+    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(10);
     expect(byId("group-webhooks")?.textContent).toContain("Webhooks");
     expect([
       switchOf("post_failed", 0).checked,
@@ -129,7 +130,7 @@ describe("the states of the notification settings", () => {
 
   it("opens in Arabic with the same matrix", async () => {
     await open({}, "ar");
-    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(9);
+    expect(document.querySelectorAll('[data-testid^="group-"]')).toHaveLength(10);
   });
 });
 
@@ -190,6 +191,18 @@ describe("the default of each switch", () => {
   });
 });
 
+describe("the published group", () => {
+  it.each([
+    ["en", "Posts that went out"],
+    ["ar", "منشورات نُشرت"],
+  ] as const)("has a row of its own with app, mail and digest in %s", async (locale, name) => {
+    await open({}, locale);
+    const row = document.querySelector('[data-testid="group-published"]');
+    expect(row?.textContent).toContain(name);
+    expect(row?.querySelectorAll('input[role="switch"], input[type="checkbox"]')).toHaveLength(3);
+  });
+});
+
 describe("the switches while the browser is offline", () => {
   it("are aria-disabled under one shared reason and send nothing when pressed", async () => {
     const stub = await open();
@@ -221,7 +234,7 @@ describe("the keyboard path of the notification settings", () => {
     expect(controls.length).toBeGreaterThan(24);
     expect(controls.filter((control) => control.getAttribute("tabindex") === "-1")).toEqual([]);
     const switches = [...document.querySelectorAll<HTMLInputElement>('[data-testid^="group-"] input')];
-    expect(switches).toHaveLength(27);
+    expect(switches).toHaveLength(30);
     expect(switches.filter((input) => (input.labels?.[0]?.textContent ?? "").trim() === "")).toEqual([]);
     act(() => switches[0]?.focus());
     expect(document.activeElement).toBe(switches[0]);

@@ -36,6 +36,8 @@ const portalVariant = z.strictObject({
   media: z.array(shownFile),
   ...shownExtrasShape,
   schedule: z.strictObject({ local_due: z.string(), due_tz: z.string(), due_at: z.string() }),
+  /** Where this channel stands for a client who approved the post; null before that. */
+  send: z.enum(["waiting", "on_hold", "being_sent", "not_waiting"]).nullable(),
 });
 type PortalVariant = z.infer<typeof portalVariant>;
 
@@ -54,6 +56,8 @@ export const portalRequest = z.strictObject({
   due_at: z.string().nullable(),
   decisions: z.array(decisionSeen),
   variants: z.array(portalVariant),
+  can_hold: z.boolean(),
+  held: z.boolean(),
 });
 type PortalRequest = z.infer<typeof portalRequest>;
 
@@ -75,8 +79,34 @@ export interface PortalViewRow {
   readonly targets: Parameters<typeof buildVariantViews>[1];
   readonly channels: Readonly<Record<string, ChannelFacts & { readonly provider_id: string }>>;
   readonly snapshot: unknown;
+  /** What a hold would answer, by variant id; empty unless the contact approved the request. */
+  readonly sends: Readonly<Record<string, HoldAnswer>>;
+  readonly can_hold: boolean;
+  readonly held: boolean;
   readonly ready_copies?: readonly string[];
 }
+
+export type HoldAnswer = "held" | "already_on_hold" | "already_being_sent" | "not_waiting";
+const SEND_STATE = {
+  held: "waiting",
+  already_on_hold: "on_hold",
+  already_being_sent: "being_sent",
+  not_waiting: "not_waiting",
+} as const;
+
+/** The answers of a hold under the numbers the page gives the channels, in that order. */
+export function holdChannels(
+  views: readonly VariantView[],
+  rows: readonly { variant_id: string; answer: string }[],
+): { ref: number; answer: string }[] {
+  const answers = new Map(rows.map((row) => [row.variant_id, row.answer]));
+  return views.flatMap((view, ref) => {
+    const answer = answers.get(view.variant_id);
+    return answer === undefined ? [] : [{ ref, answer }];
+  });
+}
+
+const sendState = (answer: HoldAnswer | undefined) => (answer === undefined ? null : SEND_STATE[answer]);
 
 /** The variants of a request in the order the page numbers them: the same list every comment and anchor refers to. */
 export const variantsOf = (row: PortalViewRow): VariantView[] =>
@@ -89,6 +119,7 @@ function portalVariants(
 ): PortalVariant[] {
   return views.map((view, ref) => ({
     ref,
+    send: sendState(row.sends[view.variant_id]),
     channel: { display_name: view.channel.display_name, handle: view.channel.handle },
     locale: view.locale,
     post_type: view.post_type,
@@ -121,6 +152,8 @@ export function portalRequestAnswer(
     due_at: row.due_at,
     decisions: row.decisions,
     variants: portalVariants(views, row, providers),
+    can_hold: row.can_hold,
+    held: row.held,
   });
 }
 
@@ -168,6 +201,8 @@ export const portalComment = z.strictObject({
   created_at: z.string(),
   mine: z.boolean(),
   from_team: z.boolean(),
+  /** A member changed the words after they were written. */
+  edited: z.boolean(),
 });
 type PortalComment = z.infer<typeof portalComment>;
 
@@ -181,6 +216,7 @@ export function portalCommentOf(
     created_at: Date | string;
     mine: boolean;
     from_team: boolean;
+    edited: boolean;
   },
   views: readonly VariantView[],
 ): PortalComment {
@@ -193,6 +229,7 @@ export function portalCommentOf(
     created_at: new Date(row.created_at).toISOString(),
     mine: row.mine,
     from_team: row.from_team,
+    edited: row.edited,
   });
 }
 
@@ -209,6 +246,7 @@ export const portalListItem = z.strictObject({
   decision: z.enum(["approve", "request_changes"]).nullable(),
   decided_at: z.string().nullable(),
   open_comments: z.number().int().min(0),
+  held: z.boolean(),
 });
 
 const brandColours = z.strictObject({ primary: z.string(), on_primary: z.string() });
@@ -247,6 +285,20 @@ export const claimedIdentity = z.strictObject({
     .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: "an email address" })
     // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this refuses
     .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), { message: "no control characters" }),
+});
+
+// What a client sends to hold an approved post: the note that says why.
+export const portalHoldInput = z.strictObject({ note: z.string().trim().min(1).max(2000) });
+
+// What a hold did with each channel of the approved version.
+export const portalHoldAnswer = z.strictObject({
+  request_id: z.uuid(),
+  channels: z.array(
+    z.strictObject({
+      ref: z.int().nonnegative(),
+      answer: z.enum(["held", "already_on_hold", "already_being_sent", "not_waiting"]),
+    }),
+  ),
 });
 
 /**

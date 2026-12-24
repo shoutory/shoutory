@@ -344,14 +344,14 @@ export const START_URL = "https://provider.example.test/authorize?state=flow-sta
 // Ids in the form the server writes (lower-case UUIDs); the older fixtures use `w1`.
 export const CONNECT_WS = "0190a000-0000-7000-8000-0000000000c1";
 export const CONNECT_CHANNEL = "0190a000-0000-7000-8000-0000000000d1";
-export const uuidWorkspaces = () =>
+export const uuidWorkspaces = (role = "owner") =>
   pageOf([
     {
       id: CONNECT_WS,
       organization_id: "o1",
       name: "Acme Connect",
       slug: "acme-connect",
-      role: "owner",
+      role,
       ...ACTIVE,
       organization_type: "agency",
     },

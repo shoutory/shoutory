@@ -111,6 +111,10 @@ const noticeVars = z.strictObject({
   name: z.string().min(1).max(128).optional(),
   days: z.number().int().min(1).max(365).optional(),
   replacement_stopped: z.literal(true).optional(),
+  post_id: z.string().min(1).max(64).optional(),
+  published: z.number().int().min(1).optional(),
+  channels: z.number().int().min(1).optional(),
+  step: z.number().int().min(1).max(5).optional(),
 });
 type NoticeVars = z.infer<typeof noticeVars>;
 
@@ -153,7 +157,30 @@ const REMINDER: Record<MailLocale, string> = { en: "Reminder: ", ar: "تذكير
 const reminderOf = (locale: MailLocale, vars: NoticeVars): string =>
   isReminder(vars) ? REMINDER[locale] : "";
 
+// The post is named by its opening words; one with no words is only "your post".
+const yourPost = (locale: MailLocale, vars: NoticeVars): string => {
+  if (vars.name === undefined) return locale === "en" ? "Your post" : "منشورك";
+  return locale === "en" ? `Your post “${isolate(vars.name)}”` : `منشورك «${isolate(vars.name)}»`;
+};
+// How far it got is said only for a post that went to more than one channel.
+const onChannels = (locale: MailLocale, { published = 1, channels = 1 }: NoticeVars): string => {
+  if (channels === 1) return "";
+  return locale === "en"
+    ? ` on ${published} of ${channels} channels`
+    : ` على ${published} من أصل ${channels} من القنوات`;
+};
+
 const NOTICE_TEMPLATES = {
+  post_published: notice({
+    en: {
+      subject: (v) => `Your post went out${onChannels("en", v)}`,
+      text: (v) => `${yourPost("en", v)} went out${onChannels("en", v)}. Open the post to see each channel.`,
+    },
+    ar: {
+      subject: (v) => `نُشر منشورك${onChannels("ar", v)}`,
+      text: (v) => `نُشر ${yourPost("ar", v)}${onChannels("ar", v)}. افتح المنشور لترى حال كل قناة.`,
+    },
+  }),
   token_expiry: notice({
     en: {
       subject: (v) => `Access to ${channelOf("en", v)} expires in ${daysOf("en", v)}`,
@@ -176,6 +203,29 @@ const NOTICE_TEMPLATES = {
       subject: (v) => `أعد ربط القناة ${channelOf("ar", v)} خلال ${daysOf("ar", v)}`,
       text: (v) =>
         `القناة ${channelOf("ar", v)} غير متصلة. تُحفظ منشوراتها المنتظرة ${daysOf("ar", v)} أخرى. أعد ربطها من صفحة القنوات لإرسالها، وبعد ذلك تعود إلى مسوداتك.`,
+    },
+  }),
+  approval_reminder: notice({
+    en: {
+      subject: () => "A post still needs your approval",
+      text: () =>
+        "A post is still waiting for your approval, and its publishing time is near. Open Approvals to decide.",
+    },
+    ar: {
+      subject: () => "منشور ما زال ينتظر موافقتك",
+      text: () => "ما زال منشور ينتظر موافقتك، وقد اقترب موعد نشره. افتح صفحة الموافقات واتخذ قرارك.",
+    },
+  }),
+  channel_at_risk: notice({
+    en: {
+      subject: (v) => `Posts to ${channelOf("en", v)} may not go out`,
+      text: (v) =>
+        `The network refused our connection to ${channelOf("en", v)} at the last check, so posts to it may not go out. Open the Channels page and check it again. If it is still refused, look at the account's settings on the network, or disconnect the channel and connect it again.`,
+    },
+    ar: {
+      subject: (v) => `قد يتعذّر النشر على القناة ${channelOf("ar", v)}`,
+      text: (v) =>
+        `رفضت الشبكة اتصالنا بالقناة ${channelOf("ar", v)} في آخر فحص، وقد لا تُنشر المنشورات الموجّهة إليها. افتح صفحة القنوات وافحصها مرة أخرى. وإن استمر الرفض، فراجع إعدادات الحساب على الشبكة، أو افصل القناة ثم اربطها من جديد.`,
     },
   }),
   needs_human: notice({
@@ -332,6 +382,13 @@ const EVENT_TEMPLATES = {
       "A post was due but is not approved, so it did not go out. Open it to ask for approval.",
     ],
     ["تعذّر نشر منشور دون اعتماد", "حان موعد منشور غير معتمد فلم يُنشر. افتحه لطلب الاعتماد."],
+  ),
+  client_hold: event(
+    [
+      "A client put a post on hold",
+      "A client put a post on hold. It is not sent until a member releases it. Open the post to read why.",
+    ],
+    ["أوقف عميل منشورًا", "أوقف عميل منشورًا، ولن يُرسل حتى يرفع أحد الأعضاء الإيقاف. افتح المنشور لترى السبب."],
   ),
   approval_grant_revoked: event(
     [
@@ -745,6 +802,7 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
   en: [
     ["approval_requests", "Approval requests"],
     ["approval_results", "Approval results"],
+    ["published", "Posts that went out"],
     ["post_failed", "Posts that failed"],
     ["post_missed", "Posts that were missed"],
     ["post_held", "Posts held back"],
@@ -756,6 +814,7 @@ const DIGEST_GROUPS: Record<MailLocale, ReadonlyArray<readonly [string, string]>
   ar: [
     ["approval_requests", "طلبات الاعتماد"],
     ["approval_results", "نتائج الاعتماد"],
+    ["published", "منشورات نُشرت"],
     ["post_failed", "منشورات فشل نشرها"],
     ["post_missed", "منشورات فاتها موعدها"],
     ["post_held", "منشورات محتجزة"],

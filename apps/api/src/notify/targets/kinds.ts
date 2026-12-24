@@ -18,6 +18,9 @@ export const EVENT_GROUPS = [
 ] as const;
 export type EventGroup = (typeof EVENT_GROUPS)[number];
 
+/** What a member may switch for themselves: the chat groups, and what is only ever told to the post's author. */
+export const PREFERENCE_GROUPS = [...EVENT_GROUPS, "published"] as const;
+
 /** What the screens call each kind: they show it through a `{name}` placeholder and never hold the words. */
 export const TARGET_KIND_NAMES: Readonly<Record<TargetKind, string>> = {
   slack: "Slack",

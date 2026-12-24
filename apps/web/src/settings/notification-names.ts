@@ -10,6 +10,7 @@ export function useGroupNames(): Record<Group, string> {
       message: "Approval requests",
     }),
     approval_results: t({ id: "settings.notifications.group.approval_results", message: "Approval results" }),
+    published: t({ id: "settings.notifications.group.published", message: "Posts that went out" }),
     post_failed: t({ id: "settings.notifications.group.post_failed", message: "Posts that failed" }),
     post_missed: t({ id: "settings.notifications.group.post_missed", message: "Posts that were missed" }),
     post_held: t({ id: "settings.notifications.group.post_held", message: "Posts held back" }),

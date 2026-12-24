@@ -580,10 +580,14 @@ export const channels = app.table("channels", {
   disabledFromState: text("disabled_from_state"),
   health: text("health"),
   healthCheckedAt: stamp("health_checked_at"),
+  healthEpisode: integer("health_episode").notNull().default(0),
+  healthRefused: boolean("health_refused").notNull().default(false),
   disconnectedAt: stamp("disconnected_at"),
   reconnectDeadline: stamp("reconnect_deadline"),
   tokenExpiresAt: stamp("token_expires_at"),
   capabilityEpoch: integer("capability_epoch").notNull().default(0),
+  defaultSignatureId: uuid("default_signature_id"),
+  defaultUtmPresetId: uuid("default_utm_preset_id"),
 });
 
 export const channelCapabilitySnapshots = app.table(
@@ -853,6 +857,8 @@ export const postVariants = app.table("post_variants", {
   dueAt: stamp("due_at"),
   dueDisambiguation: text("due_disambiguation"),
   resumeCount: integer("resume_count").notNull().default(0),
+  heldAt: stamp("held_at"),
+  heldByContact: uuid("held_by_contact"),
   admitSkipUntil: stamp("admit_skip_until"),
   publishNow: boolean("publish_now").notNull().default(false),
   frozenVersionId: uuid("frozen_version_id"),
@@ -921,6 +927,22 @@ export const queueSlotClaims = app.table(
     createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.queueId, table.slotAt] })],
+);
+
+// What a bulk delete can still give back. Written only through the bulk delete and undo definers.
+export const postUndo = app.table(
+  "post_undo",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    postId: uuid("post_id").notNull(),
+    expiresAt: stamp("expires_at").notNull(),
+    targets: uuid("targets").array().notNull(),
+    waiting: uuid("waiting").array().notNull(),
+    drafted: boolean("drafted").notNull(),
+    queueId: uuid("queue_id"),
+    slotAt: stamp("slot_at"),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.postId] })],
 );
 
 // The rule of a recurring post: the occurrences are posts that name it. Written only through the recurrence definers.
@@ -1061,6 +1083,9 @@ export const rssFeeds = app.table("rss_feeds", {
   version: integer("version").notNull().default(1),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
   updatedAt: stamp("updated_at").notNull().default(sql`clock_timestamp()`),
+  queueId: uuid("queue_id"),
+  dailyCap: integer("daily_cap").notNull().default(10),
+  addSignature: boolean("add_signature").notNull().default(false),
 });
 
 export const rssFeedChannels = app.table(
@@ -1084,6 +1109,7 @@ export const rssItems = app.table(
     lastSeenAt: stamp("last_seen_at").notNull().default(sql`clock_timestamp()`),
     postId: uuid("post_id"),
     skipReason: text("skip_reason"),
+    queuedAt: stamp("queued_at"),
   },
   (table) => [primaryKey({ columns: [table.workspaceId, table.feedId, table.guidHash] })],
 );
@@ -1214,6 +1240,9 @@ export const contentComments = app.table("content_comments", {
   appliedVersionId: uuid("applied_version_id"),
   resolvedAt: stamp("resolved_at"),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
+  authorName: text("author_name"),
+  editedAt: stamp("edited_at"),
+  deletedAt: stamp("deleted_at"),
 });
 
 // The client reviewer: contacts, the identities their decisions claim, grants, the rows a grant lets a portal session
@@ -1298,7 +1327,9 @@ export const shareLinks = app.table("share_links", {
   revokedAt: stamp("revoked_at"),
   lastUsedAt: stamp("last_used_at"),
   consumedAt: stamp("consumed_at"),
-  commentAt: stamp("comment_at"),
+  commentWindowAt: stamp("comment_window_at"),
+  commentCount: integer("comment_count").notNull().default(0),
+  commentTotal: integer("comment_total").notNull().default(0),
   createdBy: uuid("created_by").notNull(),
   createdAt: stamp("created_at").notNull().default(sql`clock_timestamp()`),
 });

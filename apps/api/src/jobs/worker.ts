@@ -17,6 +17,7 @@ import {
   createCredentialService,
   sweepCredentials,
 } from "../channels/credentials.js";
+import { createHealthChecker } from "../channels/health.js";
 import { providerLimits } from "../evergreen/facts.js";
 import type { FeedFetch } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
@@ -26,6 +27,7 @@ import type { WebhookEgress } from "../webhooks/address.js";
 import { auditExportHandler, sweepAuditExports } from "./audit-export.js";
 import { type CloseDeps, closeAuditHeads } from "./audit-head-close.js";
 import { createBoss } from "./boss.js";
+import { checkDueChannels } from "./channel-checks.js";
 import { confirmationHandler } from "./confirmation-read-back.js";
 import { type ChallengePollDeps, runChallengePoll } from "./connect-challenge.js";
 import { runDigests } from "./digest.js";
@@ -241,7 +243,8 @@ async function scheduleFeeds(
       const manifestDigests = Object.fromEntries(
         registry.manifests.map((manifest) => [manifest.id, snapshotOf(manifest, now).settingsDigest]),
       );
-      await fetchDueFeeds({ pool, logger, getFeed, now: () => new Date(), manifestDigests });
+      const providers = Object.fromEntries(registry.manifests.map((manifest) => [manifest.id, { manifest }]));
+      await fetchDueFeeds({ pool, logger, getFeed, now: () => new Date(), manifestDigests, providers });
     }),
   );
   await boss.schedule("rss_fetch", JOB_QUEUES.rss_fetch.cron, {}, { missed: "once" });
@@ -362,9 +365,26 @@ type LoopOptions = Pick<ChallengePollDeps, "pool" | "keys" | "fetchFor" | "resol
   credentials: CredentialService;
 };
 
+// The most channels one run of the check takes; the rest wait for the next minute.
+const CHECK_BATCH = 50;
+
+async function scheduleChecks(boss: PgBoss, options: LoopOptions): Promise<void> {
+  const { pool, logger, credentials, registry, adapters } = options;
+  const checker = createHealthChecker({ credentials, now: () => new Date() });
+  const providers = channelProvidersOf(registry, adapters);
+  await boss.work("channel_check", { pollingIntervalSeconds: POLL_SECONDS }, (jobs) =>
+    logged(logger, "channel_check", async () => {
+      for (const job of jobs) parseJobPayload("channel_check", job.data);
+      await checkDueChannels({ pool, logger, checker, providers, limit: CHECK_BATCH });
+    }),
+  );
+  await boss.schedule("channel_check", JOB_QUEUES.channel_check.cron, {}, { missed: "once" });
+}
+
 // The jobs that run on a cron and loop inside their run.
 async function scheduleLoops(boss: PgBoss, closing: AbortSignal, options: LoopOptions): Promise<void> {
   await scheduleRefresh(boss, options.pool, options.logger, options.credentials);
+  await scheduleChecks(boss, options);
   await scheduleChallengePoll(boss, closing, options);
 }
 

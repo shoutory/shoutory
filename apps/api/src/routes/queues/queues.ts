@@ -16,6 +16,7 @@ import { type App, defineRoute, EDIT } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { requireIdempotencyKey } from "../idempotency-key.js";
 import { expectedNumber } from "../posts/preconditions.js";
+import { registerArrange } from "./arrange.js";
 
 // A queue is weekly slots in one zone for a set of channels. Reads need posts.view and every write posts.edit; the
 // definers write and check the caller again. Each write audits after the definer, so the audit lock comes last.
@@ -267,7 +268,7 @@ const HELD_FROM = `FROM app.posts AS p
 const HELD_COUNT = `SELECT count(*)::int AS held ${HELD_FROM}`;
 // One more than the bound is read, so a list that holds more says so.
 const LATE = `SELECT v.id AS variant_id, v.post_id, v.due_at ${HELD_FROM}
-    AND clock_timestamp() > v.due_at + w.lateness_tolerance
+    AND v.held_at IS NULL AND clock_timestamp() > v.due_at + w.lateness_tolerance
   ORDER BY v.due_at, v.id LIMIT ${LIST_BOUND + 1}`;
 
 function registerList(app: App): void {
@@ -357,4 +358,5 @@ export function registerQueues(
   registerList(app);
   registerImpact(app);
   registerFreeSlots(app, providers, now);
+  registerArrange(app, options.auth.ipHmac);
 }

@@ -25,6 +25,7 @@ export function fixtureManifest(overrides: Record<string, unknown> = {}): Record
     callTimeoutSeconds: 30,
     retryAfterMaxSeconds: 900,
     dispatchMarginSeconds: 300,
+    dailyCheck: true,
     maxInFlightSeconds: 60,
     readBackGapSeconds: 30,
     maxAttempts: 5,

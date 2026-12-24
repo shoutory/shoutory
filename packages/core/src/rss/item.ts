@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { applyDefaults, type TextDefaults } from "../content/defaults.js";
 import type { Draft, Variant } from "../content/document.js";
 import { buildSnapshot, type Snapshot, snapshotHash } from "../content/snapshot.js";
 
@@ -56,6 +57,8 @@ export function cleanTitle(raw: string): string | null {
 export interface ChannelRef {
   readonly id: string;
   readonly manifestDigest: string;
+  /** What this channel adds to the item's text, when the feed asks for it. */
+  readonly defaults?: TextDefaults;
 }
 
 export interface ItemSnapshot {
@@ -76,7 +79,7 @@ export function snapshotOfItem(
     channel_id: channel.id,
     locale: null,
     post_type: "text",
-    text,
+    text: applyDefaults(text, channel.defaults ?? {}),
     parts: [],
     settings: {},
     media: [],

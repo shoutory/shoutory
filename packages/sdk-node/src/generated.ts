@@ -480,6 +480,8 @@ export type GetPostAnswer = {
           | "post.rescheduled"
           | "post.discarded"
           | "post.resumed"
+          | "post.held"
+          | "post.released"
           | "post.edit_requested"
           | "post.delete_requested"
           | "approval.requested"

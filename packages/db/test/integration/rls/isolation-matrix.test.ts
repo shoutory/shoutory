@@ -640,6 +640,16 @@ REGISTRY["app.queue_slot_claims"] = {
   seed: [claimRow(QA, PA, WA, "2099-01-05T08:00:00Z"), claimRow(QB, PB, WB, "2099-01-05T08:00:00Z")],
   insertForB: () => claimRow(QB, PB, WB, "2099-01-06T08:00:00Z"),
 };
+const undoRow = (post: string, workspace: string) =>
+  `INSERT INTO app.post_undo (workspace_id, post_id, expires_at, targets, waiting, drafted)
+   VALUES ('${workspace}', '${post}', now(), '{}', '{}', false)`;
+REGISTRY["app.post_undo"] = {
+  key: "workspace_id",
+  a: WA,
+  b: WB,
+  seed: [undoRow(PA, WA), undoRow(PB, WB)],
+  insertForB: () => undoRow(PB, WB),
+};
 const RULE_A = randomUUID();
 const RULE_B = randomUUID();
 // Two rules of one template and time must differ in their text, so each row repeats every other day.
@@ -1288,6 +1298,7 @@ const SEED_ORDER = [
   "app.queue_channels",
   "app.queue_slots",
   "app.queue_slot_claims",
+  "app.post_undo",
   "app.recurrence_rules",
   "app.labels",
   "app.campaigns",

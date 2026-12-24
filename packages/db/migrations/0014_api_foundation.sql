@@ -1754,7 +1754,7 @@ BEGIN
         FROM app.audit_logs AS l JOIN post ON l.resource_id = post.id::text
         WHERE l.workspace_id = p_ws AND l.resource_kind = 'post' AND l.action IN ('post.scheduled', 'post.publish_now',
           'post.queued', 'post.unscheduled', 'post.rescheduled', 'post.discarded', 'post.resumed',
-          'approval.ask_cancelled')
+          'post.held', 'post.released', 'approval.ask_cancelled')
       UNION ALL
       SELECT l.at, l.action, l.actor_kind, l.actor_ref,
           CASE WHEN l.action = 'approval.decided' AND l.metadata ->> 'decision' IN ('approve', 'request_changes', 'reject')

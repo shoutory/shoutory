@@ -118,6 +118,9 @@ function itemOf(
     permissions: scope.permissions,
     provider: providerFactsOf(manifest),
     requesters: row.requesters,
+    onHold: row.hold_reason === "held_client",
+    // The route takes a session only.
+    person: true,
     now,
   };
   const move = moveVerdict(facts);

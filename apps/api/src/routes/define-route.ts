@@ -229,6 +229,8 @@ export interface RouteSpec<
    */
   readonly publicApi?: true;
   readonly output?: z.ZodType;
+  /** `output` for a signed-in caller, where it carries more; a key is always answered with `output`, the documented one. */
+  readonly sessionOutput?: z.ZodType;
   /**
    * A list: `output` is the schema of one item, the query carries `cursor` and `limit`, and the handler answers a
    * `PageResult`, which is wrapped in the one page envelope with a signed cursor. `pageMeta` names what a page says
@@ -921,7 +923,11 @@ function pageAnswerOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec, page
   return c.json(body, 200);
 }
 
-function answerOf(state: RouteState, c: Context<AppEnv>, spec: AnySpec, result: unknown): Response {
+const shownTo = (c: Context<AppEnv>, spec: AnySpec): AnySpec =>
+  spec.sessionOutput && c.get("session") !== undefined ? { ...spec, output: spec.sessionOutput } : spec;
+
+function answerOf(state: RouteState, c: Context<AppEnv>, route: AnySpec, result: unknown): Response {
+  const spec = shownTo(c, route);
   if (result instanceof PageResult) return pageAnswerOf(state, c, spec, result);
   if (result instanceof Answered) {
     if (result.status === 204) return c.body(null, 204);

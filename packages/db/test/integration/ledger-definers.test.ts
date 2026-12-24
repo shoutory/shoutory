@@ -904,6 +904,8 @@ const WRITERS = [
   "operation_record_progress",
   "operation_transition",
   "operations_usage",
+  "portal_hold",
+  "post_bulk_discard",
   "purge_workspace_rows",
   "record_evidence",
   "reschedule_target",

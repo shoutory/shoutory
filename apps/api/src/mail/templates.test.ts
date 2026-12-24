@@ -87,12 +87,24 @@ describe("the Arabic copy", () => {
   );
 });
 
+const VARS = { name: "Shop Page 1", days: 7 };
+
+// The channel still reads as connected, so the way out starts with a disconnect.
+it("channel_at_risk says to check again, then the account's settings or a new connection", () => {
+  const vars = { name: "Shop Page 1", level: "e1" };
+  expect(TEMPLATES.channel_at_risk.render("en", "", vars).text).toContain(
+    "or disconnect the channel and connect it again",
+  );
+  expect(TEMPLATES.channel_at_risk.render("ar", "", vars).text).toContain("افصل القناة ثم اربطها من جديد");
+});
+
 describe("the notice mail copy", () => {
-  const VARS = { name: "Shop Page 1", days: 7 };
   // [template, the level of its mail, the words that must differ in meaning between the levels]
   const CASES = [
     ["token_expiry", "7d"],
     ["reconnect_deadline", "7d"],
+    ["channel_at_risk", "e1"],
+    ["post_published", "d1798000000"],
     ["needs_human", "escalation_0"],
     ["unverified", "escalation_2"],
     ["held_media", "held"],
@@ -117,6 +129,7 @@ describe("the notice mail copy", () => {
     ["token_expiry", 14, "14 days", "14 يوماً"],
     ["token_expiry", 1, "1 day", "يوم واحد"],
     ["reconnect_deadline", 7, "7 days", "7 أيام"],
+    ["reconnect_deadline", 30, "30 days", "30 يوماً"],
   ] as const)("%s with %i days says the number in both languages", (name, days, en, ar) => {
     const vars = { name: "Shop Page 1", days, level: `${days}d` };
     expect(TEMPLATES[name].render("en", "", vars).text).toContain(en);
@@ -139,6 +152,25 @@ describe("the notice mail copy", () => {
       /reminder/i.test(first.subject),
       /reminder/i.test(later.subject),
     ]).toEqual([false, false, true]);
+  });
+});
+
+describe("the mail about a published post", () => {
+  it("says on how many of the post's channels it went out", () => {
+    const vars = { level: "d1798000000", name: "Autumn sale", published: 2, channels: 3, post_id: "p9" };
+    expect(TEMPLATES.post_published.render("en", "", vars).text).toContain("on 2 of 3 channels");
+    expect(TEMPLATES.post_published.render("ar", "", vars).text).toContain("على 2 من أصل 3 من القنوات");
+  });
+});
+
+describe("the mail that reminds an approver", () => {
+  it("is its own text in both languages and has no link", () => {
+    const vars = { level: "due", post_id: "p9", step: 1 };
+    const en = TEMPLATES.approval_reminder.render("en", "", vars);
+    const ar = TEMPLATES.approval_reminder.render("ar", "", vars);
+    expect(en.text).toContain("still waiting for your approval");
+    expect(ar.text).toContain("ينتظر موافقتك");
+    for (const part of [en.subject, en.text, ar.subject, ar.text]) expect(part).not.toMatch(/https?:/);
   });
 });
 

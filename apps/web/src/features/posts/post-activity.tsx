@@ -24,6 +24,8 @@ const ACTIONS: Record<ActivityEntry["action"], MessageDescriptor> = {
     id: "activity.post_delete_requested",
     message: "Asked to delete the published post",
   }),
+  "post.held": msg({ id: "activity.post_held", message: "Put the post on hold" }),
+  "post.released": msg({ id: "activity.post_released", message: "Released the hold" }),
   "approval.requested": msg({ id: "activity.approval_requested", message: "Sent the post for approval" }),
   "approval.decided": msg({ id: "activity.approval_decided", message: "Decided on the post" }),
   "approval.undone": msg({ id: "activity.approval_undone", message: "Undid a decision" }),

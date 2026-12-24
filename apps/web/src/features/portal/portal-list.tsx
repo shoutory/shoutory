@@ -26,12 +26,15 @@ function Card({
   item,
   selected,
   onSelect,
+  dated = false,
 }: {
   item: ListItem;
   selected: boolean | null;
   onSelect: (on: boolean) => void;
+  /** A card under no day heading names its date itself. */
+  dated?: boolean;
 }) {
-  const { time } = useDates();
+  const { time, both } = useDates();
   const { t } = useLingui();
   return (
     <li
@@ -65,11 +68,16 @@ function Card({
         </Link>
         <span className="text-sm text-text-muted">
           <KindLabel kind={item.kind} />
-          {item.due_at === null ? null : <> · {time(item.due_at)}</>}
+          {item.due_at === null ? null : <> · {(dated ? both : time)(item.due_at)}</>}
         </span>
         <span className="text-sm text-text-muted">
           <DirText>{item.channels.join(", ")}</DirText>
         </span>
+        {item.held ? (
+          <span className="self-start rounded-md border border-border-control px-2 text-sm font-medium">
+            <Trans id="portal.send.on_hold">On hold</Trans>
+          </span>
+        ) : null}
       </div>
     </li>
   );
@@ -235,8 +243,31 @@ function Decided({ items }: { items: ListItem[] }) {
   );
 }
 
+// Nothing to decide here; the client opens one to see it or to hold it. Read on its own, so a failure here leaves
+// the list of what waits for a decision in place.
+function Unsent() {
+  const { state, reload } = usePortalLoad(() => readList("unsent"), "unsent");
+  if (state.status === "failed") return <PortalFailure error={state.error} onRetry={reload} />;
+  if (state.status === "loading" || state.data.length === 0) return null;
+  const items = [...state.data].sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
+  return (
+    <section className="flex flex-col gap-3" data-testid="portal-unsent">
+      <h2 className="font-heading text-lg">
+        <Trans id="portal.group.unsent">Approved, not sent yet</Trans>{" "}
+        <span className="text-text-muted">({items.length})</span>
+      </h2>
+      <ul className="flex flex-col gap-3">
+        {items.map((item) => (
+          <Card key={item.request_id} item={item} dated selected={null} onSelect={() => undefined} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ListPage({ decided }: { decided: boolean }) {
-  const { state, reload, refresh } = usePortalLoad(() => readList(decided), `list-${decided}`);
+  const group = decided ? "decided" : "waiting";
+  const { state, reload, refresh } = usePortalLoad(() => readList(group), `list-${group}`);
   if (state.status === "failed") return <PortalFailure error={state.error} onRetry={reload} />;
   if (state.status === "loading") {
     return <LoadingStatus shape="rows" label={<Trans id="system.loading">Loading</Trans>} retry={reload} />;
@@ -254,6 +285,7 @@ function ListPage({ decided }: { decided: boolean }) {
         )}
       </h1>
       {decided ? <Decided items={state.data} /> : <Waiting items={state.data} reload={refresh} />}
+      {decided ? null : <Unsent />}
     </>
   );
 }

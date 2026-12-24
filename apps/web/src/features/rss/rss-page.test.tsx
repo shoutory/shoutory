@@ -44,13 +44,26 @@ const feed = (change: Record<string, unknown> = {}) => ({
   next_fetch_at: "2026-11-27T11:00:00.000Z",
   version: 3,
   channels: [{ id: CH.short, name: "Short One" }],
+  queue_id: null,
+  daily_cap: 10,
   ...change,
 });
+
+const QUEUE = {
+  id: "queue-1",
+  name: "Morning posts",
+  tz: "Europe/Berlin",
+  paused: false,
+  version: 1,
+  slots: [{ weekday: 1, local_time: "09:00" }],
+  channel_ids: [CH.short],
+};
 
 interface Setup {
   feeds?: () => Response | Promise<Response>;
   role?: string;
   channels?: () => Response;
+  queues?: () => Response | Promise<Response>;
   answer?: (call: Call) => Response | Promise<Response> | undefined;
 }
 async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
@@ -61,6 +74,8 @@ async function open(setup: Setup = {}, locale: "en" | "ar" = "en") {
       if (call.method === "GET" && call.path === "rss-feeds") {
         return (setup.feeds ?? (() => json({ data: { items: [feed()] } })))();
       }
+      if (call.method === "GET" && call.path === "queues")
+        return (setup.queues ?? (() => json({ data: [QUEUE] })))();
       return setup.answer?.(call);
     },
   });
@@ -232,6 +247,22 @@ describe("adding a feed", () => {
     expect(callsOf(stub, "POST", "/rss-feeds")[0]?.headers["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
     expect(byId("rss-row")?.textContent).toContain("new.example.test");
   });
+
+  it("asks for the channels' signatures only when the box is ticked", async () => {
+    let sent: unknown;
+    await open({
+      feeds: empty,
+      answer: (call) => {
+        if (call.method !== "POST" || call.path !== "rss-feeds") return undefined;
+        sent = call.body;
+        return json({ data: feed({ id: "feed-2" }) }, 201);
+      },
+    });
+    await fill("https://new.example.test/feed");
+    await click(byId("rss-signature")?.querySelector("input") as HTMLElement);
+    await press("rss-add-submit");
+    expect(sent).toMatchObject({ add_signature: true });
+  });
 });
 
 describe("what a refused save says", () => {
@@ -292,11 +323,7 @@ describe("closing the add form and having no channel", () => {
     const post = stub.mock.calls.find(([, init]) => init?.method === "POST");
     const signal = post?.[1]?.signal as AbortSignal;
     expect(signal.aborted).toBe(false);
-    await click(
-      document.querySelector<HTMLElement>(
-        '[data-testid="rss-add-form"] button:not([type="submit"])',
-      ) as HTMLElement,
-    );
+    await click(byId("rss-add-cancel") as HTMLElement);
     await settle();
     expect(byId("rss-add-form")).toBeNull();
     expect(signal.aborted).toBe(true);
@@ -332,5 +359,204 @@ describe("the add form shows an example in each field", () => {
       "https://example.com/feed.xml",
       "60",
     ]);
+  });
+});
+
+const listed =
+  (items: unknown[], policy = false) =>
+  () =>
+    json({ data: { items, approval_policy: policy } });
+const choose = async (queue: string) => {
+  await press("rss-queue-choice");
+  await press(`rss-queue-choice-${queue}`);
+};
+const cap = () => byId("rss-queue-cap") as HTMLInputElement;
+const APPROVAL = "approve them, other than the person who added the feed";
+
+describe("choosing a queue for a new feed", () => {
+  it("keeps drafts unless a queue is chosen, and asks for the cap only then", async () => {
+    let sent: unknown;
+    await open({
+      feeds: listed([]),
+      answer: (call) => {
+        if (call.method !== "POST") return undefined;
+        sent = call.body;
+        return json({ data: feed({ queue_id: "queue-1", daily_cap: 4 }) }, 201);
+      },
+    });
+    await fill("https://queued.example.test/feed");
+    expect(byId("rss-queue-choice")?.textContent).toContain("Keep new items as drafts");
+    expect(cap()).toBeNull();
+    await choose("queue-1");
+    expect(cap().value).toBe("10");
+    typeInto(cap(), "4");
+    await settle();
+    await press("rss-add-submit");
+    expect(sent).toMatchObject({ queue_id: "queue-1", daily_cap: 4 });
+  });
+
+  it.each([
+    ["with a policy", true],
+    ["without a policy", false],
+  ])("says who approves the items only %s", async (_what, policy) => {
+    await open({ feeds: listed([], policy) });
+    await press("rss-add");
+    await choose("queue-1");
+    const words = byId("rss-add-form")?.textContent;
+    expect([words?.includes(APPROVAL), words?.includes("new items stay drafts")]).toEqual([policy, policy]);
+  });
+
+  it("titles the change dialog for the feed's settings and says while the queues are loading", async () => {
+    await open({ queues: () => new Promise<Response>(() => undefined) });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await press("rss-queue-change");
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("Feed settings");
+    expect(byId("rss-queue-form")?.textContent).toContain("Loading your queues");
+  });
+
+  it("says in words that the queue does not post to a chosen channel", async () => {
+    await open({
+      feeds: listed([]),
+      answer: (call) =>
+        call.method === "POST"
+          ? refusal("unprocessable_content", 422, { reason: "channel_not_in_queue" })
+          : undefined,
+    });
+    await fill("https://queued.example.test/feed");
+    await choose("queue-1");
+    await press("rss-add-submit");
+    expect(byId("rss-add-form")?.textContent).toContain("This queue does not post to every chosen channel");
+  });
+});
+
+describe("the button of a feed's settings", () => {
+  it.each([
+    ["en", "Settings", `Settings for \u2068${feed().url}\u2069`],
+    ["ar", "الإعدادات", `الإعدادات: \u2068${feed().url}\u2069`],
+  ] as const)(
+    "names the button in %s by one word, and by its feed to a screen reader",
+    async (locale, ...said) => {
+      await open({}, locale);
+      const button = byId("rss-queue-change");
+      expect([button?.textContent, button?.getAttribute("aria-label")]).toEqual(said);
+    },
+  );
+});
+
+describe("changing where a feed's new items go", () => {
+  it.each([
+    ["drafts", {}, "Kept as drafts"],
+    ["a queue", { queue_id: "queue-1", daily_cap: 3 }, "Morning posts, up to 3 a day"],
+  ])("says on the feed that they go to %s", async (_what, change, words) => {
+    await open({ feeds: listed([feed(change)]) });
+    expect(byId("rss-destination")?.textContent).toContain(words);
+  });
+
+  it.each([
+    ["a queue", {}, "queue-1", { queue_id: "queue-1", daily_cap: 10 }],
+    ["drafts", { queue_id: "queue-1" }, "drafts", { queue_id: null }],
+  ])("sends the version the member saw when the feed is set to %s", async (_what, from, to, body) => {
+    let sent: unknown;
+    await open({
+      feeds: listed([feed(from)]),
+      answer: (call) => {
+        if (call.method !== "PATCH") return undefined;
+        sent = call.body;
+        return json({ data: feed({ ...body, version: 4 }) });
+      },
+    });
+    await press("rss-queue-change");
+    await choose(to);
+    await press("rss-queue-save");
+    expect(sent).toEqual({ expected_version: 3, ...body });
+    expect(byId("rss-queue-form")).toBeNull();
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])("sends the choice to add signatures when it was %s", async (held, sent) => {
+    let body: unknown;
+    await open({
+      feeds: listed([feed({ add_signature: held })]),
+      answer: (call) => {
+        if (call.method !== "PATCH") return undefined;
+        body = call.body;
+        return json({ data: feed({ add_signature: sent, version: 4 }) });
+      },
+    });
+    await press("rss-queue-change");
+    await press("rss-signature");
+    await press("rss-queue-save");
+    expect(body).toEqual({ expected_version: 3, queue_id: null, add_signature: sent });
+  });
+
+  it.each(["0", "51", "2.5"])("sends nothing with a cap of %s", async (value) => {
+    const stub = await open({ feeds: listed([feed({ queue_id: "queue-1" })]) });
+    await press("rss-queue-change");
+    typeInto(cap(), value);
+    await settle();
+    await press("rss-queue-save");
+    expect(byId("rss-queue-form")?.textContent).toContain("Use a whole number from 1 to 50.");
+    expect(callsOf(stub, "PATCH", "/rss-feeds/feed-1")).toHaveLength(0);
+  });
+});
+
+describe("a queue change that is refused or not allowed", () => {
+  it("keeps the form and says why the queue was refused", async () => {
+    await open({
+      answer: (call) =>
+        call.method === "PATCH"
+          ? refusal("unprocessable_content", 422, { reason: "channel_not_in_queue" })
+          : undefined,
+    });
+    await press("rss-queue-change");
+    await choose("queue-1");
+    await press("rss-queue-save");
+    expect(byId("rss-queue-form")?.textContent).toContain("This queue does not post to every chosen channel");
+  });
+
+  it("is unavailable to a viewer", async () => {
+    await open({ role: "viewer" });
+    expect(byId("rss-queue-change")?.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says that a delete leaves what is already in the queue scheduled", async () => {
+    await open({ feeds: listed([feed({ queue_id: "queue-1" })]) });
+    await press("rss-delete");
+    expect(byId("rss-delete-impact")?.textContent).toContain("Posts already in the queue stay scheduled");
+  });
+});
+
+const queuedRead = (drafts: Record<string, number>) =>
+  listed([
+    feed({ queue_id: "queue-1", last_counts: { created: 5, failed: 0, listed: 8, queued: 2, drafts } }),
+  ]);
+
+describe("what the last read of a feed with a queue says", () => {
+  it.each([
+    ["daily_cap", "the daily limit of this feed was reached"],
+    ["too_long", "the text is too long for a channel"],
+    ["variable_unresolved", "a variable in the text has no value"],
+    ["unsupported", "a channel needs a photo or video"],
+    ["channel_not_connected", "a channel is not connected"],
+    ["queue_paused", "the queue is paused"],
+    ["channel_not_in_queue", "the queue no longer posts to a channel of this feed"],
+    ["no_free_slot", "the queue has no free time"],
+    ["no_eligible_approver", "nobody can approve them"],
+    ["empty", "there was no text to post"],
+    ["not_scheduled", "could not be scheduled"],
+    ["something_new", "could not be scheduled"],
+  ])("counts the reason %s in words", async (reason, words) => {
+    await open({ feeds: queuedRead({ [reason]: 3 }) });
+    expect(byId("rss-counts")?.textContent).toContain("2 went into the queue, 3 stayed drafts");
+    expect(byId("rss-reasons")?.textContent).toContain(words);
+  });
+
+  it("says it in Arabic", async () => {
+    await open({ feeds: queuedRead({ daily_cap: 3 }) }, "ar");
+    expect(byId("rss-reasons")?.textContent).toContain("الحد اليومي");
+    expect(byId("rss-destination")?.textContent).toContain("Morning posts");
   });
 });

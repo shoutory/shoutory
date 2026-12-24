@@ -7,6 +7,7 @@ import {
   typeFor,
   type Variant,
 } from "@shoutory/core/content";
+import { applyDefaults, removeDefaults, type TextDefaults } from "@shoutory/core/content/defaults";
 import { hashtagCount } from "@shoutory/core/content/hashtags";
 import { renderMentions } from "@shoutory/core/content/mentions";
 import { resolveVariables, unresolvedVariables } from "@shoutory/core/content/variables";
@@ -14,6 +15,7 @@ import { countingRuleSchema } from "@shoutory/core/counting";
 import { mediaSetExcess } from "@shoutory/core/media";
 import { measureText } from "@shoutory/core/posts/validate";
 import { z } from "zod";
+import { type LayerOf, NO_LAYER } from "./channel-layer";
 
 export type PostType = Variant["post_type"];
 type Medium = Variant["media"][number];
@@ -171,6 +173,8 @@ export interface VariantDoc {
   settings: Variant["settings"];
   /** Sent while the variant has no files; files take its place. */
   card?: Variant["card"];
+  /** The channel's signature and UTM values, laid over the shared text while the variant follows it. */
+  layer?: TextDefaults | undefined;
 }
 
 export interface Doc {
@@ -188,7 +192,8 @@ export const variantKey = (variant: Pick<VariantDoc, "channelId" | "locale">): s
 
 export const EMPTY_DOC: Doc = { base: "", baseMedia: [], variants: [] };
 
-export const textOf = (doc: Doc, variant: VariantDoc): string => variant.override ?? doc.base;
+export const textOf = (doc: Doc, variant: VariantDoc): string =>
+  variant.override ?? (variant.layer ? applyDefaults(doc.base, variant.layer) : doc.base);
 export const mediaOf = (doc: Doc, variant: VariantDoc): Medium[] => variant.mediaOverride ?? doc.baseMedia;
 
 export function toDraft(doc: Doc): Draft {
@@ -224,18 +229,27 @@ function mostCommon<T>(items: readonly T[], key: (item: T) => string): T | undef
   return best?.item;
 }
 
-export function fromDraft(draft: Draft): Doc {
-  const base = mostCommon(draft.variants, (variant) => variant.text)?.text ?? "";
+// A saved text that is some text with the channel's layer on it is read as that text; any other stays as it is.
+function underLayer(variant: Draft["variants"][number], layerOf: LayerOf) {
+  const layer = layerOf(variant.channel_id.toLowerCase());
+  const under = layer ? removeDefaults(variant.text, layer) : null;
+  return { variant, layer, under, shared: under ?? variant.text };
+}
+
+export function fromDraft(draft: Draft, layerOf: LayerOf = NO_LAYER): Doc {
+  const read = draft.variants.map((variant) => underLayer(variant, layerOf));
+  const base = mostCommon(read, (one) => one.shared)?.shared ?? "";
   const mediaKey = (media: Medium[]) => JSON.stringify(media);
   const baseMedia = mostCommon(draft.variants, (variant) => mediaKey(variant.media))?.media ?? [];
   return {
     base,
     baseMedia,
-    variants: draft.variants.map((variant) => ({
+    variants: read.map(({ variant, layer, under }) => ({
       channelId: variant.channel_id.toLowerCase(),
       locale: variant.locale,
       postType: variant.post_type,
-      override: variant.text === base ? null : variant.text,
+      override: under === base || variant.text === base ? null : variant.text,
+      ...(under === base ? { layer } : {}),
       threadParts: variant.parts.filter((part) => part.kind === "thread_reply").map((part) => part.text),
       firstComment: variant.parts.findLast((part) => part.kind === "first_comment")?.text ?? "",
       mediaOverride: mediaKey(variant.media) === mediaKey(baseMedia) ? null : variant.media,
@@ -245,7 +259,7 @@ export function fromDraft(draft: Draft): Doc {
   };
 }
 
-export function docOfDetail(detail: Detail): Doc | undefined {
+export function docOfDetail(detail: Detail, layerOf: LayerOf = NO_LAYER): Doc | undefined {
   const parsed = draftSchema.safeParse({
     variants: detail.variants.map(({ media, ...variant }) => ({
       ...variant,
@@ -254,7 +268,7 @@ export function docOfDetail(detail: Detail): Doc | undefined {
         .map(({ position: _position, ...medium }) => medium),
     })),
   });
-  return parsed.success ? fromDraft(parsed.data) : undefined;
+  return parsed.success ? fromDraft(parsed.data, layerOf) : undefined;
 }
 
 function newVariant(channelId: string): VariantDoc {
@@ -271,11 +285,11 @@ function newVariant(channelId: string): VariantDoc {
 }
 
 /** The channels picked, in the order they were picked; a channel kept keeps its edits. */
-export function withChannels(doc: Doc, channelIds: readonly string[]): Doc {
+export function withChannels(doc: Doc, channelIds: readonly string[], layerOf: LayerOf = NO_LAYER): Doc {
   const kept = doc.variants.filter((variant) => channelIds.includes(variant.channelId));
   const added = channelIds
     .filter((id) => !kept.some((variant) => variant.channelId === id))
-    .map((id) => newVariant(id));
+    .map((id) => ({ ...newVariant(id), layer: layerOf(id) }));
   return { ...doc, variants: [...kept, ...added] };
 }
 

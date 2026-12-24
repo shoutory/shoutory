@@ -61,6 +61,10 @@ CREATE INDEX channel_credentials_bot_digest_idx ON app.channel_credentials USING
 
 CREATE INDEX channel_credentials_unrefreshable_idx ON app.channel_credentials USING btree (workspace_id, access_expires_at) WHERE ((kind = 'channel_token'::text) AND (state = 'active'::text) AND (refresh_token_digest IS NULL));
 
+CREATE INDEX channels_checked_idx ON app.channels USING btree (health_checked_at NULLS FIRST, id) WHERE (connection_state = 'connected'::text);
+
+CREATE INDEX channels_at_risk_idx ON app.channels USING btree (health_checked_at, id) WHERE health_refused;
+
 CREATE INDEX channels_reconnect_idx ON app.channels USING btree (workspace_id, reconnect_deadline, id) WHERE (connection_state = ANY (ARRAY['needs_reconnect'::text, 'disconnected'::text, 'revoked_by_provider'::text]));
 
 CREATE INDEX client_review_items_post_idx ON app.client_review_items USING btree (workspace_id, post_id, version_id);
@@ -196,6 +200,8 @@ CREATE INDEX post_variants_channel_idx ON app.post_variants USING btree (channel
 CREATE INDEX post_variants_in_progress_idx ON app.post_variants USING btree (id) WHERE (schedule_state = 'in_progress'::text);
 
 CREATE INDEX post_variants_published_idx ON app.post_variants USING btree (workspace_id, published_at DESC) WHERE (published_at IS NOT NULL);
+
+CREATE INDEX post_variants_recent_published_idx ON app.post_variants USING btree (published_at) WHERE ((schedule_state = 'settled'::text) AND (published_at IS NOT NULL));
 
 CREATE INDEX post_variants_scheduled_idx ON app.post_variants USING btree (workspace_id, due_at) WHERE (schedule_state = 'scheduled'::text);
 

@@ -34,6 +34,9 @@ The providers of this repository also import `@shoutory/core/media` (the shared 
 `@shoutory/provider-sdk/conformance/limits` (the rows that check declared limits). Both are internal: a provider folder
 added to this repository may use them, but they are not in the published package and may change at any time.
 
+The manifest must say `dailyCheck`: `true` reads each channel once a day to find a lost connection early. Turn it off
+where that read costs money or counts against a tight quota; a channel is then checked only before a post is due.
+
 ## Files, warnings and follow-ups
 
 Optional manifest fields, each left out where the network has no such thing:

@@ -26,18 +26,36 @@ export interface FeedRouteOptions {
   readonly auth: { ipHmac: IpHmac };
 }
 
+const DEFAULT_CAP = 10;
 const createBody = z.strictObject({
   url: z.string().min(1).max(2048),
   interval_minutes: z.number().int().min(15).max(1440).default(60),
   channel_ids: z.array(uuid).min(1).max(20),
+  queue_id: uuid.nullable().default(null),
+  daily_cap: z.number().int().min(1).max(50).default(DEFAULT_CAP),
+  add_signature: z.boolean().default(false),
 });
-const changeBody = z.strictObject({ expected_version: z.number().int().min(1), active: z.boolean() });
+const changeBody = z
+  .strictObject({
+    expected_version: z.number().int().min(1),
+    active: z.boolean().optional(),
+    // Null turns the feed back to drafts.
+    queue_id: uuid.nullable().optional(),
+    daily_cap: z.number().int().min(1).max(50).optional(),
+    add_signature: z.boolean().optional(),
+  })
+  .refine(
+    ({ expected_version, ...changes }) => Object.values(changes).some((value) => value !== undefined),
+    "nothing to change",
+  );
+type Change = z.infer<typeof changeBody>;
 
 // A save fetches the feed and holds its body in memory for the whole read: four at a time, and a fifth is told to retry.
 const takeSlot = inFlightLimit(4, "too many feeds are being read");
 
 const FEEDS = `SELECT f.id, f.url, f.interval_minutes, f.active, f.pause_reason, f.failures, f.last_status,
-    f.last_counts, f.last_fetched_at, f.next_fetch_at, f.version, f.created_at,
+    f.last_counts, f.last_fetched_at, f.next_fetch_at, f.version, f.created_at, f.queue_id, f.daily_cap,
+    f.add_signature,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', coalesce(c.nickname, c.display_name)) ORDER BY c.id)
       FROM app.rss_feed_channels AS fc
       JOIN app.channels AS c ON c.workspace_id = fc.workspace_id AND c.id = fc.channel_id
@@ -93,14 +111,48 @@ interface Create {
 }
 
 const MAX_FEEDS = 20;
-const KEPT = `SELECT f.id, f.created_by, f.interval_minutes,
+const KEPT = `SELECT f.id, f.created_by, f.interval_minutes, f.queue_id, f.daily_cap, f.add_signature,
     coalesce((SELECT array_agg(fc.channel_id ORDER BY fc.channel_id) FROM app.rss_feed_channels AS fc
       WHERE fc.workspace_id = f.workspace_id AND fc.feed_id = f.id), '{}') AS channel_ids
   FROM app.rss_feeds AS f WHERE f.workspace_id = $1 AND f.url = $2`;
 
+interface Kept extends Record<string, unknown> {
+  id: string;
+  created_by: string;
+  interval_minutes: number;
+  queue_id: string | null;
+  daily_cap: number;
+  add_signature: boolean;
+  channel_ids: string[];
+}
+
+const sameSettings = (found: Kept, principal: string, body: z.infer<typeof createBody>) =>
+  found.created_by === principal &&
+  found.interval_minutes === body.interval_minutes &&
+  found.queue_id === body.queue_id &&
+  found.daily_cap === body.daily_cap &&
+  found.add_signature === body.add_signature &&
+  [...body.channel_ids].sort().join() === found.channel_ids.join();
+
+// The queue is the workspace's and serves every channel of the feed; the definer checks both again.
+async function checkQueue(tx: TenantTx, workspaceId: string, queueId: string, channelIds: readonly string[]) {
+  const found = await tx.query<{ served: number }>(
+    `SELECT (SELECT count(*)::int FROM app.queue_channels AS qc
+        WHERE qc.workspace_id = q.workspace_id AND qc.queue_id = q.id AND qc.channel_id = ANY ($3::uuid[])) AS served
+      FROM app.queues AS q WHERE q.workspace_id = $1 AND q.id = $2`,
+    [workspaceId, queueId, channelIds],
+  );
+  if (found.rows[0] === undefined) throw new Refusal("not_found", "queue row not visible");
+  if (found.rows[0].served !== new Set(channelIds).size) {
+    throw new Refusal("unprocessable_content", "the queue does not serve a channel of the feed", {
+      details: { reason: "channel_not_in_queue" },
+    });
+  }
+}
+
 // The checks that need the database and no outbound call, so a feed that would be refused is never read: the channels
-// are the workspace's, a feed already kept at this address is the same feed only when this member made it with the same
-// interval and channels (a retried save) and a refusal otherwise, and a workspace holds at most 20 feeds.
+// are the workspace's, the queue serves them, a feed already kept at this address is the same feed only when this member
+// made it with the same settings (a retried save) and a refusal otherwise, and a workspace holds at most 20 feeds.
 async function beforeFetch({ scoped, body }: Pick<Create, "scoped" | "body">) {
   return scoped(false, async (tx, scope) => {
     const channels = await tx.query<{ n: number }>(
@@ -110,19 +162,11 @@ async function beforeFetch({ scoped, body }: Pick<Create, "scoped" | "body">) {
     if (channels.rows[0]?.n !== new Set(body.channel_ids).size) {
       throw new Refusal("not_found", "channel row not visible");
     }
-    const kept = await tx.query<{
-      id: string;
-      created_by: string;
-      interval_minutes: number;
-      channel_ids: string[];
-    }>(KEPT, [scope.workspaceId, body.url]);
+    if (body.queue_id !== null) await checkQueue(tx, scope.workspaceId, body.queue_id, body.channel_ids);
+    const kept = await tx.query<Kept>(KEPT, [scope.workspaceId, body.url]);
     const found = kept.rows[0];
     if (found !== undefined) {
-      const same =
-        found.created_by === scope.principalId &&
-        found.interval_minutes === body.interval_minutes &&
-        [...body.channel_ids].sort().join() === found.channel_ids.join();
-      if (!same) {
+      if (!sameSettings(found, scope.principalId, body)) {
         throw new Refusal("conflict", "a feed is already kept at this address", {
           details: { reason: "duplicate_address" },
         });
@@ -157,9 +201,13 @@ async function save({ c, scoped, getFeed, ipHmac, address, body }: Create) {
   return scoped(true, async (tx, scope) => {
     const made = await callDefiner<{ id: string }>(
       tx,
-      "SELECT app.rss_feed_save($1, $2, $3, $4::uuid[]) AS id",
-      [scope.workspaceId, body.url, body.interval_minutes, body.channel_ids],
+      "SELECT app.rss_feed_save($1, $2, $3, $4::uuid[], $5) AS id",
+      [scope.workspaceId, body.url, body.interval_minutes, body.channel_ids, body.add_signature],
     );
+    // A new feed is at version 1; one with no queue and the usual cap needs no second write.
+    if (body.queue_id !== null || body.daily_cap !== DEFAULT_CAP) {
+      await callDefiner(tx, SET_QUEUE, [scope.workspaceId, made.id, 1, body.queue_id, body.daily_cap, null]);
+    }
     await audited(tx, { c, ipHmac, address }, "feed.created", made.id);
     return readOne(tx, scope.workspaceId, made.id);
   });
@@ -192,8 +240,14 @@ function registerRead(app: App): void {
     params: workspaceParams,
     handler: async ({ tx, scope }) => {
       const rows = await readRows(tx, scope.workspaceId, null);
-      if (scope.permissions.has("posts.edit")) return { items: rows };
-      return { items: rows.map((row) => ({ ...row, url: withoutSecrets(String(row.url)) })) };
+      const policy = await tx.query<{ active: boolean }>(
+        "SELECT EXISTS (SELECT 1 FROM app.approval_policies WHERE workspace_id = $1 AND active) AS active",
+        [scope.workspaceId],
+      );
+      const items = scope.permissions.has("posts.edit")
+        ? rows
+        : rows.map((row) => ({ ...row, url: withoutSecrets(String(row.url)) }));
+      return { items, approval_policy: policy.rows[0]?.active === true };
     },
   });
 }
@@ -213,19 +267,40 @@ function registerChange(app: App, ipHmac: IpHmac): void {
     params: feedParams,
     body: changeBody,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
-      const sql = body.active
-        ? "SELECT app.rss_feed_resume($1, $2, $3)"
-        : "SELECT app.rss_feed_pause($1, $2, $3)";
-      await callDefiner(tx, sql, [scope.workspaceId, params.feed_id, body.expected_version]);
-      await audited(
-        tx,
-        { c, ipHmac, address: clientAddress },
-        body.active ? "feed.resumed" : "feed.paused",
-        params.feed_id,
-      );
-      return readOne(tx, scope.workspaceId, params.feed_id);
+      const request = { c, ipHmac, address: clientAddress };
+      const feed = { workspaceId: scope.workspaceId, id: params.feed_id };
+      let version = body.expected_version;
+      if ([body.queue_id, body.daily_cap, body.add_signature].some((value) => value !== undefined)) {
+        version = await setQueue(tx, feed, body);
+        await audited(tx, request, "feed.updated", feed.id);
+      }
+      if (body.active !== undefined) {
+        const sql = body.active
+          ? "SELECT app.rss_feed_resume($1, $2, $3)"
+          : "SELECT app.rss_feed_pause($1, $2, $3)";
+        await callDefiner(tx, sql, [feed.workspaceId, feed.id, version]);
+        await audited(tx, request, body.active ? "feed.resumed" : "feed.paused", feed.id);
+      }
+      return readOne(tx, feed.workspaceId, feed.id);
     },
   });
+}
+
+const SET_QUEUE = "SELECT app.rss_feed_queue_set($1, $2, $3, $4, $5, $6) AS version";
+
+// What the body leaves out stays as it is.
+async function setQueue(tx: TenantTx, feed: { workspaceId: string; id: string }, body: Change) {
+  const held = await readOne(tx, feed.workspaceId, feed.id);
+  const queue = body.queue_id === undefined ? held.queue_id : body.queue_id;
+  const set = await callDefiner<{ version: number }>(tx, SET_QUEUE, [
+    feed.workspaceId,
+    feed.id,
+    body.expected_version,
+    queue,
+    body.daily_cap ?? held.daily_cap,
+    body.add_signature ?? null,
+  ]);
+  return set.version;
 }
 
 function registerDelete(app: App, ipHmac: IpHmac): void {

@@ -90,7 +90,12 @@ export const commentInput = z
     path: ["suggestion"],
   });
 
-export const visibilityInput = z.strictObject({ visibility: visibilitySchema });
+/** One change to a comment: who sees it, or its words, never both. */
+export const commentChange = z
+  .strictObject({ visibility: visibilitySchema.optional(), body: commentBody.optional() })
+  .refine((change) => (change.visibility === undefined) !== (change.body === undefined), {
+    message: "change who sees the comment, or its words",
+  });
 
 export type AnchorStanding = "current" | "moved" | "text_changed";
 

@@ -45,6 +45,7 @@ export const blueskyManifest = manifestSchema.parse({
   maxProcessingSeconds: 1800,
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
+  dailyCheck: true,
   maxInFlightSeconds: 60,
   readBackGapSeconds: 30,
   maxAttempts: 5,

@@ -25,6 +25,7 @@ const NOTICE_KIND_EVENTS: Readonly<Record<string, string>> = {
   approval_manifest_changed: "approval.manifest_changed",
   approval_withdrawn: "approval.withdrawn",
   approval_no_approver: "approval.no_eligible_approver",
+  client_hold: "post.held_by_client",
   operation_failed: "operation.failed",
   operation_late_evidence: "operation.late_evidence",
   operation_missed: "operation.missed",
@@ -37,6 +38,9 @@ const NOTICE_KIND_EVENTS: Readonly<Record<string, string>> = {
   feed_failing: "feed.failing",
   target_failing: "notification_target.failing",
   webhook_disabled: "webhook.disabled",
+  channel_at_risk: "channel.at_risk",
+  post_published: "post.published_notice",
+  approval_reminder: "approval.reminder",
 };
 
 // The states an operation ends in, and the ones that wait for a person: what an endpoint may hear of an operation.

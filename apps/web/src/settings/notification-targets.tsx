@@ -15,7 +15,7 @@ import { LoadingStatus } from "../ui/loading-status";
 import { LocalizedDateTime } from "../ui/localized";
 import { Select } from "../ui/select";
 import { TextField } from "../ui/text-field";
-import { GROUPS, type Group, type Preferences } from "./notification-data";
+import { GROUPS, type Group, type Preferences, TARGET_GROUPS } from "./notification-data";
 import { useGroupNames } from "./notification-names";
 
 // T-05, the part for Owners and Admins: the team chats of the workspace. The address of a chat is write-only: it is
@@ -55,7 +55,7 @@ function GroupChoices({ value, onChange }: { value: Group[]; onChange: (groups: 
       <Label className="text-sm font-medium">
         <Trans id="settings.notifications.target.groups">Events it receives</Trans>
       </Label>
-      {GROUPS.map((group) => (
+      {TARGET_GROUPS.map((group) => (
         <Checkbox
           key={group}
           value={group}

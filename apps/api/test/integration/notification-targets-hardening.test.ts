@@ -151,6 +151,19 @@ const CLOSED_CAUSES: [string, () => Parameters<typeof egress.answer>[0], string]
   ["a TLS failure", () => failing(new EgressError({ class: "tls", host: HOSTS.slack })), "unreachable"],
 ];
 
+describe("the published group", () => {
+  it("is no group of a team chat: the route and the database both refuse it", async () => {
+    const id = await created("slack");
+    const body = { kind: "slack", name: "Chat slack", event_groups: ["published"] };
+    const answer = await send("PUT", `${TARGETS()}/${id}`, body);
+    const direct = fx.admin((client) =>
+      client.query("UPDATE app.notification_targets SET event_groups = ARRAY['published']"),
+    );
+    await expect(direct).rejects.toMatchObject({ code: "23514" });
+    expect(answer.status).toBe(400);
+  });
+});
+
 describe("renaming a target", () => {
   it("is a replacement: a rotate with no address is refused as one that is not allowed, and nothing changes", async () => {
     const id = await created("slack");

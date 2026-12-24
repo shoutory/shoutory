@@ -199,6 +199,7 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
   in_the_past: "Give a later time with --at.",
   not_partial: "Only a thread that stopped part way can be resumed; see shoutory-cli posts status.",
   post_in_flight: "It is being sent now; look again later with shoutory-cli posts status.",
+  held_by_client: "A client put it on hold. A member releases it in the web app; then try again.",
   media_unavailable: "Upload the file again with shoutory-cli media upload and use the new id.",
   storage_full: "Delete files from the media library, or ask an Admin for more room.",
   too_large: "Use a smaller file.",

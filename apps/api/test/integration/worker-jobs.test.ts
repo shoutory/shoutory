@@ -78,6 +78,7 @@ describe("the scheduled upkeep of the worker role", () => {
       expect(schedules).toEqual([
         { name: "audit_export_sweep", key: "" },
         { name: "audit_head_close", key: "" },
+        { name: "channel_check", key: "" },
         { name: "connect_challenge_poll", key: "" },
         { name: "credential_refresh", key: "" },
         { name: "digest", key: "" },

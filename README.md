@@ -405,7 +405,8 @@ the events delivered and the open streams. On shutdown the process ends every st
 
 ### RSS feeds
 
-A feed's new items become draft posts. Each instance reads at most 10 due feeds a minute, five at a time, so with many
+A feed's new items become draft posts, or go into the queue you choose for it, up to the feed's daily cap; an item that
+cannot be queued stays a draft. Each instance reads at most 10 due feeds a minute, five at a time, so with many
 feeds a read can start later than its interval. A late read is postponed, never lost. A feed address can carry a token, so
 members who cannot edit see it without its query.
 

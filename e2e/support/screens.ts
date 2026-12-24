@@ -213,6 +213,7 @@ const portalCard = {
   decision: null,
   decided_at: null,
   open_comments: 0,
+  held: false,
 };
 const portalView = {
   request_id: PORTAL_REQUEST,
@@ -239,8 +240,20 @@ const portalView = {
       parts: [],
       media: [],
       schedule: { local_due: "2099-06-01T09:00:00", due_tz: "UTC", due_at: "2099-06-01T09:00:00.000Z" },
+      send: null,
     },
   ],
+  can_hold: false,
+  held: false,
+};
+// The same request after the client approved it, where the only thing left is to put it on hold.
+const portalApproved = {
+  ...portalView,
+  state: "approved",
+  can_decide: false,
+  decide_reason: "already_decided",
+  variants: portalView.variants.map((variant) => ({ ...variant, send: "waiting" })),
+  can_hold: true,
 };
 const PORTAL_SHELL = {
   contact_name: "Client One",
@@ -645,7 +658,11 @@ function channelColumns(): string[] {
   );
   const found = /const ANSWER = `([^`]+)`/.exec(source);
   if (!found?.[1]) throw new Error("the columns of a channel answer were not found in the channels route");
-  return found[1].split(",").map((column) => column.trim());
+  // The channel's defaults are a list of their own, set below where a screen shows them.
+  return found[1]
+    .split(",")
+    .map((column) => column.trim())
+    .filter((column) => !column.startsWith("$"));
 }
 
 const channelRows = () =>
@@ -688,12 +705,37 @@ async function fulfilHub(page: Page, workspace: string): Promise<void> {
 // One connected channel the founder may manage, with a fixed end of access.
 const DETAIL_ACTIONS = ["check", "disable", "rename", "disconnect"];
 
+// A signature and a UTM preset, both set on the channel of the detail screen.
+const SIGNATURE_ID = "0190a000-0000-7000-8000-0000000001b1";
+const PRESET_ID = "0190a000-0000-7000-8000-0000000001b2";
+
+async function fulfilDefaults(page: Page, workspace: string): Promise<void> {
+  const base = `**/api/v1/workspaces/${workspace}`;
+  const signature = { id: SIGNATURE_ID, kind: "signature", name: "Events team", body_preview: "Acme" };
+  await page.route(`${base}/snippets?*`, (route) =>
+    route.fulfill(reply({ data: [{ ...signature, version: 1 }], meta: { next_cursor: null } })),
+  );
+  const preset = { id: PRESET_ID, name: "Spring launch", source: "social", medium: "post" };
+  await page.route(`${base}/utm-presets`, (route) =>
+    route.fulfill(reply({ data: { items: [{ ...preset, campaign: "spring", content: null, term: null }] } })),
+  );
+}
+
 async function fulfilDetail(page: Page, workspace: string): Promise<void> {
   const [channel] = channelRows();
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
+  await fulfilDefaults(page, workspace);
   await page.route(`**/api/v1/workspaces/${workspace}/channels/${channel?.id}`, (route) =>
     route.fulfill(
-      reply({ data: { ...channel, token_expires_at: "2026-12-20T09:30:00.000Z", actions: DETAIL_ACTIONS } }),
+      reply({
+        data: {
+          ...channel,
+          token_expires_at: "2026-12-20T09:30:00.000Z",
+          actions: DETAIL_ACTIONS,
+          default_signature_id: SIGNATURE_ID,
+          default_utm_preset_id: PRESET_ID,
+        },
+      }),
     ),
   );
   await page.route(`**/api/v1/workspaces/${workspace}/channels/${channel?.id}/detail`, (route) =>
@@ -718,7 +760,7 @@ async function fulfilDetail(page: Page, workspace: string): Promise<void> {
   await fulfilProviders(page, workspace);
 }
 
-// The image has no notices, so two are shown from fixed answers: a channel one and a post one.
+// The image has no notices, so they are shown from fixed answers: of channels, posts and an approval request.
 async function fulfilNotices(page: Page, workspace: string): Promise<void> {
   const notice = (n: number, kind: string, level: string, vars: object) => ({
     id: `0190a000-0000-7000-8000-0000000004c${n}`,
@@ -732,6 +774,9 @@ async function fulfilNotices(page: Page, workspace: string): Promise<void> {
   const notices = [
     notice(1, "token_expiry", "7d", { name: "Acme Page", days: 7 }),
     notice(2, "needs_human", "escalation_1", { name: "Acme Shop" }),
+    notice(3, "channel_at_risk", "e1", { name: "Acme Page" }),
+    notice(4, "post_published", "d1798000000", { name: "Autumn sale", published: 2, channels: 3 }),
+    notice(5, "approval_reminder", "due", {}),
   ];
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(`**/api/v1/workspaces/${workspace}/notifications*`, (route) =>
@@ -760,6 +805,23 @@ export async function fulfilQueues(page: Page, workspace: string): Promise<void>
     route.fulfill(reply({ data: [QUEUE_ANSWER] })),
   );
   await fulfilHub(page, workspace);
+}
+
+async function fulfilQueued(page: Page, workspace: string): Promise<void> {
+  const base = `**/api/v1/workspaces/${workspace}/queues/${QUEUE_ANSWER.id}`;
+  const post = (n: number, excerpt: string, fixed: "held" | null) => ({
+    post_id: `0190a000-0000-7000-8000-0000000006c${n}`,
+    slot_at: `2031-06-0${n}T00:30:00Z`,
+    excerpt,
+    fixed,
+  });
+  const posts = [post(1, "Launch day is here", null), post(2, "Next week we open the shop", "held")];
+  await page.route(`${base}/posts`, (route) =>
+    route.fulfill(reply({ data: { version: 1, posts, more: false } })),
+  );
+  await page.route(`${base}/free-slots*`, (route) =>
+    route.fulfill(reply({ data: { slots: ["2031-06-03T00:30:00Z"], horizon_days: 60 } })),
+  );
 }
 
 // The import wizard at each of its steps, from fixed answers: one valid row, one with a wrong date form and one with an
@@ -1029,12 +1091,26 @@ const FEED_ANSWER = {
   next_fetch_at: "2026-11-27T11:00:00.000Z",
   version: 1,
   channels: [{ id: "0190a000-0000-7000-8000-0000000007c1", name: "Shop page" }],
+  queue_id: null,
+  daily_cap: 10,
+};
+
+const QUEUED_FEED_ANSWER = {
+  ...FEED_ANSWER,
+  id: "0190a000-0000-7000-8000-0000000007f2",
+  url: "https://shop.example.test/new-arrivals.xml",
+  queue_id: QUEUE_ANSWER.id,
+  daily_cap: 3,
+  last_counts: { created: 5, failed: 0, listed: 12, queued: 3, drafts: { daily_cap: 1, too_long: 1 } },
 };
 
 export async function fulfilFeeds(page: Page, workspace: string): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("shoutory.zone", "UTC"));
   await page.route(`**/api/v1/workspaces/${workspace}/rss-feeds`, (route) =>
-    route.fulfill(reply({ data: { items: [FEED_ANSWER] } })),
+    route.fulfill(reply({ data: { items: [QUEUED_FEED_ANSWER, FEED_ANSWER], approval_policy: true } })),
+  );
+  await page.route(`**/api/v1/workspaces/${workspace}/queues`, (route) =>
+    route.fulfill(reply({ data: [QUEUE_ANSWER] })),
   );
   await fulfilHub(page, workspace);
 }
@@ -1749,7 +1825,26 @@ const ASKED_DRAFT = {
   approval_reviewers: [{ step_no: 1, kind: "portal", min_approvals: 1, role_label: null, names: [] }],
 };
 
-async function fulfilDraft(page: Page, base: string, approval: Record<string, unknown>): Promise<void> {
+const DRAFT_TEXT = "Doors open on Saturday at nine.";
+
+// A saved draft of a channel with a signature, so the channel's tab shows the switch turned on.
+async function fulfilSigned(page: Page, workspace: string): Promise<void> {
+  await fulfilComposer(page, workspace, true);
+  const base = `**/api/v1/workspaces/${workspace}`;
+  const [first, ...rest] = channelRows();
+  const rows = [{ ...first, default_signature: "Acme events team" }, ...rest];
+  await page.route(`${base}/channels?*`, (route) =>
+    route.fulfill(reply({ data: rows, meta: { next_cursor: null, actions: [] } })),
+  );
+  await fulfilDraft(page, base, {}, `${DRAFT_TEXT}\n\nAcme events team`);
+}
+
+async function fulfilDraft(
+  page: Page,
+  base: string,
+  approval: Record<string, unknown>,
+  text = DRAFT_TEXT,
+): Promise<void> {
   await page.route(`${base}/posts/${DRAFT_ID}`, (route) =>
     route.fulfill(
       reply({
@@ -1762,7 +1857,7 @@ async function fulfilDraft(page: Page, base: string, approval: Record<string, un
               channel_id: CHANNEL_CARDS[0]?.id,
               locale: null,
               post_type: "text",
-              text: "Doors open on Saturday at nine.",
+              text,
               parts: [],
               settings: {},
               media: [],
@@ -2285,6 +2380,19 @@ export const SCREENS: readonly Screen[] = [
     },
   },
   {
+    // Two posts chosen: the bar that moves, labels and deletes them.
+    id: "posts-chosen",
+    pattern: "/w/:ws/posts",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilPosts(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/posts`)(page, context);
+      await page.getByTestId("post-choose").nth(0).click();
+      await page.getByTestId("post-choose").nth(1).click();
+      await page.getByTestId("bulk-bar").scrollIntoViewIfNeeded();
+    },
+  },
+  {
     id: "composer-new",
     pattern: "/w/:ws/posts/new",
     audience: "founder",
@@ -2300,6 +2408,17 @@ export const SCREENS: readonly Screen[] = [
     open: async (page, context) => {
       await fulfilComposer(page, context.workspace, true);
       await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+    },
+  },
+  {
+    id: "composer-signed",
+    pattern: "/w/:ws/posts/:postId/edit",
+    audience: "founder",
+    open: async (page, context) => {
+      await fulfilSigned(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/posts/${DRAFT_ID}/edit`)(page, context);
+      await page.getByTestId("tab-channel").click();
+      await page.getByTestId("variant-layer").scrollIntoViewIfNeeded();
     },
   },
   {
@@ -2365,6 +2484,20 @@ export const SCREENS: readonly Screen[] = [
       await page.clock.setFixedTime(FIXED_NOW);
       await fulfilQueues(page, context.workspace);
       await visit((c) => `/w/${c.workspace}/queues`)(page, context);
+    },
+  },
+  {
+    // The coming posts of a queue, in the order they can be changed.
+    id: "queues-arranged",
+    pattern: "/w/:ws/queues",
+    audience: "founder",
+    open: async (page, context) => {
+      await page.clock.setFixedTime(FIXED_NOW);
+      await fulfilQueues(page, context.workspace);
+      await fulfilQueued(page, context.workspace);
+      await visit((c) => `/w/${c.workspace}/queues`)(page, context);
+      await page.getByTestId("queue-arrange").click();
+      await page.getByTestId("queue-post").first().scrollIntoViewIfNeeded();
     },
   },
   ...(["upload", "review", "done"] as const).map(
@@ -2596,6 +2729,23 @@ export async function openErrorPage(page: Page, error: ErrorPage): Promise<void>
 
 const dialog = async (page: Page) => page.getByRole("dialog").waitFor();
 
+const ownComment = {
+  id: "0190a000-0000-7000-8000-0000000000e1",
+  version_id: "0190a000-0000-7000-8000-0000000000e2",
+  anchor: null,
+  anchor_state: null,
+  author_kind: "member",
+  visibility: "team",
+  can_change_visibility: true,
+  can_edit: true,
+  can_delete: true,
+  body: "Use the second photo",
+  suggestion: null,
+  applied_version_id: null,
+  resolved_at: null,
+  created_at: "2026-11-27T10:00:00.000Z",
+};
+
 const selectAllFiles = async (page: Page) => {
   await page.getByTestId("tile-select").first().click();
   await page.keyboard.press("ControlOrMeta+A");
@@ -2615,6 +2765,16 @@ export const DIALOGS: readonly Dialog[] = [
   requestDialog("approval-reject", "approval-reject", "approval.reject.title"),
   requestDialog("approval-changes", "approval-request-changes", "approval.changes.title"),
   requestDialog("approval-undo", "approval-undo", "approval.undo.title"),
+  {
+    id: "queue-slot",
+    screen: "queues-arranged",
+    titleId: "queues.slot.title",
+    open: async (page) => {
+      await page.getByTestId("queue-post-move").first().click();
+      await page.getByTestId("queue-move-slot").click();
+      await dialog(page);
+    },
+  },
   {
     id: "notification-target-add",
     screen: "notification-settings",
@@ -2689,6 +2849,34 @@ export const DIALOGS: readonly Dialog[] = [
     titleId: "comments.new.title",
     open: async (page) => {
       await page.getByTestId("comment-whole-post").click();
+      await dialog(page);
+    },
+  },
+  {
+    id: "comment-delete",
+    screen: "post-detail",
+    titleId: "comments.delete.title",
+    role: "alertdialog",
+    open: async (page, context) => {
+      const comments = `**/api/v1/workspaces/${context.workspace}/posts/${DETAIL_POST}/comments*`;
+      await page.route(comments, (route) =>
+        route.fulfill(reply({ data: [ownComment], meta: { next_cursor: null } })),
+      );
+      await page.reload();
+      await page.getByTestId("comment-delete").click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  {
+    id: "portal-hold",
+    screen: "portal-request",
+    titleId: "portal.hold.start",
+    open: async (page) => {
+      await page.route(`**/api/portal/review/${PORTAL_REQUEST}`, (route) =>
+        route.fulfill({ json: { data: portalApproved } }),
+      );
+      await page.reload();
+      await page.getByTestId("portal-hold").click();
       await dialog(page);
     },
   },

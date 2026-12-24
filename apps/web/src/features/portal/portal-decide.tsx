@@ -13,7 +13,37 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const MAX_NAME = 200;
 const MAX_EMAIL = 320;
 
-/** Why a decision or an undo was refused, in the words of a client; the answer of the server decides, never the page. */
+/** Why a hold was refused, when no channel could be held. */
+function holdRefusal(reason: unknown): { what: ReactNode; meaning: ReactNode } | null {
+  if (reason === "already_being_sent")
+    return {
+      what: <Trans id="portal.refused.being_sent.what">This post is already being sent</Trans>,
+      meaning: (
+        <Trans id="portal.refused.being_sent.meaning">
+          It can no longer be held. Contact your agency. Your note was not saved.
+        </Trans>
+      ),
+    };
+  if (reason === "already_on_hold")
+    return {
+      what: <Trans id="portal.refused.on_hold.what">This post is already on hold</Trans>,
+      meaning: (
+        <Trans id="portal.refused.on_hold.meaning">Nothing was changed. Your note was not saved.</Trans>
+      ),
+    };
+  if (reason === "not_waiting")
+    return {
+      what: <Trans id="portal.refused.not_waiting.what">This post is not waiting to be sent</Trans>,
+      meaning: (
+        <Trans id="portal.refused.not_waiting.meaning">
+          There is nothing to hold. Your note was not saved.
+        </Trans>
+      ),
+    };
+  return null;
+}
+
+/** Why a decision, an undo or a hold was refused, in the words of a client; the answer of the server decides, never the page. */
 export function refusalCopy(error: ApiError): { what: ReactNode; meaning: ReactNode } {
   const reason = error.details?.reason;
   if (error.code === "too_many_requests")
@@ -32,6 +62,8 @@ export function refusalCopy(error: ApiError): { what: ReactNode; meaning: ReactN
         </Trans>
       ),
     };
+  const hold = holdRefusal(reason);
+  if (hold) return hold;
   if (reason === "undo_window_closed" || reason === "grant_consumed")
     return {
       what: <Trans id="portal.refused.undo_closed.what">Your approval can no longer be taken back</Trans>,

@@ -73,7 +73,7 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'comment_apply', true);
   SELECT c.* INTO cm FROM app.content_comments AS c WHERE c.workspace_id = p_ws AND c.id = p_comment FOR UPDATE;
   IF NOT FOUND OR cm.suggestion IS NULL OR cm.anchor IS NULL OR cm.applied_version_id IS NOT NULL
-     OR cm.resolved_at IS NOT NULL THEN
+     OR cm.resolved_at IS NOT NULL OR cm.deleted_at IS NOT NULL THEN
     RAISE EXCEPTION 'comment: not_open_suggestion' USING ERRCODE = 'SH409';
   END IF;
   IF live IS DISTINCT FROM p_expected THEN
@@ -996,6 +996,28 @@ $$;
 
 ALTER FUNCTION app.approval_lock_open(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
 
+-- The same for a change that moves many posts: every open request of all of them is locked in one statement, by id,
+-- so that two such changes cannot hold each other.
+CREATE FUNCTION app.approval_lock_open_all(p_ws uuid, p_posts uuid[]) RETURNS uuid[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  ids uuid[];
+BEGIN
+  PERFORM set_config('app.job_purpose', 'approval_core', true);
+  PERFORM 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active FOR SHARE;
+  ids := ARRAY(SELECT r.id FROM app.approval_requests AS r
+    WHERE r.workspace_id = p_ws AND r.post_id = ANY (p_posts) AND r.state = 'open' ORDER BY r.id);
+  PERFORM 1 FROM app.approval_requests AS r WHERE r.workspace_id = p_ws AND r.id = ANY (ids) ORDER BY r.id FOR UPDATE;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN ids;
+END
+$$;
+
+ALTER FUNCTION app.approval_lock_open_all(p_ws uuid, p_posts uuid[]) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.approval_lock_policy(p_ws uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -1678,7 +1700,8 @@ BEGIN
   END IF;
   FOR r IN
     UPDATE app.approval_requests AS x SET state = 'withdrawn', closed_reason = p_reason, updated_at = clock_timestamp()
-      WHERE x.workspace_id = p_ws AND x.id = ANY (p_locked) AND x.state = 'open' AND (p_kind IS NULL OR x.kind = p_kind)
+      WHERE x.workspace_id = p_ws AND x.post_id = p_post AND x.id = ANY (p_locked) AND x.state = 'open'
+        AND (p_kind IS NULL OR x.kind = p_kind)
       RETURNING x.id, x.kind
   LOOP
     ended := ended || r.id;
@@ -1977,7 +2000,9 @@ BEGIN
   PERFORM 1 FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.post_id = p_post AND f.id = p_version
     FOR NO KEY UPDATE;
   IF (SELECT count(*) FROM app.content_comments AS k
-        WHERE k.workspace_id = p_ws AND k.post_id = p_post AND k.version_id = p_version) >= 200 THEN
+        WHERE k.workspace_id = p_ws AND k.post_id = p_post AND k.version_id = p_version AND k.deleted_at IS NULL
+          AND k.author_kind <> 'share'
+      ) >= 200 THEN
     RAISE EXCEPTION 'comment: comment_cap' USING ERRCODE = '53400';
   END IF;
   INSERT INTO app.content_comments (id, workspace_id, post_id, version_id, anchor, visibility, author_kind, author_id,
@@ -2003,7 +2028,8 @@ BEGIN
      OR app.tenancy_rank(p_ws, caller) < 1 THEN
     RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
   END IF;
-  PERFORM 1 FROM app.content_comments AS c WHERE c.workspace_id = p_ws AND c.id = p_comment FOR UPDATE;
+  PERFORM 1 FROM app.content_comments AS c
+    WHERE c.workspace_id = p_ws AND c.id = p_comment AND c.deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
   END IF;
@@ -2015,6 +2041,74 @@ END
 $$;
 
 ALTER FUNCTION app.comment_resolve(p_ws uuid, p_comment uuid, p_resolved boolean) OWNER TO shoutory_definer;
+
+-- Only the member who wrote a comment rewrites it.
+CREATE FUNCTION app.comment_edit(p_ws uuid, p_comment uuid, p_body text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  stored record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'comment_edit', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
+     OR app.tenancy_rank(p_ws, caller) < 1 THEN
+    RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
+  END IF;
+  IF p_body IS NULL OR char_length(p_body) NOT BETWEEN 1 AND 2000 THEN
+    RAISE EXCEPTION 'comment: invalid body' USING ERRCODE = '22023';
+  END IF;
+  SELECT c.author_kind, c.author_id INTO stored FROM app.content_comments AS c
+    WHERE c.workspace_id = p_ws AND c.id = p_comment AND c.deleted_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
+  ELSIF stored.author_kind <> 'member' OR stored.author_id <> caller THEN
+    RAISE EXCEPTION 'comment: not_author' USING ERRCODE = 'SH403';
+  END IF;
+  -- Saving the same words is no edit, so nothing is marked.
+  UPDATE app.content_comments AS c SET body = p_body, edited_at = clock_timestamp()
+    WHERE c.workspace_id = p_ws AND c.id = p_comment AND c.body IS DISTINCT FROM p_body;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.comment_edit(p_ws uuid, p_comment uuid, p_body text) OWNER TO shoutory_definer;
+
+-- A member deletes their own comment; whoever manages share links deletes a visitor's. The words go and the row stays.
+CREATE FUNCTION app.comment_delete(p_ws uuid, p_comment uuid, p_request_id text, p_ip bytea) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+  stored record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'comment_delete', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR NOT (p_ws = ANY (app.ws_ids()))
+     OR app.tenancy_rank(p_ws, caller) < 1 THEN
+    RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT c.post_id, c.author_kind, c.author_id INTO stored FROM app.content_comments AS c
+    WHERE c.workspace_id = p_ws AND c.id = p_comment AND c.deleted_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
+  ELSIF NOT (stored.author_kind = 'member' AND stored.author_id = caller)
+     AND NOT (stored.author_kind = 'share' AND app.has_permission(p_ws, caller, 'share.manage')) THEN
+    RAISE EXCEPTION 'comment: not_author' USING ERRCODE = 'SH403';
+  END IF;
+  UPDATE app.content_comments AS c
+    SET body = '', suggestion = NULL, author_name = NULL, deleted_at = clock_timestamp()
+    WHERE c.workspace_id = p_ws AND c.id = p_comment;
+  PERFORM app.audit_insert('comment.deleted', 'comment', p_comment::text, p_request_id, p_ip,
+    jsonb_build_object('post_id', stored.post_id, 'comment_id', p_comment));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.comment_delete(p_ws uuid, p_comment uuid, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.comment_set_visibility(p_ws uuid, p_comment uuid, p_visibility text, p_request_id text, p_ip bytea) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2033,7 +2127,8 @@ BEGIN
   IF p_visibility IS NULL THEN
     RAISE EXCEPTION 'comment: visibility required' USING ERRCODE = '22023';
   END IF;
-  SELECT c.* INTO stored FROM app.content_comments AS c WHERE c.workspace_id = p_ws AND c.id = p_comment FOR UPDATE;
+  SELECT c.* INTO stored FROM app.content_comments AS c
+    WHERE c.workspace_id = p_ws AND c.id = p_comment AND c.deleted_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'comment: refused' USING ERRCODE = '42501';
   ELSIF NOT (stored.author_kind = 'member' AND stored.author_id = caller)
@@ -2291,7 +2386,9 @@ BEGIN
   PERFORM 1 FROM app.post_versions AS f WHERE f.workspace_id = p_ws AND f.post_id = p_post AND f.id = p_version
     FOR NO KEY UPDATE;
   IF (SELECT count(*) FROM app.content_comments AS k
-        WHERE k.workspace_id = p_ws AND k.post_id = p_post AND k.version_id = p_version) >= 200 THEN
+        WHERE k.workspace_id = p_ws AND k.post_id = p_post AND k.version_id = p_version AND k.deleted_at IS NULL
+          AND k.author_kind <> 'share'
+      ) >= 200 THEN
     RAISE EXCEPTION 'portal: comment_cap' USING ERRCODE = '53400';
   END IF;
   INSERT INTO app.content_comments (id, workspace_id, post_id, version_id, anchor, visibility, author_kind, author_id,
@@ -2307,7 +2404,7 @@ $$;
 
 ALTER FUNCTION app.portal_comment(p_ws uuid, p_post uuid, p_version uuid, p_anchor jsonb, p_body text, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.portal_comments(p_ws uuid, p_post uuid, p_version uuid, p_after uuid, p_limit integer) RETURNS TABLE(id uuid, body text, anchor jsonb, resolved boolean, created_at timestamp with time zone, mine boolean, from_team boolean)
+CREATE FUNCTION app.portal_comments(p_ws uuid, p_post uuid, p_version uuid, p_after uuid, p_limit integer) RETURNS TABLE(id uuid, body text, anchor jsonb, resolved boolean, created_at timestamp with time zone, mine boolean, from_team boolean, edited boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -2328,9 +2425,10 @@ BEGIN
   END IF;
   RETURN QUERY
     SELECT k.id, k.body, k.anchor, k.resolved_at IS NOT NULL, k.created_at,
-        k.author_kind = 'portal', k.author_kind = 'member'
+        k.author_kind = 'portal', k.author_kind = 'member', k.edited_at IS NOT NULL
       FROM app.content_comments AS k
       WHERE k.workspace_id = p_ws AND k.post_id = p_post AND k.version_id = p_version AND k.visibility = 'client'
+        AND k.deleted_at IS NULL
         AND (k.author_kind = 'member' OR (k.author_kind = 'portal' AND k.author_id = contact))
         AND (p_after IS NULL OR (k.created_at, k.id) > (SELECT c.created_at, c.id FROM app.content_comments AS c
           WHERE c.workspace_id = p_ws AND c.post_id = p_post AND c.version_id = p_version AND c.id = p_after))
@@ -2459,7 +2557,7 @@ BEGIN
   END IF;
   SELECT EXISTS (SELECT 1 FROM app.content_comments AS k
       WHERE k.workspace_id = p_ws AND k.post_id = p_post AND k.version_id = p_version AND k.visibility = 'client'
-        AND k.resolved_at IS NULL
+        AND k.resolved_at IS NULL AND k.deleted_at IS NULL
         AND (k.author_kind = 'member' OR (k.author_kind = 'portal' AND k.author_id = contact))) INTO found;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN found;
@@ -2467,6 +2565,132 @@ END
 $$;
 
 ALTER FUNCTION app.portal_has_open_comment(p_ws uuid, p_post uuid, p_version uuid) OWNER TO shoutory_definer;
+
+-- What a hold would answer for a variant: the one reading that the hold, the review page and the list of approved
+-- posts that have not gone out all use. It reads with the caller's rights.
+CREATE FUNCTION app.portal_send_answer(p_ws uuid, p_variant uuid) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE
+      WHEN v.held_at IS NOT NULL THEN 'already_on_hold'
+      WHEN live.state = 'needs_human' AND live.effect = 'none' THEN 'not_waiting'
+      WHEN live.state IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect') AND live.effect = 'none'
+        AND live.part_index = 0 THEN 'held'
+      WHEN live.state IS NOT NULL OR v.schedule_state = 'in_progress' THEN 'already_being_sent'
+      WHEN v.schedule_state IN ('scheduled', 'needs_approval') THEN 'held'
+      ELSE 'not_waiting' END
+    FROM app.post_variants AS v
+    LEFT JOIN LATERAL (SELECT o.state, o.effect, o.part_index FROM app.operations AS o
+      WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id AND o.kind = 'publish'
+        AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')
+      ORDER BY o.part_index DESC LIMIT 1) AS live ON true
+    WHERE v.workspace_id = p_ws AND v.id = p_variant
+$$;
+
+ALTER FUNCTION app.portal_send_answer(p_ws uuid, p_variant uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.portal_hold(p_ws uuid, p_request uuid, p_note text, p_request_id text, p_ip bytea) RETURNS TABLE(variant_id uuid, answer text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  mine constant uuid := app.portal_grant_id();
+  note constant text := nullif(btrim(p_note), '');
+  contact uuid;
+  req record;
+  r record;
+  org uuid;
+  ids uuid[];
+  answers text[];
+  held uuid[];
+  cancelled uuid[] := '{}';
+BEGIN
+  PERFORM set_config('app.job_purpose', 'portal_session', true);
+  contact := app.portal_lock_grant(p_ws);
+  IF p_request IS NULL OR note IS NULL OR char_length(note) > 2000 OR p_request_id IS NULL
+     OR octet_length(p_ip) IS DISTINCT FROM 32 THEN
+    RAISE EXCEPTION 'portal: invalid hold' USING ERRCODE = '22023';
+  END IF;
+  PERFORM set_config('app.job_purpose', 'portal_hold', true);
+  SELECT x.post_id, x.version_id, x.cycle, x.variant_fingerprints INTO req FROM app.approval_requests AS x
+    WHERE x.workspace_id = p_ws AND x.id = p_request AND x.kind IN ('publish', 'budget');
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM app.client_review_items AS i
+      WHERE i.workspace_id = p_ws AND i.grant_id = mine AND i.post_id = req.post_id
+        AND i.version_id = req.version_id AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp())
+    OR NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d
+      WHERE d.workspace_id = p_ws AND d.request_id = p_request AND d.cycle = req.cycle
+        AND d.decider_kind = 'portal' AND d.decider_id = contact AND d.decision = 'approve') THEN
+    RAISE EXCEPTION 'portal: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = req.post_id AND p.deleted_at IS NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: not_waiting' USING ERRCODE = 'SH409';
+  END IF;
+  SELECT coalesce(array_agg(l.id), '{}') INTO ids FROM (SELECT v.id FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = req.post_id AND jsonb_exists(req.variant_fingerprints, v.id::text)
+      AND (v.frozen_version_id IS NULL OR v.frozen_version_id = req.version_id)
+    ORDER BY v.id FOR NO KEY UPDATE) AS l;
+  -- A claim in progress holds its row, so the states read after this are the ones the claim left.
+  PERFORM 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (ids) AND o.kind = 'publish'
+    ORDER BY o.id FOR UPDATE;
+  SELECT array_agg(a.id ORDER BY a.id), array_agg(app.portal_send_answer(p_ws, a.id) ORDER BY a.id)
+    INTO ids, answers
+    FROM unnest(ids) AS a (id);
+  IF NOT coalesce('held' = ANY (answers), false) THEN
+    RAISE EXCEPTION 'post: %', CASE WHEN 'already_being_sent' = ANY (answers) THEN 'already_being_sent'
+      WHEN 'already_on_hold' = ANY (answers) THEN 'already_on_hold' ELSE 'not_waiting' END USING ERRCODE = 'SH409';
+  END IF;
+  held := ARRAY(SELECT u.id FROM unnest(ids, answers) AS u (id, said) WHERE u.said = 'held');
+  INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
+    VALUES (p_ws, req.post_id, req.version_id, 'client', 'portal', contact, note);
+  UPDATE app.post_variants AS v SET held_at = clock_timestamp(), held_by_contact = contact,
+      updated_at = clock_timestamp()
+    WHERE v.workspace_id = p_ws AND v.id = ANY (held);
+  FOR r IN SELECT o.id AS oid, o.state AS was, o.variant_id AS vid FROM app.operations AS o
+      WHERE o.workspace_id = p_ws AND o.variant_id = ANY (held) AND o.kind = 'publish'
+        AND o.state IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect') ORDER BY o.id
+  LOOP
+    UPDATE app.operations AS o SET state = 'cancelled', last_actor = 'U', reason_code = NULL, blocked_since = NULL,
+        lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
+        poll_deadline = NULL
+      WHERE o.workspace_id = p_ws AND o.id = r.oid AND o.state = r.was AND o.effect = 'none';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'portal_hold: an operation changed under its lock';
+    END IF;
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (p_ws, 'operation.cancelled', jsonb_build_object('operation_id', r.oid, 'from', r.was, 'to', 'cancelled'));
+    cancelled := cancelled || r.vid;
+  END LOOP;
+  IF cardinality(cancelled) > 0 THEN
+    -- The rollup of a cancelled send leaves a draft; a held post is still scheduled.
+    UPDATE app.post_variants AS v SET schedule_state = 'scheduled', admit_skip_until = NULL,
+        updated_at = clock_timestamp()
+      WHERE v.workspace_id = p_ws AND v.id = ANY (cancelled);
+    UPDATE app.posts AS p SET
+        status = CASE WHEN p.status = 'archived' THEN p.status
+          WHEN EXISTS (SELECT 1 FROM app.post_variants AS s WHERE s.workspace_id = p_ws AND s.post_id = p.id
+            AND s.schedule_state = 'held') THEN 'needs_attention' ELSE 'scheduled' END,
+        targets_total = (SELECT count(*) FROM app.post_variants AS s WHERE s.workspace_id = p_ws AND s.post_id = p.id
+          AND s.schedule_state <> 'draft'),
+        updated_at = clock_timestamp()
+      WHERE p.workspace_id = p_ws AND p.id = req.post_id;
+    PERFORM app.agent_budget_sync(p_ws, req.post_id);
+    PERFORM set_config('app.job_purpose', 'portal_hold', true);
+  END IF;
+  INSERT INTO app.outbox (workspace_id, type, payload)
+    VALUES (p_ws, 'post.held_by_client', jsonb_build_object('post_id', req.post_id));
+  SELECT w.organization_id INTO org FROM app.workspaces AS w WHERE w.id = p_ws;
+  PERFORM app.audit_append(p_ws, org, 'portal', contact::text, 'post.held', 'post', req.post_id::text, p_request_id,
+    p_ip, jsonb_build_object('version_id', req.version_id, 'variant_ids', to_jsonb(held), 'portal_grant_id', mine));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN QUERY SELECT u.id, u.said FROM unnest(ids, answers) AS u (id, said);
+END
+$$;
+
+ALTER FUNCTION app.portal_hold(p_ws uuid, p_request uuid, p_note text, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
 RESET ROLE;
 CREATE FUNCTION app.portal_link_kind() RETURNS text
@@ -2664,7 +2888,7 @@ $$;
 
 ALTER FUNCTION app.portal_request_new_link(p_token bytea, p_new_hash bytea, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb) RETURNS TABLE(request_id uuid, post_id uuid, version_id uuid, kind text, due_at timestamp with time zone, preview text, channels jsonb, thumb_media_id uuid, decision text, decided_at timestamp with time zone, open_comments integer)
+CREATE FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb, p_unsent boolean DEFAULT false) RETURNS TABLE(request_id uuid, post_id uuid, version_id uuid, kind text, due_at timestamp with time zone, preview text, channels jsonb, thumb_media_id uuid, decision text, decided_at timestamp with time zone, open_comments integer, held boolean)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $_$
@@ -2694,9 +2918,13 @@ BEGIN
         s.decision, s.decided_at,
         (SELECT count(*)::integer FROM app.content_comments AS k WHERE k.workspace_id = p_ws
           AND k.post_id = s.post_id AND k.version_id = s.version_id AND k.visibility = 'client'
-          AND k.resolved_at IS NULL AND (k.author_kind = 'member' OR (k.author_kind = 'portal' AND k.author_id = contact)))
+          AND k.resolved_at IS NULL AND k.deleted_at IS NULL
+          AND (k.author_kind = 'member' OR (k.author_kind = 'portal' AND k.author_id = contact))),
+        EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = s.post_id
+          AND v.held_at IS NOT NULL AND jsonb_exists(s.variant_fingerprints, v.id::text))
       FROM (
-        SELECT x.*, last.decision, last.created_at AS decided_at
+        SELECT x.*, CASE WHEN p_unsent THEN 'approve' ELSE last.decision END AS decision,
+            CASE WHEN p_unsent THEN NULL ELSE last.created_at END AS decided_at
           FROM app.approval_requests AS x
           LEFT JOIN LATERAL (SELECT d.decision, d.created_at FROM app.approval_decisions AS d
             WHERE d.workspace_id = p_ws AND d.request_id = x.id AND d.cycle = x.cycle AND d.portal_grant_id = mine
@@ -2705,7 +2933,28 @@ BEGIN
           WHERE x.workspace_id = p_ws AND (after_id IS NULL OR x.id > after_id)
             AND EXISTS (SELECT 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = x.post_id
               AND p.deleted_at IS NULL)
-            AND CASE WHEN p_decided THEN last.decision IS NOT NULL
+            AND CASE WHEN p_unsent THEN x.kind IN ('publish', 'budget')
+                AND EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
+                  AND d.request_id = x.id AND d.cycle = x.cycle AND d.decider_kind = 'portal' AND d.decider_id = contact
+                  AND d.decision = 'approve')
+                AND EXISTS (SELECT 1 FROM app.client_review_items AS i
+                  WHERE i.workspace_id = p_ws AND i.grant_id = mine AND i.post_id = x.post_id
+                    AND i.version_id = x.version_id AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp())
+                -- A channel is still to go out, or is on hold; a later version has not taken it over.
+                AND EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = x.post_id
+                  AND jsonb_exists(x.variant_fingerprints, v.id::text)
+                  AND (v.frozen_version_id IS NULL OR v.frozen_version_id = x.version_id)
+                  AND app.portal_send_answer(p_ws, v.id) IN ('held', 'already_on_hold'))
+                -- One card for a post: the newest request of it that this contact approved and this link shows.
+                AND NOT EXISTS (SELECT 1 FROM app.approval_requests AS n WHERE n.workspace_id = p_ws
+                  AND n.post_id = x.post_id AND (n.created_at, n.id) > (x.created_at, x.id)
+                  AND EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
+                    AND d.request_id = n.id AND d.cycle = n.cycle AND d.decider_kind = 'portal'
+                    AND d.decider_id = contact AND d.decision = 'approve')
+                  AND EXISTS (SELECT 1 FROM app.client_review_items AS i
+                    WHERE i.workspace_id = p_ws AND i.grant_id = mine AND i.post_id = n.post_id
+                      AND i.version_id = n.version_id AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()))
+              WHEN p_decided THEN last.decision IS NOT NULL
               ELSE last.decision IS NULL AND x.state = 'open'
                 AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = p_ws
                   AND d.request_id = x.id AND d.step_no = x.current_step AND d.cycle = x.cycle
@@ -2725,7 +2974,7 @@ BEGIN
 END
 $_$;
 
-ALTER FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb) OWNER TO shoutory_definer;
+ALTER FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb, p_unsent boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.portal_review_view(p_ws uuid, p_request uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2751,6 +3000,8 @@ DECLARE
   copies jsonb;
   mine_decisions jsonb;
   due timestamptz;
+  approver boolean;
+  sends jsonb := '{}';
 BEGIN
   PERFORM set_config('app.job_purpose', 'portal_session', true);
   contact := app.portal_lock_grant(p_ws);
@@ -2795,8 +3046,20 @@ BEGIN
       'decided_at', d.created_at, 'claimed_name', i.claimed_name) ORDER BY d.created_at, d.id), '[]'::jsonb)
     INTO mine_decisions FROM app.approval_decisions AS d
     LEFT JOIN app.portal_contact_identities AS i ON i.workspace_id = d.workspace_id AND i.id = d.claimed_identity_id
-    WHERE d.workspace_id = p_ws AND d.request_id = req.id AND d.cycle = req.cycle AND d.portal_grant_id = mine
+    -- A renewed link also shows the approval the contact gave under the link before it; only this link can undo one.
+    WHERE d.workspace_id = p_ws AND d.request_id = req.id AND d.cycle = req.cycle
+      AND (d.portal_grant_id = mine
+        OR (d.decider_kind = 'portal' AND d.decider_id = contact AND d.decision = 'approve'))
       AND d.decision IN ('approve', 'request_changes');
+  approver := req.kind IN ('publish', 'budget') AND EXISTS (SELECT 1 FROM app.approval_decisions AS d
+    WHERE d.workspace_id = p_ws AND d.request_id = req.id AND d.cycle = req.cycle AND d.decider_kind = 'portal'
+      AND d.decider_id = contact AND d.decision = 'approve');
+  IF approver THEN
+    SELECT coalesce(jsonb_object_agg(v.id::text, app.portal_send_answer(p_ws, v.id)), '{}') INTO sends
+      FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.post_id = req.post_id AND jsonb_exists(req.variant_fingerprints, v.id::text)
+        AND (v.frozen_version_id IS NULL OR v.frozen_version_id = req.version_id);
+  END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('variant_id', v.id, 'channel_id', v.channel_id, 'locale', v.locale,
       'post_type', v.post_type, 'local_due', to_char(v.local_due, 'YYYY-MM-DD"T"HH24:MI:SS'), 'due_tz', v.due_tz,
       'due_at', v.due_at) ORDER BY v.id), '[]'::jsonb), min(v.due_at)
@@ -2816,7 +3079,9 @@ BEGIN
     'cycle', req.cycle, 'stale', is_stale,
     'replaced', (req.state = 'withdrawn' AND req.closed_reason = 'superseded_by_new_version') OR followed,
     'can_decide', reason IS NULL, 'decide_reason', reason, 'undo_until', undo, 'decisions', mine_decisions,
-    'due_at', due, 'targets', targets, 'channels', channel_facts, 'snapshot', snap);
+    'due_at', due, 'targets', targets, 'channels', channel_facts, 'snapshot', snap, 'sends', sends,
+    'can_hold', EXISTS (SELECT 1 FROM jsonb_each_text(sends) AS e WHERE e.value = 'held'),
+    'held', EXISTS (SELECT 1 FROM jsonb_each_text(sends) AS e WHERE e.value = 'already_on_hold'));
 END
 $$;
 
@@ -2911,6 +3176,21 @@ BEGIN
               AND e -> 'contacts' @> to_jsonb(p_contact::text))
       ON CONFLICT DO NOTHING;
   END IF;
+  -- Posts this contact approved and that have not gone out come along, so that they can still be held.
+  INSERT INTO app.client_review_items (workspace_id, grant_id, post_id, version_id, expires_at)
+    SELECT r.workspace_id, made, r.post_id, r.version_id, p_expires
+      FROM app.approval_decisions AS d
+      JOIN app.approval_requests AS r ON r.workspace_id = d.workspace_id AND r.id = d.request_id AND r.cycle = d.cycle
+      JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id AND p.deleted_at IS NULL
+      WHERE d.workspace_id = p_ws AND d.decider_kind = 'portal' AND d.decider_id = p_contact AND d.decision = 'approve'
+        AND r.kind IN ('publish', 'budget')
+        AND NOT EXISTS (SELECT 1 FROM app.approval_requests AS later
+          WHERE later.workspace_id = r.workspace_id AND later.post_id = r.post_id AND later.kind IN ('publish', 'budget')
+            AND (later.created_at, later.id) > (r.created_at, r.id))
+        AND EXISTS (SELECT 1 FROM app.post_variants AS v
+          WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.frozen_version_id = r.version_id
+            AND v.published_at IS NULL AND v.schedule_state <> 'settled')
+    ON CONFLICT DO NOTHING;
   RETURN made;
 END
 $$;
@@ -3468,7 +3748,8 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'share: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT l.comment_at, l.expires_at INTO link FROM app.share_links AS l WHERE l.workspace_id = p_ws AND l.id = mine;
+  SELECT l.comment_window_at, l.comment_count, l.comment_total, l.expires_at INTO link FROM app.share_links AS l
+    WHERE l.workspace_id = p_ws AND l.id = mine;
   SELECT coalesce(jsonb_agg(jsonb_build_object('channel_id', c.id, 'locale', t.e ->> 'locale',
       'post_type', t.e ->> 'post_type', 'local_due', to_char(s.local_due, 'YYYY-MM-DD"T"HH24:MI:SS'),
       'due_tz', s.due_tz, 'due_at', s.due_at) ORDER BY t.pos), '[]'::jsonb) INTO targets
@@ -3487,13 +3768,16 @@ BEGIN
       AND d.profile = f.k ->> 'value' AND d.state = 'ready';
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
   RETURN jsonb_build_object('snapshot', item.snapshot, 'targets', targets, 'channels', channel_facts,
-    'ready_copies', copies, 'can_comment', link.comment_at IS NULL, 'expires_at', link.expires_at);
+    'ready_copies', copies,
+    'can_comment', link.comment_total < 200
+      AND (link.comment_count < 20 OR link.comment_window_at <= clock_timestamp() - interval '1 hour'),
+    'expires_at', link.expires_at);
 END
 $$;
 
 ALTER FUNCTION app.share_preview(p_ws uuid) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_request_id text, p_ip bytea) RETURNS uuid
+CREATE FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_name text, p_request_id text, p_ip bytea) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -3502,6 +3786,7 @@ DECLARE
   mine constant uuid := app.portal_grant_id();
   made constant uuid := uuidv7();
   note constant text := nullif(btrim(p_body), '');
+  typed constant text := nullif(btrim(p_name), '');
   item record;
   org uuid;
 BEGIN
@@ -3510,15 +3795,23 @@ BEGIN
      OR mine IS NULL OR p_ws IS NULL OR NOT (p_ws = ANY (app.ws_ids())) THEN
     RAISE EXCEPTION 'share: refused' USING ERRCODE = '42501';
   END IF;
-  IF note IS NULL OR char_length(note) > 2000 OR p_ip IS NULL OR octet_length(p_ip) <> 32 OR p_request_id IS NULL
-     OR char_length(p_request_id) NOT BETWEEN 1 AND 128 THEN
+  IF note IS NULL OR char_length(note) > 2000 OR typed IS NULL OR char_length(typed) > 80 OR p_ip IS NULL
+     OR octet_length(p_ip) <> 32 OR p_request_id IS NULL OR char_length(p_request_id) NOT BETWEEN 1 AND 128 THEN
     RAISE EXCEPTION 'share: invalid comment' USING ERRCODE = '22023';
   END IF;
-  UPDATE app.share_links AS l SET comment_at = clock_timestamp()
+  -- Twenty in an hour and two hundred in its life for one link. The update holds the link row, so two at once cannot
+  -- both take the last one.
+  UPDATE app.share_links AS l SET
+      comment_total = l.comment_total + 1,
+      comment_window_at = CASE WHEN l.comment_window_at > clock_timestamp() - interval '1 hour'
+        THEN l.comment_window_at ELSE clock_timestamp() END,
+      comment_count = CASE WHEN l.comment_window_at > clock_timestamp() - interval '1 hour'
+        THEN l.comment_count + 1 ELSE 1 END
     FROM app.workspaces AS w
     WHERE l.workspace_id = p_ws AND l.id = mine AND l.kind = 'preview' AND l.revoked_at IS NULL
-      AND l.expires_at > clock_timestamp() AND l.comment_at IS NULL AND w.id = l.workspace_id
-      AND w.archived_at IS NULL
+      AND l.expires_at > clock_timestamp() AND w.id = l.workspace_id AND w.archived_at IS NULL
+      AND l.comment_total < 200
+      AND (l.comment_count < 20 OR l.comment_window_at <= clock_timestamp() - interval '1 hour')
     RETURNING w.organization_id INTO org;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'share: refused' USING ERRCODE = '42501';
@@ -3529,8 +3822,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'share: refused' USING ERRCODE = '42501';
   END IF;
-  INSERT INTO app.content_comments (id, workspace_id, post_id, version_id, visibility, author_kind, author_id, body)
-    VALUES (made, p_ws, item.post_id, item.version_id, 'team', 'share', mine, note);
+  INSERT INTO app.content_comments (id, workspace_id, post_id, version_id, visibility, author_kind, author_id, body,
+      author_name)
+    VALUES (made, p_ws, item.post_id, item.version_id, 'team', 'share', mine, note, typed);
   PERFORM app.audit_append(p_ws, org, 'share', mine::text, 'share.commented', 'share_link', mine::text, p_request_id,
     p_ip, '{}');
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
@@ -3538,7 +3832,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
+ALTER FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_name text, p_request_id text, p_ip bytea) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.withdraw_approval_request(p_ws uuid, p_request uuid, p_request_id text, p_ip bytea) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3819,10 +4113,14 @@ CREATE TABLE app.content_comments (
     applied_version_id uuid,
     resolved_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    author_name text,
+    edited_at timestamp with time zone,
+    deleted_at timestamp with time zone,
+    CONSTRAINT content_comments_author_name_check CHECK (((author_name IS NULL) OR ((author_kind = 'share'::text) AND (char_length(author_name) <= 80)))),
     CONSTRAINT content_comments_anchor_check CHECK (((jsonb_typeof(anchor) = 'object'::text) AND (octet_length((anchor)::text) <= 4096))),
-    CONSTRAINT content_comments_applied_check CHECK (((applied_version_id IS NULL) OR (suggestion IS NOT NULL))),
+    CONSTRAINT content_comments_applied_check CHECK (((applied_version_id IS NULL) OR (suggestion IS NOT NULL) OR (deleted_at IS NOT NULL))),
     CONSTRAINT content_comments_author_kind_check CHECK ((author_kind = ANY (ARRAY['member'::text, 'portal'::text, 'share'::text]))),
-    CONSTRAINT content_comments_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 2000))),
+    CONSTRAINT content_comments_body_check CHECK ((((char_length(body) >= 1) AND (char_length(body) <= 2000)) OR ((deleted_at IS NOT NULL) AND (body = ''::text)))),
     CONSTRAINT content_comments_suggestion_anchor_check CHECK (((suggestion IS NULL) OR (anchor IS NOT NULL))),
     CONSTRAINT content_comments_suggestion_check CHECK (((jsonb_typeof(suggestion) = 'object'::text) AND (jsonb_typeof((suggestion -> 'replacement'::text)) = 'string'::text) AND (char_length((suggestion ->> 'replacement'::text)) <= 100000))),
     CONSTRAINT content_comments_visibility_check CHECK ((visibility = ANY (ARRAY['team'::text, 'client'::text])))
@@ -3948,7 +4246,9 @@ CREATE TABLE app.share_links (
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
     consumed_at timestamp with time zone,
-    comment_at timestamp with time zone,
+    comment_window_at timestamp with time zone,
+    comment_count integer DEFAULT 0 NOT NULL,
+    comment_total integer DEFAULT 0 NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     CONSTRAINT share_links_device_cookie_hash_check CHECK ((octet_length(device_cookie_hash) = 32)),
@@ -4446,6 +4746,8 @@ REVOKE ALL ON FUNCTION app.approval_submit(p_ws uuid, p_post uuid, p_version uui
 
 REVOKE ALL ON FUNCTION app.approval_edit_supersede(p_ws uuid, p_post uuid, p_locked uuid[]) FROM PUBLIC;
 
+REVOKE ALL ON FUNCTION app.approval_lock_open_all(p_ws uuid, p_posts uuid[]) FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION app.approval_require_locked(p_ws uuid, p_post uuid, p_locked uuid[]) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.approval_supersede(p_ws uuid, p_post uuid, p_locked uuid[], p_reason text, p_kind text) FROM PUBLIC;
@@ -4471,6 +4773,12 @@ GRANT ALL ON FUNCTION app.comment_create(p_ws uuid, p_post uuid, p_version uuid,
 
 REVOKE ALL ON FUNCTION app.comment_resolve(p_ws uuid, p_comment uuid, p_resolved boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.comment_resolve(p_ws uuid, p_comment uuid, p_resolved boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.comment_edit(p_ws uuid, p_comment uuid, p_body text) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.comment_edit(p_ws uuid, p_comment uuid, p_body text) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.comment_delete(p_ws uuid, p_comment uuid, p_request_id text, p_ip bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.comment_delete(p_ws uuid, p_comment uuid, p_request_id text, p_ip bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.comment_set_visibility(p_ws uuid, p_comment uuid, p_visibility text, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.comment_set_visibility(p_ws uuid, p_comment uuid, p_visibility text, p_request_id text, p_ip bytea) TO shoutory_app;
@@ -4512,6 +4820,11 @@ SET ROLE shoutory_definer;
 REVOKE ALL ON FUNCTION app.portal_has_open_comment(p_ws uuid, p_post uuid, p_version uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_has_open_comment(p_ws uuid, p_post uuid, p_version uuid) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.portal_send_answer(p_ws uuid, p_variant uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.portal_hold(p_ws uuid, p_request uuid, p_note text, p_request_id text, p_ip bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_hold(p_ws uuid, p_request uuid, p_note text, p_request_id text, p_ip bytea) TO shoutory_app;
+
 RESET ROLE;
 REVOKE ALL ON FUNCTION app.portal_link_kind() FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_link_kind() TO shoutory_app;
@@ -4530,8 +4843,8 @@ GRANT ALL ON FUNCTION app.portal_open(p_token bytea, p_device bytea, p_current b
 REVOKE ALL ON FUNCTION app.portal_request_new_link(p_token bytea, p_new_hash bytea, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_request_new_link(p_token bytea, p_new_hash bytea, p_request_id text, p_ip bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb, p_unsent boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.portal_review_list(p_ws uuid, p_decided boolean, p_after jsonb, p_unsent boolean) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.portal_review_view(p_ws uuid, p_request uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.portal_review_view(p_ws uuid, p_request uuid) TO shoutory_app;
@@ -4576,8 +4889,8 @@ GRANT ALL ON FUNCTION app.share_open(p_token bytea, p_kind text, p_new_device by
 REVOKE ALL ON FUNCTION app.share_preview(p_ws uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.share_preview(p_ws uuid) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_request_id text, p_ip bytea) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_request_id text, p_ip bytea) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_name text, p_request_id text, p_ip bytea) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.share_preview_comment(p_ws uuid, p_body text, p_name text, p_request_id text, p_ip bytea) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_approval_cancel(p_ws uuid, p_post uuid, p_request_id text, p_ip bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_approval_cancel(p_ws uuid, p_post uuid, p_request_id text, p_ip bytea) TO shoutory_app;
@@ -4656,6 +4969,11 @@ GRANT UPDATE(visibility) ON TABLE app.content_comments TO shoutory_definer;
 GRANT UPDATE(applied_version_id) ON TABLE app.content_comments TO shoutory_definer;
 
 GRANT UPDATE(resolved_at) ON TABLE app.content_comments TO shoutory_definer;
+GRANT UPDATE(body) ON TABLE app.content_comments TO shoutory_definer;
+GRANT UPDATE(suggestion) ON TABLE app.content_comments TO shoutory_definer;
+GRANT UPDATE(author_name) ON TABLE app.content_comments TO shoutory_definer;
+GRANT UPDATE(edited_at) ON TABLE app.content_comments TO shoutory_definer;
+GRANT UPDATE(deleted_at) ON TABLE app.content_comments TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.portal_contact_identities TO shoutory_app;
 GRANT SELECT,INSERT,DELETE ON TABLE app.portal_contact_identities TO shoutory_definer;
@@ -4720,8 +5038,9 @@ GRANT UPDATE(last_used_at) ON TABLE app.share_links TO shoutory_definer;
 GRANT SELECT(consumed_at) ON TABLE app.share_links TO shoutory_app;
 GRANT UPDATE(consumed_at) ON TABLE app.share_links TO shoutory_definer;
 
-GRANT SELECT(comment_at) ON TABLE app.share_links TO shoutory_app;
-GRANT UPDATE(comment_at) ON TABLE app.share_links TO shoutory_definer;
+GRANT UPDATE(comment_window_at) ON TABLE app.share_links TO shoutory_definer;
+GRANT UPDATE(comment_count) ON TABLE app.share_links TO shoutory_definer;
+GRANT UPDATE(comment_total) ON TABLE app.share_links TO shoutory_definer;
 
 GRANT SELECT(created_by) ON TABLE app.share_links TO shoutory_app;
 

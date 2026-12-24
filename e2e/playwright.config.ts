@@ -57,6 +57,7 @@ const JOURNEYS_B = [
   "schedule-journey.spec.ts",
   "share-journey.spec.ts",
   "sso-journey.spec.ts",
+  "team-work-journey.spec.ts",
 ];
 // The longest journey: 90 s of setup (sign-in, wizards, pages) and two 120 s waits for the worker's tick.
 const JOURNEY_TIMEOUT = 330_000;

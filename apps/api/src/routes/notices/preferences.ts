@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EVENT_GROUPS, TARGET_KIND_NAMES, TARGET_KINDS } from "../../notify/targets/kinds.js";
+import { PREFERENCE_GROUPS, TARGET_KIND_NAMES, TARGET_KINDS } from "../../notify/targets/kinds.js";
 import { type App, defineRoute } from "../define-route.js";
 import { callDefinerRows } from "../definer-refusal.js";
 
@@ -9,7 +9,7 @@ import { callDefinerRows } from "../definer-refusal.js";
 const BASE = "/api/v1/workspaces/{workspace_id}/notification-preferences";
 const params = z.strictObject({ workspace_id: z.uuid().transform((id) => id.toLowerCase()) });
 const switchBody = z.strictObject({
-  event_group: z.enum(EVENT_GROUPS),
+  event_group: z.enum(PREFERENCE_GROUPS),
   channel: z.enum(["in_app", "email", "digest"]),
   enabled: z.boolean(),
 });

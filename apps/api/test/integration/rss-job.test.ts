@@ -86,6 +86,7 @@ const run = (
     getFeed,
     now: () => new Date(),
     manifestDigests,
+    providers: { fixture_oauth: { manifest } },
   });
 
 async function addFeed(url: string): Promise<string> {

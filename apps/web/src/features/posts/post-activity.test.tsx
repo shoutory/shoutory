@@ -45,6 +45,8 @@ describe("the activity of a post", () => {
     ["approval.ask_cancelled", "Cancelled a request to approve"],
     ["operation.cancelled", "Cancelled publishing"],
     ["operation.resolved", "Settled an unconfirmed result"],
+    ["post.held", "Put the post on hold"],
+    ["post.released", "Released the hold"],
   ])("words %s", async (action, words) => {
     const { rows } = await visit([entry(action, member)]);
     expect(rows[0]?.textContent).toContain(words);

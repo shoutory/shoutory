@@ -36,6 +36,7 @@ describe("a variant number and the stored anchor", () => {
       created_at: "2099-01-01T09:00:00Z",
       mine: true,
       from_team: false,
+      edited: false,
     };
     expect(portalCommentOf(row, VIEWS).anchor).toEqual({ variant: 0, start: 6, end: 11, quote: "world" });
   });

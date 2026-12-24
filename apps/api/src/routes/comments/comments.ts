@@ -3,9 +3,9 @@ import {
   type Anchor,
   type AnchorStanding,
   checkAnchor,
+  commentChange,
   commentInput,
   standingOf,
-  visibilityInput,
 } from "@shoutory/core/comments";
 import { type Draft, draftSchema } from "@shoutory/core/content";
 import type { TenantTx } from "@shoutory/db/context";
@@ -39,9 +39,9 @@ const listQuery = pageQuery.extend({
 });
 
 const COLUMNS = `c.id, c.version_id, c.anchor, c.visibility, c.author_kind, c.author_id, c.body, c.suggestion,
-  c.applied_version_id, c.resolved_at, c.created_at`;
+  c.applied_version_id, c.resolved_at, c.created_at, c.author_name, c.edited_at`;
 const LIST = `SELECT ${COLUMNS} FROM app.content_comments AS c
-  WHERE c.workspace_id = $1 AND c.post_id = $2
+  WHERE c.workspace_id = $1 AND c.post_id = $2 AND c.deleted_at IS NULL
     AND ($3::uuid IS NULL OR (c.created_at, c.id) > (SELECT k.created_at, k.id FROM app.content_comments AS k
       WHERE k.workspace_id = $1 AND k.post_id = $2 AND k.id = $3))
   ORDER BY c.created_at, c.id LIMIT $4`;
@@ -77,27 +77,26 @@ const textOf = (variants: VariantText[], anchor: Anchor): string | null =>
     ?.text ?? null;
 
 // Where each anchor stands is read against the text the post has now, so the list answers what a person sees. The
-// author's id never leaves the server: the answer says only whether this caller may change who sees the comment (its
-// author, or an Admin or Owner, who alone hold settings.manage; the definer checks again).
-async function withStanding(
-  tx: TenantTx,
-  scope: AuthorizedScope,
-  post: string,
-  rows: StoredComment[],
-): Promise<
-  Array<
-    Omit<StoredComment, "author_id"> & { anchor_state: AnchorStanding | null; can_change_visibility: boolean }
-  >
-> {
+// author's id never leaves the server: the answer says only what this caller may do with the comment, and the definers
+// check again. Its author changes its words and who sees it; settings.manage also changes who sees it; share.manage
+// also deletes what a visitor of a link wrote.
+async function withStanding(tx: TenantTx, scope: AuthorizedScope, post: string, rows: StoredComment[]) {
   const current = (await livePost(tx, scope, post)).current_version_id;
   const variants = (await variantTexts(tx, scope.workspaceId, post, current)) ?? [];
-  return rows.map(({ author_id: author, ...row }) => ({
-    ...row,
-    anchor_state: standingOf(row.anchor, row.anchor ? textOf(variants, row.anchor) : null),
-    can_change_visibility:
-      (row.author_kind === "member" && author === scope.principalId) ||
-      scope.permissions.has("settings.manage"),
-  }));
+  return rows.map(({ author_id: author, ...row }) => {
+    const own = row.author_kind === "member" && author === scope.principalId;
+    const standing: AnchorStanding | null = standingOf(
+      row.anchor,
+      row.anchor ? textOf(variants, row.anchor) : null,
+    );
+    return {
+      ...row,
+      anchor_state: standing,
+      can_change_visibility: own || scope.permissions.has("settings.manage"),
+      can_edit: own,
+      can_delete: own || (row.author_kind === "share" && scope.permissions.has("share.manage")),
+    };
+  });
 }
 
 function checkedAnchor(variants: VariantText[], anchor: Anchor): void {
@@ -202,7 +201,7 @@ function registerApply(app: App, providers: Providers, now: () => Date): void {
       const expected = expectedVersion(c);
       const found = await tx.query<OpenSuggestion>(
         `SELECT c.post_id AS post, c.anchor, c.suggestion, c.applied_version_id, c.resolved_at
-           FROM app.content_comments AS c WHERE c.workspace_id = $1 AND c.id = $2`,
+           FROM app.content_comments AS c WHERE c.workspace_id = $1 AND c.id = $2 AND c.deleted_at IS NULL`,
         [scope.workspaceId, params.comment_id],
       );
       const row = found.rows[0];
@@ -237,7 +236,8 @@ function registerApply(app: App, providers: Providers, now: () => Date): void {
 // One comment as the list shows it; the post it sits on is read here and never answered.
 async function readComment(tx: TenantTx, scope: AuthorizedScope, id: string) {
   const found = await tx.query<StoredComment & { post: string }>(
-    `SELECT ${COLUMNS}, c.post_id AS post FROM app.content_comments AS c WHERE c.workspace_id = $1 AND c.id = $2`,
+    `SELECT ${COLUMNS}, c.post_id AS post FROM app.content_comments AS c
+      WHERE c.workspace_id = $1 AND c.id = $2 AND c.deleted_at IS NULL`,
     [scope.workspaceId, id],
   );
   const { post, ...stored } = found.rows[0] ?? {};
@@ -253,18 +253,27 @@ function registerChanges(app: App, auth: { ipHmac: IpHmac }): void {
     policy: "session",
     access: VIEW,
     params: commentParams,
-    body: visibilityInput,
+    body: commentChange,
     handler: async ({ c, tx, scope, params, body, clientAddress }) => {
-      await callDefiner(tx, "SELECT app.comment_set_visibility($1, $2, $3, $4, $5)", [
-        scope.workspaceId,
-        params.comment_id,
-        body.visibility,
-        c.get("requestId"),
-        auth.ipHmac(clientAddress),
-      ]);
+      if (body.body !== undefined) {
+        await callDefiner(tx, "SELECT app.comment_edit($1, $2, $3)", [
+          scope.workspaceId,
+          params.comment_id,
+          body.body,
+        ]);
+      } else {
+        await callDefiner(tx, "SELECT app.comment_set_visibility($1, $2, $3, $4, $5)", [
+          scope.workspaceId,
+          params.comment_id,
+          body.visibility,
+          c.get("requestId"),
+          auth.ipHmac(clientAddress),
+        ]);
+      }
       return readComment(tx, scope, params.comment_id);
     },
   });
+  registerDelete(app, auth);
   for (const [action, resolved] of [
     ["resolve", true],
     ["reopen", false],
@@ -285,4 +294,24 @@ function registerChanges(app: App, auth: { ipHmac: IpHmac }): void {
       },
     });
   }
+}
+
+// The words go and the row stays, so a thread keeps its place and the audit log names it.
+function registerDelete(app: App, auth: { ipHmac: IpHmac }): void {
+  defineRoute(app, {
+    method: "delete",
+    path: ONE,
+    policy: "session",
+    access: VIEW,
+    params: commentParams,
+    handler: async ({ c, tx, scope, params, clientAddress }) => {
+      await callDefiner(tx, "SELECT app.comment_delete($1, $2, $3, $4)", [
+        scope.workspaceId,
+        params.comment_id,
+        c.get("requestId"),
+        auth.ipHmac(clientAddress),
+      ]);
+      return { id: params.comment_id };
+    },
+  });
 }

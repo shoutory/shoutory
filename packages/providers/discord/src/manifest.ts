@@ -32,6 +32,7 @@ export const discordManifest = manifestSchema.parse({
   uploadTimeoutSeconds: 120,
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
+  dailyCheck: true,
   maxInFlightSeconds: 180,
   readBackGapSeconds: 30,
   maxAttempts: 5,

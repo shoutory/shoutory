@@ -6,7 +6,7 @@ import { z } from "zod";
 export type StoredLimits = Readonly<Record<string, ReadLimit>>;
 
 const readLimit = z.object({ value: z.number(), source: z.string(), checked: z.string() });
-const limitsSchema = z.record(z.string(), readLimit);
+export const limitsSchema = z.record(z.string(), readLimit);
 
 /** The limits the last check of each channel stored; a channel that was never read is absent. */
 export async function storedLimitsOf(

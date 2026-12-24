@@ -53,7 +53,7 @@ export interface NoticeJobOptions {
   readonly logger: Logger;
 }
 
-// Sends what the six notice kinds have due. A candidate that fails is logged by id and kind and the others go on.
+// Sends what the notice sweep has due. A candidate that fails is logged by id and kind and the others go on.
 export async function sendDueNotices({ pool, logger }: NoticeJobOptions): Promise<number> {
   const due = await withSystem(pool, "ledger", (tx) =>
     tx.query<Candidate>("SELECT * FROM app.notice_candidates($1)", [BATCH]),

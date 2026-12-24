@@ -25,7 +25,7 @@ import type { AppPool } from "@shoutory/db/pool";
 import type { AdapterContext, AdapterMap, ProviderAdapter } from "@shoutory/provider-sdk/adapter";
 import { type Manifest, scopeSetOf } from "@shoutory/provider-sdk/manifest";
 import type { Registry } from "@shoutory/provider-sdk/registry";
-import type { ProviderResult } from "@shoutory/provider-sdk/result";
+import { errorResult, type ProviderResult } from "@shoutory/provider-sdk/result";
 import { z } from "zod";
 import { isUnavailable } from "../errors/refusal.js";
 import { untilReached } from "../errors/until-reached.js";
@@ -283,6 +283,20 @@ export const deadlineFetch =
   (egress: typeof fetch, timeoutMs = PROVIDER_TIMEOUT_MS): typeof fetch =>
   (input, init) =>
     egress(input, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+
+// A network that never answers is not waited for past the limit: that proves nothing about the channel. Each request
+// under it still ends on its own deadline.
+async function within(ms: number, asked: Promise<ProviderResult>): Promise<ProviderResult> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<ProviderResult>((resolve) => {
+    timer = setTimeout(() => resolve(errorResult({ effect: "none", errorClass: "unknown" })), ms);
+  });
+  try {
+    return await Promise.race([asked, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class CredentialService {
   readonly #deps: CredentialServiceDeps;
@@ -582,10 +596,11 @@ export class CredentialService {
     channelId: string,
     provider: ChannelProvider,
     token: { accessToken: SealedSecret; dpopKey: SealedSecret | undefined },
+    limitMs?: number,
   ): Promise<ProviderResult> {
     const egress = await this.egressFor(workspaceId, channelId, provider);
     const { providerAccountId } = await this.channelFactsOf(workspaceId, channelId);
-    return this.#asked(() =>
+    const answered = this.#asked(() =>
       provider.adapter.inspect(
         { fetch: egress.fetch, now: this.#deps.now, resolveTxt: egress.resolveTxt },
         {
@@ -596,6 +611,7 @@ export class CredentialService {
         },
       ),
     );
+    return limitMs === undefined ? answered : within(limitMs, answered);
   }
 
   // A provider answered that the grant is gone: the credential is checked again before the channel moves. With a
@@ -603,9 +619,9 @@ export class CredentialService {
   // revocation answer moves the channel.
   // False also when the check could not be made, so that the caller still writes the answer it has: the provider's
   // code threw, the database is away, or the credential cannot be opened. Anything else is a fault and is thrown.
-  async confirmRevoked(workspaceId: string, channelId: string): Promise<boolean> {
+  async confirmRevoked(workspaceId: string, channelId: string, limitMs?: number): Promise<boolean> {
     try {
-      return await this.#confirmRevoked(workspaceId, channelId);
+      return await this.#confirmRevoked(workspaceId, channelId, limitMs);
     } catch (error) {
       const unchecked =
         error instanceof KeyError ||
@@ -621,7 +637,7 @@ export class CredentialService {
     }
   }
 
-  async #confirmRevoked(workspaceId: string, channelId: string): Promise<boolean> {
+  async #confirmRevoked(workspaceId: string, channelId: string, limitMs?: number): Promise<boolean> {
     const row = await this.#openRow(workspaceId, channelId);
     const provider = this.#deps.providers[row.provider_id];
     if (provider === undefined) return false;
@@ -629,13 +645,19 @@ export class CredentialService {
     if (token.refresh_token !== undefined) {
       return (await this.refresh(workspaceId, channelId)).kind === "needs_reconnect";
     }
-    const result = await this.inspectChannel(workspaceId, channelId, provider, {
-      accessToken: new SealedSecret(token.access_token),
-      dpopKey:
-        token.dpop_private_jwk === undefined
-          ? undefined
-          : new SealedSecret(JSON.stringify(token.dpop_private_jwk)),
-    });
+    const result = await this.inspectChannel(
+      workspaceId,
+      channelId,
+      provider,
+      {
+        accessToken: new SealedSecret(token.access_token),
+        dpopKey:
+          token.dpop_private_jwk === undefined
+            ? undefined
+            : new SealedSecret(JSON.stringify(token.dpop_private_jwk)),
+      },
+      limitMs,
+    );
     if (result.ok || result.errorClass !== "auth_revoked") return false;
     await this.#asJob(workspaceId, (tx) =>
       tx.query(...callOf("channel_revoke_confirmed", [workspaceId, channelId])),

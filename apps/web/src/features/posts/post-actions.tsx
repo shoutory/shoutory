@@ -45,6 +45,29 @@ function UnscheduleButton({ place, target }: { place: Place; target: Target }) {
   );
 }
 
+// A release covers every held channel of the post: what was approved goes out at its time.
+function ReleaseButton({ place, waits }: { place: Place; waits: boolean }) {
+  const call = useEffectCall(
+    place,
+    (post) => post(accepted, `/api/v1/workspaces/${place.ws}/posts/${place.postId}/release`, {}),
+    waits ? (
+      <Trans id="posts.result.released_waiting">
+        The hold is released. The post goes out at its time once it is approved.
+      </Trans>
+    ) : (
+      <Trans id="posts.result.released">The hold is released. The post goes out at its time.</Trans>
+    ),
+  );
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <EffectButton call={call} testId="action-release">
+        <Trans id="posts.action.release">Release the hold</Trans>
+      </EffectButton>
+      {call.failure ? <Refusal error={call.failure} place={place} /> : null}
+    </div>
+  );
+}
+
 const COMPOSER_LINKS: Readonly<Record<string, ReactNode>> = {
   edit: <Trans id="posts.action.edit">Edit</Trans>,
   schedule: <Trans id="posts.action.schedule">Schedule</Trans>,
@@ -66,6 +89,9 @@ export function TargetActions({ place, target, named, parts }: Props) {
   const listed = (name: string) => target.actions.includes(name);
   return (
     <div data-testid="target-actions" className="flex flex-wrap items-start gap-3">
+      {listed("release") ? (
+        <ReleaseButton place={place} waits={target.schedule_state === "needs_approval"} />
+      ) : null}
       {Object.keys(COMPOSER_LINKS).map((name) =>
         listed(name) ? (
           <Link

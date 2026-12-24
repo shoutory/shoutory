@@ -63,6 +63,7 @@ export const mastodonManifest = manifestSchema.parse({
   maxProcessingSeconds: 600,
   retryAfterMaxSeconds: 900,
   dispatchMarginSeconds: 300,
+  dailyCheck: true,
   maxInFlightSeconds: 60,
   readBackGapSeconds: 30,
   maxAttempts: 5,

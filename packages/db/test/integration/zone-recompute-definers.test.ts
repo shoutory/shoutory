@@ -8,6 +8,7 @@ import {
   type TestDatabase,
   withAdminClient,
 } from "../../src/testing/template.js";
+import { markHeld } from "../support/hold-seed.js";
 import { asUser, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -256,6 +257,19 @@ describe("the zone recompute definers apply and write", () => {
       before.due_tz,
       "later",
     ]);
+  });
+
+  it("an apply moves a variant a client put on hold and keeps the hold", async () => {
+    const target = await plantVariant();
+    await admin((client) => markHeld(client, target.id, randomUUID()));
+    const held = () =>
+      rows("SELECT held_at, held_by_contact FROM app.post_variants WHERE id = $1", [target.id]);
+    const before = await held();
+    const moved = shifted(target.dueAt);
+    const answer = await asJob(APPLY, [WA, target.id, target.dueAt, moved]);
+    expect(answer.rows?.[0]?.applied).toBe(true);
+    expect((await dueOf(target.id)).due_at.getTime()).toBe(moved.getTime());
+    expect(await held()).toEqual(before);
   });
 
   it("the writer stores the rule string in the one row, and a second call replaces it", async () => {

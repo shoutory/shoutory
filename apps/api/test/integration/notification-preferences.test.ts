@@ -77,6 +77,7 @@ const listed = async () =>
 const GROUPS = [
   "approval_requests",
   "approval_results",
+  "published",
   "post_failed",
   "post_missed",
   "post_held",
@@ -86,13 +87,21 @@ const GROUPS = [
   "webhooks",
 ];
 
+// Bell, mail and digest as a member who chose nothing gets them.
+const defaultsOf = (group: string) => [
+  group,
+  group !== "published",
+  group !== "published" && group !== "feed_stopped",
+  false,
+];
+
 describe("the matrix of preferences", () => {
-  it("lists the eight event groups in order with the defaults: bell on, mail on except for a stopped feed, digest off, and no digest schedule", async () => {
+  it("lists the event groups in order with the defaults: published off, the rest on but the mail of a stopped feed, digest off, and no digest schedule", async () => {
     const read = await dataOf(await send("GET", PREFS(), reader));
     const groups = read.groups as { event_group: string; in_app: boolean; email: boolean; digest: boolean }[];
     expect(groups.map((row) => row.event_group)).toEqual(GROUPS);
     expect(groups.map((row) => [row.event_group, row.in_app, row.email, row.digest])).toEqual(
-      GROUPS.map((group) => [group, true, group !== "feed_stopped", false]),
+      GROUPS.map(defaultsOf),
     );
     expect(read.digest).toMatchObject({ frequency: null, local_time: null, zone: null, last_state: null });
     expect(read.target_kinds).toEqual([
@@ -146,7 +155,7 @@ describe("the defaults of the matrix", () => {
     const rows = read.groups as Record<string, string | boolean>[];
     expect(
       rows.map((row) => [row.event_group, row.default_in_app, row.default_email, row.default_digest]),
-    ).toEqual(GROUPS.map((group) => [group, true, group !== "feed_stopped", false]));
+    ).toEqual(GROUPS.map(defaultsOf));
     expect(rows.find((row) => row.event_group === "post_held")).toMatchObject({
       email: false,
       default_email: true,

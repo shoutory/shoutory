@@ -149,6 +149,18 @@ describe("the list", () => {
   });
 });
 
+describe("the name a visitor typed", () => {
+  it.each([
+    ["as text and not verified", { author_kind: "share", author_name: "<b>Sam</b>" }, true],
+    ["on no member's comment", {}, false],
+  ])("is shown %s", async (_title, change, named) => {
+    await visit(showing(row(1, change)));
+    const item = shown("comment") ?? "";
+    expect(item.includes("<b>Sam</b>")).toBe(named);
+    expect(item.includes("not verified")).toBe(named);
+  });
+});
+
 describe("a new comment", () => {
   it("starts at Team only, says so, and says who sees it before a client one is sent", async () => {
     const { stub } = await visit(showing());
@@ -440,6 +452,63 @@ describe("every comment action while offline", () => {
   });
 });
 
+const own = (change: Record<string, unknown> = {}) => row(1, { can_edit: true, can_delete: true, ...change });
+
+describe("editing and deleting a comment", () => {
+  it("offers neither unless the server says so, and marks an edited one", async () => {
+    await visit(showing(row(1, { edited_at: "2026-12-04T11:00:00.000Z" })));
+    expect(byTestId("comment-edit")).toBeNull();
+    expect(byTestId("comment-delete")).toBeNull();
+    expect(shown("comment-edited")).toBe("Edited");
+  });
+
+  it("saves the new words through the server", async () => {
+    const shows = showing(own());
+    const saved = () => json({ data: { id: COMMENT(1) } });
+    const { stub } = await visit((call) => (call.method === "PATCH" ? saved() : shows(call)));
+    await click(byTestId("comment-edit") as HTMLElement);
+    typeInto(field("comment-edit-body"), "  better words ");
+    await click(byTestId("comment-edit-save") as HTMLElement);
+    await settle();
+    expect(called(stub, "PATCH", `/comments/${COMMENT(1)}`)[0]?.body).toEqual({ body: "better words" });
+    expect(byTestId("comment-edit-body")).toBeNull();
+  });
+
+  it("moves focus to the words to edit and back to Edit, and says why empty words cannot be saved", async () => {
+    await visit(showing(own()));
+    await click(byTestId("comment-edit") as HTMLElement);
+    expect(document.activeElement).toBe(byTestId("comment-edit-body"));
+    typeInto(field("comment-edit-body"), " ");
+    expect(byTestId("comment-edit-save")?.parentElement?.textContent).toContain("Write the comment first");
+    await click(byTestId("comment-edit-cancel") as HTMLElement);
+    await settle();
+    expect(document.activeElement).toBe(byTestId("comment-edit"));
+  });
+
+  it("keeps the editor and the typed words when the server refuses", async () => {
+    const shows = showing(own());
+    await visit((call) => (call.method === "PATCH" ? refusal("forbidden", 403) : shows(call)));
+    await click(byTestId("comment-edit") as HTMLElement);
+    typeInto(field("comment-edit-body"), "better words");
+    await click(byTestId("comment-edit-save") as HTMLElement);
+    await settle();
+    expect((byTestId("comment-edit-body") as HTMLTextAreaElement | null)?.value).toBe("better words");
+  });
+
+  it("asks before it deletes, says it cannot be undone, and sends nothing on Cancel", async () => {
+    const { stub } = await visit(showing(own()));
+    await click(byTestId("comment-delete") as HTMLElement);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("cannot be undone");
+    await click(byTestId("comment-delete-cancel") as HTMLElement);
+    await settle();
+    expect(called(stub, "DELETE", "/comments")).toHaveLength(0);
+    await click(byTestId("comment-delete") as HTMLElement);
+    await click(byTestId("comment-delete-confirm") as HTMLElement);
+    await settle();
+    expect(called(stub, "DELETE", `/comments/${COMMENT(1)}`)).toHaveLength(1);
+  });
+});
+
 describe("a refused change of visibility", () => {
   it("changes who sees a comment only through the server, and says when it is refused", async () => {
     const { stub } = await visit((call) =>
@@ -450,7 +519,7 @@ describe("a refused change of visibility", () => {
     await click(byTestId("comment-visibility-confirm") as HTMLElement);
     await settle();
     expect(called(stub, "PATCH", `/comments/${COMMENT(1)}`)[0]?.body).toEqual({ visibility: "client" });
-    expect(document.body.textContent).toContain("Only the author or an admin can change who sees a comment.");
+    expect(document.body.textContent).toContain("Only the author or an admin can do that.");
     expect(shown("comment-chip")).toBe("Team only");
   });
 });

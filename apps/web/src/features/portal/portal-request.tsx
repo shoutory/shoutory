@@ -27,6 +27,7 @@ import {
   type Variant,
 } from "./portal-data";
 import { IdentityDialog, refusalCopy } from "./portal-decide";
+import { Hold, type HoldAnswers, HoldResult, SendState } from "./portal-hold";
 import { PortalFailure, usePortal } from "./portal-shell";
 import { ShownCard, ShownWarning } from "./shown-extras";
 
@@ -38,12 +39,27 @@ function Schedule({ variant }: { variant: Variant }) {
   const { date, time } = inZone(variant.schedule.due_at, variant.schedule.due_tz);
   const channel = isolate(variant.channel.display_name);
   const zone = variant.schedule.due_tz;
+  const { send } = variant;
+  if (send === null || send === "waiting") {
+    return (
+      <p className="text-sm text-text-muted">
+        <Trans id="portal.request.goes_to">
+          This will go to {channel} on {date} at {time}, {zone}
+        </Trans>
+      </p>
+    );
+  }
   return (
-    <p className="text-sm text-text-muted">
-      <Trans id="portal.request.goes_to">
-        This will go to {channel} on {date} at {time}, {zone}
-      </Trans>
-    </p>
+    <div className="flex flex-col gap-1">
+      <p className="text-sm font-medium">
+        <SendState send={send} />
+      </p>
+      <p className="text-sm text-text-muted">
+        <Trans id="portal.request.planned">
+          It was planned for {channel} on {date} at {time}, {zone}
+        </Trans>
+      </p>
+    </div>
   );
 }
 
@@ -129,6 +145,8 @@ function Why({ view }: { view: RequestView }) {
       </Banner>
     );
   }
+  // With the hold on offer there is something left to do, and on hold the channels say where it stands.
+  if (view.can_hold || view.held) return null;
   if (view.decide_reason === "already_decided" || view.decide_reason === "request_not_open") {
     return (
       <Banner tone="info">
@@ -152,7 +170,8 @@ function Undo({ view, onDone }: { view: RequestView; onDone: () => void }) {
   const { time } = useDates();
   const actions = useActions();
   if (view.undo_until === null) {
-    return view.decisions.some((one) => one.decision === "approve") ? (
+    const approved = view.decisions.some((one) => one.decision === "approve");
+    return approved && !view.can_hold && !view.held ? (
       <p className="text-sm text-text-muted">
         <Trans id="portal.undo.over">
           This approval can no longer be taken back: the 10 minutes passed, or the post is already being
@@ -309,6 +328,7 @@ function Loaded({
   comments: ReturnType<typeof usePortalLoad<CommentPage>>;
 }) {
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [answers, setAnswers] = useState<HoldAnswers | null>(null);
   const settled = (next: Notice) => {
     setNotice(next);
     reload();
@@ -334,6 +354,18 @@ function Loaded({
         </ul>
       ) : null}
       <Undo view={view} onDone={() => settled("undone")} />
+      {answers === null ? null : <HoldResult answers={answers} variants={view.variants} />}
+      {view.can_hold ? (
+        <Hold
+          view={view}
+          onHeld={(next) => {
+            setNotice(null);
+            setAnswers(next);
+            reload();
+          }}
+          onClosed={reload}
+        />
+      ) : null}
       {view.can_decide ? <Decide view={view} onDecided={settled} /> : null}
       <section className="flex flex-col gap-3">
         <h2 className="font-heading text-lg">

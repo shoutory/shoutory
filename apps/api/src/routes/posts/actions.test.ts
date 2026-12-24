@@ -19,6 +19,8 @@ const base = (role: keyof typeof ROLE_PERMISSIONS, over: Partial<ActionFacts> = 
   permissions: new Set(ROLE_PERMISSIONS[role]),
   provider: { capabilities: ["text", "edit", "delete"], editWindowSeconds: 3600 },
   requesters: [],
+  onHold: false,
+  person: true,
   now: NOW,
   ...over,
 });
@@ -40,6 +42,17 @@ const CASES: [string, ActionFacts, string[]][] = [
     base("editor", { scheduleState: "needs_approval" }),
     ["edit", "schedule", "unschedule", "duplicate"],
   ],
+  [
+    "a scheduled target the client holds",
+    base("editor", { scheduleState: "scheduled", onHold: true }),
+    ["release", "schedule", "unschedule", "duplicate"],
+  ],
+  [
+    "a draft the client holds",
+    base("editor", { scheduleState: "draft", onHold: true }),
+    ["schedule", "duplicate"],
+  ],
+  ["a viewer of a held target", base("viewer", { scheduleState: "scheduled", onHold: true }), []],
   [
     "a waiting operation to a non-author editor",
     base("editor", { scheduleState: "in_progress", operation: { state: "pending", effect: "none" } }),
@@ -293,6 +306,12 @@ const MOVES: [string, ActionFacts, boolean, string | null][] = [
   ],
   ["a failed operation", moving("failed", "none", { ...own, scheduleState: "settled" }), false, null],
   ["a cancelled operation", moving("cancelled", "none", { ...own, scheduleState: "draft" }), false, null],
+  [
+    "a scheduled target the client holds",
+    base("editor", { scheduleState: "scheduled", onHold: true }),
+    false,
+    "held_by_client",
+  ],
 ];
 
 describe("moveVerdict", () => {

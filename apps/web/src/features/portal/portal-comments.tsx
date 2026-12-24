@@ -68,6 +68,12 @@ function CommentRow({ comment, variants }: { comment: Comment; variants: readonl
         {both(comment.created_at)}
         {" · "}
         <Trans id="portal.comment.visible">Visible to client</Trans>
+        {comment.edited ? (
+          <>
+            {" · "}
+            <Trans id="portal.comment.edited">Edited</Trans>
+          </>
+        ) : null}
       </span>
       {comment.anchor === null ? null : <Quote anchor={comment.anchor} variants={variants} />}
       <p className="whitespace-pre-wrap" dir="auto">

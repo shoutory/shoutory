@@ -311,6 +311,15 @@ async function plantHeld(queue: string, dueIn: number): Promise<string> {
   });
 }
 
+// Late by the same measure as the posts that become missed, but the client holds it, so admission skips it.
+async function plantClientHeld(queue: string): Promise<string> {
+  const variant = await plantHeld(queue, -3 * 3_600);
+  await fx.admin((client) =>
+    client.query("UPDATE app.post_variants SET held_at = now() WHERE id = $1", [variant]),
+  );
+  return variant;
+}
+
 describe("what pause and resume do to the posts held", () => {
   it("the impact says how many posts are held and which would become missed, and admission then does exactly that", async () => {
     const queue = await newQueue();
@@ -320,8 +329,9 @@ describe("what pause and resume do to the posts held", () => {
       await plantHeld(queue, -5),
       await plantHeld(queue, -3 * 3_600),
     ];
+    const onHold = await plantClientHeld(queue);
     const impact = await dataOf(await send(viewer, "GET", `/queues/${queue}/impact`));
-    expect(impact).toMatchObject({ held: 3, truncated: false });
+    expect(impact).toMatchObject({ held: 4, truncated: false });
     expect((impact.would_miss as { variant_id: string }[]).map((row) => row.variant_id)).toEqual([old]);
     await send(editor, "POST", `/queues/${queue}/resume`, {});
     await admit();
@@ -330,7 +340,7 @@ describe("what pause and resume do to the posts held", () => {
         (
           await client.query(
             "SELECT variant_id, state FROM app.operations WHERE variant_id = ANY ($1::uuid[])",
-            [[future, recent, old]],
+            [[future, recent, old, onHold]],
           )
         ).rows,
     );
@@ -338,7 +348,9 @@ describe("what pause and resume do to the posts held", () => {
     expect(missed).toEqual([old]);
     expect(states.map((row) => row.variant_id).sort()).toEqual([recent, old].sort());
   });
+});
 
+describe("what the impact of a pause lists", () => {
   it("counts every held post but lists at most 200 that would become missed, and says so", async () => {
     const queue = await newQueue();
     await fx.admin(async (client) => {

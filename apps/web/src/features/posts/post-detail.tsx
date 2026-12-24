@@ -37,6 +37,7 @@ import {
   EvidenceWords,
   HeadlineMeaning,
   HeadlineWord,
+  HeldClientWords,
   HeldMediaWords,
   HeldQueueWords,
   LocaleTag,
@@ -301,6 +302,23 @@ function TargetRow({ target, variant, named, place, onCommentSent }: RowProps) {
   );
 }
 
+const HOLD_WORDS: Readonly<Record<string, () => ReactNode>> = {
+  held_client: HeldClientWords,
+  held_media: HeldMediaWords,
+  held_queue_paused: HeldQueueWords,
+  over_budget: OverBudgetWords,
+};
+
+// Why a post waits, for the reasons the screen has words for.
+function HoldNote({ reason }: { reason: string | null }) {
+  const Words = reason === null ? undefined : HOLD_WORDS[reason];
+  return Words === undefined ? null : (
+    <p data-testid="target-hold" data-reason={reason} className="text-sm">
+      <Words />
+    </p>
+  );
+}
+
 function TargetSummary({ target, named }: { target: Target; named: Names }) {
   const facts = factsOfDetail(target);
   const word = wordOf(facts);
@@ -325,19 +343,7 @@ function TargetSummary({ target, named }: { target: Target; named: Names }) {
           reason={facts.reason}
         />
       </p>
-      {target.hold_reason === "held_media" ||
-      target.hold_reason === "held_queue_paused" ||
-      target.hold_reason === "over_budget" ? (
-        <p data-testid="target-hold" data-reason={target.hold_reason} className="text-sm">
-          {target.hold_reason === "held_media" ? (
-            <HeldMediaWords />
-          ) : target.hold_reason === "over_budget" ? (
-            <OverBudgetWords />
-          ) : (
-            <HeldQueueWords />
-          )}
-        </p>
-      ) : null}
+      <HoldNote reason={target.hold_reason} />
       {target.copy_failed ? <CopyFailedNote channel={named.channel} /> : null}
       <p className="text-sm text-text-muted">
         <TargetTimes target={target} />

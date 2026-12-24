@@ -32,7 +32,7 @@ import { useMediaFacts } from "./media-state";
 import { idsSchema, scheduledSchema } from "./publish-calls";
 import { PublishRefusal } from "./publish-refusal";
 import { QueueAdd } from "./queue-add";
-import { ResetPrompt } from "./reset-prompt";
+import { HoldPrompt, ResetPrompt } from "./reset-prompt";
 import { AskBox, Reviewers } from "./send-for-approval";
 
 const issueSchema = z.array(
@@ -235,7 +235,16 @@ function firstScheduled(targets: readonly Target[], selected: readonly string[],
   };
 }
 
-const RESET_REASON = "approval_reset_needs_confirm";
+// What the server asks to have confirmed before a schedule goes through, by the reason it refuses with.
+const CONFIRMS: Readonly<Record<string, keyof Confirms>> = {
+  approval_reset_needs_confirm: "reset",
+  held_by_client: "hold",
+};
+interface Confirms {
+  readonly reset: boolean;
+  readonly hold: boolean;
+}
+const NOTHING_CONFIRMED: Confirms = { reset: false, hold: false };
 
 const INLINE = new Set([
   "local_time_nonexistent",
@@ -331,12 +340,13 @@ function scheduleRequest(args: {
   all: readonly string[];
   when: { local: string; zone: string; fold: string };
   asking: boolean;
-  confirmReset: boolean;
+  confirms: Confirms;
 }) {
   return {
     ...scheduleBody(args.asking ? [] : args.pending, args.all, args.when),
     ...(args.asking ? { require_approval: true } : {}),
-    ...(args.confirmReset ? { confirm_approval_reset: true } : {}),
+    ...(args.confirms.reset ? { confirm_approval_reset: true } : {}),
+    ...(args.confirms.hold ? { confirm_hold_release: true } : {}),
   };
 }
 
@@ -409,27 +419,31 @@ function useAsk(args: {
   return { asking, setAsking, cancelAsk };
 }
 
-// The chosen time, and the confirmation that a change of it would end an approval.
+// The chosen time, and what the server asked to have confirmed about it.
 function useTiming(props: PublishProps, call: Call) {
-  // Set once the server said that the change would end an approval, so the next press carries the confirmation. A new
-  // time asks again, since the confirmation was for the one before.
-  const [confirmReset, setConfirmReset] = useState(false);
+  // A confirmation is set once the server asked for it, so the next press carries it. A new time asks again, since the
+  // confirmation was for the one before.
+  const [confirms, setConfirms] = useState(NOTHING_CONFIRMED);
   const when = useWhen(props, () => {
     call.reset();
-    setConfirmReset(false);
+    setConfirms(NOTHING_CONFIRMED);
   });
-  return { confirmReset, setConfirmReset, when };
+  const confirmFor = (error: unknown) => {
+    const asked = error instanceof ApiError ? CONFIRMS[error.details?.reason ?? ""] : undefined;
+    if (asked !== undefined) setConfirms((now) => ({ ...now, [asked]: true }));
+  };
+  return { confirms, setConfirms, confirmFor, when };
 }
 
 function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction<Sent>>, sent: Sent) {
   const call = useActions();
   const [post] = useState(keyedPost);
   const availability = useAvailability(props);
-  const { confirmReset, setConfirmReset, when } = useTiming(props, call);
+  const { confirms, setConfirms, confirmFor, when } = useTiming(props, call);
   const [scheduled, setScheduled] = useState<Scheduled | null>(null);
   const [awaiting, setAwaiting] = useState(false);
   const base = `/api/v1/workspaces/${props.workspace}/posts/${props.postId}`;
-  const asker = useAsker(setConfirmReset);
+  const asker = useAsker(setConfirms);
   const asked = useAsk({ props, call, post, base, scheduleButton: asker.scheduleButton });
   const { asking } = asked;
 
@@ -438,9 +452,9 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
       if (when.local === "" || when.local <= wallClock(when.zone, new Date())) return when.setPassed(true);
       if (!(await props.saveNow(true))) return;
       const all = availability("schedule").ids;
-      const body = scheduleRequest({ pending: props.pending, all, when, asking, confirmReset });
+      const body = scheduleRequest({ pending: props.pending, all, when, asking, confirms });
       const done = await post(scheduledSchema, `${base}/schedule`, body).catch((error: unknown) => {
-        if (error instanceof ApiError && error.details?.reason === RESET_REASON) setConfirmReset(true);
+        confirmFor(error);
         throw shown(props, error);
       });
       if (done.outcome === "needs_approval") return setAwaiting(true);
@@ -465,7 +479,7 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
     when,
     scheduled,
     awaiting,
-    confirmReset,
+    confirms,
     schedule,
     publish,
     ...asked,
@@ -474,14 +488,14 @@ function usePublishActions(props: PublishProps, setSent: Dispatch<SetStateAction
   };
 }
 
-// Cancel closes the reset prompt and hands the focus back to the schedule button that asked.
-function useAsker(setConfirmReset: Dispatch<SetStateAction<boolean>>) {
+// Cancel closes a confirmation prompt and hands the focus back to the schedule button that asked.
+function useAsker(setConfirms: Dispatch<SetStateAction<Confirms>>) {
   const scheduleButton = useRef<HTMLButtonElement>(null);
-  const cancelReset = () => {
-    setConfirmReset(false);
+  const cancelConfirm = () => {
+    setConfirms(NOTHING_CONFIRMED);
     scheduleButton.current?.focus();
   };
-  return { scheduleButton, cancelReset };
+  return { scheduleButton, cancelConfirm };
 }
 
 function Awaiting({ open }: { open: () => void }) {
@@ -570,10 +584,17 @@ function Sending({
   );
 }
 
-function Failure({ props, error }: { props: PublishProps; error: ApiError }) {
+interface FailureProps {
+  readonly props: PublishProps;
+  readonly error: ApiError;
+  readonly confirms: Confirms;
+}
+
+function Failure({ props, error, confirms }: FailureProps) {
   const { t } = useLingui();
   const reason = error.details?.reason ?? "";
-  if (INLINE.has(reason) || reason === RESET_REASON) return null;
+  const asked = CONFIRMS[reason];
+  if (INLINE.has(reason) || (asked !== undefined && confirms[asked])) return null;
   if (reason === "variant_invalid") {
     return (
       <p role="alert">
@@ -761,11 +782,12 @@ export function PublishBar(props: PublishProps) {
                 : null
             }
           />
-          {actions.confirmReset ? <ResetPrompt onCancel={actions.cancelReset} /> : null}
+          {actions.confirms.reset ? <ResetPrompt onCancel={actions.cancelConfirm} /> : null}
+          {actions.confirms.hold ? <HoldPrompt onCancel={actions.cancelConfirm} /> : null}
           <SendOptions actions={actions} props={props} />
         </>
       ) : null}
-      {call.failure ? <Failure props={props} error={call.failure} /> : null}
+      {call.failure ? <Failure props={props} error={call.failure} confirms={actions.confirms} /> : null}
     </section>
   );
 }

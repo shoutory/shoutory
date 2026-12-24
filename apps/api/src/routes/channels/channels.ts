@@ -17,6 +17,7 @@ import { type App, defineRoute } from "../define-route.js";
 import { definerRefusal } from "../definer-refusal.js";
 import { signedPageQuery } from "../input.js";
 import { composerLimits } from "../providers/providers.js";
+import { DEFAULT_COLUMNS, defaultsOutput, registerChannelDefaults } from "./defaults.js";
 import { registerChannelDetail } from "./detail.js";
 import { registerDisconnectRoutes } from "./disconnect.js";
 
@@ -27,7 +28,8 @@ const rename = z.strictObject({ nickname: nameOf(200).nullable() });
 
 // An allowlist of columns: no credential or provider secret is ever a field of the answer.
 const ANSWER = `id, provider_id, account_kind, display_name, handle, nickname, avatar, connection_state, state_reason,
-  health, health_checked_at, token_expires_at, disconnected_at, reconnect_deadline, capability_epoch`;
+  health, health_checked_at, token_expires_at, disconnected_at, reconnect_deadline, capability_epoch,
+  ${DEFAULT_COLUMNS}`;
 
 // What the caller may do, said by the server so a screen never derives it. `reconnect` also needs a provider with a
 // connect side (start refuses one without), and `check` a connected channel.
@@ -76,6 +78,8 @@ const channelOutput = z.object({
     })
     .optional(),
 });
+// A signed-in reader's answer also carries the channel's defaults; a key's answer never does.
+const signedInOutput = channelOutput.extend(defaultsOutput);
 // What can be done to a channel in each state; `check` also needs a provider the registry holds and `reconnect` one with
 // a connect side.
 const BY_STATE: Readonly<Record<ConnectionState, readonly Action[]>> = {
@@ -153,6 +157,7 @@ function registerReads(app: App, check?: ChannelCheck): void {
     publicApi: true,
     page: true,
     output: channelOutput,
+    sessionOutput: signedInOutput,
     pageMeta: z.object({ actions: z.array(ACTION) }),
     access: { workspace: "workspace_id", permission: "channels.view" },
     params: workspaceParams,
@@ -179,6 +184,7 @@ function registerReads(app: App, check?: ChannelCheck): void {
     scope: "channels:read",
     publicApi: true,
     output: channelOutput,
+    sessionOutput: signedInOutput,
     access: { workspace: "workspace_id", permission: "channels.view" },
     params: channelParams,
     handler: ({ tx, scope, params }) => read(tx, scope, params.channel_id, check),
@@ -193,6 +199,7 @@ function registerRename(app: App, check?: ChannelCheck): void {
     scope: "channels:manage",
     publicApi: true,
     output: channelOutput,
+    sessionOutput: signedInOutput,
     access: { workspace: "workspace_id", permission: "channels.manage" },
     params: channelParams,
     body: rename,
@@ -284,14 +291,14 @@ function registerCheck(app: App, { checker, providers, credentials }: ChannelChe
           details: { reason: "provider_unavailable" },
         });
       }
-      const { health, snapshot } = await checker.observe(
+      const { health, snapshot, refused } = await checker.confirmed(
         found.workspaceId,
         params.channel_id,
         provider,
         found.stored,
       );
       await scoped(true, (tx, scope) =>
-        tx.query("SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8)", [
+        tx.query("SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8, $9)", [
           scope.workspaceId,
           params.channel_id,
           health,
@@ -300,6 +307,7 @@ function registerCheck(app: App, { checker, providers, credentials }: ChannelChe
           snapshot.sunsetAt,
           JSON.stringify(snapshot.capabilities),
           JSON.stringify(snapshot.limits),
+          refused,
         ]),
       );
       return scoped(false, (tx, scope) =>
@@ -319,6 +327,7 @@ export function registerChannels(app: App, ipHmac: IpHmac, check?: ChannelCheck)
   registerReads(app, check);
   registerChannelDetail(app, check);
   registerRename(app, check);
+  registerChannelDefaults(app, ipHmac, (tx, scope, channelId) => read(tx, scope, channelId, check));
   registerMoves(app, ipHmac, check);
   registerDisconnectRoutes(app, ipHmac, check);
   if (check) registerCheck(app, check);

@@ -167,20 +167,92 @@ BEGIN
           AND n.level = 'g' || k.generation || ':' || w.days || 'd')
       ORDER BY k.access_expires_at, c.id LIMIT p_limit;
 
+  -- A connection nobody chose to end is told at once; that first step says the days really left.
   RETURN QUERY
-    SELECT 'reconnect_deadline'::text, c.workspace_id, k.id, 'g' || k.generation || ':' || w.days || 'd', 0,
-        jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'days', w.days)
+    SELECT 'reconnect_deadline'::text, c.workspace_id, k.id, 'g' || k.generation || ':' || w.step || 'd', 0,
+        jsonb_build_object('name', coalesce(c.nickname, c.display_name), 'days', CASE WHEN w.step = 30
+          THEN ceil(extract(epoch FROM c.reconnect_deadline - clock_timestamp()) / 86400)::integer ELSE w.step END)
       FROM app.channels AS c
       CROSS JOIN LATERAL (SELECT x.id, x.generation FROM app.channel_credentials AS x
         WHERE x.workspace_id = c.workspace_id AND x.channel_id = c.id ORDER BY x.generation DESC LIMIT 1) AS k
       CROSS JOIN LATERAL (SELECT CASE WHEN c.reconnect_deadline <= clock_timestamp() + interval '1 day' THEN 1
-        WHEN c.reconnect_deadline <= clock_timestamp() + interval '7 days' THEN 7 ELSE 14 END AS days) AS w
+        WHEN c.reconnect_deadline <= clock_timestamp() + interval '7 days' THEN 7
+        WHEN c.reconnect_deadline <= clock_timestamp() + interval '14 days' THEN 14 ELSE 30 END AS step) AS w
       WHERE c.connection_state IN ('needs_reconnect', 'disconnected', 'revoked_by_provider')
-        AND c.reconnect_deadline > clock_timestamp() AND c.reconnect_deadline <= clock_timestamp() + interval '14 days'
+        AND c.reconnect_deadline > clock_timestamp()
+        AND (w.step < 30 OR c.connection_state <> 'disconnected')
         AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = c.workspace_id
           AND n.kind = 'reconnect_deadline' AND n.subject_id = k.id
-          AND n.level = 'g' || k.generation || ':' || w.days || 'd')
+          AND n.level = 'g' || k.generation || ':' || w.step || 'd')
       ORDER BY c.reconnect_deadline, c.id LIMIT p_limit;
+
+  RETURN QUERY
+    SELECT 'channel_at_risk'::text, c.workspace_id, c.id, 'e' || c.health_episode, 0,
+        jsonb_build_object('name', coalesce(c.nickname, c.display_name))
+      FROM app.channels AS c
+      JOIN app.workspaces AS w ON w.id = c.workspace_id
+      WHERE w.archived_at IS NULL AND c.connection_state = 'connected' AND c.health = 'failing'
+        AND c.health_refused AND c.health_episode > 0
+        AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = c.workspace_id
+          AND n.kind = 'channel_at_risk' AND n.subject_id = c.id AND n.level = 'e' || c.health_episode)
+      ORDER BY c.health_checked_at, c.id LIMIT p_limit;
+
+  -- One notice for the variants of a post that share a time: once none but a held one is still to settle, or an hour
+  -- after the last of them went out. Only what the ledger settled counts as published, and a thread whose later part
+  -- never went out does not. A post whose author cannot be told is not taken, so it never holds back a newer one.
+  -- The people are asked about only after the rest has been decided, so never for a post that was told.
+  RETURN QUERY
+    WITH untold AS MATERIALIZED (
+    SELECT r.workspace_id AS ws, r.post_id AS post, r.due_at AS due, g.name, g.published, g.channels, g.last
+      FROM (SELECT DISTINCT x.workspace_id, x.post_id, x.due_at FROM app.post_variants AS x
+        -- A stable clock, so that the bound is read from the index and not checked on every variant.
+        WHERE x.schedule_state = 'settled' AND x.published_at > statement_timestamp() - interval '24 hours'
+          AND x.due_at IS NOT NULL) AS r
+      CROSS JOIN LATERAL (SELECT count(*) AS channels,
+          count(*) FILTER (WHERE v.schedule_state = 'settled' AND v.published_at IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
+              AND o.kind = 'publish' AND o.part_index > 0
+              AND o.state IN ('failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')
+              AND NOT EXISTS (SELECT 1 FROM app.operations AS d WHERE d.workspace_id = o.workspace_id
+                AND d.variant_id = o.variant_id AND d.kind = 'publish' AND d.part_index = o.part_index
+                AND d.state = 'published'))) AS published,
+          bool_and(v.schedule_state = 'settled' OR v.held_at IS NOT NULL) AS done, max(v.published_at) AS last,
+          nullif(left(btrim(regexp_replace((array_agg(v.text ORDER BY v.id))[1], '\s+', ' ', 'g')), 128), '') AS name
+        FROM app.post_variants AS v
+        WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND v.due_at = r.due_at) AS g
+      JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id
+      JOIN app.workspaces AS w ON w.id = r.workspace_id
+      WHERE w.archived_at IS NULL AND p.deleted_at IS NULL AND g.published > 0
+        AND (g.done OR g.last <= clock_timestamp() - interval '1 hour')
+        AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = r.workspace_id
+          AND n.kind = 'post_published' AND n.subject_id = r.post_id
+          AND n.level = 'd' || extract(epoch FROM r.due_at)::bigint))
+    SELECT 'post_published'::text, u.ws, u.post, 'd' || extract(epoch FROM u.due)::bigint, 0,
+        jsonb_build_object('name', u.name, 'published', u.published, 'channels', u.channels, 'post_id', u.post)
+      FROM untold AS u
+      WHERE EXISTS (SELECT 1 FROM app.notice_people(u.ws, 'post_published', u.post))
+      ORDER BY u.last, u.post LIMIT p_limit;
+
+  -- A request that still waits is told once more, a day before the first of its targets is due, or at half the time
+  -- it had where that is under a day. Whoever decides a later step is told when that step opens.
+  RETURN QUERY
+    WITH untold AS MATERIALIZED (
+    SELECT r.workspace_id AS ws, r.id AS request, r.post_id AS post, d.due
+      FROM app.approval_requests AS r
+      JOIN app.workspaces AS w ON w.id = r.workspace_id
+      JOIN app.posts AS p ON p.workspace_id = r.workspace_id AND p.id = r.post_id
+      CROSS JOIN LATERAL (SELECT min(v.due_at) AS due FROM app.post_variants AS v
+        WHERE v.workspace_id = r.workspace_id AND v.post_id = r.post_id AND r.variant_fingerprints ? v.id::text
+          AND v.published_at IS NULL) AS d
+      WHERE r.state = 'open' AND r.kind <> 'budget' AND w.archived_at IS NULL AND p.deleted_at IS NULL
+        AND d.due > clock_timestamp()
+        AND clock_timestamp() >= d.due - least(interval '24 hours', (d.due - r.created_at) / 2)
+        AND NOT EXISTS (SELECT 1 FROM app.notifications AS n WHERE n.workspace_id = r.workspace_id
+          AND n.kind = 'approval_reminder' AND n.subject_id = r.id))
+    SELECT 'approval_reminder'::text, u.ws, u.request, 'due'::text, 0, jsonb_build_object('post_id', u.post)
+      FROM untold AS u
+      WHERE EXISTS (SELECT 1 FROM app.notice_people(u.ws, 'approval_reminder', u.request))
+      ORDER BY u.due, u.request LIMIT p_limit;
 
   RETURN QUERY
     SELECT o.state, o.workspace_id, o.id, 'escalation_' || s.next_step, s.next_step,
@@ -201,7 +273,7 @@ BEGIN
       JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
       JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
       WHERE w.archived_at IS NULL AND v.schedule_state = 'scheduled' AND v.due_at IS NOT NULL
-        AND v.due_at <= clock_timestamp()
+        AND v.held_at IS NULL AND v.due_at <= clock_timestamp()
         AND clock_timestamp() <= app.ledger_window_start(v.workspace_id, v.id, v.due_at, v.publish_now) + w.lateness_tolerance
         AND p.deleted_at IS NULL AND p.status <> 'archived' AND v.frozen_version_id IS NOT NULL
         AND p.author_kind = 'user'
@@ -268,7 +340,8 @@ BEGIN
   PERFORM app.ledger_caller();
   PERFORM set_config('app.job_purpose', 'notice_create', true);
   IF notice_create.kind IS NULL OR notice_create.kind NOT IN ('token_expiry', 'reconnect_deadline', 'needs_human',
-      'unverified', 'held_media', 'drafts_day_30', 'feed_failing', 'target_failing')
+      'unverified', 'held_media', 'drafts_day_30', 'feed_failing', 'target_failing', 'channel_at_risk',
+      'post_published', 'approval_reminder')
      OR notice_create.level IS NULL OR char_length(notice_create.level) NOT BETWEEN 1 AND 16
      OR jsonb_typeof(notice_create.vars) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'notice_create: the kind, the level or the variables are not valid' USING ERRCODE = '22023';
@@ -281,7 +354,8 @@ BEGIN
   SELECT coalesce(jsonb_object_agg(e.key, CASE WHEN jsonb_typeof(e.value) = 'string'
       THEN to_jsonb(left(e.value #>> '{}', 128)) ELSE e.value END), '{}') INTO kept
     FROM jsonb_each(notice_create.vars) AS e
-    WHERE e.key IN ('name', 'days') AND jsonb_typeof(e.value) IN ('string', 'number');
+    WHERE e.key IN ('name', 'days', 'post_id', 'published', 'channels', 'step')
+      AND jsonb_typeof(e.value) IN ('string', 'number');
   SELECT g.event_group, g.default_in_app, g.default_email INTO grouped FROM app.notification_kind_groups AS g
     WHERE g.kind = notice_create.kind;
   -- A failing target is told to the Admins and never to the chat targets, which would only repeat it.
@@ -347,7 +421,8 @@ $$;
 
 ALTER FUNCTION app.notice_escalation_advance(p_workspace_id uuid, p_operation_id uuid, p_step integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) RETURNS TABLE(user_id uuid, email text, locale text)
+-- Who a due notice goes to. The sweep asks it too, so a candidate nobody can be told of is not taken.
+CREATE FUNCTION app.notice_people(workspace_id uuid, kind text, subject_id uuid) RETURNS TABLE(user_id uuid, email text, locale text)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -357,54 +432,98 @@ DECLARE
   channel_known boolean := false;
   feed_creator uuid;
   creator_member boolean := false;
+  approvers uuid[] := '{}';
 BEGIN
-  PERFORM app.ledger_caller();
   PERFORM set_config('app.job_purpose', 'notice_recipients', true);
-  IF notice_recipients.kind IS NULL OR notice_recipients.kind NOT IN ('token_expiry', 'reconnect_deadline',
-      'needs_human', 'unverified', 'held_media', 'drafts_day_30', 'feed_failing') THEN
+  IF notice_people.kind IS NULL OR notice_people.kind NOT IN ('token_expiry', 'reconnect_deadline',
+      'needs_human', 'unverified', 'held_media', 'drafts_day_30', 'feed_failing', 'channel_at_risk',
+      'post_published', 'approval_reminder') THEN
     RAISE EXCEPTION 'notice_recipients: the kind is not known' USING ERRCODE = '22023';
   END IF;
-  IF notice_recipients.kind IN ('token_expiry', 'reconnect_deadline') THEN
+  IF notice_people.kind IN ('token_expiry', 'reconnect_deadline') THEN
     SELECT true INTO channel_known FROM app.channel_credentials AS k
-      WHERE k.workspace_id = notice_recipients.workspace_id AND k.id = notice_recipients.subject_id;
-  ELSIF notice_recipients.kind IN ('needs_human', 'unverified') THEN
+      WHERE k.workspace_id = notice_people.workspace_id AND k.id = notice_people.subject_id;
+  ELSIF notice_people.kind = 'channel_at_risk' THEN
+    SELECT true INTO channel_known FROM app.channels AS c
+      WHERE c.workspace_id = notice_people.workspace_id AND c.id = notice_people.subject_id;
+  ELSIF notice_people.kind IN ('needs_human', 'unverified') THEN
     SELECT v.post_id INTO post FROM app.operations AS o
       JOIN app.post_variants AS v ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
-      WHERE o.workspace_id = notice_recipients.workspace_id AND o.id = notice_recipients.subject_id;
-  ELSIF notice_recipients.kind = 'held_media' THEN
+      WHERE o.workspace_id = notice_people.workspace_id AND o.id = notice_people.subject_id;
+  ELSIF notice_people.kind = 'held_media' THEN
     SELECT v.post_id INTO post FROM app.post_variants AS v
-      WHERE v.workspace_id = notice_recipients.workspace_id AND v.id = notice_recipients.subject_id;
-  ELSIF notice_recipients.kind = 'feed_failing' THEN
+      WHERE v.workspace_id = notice_people.workspace_id AND v.id = notice_people.subject_id;
+  ELSIF notice_people.kind = 'feed_failing' THEN
     SELECT f.created_by INTO feed_creator FROM app.rss_feeds AS f
-      WHERE f.workspace_id = notice_recipients.workspace_id AND f.id = notice_recipients.subject_id;
+      WHERE f.workspace_id = notice_people.workspace_id AND f.id = notice_people.subject_id;
     creator_member := feed_creator IS NOT NULL AND NOT app.user_suspended(feed_creator)
-      AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = notice_recipients.workspace_id
+      AND EXISTS (SELECT 1 FROM app.workspace_members AS m WHERE m.workspace_id = notice_people.workspace_id
         AND m.user_id = feed_creator AND m.status = 'active');
+  ELSIF notice_people.kind = 'approval_reminder' THEN
+    -- Who approval.requested would tell for the step that waits now, less whoever has decided it.
+    SELECT coalesce(array_agg(c), '{}') INTO approvers
+      FROM app.approval_requests AS r
+      CROSS JOIN LATERAL (SELECT app.approval_barred(r.workspace_id, r.post_id, CASE WHEN r.kind IN ('edit', 'delete')
+          THEN r.requested_by ELSE (SELECT f.created_by FROM app.post_versions AS f
+            WHERE f.workspace_id = r.workspace_id AND f.id = r.version_id) END, false) AS ids) AS barred
+      CROSS JOIN LATERAL (SELECT e AS step FROM jsonb_array_elements(r.step_plan) AS e
+        WHERE (e ->> 'step_no')::integer = r.current_step) AS s
+      CROSS JOIN LATERAL unnest(app.approval_step_candidates(r.workspace_id, s.step)) AS c
+      WHERE r.workspace_id = notice_people.workspace_id AND r.id = notice_people.subject_id
+        AND r.state = 'open' AND NOT c = ANY (barred.ids)
+        AND NOT EXISTS (SELECT 1 FROM app.approval_decisions AS d WHERE d.workspace_id = r.workspace_id
+          AND d.request_id = r.id AND d.step_no = r.current_step AND d.cycle = r.cycle
+          AND d.decider_kind = 'member' AND d.decider_id = c
+          AND d.decision IN ('approve', 'request_changes', 'reject'));
   ELSE
-    post := notice_recipients.subject_id;
+    post := notice_people.subject_id;
   END IF;
   RETURN QUERY
     WITH wanted AS (
       SELECT m.user_id AS who FROM app.workspace_members AS m JOIN app.roles AS r ON r.id = m.role_id
-        WHERE m.workspace_id = notice_recipients.workspace_id AND m.status = 'active'
-          AND (CASE WHEN notice_recipients.kind IN ('token_expiry', 'reconnect_deadline') THEN 'channels.manage'
-              ELSE 'settings.manage' END) = ANY (r.permissions)
-          AND (channel_known OR (post IS NOT NULL AND notice_recipients.kind IN ('needs_human', 'unverified'))
+        WHERE m.workspace_id = notice_people.workspace_id AND m.status = 'active'
+          AND (CASE WHEN notice_people.kind IN ('token_expiry', 'reconnect_deadline', 'channel_at_risk')
+              THEN 'channels.manage' ELSE 'settings.manage' END) = ANY (r.permissions)
+          AND (channel_known OR (post IS NOT NULL AND notice_people.kind IN ('needs_human', 'unverified'))
             OR (feed_creator IS NOT NULL AND NOT creator_member))
       UNION
       SELECT p.author_id FROM app.posts AS p
-        WHERE p.workspace_id = notice_recipients.workspace_id AND p.id = post AND p.author_kind = 'user'
-          AND notice_recipients.kind IN ('needs_human', 'unverified', 'held_media', 'drafts_day_30')
+        WHERE p.workspace_id = notice_people.workspace_id AND p.id = post AND p.author_kind = 'user'
+          AND notice_people.kind IN ('needs_human', 'unverified', 'held_media', 'drafts_day_30')
       UNION
-      SELECT feed_creator WHERE creator_member)
+      -- A published post is told to its author, or to the person an agent wrote it for, and to nobody else.
+      SELECT m.user_id FROM app.posts AS p
+        JOIN app.workspace_members AS m ON m.workspace_id = p.workspace_id
+          AND m.user_id = CASE WHEN p.author_kind = 'user' THEN p.author_id
+            ELSE app.acting_user(p.origin_principal) END
+        JOIN app.roles AS r ON r.id = m.role_id
+        WHERE notice_people.kind = 'post_published' AND p.workspace_id = notice_people.workspace_id
+          AND p.id = post AND m.status = 'active' AND 'posts.view' = ANY (r.permissions)
+      UNION
+      SELECT feed_creator WHERE creator_member
+      UNION
+      SELECT unnest(approvers))
     SELECT u.id, u.email, coalesce(pr.locale, 'en') FROM wanted AS w
       JOIN auth."user" AS u ON u.id = w.who
-      JOIN app.workspace_members AS m ON m.workspace_id = notice_recipients.workspace_id AND m.user_id = u.id
+      JOIN app.workspace_members AS m ON m.workspace_id = notice_people.workspace_id AND m.user_id = u.id
         AND m.status = 'active'
       LEFT JOIN app.user_profiles AS pr ON pr.user_id = u.id
       WHERE NOT app.user_suspended(u.id)
       ORDER BY u.id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.notice_people(workspace_id uuid, kind text, subject_id uuid) OWNER TO shoutory_definer;
+
+CREATE FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) RETURNS TABLE(user_id uuid, email text, locale text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+BEGIN
+  PERFORM app.ledger_caller();
+  RETURN QUERY SELECT * FROM app.notice_people(notice_recipients.workspace_id, notice_recipients.kind,
+    notice_recipients.subject_id);
 END
 $$;
 
@@ -651,6 +770,7 @@ DECLARE
   variant_id uuid := CASE WHEN p_payload ->> 'variant_id' ~ shape THEN (p_payload ->> 'variant_id')::uuid END;
   actor_id uuid := CASE WHEN p_payload ->> 'actor_id' ~ shape THEN (p_payload ->> 'actor_id')::uuid END;
   reason text := CASE WHEN p_payload ->> 'reason' ~ code THEN p_payload ->> 'reason' END;
+  held_post uuid := CASE WHEN p_payload ->> 'post_id' ~ shape THEN (p_payload ->> 'post_id')::uuid END;
   req record;
   op record;
   post uuid;
@@ -679,7 +799,7 @@ BEGIN
      OR p_type NOT IN ('approval.requested', 'approval.decided', 'approval.undone', 'approval.admission_blocked',
        'approval.grant_revoked', 'approval.invalidated', 'approval.manifest_changed', 'approval.withdrawn',
        'approval.no_eligible_approver', 'operation.failed', 'operation.late_evidence', 'operation.missed',
-       'post.edit_failed', 'post.delete_failed', 'webhook.disabled') THEN
+       'post.edit_failed', 'post.delete_failed', 'post.held_by_client', 'webhook.disabled') THEN
     RAISE EXCEPTION 'notification_fan_out: the type, the row or the payload is not valid' USING ERRCODE = '22023';
   END IF;
   IF p_type = 'webhook.disabled' THEN
@@ -689,6 +809,14 @@ BEGIN
       made_level := 'disabled';
       to_author := false;
       to_developers := true;
+    END IF;
+  ELSIF p_type = 'post.held_by_client' THEN
+    SELECT p.id INTO post FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = held_post;
+    IF FOUND THEN
+      subject := post;
+      made_kind := 'client_hold';
+      made_level := 'held';
+      made_vars := jsonb_build_object('post_id', post);
     END IF;
   ELSIF p_type LIKE 'operation.%' OR p_type IN ('post.edit_failed', 'post.delete_failed') THEN
     SELECT o.id, o.variant_id, v.post_id, left(o.reason_code, 64) AS reason_code, c.display_name INTO op
@@ -773,7 +901,7 @@ BEGIN
   SELECT p.author_id INTO author FROM app.posts AS p
     WHERE p.workspace_id = p_ws AND p.id = post AND p.author_kind = 'user';
   -- A held post is told to its author, or to the person behind the agent that made it, else to the admins.
-  IF p_type = 'approval.admission_blocked' THEN
+  IF p_type IN ('approval.admission_blocked', 'post.held_by_client') THEN
     SELECT app.acting_user(CASE WHEN p.author_kind = 'service' THEN p.origin_principal ELSE p.author_id END)
       INTO author FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = post;
     to_admins := app.user_suspended(author) OR NOT EXISTS (SELECT 1 FROM app.workspace_members AS m
@@ -925,8 +1053,8 @@ BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL OR p_ws IS NULL THEN
     RAISE EXCEPTION 'notification_preference: refused' USING ERRCODE = '42501';
   END IF;
-  IF p_group IS NULL OR p_group NOT IN ('approval_requests', 'approval_results', 'post_failed', 'post_missed',
-       'post_held', 'needs_check', 'channel_access', 'feed_stopped', 'webhooks')
+  IF p_group IS NULL OR p_group NOT IN ('approval_requests', 'approval_results', 'published', 'post_failed',
+       'post_missed', 'post_held', 'needs_check', 'channel_access', 'feed_stopped', 'webhooks')
      OR p_channel IS NULL OR p_channel NOT IN ('in_app', 'email', 'digest') OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'notification_preference: the group, the channel or the switch is not valid'
       USING ERRCODE = '22023';
@@ -977,8 +1105,8 @@ BEGIN
         g.d_in_app, g.d_email, g.d_digest
       FROM (SELECT k.event_group, bool_and(k.default_in_app) AS d_in_app, bool_and(k.default_email) AS d_email,
           bool_and(k.default_digest) AS d_digest FROM app.notification_kind_groups AS k GROUP BY k.event_group) AS g
-      ORDER BY array_position(ARRAY['approval_requests', 'approval_results', 'post_failed', 'post_missed',
-        'post_held', 'needs_check', 'channel_access', 'feed_stopped', 'webhooks'], g.event_group);
+      ORDER BY array_position(ARRAY['approval_requests', 'approval_results', 'published', 'post_failed', 'post_missed',
+        'post_held','needs_check', 'channel_access', 'feed_stopped', 'webhooks'], g.event_group);
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -1192,7 +1320,7 @@ CREATE TABLE app.notification_kind_groups (
     default_in_app boolean NOT NULL,
     default_email boolean NOT NULL,
     default_digest boolean NOT NULL,
-    CONSTRAINT notification_kind_groups_event_group_check CHECK ((event_group = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text])))
+    CONSTRAINT notification_kind_groups_event_group_check CHECK ((event_group = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'published'::text,'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text])))
 );
 
 ALTER TABLE ONLY app.notification_kind_groups FORCE ROW LEVEL SECURITY;
@@ -1215,7 +1343,7 @@ CREATE TABLE app.notification_preferences (
     CONSTRAINT notification_preferences_check2 CHECK (((event_type <> 'digest_schedule'::text) OR (channel = 'digest'::text))),
     CONSTRAINT notification_preferences_digest_frequency_check CHECK ((digest_frequency = ANY (ARRAY['daily'::text, 'weekly'::text]))),
     CONSTRAINT notification_preferences_digest_tz_check CHECK (((char_length(digest_tz) >= 1) AND (char_length(digest_tz) <= 64))),
-    CONSTRAINT notification_preferences_event_type_check CHECK ((event_type = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text, 'digest_schedule'::text])))
+    CONSTRAINT notification_preferences_event_type_check CHECK ((event_type = ANY (ARRAY['approval_requests'::text, 'approval_results'::text, 'published'::text,'post_failed'::text, 'post_missed'::text, 'post_held'::text, 'needs_check'::text, 'channel_access'::text, 'feed_stopped'::text, 'webhooks'::text, 'digest_schedule'::text])))
 );
 
 ALTER TABLE ONLY app.notification_preferences FORCE ROW LEVEL SECURITY;
@@ -1268,7 +1396,7 @@ CREATE TABLE app.notifications (
     source_outbox_id uuid,
     xid xid8,
     in_app boolean DEFAULT true NOT NULL,
-    CONSTRAINT notifications_kind_check CHECK ((kind = ANY (ARRAY['token_expiry'::text, 'reconnect_deadline'::text, 'needs_human'::text, 'unverified'::text, 'held_media'::text, 'drafts_day_30'::text, 'feed_failing'::text, 'approval_requested'::text, 'agent_budget_request'::text, 'approval_progress'::text, 'approval_approved'::text, 'approval_rejected'::text, 'approval_changes_requested'::text, 'approval_undone'::text, 'approval_blocked'::text, 'approval_grant_revoked'::text, 'approval_invalidated'::text, 'approval_manifest_changed'::text, 'approval_withdrawn'::text, 'approval_no_approver'::text, 'operation_failed'::text, 'operation_late_evidence'::text, 'operation_missed'::text, 'target_failing'::text, 'webhook_disabled'::text]))),
+    CONSTRAINT notifications_kind_check CHECK ((kind = ANY (ARRAY['token_expiry'::text, 'reconnect_deadline'::text, 'needs_human'::text, 'unverified'::text, 'held_media'::text, 'drafts_day_30'::text, 'feed_failing'::text, 'approval_requested'::text, 'agent_budget_request'::text, 'approval_progress'::text, 'approval_approved'::text, 'approval_rejected'::text, 'approval_changes_requested'::text, 'approval_undone'::text, 'approval_blocked'::text, 'approval_grant_revoked'::text, 'approval_invalidated'::text, 'approval_manifest_changed'::text, 'approval_withdrawn'::text, 'approval_no_approver'::text, 'operation_failed'::text, 'operation_late_evidence'::text, 'operation_missed'::text, 'target_failing'::text, 'webhook_disabled'::text, 'client_hold'::text, 'channel_at_risk'::text, 'post_published'::text, 'approval_reminder'::text]))),
     CONSTRAINT notifications_level_check CHECK (((char_length(level) >= 1) AND (char_length(level) <= 16))),
     CONSTRAINT notifications_vars_check CHECK (((jsonb_typeof(vars) = 'object'::text) AND (octet_length((vars)::text) <= 2048)))
 );
@@ -1419,6 +1547,7 @@ GRANT ALL ON FUNCTION app.notice_create(workspace_id uuid, user_id uuid, kind te
 REVOKE ALL ON FUNCTION app.notice_escalation_advance(p_workspace_id uuid, p_operation_id uuid, p_step integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.notice_escalation_advance(p_workspace_id uuid, p_operation_id uuid, p_step integer) TO shoutory_worker;
 
+REVOKE ALL ON FUNCTION app.notice_people(workspace_id uuid, kind text, subject_id uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.notice_recipients(workspace_id uuid, kind text, subject_id uuid) TO shoutory_worker;
 

@@ -1,12 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { TextDefaults } from "@shoutory/core/content/defaults";
 import { useId, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { Banner } from "../../ui/banner";
 import { Button } from "../../ui/button";
 import { DirText } from "../../ui/dir-text";
 import { Select } from "../../ui/select";
+import { Switch } from "../../ui/switch";
 import { TextArea } from "../../ui/text-area";
 import { CardEditor } from "./card-editor";
+import type { LayerOf } from "./channel-layer";
 import { ChannelSettings } from "./channel-settings";
 import {
   countersOf,
@@ -35,6 +38,7 @@ export interface Channels {
   providerOf: (channelId: string) => Provider | undefined;
   /** False for a channel that needs reconnecting. */
   okOf: (channelId: string) => boolean;
+  layerOf: LayerOf;
 }
 
 export interface EditorProps {
@@ -223,6 +227,7 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
       {provider ? (
         <TextCounter testId="variant-counter" provider={provider} doc={doc} variant={variant} />
       ) : null}
+      {overridden ? null : <LayerSwitch variant={variant} props={props} />}
       {overridden && !readOnly ? (
         <div>
           <Button
@@ -252,6 +257,30 @@ function ChannelTab({ variant, props }: { variant: VariantDoc; props: EditorProp
         readOnly={readOnly}
       />
       {provider ? <FollowUps variant={variant} provider={provider} props={props} /> : null}
+    </div>
+  );
+}
+
+// Whether the shared text goes out with this channel's signature and UTM values.
+// The switch names only what the channel has.
+function LayerLabel({ layer }: { layer: TextDefaults }) {
+  if (!layer.utm) return <Trans id="composer.variant.layer.signature">Add this channel's signature</Trans>;
+  if (!layer.signature) return <Trans id="composer.variant.layer.utm">Add this channel's UTM</Trans>;
+  return <Trans id="composer.variant.layer">Add this channel's signature and UTM</Trans>;
+}
+
+function LayerSwitch({ variant, props }: { variant: VariantDoc; props: EditorProps }) {
+  const { doc, onDoc, channels, readOnly } = props;
+  const layer = channels.layerOf(variant.channelId);
+  if (!layer) return null;
+  return (
+    <div data-testid="variant-layer">
+      <Switch
+        label={<LayerLabel layer={layer} />}
+        isSelected={variant.layer !== undefined}
+        unavailable={readOnly}
+        onChange={(on) => onDoc(withVariant(doc, variantKey(variant), { layer: on ? layer : undefined }))}
+      />
     </div>
   );
 }

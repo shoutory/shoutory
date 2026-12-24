@@ -70,6 +70,8 @@ function waitingLabel({ word, provider, pauseReason }: LabelProps): ReactNode {
       return <Trans id="posts.target.draft">Draft</Trans>;
     case "pending":
       return <Trans id="posts.target.pending">Waiting for its time</Trans>;
+    case "on_hold":
+      return <Trans id="posts.target.on_hold">On hold by the client</Trans>;
     case "awaiting_approval":
       return <Trans id="posts.target.awaiting_approval">Waiting for approval</Trans>;
     case "claimed":
@@ -452,6 +454,45 @@ export function EvidenceWords({ line, provider }: { line: EvidenceLine; provider
   );
 }
 
+// The refusals that come from a client's hold.
+function holdWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
+  switch (reason) {
+    case "held_by_client":
+      return {
+        what: <Trans id="posts.refused.held.what">A client put this post on hold</Trans>,
+        meaning: (
+          <Trans id="posts.refused.held.meaning">
+            Release the hold on the post page, or schedule the post again. Nothing was changed.
+          </Trans>
+        ),
+      };
+    case "held_has_changes":
+      return {
+        what: (
+          <Trans id="posts.refused.held_changed.what">The post changed after the client approved it</Trans>
+        ),
+        meaning: (
+          <Trans id="posts.refused.held_changed.meaning">
+            Schedule the post again so the change can be approved. Nothing was changed.
+          </Trans>
+        ),
+      };
+    case "pick_new_time":
+      return {
+        what: (
+          <Trans id="posts.refused.pick_time.what">This post needs a new time before it can go out.</Trans>
+        ),
+        meaning: (
+          <Trans id="posts.refused.pick_time.meaning">
+            Pick a new time and schedule the post again. Nothing was changed.
+          </Trans>
+        ),
+      };
+    default:
+      return undefined;
+  }
+}
+
 // The refusals of a write to a post that have words of their own, by the reason the server gives.
 function reasonWords(reason: string | undefined): { what: ReactNode; meaning: ReactNode } | undefined {
   switch (reason) {
@@ -620,7 +661,7 @@ function approvalWords(reason: string | undefined): { what: ReactNode; meaning: 
 
 /** What a refused write says: what happened and what it means for the post, never the server's own words. */
 export function refusalWords(error: ApiError): { what: ReactNode; meaning: ReactNode } {
-  const known = reasonWords(error.details?.reason);
+  const known = holdWords(error.details?.reason) ?? reasonWords(error.details?.reason);
   if (known) return known;
   if (error.details?.reason === "not_requester") {
     return {
@@ -694,6 +735,12 @@ export function PostLink({ address, provider }: { address: string; provider: str
 export const HeldQueueWords = () => (
   <Trans id="posts.hold.queue_paused">
     Queue paused. This post stays Scheduled and will not publish until the queue is resumed.
+  </Trans>
+);
+
+export const HeldClientWords = () => (
+  <Trans id="posts.hold.client">
+    A client put this post on hold. It is not sent until someone releases it.
   </Trans>
 );
 

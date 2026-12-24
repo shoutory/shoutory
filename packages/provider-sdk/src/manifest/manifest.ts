@@ -133,6 +133,8 @@ const manifestShape = z.strictObject({
   maxProcessingSeconds: z.int().positive().max(86_400).optional(),
   retryAfterMaxSeconds: z.int().positive().max(86_400),
   dispatchMarginSeconds: z.int().nonnegative().max(3_600),
+  // Whether a connected channel is also looked at once a day, not only before a post.
+  dailyCheck: z.boolean(),
   // The days inside which the provider refuses or flags a repeat of text it already carries. Absent means no window is
   // documented, so only the pool's own minimum gap applies.
   duplicateContentWindowDays: z.int().positive().max(365).optional(),

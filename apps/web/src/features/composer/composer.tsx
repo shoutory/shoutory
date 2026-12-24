@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { type Loaded, useLoad } from "../../account/use-load";
@@ -9,6 +9,7 @@ import { useShellData, type Workspace } from "../../shell/shell-data";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { channelSchema, RECONNECTABLE } from "../channels/channel-facts";
+import { layersOf, withSignatureValues } from "./channel-layer";
 import { Composer, type Initial, type Refs } from "./composer-body";
 import {
   approvalOf,
@@ -54,7 +55,7 @@ function Loading() {
 function startingDoc(refs: Refs, wanted: string | null): Doc {
   const named = refs.channels.find((channel) => channel.id === wanted?.toLowerCase());
   return named && !RECONNECTABLE.has(named.connection_state)
-    ? withChannels(EMPTY_DOC, [named.id])
+    ? withChannels(EMPTY_DOC, [named.id], layersOf(refs.channels))
     : EMPTY_DOC;
 }
 
@@ -89,7 +90,7 @@ function useBoot(
       });
     }
     if (routeId !== undefined && data?.id === routeId) {
-      const doc = docOfDetail(data);
+      const doc = docOfDetail(data, layersOf(refs.channels));
       if (doc) setBoot({ postId: routeId, version: data.current_version_id, doc });
     }
   }, [boot, routeId, detail, refs, wanted, at]);
@@ -103,7 +104,12 @@ function useBoot(
 
 function useRefs(base: string) {
   const providers = useLoad(providerList, `${base}/providers`);
-  const channels = useLoad(channelList, `${base}/channels?limit=100`, 0, requestPages);
+  const readChannels = useCallback(
+    async (schema: z.ZodType<z.infer<typeof channelList>>, path: string) =>
+      withSignatureValues(await requestPages(schema, path), base),
+    [base],
+  );
+  const channels = useLoad(channelList, `${base}/channels?limit=100`, 0, readChannels);
   const profile = useLoad(profileSchema, base);
   const refs = useMemo<Refs | null>(
     () =>

@@ -25,8 +25,15 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
     channelId: string,
     provider: HealthProvider,
     stored: StoredLimits,
+    limitMs?: number,
   ) {
-    const failing = (health: Health) => ({ health, snapshot: snapshotWith(provider, stored) });
+    // What was found without the network's own refusal shows on the channel, but is told to nobody.
+    const failing = (health: Health) => ({
+      health,
+      snapshot: snapshotWith(provider, stored),
+      refused: false,
+      revoked: false,
+    });
     try {
       let token = await deps.credentials.open(workspaceId, channelId);
       if (token.refreshDue) {
@@ -35,8 +42,14 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
         if (outcome.kind !== "refreshed" && outcome.kind !== "lost_race") return failing("failing");
         token = await deps.credentials.open(workspaceId, channelId);
       }
-      const result = await deps.credentials.inspectChannel(workspaceId, channelId, provider, token);
-      return { health: healthOf(result), snapshot: snapshotWith(provider, stored, result) };
+      const result = await deps.credentials.inspectChannel(workspaceId, channelId, provider, token, limitMs);
+      const health = healthOf(result);
+      return {
+        health,
+        snapshot: snapshotWith(provider, stored, result),
+        refused: health === "failing",
+        revoked: !result.ok && result.errorClass === "auth_revoked",
+      };
     } catch (error) {
       // A channel with no usable credential cannot be read: that is a failing channel, not a fault of the request.
       if (error instanceof CredentialError) return failing("failing");
@@ -44,7 +57,28 @@ export function createHealthChecker(deps: HealthCheckerDeps) {
     }
   }
 
-  return { observe };
+  return { observe, confirmed: confirming(deps.credentials, observe) };
+}
+
+// A reading that says the grant is gone is confirmed before it counts. Confirmed, the channel has moved and nothing
+// more is written on it. Otherwise the token was only stale or had just been replaced, and a second reading counts.
+function confirming<Reading extends { revoked: boolean }>(
+  credentials: HealthCheckerDeps["credentials"],
+  observe: (
+    workspaceId: string,
+    channelId: string,
+    provider: HealthProvider,
+    stored: StoredLimits,
+    limitMs?: number,
+  ) => Promise<Reading>,
+) {
+  return async (...args: Parameters<typeof observe>): Promise<Reading> => {
+    const [workspaceId, channelId, , , limitMs] = args;
+    const reading = await observe(...args);
+    if (!reading.revoked || (await credentials.confirmRevoked(workspaceId, channelId, limitMs)))
+      return reading;
+    return observe(...args);
+  };
 }
 
 export type HealthChecker = ReturnType<typeof createHealthChecker>;

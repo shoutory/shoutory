@@ -106,6 +106,41 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     `${home}/channels`,
   ],
   [
+    "reconnect_deadline",
+    "g1:30d",
+    { name: "Acme Page", days: 30 },
+    /Acme Page.* is not connected\. Its waiting posts are kept for 30 more days/,
+    `${home}/channels`,
+  ],
+  [
+    "channel_at_risk",
+    "e1",
+    { name: "Acme Page" },
+    /The network refused our connection to .*Acme Page.* at the last check\. Posts to it may not go out\./,
+    `${home}/channels`,
+  ],
+  [
+    "approval_reminder",
+    "due",
+    { post_id: "p9" },
+    /^A post still needs your approval, and its time is near\.$/,
+    `${home}/approvals/${SUBJECT}`,
+  ],
+  [
+    "post_published",
+    "d1798000000",
+    { name: "Autumn sale", published: 2, channels: 3, post_id: SUBJECT },
+    /^Your post .*Autumn sale.* went out on 2 of 3 channels\.$/,
+    `${home}/posts/${SUBJECT}`,
+  ],
+  [
+    "post_published",
+    "d1798000000",
+    { published: 1, channels: 1, post_id: SUBJECT },
+    /^Your post went out\.$/,
+    `${home}/posts/${SUBJECT}`,
+  ],
+  [
     "needs_human",
     "escalation_0",
     { name: "Acme Page" },
@@ -136,6 +171,13 @@ const SENTENCES: [string, string, Record<string, unknown>, RegExp, string][] = [
     `${home}/settings/notifications`,
   ],
   ["webhook_disabled", "v5", {}, /webhook endpoint was turned off/, `${home}/settings/webhooks`],
+  [
+    "client_hold",
+    "held",
+    { post_id: "p9" },
+    /^A client put a post on hold\. It is not sent until someone releases it\.$/,
+    `${home}/posts/${SUBJECT}`,
+  ],
   [
     "operation_late_evidence",
     "late_evidence",
@@ -170,6 +212,12 @@ describe("reminders and links", () => {
     ["needs_human", "escalation_0", "منشور على ⁨Acme Page⁩ ينتظر قرارك."],
     ["needs_human", "escalation_2", "تذكير: منشور على ⁨Acme Page⁩ ينتظر قرارك."],
     ["unverified", "escalation_1", "تذكير: لم يتأكد نشر منشور على ⁨Acme Page⁩."],
+    ["reconnect_deadline", "g1:30d", "⁨Acme Page⁩ غير متصلة. تُحفظ منشوراتها المنتظرة 30 يومًا آخر."],
+    [
+      "channel_at_risk",
+      "e1",
+      "رفضت الشبكة اتصالنا بالقناة ⁨Acme Page⁩ في آخر فحص، وقد لا تُنشر المنشورات الموجّهة إليها.",
+    ],
   ])("a %s notice at %s reads as one Arabic sentence", async (kind, level, words) => {
     const { host } = await visit(
       {
@@ -178,6 +226,29 @@ describe("reminders and links", () => {
       "ar",
     );
     expect(rows(host)[0]?.querySelector("p")?.textContent).toContain(words);
+  });
+});
+
+describe("notices read in Arabic", () => {
+  it("says in Arabic that a post still waits for approval", async () => {
+    const { host } = await visit(
+      { notices: () => page([notice(1, { kind: "approval_reminder", level: "due" })]) },
+      "ar",
+    );
+    expect(rows(host)[0]?.querySelector("p")?.textContent).toBe(
+      "ما زال منشور ينتظر موافقتك، وقد اقترب موعده.",
+    );
+  });
+
+  it("says in Arabic on how many channels a post went out", async () => {
+    const vars = { name: "Autumn sale", published: 2, channels: 3 };
+    const { host } = await visit(
+      { notices: () => page([notice(1, { kind: "post_published", level: "d1798000000", vars })]) },
+      "ar",
+    );
+    expect(rows(host)[0]?.querySelector("p")?.textContent).toBe(
+      "نُشر منشورك «\u2068Autumn sale\u2069» على 2 من أصل 3 من القنوات.",
+    );
   });
 
   it("says in Arabic that the replacement was stopped", async () => {

@@ -115,6 +115,7 @@ const RETAINED = [
   ["app.api_request_log", "api_request_log"],
   ["app.api_request_log_instance", "api_request_log_instance"],
   ["app.webhook_deliveries", "webhook_deliveries"],
+  ["app.post_undo", "app.post_undo"],
 ] as const;
 
 describe("a row dated past the last leaf", () => {

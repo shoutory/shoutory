@@ -262,7 +262,50 @@ describe("Unschedule and the copy", () => {
     expect(keyOf(callsTo(stub, "POST", "/unschedule")[0])).toMatch(UUID_V7);
     expect(callsTo(stub, "GET", postId(1)).length).toBeGreaterThan(1);
   });
+});
 
+describe("releasing a post the client holds", () => {
+  it("releases a post the client holds with a fresh key and reads the post again", async () => {
+    const { host, stub } = await visit({
+      ...showing(target(["release"], { hold_reason: "held_client", operation: null })),
+      release: () => json({ data: { post_id: postId(1), variant_ids: [variantId(1)] } }),
+    });
+    expect(byId(host, "target-word")?.textContent).toBe("On hold by the client");
+    expect(byId(host, "target-hold")?.textContent).toContain("not sent until someone releases it");
+    click(byId(host, "action-release") as HTMLElement);
+    await settle();
+    expect(bodyOf(stub, "POST", "/release")).toEqual({});
+    expect(keyOf(callsTo(stub, "POST", "/release")[0])).toMatch(UUID_V7);
+    expect(callsTo(stub, "GET", postId(1)).length).toBeGreaterThan(1);
+  });
+
+  it("says a released post that waits for approval goes out only once approved", async () => {
+    const waits = { hold_reason: "held_client", schedule_state: "needs_approval", operation: null };
+    const { host } = await visit({
+      ...showing(target(["release"], waits)),
+      release: () => json({ data: { post_id: postId(1), variant_ids: [variantId(1)] } }),
+    });
+    click(byId(host, "action-release") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("The post goes out at its time once it is approved");
+  });
+
+  it.each([
+    ["held_has_changes", "Schedule the post again"],
+    ["pick_new_time", "This post needs a new time before it can go out"],
+    ["not_waiting", "Nothing was changed"],
+  ])("a release refused with %s says what to do", async (reason, words) => {
+    const { host } = await visit({
+      ...showing(target(["release"], { hold_reason: "held_client", operation: null })),
+      release: () => refusal("conflict", 409, { reason }),
+    });
+    click(byId(host, "action-release") as HTMLElement);
+    await settle();
+    expect(byId(host, "post-refusal")?.textContent).toContain(words);
+  });
+});
+
+describe("the copy of a post", () => {
   it("asks the server for the copy with a key and opens its composer, carrying the channels it left out", async () => {
     const dropped = ["0190a000-0000-7000-8000-0000000000d2"];
     const { host, stub, router } = await visit({

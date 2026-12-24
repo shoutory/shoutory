@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { resolveVariables } from "@shoutory/core/content/variables";
 import { type ChannelRef, cleanTitle, itemKey, normalizeLink, snapshotOfItem } from "@shoutory/core/rss/item";
 import type { FeedItem } from "@shoutory/core/rss/parse";
 import { nextRun } from "@shoutory/core/rss/schedule";
@@ -6,10 +7,12 @@ import { withSystem } from "@shoutory/db/context/system";
 import type { AppPool } from "@shoutory/db/pool";
 import { type FeedFailure, type FeedFetch, type FeedRead, readFeed } from "../feeds/read.js";
 import type { Logger } from "../logging/logger.js";
+import { type FeedProviders, holdOf, type QueueFacts, queuePlan } from "./rss-queue.js";
 
 // Each minute the feeds that are due are claimed for two minutes (the claim commits before any fetch), read through the
 // egress client and recorded under the feed row by the definers, which write nothing when the claim is no longer the feed's.
-// Nothing here fetches an item's link or body, and nothing is scheduled: a new item becomes a draft.
+// Nothing here fetches an item's link or body: a new item becomes a draft, which the definer puts into the feed's queue
+// when it has one.
 
 const CLAIM_LIMIT = 10;
 // Ten feeds in two groups of five, each read within 30 seconds, end well inside the two-minute lease.
@@ -22,9 +25,11 @@ export interface FeedJobDeps {
   readonly now: () => Date;
   /** The manifest digest of each provider the registry lists; a channel of another provider is left out of a draft. */
   readonly manifestDigests: Readonly<Record<string, string>>;
+  /** What the items of a feed with a queue are checked against. */
+  readonly providers: FeedProviders;
 }
 
-interface Claimed {
+interface Claimed extends QueueFacts {
   id: string;
   workspace_id: string;
   url: string;
@@ -34,7 +39,8 @@ interface Claimed {
   failures: number;
   first_run: boolean;
   claim_token: string;
-  channels: { id: string; provider_id: string }[];
+  /** The workspace's variables by name, given only for a feed that adds signatures. */
+  variables: Readonly<Record<string, string>>;
 }
 
 const CLAIM = "SELECT * FROM app.rss_feeds_claim($1)";
@@ -52,18 +58,28 @@ interface Recorded {
   link_norm: string | null;
   snapshot: unknown;
   snapshot_hash: string | null;
+  hold?: string | undefined;
 }
 
 // The title and the link go into the post; an item with neither has no content and is recorded as seen.
 // A link that is not a web link, holds a control character or is too long once normal counts as no link.
-function recordOf(item: FeedItem, channels: readonly ChannelRef[], baseline: boolean): Recorded {
+function recordOf(
+  item: FeedItem,
+  channels: readonly ChannelRef[],
+  { row, providers }: { row: Claimed; providers: FeedProviders },
+): Recorded {
   const linkNorm = item.link === null ? null : normalizeLink(item.link);
   const link = linkNorm === null ? null : item.link;
   const key = itemKey({ ...item, link }) ?? emptyKey(item);
   const title = item.title === null ? null : cleanTitle(item.title);
-  const hasContent = !baseline && channels.length > 0 && (title !== null || linkNorm !== null);
+  const hasContent = !row.first_run && channels.length > 0 && (title !== null || linkNorm !== null);
   const built = hasContent ? snapshotOfItem({ title, link: linkNorm }, channels) : null;
+  const hold =
+    built === null || row.queue_tz === null
+      ? undefined
+      : holdOf(built.snapshot.draft.variants, row.channels, providers);
   return {
+    hold,
     guid_hash: key.toString("hex"),
     link,
     link_norm: linkNorm,
@@ -77,7 +93,10 @@ function channelsOf(row: Claimed, digests: FeedJobDeps["manifestDigests"]): Chan
     const manifestDigest = Object.hasOwn(digests, channel.provider_id)
       ? digests[channel.provider_id]
       : undefined;
-    return manifestDigest === undefined ? [] : [{ id: channel.id, manifestDigest }];
+    if (manifestDigest === undefined) return [];
+    const { signature, utm } = channel;
+    const defaults = { signature: signature ? resolveVariables(signature, row.variables) : null, utm };
+    return [{ id: channel.id, manifestDigest, defaults }];
   });
 }
 
@@ -112,12 +131,14 @@ async function recordRead(deps: FeedJobDeps, row: Claimed, read: Exclude<FeedRea
     { kind: feed === null ? "not_modified" : "fetched" },
   );
   const channels = channelsOf(row, deps.manifestDigests);
+  const { providers } = deps;
   const result = {
+    ...queuePlan(row, providers, deps.now()),
     outcome: feed === null ? "not_modified" : "fetched",
     etag: feed?.etag ?? null,
     last_modified: feed?.lastModified ?? null,
     next_fetch_at: after.nextFetchAt.toISOString(),
-    items: feed?.items.map((item) => recordOf(item, channels, row.first_run)) ?? [],
+    items: feed?.items.map((item) => recordOf(item, channels, { row, providers })) ?? [],
   };
   const done = await withSystem(
     deps.pool,

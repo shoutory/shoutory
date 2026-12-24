@@ -14,6 +14,7 @@ import { LoadingStatus } from "../../ui/loading-status";
 import { openRequestWords } from "../posts/post-words";
 import { CommentButton } from "./comment-compose";
 import { type Comment, canApply, commentList, type Visibility } from "./comment-data";
+import { OwnActions } from "./comment-own-actions";
 
 // The comments of one post: anchored ones say where they stand against the text as it is now, a suggestion can be
 // applied only where its quote still sits where it was written, and every change shows only after the server answered.
@@ -25,7 +26,7 @@ interface Place {
   postId: string;
   versionId: string;
 }
-type Name = "apply" | "resolve" | "visibility";
+type Name = "apply" | "resolve" | "visibility" | "edit" | "delete";
 const BUSY = { "aria-disabled": true as const };
 
 function useAct(place: Place, onDone: (name: Name, answer: Done) => void) {
@@ -45,9 +46,11 @@ function useAct(place: Place, onDone: (name: Name, answer: Done) => void) {
         ...(init.ifMatch ? { headers: { "If-Match": `"${place.versionId}"` } } : {}),
       });
       onDone(name, answer);
+      return true;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       setFailure(error);
+      return false;
     } finally {
       setBusy(null);
     }
@@ -77,11 +80,7 @@ function Failure({ error }: { error: ApiError }) {
   const reason = error.details?.reason;
   let meaning: ReactNode = <Trans id="comments.act.failed.meaning">Nothing was changed. Try again.</Trans>;
   if (error.state === "forbidden") {
-    meaning = (
-      <Trans id="comments.act.failed.forbidden">
-        Only the author or an admin can change who sees a comment.
-      </Trans>
-    );
+    meaning = <Trans id="comments.act.failed.forbidden">Only the author or an admin can do that.</Trans>;
   } else if (reason === "anchor_moved") {
     meaning = (
       <Trans id="comments.act.failed.moved">The text changed, so this suggestion cannot be applied.</Trans>
@@ -137,6 +136,21 @@ interface ApplyProps {
   canEdit: boolean;
   busy: Name | null;
   run: () => void;
+}
+
+// A visitor of a preview link types their own name, so it is shown as their claim and never as who they are.
+function Visitor({ name }: { name: string | null }) {
+  return (
+    <span data-testid="comment-from-share">
+      <Trans id="comments.from_share">From a preview link</Trans>
+      {name === null ? null : (
+        <>
+          {" · "}
+          <DirText>{name}</DirText> <Trans id="comments.name_unverified">(not verified)</Trans>
+        </>
+      )}
+    </span>
+  );
 }
 
 function VisibilityChip({ visibility }: { visibility: Visibility }) {
@@ -215,6 +229,27 @@ function VisibilityControl({
   );
 }
 
+// The line under the words: who wrote it, who sees it and what became of it.
+function Marks({ comment, withClients }: { comment: Comment; withClients: boolean }) {
+  return (
+    <p className="flex flex-wrap gap-x-3 text-sm text-text-muted">
+      {comment.author_kind === "share" ? <Visitor name={comment.author_name} /> : null}
+      {withClients ? <VisibilityChip visibility={comment.visibility} /> : null}
+      {comment.resolved_at === null ? null : (
+        <span data-testid="comment-resolved">
+          <Trans id="comments.state.resolved">Resolved</Trans>
+        </span>
+      )}
+      <Standing comment={comment} />
+      {comment.edited_at === null ? null : (
+        <span data-testid="comment-edited">
+          <Trans id="comments.state.edited">Edited</Trans>
+        </span>
+      )}
+    </p>
+  );
+}
+
 function Item({ comment, place, canEdit, onDone }: ItemProps) {
   const needsServer = useNeedsServer();
   const withClients = useSharesWithClients(place.workspace);
@@ -231,20 +266,7 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
       <p className="whitespace-pre-wrap">
         <DirText>{comment.body}</DirText>
       </p>
-      <p className="flex flex-wrap gap-x-3 text-sm text-text-muted">
-        {comment.author_kind === "share" ? (
-          <span data-testid="comment-from-share">
-            <Trans id="comments.from_share">From a preview link</Trans>
-          </span>
-        ) : null}
-        {withClients ? <VisibilityChip visibility={comment.visibility} /> : null}
-        {resolved ? (
-          <span data-testid="comment-resolved">
-            <Trans id="comments.state.resolved">Resolved</Trans>
-          </span>
-        ) : null}
-        <Standing comment={comment} />
-      </p>
+      <Marks comment={comment} withClients={withClients} />
       {comment.anchor === null ? null : (
         <p className="text-sm">
           <Trans id="comments.on_text">On:</Trans> <DirText>{comment.anchor.quote}</DirText>
@@ -289,6 +311,12 @@ function Item({ comment, place, canEdit, onDone }: ItemProps) {
           change={(visibility) => void act("visibility", base, { method: "PATCH", body: { visibility } })}
         />
       ) : null}
+      <OwnActions
+        comment={comment}
+        busy={busy !== null}
+        save={(body) => act("edit", base, { method: "PATCH", body: { body } })}
+        remove={() => void act("delete", base, { method: "DELETE" })}
+      />
       {failure === null ? null : <Failure error={failure} />}
     </li>
   );

@@ -113,12 +113,15 @@ describe("a server's answer", () => {
     expect(failure.message).toBe("[hidden] and [hidden] are refused");
     expect(failure.details).toEqual(["code: forbidden", "request id: req-1"]);
   });
+});
 
+describe("the reason a server gives", () => {
   it.each([
     ["agent_policy_required", "An Owner or Admin"],
     ["agent_kind_not_allowed", "Settings > Agents"],
     ["channel_not_connected", "channels connect"],
     ["in_the_past", "--at"],
+    ["held_by_client", "releases it in the web app"],
     ["not_partial", "posts status"],
     ["post_in_flight", "posts status"],
     ["media_unavailable", "media upload"],

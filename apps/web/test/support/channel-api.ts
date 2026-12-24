@@ -11,6 +11,9 @@ export interface ChannelApi extends Api {
   detail?: Answer;
   disconnect?: (headers: Record<string, string>) => Response | Promise<Response>;
   notices?: (query: URLSearchParams) => Response | Promise<Response>;
+  snippets?: Answer;
+  presets?: Answer;
+  defaults?: (body: unknown) => Response | Promise<Response>;
 }
 
 const CHANNEL_PATH =
@@ -29,10 +32,19 @@ function overlay(api: ChannelApi, path: string, init: RequestInit | undefined) {
   if (method === "POST" && move === "disconnect") {
     return api.disconnect?.(init?.headers as Record<string, string>);
   }
+  if (method === "PUT") return puts(api, url, init);
   return method === "GET" ? reads(api, url) : undefined;
 }
 
+function puts(api: ChannelApi, url: URL, init: RequestInit | undefined) {
+  if (!url.pathname.endsWith("/defaults")) return undefined;
+  return api.defaults?.(typeof init?.body === "string" ? JSON.parse(init.body) : undefined);
+}
+
 function reads(api: ChannelApi, url: URL) {
+  // Only when a test gives them: the composer's own stubs answer these paths themselves.
+  if (url.pathname.endsWith("/snippets")) return api.snippets?.();
+  if (url.pathname.endsWith("/utm-presets")) return api.presets?.();
   if (url.pathname.endsWith("/disconnect-impact")) return api.impact?.();
   if (/\/channels\/[^/]+\/detail$/.test(url.pathname)) {
     return api.detail?.() ?? json({ data: { snapshot: null, operations: [], quotas: [] } });

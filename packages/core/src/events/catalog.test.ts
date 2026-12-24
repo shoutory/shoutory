@@ -34,6 +34,9 @@ describe("the event catalogue", () => {
         "post.draft_aging",
         "feed.failing",
         "notification_target.failing",
+        "channel.at_risk",
+        "post.published_notice",
+        "approval.reminder",
       ].sort(),
     );
     for (const name of computed) expect(SUBSCRIBABLE_EVENTS).not.toContain(name);

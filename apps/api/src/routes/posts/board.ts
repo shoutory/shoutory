@@ -17,7 +17,7 @@ import { readPostsPage } from "./posts.js";
 // only move is to draft, through the unschedule action, and only for a post whose every target lists it.
 const boardQuery = pageQuery.extend({ column: z.enum(BOARD_COLUMNS) });
 // What a post that cannot move says, the worst target first.
-const REFUSALS = ["post_unknown_state", "post_in_flight", "post_published"] as const;
+const REFUSALS = ["held_by_client", "post_unknown_state", "post_in_flight", "post_published"] as const;
 
 interface ListRow {
   id: string;
@@ -167,7 +167,7 @@ export function registerBoard(
       ]);
       const details = new Map(found.rows.map((row) => [row.id, row]));
       const now = new Date(options.now?.() ?? Date.now());
-      const facts = { scope, providers, authorId: null, requesters: [], now };
+      const facts = { scope, providers, authorId: null, requesters: [], person: true, now };
       const mayEdit = scope.permissions.has("posts.edit");
       const cards = [];
       for (const row of rows) {

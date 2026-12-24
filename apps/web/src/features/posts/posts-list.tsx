@@ -1,14 +1,16 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { POST_STATUSES } from "@shoutory/core/board";
 import { useEffect, useRef, useState } from "react";
+import { Checkbox } from "react-aria-components";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { z } from "zod";
 import { readZone } from "../../account/prefs";
 import { ApiError, request } from "../../http/client";
 import { ForbiddenPage, NotFoundPage } from "../../pages/system-pages";
 import { isUnknownWorkspace, useCanEditPosts, useShellData } from "../../shell/shell-data";
+import { Box } from "../../ui/box";
 import { Button } from "../../ui/button";
-import { DirText } from "../../ui/dir-text";
+import { DirText, isolate } from "../../ui/dir-text";
 import { EmptyState } from "../../ui/empty-state";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
@@ -19,9 +21,12 @@ import { dateOf } from "../channels/channel-facts";
 import { useSignIn } from "../channels/channels-hub";
 import { LabelChip } from "../labels/label-chip";
 import { NarrowFilters } from "../labels/narrow-filters";
+import { BulkBar } from "./bulk-bar";
+import { BulkResults } from "./bulk-results";
 import { factsOfList, headlineOf, type ListRow, listRowSchema, needsAPerson, wordOf } from "./post-facts";
 import { type Names, useNames } from "./post-names";
 import { HeadlineWord, LocaleTag, Summary, TargetLabel } from "./post-words";
+import { type Bulk, useBulk } from "./use-bulk";
 
 const pageSchema = z.object({
   data: z.array(listRowSchema),
@@ -194,7 +199,30 @@ function Author({ kind }: { kind: string }) {
   return kind === "service" ? <Trans id="posts.author.service">Automation</Trans> : null;
 }
 
-function Row({ row, ws, names }: { row: ListRow; ws: string; names: (id: string) => Names }) {
+function Choose({ row, bulk }: { row: ListRow; bulk: Bulk }) {
+  const { t } = useLingui();
+  const name = isolate(row.excerpt ?? t({ id: "posts.row.no_text", message: "No text yet" }));
+  return (
+    <Checkbox
+      data-testid="post-choose"
+      isSelected={bulk.chosen.has(row.id)}
+      onChange={(on) => bulk.choose(row, on)}
+      aria-label={t({ id: "posts.bulk.choose", message: `Choose ${name}` })}
+      className="group flex min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 items-center gap-3 outline-none"
+    >
+      <Box />
+    </Checkbox>
+  );
+}
+
+interface RowProps {
+  row: ListRow;
+  ws: string;
+  names: (id: string) => Names;
+  bulk: Bulk | null;
+}
+
+function Row({ row, ws, names, bulk }: RowProps) {
   const facts = row.targets.map(factsOfList);
   const headline = headlineOf(row.status, facts);
   return (
@@ -203,9 +231,15 @@ function Row({ row, ws, names }: { row: ListRow; ws: string; names: (id: string)
       data-post-id={row.id}
       className="flex flex-col items-start gap-2 rounded-md border border-border px-5 py-4"
     >
-      <Link to={`/w/${ws}/posts/${row.id}`} className="min-h-6 pointer-coarse:min-h-11 text-link underline">
-        {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
-      </Link>
+      <div className="flex max-w-full items-start gap-3">
+        {bulk === null ? null : <Choose row={row} bulk={bulk} />}
+        <Link
+          to={`/w/${ws}/posts/${row.id}`}
+          className="min-h-6 pointer-coarse:min-h-11 min-w-0 wrap-anywhere text-link underline"
+        >
+          {row.excerpt ? <DirText>{row.excerpt}</DirText> : <Trans id="posts.row.no_text">No text yet</Trans>}
+        </Link>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <span data-testid="post-headline" className="font-medium">
           <HeadlineWord headline={headline} />
@@ -354,13 +388,20 @@ function Empty({
   );
 }
 
-function Rows({ state, ws, loadMore }: { state: Ready; ws: string; loadMore: () => void }) {
+interface RowsProps {
+  state: Ready;
+  ws: string;
+  loadMore: () => void;
+  bulk: Bulk | null;
+}
+
+function Rows({ state, ws, loadMore, bulk }: RowsProps) {
   const names = useNames(ws);
   return (
     <>
       <ul className="flex flex-col gap-3">
         {state.rows.map((row) => (
-          <Row key={row.id} row={row} ws={ws} names={names} />
+          <Row key={row.id} row={row} ws={ws} names={names} bulk={bulk} />
         ))}
       </ul>
       {state.next === null ? null : (
@@ -415,6 +456,41 @@ const stateName = (state: ListState, show: Show, narrowedDown: boolean) => {
   if (show === "attention") return "cleared";
   return show === "all" && !narrowedDown ? "empty" : "filtered";
 };
+
+// The rows with what can be done to several of them. It stays while the list reads again, so the choice and the
+// outcomes are kept.
+function Chosen({
+  ws,
+  view,
+  state,
+  loadMore,
+  reload,
+  canEdit,
+}: {
+  ws: string;
+  /** What the list is filtered and searched by: another view is other posts. */
+  view: string;
+  state: ListState;
+  loadMore: () => void;
+  reload: () => void;
+  canEdit: boolean;
+}) {
+  const rows = state.status === "ready" ? state.rows : [];
+  const bulk = useBulk(ws, state.status === "ready" ? rows : null, view, reload);
+  return (
+    <>
+      {canEdit ? (
+        <>
+          <BulkResults bulk={bulk} />
+          <BulkBar ws={ws} bulk={bulk} />
+        </>
+      ) : null}
+      {state.status === "ready" && rows.length > 0 ? (
+        <Rows state={state} ws={ws} loadMore={loadMore} bulk={canEdit ? bulk : null} />
+      ) : null}
+    </>
+  );
+}
 
 // The longest search the API accepts.
 const SEARCH_MAX = 64;
@@ -479,9 +555,13 @@ function Posts({ ws }: { ws: string }) {
           clear={() => choose("all", { label: null, campaign: null, q: "" })}
         />
       ) : null}
-      {state.status === "ready" && state.rows.length > 0 ? (
-        <Rows state={state} ws={ws} loadMore={loadMore} />
-      ) : null}
+      <Chosen
+        ws={ws}
+        view={JSON.stringify([show, narrow])}
+        {...{ state, loadMore }}
+        reload={retry}
+        canEdit={canCompose}
+      />
       {state.status === "ready" && state.checked !== null ? (
         <p data-testid="posts-checked-note" className="text-sm">
           <Trans id="posts.checked_note">

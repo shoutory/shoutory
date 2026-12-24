@@ -74,6 +74,30 @@ msgid "notices.reconnect_deadline"
 msgstr "{days, plural, zero {{who} غير متصلة. تُحفظ منشوراتها المنتظرة {shown} يوم آخر.} one {{who} غير متصلة. تُحفظ منشوراتها المنتظرة يومًا واحدًا آخر.} two {{who} غير متصلة. تُحفظ منشوراتها المنتظرة يومين آخرين.} few {{who} غير متصلة. تُحفظ منشوراتها المنتظرة {shown} أيام أخرى.} many {{who} غير متصلة. تُحفظ منشوراتها المنتظرة {shown} يومًا آخر.} other {{who} غير متصلة. تُحفظ منشوراتها المنتظرة {shown} يوم آخر.}}"
 
 #. js-lingui-explicit-id
+msgid "settings.notifications.group.published"
+msgstr "منشورات نُشرت"
+
+#. js-lingui-explicit-id
+msgid "notices.your_post"
+msgstr "منشورك"
+
+#. js-lingui-explicit-id
+msgid "notices.your_post_titled"
+msgstr "منشورك «{title}»"
+
+#. js-lingui-explicit-id
+msgid "notices.post_published"
+msgstr "{channels, plural, zero {نُشر {what} على {sent} من أصل {total} من القنوات.} one {نُشر {what}.} two {نُشر {what} على {sent} من أصل {total} من القنوات.} few {نُشر {what} على {sent} من أصل {total} من القنوات.} many {نُشر {what} على {sent} من أصل {total} من القنوات.} other {نُشر {what} على {sent} من أصل {total} من القنوات.}}"
+
+#. js-lingui-explicit-id
+msgid "notices.approval_reminder"
+msgstr "ما زال منشور ينتظر موافقتك، وقد اقترب موعده."
+
+#. js-lingui-explicit-id
+msgid "notices.channel_at_risk"
+msgstr "رفضت الشبكة اتصالنا بالقناة {who} في آخر فحص، وقد لا تُنشر المنشورات الموجّهة إليها."
+
+#. js-lingui-explicit-id
 msgid "notices.token_expiry"
 msgstr "{days, plural, zero {ينتهي الوصول إلى {who} خلال {shown} يوم. أعد ربطها قبل ذلك.} one {ينتهي الوصول إلى {who} خلال يوم واحد. أعد ربطها قبل ذلك.} two {ينتهي الوصول إلى {who} خلال يومين. أعد ربطها قبل ذلك.} few {ينتهي الوصول إلى {who} خلال {shown} أيام. أعد ربطها قبل ذلك.} many {ينتهي الوصول إلى {who} خلال {shown} يومًا. أعد ربطها قبل ذلك.} other {ينتهي الوصول إلى {who} خلال {shown} يوم. أعد ربطها قبل ذلك.}}"
 
@@ -559,6 +583,206 @@ msgstr "رمز التحقق"
 #. js-lingui-explicit-id
 msgid "posts.author.service"
 msgstr "تلقائي"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.choose"
+msgstr "اختر {name}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.bar"
+msgstr "المنشورات المختارة"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.count"
+msgstr "{count, plural, zero {لا منشورات مختارة} one {منشور واحد مختار} two {منشوران مختاران} few {{shown} منشورات مختارة} many {{shown} منشورًا مختارًا} other {{shown} منشور مختار}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.date_first"
+msgstr "اختر اليوم الجديد أولًا."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.same_day"
+msgstr "هذا هو يومه الحالي."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.day_far"
+msgstr "اختر يومًا لا يبعد عن يومه الحالي أكثر من سنة."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.no_times"
+msgstr "ليس لأي من المنشورات المختارة موعد قادم لنقله."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.later"
+msgstr "{count, plural, zero {تتأخر كل المنشورات المختارة {shown} يوم، ويبقى كل منشور في ساعته.} one {تتأخر كل المنشورات المختارة يومًا واحدًا، ويبقى كل منشور في ساعته.} two {تتأخر كل المنشورات المختارة يومين، ويبقى كل منشور في ساعته.} few {تتأخر كل المنشورات المختارة {shown} أيام، ويبقى كل منشور في ساعته.} many {تتأخر كل المنشورات المختارة {shown} يومًا، ويبقى كل منشور في ساعته.} other {تتأخر كل المنشورات المختارة {shown} يوم، ويبقى كل منشور في ساعته.}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.earlier"
+msgstr "{count, plural, zero {تتقدم كل المنشورات المختارة {shown} يوم، ويبقى كل منشور في ساعته.} one {تتقدم كل المنشورات المختارة يومًا واحدًا، ويبقى كل منشور في ساعته.} two {تتقدم كل المنشورات المختارة يومين، ويبقى كل منشور في ساعته.} few {تتقدم كل المنشورات المختارة {shown} أيام، ويبقى كل منشور في ساعته.} many {تتقدم كل المنشورات المختارة {shown} يومًا، ويبقى كل منشور في ساعته.} other {تتقدم كل المنشورات المختارة {shown} يوم، ويبقى كل منشور في ساعته.}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.approval_gone"
+msgstr "عاد مسودة: انتهت الموافقة التي كان ينتظرها"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.approver_gone"
+msgstr "عاد مسودة: لا أحد يستطيع الموافقة عليه الآن"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label_first"
+msgstr "اختر تسمية أولًا."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.labels_failed"
+msgstr "تعذّرت قراءة التسميات."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.over"
+msgstr "اختر 100 منشور على الأكثر في المرة."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.new_day"
+msgstr "اليوم الجديد لأقرب منشور"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.move"
+msgstr "انقل"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label"
+msgstr "التسمية المراد إضافتها"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label_add"
+msgstr "أضف التسمية"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete"
+msgstr "احذف"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.clear"
+msgstr "ألغِ الاختيار"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete_title"
+msgstr "{count, plural, zero {حذف {shown} منشور؟} one {حذف منشور واحد؟} two {حذف منشورين؟} few {حذف {shown} منشورات؟} many {حذف {shown} منشورًا؟} other {حذف {shown} منشور؟}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete_effect"
+msgstr "يُلغى ما لم يُرسل بعد. أما المنشور الذي يُنشر الآن أو نُشر فيبقى."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete_undo"
+msgstr "لديك عشر دقائق للتراجع. يعيد التراجع المسودات، والأوقات ومواعيد القوائم التي ما زالت متاحة. والمنشور الذي يحتاج إلى موافقة يطلبها من جديد. الإشعارات التي أُرسلت تبقى."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.confirm_reset"
+msgstr "{count, plural, zero {انقل {shown} منشور واطلب الموافقة من جديد} one {انقل منشورًا واحدًا واطلب الموافقة من جديد} two {انقل منشورين واطلب الموافقة من جديد} few {انقل {shown} منشورات واطلب الموافقة من جديد} many {انقل {shown} منشورًا واطلب الموافقة من جديد} other {انقل {shown} منشور واطلب الموافقة من جديد}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.deleted"
+msgstr "{count, plural, zero {حُذف {shown} منشور. يمكنك التراجع خلال عشر دقائق.} one {حُذف منشور واحد. يمكنك التراجع خلال عشر دقائق.} two {حُذف منشوران. يمكنك التراجع خلال عشر دقائق.} few {حُذفت {shown} منشورات. يمكنك التراجع خلال عشر دقائق.} many {حُذف {shown} منشورًا. يمكنك التراجع خلال عشر دقائق.} other {حُذف {shown} منشور. يمكنك التراجع خلال عشر دقائق.}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.undo"
+msgstr "تراجع"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.failed.what"
+msgstr "لا نعرف ما الذي حدث"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.failed.meaning"
+msgstr "تحقّق من القائمة ثم حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.done"
+msgstr "تم"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.refused"
+msgstr "لم يتغيّر. حاول مرة أخرى"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.no_time"
+msgstr "لا موعد قادمًا له لنقله"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.changed"
+msgstr "تغيّر منذ حمّلته"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.covered"
+msgstr "يحتاج إلى الموافقة من جديد"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.past"
+msgstr "الوقت الجديد في الماضي"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.no_such_time"
+msgstr "الساعة تقفز فوق هذا الوقت في اليوم الجديد"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.twice"
+msgstr "هذا الوقت يتكرر مرتين في اليوم الجديد"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.held"
+msgstr "أحد العملاء يوقفه"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.in_flight"
+msgstr "يُنشر الآن"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.unknown"
+msgstr "لا نعرف هل نُشر"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.published"
+msgstr "نُشر جزء منه"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.template"
+msgstr "يستخدمه جدول متكرر"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label_cap"
+msgstr "عليه تسميات أكثر من اللازم بالفعل"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.forbidden"
+msgstr "لا يحق لك تغيير هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.not_found"
+msgstr "لم يعد موجودًا"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.nothing_to_undo"
+msgstr "لا شيء للتراجع عنه"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.undo_expired"
+msgstr "انقضت الدقائق العشر"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.slot_gone"
+msgstr "عاد مسودة: أُخذ موعده"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.time_gone"
+msgstr "عاد مسودة: فات وقته"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.back_review"
+msgstr "عاد وينتظر الموافقة"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.back_draft"
+msgstr "عاد مسودة"
 
 #. js-lingui-explicit-id
 msgid "composer.versions.kind.autosave"
@@ -5451,6 +5675,10 @@ msgid "queues.delete.effect"
 msgstr "تبقى «مجدولة» في أوقاتها كمنشورات عادية وتخرج من القائمة. تُحذف مواعيدها. لا يمكن التراجع عن ذلك."
 
 #. js-lingui-explicit-id
+msgid "queues.delete.feeds"
+msgstr "أي مصدر يضيف إلى هذه القائمة ستبقى عناصره الجديدة بعد ذلك مسودات."
+
+#. js-lingui-explicit-id
 msgid "queues.delete.paused"
 msgstr "القائمة متوقفة مؤقتًا: المنشور الذي تجاوز وقته نافذة التأخير يصبح «فائتًا»."
 
@@ -5477,6 +5705,150 @@ msgstr "لم يُحذف شيء. تغيّرت هذه القائمة منذ فتح
 #. js-lingui-explicit-id
 msgid "queues.delete.reload"
 msgstr "إعادة التحميل"
+
+#. js-lingui-explicit-id
+msgid "queues.arrange"
+msgstr "رتّب المنشورات"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.label"
+msgstr "منشورات هذه القائمة، الأقرب أولًا"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.loading"
+msgstr "جارٍ تحميل المنشورات"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.failed.what"
+msgstr "تعذّر تحميل منشورات هذه القائمة"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "queues.posts.empty"
+msgstr "لا منشورات قادمة في هذه القائمة."
+
+#. js-lingui-explicit-id
+msgid "queues.post.held"
+msgstr "أحد العملاء يوقف هذا المنشور. ارفع الإيقاف من صفحة المنشور."
+
+#. js-lingui-explicit-id
+msgid "queues.post.left"
+msgstr "غادر هذا المنشور القائمة. غيّره من صفحته."
+
+#. js-lingui-explicit-id
+msgid "queues.move.open"
+msgstr "انقل"
+
+#. js-lingui-explicit-id
+msgid "queues.move.menu"
+msgstr "انقل {0}"
+
+#. js-lingui-explicit-id
+msgid "queues.move.drag"
+msgstr "اسحب للنقل"
+
+#. js-lingui-explicit-id
+msgid "queues.move.top"
+msgstr "إلى الأعلى"
+
+#. js-lingui-explicit-id
+msgid "queues.move.up"
+msgstr "خطوة إلى الأعلى"
+
+#. js-lingui-explicit-id
+msgid "queues.move.down"
+msgstr "خطوة إلى الأسفل"
+
+#. js-lingui-explicit-id
+msgid "queues.move.slot"
+msgstr "إلى موعد محدد…"
+
+#. js-lingui-explicit-id
+msgid "queues.move.confirm"
+msgstr "انقل"
+
+#. js-lingui-explicit-id
+msgid "queues.move.reset_title"
+msgstr "طلب الموافقة من جديد؟"
+
+#. js-lingui-explicit-id
+msgid "queues.move.reset"
+msgstr "{count, plural, zero {{shown} منشور يعود إلى الموافقة.} one {منشور واحد يعود إلى الموافقة وينتظرها قبل النشر.} two {منشوران يعودان إلى الموافقة وينتظرانها قبل النشر.} few {{shown} منشورات تعود إلى الموافقة وتنتظرها قبل النشر.} many {{shown} منشورًا تعود إلى الموافقة وتنتظرها قبل النشر.} other {{shown} منشور تعود إلى الموافقة وتنتظرها قبل النشر.}}"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.more"
+msgstr "لا يظهر هنا سوى أقرب {shown} منشور موعدًا."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.loading"
+msgstr "جارٍ البحث عن مواعيد متاحة"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.failed"
+msgstr "تعذّرت قراءة المواعيد المتاحة."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.retry"
+msgstr "إعادة المحاولة"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.none"
+msgstr "لا يوجد موعد متاح."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.choose_first"
+msgstr "اختر موعدًا أولًا."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.title"
+msgstr "النقل إلى موعد"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.label"
+msgstr "الموعد"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.swap"
+msgstr "{time}، بالتبادل مع {text}"
+
+#. js-lingui-explicit-id
+msgid "queues.move.done"
+msgstr "تم النقل."
+
+#. js-lingui-explicit-id
+msgid "queues.move.changed"
+msgstr "تغيّرت هذه القائمة. المعروض الآن هو حالها الحالي."
+
+#. js-lingui-explicit-id
+msgid "queues.move.lost"
+msgstr "لا نعرف هل تم النقل. المعروض الآن هو حال القائمة الحالي."
+
+#. js-lingui-explicit-id
+msgid "queues.move.slot_taken"
+msgstr "أخذ منشور آخر هذا الموعد. لم يُنقل شيء."
+
+#. js-lingui-explicit-id
+msgid "queues.move.slot_passed"
+msgstr "فات هذا الوقت. لم يُنقل شيء."
+
+#. js-lingui-explicit-id
+msgid "queues.move.not_a_slot"
+msgstr "لم يعد هذا الوقت من مواعيد هذه القائمة."
+
+#. js-lingui-explicit-id
+msgid "queues.move.held"
+msgstr "أحد العملاء يوقف واحدًا من هذه المنشورات. لم يُنقل شيء."
+
+#. js-lingui-explicit-id
+msgid "queues.move.unknown_post"
+msgstr "لا نعرف هل نُشر أحد هذه المنشورات. احسم أمره من صفحته أولًا."
+
+#. js-lingui-explicit-id
+msgid "queues.move.refused"
+msgstr "لم يُنقل شيء. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "queues.pause.confirm"
@@ -7396,7 +7768,7 @@ msgstr "لا مصادر بعد"
 
 #. js-lingui-explicit-id
 msgid "rss.empty.body"
-msgstr "أضف عنوان مصدر RSS أو Atom. يتحوّل كل عنصر جديد إلى مسوّدة على القنوات التي تختارها، ولا يُجدول شيء ولا يُنشر نيابةً عنك."
+msgstr "أضف عنوان مصدر RSS أو Atom. يتحوّل كل عنصر جديد إلى مسودة على القنوات التي تختارها، أو يدخل قائمة نشر إن اخترتها."
 
 #. js-lingui-explicit-id
 msgid "rss.add"
@@ -7416,7 +7788,7 @@ msgstr "المصدر"
 
 #. js-lingui-explicit-id
 msgid "rss.col.channels"
-msgstr "تذهب المسوّدات إلى"
+msgstr "القنوات"
 
 #. js-lingui-explicit-id
 msgid "rss.col.status"
@@ -7564,7 +7936,7 @@ msgstr "استخدم عددًا صحيحًا من {MIN_INTERVAL} إلى {MAX_INT
 
 #. js-lingui-explicit-id
 msgid "rss.add.channels"
-msgstr "إرسال المسوّدات إلى"
+msgstr "النشر على"
 
 #. js-lingui-explicit-id
 msgid "rss.add.channels_loading"
@@ -7588,7 +7960,131 @@ msgstr "ربط قناة"
 
 #. js-lingui-explicit-id
 msgid "rss.add.baseline"
-msgstr "العناصر الموجودة في المصدر الآن لا تُنشر. يتحوّل كل عنصر جديد إلى مسوّدة."
+msgstr "العناصر الموجودة في المصدر الآن لا تُنشر."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.label"
+msgstr "العناصر الجديدة"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.drafts"
+msgstr "إبقاء العناصر الجديدة مسودات"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.cap"
+msgstr "أقصى عدد من المنشورات يدخل القائمة في اليوم (من 1 إلى 50)"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.cap.invalid"
+msgstr "استخدم عددًا صحيحًا من 1 إلى {MAX_CAP}."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.approval"
+msgstr "تنتظر العناصر التي تدخل القائمة موافقة شخص غير من أضاف المصدر."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.load_failed"
+msgstr "تعذّر تحميل قوائم النشر"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.load_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.title"
+msgstr "إعدادات المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.approval_none"
+msgstr "إذا لم يوجد شخص آخر يستطيع الموافقة، تبقى العناصر الجديدة مسودات."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.loading"
+msgstr "جارٍ تحميل القوائم"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.change"
+msgstr "الإعدادات"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.change_named"
+msgstr "الإعدادات: {name}"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.queue"
+msgstr "لا تنشر هذه القائمة على كل القنوات المختارة"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.queue.meaning"
+msgstr "لم يُحفظ شيء. أضف القنوات إلى القائمة، أو اختر قائمة أخرى."
+
+#. js-lingui-explicit-id
+msgid "rss.destination.drafts"
+msgstr "تبقى مسودات"
+
+#. js-lingui-explicit-id
+msgid "rss.destination.queue"
+msgstr "<0>{name}</0>، بحد أقصى {cap} في اليوم"
+
+#. js-lingui-explicit-id
+msgid "rss.destination.unnamed"
+msgstr "في قائمة نشر، بحد أقصى {cap} في اليوم"
+
+#. js-lingui-explicit-id
+msgid "rss.queued.stay"
+msgstr "تبقى المنشورات التي دخلت القائمة مجدولة وستُنشر."
+
+#. js-lingui-explicit-id
+msgid "rss.counts.queued"
+msgstr "دخل القائمة: {went}، وبقي مسودات: {kept}"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.daily_cap"
+msgstr "وصل المصدر إلى الحد اليومي"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.too_long"
+msgstr "النص أطول مما تقبله إحدى القنوات"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.variable"
+msgstr "في النص متغيّر بلا قيمة"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.unsupported"
+msgstr "إحدى القنوات تحتاج إلى صورة أو فيديو"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.not_connected"
+msgstr "إحدى القنوات غير متصلة"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.queue_paused"
+msgstr "قائمة النشر متوقفة مؤقتًا"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.not_in_queue"
+msgstr "لم تعد القائمة تنشر على إحدى قنوات المصدر"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.no_free_slot"
+msgstr "لا موعد فارغًا في القائمة"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.no_approver"
+msgstr "لا أحد يستطيع الموافقة عليها"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.empty"
+msgstr "لا يوجد نص للنشر"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.not_scheduled"
+msgstr "تعذّرت جدولتها"
 
 #. js-lingui-explicit-id
 msgid "rss.add.cancel"
@@ -8372,7 +8868,7 @@ msgstr "مُقصِّر الروابط"
 
 #. js-lingui-explicit-id
 msgid "composer.helpers.tab.utm"
-msgstr "وسوم UTM"
+msgstr "معلمات UTM"
 
 #. js-lingui-explicit-id
 msgid "composer.helpers.utm.loading"
@@ -10203,7 +10699,7 @@ msgstr "لم يتغيّر شيء. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
 msgid "comments.act.failed.forbidden"
-msgstr "يستطيع كاتب التعليق أو المسؤول فقط تغيير من يرى التعليق."
+msgstr "يقتصر ذلك على كاتب التعليق أو المسؤول."
 
 #. js-lingui-explicit-id
 msgid "comments.act.failed.moved"
@@ -10482,8 +10978,8 @@ msgid "share.connect.failed.meaning"
 msgstr "لم يتغير شيء. حاول مرة أخرى."
 
 #. js-lingui-explicit-id
-msgid "share.comment.once"
-msgstr "يمكنك ترك تعليق واحد على هذا المنشور."
+msgid "share.comment.name"
+msgstr "اسمك"
 
 #. js-lingui-explicit-id
 msgid "share.comment.label"
@@ -10515,7 +11011,7 @@ msgstr "افتح تلك النسخة"
 
 #. js-lingui-explicit-id
 msgid "share.comment.closed"
-msgstr "أُرسل تعليق بالفعل عبر هذا الرابط."
+msgstr "لا يقبل هذا الرابط تعليقات أخرى الآن."
 
 #. js-lingui-explicit-id
 msgid "share.comment.limit.what"
@@ -10531,11 +11027,55 @@ msgstr "تعذّر إرسال تعليقك"
 
 #. js-lingui-explicit-id
 msgid "share.comment.failed.meaning"
-msgstr "ربما انتهى الرابط، أو أُرسل تعليق بالفعل. لم يتغير شيء."
+msgstr "ربما انتهى الرابط، أو لا يقبل تعليقات أخرى الآن. لم يتغير شيء."
 
 #. js-lingui-explicit-id
 msgid "comments.from_share"
 msgstr "من رابط معاينة"
+
+#. js-lingui-explicit-id
+msgid "comments.name_unverified"
+msgstr "(لم يُتحقق منه)"
+
+#. js-lingui-explicit-id
+msgid "comments.state.edited"
+msgstr "مُعدَّل"
+
+#. js-lingui-explicit-id
+msgid "comments.edit"
+msgstr "تعديل"
+
+#. js-lingui-explicit-id
+msgid "comments.edit.label"
+msgstr "تعليقك"
+
+#. js-lingui-explicit-id
+msgid "comments.edit.save"
+msgstr "حفظ"
+
+#. js-lingui-explicit-id
+msgid "comments.edit.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "comments.delete"
+msgstr "حذف"
+
+#. js-lingui-explicit-id
+msgid "comments.delete.title"
+msgstr "حذف هذا التعليق؟"
+
+#. js-lingui-explicit-id
+msgid "comments.delete.impact"
+msgstr "سيُزال نصه، ولا يمكن التراجع."
+
+#. js-lingui-explicit-id
+msgid "comments.delete.cancel"
+msgstr "إلغاء"
+
+#. js-lingui-explicit-id
+msgid "comments.delete.ok"
+msgstr "حذف"
 
 #. js-lingui-explicit-id
 msgid "client_links.heading"
@@ -11197,6 +11737,10 @@ msgstr "أنت"
 #. js-lingui-explicit-id
 msgid "portal.comment.visible"
 msgstr "ظاهر للعميل"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.edited"
+msgstr "مُعدَّل"
 
 #. js-lingui-explicit-id
 msgid "portal.comment.label"
@@ -15963,6 +16507,154 @@ msgid "activity.actor.key_or_app"
 msgstr "مفتاح أو تطبيق محذوف"
 
 #. js-lingui-explicit-id
+msgid "portal.send.on_hold"
+msgstr "موقوف"
+
+#. js-lingui-explicit-id
+msgid "portal.send.being_sent"
+msgstr "يُرسل الآن"
+
+#. js-lingui-explicit-id
+msgid "portal.send.not_waiting"
+msgstr "لا ينتظر الإرسال"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.already"
+msgstr "موقوف من قبل"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.told"
+msgstr "تم إبلاغ {agency}. رفع الإيقاف بيدها وحدها."
+
+#. js-lingui-explicit-id
+msgid "portal.hold.start"
+msgstr "أوقف هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.explain"
+msgstr "تنتظر القنوات التي لم يبدأ النشر عليها بعد. ولا يستطيع رفع الإيقاف إلا {agency}. وإذا كان المنشور متكررًا، فالإيقاف لهذا الموعد وحده."
+
+#. js-lingui-explicit-id
+msgid "portal.hold.note"
+msgstr "لماذا يجب أن ينتظر؟"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.note_missing"
+msgstr "اكتب سبب الانتظار."
+
+#. js-lingui-explicit-id
+msgid "portal.hold.confirm"
+msgstr "إيقاف"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.being_sent.what"
+msgstr "المنشور يُرسل الآن"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.being_sent.meaning"
+msgstr "لم يعد إيقافه ممكنًا. تواصل مع وكالتك. لم تُحفظ ملاحظتك."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.on_hold.what"
+msgstr "المنشور موقوف من قبل"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.on_hold.meaning"
+msgstr "لم يتغير شيء. لم تُحفظ ملاحظتك."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.not_waiting.what"
+msgstr "المنشور لا ينتظر الإرسال"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.not_waiting.meaning"
+msgstr "لا يوجد ما يمكن إيقافه. لم تُحفظ ملاحظتك."
+
+#. js-lingui-explicit-id
+msgid "portal.group.unsent"
+msgstr "وافقت عليها ولم تُرسل بعد"
+
+#. js-lingui-explicit-id
+msgid "portal.request.planned"
+msgstr "كان موعده على {channel} في {date} الساعة {time}، {zone}"
+
+#. js-lingui-explicit-id
+msgid "posts.target.on_hold"
+msgstr "أوقفه العميل"
+
+#. js-lingui-explicit-id
+msgid "posts.hold.client"
+msgstr "أوقف عميل هذا المنشور، ولن يُرسل حتى يُرفع الإيقاف."
+
+#. js-lingui-explicit-id
+msgid "posts.action.release"
+msgstr "رفع الإيقاف"
+
+#. js-lingui-explicit-id
+msgid "posts.result.released"
+msgstr "رُفع الإيقاف، وسيُرسل المنشور في موعده."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held.what"
+msgstr "أوقف عميل هذا المنشور"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held.meaning"
+msgstr "ارفع الإيقاف من صفحة المنشور، أو جدوله من جديد. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held_changed.what"
+msgstr "تغيّر المنشور بعد موافقة العميل"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held_changed.meaning"
+msgstr "جدول المنشور من جديد حتى يُعتمد التعديل. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.pick_time.what"
+msgstr "يحتاج هذا المنشور إلى موعد جديد قبل نشره."
+
+#. js-lingui-explicit-id
+msgid "posts.result.released_waiting"
+msgstr "رُفع الإيقاف. يُنشر المنشور في موعده بعد الموافقة عليه."
+
+#. js-lingui-explicit-id
+msgid "queues.move.is_first"
+msgstr "هو الأول بالفعل."
+
+#. js-lingui-explicit-id
+msgid "queues.move.is_last"
+msgstr "هو الأخير بالفعل."
+
+#. js-lingui-explicit-id
+msgid "queues.move.busy"
+msgstr "جارٍ النقل"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.pick_time.meaning"
+msgstr "اختر موعدًا جديدًا وجدول المنشور من جديد. لم يتغير شيء."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.held"
+msgstr "أوقف عميل هذا المنشور. ارفع الإيقاف أو جدوله من جديد أولًا."
+
+#. js-lingui-explicit-id
+msgid "notices.client_hold"
+msgstr "أوقف عميل منشورًا، ولن يُرسل حتى يُرفع الإيقاف."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.hold"
+msgstr "أوقف عميل هذا المنشور، وجدولته ترفع الإيقاف. اضغط الزر مرة أخرى للتأكيد."
+
+#. js-lingui-explicit-id
+msgid "activity.post_held"
+msgstr "أوقف المنشور"
+
+#. js-lingui-explicit-id
+msgid "activity.post_released"
+msgstr "رفع الإيقاف"
+
+#. js-lingui-explicit-id
 msgid "today.next.title"
 msgstr "المنشورات التالية"
 
@@ -16273,3 +16965,63 @@ msgstr "املأ الألوان الأربعة كلها أو لا شيء منه�
 #. js-lingui-explicit-id
 msgid "settings.brand.reset"
 msgstr "إزالة الألوان"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.title"
+msgstr "الإضافات على المنشورات"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.about"
+msgstr "تُضاف إلى نص هذه القناة في كل منشور جديد، ويمكنك إيقافها في أي منشور."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.signature"
+msgstr "التوقيع"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.utm"
+msgstr "إعداد UTM الجاهز"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.none"
+msgstr "بدون"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.saving"
+msgstr "جارٍ الحفظ"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.no_signature"
+msgstr "لا توجد توقيعات بعد. <0>اكتب توقيعًا من «النصوص المحفوظة» في منشور جديد</0>."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.no_utm"
+msgstr "لا توجد إعدادات UTM جاهزة بعد. <0>أنشئ إعدادًا</0>."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.load_failed"
+msgstr "تعذّر تحميل التوقيعات وإعدادات UTM"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.load_failed.meaning"
+msgstr "لم يتغيّر شيء. حاول مرة أخرى."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.loading"
+msgstr "جارٍ تحميل التوقيعات وإعدادات UTM"
+
+#. js-lingui-explicit-id
+msgid "composer.variant.layer"
+msgstr "إضافة توقيع هذه القناة ومعلمات UTM"
+
+#. js-lingui-explicit-id
+msgid "rss.add.signature"
+msgstr "إضافة توقيع كل قناة ومعلمات UTM إلى منشوراتها"
+
+#. js-lingui-explicit-id
+msgid "composer.variant.layer.signature"
+msgstr "إضافة توقيع هذه القناة"
+
+#. js-lingui-explicit-id
+msgid "composer.variant.layer.utm"
+msgstr "إضافة معلمات UTM لهذه القناة"

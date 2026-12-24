@@ -30,6 +30,7 @@ const card = (id: string, over: Record<string, unknown> = {}) => ({
   decision: null,
   decided_at: null,
   open_comments: 0,
+  held: false,
   ...over,
 });
 export const WAITING = [
@@ -66,8 +67,11 @@ export const requestView = (over: Record<string, unknown> = {}) => ({
       parts: [],
       media: [],
       schedule: { local_due: "2099-06-01T09:00:00", due_tz: "UTC", due_at: "2099-06-01T09:00:00.000Z" },
+      send: null,
     },
   ],
+  can_hold: false,
+  held: false,
   ...over,
 });
 
@@ -80,6 +84,7 @@ export const COMMENTS = [
     created_at: "2099-05-01T10:00:00.000Z",
     mine: true,
     from_team: false,
+    edited: false,
   },
   {
     id: "0190a000-0000-7000-8000-0000000000f2",
@@ -89,6 +94,7 @@ export const COMMENTS = [
     created_at: "2099-05-02T10:00:00.000Z",
     mine: false,
     from_team: true,
+    edited: false,
   },
 ];
 
@@ -102,6 +108,8 @@ export interface PortalApi {
   bulk?: Answer;
   undo?: Answer;
   comment?: Answer;
+  unsent?: Answer;
+  hold?: Answer;
 }
 
 const page = (rows: unknown[]) => json({ data: rows, meta: { next_cursor: null } });
@@ -110,6 +118,7 @@ function answerFor(api: PortalApi, url: URL, method: string): Answer | undefined
   const { pathname } = url;
   if (pathname === "/api/portal/shell") return api.header ?? (() => json({ data: SHELL }));
   if (pathname === "/api/portal/review") {
+    if (url.searchParams.get("unsent") === "true") return api.unsent ?? (() => page([]));
     const decided = url.searchParams.get("decided") === "true";
     return decided ? (api.decided ?? (() => page(DECIDED))) : (api.waiting ?? (() => page(WAITING)));
   }
@@ -129,6 +138,8 @@ function requestAnswer(api: PortalApi, route: string, method: string): Answer | 
     "POST comments": api.comment ?? (() => json({ data: COMMENTS[0] })),
     "POST decide": api.decide ?? (() => json({ data: { outcome: "approved", request_state: "approved" } })),
     "POST undo": api.undo ?? (() => json({ data: { request_id: REQUEST_ID, state: "open" } })),
+    "POST hold":
+      api.hold ?? (() => json({ data: { request_id: REQUEST_ID, channels: [{ ref: 0, answer: "held" }] } })),
   };
   return answers[`${reading ? "GET" : "POST"} ${route}`];
 }

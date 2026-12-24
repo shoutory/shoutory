@@ -45,8 +45,10 @@ export const IP_KEPT_DAYS = 30;
 export const thumbPath = (media: string) => `/api/portal/media/${media}/thumb`;
 export const requestPath = (id: string) => `/api/portal/review/${id}`;
 
-export const readList = (decided: boolean): Promise<ListItem[]> =>
-  requestPages(z.array(portalListItem), `/api/portal/review${decided ? "?decided=true" : ""}`);
+const LISTS = { waiting: "", decided: "?decided=true", unsent: "?unsent=true" };
+
+export const readList = (group: keyof typeof LISTS): Promise<ListItem[]> =>
+  requestPages(z.array(portalListItem), `/api/portal/review${LISTS[group]}`);
 
 /** One page of a request's comments: the first when there is no cursor. */
 export const readComments = (requestId: string, cursor: string | null): Promise<CommentPage> =>

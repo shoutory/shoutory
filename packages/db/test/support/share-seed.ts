@@ -25,7 +25,6 @@ export async function plantShareLink(
     state?: ShareState;
     item?: { post: string; version: string };
     device?: Buffer | null;
-    commented?: boolean;
   } = {},
 ): Promise<PlantedLink> {
   const state = o.state ?? "live";
@@ -34,10 +33,9 @@ export async function plantShareLink(
   const link = (
     await admin.query(
       `INSERT INTO app.share_links (workspace_id, kind, token_hash, device_cookie_hash, expires_at, revoked_at,
-         consumed_at, comment_at, created_by)
+         consumed_at, created_by)
        VALUES ($1, $2, $3, $4, ${state === "expired" ? "now() - interval '1 hour'" : "now() + interval '14 days'"},
-         ${state === "revoked" ? "now()" : "NULL"}, ${state === "consumed" ? "now()" : "NULL"},
-         ${o.commented ? "now()" : "NULL"}, $5) RETURNING id`,
+         ${state === "revoked" ? "now()" : "NULL"}, ${state === "consumed" ? "now()" : "NULL"}, $5) RETURNING id`,
       [ws, kind, token, device, U.admin],
     )
   ).rows[0].id as string;

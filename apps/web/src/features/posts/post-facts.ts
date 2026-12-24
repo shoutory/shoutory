@@ -95,6 +95,8 @@ const activityEntrySchema = z.object({
     "post.resumed",
     "post.edit_requested",
     "post.delete_requested",
+    "post.held",
+    "post.released",
     "approval.requested",
     "approval.decided",
     "approval.undone",
@@ -267,6 +269,7 @@ export type WordKey =
   | "draft"
   | "pending"
   | "awaiting_approval"
+  | "on_hold"
   | "claimed"
   | "processing"
   | "dispatching"
@@ -364,6 +367,8 @@ function stateWord(facts: Facts, state: string): WordKey {
 
 export function wordOf(facts: Facts): WordKey {
   if (PRESENCE_WORDS.has(facts.presence)) return facts.presence as WordKey;
+  const nothingOut = facts.state === null || facts.state === "cancelled";
+  if (facts.holdReason === "held_client" && nothingOut) return "on_hold";
   if (facts.state === null) {
     if (facts.scheduleState === "draft") return "draft";
     if (facts.scheduleState === "needs_approval") return "awaiting_approval";
@@ -400,6 +405,7 @@ const CLASS_OF_WORD: Partial<Record<WordKey, Class>> = {
   published_draft_delivered: "not_live",
   published_scheduled: "not_live",
   pending: "waiting",
+  on_hold: "attention",
   awaiting_approval: "approval",
   draft: "draft",
   failed: "failed",

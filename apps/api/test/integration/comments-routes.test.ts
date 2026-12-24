@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { SealedSecret } from "@shoutory/core/crypto";
 import { manifestSchema } from "@shoutory/provider-sdk/manifest";
 import { fixtureOAuthManifest } from "@shoutory/testkit/fixture-oauth/manifest";
 import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bearer, mintKey } from "../support/public-posts-world.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -159,6 +161,63 @@ describe("what each seat may do with comments", () => {
     expect((await patch("approver", "client")).status).toBe(403);
     expect((await patch("admin", "client")).status).toBe(200);
     expect((await patch("editor", "team")).status).toBe(200);
+  });
+});
+
+describe("who may edit or delete a comment", () => {
+  type Caller = () => Promise<{ who: User; headers?: Record<string, string>; workspace?: string }>;
+  // A custom role with nothing but posts.view, the least a role can hold.
+  const customRole: Caller = async () => {
+    const made = await call(user("owner"), "POST", `${base()}/roles`, {
+      name: `Reader ${randomUUID().slice(0, 8)}`,
+      permissions: ["posts.view"],
+    });
+    const role = (await dataOf(made)).id as string;
+    const who = await signedUser(fx, "comments-custom");
+    await fx.admin((client) =>
+      client.query("INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)", [
+        ws,
+        who.id,
+        role,
+      ]),
+    );
+    return { who };
+  };
+  const apiKey: Caller = async () => {
+    const org = (
+      await fx.admin((client) =>
+        client.query("SELECT organization_id FROM app.workspaces WHERE id = $1", [ws]),
+      )
+    ).rows[0]?.organization_id as string;
+    const minted = await mintKey({ fx, org, ws, owner: user("owner") }, ["posts:read", "drafts:create"]);
+    return { who: { id: minted.id, cookie: "" }, headers: bearer(minted.key) };
+  };
+  const CALLERS: [string, number, Caller][] = [
+    ["a Viewer", 403, async () => ({ who: user("viewer") })],
+    ["a custom role without the permission", 403, customRole],
+    ["an API key", 401, apiKey],
+    ["the owner of another workspace", 404, async () => ({ who: user("foreign") })],
+  ];
+  const ROUTES = [
+    ["edit", "PATCH", { body: "rewritten" }],
+    ["delete", "DELETE", undefined],
+  ] as const;
+  const bodyOf = async (id: string) =>
+    (await fx.admin((client) => client.query("SELECT body FROM app.content_comments WHERE id = $1", [id])))
+      .rows[0]?.body as string;
+
+  it.each(
+    CALLERS.flatMap(([title, status, as]) =>
+      ROUTES.map(([route, method, sent]) => [title, route, status, as, method, sent] as const),
+    ),
+  )("%s is refused the %s of another's comment", async (_title, _route, status, as, method, sent) => {
+    const id = await plantComment(await plantPost());
+    const { who, headers } = await as();
+    const answer = await call(who, method, commentUrl(id), sent, headers);
+    expect(answer.status).toBe(status);
+    expect(await bodyOf(id)).toBe("reads well");
+    // The route exists and the comment was there: its author uses it, so the refusal was the caller's.
+    expect((await call(user("editor"), method, commentUrl(id), sent)).status).toBe(200);
   });
 });
 
@@ -321,9 +380,13 @@ describe("the list of comments", () => {
       "anchor_state",
       "applied_version_id",
       "author_kind",
+      "author_name",
       "body",
       "can_change_visibility",
+      "can_delete",
+      "can_edit",
       "created_at",
+      "edited_at",
       "id",
       "resolved_at",
       "suggestion",
@@ -331,7 +394,9 @@ describe("the list of comments", () => {
       "visibility",
     ]);
   });
+});
 
+describe("who the list says may change visibility", () => {
   it.each([
     ["editor", true],
     ["owner", true],

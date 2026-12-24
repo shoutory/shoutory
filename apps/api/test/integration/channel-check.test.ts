@@ -226,6 +226,17 @@ describe("what a check does to the channel", () => {
     status,
     ...(body === undefined ? {} : { body }),
   });
+  it("moves a channel whose grant is gone to reconnect needed, and offers to reconnect", async () => {
+    const { channelId } = await channelWith();
+    sim.faults.failNext("GET /v1/account", respond(401, { error: { code: "grant_revoked" } }));
+    sim.faults.failNext("POST /token", respond(400, { error: "invalid_grant" }));
+    const answer = await check(user("admin"), workspace, channelId);
+    expect(answer.status).toBe(200);
+    const { data } = (await answer.json()) as { data: { connection_state: string; actions: string[] } };
+    expect(data.connection_state).toBe("needs_reconnect");
+    expect(data.actions).toContain("reconnect");
+  });
+
   // [what the provider answered at the account route, the health the check records]
   const READS: [string, ReturnType<typeof respond> | undefined, string][] = [
     ["an ok answer", undefined, "ok"],
@@ -238,7 +249,9 @@ describe("what a check does to the channel", () => {
   ];
   it.each(READS)("%s records %s and leaves the connection state alone", async (_name, fault, health) => {
     const { channelId, access } = await channelWith();
-    if (fault) sim.faults.failNext("GET /v1/account", fault);
+    // A 401 reads as revoked, so it is read a second time once the refresh has gone through.
+    const reads = fault?.status === 401 ? 2 : 1;
+    for (let i = 0; fault && i < reads; i += 1) sim.faults.failNext("GET /v1/account", fault);
     const answer = await check(user("admin"), workspace, channelId);
     const text = await answer.text();
     expect(answer.status).toBe(200);

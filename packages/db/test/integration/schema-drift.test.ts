@@ -103,6 +103,7 @@ const MIGRATED_TABLES = [
   "app.portal_grants",
   "app.post_labels",
   "app.post_media",
+  "app.post_undo",
   "app.post_variants",
   "app.post_versions",
   "app.posts",

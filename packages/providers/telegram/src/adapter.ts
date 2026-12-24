@@ -325,7 +325,8 @@ async function chatTypeOf(
   return { found: true, value: chat.data.type };
 }
 
-// The bot's own membership says whether it can still write: losing the right limits the channel, it does not end it.
+// The bot's own membership says whether it can still write. Losing that is a refusal that will not pass by itself, but
+// it is no revocation: the channel stays connected.
 async function inspect(context: AdapterContext, input: InspectInput): Promise<ProviderResult> {
   const { token, chatId } = targetOf({
     accessToken: input.accessToken,
@@ -335,10 +336,10 @@ async function inspect(context: AdapterContext, input: InspectInput): Promise<Pr
   if (!bot.found) return bot.result;
   const chat = await chatTypeOf(context, token, chatId);
   if (!chat.found) return chat.result;
-  if (chat.value === undefined) return { ok: true, ...NO_EFFECT, health: "degraded" };
+  if (chat.value === undefined) return refusal("chat_unreachable");
   const may = await mayPostIn(context, token, { botId: bot.value.id, chatId, chatType: chat.value });
   if (!may.found) return may.result;
-  return { ok: true, ...NO_EFFECT, health: may.value ? "ok" : "degraded" };
+  return may.value ? { ok: true, ...NO_EFFECT, health: "ok" } : refusal("may_not_post");
 }
 
 const readBack = async (): Promise<ProviderResult> => refusal("no_read_back");

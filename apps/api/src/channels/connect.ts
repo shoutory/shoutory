@@ -295,7 +295,7 @@ const linkFactsSchema = z.object({
 });
 const saltSchema = z.object({ salt: bytes });
 const makerOf = (userId: string): TenantCtx => ({ principalKind: "user", principalId: userId });
-const RECORD_HEALTH = "SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8)";
+const RECORD_HEALTH = "SELECT app.channel_health_record($1, $2, $3, $4, $5, $6, $7, $8, $9)";
 const START_AGAIN = new Set(["consumed", "expired"]);
 
 export class ConnectService {
@@ -906,6 +906,7 @@ export class ConnectService {
         snapshot.sunsetAt,
         JSON.stringify(snapshot.capabilities),
         JSON.stringify(snapshot.limits),
+        reading.refused,
       ]),
     );
   }

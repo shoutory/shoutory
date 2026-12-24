@@ -17,7 +17,8 @@ export type TargetAction =
   | "resolve"
   | "edit"
   | "delete"
-  | "duplicate";
+  | "duplicate"
+  | "release";
 
 export interface ActionFacts {
   readonly scheduleState: string;
@@ -37,6 +38,10 @@ export interface ActionFacts {
     | undefined;
   /** Who asked for each approval request of the post that is open or waits for changes; empty when none is. */
   readonly requesters: readonly string[];
+  /** A client holds the target: only a release, or scheduling again with a confirmation, sends it. */
+  readonly onHold: boolean;
+  /** A signed-in person asks: only a person may release a client's hold. */
+  readonly person: boolean;
   readonly now: Date;
 }
 
@@ -160,7 +165,7 @@ const MOVABLE: ReadonlySet<string> = new Set([...WAITING, "needs_human", "missed
 export interface MoveVerdict {
   readonly allowed: boolean;
   /** Why a move is refused for the target's state; null when it is allowed, or when the person may not edit at all. */
-  readonly reason: "post_published" | "post_in_flight" | "post_unknown_state" | null;
+  readonly reason: "post_published" | "post_in_flight" | "post_unknown_state" | "held_by_client" | null;
 }
 
 /**
@@ -171,6 +176,7 @@ export interface MoveVerdict {
 export function moveVerdict(facts: ActionFacts): MoveVerdict {
   const refused = (reason: MoveVerdict["reason"]): MoveVerdict => ({ allowed: false, reason });
   if (!facts.permissions.has("posts.edit")) return refused(null);
+  if (facts.onHold) return refused("held_by_client");
   if (facts.scheduleState === "scheduled") return { allowed: true, reason: null };
   const op = facts.operation;
   if (facts.publishedAt !== null || op?.state === "published") return refused("post_published");
@@ -206,5 +212,18 @@ export function targetActions(facts: ActionFacts): TargetAction[] {
           ? ["edit", "schedule", "unschedule"]
           : [];
   const offered = mayEndRequests(facts) ? draftSide : draftSide.filter((action) => action !== "unschedule");
-  return [...offered, ...operationActions(facts, mayAct), ...publishedActions(facts, busy), "duplicate"];
+  return [
+    ...onHoldSide(facts, offered),
+    ...operationActions(facts, mayAct),
+    ...publishedActions(facts, busy),
+    "duplicate",
+  ];
+}
+
+// A held target is never published at once, and only one still waiting to go out has something to release.
+function onHoldSide(facts: ActionFacts, offered: TargetAction[]): TargetAction[] {
+  if (!facts.onHold) return offered;
+  const rest = offered.filter((action) => action !== "publish_now");
+  const waits = ["scheduled", "needs_approval"].includes(facts.scheduleState);
+  return waits && facts.person ? ["release", ...rest] : rest;
 }

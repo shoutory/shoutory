@@ -250,6 +250,12 @@ describe("deleting a queue says what happens to its posts first", () => {
     expect(byId("queue-card")).toBeNull();
   });
 
+  it("says that a feed adding to the queue keeps its new items as drafts afterwards", async () => {
+    await open({ answer: answering(() => new Response(null, { status: 204 }), {}) });
+    await press("queue-delete");
+    expect(byId("queue-impact")?.textContent).toContain("keeps its new items as drafts");
+  });
+
   it("does not talk about missed posts when the queue is running", async () => {
     await open({ answer: answering(() => new Response(null, { status: 204 }), { would_miss: MISSED }) });
     await press("queue-delete");

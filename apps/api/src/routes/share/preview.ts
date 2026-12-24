@@ -11,12 +11,15 @@ import { servedProfile } from "../media/library.js";
 import { type CommentChallenge, spendComment } from "../portal/comments.js";
 import { type Served, serveStored } from "../portal/media.js";
 
-// The one post a preview link pins, its media and its one comment. Every route answers only to a live preview session.
+// The one post a preview link pins, its media and its comments. Every route answers only to a live preview session.
 const mediaParams = z.strictObject({
   media_id: z.uuid().transform((id) => id.toLowerCase()),
   profile: servedProfile,
 });
-const commentBody = z.strictObject({ body: z.string().trim().min(1).max(2000) });
+const commentBody = z.strictObject({
+  body: z.string().trim().min(1).max(2000),
+  name: z.string().trim().min(1).max(80),
+});
 const refuse: CommentChallenge = async () => false;
 
 export function registerSharePreview(
@@ -53,9 +56,10 @@ export function registerSharePreview(
       const who = { grantId: session.grantId, clientAddress: c.get("clientAddress") };
       await spendComment(auth, challenge, who, "share_comment");
       await withPortal(pool, session, (tx) =>
-        callDefiner(tx, "SELECT app.share_preview_comment($1, $2, $3, $4) AS made", [
+        callDefiner(tx, "SELECT app.share_preview_comment($1, $2, $3, $4, $5) AS made", [
           session.workspaceId,
           body.body,
+          body.name,
           c.get("requestId"),
           auth.ipHmac(who.clientAddress),
         ]),

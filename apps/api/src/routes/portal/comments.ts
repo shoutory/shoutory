@@ -32,6 +32,7 @@ interface CommentRow extends Record<string, unknown> {
   created_at: Date;
   mine: boolean;
   from_team: boolean;
+  edited: boolean;
 }
 
 const PAGE = 50;

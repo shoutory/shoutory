@@ -13,6 +13,7 @@ import { ErrorPanel } from "../../ui/error-panel";
 import { LoadingStatus } from "../../ui/loading-status";
 import { LocalizedDateTime } from "../../ui/localized";
 import { TextArea } from "../../ui/text-area";
+import { TextField } from "../../ui/text-field";
 import { NoAltText } from "../approval/request/variant-card";
 import { Tokens } from "../portal/portal-comments";
 import { ShownCard, ShownWarning } from "../portal/shown-extras";
@@ -91,43 +92,68 @@ function CommentFailure({ error }: { error: ApiError }) {
       what={<Trans id="share.comment.failed.what">We could not send your comment</Trans>}
       meaning={
         <Trans id="share.comment.failed.meaning">
-          The link may have ended, or a comment was already sent. Nothing was changed.
+          The link may have ended, or it cannot take more comments for now. Nothing was changed.
         </Trans>
       }
     />
   );
 }
 
-function CommentBox({ onSent }: { onSent: () => void }) {
-  const { t } = useLingui();
+// The name stays after a send, so a second comment needs only its words.
+function useCommentForm() {
+  const [name, setName] = useState("");
   const [body, setBody] = useState("");
+  const [sent, setSent] = useState(false);
   const actions = useActions();
+  const ready = name.trim() !== "" && body.trim() !== "" && actions.busy === null && actions.online;
   const send = () =>
     actions.run("comment", async () => {
-      await request(stored, `${PREVIEW}/comment`, { method: "POST", body: { body: body.trim() } });
-      onSent();
+      if (!ready) return;
+      setSent(false);
+      const typed = { name: name.trim(), body: body.trim() };
+      await request(stored, `${PREVIEW}/comment`, { method: "POST", body: typed });
+      setBody("");
+      setSent(true);
     });
+  return { name, setName, body, setBody, sent, ready, send, actions };
+}
+
+function CommentBox() {
+  const { t } = useLingui();
+  const form = useCommentForm();
+  const { actions } = form;
   return (
     <div className="flex flex-col gap-3">
-      <p>
-        <Trans id="share.comment.once">You can leave one comment on this post.</Trans>
-      </p>
+      <TextField
+        label={t({ id: "share.comment.name", message: "Your name" })}
+        testId="share-comment-name"
+        value={form.name}
+        onChange={form.setName}
+        maxLength={80}
+      />
       <TextArea
         label={t({ id: "share.comment.label", message: "Your comment" })}
         testId="share-comment-body"
-        value={body}
-        onChange={setBody}
+        value={form.body}
+        onChange={form.setBody}
         rows={3}
       />
       <div>
         <Button
           data-testid="share-comment-send"
           busy={actions.busy !== null}
-          aria-disabled={body.trim() === "" || actions.busy !== null || !actions.online}
-          onPress={() => void send()}
+          aria-disabled={!form.ready}
+          onPress={() => void form.send()}
         >
           <Trans id="share.comment.send">Send comment</Trans>
         </Button>
+      </div>
+      <div role="status">
+        {form.sent ? (
+          <p data-testid="share-comment-sent">
+            <Trans id="share.comment.sent">Your comment was sent. Thank you.</Trans>
+          </p>
+        ) : null}
       </div>
       {actions.failure ? <CommentFailure error={actions.failure} /> : null}
     </div>
@@ -163,22 +189,14 @@ function usePreview(onEnded: () => void) {
 }
 
 function Comment({ canComment }: { canComment: boolean }) {
-  const [thanked, setThanked] = useState(false);
-  if (thanked) {
-    return (
-      <p role="status" data-testid="share-comment-sent">
-        <Trans id="share.comment.sent">Your comment was sent. Thank you.</Trans>
-      </p>
-    );
-  }
   if (!canComment) {
     return (
       <p role="status" data-testid="share-comment-closed">
-        <Trans id="share.comment.closed">A comment was already sent through this link.</Trans>
+        <Trans id="share.comment.closed">This link cannot take more comments for now.</Trans>
       </p>
     );
   }
-  return <CommentBox onSent={() => setThanked(true)} />;
+  return <CommentBox />;
 }
 
 function Screen({ onEnded }: { onEnded: () => void }) {

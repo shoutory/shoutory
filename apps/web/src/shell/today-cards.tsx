@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { z } from "zod";
 import { readZone } from "../account/prefs";
 import { useLoad } from "../account/use-load";
-import { HeldMediaWords, HeldQueueWords, TargetLabel } from "../features/posts/post-words";
+import { HeldClientWords, HeldMediaWords, HeldQueueWords, TargetLabel } from "../features/posts/post-words";
 import { DirText } from "../ui/dir-text";
 import { ErrorPanel } from "../ui/error-panel";
 import { LoadingStatus } from "../ui/loading-status";
@@ -20,7 +20,7 @@ const schema = z.object({
       excerpt: z.string(),
       at: z.iso.datetime(),
       zone: z.string().nullable(),
-      hold_reason: z.enum(["held_media", "held_queue_paused"]).nullable(),
+      hold_reason: z.enum(["held_client", "held_media", "held_queue_paused"]).nullable(),
     }),
   ),
 });
@@ -47,6 +47,21 @@ function When({ row }: { row: Row }) {
   );
 }
 
+const HOLD_WORDS = {
+  held_client: HeldClientWords,
+  held_media: HeldMediaWords,
+  held_queue_paused: HeldQueueWords,
+};
+
+function HoldLine({ reason }: { reason: keyof typeof HOLD_WORDS }) {
+  const Words = HOLD_WORDS[reason];
+  return (
+    <p className="text-sm">
+      <Words />
+    </p>
+  );
+}
+
 function PostRow({ ws, row }: { ws: string; row: Row }) {
   return (
     <li
@@ -66,11 +81,7 @@ function PostRow({ ws, row }: { ws: string; row: Row }) {
       <span className="text-sm">
         <When row={row} />
       </span>
-      {row.hold_reason === null ? null : (
-        <p className="text-sm">
-          {row.hold_reason === "held_media" ? <HeldMediaWords /> : <HeldQueueWords />}
-        </p>
-      )}
+      {row.hold_reason === null ? null : <HoldLine reason={row.hold_reason} />}
     </li>
   );
 }

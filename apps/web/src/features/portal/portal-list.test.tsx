@@ -1,8 +1,26 @@
 import { i18n } from "@lingui/core";
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { byText, callsTo, click, closeApp, json, openApp, settle, type } from "../../../test/support/app";
-import { DECIDED, ended, REQUEST_ID, SHELL, stubPortal, WAITING } from "../../../test/support/portal";
+import {
+  byText,
+  callsTo,
+  click,
+  closeApp,
+  json,
+  openApp,
+  refusal,
+  settle,
+  type,
+} from "../../../test/support/app";
+import {
+  DECIDED,
+  EDIT_ID,
+  ended,
+  REQUEST_ID,
+  SHELL,
+  stubPortal,
+  WAITING,
+} from "../../../test/support/portal";
 
 afterEach(closeApp);
 
@@ -63,6 +81,41 @@ describe("the client's waiting list", () => {
     });
     expect(host.textContent).toContain("1 approved. 0 not changed");
     expect(callsTo(stub, "GET", "/api/portal/review").length).toBeGreaterThan(1);
+  });
+});
+
+describe("what the client approved that has not gone out", () => {
+  const approved = (held: boolean) => ({ ...WAITING[0], decision: "approve", held });
+
+  it("is a second group with the date of each post, and On hold where it is", async () => {
+    stubPortal({
+      unsent: () =>
+        json({
+          data: [approved(true), { ...approved(false), request_id: EDIT_ID }],
+          meta: { next_cursor: null },
+        }),
+    });
+    const { host } = await openApp("/portal");
+    const group = host.querySelector('[data-testid="portal-unsent"]') as HTMLElement;
+    expect(group.querySelector("h2")?.textContent).toContain("Approved, not sent yet");
+    const rows = cards(group);
+    expect(rows.map((row) => row.textContent?.includes("On hold"))).toEqual([true, false]);
+    expect(rows[0]?.textContent).toContain("2099");
+    expect(group.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  });
+
+  it("is not there when nothing was approved and is still to go out", async () => {
+    stubPortal();
+    const { host } = await openApp("/portal");
+    expect(host.querySelector('[data-testid="portal-unsent"]')).toBeNull();
+  });
+
+  it("says when it cannot be read, and leaves the waiting list in place", async () => {
+    stubPortal({ unsent: () => refusal("internal_error", 500) });
+    const { host } = await openApp("/portal");
+    await settle();
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(cards(host)).toHaveLength(2);
   });
 });
 

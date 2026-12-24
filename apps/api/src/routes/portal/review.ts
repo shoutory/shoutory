@@ -2,8 +2,11 @@ import { isIP } from "node:net";
 import { bulkAnswer, bulkInput, decideAnswer } from "@shoutory/core/approval/view-model";
 import {
   claimedIdentity,
+  holdChannels,
   type PortalViewRow,
   portalDecideInput,
+  portalHoldAnswer,
+  portalHoldInput,
   portalListItem,
   portalRequestAnswer,
   portalShell,
@@ -31,6 +34,8 @@ const requestId = z.uuid().transform((id) => id.toLowerCase());
 const requestParams = z.strictObject({ request_id: requestId });
 const listQuery = z.strictObject({
   decided: z.enum(["true", "false"]).default("false"),
+  // The posts this contact approved that have not gone out, the ones on hold among them.
+  unsent: z.enum(["true", "false"]).default("false"),
   cursor: requestId.optional(),
 });
 const bulkBody = claimedIdentity.extend({ request_ids: bulkInput.shape.request_ids });
@@ -39,6 +44,7 @@ const HAS_OPEN_COMMENT = "has_open_comment";
 
 const VIEW = "SELECT app.portal_review_view($1, $2) AS view";
 const DECIDE = "SELECT * FROM app.portal_decide($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)";
+const HOLD = "SELECT * FROM app.portal_hold($1, $2, $3, $4, $5)";
 
 /** One request as the definer shows it to the grant. */
 export async function readView(
@@ -89,10 +95,11 @@ function registerReads(app: App, { pool, providers }: Deps): void {
     handler: async ({ c, portal, query }) => {
       const session = await requirePortal(portal, "review");
       const rows = await withPortal(pool, session, (tx) =>
-        callDefinerRows<ListRow>(tx, "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb)", [
+        callDefinerRows<ListRow>(tx, "SELECT * FROM app.portal_review_list($1, $2, $3::jsonb, $4)", [
           session.workspaceId,
           query.decided === "true",
           query.cursor === undefined ? null : JSON.stringify({ request_id: query.cursor }),
+          query.unsent === "true",
         ]),
       );
       const items = rows.map((row) =>
@@ -236,6 +243,32 @@ function registerBulk(app: App, deps: Deps): void {
   });
 }
 
+function registerHold(app: App, { auth, pool }: Deps): void {
+  defineRoute(app, {
+    method: "post",
+    path: "/api/portal/review/{request_id}/hold",
+    policy: "portal",
+    access: "none",
+    params: requestParams,
+    body: portalHoldInput,
+    handler: async ({ c, portal, params, body }) => {
+      const session = await requirePortal(portal, "review");
+      await auth.throttle.spend("portal_decide", session.grantId);
+      const channels = await withPortal(pool, session, async (tx) => {
+        const rows = await callDefinerRows<{ variant_id: string; answer: string }>(tx, HOLD, [
+          session.workspaceId,
+          params.request_id,
+          body.note,
+          c.get("requestId"),
+          auth.ipHmac(c.get("clientAddress")),
+        ]);
+        return holdChannels(variantsOf(await readView(tx, session, params.request_id)), rows);
+      });
+      return portalHoldAnswer.parse({ request_id: params.request_id, channels });
+    },
+  });
+}
+
 function registerUndo(app: App, { auth, pool }: Deps): void {
   defineRoute(app, {
     method: "post",
@@ -270,5 +303,6 @@ export function registerPortalReview(
   registerReads(app, deps);
   registerDecide(app, deps);
   registerBulk(app, deps);
+  registerHold(app, deps);
   registerUndo(app, deps);
 }

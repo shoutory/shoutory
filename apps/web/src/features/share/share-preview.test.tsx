@@ -149,26 +149,44 @@ describe("the shared preview page: media and links", () => {
   });
 });
 
-describe("the one comment of a preview", () => {
-  it("is sent once, then the box gives way to a thank-you", async () => {
+describe("the comments of a preview", () => {
+  const sent = (stub: ReturnType<typeof stubApi>) =>
+    callsTo(stub, "POST", "/api/share/preview/comment").map((call) => JSON.parse(String(call[1]?.body)));
+  const write = (name: string, body: string) => {
+    typeInto(field("share-comment-name"), name);
+    typeInto(field("share-comment-body"), body);
+    click(byId("share-comment-send") as HTMLElement);
+  };
+
+  it("sends the typed name with the words, thanks, and keeps the name for the next one", async () => {
     const stub = stubApi({ sharePreview: () => preview() });
     const { host } = await openApp("/share/preview");
     await settle();
-    typeInto(field("share-comment-body"), "Looks good to me");
-    click(byId("share-comment-send") as HTMLElement);
+    write(" Sam ", "Looks good to me");
     await settle();
-    expect(JSON.parse(String(callsTo(stub, "POST", "/api/share/preview/comment")[0]?.[1]?.body))).toEqual({
-      body: "Looks good to me",
-    });
+    expect(sent(stub)).toEqual([{ name: "Sam", body: "Looks good to me" }]);
     expect(host.textContent).toContain("Your comment was sent. Thank you.");
-    expect(byId("share-comment-body")).toBeNull();
+    expect((field("share-comment-body") as HTMLTextAreaElement).value).toBe("");
+    expect((field("share-comment-name") as unknown as HTMLInputElement).value).toBe(" Sam ");
   });
 
-  it("is not offered when a comment was already sent through the link", async () => {
+  it.each([
+    ["no name", "", "A note"],
+    ["no words", "Sam", ""],
+  ])("sends nothing with %s", async (_title, name, body) => {
+    const stub = stubApi({ sharePreview: () => preview() });
+    await openApp("/share/preview");
+    await settle();
+    write(name, body);
+    await settle();
+    expect(sent(stub)).toEqual([]);
+  });
+
+  it("is not offered while the link is at its limit", async () => {
     stubApi({ sharePreview: () => preview({ can_comment: false }) });
     const { host } = await openApp("/share/preview");
     await settle();
-    expect(host.textContent).toContain("A comment was already sent through this link.");
+    expect(host.textContent).toContain("This link cannot take more comments for now.");
     expect(byId("share-comment-body")).toBeNull();
   });
 
@@ -179,6 +197,7 @@ describe("the one comment of a preview", () => {
     stubApi({ sharePreview: () => preview(), shareComment: () => refusal(code, status) });
     const { host } = await openApp("/share/preview");
     await settle();
+    typeInto(field("share-comment-name"), "Sam");
     typeInto(field("share-comment-body"), "A note");
     click(byId("share-comment-send") as HTMLElement);
     await settle();

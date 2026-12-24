@@ -18,6 +18,7 @@ import {
   uncoverWorkspace,
 } from "../support/approval-seed.js";
 import { definerGrantLines } from "../support/definer-policies.js";
+import { markHeld } from "../support/hold-seed.js";
 import { asUser, OA, seedMembers, U, WA, WB } from "../support/members-seed.js";
 import { openTx } from "../support/race.js";
 
@@ -166,6 +167,8 @@ interface Occurrence {
   sibling?: "moved" | "held";
   /** A member deleted the post. */
   deleted?: boolean;
+  /** A client put it on hold, which leaves the variant's own state and times as they were. */
+  onClientHold?: boolean;
 }
 // The ledger writes its rows only through its own definers, so the planting turns the guard triggers off.
 async function plantOperation(variant: string): Promise<void> {
@@ -206,6 +209,7 @@ async function plantOccurrence(rule: string, local: string, o: Occurrence = {}):
     [WA, post?.id, channelA, o.state ?? "scheduled", current, o.dueInSeconds ?? 86_400, local],
   );
   if (o.operation) await plantOperation(variant?.id as string);
+  if (o.onClientHold) await admin((client) => markHeld(client, variant?.id as string, randomUUID()));
   // The two defaults read the clock one after the other, so the equal times an untouched variant has are set here.
   await rows(
     "UPDATE app.post_variants SET updated_at = created_at + CASE WHEN $2 THEN interval '1 minute' ELSE interval '0' END WHERE post_id = $1",
@@ -440,6 +444,7 @@ const REPLACEABLE: [string, Occurrence, boolean][] = [
   ["an occurrence with a second variant that was moved", { sibling: "moved" }, false],
   ["an occurrence with a second variant that is held", { sibling: "held" }, false],
   ["an occurrence a member deleted", { deleted: true }, false],
+  ["an occurrence a client put on hold", { onClientHold: true }, false],
 ];
 
 const REMOVERS: [string, (rule: string) => Promise<Answer>, string][] = [
@@ -509,6 +514,7 @@ describe("deleting a rule", () => {
     ["admitted", { operation: true }],
     ["inside the margin", { dueInSeconds: MARGIN - 60 }],
     ["published", { state: "settled" }],
+    ["client-held", { onClientHold: true }],
   ];
   it.each(KEPT)(
     "keeps a %s occurrence as an ordinary post and removes the rule",

@@ -268,6 +268,44 @@ describe("a post an approval covers", () => {
   });
 });
 
+describe("scheduling a post the client holds", () => {
+  it("asks once more before it lifts the hold, then sends the confirmation", async () => {
+    const seen: Call[] = [];
+    await open({
+      schedule: (call) => {
+        seen.push(call);
+        return seen.length === 1
+          ? refusal("conflict", 409, { reason: "held_by_client" })
+          : json({ data: SCHEDULED });
+      },
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    expect(byId("hold-release-note")?.textContent).toContain("A client put this post on hold");
+    expect(byId("schedule-failure")).toBeNull();
+    await press("schedule-submit");
+    expect(seen[0]?.body).not.toHaveProperty("confirm_hold_release");
+    expect(seen[1]?.body).toMatchObject({ confirm_hold_release: true });
+  });
+
+  it("offers Cancel, which closes the question without the confirmation", async () => {
+    const seen: Call[] = [];
+    await open({
+      schedule: (call) => {
+        seen.push(call);
+        return refusal("conflict", 409, { reason: "held_by_client" });
+      },
+    });
+    await when("2026-12-01T11:00");
+    await press("schedule-submit");
+    await press("hold-release-cancel");
+    expect(byId("hold-release-note")).toBeNull();
+    expect(document.activeElement).toBe(byId("schedule-submit"));
+    await press("schedule-submit");
+    expect(seen[1]?.body).not.toHaveProperty("confirm_hold_release");
+  });
+});
+
 describe("a changed post that waits for approval", () => {
   it("says Submit for approval, not Update schedule", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });

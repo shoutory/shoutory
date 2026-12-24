@@ -159,7 +159,7 @@ export async function plantShare(
   ws: string,
   createdBy: string,
   kind: ShareKind,
-  o: { state?: ShareState; item?: { post: string; version: string }; commented?: boolean } = {},
+  o: { state?: ShareState; item?: { post: string; version: string } } = {},
 ): Promise<ShareWorld> {
   const state = o.state ?? "live";
   const token = newToken();
@@ -168,10 +168,10 @@ export async function plantShare(
     const made = (
       await client.query(
         `INSERT INTO app.share_links (workspace_id, kind, token_hash, device_cookie_hash, expires_at, revoked_at,
-           consumed_at, comment_at, created_by)
+           consumed_at, created_by)
          VALUES ($1, $2, $3, $4, ${state === "expired" ? "now() - interval '1 hour'" : "now() + interval '14 days'"},
-           ${state === "revoked" ? "now()" : "NULL"}, ${kind === "preview" && state === "consumed" ? "now()" : "NULL"},
-           ${o.commented ? "now()" : "NULL"}, $5) RETURNING id`,
+           ${state === "revoked" ? "now()" : "NULL"}, ${kind === "preview" && state === "consumed" ? "now()" : "NULL"}, $5)
+         RETURNING id`,
         [ws, kind, digestOf(token), state === "consumed" ? digestOf(device) : null, createdBy],
       )
     ).rows[0].id as string;

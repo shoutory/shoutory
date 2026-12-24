@@ -30,6 +30,8 @@ describe("job payloads", () => {
     ["sweep_upload_parts", {}, true],
     ["sweep_upload_parts", { role: "owner" }, false],
     ["sweep_upload_parts", { root: "/etc" }, false],
+    ["channel_check", {}, true],
+    ["channel_check", { workspaceId: WORKSPACE }, false],
     ["credential_refresh", {}, true],
     ["credential_refresh", { workspaceId: WORKSPACE }, false],
     ["purge_expired", { class: "outbox", role: "owner" }, false],

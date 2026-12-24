@@ -24,6 +24,10 @@ export function reasonWords(reason: string | null | undefined, t: Say): string |
       id: "calendar.move.unknown",
       message: "We could not confirm what happened to this post, so it cannot be moved.",
     }),
+    held_by_client: t({
+      id: "calendar.move.held",
+      message: "A client put this post on hold. Release it or schedule it again first.",
+    }),
     not_requester: t({
       id: "board.move.not_requester",
       message:

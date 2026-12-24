@@ -17,6 +17,19 @@ export const channelSchema = z.object({
   disconnected_at: z.string().nullable().default(null),
   reconnect_deadline: z.string().nullable(),
   actions: z.array(z.string()),
+  default_signature_id: z.uuid().nullable().default(null),
+  default_utm_preset_id: z.uuid().nullable().default(null),
+  default_signature: z.string().nullable().default(null),
+  default_utm: z
+    .object({
+      source: z.string(),
+      medium: z.string(),
+      campaign: z.string(),
+      content: z.string().nullable(),
+      term: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
   /** The limits of this channel's own server, where it states them. */
   limits: z.record(z.string(), z.number()).optional(),
 });

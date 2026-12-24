@@ -9,6 +9,7 @@ import { Button } from "../../ui/button";
 import { ErrorPanel } from "../../ui/error-panel";
 import { LocalizedDateTime } from "../../ui/localized";
 import { openRequestWords } from "../posts/post-words";
+import type { LayerOf } from "./channel-layer";
 import { type Doc, fromDraft } from "./composer-data";
 import { DraftView } from "./conflict-dialog";
 
@@ -43,6 +44,7 @@ interface Props {
   workspace: string;
   postId: string;
   nameOf: (channelId: string) => string;
+  layerOf: LayerOf;
   /** Saves what is on screen first; false when it could not be saved. */
   beforeRestore: () => Promise<boolean>;
   currentVersion: () => string | null;
@@ -122,7 +124,7 @@ function useSheetActions(props: Props, base: string, onClose: () => void) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const draftOf = async (row: Row) =>
-    fromDraft((await request(oneSchema, `${base}/versions/${row.id}`)).draft);
+    fromDraft((await request(oneSchema, `${base}/versions/${row.id}`)).draft, props.layerOf);
   const guarded = async (act: () => Promise<void>) => {
     if (running.current) return;
     running.current = true;

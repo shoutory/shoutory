@@ -140,7 +140,11 @@ describe("reconnect deadline candidates", () => {
   });
 
   it.each([
-    ["more than 14 days left", { state: "needs_reconnect", deadlineIn: "20 days" }],
+    // A lost connection is told at once; one a member chose to end waits for its last two weeks.
+    [
+      "more than 14 days left after a member disconnected it",
+      { state: "disconnected", deadlineIn: "20 days" },
+    ],
     ["a deadline that passed", { state: "disconnected", deadlineIn: "-1 hour" }],
     ["a connected channel with an old deadline", { state: "connected", deadlineIn: "3 days" }],
   ] as [string, Channel][])("gives no candidate for %s", async (_name, o) => {
@@ -348,6 +352,16 @@ describe("held media candidates use the one held-media predicate", () => {
     const planted = await plantTarget({ schedule: "scheduled", dueAgo: ago, media: await asset(state) });
     const found = await candidates(planted.variant);
     expect(found.map((row) => [row.kind, row.level])).toEqual(held ? [["held_media", "held"]] : []);
+  });
+
+  it("a variant the client holds is not named late for its media", async () => {
+    const planted = await plantTarget({
+      schedule: "scheduled",
+      dueAgo: "1 minute",
+      media: await asset("processing"),
+    });
+    await rows("UPDATE app.post_variants SET held_at = now() WHERE id = $1", [planted.variant]);
+    expect(await levelsOf(planted.variant)).toEqual([]);
   });
 
   it.each([

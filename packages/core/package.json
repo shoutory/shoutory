@@ -121,6 +121,10 @@
       "source": "./src/content/document.ts",
       "default": "./dist/content/document.js"
     },
+    "./content/defaults": {
+      "source": "./src/content/defaults.ts",
+      "default": "./dist/content/defaults.js"
+    },
     "./content/labels": {
       "source": "./src/content/labels.ts",
       "default": "./dist/content/labels.js"

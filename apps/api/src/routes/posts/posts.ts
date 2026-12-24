@@ -14,6 +14,7 @@ import { type App, type AppEnv, callOrigin, defineRoute, EDIT } from "../define-
 import { callDefiner } from "../definer-refusal.js";
 import { boundSearch, foldedMatch, pageAnswer, pageQuery, searchText, signedPageQuery } from "../input.js";
 import { activityOf, activitySchema } from "./activity.js";
+import { registerBulk } from "./bulk.js";
 import { registerDuplicate } from "./duplicate.js";
 import {
   confirmingOperations,
@@ -448,6 +449,10 @@ const postOutput = z.object({
     )
     .optional(),
 });
+// Only a signed-in person may release a client's hold, so a key's answer never lists it.
+const signedInPost = postOutput.extend({
+  targets: z.array(targetOutput.extend({ actions: z.array(z.enum([...TARGET_ACTION.options, "release"])) })),
+});
 
 function registerGet(app: App, providers: Providers, now: () => Date): void {
   defineRoute(app, {
@@ -457,6 +462,7 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
     scope: "posts:read",
     publicApi: true,
     output: postOutput,
+    sessionOutput: signedInPost,
     access: VIEW,
     params: postParams,
     handler: async ({ c, tx, scope, params }) => {
@@ -474,6 +480,7 @@ function registerGet(app: App, providers: Providers, now: () => Date): void {
         providers,
         authorId: post.author_id,
         requesters,
+        person: c.get("apiKey") === undefined,
         now: now(),
       });
       const approval = await approvalOf(tx, {
@@ -641,4 +648,5 @@ export function registerPosts(
   registerDuplicate(app, providers, now);
   registerPublish(app, options.auth.ipHmac, { providers, now, links: options.links });
   registerReschedule(app, options.auth.ipHmac);
+  registerBulk(app, options.auth.ipHmac);
 }

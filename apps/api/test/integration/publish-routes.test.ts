@@ -339,6 +339,139 @@ describe("who may call the write routes (posts.edit)", () => {
   );
 });
 
+const releasePath = (p: Planted, workspace = p.workspace) => `${base(workspace)}/${p.post}/release`;
+async function heldByClient(): Promise<Planted> {
+  const p = await plant("scheduled");
+  await fx.admin(async (client) => {
+    await client.query("UPDATE app.post_variants SET held_at = now(), held_by_contact = $2 WHERE id = $1", [
+      p.variant,
+      randomUUID(),
+    ]);
+  });
+  return p;
+}
+const isHeld = async (p: Planted) =>
+  (
+    await fx.admin((client) =>
+      client.query("SELECT held_at IS NOT NULL AS held FROM app.post_variants WHERE id = $1", [p.variant]),
+    )
+  ).rows[0]?.held as boolean;
+const release = (who: User, path: string, headers: Record<string, string> = {}) =>
+  send(who, "POST", path, {}, { "idempotency-key": key(), ...headers });
+// The route exists and the post can be released, so the refusal before it was the caller's.
+async function releasedByOwner(p: Planted): Promise<void> {
+  expect((await release(user("owner"), releasePath(p))).status).toBe(200);
+  expect(await isHeld(p)).toBe(false);
+}
+describe("what the post page says of a post a client put on hold", () => {
+  it.each<[string, string[]]>([
+    ["owner", ["release", "schedule"]],
+    ["viewer", []],
+  ])("gives the %s the reason and these ways forward", async (seat, offered) => {
+    const p = await heldByClient();
+    const targets = (await dataOf(await send(user(seat), "GET", `${base(ws)}/${p.post}`))).targets as {
+      hold_reason: string | null;
+      actions: string[];
+    }[];
+    const actions = targets[0]?.actions ?? [];
+    expect(targets[0]?.hold_reason).toBe("held_client");
+    expect(actions.filter((one) => ["release", "schedule", "publish_now"].includes(one))).toEqual(offered);
+  });
+
+  it("offers an API key no release, which only a person may make", async () => {
+    const p = await heldByClient();
+    const answer = await fx.request(`${base(ws)}/${p.post}`, {
+      headers: { authorization: `Bearer ${await keyFor()}` },
+      keyless: true,
+    });
+    const targets = (await dataOf(answer)).targets as { hold_reason: string; actions: string[] }[];
+    expect([targets[0]?.hold_reason, targets[0]?.actions.includes("release")]).toEqual([
+      "held_client",
+      false,
+    ]);
+  });
+});
+
+// A custom role with nothing but posts.view.
+async function reader(): Promise<User> {
+  const made = await send(user("owner"), "POST", `/api/v1/workspaces/${ws}/roles`, {
+    name: `Reader ${randomUUID().slice(0, 8)}`,
+    permissions: ["posts.view"],
+  });
+  const role = (await dataOf(made)).id as string;
+  const who = await signedUser(fx, "pub-reader");
+  await fx.admin((client) =>
+    client.query("INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)", [
+      ws,
+      who.id,
+      role,
+    ]),
+  );
+  return who;
+}
+
+describe("the audit row of a hold that a schedule lifts", () => {
+  it("carries the request id and the address digest, as the release's own row does", async () => {
+    const p = await heldByClient();
+    const answered = await send(
+      user("editor"),
+      "POST",
+      `${base(p.workspace)}/${p.post}/schedule`,
+      { local_due: "2099-01-05T09:00", confirm_hold_release: true },
+      { "idempotency-key": key() },
+    );
+    expect(answered.status).toBe(200);
+    expect(await isHeld(p)).toBe(false);
+    const { rows } = await fx.admin((client) =>
+      client.query(
+        "SELECT request_id, ip_hmac, metadata FROM app.audit_logs WHERE action = 'post.released' AND resource_id = $1",
+        [p.post],
+      ),
+    );
+    expect(rows).toEqual([
+      {
+        request_id: answered.headers.get("x-request-id"),
+        ip_hmac: expect.any(Buffer),
+        metadata: { variants: [p.variant] },
+      },
+    ]);
+  });
+});
+
+describe("who may release a post a client put on hold", () => {
+  it.each<[string, () => Promise<User>]>([
+    ["a Viewer", async () => user("viewer")],
+    ["an Approver", async () => user("approver")],
+    ["a custom role without posts.edit", reader],
+  ])("%s is refused", async (_title, who) => {
+    const p = await heldByClient();
+    const answer = await release(await who(), releasePath(p));
+    expect(answer.status).toBe(403);
+    expect(await isHeld(p)).toBe(true);
+    await releasedByOwner(p);
+  });
+
+  it("an API key is refused", async () => {
+    const p = await heldByClient();
+    const token = await keyFor();
+    const answer = await release({ id: "", cookie: "" }, releasePath(p), {
+      authorization: `Bearer ${token}`,
+    });
+    expect([401, 403]).toContain(answer.status);
+    expect(await isHeld(p)).toBe(true);
+    await releasedByOwner(p);
+  });
+
+  it("the post is not found through another workspace, or by its owner", async () => {
+    const p = await heldByClient();
+    const through = await release(user("foreign"), releasePath(p, other));
+    const outsider = await release(user("foreign"), releasePath(p));
+    expect([through.status, outsider.status]).toEqual([404, 404]);
+    expect(await isHeld(p)).toBe(true);
+    await releasedByOwner(p);
+  });
+});
+
 describe("who may cancel an operation", () => {
   const CANCEL: [string, number][] = [
     ["viewer", 403],

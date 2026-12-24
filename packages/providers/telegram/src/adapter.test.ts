@@ -628,24 +628,27 @@ describe("deleting an album", () => {
 });
 
 describe("inspecting the bot in the chat", () => {
+  const fine = { ok: true, health: "ok" };
+  const barred = { ok: false, errorClass: "permanent" };
+
   it.each([
-    ["the chat creator counts as an admin", "channel", { status: "creator" }, "ok"],
+    ["the chat creator counts as an admin", "channel", { status: "creator" }, fine],
     [
-      "a channel admin without the post right is limited",
+      "a channel admin without the post right is refused",
       "channel",
       { status: "administrator", can_post_messages: false },
-      "degraded",
+      barred,
     ],
     [
       "a channel admin with the post right",
       "channel",
       { status: "administrator", can_post_messages: true },
-      "ok",
+      fine,
     ],
-    ["a plain member of a channel cannot post", "channel", { status: "member" }, "degraded"],
-    ["a plain member of a group may post", "supergroup", { status: "member" }, "ok"],
-    ["a group admin states no post right and may post", "supergroup", { status: "administrator" }, "ok"],
-  ] as const)("%s", async (_name, chatType, member, health) => {
+    ["a plain member of a channel cannot post", "channel", { status: "member" }, barred],
+    ["a plain member of a group may post", "supergroup", { status: "member" }, fine],
+    ["a group admin states no post right and may post", "supergroup", { status: "administrator" }, fine],
+  ] as const)("%s", async (_name, chatType, member, answer) => {
     const { context } = fake({
       getMe: ok({ id: 42, username: "shoutory_bot" }),
       getChat: ok({ id: -1, type: chatType }),
@@ -655,10 +658,10 @@ describe("inspecting the bot in the chat", () => {
       accessToken: new SealedSecret(TOKEN),
       providerAccountId: CHAT,
     });
-    expect(result).toMatchObject({ ok: true, health });
+    expect(result).toMatchObject(answer);
   });
 
-  it("a chat the bot can no longer read is limited, not an error", async () => {
+  it("a chat the bot was removed from is refused", async () => {
     const { context } = fake({
       getMe: ok({ id: 42, username: "shoutory_bot" }),
       getChat: refusal(400, "Bad Request: chat not found"),
@@ -667,6 +670,6 @@ describe("inspecting the bot in the chat", () => {
       accessToken: new SealedSecret(TOKEN),
       providerAccountId: CHAT,
     });
-    expect(result).toMatchObject({ ok: true, health: "degraded" });
+    expect(result).toMatchObject(barred);
   });
 });

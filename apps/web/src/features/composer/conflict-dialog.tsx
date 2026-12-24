@@ -7,6 +7,7 @@ import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { DirText } from "../../ui/dir-text";
 import { LoadingStatus } from "../../ui/loading-status";
+import type { LayerOf } from "./channel-layer";
 import { type Doc, fromDraft, textOf, variantKey } from "./composer-data";
 
 const versionSchema = z.object({ draft: draftSchema });
@@ -55,7 +56,9 @@ export function ConflictDialog({
   nameOf,
   onKeepMine,
   onUseTheirs,
+  layerOf,
 }: {
+  layerOf: LayerOf;
   base: string;
   postId: string;
   theirs: string;
@@ -66,7 +69,10 @@ export function ConflictDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const { state, reload } = useLoad(versionSchema, `${base}/posts/${postId}/versions/${theirs}`);
-  const theirDoc = useMemo(() => (state.status === "done" ? fromDraft(state.data.draft) : null), [state]);
+  const theirDoc = useMemo(
+    () => (state.status === "done" ? fromDraft(state.data.draft, layerOf) : null),
+    [state, layerOf],
+  );
   return (
     <Dialog
       role="alertdialog"

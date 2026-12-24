@@ -23,6 +23,7 @@ export interface PostApi extends ChannelApi {
   groupings?: (kind: string) => Answer;
   postDelete?: (call: Call) => Answer;
   unschedule?: (call: Call) => Answer;
+  release?: (call: Call) => Answer;
   cancel?: (call: Call) => Answer;
   resolve?: (call: Call & { confirmed: boolean }) => Answer;
   /** The comment routes; `path` is what follows the workspace, such as `comments/<id>/apply`. An empty list when not given. */
@@ -137,7 +138,7 @@ export const detailAnswer = (targets: unknown[], change: Record<string, unknown>
   });
 
 const POST_PATH =
-  /^\/api\/v1\/workspaces\/[^/]+\/posts(?:\/([^/]+))?(?:\/(unschedule|duplicate|versions\/[^/]+))?$/;
+  /^\/api\/v1\/workspaces\/[^/]+\/posts(?:\/([^/]+))?(?:\/(unschedule|release|duplicate|versions\/[^/]+))?$/;
 const OPERATION_PATH =
   /^\/api\/v1\/workspaces\/[^/]+\/operations\/[^/]+\/(cancel|resolutions(?:\/confirmed)?)$/;
 
@@ -156,6 +157,7 @@ function postAnswers(api: PostApi, url: URL, init: RequestInit | undefined): Ans
     return api.postCreate?.(callOf(init)) ?? json({ data: { id: postId(9), version_id: VERSION } }, 201);
   }
   if (rest === "unschedule") return api.unschedule?.(callOf(init));
+  if (rest === "release") return api.release?.(callOf(init));
   if (rest === "duplicate") {
     return (
       api.postDuplicate?.(callOf(init)) ??

@@ -206,6 +206,15 @@ describe("why a scheduled row will not go out", () => {
       ["free", null],
     ]);
   });
+
+  it("gives a post a client holds with that reason", async () => {
+    const at = await space("client-held");
+    const held = await plant(at, { dueInMs: HOUR, text: "held" });
+    await fx.admin((client) =>
+      client.query("UPDATE app.post_variants SET held_at = now() WHERE id = $1", [held.variant]),
+    );
+    expect((await read(at, "next")).map((one) => one.hold_reason)).toEqual(["held_client"]);
+  });
 });
 
 describe("what a row holds", () => {

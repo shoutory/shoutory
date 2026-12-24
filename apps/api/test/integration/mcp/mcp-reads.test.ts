@@ -6,10 +6,12 @@ import {
   keyFor,
   type McpWorld,
   startMcpWorld,
+  tokenFor,
   UNKNOWN_ID,
   whileLocked,
 } from "../../support/mcp-world.js";
-import { dataOf, idem, postsPath, send, variantOf } from "../../support/public-posts-world.js";
+import { API, issue, seedClient } from "../../support/oauth-world.js";
+import { bearer, dataOf, idem, postsPath, send, variantOf } from "../../support/public-posts-world.js";
 import { addWorkspaceMember, seedChannel, seedWorkspace, signedUser } from "../../support/tenancy.js";
 
 let w: McpWorld;
@@ -445,6 +447,38 @@ describe("get_post_status of the largest post", () => {
     ]);
     expect(body.activity.entries.filter((entry) => entry.actor.name === "😀".repeat(100))).toHaveLength(19);
   }, 60_000);
+});
+
+describe("a channel's defaults and an app's grant", () => {
+  it("shows them on neither the channel answer nor list_channels", async () => {
+    await w.fx.admin(async (c) => {
+      const made = await c.query(
+        `INSERT INTO app.snippets (workspace_id, kind, name, body, created_by)
+         VALUES ($1, 'signature', 'Grant sign', 'Sent with care', $2) RETURNING id`,
+        [w.ws, w.owner.id],
+      );
+      await c.query("UPDATE app.channels SET default_signature_id = $2 WHERE id = $1", [
+        w.channel,
+        made.rows[0].id,
+      ]);
+    });
+    const clientId = await seedClient(w, { scopes: ["channels:read", "offline_access"] });
+    const { access } = await issue(w, w.owner, {
+      clientId,
+      workspaceIds: [w.ws],
+      scope: "channels:read",
+      resource: API,
+    });
+    const read = await send(w, "GET", `/api/v1/workspaces/${w.ws}/channels`, { headers: bearer(access) });
+    const listed = await call(w, await tokenFor(w, w.owner, [w.ws], ["channels:read"]), "list_channels", {
+      workspace_id: w.ws,
+    });
+    expect([read.status, listed.isError]).toEqual([200, false]);
+    const text = (await read.text()) + listed.text;
+    expect(text).toContain(w.channel);
+    expect(text).not.toContain("Sent with care");
+    expect(text).not.toContain("default_");
+  });
 });
 
 describe("find_media", () => {

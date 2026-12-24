@@ -74,6 +74,30 @@ msgid "notices.reconnect_deadline"
 msgstr "{days, plural, one {{who} is not connected. Its waiting posts are kept for 1 more day.} other {{who} is not connected. Its waiting posts are kept for {shown} more days.}}"
 
 #. js-lingui-explicit-id
+msgid "settings.notifications.group.published"
+msgstr "Posts that went out"
+
+#. js-lingui-explicit-id
+msgid "notices.your_post"
+msgstr "Your post"
+
+#. js-lingui-explicit-id
+msgid "notices.your_post_titled"
+msgstr "Your post “{title}”"
+
+#. js-lingui-explicit-id
+msgid "notices.post_published"
+msgstr "{channels, plural, one {{what} went out.} other {{what} went out on {sent} of {total} channels.}}"
+
+#. js-lingui-explicit-id
+msgid "notices.approval_reminder"
+msgstr "A post still needs your approval, and its time is near."
+
+#. js-lingui-explicit-id
+msgid "notices.channel_at_risk"
+msgstr "The network refused our connection to {who} at the last check. Posts to it may not go out."
+
+#. js-lingui-explicit-id
 msgid "notices.token_expiry"
 msgstr "{days, plural, one {Access to {who} ends in 1 day. Reconnect it before then.} other {Access to {who} ends in {shown} days. Reconnect it before then.}}"
 
@@ -559,6 +583,206 @@ msgstr "Authentication code"
 #. js-lingui-explicit-id
 msgid "posts.author.service"
 msgstr "Automation"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.choose"
+msgstr "Choose {name}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.bar"
+msgstr "Chosen posts"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.count"
+msgstr "{count, plural, one {1 post chosen} other {{shown} posts chosen}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.date_first"
+msgstr "Choose the new day first."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.same_day"
+msgstr "This is the day it already has."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.day_far"
+msgstr "Choose a day within a year of the present one."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.no_times"
+msgstr "None of the chosen posts has a coming time to move."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.later"
+msgstr "{count, plural, one {All chosen posts move 1 day later. Each keeps its own time of day.} other {All chosen posts move {shown} days later. Each keeps its own time of day.}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.earlier"
+msgstr "{count, plural, one {All chosen posts move 1 day earlier. Each keeps its own time of day.} other {All chosen posts move {shown} days earlier. Each keeps its own time of day.}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.approval_gone"
+msgstr "Back as a draft: the approval it waited for has ended"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.approver_gone"
+msgstr "Back as a draft: nobody can approve it now"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label_first"
+msgstr "Choose a label first."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.labels_failed"
+msgstr "We could not read the labels."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.over"
+msgstr "Choose at most 100 posts at a time."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.new_day"
+msgstr "New day for the earliest post"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.move"
+msgstr "Move"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label"
+msgstr "Label to add"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label_add"
+msgstr "Add label"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.clear"
+msgstr "Clear the choice"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete_title"
+msgstr "{count, plural, one {Delete 1 post?} other {Delete {shown} posts?}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete_effect"
+msgstr "Sends that have not gone out are cancelled. A post that is being published or is published stays."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.delete_undo"
+msgstr "You have ten minutes to undo. An undo brings back drafts, and the times and queue slots that are still free. A post that needs approval asks for it again. Notices already sent stay."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.confirm_reset"
+msgstr "{count, plural, one {Move 1 post and ask for approval again} other {Move {shown} posts and ask for approval again}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.deleted"
+msgstr "{count, plural, one {1 post deleted. You can undo this for ten minutes.} other {{shown} posts deleted. You can undo this for ten minutes.}}"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.undo"
+msgstr "Undo"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.failed.what"
+msgstr "We could not tell what happened"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.failed.meaning"
+msgstr "Check the list, then try again."
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.done"
+msgstr "Done"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.refused"
+msgstr "Not changed. Try again"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.no_time"
+msgstr "It has no coming time to move"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.changed"
+msgstr "It changed since you loaded it"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.covered"
+msgstr "It needs approval again"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.past"
+msgstr "The new time is in the past"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.no_such_time"
+msgstr "The clocks skip that time on the new day"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.twice"
+msgstr "That time happens twice on the new day"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.held"
+msgstr "A client holds it"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.in_flight"
+msgstr "It is being published"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.unknown"
+msgstr "We cannot tell whether it was published"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.published"
+msgstr "Part of it is published"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.template"
+msgstr "A repeating schedule uses it"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.label_cap"
+msgstr "It already has too many labels"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.forbidden"
+msgstr "You may not change this one"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.not_found"
+msgstr "It is no longer there"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.nothing_to_undo"
+msgstr "There is nothing to undo"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.undo_expired"
+msgstr "The ten minutes have passed"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.slot_gone"
+msgstr "Back as a draft: its slot was taken"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.time_gone"
+msgstr "Back as a draft: its time has passed"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.back_review"
+msgstr "Back, waiting for approval"
+
+#. js-lingui-explicit-id
+msgid "posts.bulk.back_draft"
+msgstr "Back as a draft"
 
 #. js-lingui-explicit-id
 msgid "composer.versions.kind.autosave"
@@ -5451,6 +5675,10 @@ msgid "queues.delete.effect"
 msgstr "They stay Scheduled at their times as ordinary posts and leave the queue. Its slots are deleted. This cannot be undone."
 
 #. js-lingui-explicit-id
+msgid "queues.delete.feeds"
+msgstr "A feed that adds to this queue keeps its new items as drafts from then on."
+
+#. js-lingui-explicit-id
 msgid "queues.delete.paused"
 msgstr "The queue is paused: a post whose time has passed by more than the lateness window becomes Missed."
 
@@ -5477,6 +5705,150 @@ msgstr "Nothing was deleted. This queue changed since you opened it. Reload to s
 #. js-lingui-explicit-id
 msgid "queues.delete.reload"
 msgstr "Reload"
+
+#. js-lingui-explicit-id
+msgid "queues.arrange"
+msgstr "Arrange posts"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.label"
+msgstr "Posts in this queue, next first"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.loading"
+msgstr "Loading the posts"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.failed.what"
+msgstr "We could not load the posts of this queue"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "queues.posts.empty"
+msgstr "No coming posts in this queue."
+
+#. js-lingui-explicit-id
+msgid "queues.post.held"
+msgstr "A client holds this post. Release it from its own page."
+
+#. js-lingui-explicit-id
+msgid "queues.post.left"
+msgstr "This post has left the queue. Change it from its own page."
+
+#. js-lingui-explicit-id
+msgid "queues.move.open"
+msgstr "Move"
+
+#. js-lingui-explicit-id
+msgid "queues.move.menu"
+msgstr "Move {0}"
+
+#. js-lingui-explicit-id
+msgid "queues.move.drag"
+msgstr "Drag to move"
+
+#. js-lingui-explicit-id
+msgid "queues.move.top"
+msgstr "Move to top"
+
+#. js-lingui-explicit-id
+msgid "queues.move.up"
+msgstr "Move up"
+
+#. js-lingui-explicit-id
+msgid "queues.move.down"
+msgstr "Move down"
+
+#. js-lingui-explicit-id
+msgid "queues.move.slot"
+msgstr "Move to a slot…"
+
+#. js-lingui-explicit-id
+msgid "queues.move.confirm"
+msgstr "Move"
+
+#. js-lingui-explicit-id
+msgid "queues.move.reset_title"
+msgstr "Ask for approval again?"
+
+#. js-lingui-explicit-id
+msgid "queues.move.reset"
+msgstr "{count, plural, one {1 post goes back to approval and waits for it before it publishes.} other {{shown} posts go back to approval and wait for it before they publish.}}"
+
+#. js-lingui-explicit-id
+msgid "queues.posts.more"
+msgstr "Only the next {shown} posts are shown."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.loading"
+msgstr "Looking for free slots"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.failed"
+msgstr "We could not read the free slots."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.retry"
+msgstr "Try again"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.none"
+msgstr "No slot is free."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.choose_first"
+msgstr "Choose a slot first."
+
+#. js-lingui-explicit-id
+msgid "queues.slot.title"
+msgstr "Move to a slot"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.label"
+msgstr "Slot"
+
+#. js-lingui-explicit-id
+msgid "queues.slot.swap"
+msgstr "{time}, swap with {text}"
+
+#. js-lingui-explicit-id
+msgid "queues.move.done"
+msgstr "Moved."
+
+#. js-lingui-explicit-id
+msgid "queues.move.changed"
+msgstr "This queue changed. The list shows it as it is now."
+
+#. js-lingui-explicit-id
+msgid "queues.move.lost"
+msgstr "We could not tell whether the move was made. The list shows it as it is now."
+
+#. js-lingui-explicit-id
+msgid "queues.move.slot_taken"
+msgstr "Another post took that slot. Nothing was moved."
+
+#. js-lingui-explicit-id
+msgid "queues.move.slot_passed"
+msgstr "That time has passed. Nothing was moved."
+
+#. js-lingui-explicit-id
+msgid "queues.move.not_a_slot"
+msgstr "That time is not a slot of this queue any more."
+
+#. js-lingui-explicit-id
+msgid "queues.move.held"
+msgstr "A client holds one of these posts. Nothing was moved."
+
+#. js-lingui-explicit-id
+msgid "queues.move.unknown_post"
+msgstr "We cannot tell whether one of these posts was published. Resolve it on its page first."
+
+#. js-lingui-explicit-id
+msgid "queues.move.refused"
+msgstr "Nothing was moved. Try again."
 
 #. js-lingui-explicit-id
 msgid "queues.pause.confirm"
@@ -7396,7 +7768,7 @@ msgstr "No feeds yet"
 
 #. js-lingui-explicit-id
 msgid "rss.empty.body"
-msgstr "Add the address of an RSS or Atom feed. Each new item becomes a draft on the channels you choose; nothing is scheduled or published for you."
+msgstr "Add the address of an RSS or Atom feed. Each new item becomes a draft on the channels you choose, or goes into a queue if you choose one."
 
 #. js-lingui-explicit-id
 msgid "rss.add"
@@ -7416,7 +7788,7 @@ msgstr "Feed"
 
 #. js-lingui-explicit-id
 msgid "rss.col.channels"
-msgstr "Drafts go to"
+msgstr "Channels"
 
 #. js-lingui-explicit-id
 msgid "rss.col.status"
@@ -7564,7 +7936,7 @@ msgstr "Use a whole number from {MIN_INTERVAL} to {MAX_INTERVAL}."
 
 #. js-lingui-explicit-id
 msgid "rss.add.channels"
-msgstr "Post drafts to"
+msgstr "Post to"
 
 #. js-lingui-explicit-id
 msgid "rss.add.channels_loading"
@@ -7588,7 +7960,131 @@ msgstr "Connect a channel"
 
 #. js-lingui-explicit-id
 msgid "rss.add.baseline"
-msgstr "Items already in the feed are not posted. Each new item becomes a draft."
+msgstr "Items already in the feed are not posted."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.label"
+msgstr "New items"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.drafts"
+msgstr "Keep new items as drafts"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.cap"
+msgstr "Most posts to queue in a day (1 to 50)"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.cap.invalid"
+msgstr "Use a whole number from 1 to {MAX_CAP}."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.approval"
+msgstr "Queued items wait for someone to approve them, other than the person who added the feed."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.load_failed"
+msgstr "We could not load your queues"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.load_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.title"
+msgstr "Feed settings"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.approval_none"
+msgstr "If nobody else can approve, new items stay drafts."
+
+#. js-lingui-explicit-id
+msgid "rss.queue.loading"
+msgstr "Loading your queues"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.change"
+msgstr "Settings"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.change_named"
+msgstr "Settings for {name}"
+
+#. js-lingui-explicit-id
+msgid "rss.queue.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.queue"
+msgstr "This queue does not post to every chosen channel"
+
+#. js-lingui-explicit-id
+msgid "rss.refused.queue.meaning"
+msgstr "Nothing was saved. Add the channels to the queue, or choose another queue."
+
+#. js-lingui-explicit-id
+msgid "rss.destination.drafts"
+msgstr "Kept as drafts"
+
+#. js-lingui-explicit-id
+msgid "rss.destination.queue"
+msgstr "<0>{name}</0>, up to {cap} a day"
+
+#. js-lingui-explicit-id
+msgid "rss.destination.unnamed"
+msgstr "In a queue, up to {cap} a day"
+
+#. js-lingui-explicit-id
+msgid "rss.queued.stay"
+msgstr "Posts already in the queue stay scheduled and still go out."
+
+#. js-lingui-explicit-id
+msgid "rss.counts.queued"
+msgstr "{went} went into the queue, {kept} stayed drafts"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.daily_cap"
+msgstr "the daily limit of this feed was reached"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.too_long"
+msgstr "the text is too long for a channel"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.variable"
+msgstr "a variable in the text has no value"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.unsupported"
+msgstr "a channel needs a photo or video"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.not_connected"
+msgstr "a channel is not connected"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.queue_paused"
+msgstr "the queue is paused"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.not_in_queue"
+msgstr "the queue no longer posts to a channel of this feed"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.no_free_slot"
+msgstr "the queue has no free time"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.no_approver"
+msgstr "nobody can approve them"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.empty"
+msgstr "there was no text to post"
+
+#. js-lingui-explicit-id
+msgid "rss.reason.not_scheduled"
+msgstr "they could not be scheduled"
 
 #. js-lingui-explicit-id
 msgid "rss.add.cancel"
@@ -10203,7 +10699,7 @@ msgstr "Nothing was changed. Try again."
 
 #. js-lingui-explicit-id
 msgid "comments.act.failed.forbidden"
-msgstr "Only the author or an admin can change who sees a comment."
+msgstr "Only the author or an admin can do that."
 
 #. js-lingui-explicit-id
 msgid "comments.act.failed.moved"
@@ -10482,8 +10978,8 @@ msgid "share.connect.failed.meaning"
 msgstr "Nothing was changed. Try again."
 
 #. js-lingui-explicit-id
-msgid "share.comment.once"
-msgstr "You can leave one comment on this post."
+msgid "share.comment.name"
+msgstr "Your name"
 
 #. js-lingui-explicit-id
 msgid "share.comment.label"
@@ -10515,7 +11011,7 @@ msgstr "Open that copy"
 
 #. js-lingui-explicit-id
 msgid "share.comment.closed"
-msgstr "A comment was already sent through this link."
+msgstr "This link cannot take more comments for now."
 
 #. js-lingui-explicit-id
 msgid "share.comment.limit.what"
@@ -10531,11 +11027,55 @@ msgstr "We could not send your comment"
 
 #. js-lingui-explicit-id
 msgid "share.comment.failed.meaning"
-msgstr "The link may have ended, or a comment was already sent. Nothing was changed."
+msgstr "The link may have ended, or it cannot take more comments for now. Nothing was changed."
 
 #. js-lingui-explicit-id
 msgid "comments.from_share"
 msgstr "From a preview link"
+
+#. js-lingui-explicit-id
+msgid "comments.name_unverified"
+msgstr "(not verified)"
+
+#. js-lingui-explicit-id
+msgid "comments.state.edited"
+msgstr "Edited"
+
+#. js-lingui-explicit-id
+msgid "comments.edit"
+msgstr "Edit"
+
+#. js-lingui-explicit-id
+msgid "comments.edit.label"
+msgstr "Your comment"
+
+#. js-lingui-explicit-id
+msgid "comments.edit.save"
+msgstr "Save"
+
+#. js-lingui-explicit-id
+msgid "comments.edit.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "comments.delete"
+msgstr "Delete"
+
+#. js-lingui-explicit-id
+msgid "comments.delete.title"
+msgstr "Delete this comment?"
+
+#. js-lingui-explicit-id
+msgid "comments.delete.impact"
+msgstr "Its words are removed. This cannot be undone."
+
+#. js-lingui-explicit-id
+msgid "comments.delete.cancel"
+msgstr "Cancel"
+
+#. js-lingui-explicit-id
+msgid "comments.delete.ok"
+msgstr "Delete"
 
 #. js-lingui-explicit-id
 msgid "client_links.heading"
@@ -11197,6 +11737,10 @@ msgstr "You"
 #. js-lingui-explicit-id
 msgid "portal.comment.visible"
 msgstr "Visible to client"
+
+#. js-lingui-explicit-id
+msgid "portal.comment.edited"
+msgstr "Edited"
 
 #. js-lingui-explicit-id
 msgid "portal.comment.label"
@@ -15965,6 +16509,154 @@ msgid "activity.actor.key_or_app"
 msgstr "Removed key or app"
 
 #. js-lingui-explicit-id
+msgid "portal.send.on_hold"
+msgstr "On hold"
+
+#. js-lingui-explicit-id
+msgid "portal.send.being_sent"
+msgstr "Already being sent"
+
+#. js-lingui-explicit-id
+msgid "portal.send.not_waiting"
+msgstr "Not waiting to be sent"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.already"
+msgstr "Already on hold"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.told"
+msgstr "{agency} has been told. Only they can lift the hold."
+
+#. js-lingui-explicit-id
+msgid "portal.hold.start"
+msgstr "Hold this post"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.explain"
+msgstr "Channels that have not started will wait. Only {agency} can lift the hold. If this post repeats, only this date is held."
+
+#. js-lingui-explicit-id
+msgid "portal.hold.note"
+msgstr "Why should it wait?"
+
+#. js-lingui-explicit-id
+msgid "portal.hold.note_missing"
+msgstr "Write why this post should wait."
+
+#. js-lingui-explicit-id
+msgid "portal.hold.confirm"
+msgstr "Put on hold"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.being_sent.what"
+msgstr "This post is already being sent"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.being_sent.meaning"
+msgstr "It can no longer be held. Contact your agency. Your note was not saved."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.on_hold.what"
+msgstr "This post is already on hold"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.on_hold.meaning"
+msgstr "Nothing was changed. Your note was not saved."
+
+#. js-lingui-explicit-id
+msgid "portal.refused.not_waiting.what"
+msgstr "This post is not waiting to be sent"
+
+#. js-lingui-explicit-id
+msgid "portal.refused.not_waiting.meaning"
+msgstr "There is nothing to hold. Your note was not saved."
+
+#. js-lingui-explicit-id
+msgid "portal.group.unsent"
+msgstr "Approved, not sent yet"
+
+#. js-lingui-explicit-id
+msgid "portal.request.planned"
+msgstr "It was planned for {channel} on {date} at {time}, {zone}"
+
+#. js-lingui-explicit-id
+msgid "posts.target.on_hold"
+msgstr "On hold by the client"
+
+#. js-lingui-explicit-id
+msgid "posts.hold.client"
+msgstr "A client put this post on hold. It is not sent until someone releases it."
+
+#. js-lingui-explicit-id
+msgid "posts.action.release"
+msgstr "Release the hold"
+
+#. js-lingui-explicit-id
+msgid "posts.result.released"
+msgstr "The hold is released. The post goes out at its time."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held.what"
+msgstr "A client put this post on hold"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held.meaning"
+msgstr "Release the hold on the post page, or schedule the post again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held_changed.what"
+msgstr "The post changed after the client approved it"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.held_changed.meaning"
+msgstr "Schedule the post again so the change can be approved. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "posts.refused.pick_time.what"
+msgstr "This post needs a new time before it can go out."
+
+#. js-lingui-explicit-id
+msgid "posts.result.released_waiting"
+msgstr "The hold is released. The post goes out at its time once it is approved."
+
+#. js-lingui-explicit-id
+msgid "queues.move.is_first"
+msgstr "It is already first."
+
+#. js-lingui-explicit-id
+msgid "queues.move.is_last"
+msgstr "It is already last."
+
+#. js-lingui-explicit-id
+msgid "queues.move.busy"
+msgstr "Moving"
+
+#. js-lingui-explicit-id
+msgid "posts.refused.pick_time.meaning"
+msgstr "Pick a new time and schedule the post again. Nothing was changed."
+
+#. js-lingui-explicit-id
+msgid "calendar.move.held"
+msgstr "A client put this post on hold. Release it or schedule it again first."
+
+#. js-lingui-explicit-id
+msgid "notices.client_hold"
+msgstr "A client put a post on hold. It is not sent until someone releases it."
+
+#. js-lingui-explicit-id
+msgid "composer.publish.hold"
+msgstr "A client put this post on hold. Scheduling it lifts the hold. Press the button once more to confirm."
+
+#. js-lingui-explicit-id
+msgid "activity.post_held"
+msgstr "Put the post on hold"
+
+#. js-lingui-explicit-id
+msgid "activity.post_released"
+msgstr "Released the hold"
+
+#. js-lingui-explicit-id
 msgid "today.next.title"
 msgstr "Next posts"
 
@@ -16275,3 +16967,63 @@ msgstr "Fill in all four colours, or none of them. Check: {names}."
 #. js-lingui-explicit-id
 msgid "settings.brand.reset"
 msgstr "Remove the colours"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.title"
+msgstr "Added to posts"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.about"
+msgstr "A new post adds these to this channel's text. You can turn them off for each post."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.signature"
+msgstr "Signature"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.utm"
+msgstr "UTM preset"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.none"
+msgstr "None"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.saving"
+msgstr "Saving"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.no_signature"
+msgstr "No signatures yet. <0>Write one under Saved text in a new post</0>."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.no_utm"
+msgstr "No UTM presets yet. <0>Make one</0>."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.load_failed"
+msgstr "We could not load your choices"
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.load_failed.meaning"
+msgstr "Nothing was changed. Try again."
+
+#. js-lingui-explicit-id
+msgid "channels.defaults.loading"
+msgstr "Loading signatures and UTM presets"
+
+#. js-lingui-explicit-id
+msgid "composer.variant.layer"
+msgstr "Add this channel's signature and UTM"
+
+#. js-lingui-explicit-id
+msgid "rss.add.signature"
+msgstr "Add each channel's signature and UTM to its posts"
+
+#. js-lingui-explicit-id
+msgid "composer.variant.layer.signature"
+msgstr "Add this channel's signature"
+
+#. js-lingui-explicit-id
+msgid "composer.variant.layer.utm"
+msgstr "Add this channel's UTM"

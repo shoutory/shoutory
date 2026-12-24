@@ -17,8 +17,6 @@ DECLARE
   shared boolean;
   moving uuid[];
   chosen timestamptz;
-  candidate timestamptz;
-  inserted integer;
 BEGIN
   PERFORM set_config('app.job_purpose', 'allocate_queue_slot', true);
   PERFORM app.media_caller(allocate_queue_slot.workspace_id, 3, false);
@@ -93,17 +91,9 @@ BEGIN
       WHERE c.workspace_id = allocate_queue_slot.workspace_id AND c.post_id = allocate_queue_slot.post_id;
   END IF;
   IF allocate_queue_slot.mode = 'slot' THEN
-    FOREACH candidate IN ARRAY allocate_queue_slot.candidates LOOP
-      CONTINUE WHEN candidate <= moment + make_interval(secs => allocate_queue_slot.lead_seconds);
-      INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
-        VALUES (allocate_queue_slot.workspace_id, allocate_queue_slot.queue_id, candidate, allocate_queue_slot.post_id)
-        ON CONFLICT ON CONSTRAINT queue_slot_claims_pkey DO NOTHING;
-      GET DIAGNOSTICS inserted = ROW_COUNT;
-      IF inserted = 1 THEN
-        chosen := candidate;
-        EXIT;
-      END IF;
-    END LOOP;
+    chosen := app.queue_slot_take(allocate_queue_slot.workspace_id, allocate_queue_slot.queue_id,
+      allocate_queue_slot.post_id, allocate_queue_slot.candidates,
+      moment + make_interval(secs => allocate_queue_slot.lead_seconds));
     IF chosen IS NULL THEN
       RAISE EXCEPTION 'queue: no_free_slot' USING ERRCODE = 'SH422';
     END IF;
@@ -132,6 +122,31 @@ END
 $$;
 
 ALTER FUNCTION app.allocate_queue_slot(workspace_id uuid, queue_id uuid, post_id uuid, mode text, candidates timestamp with time zone[], lead_seconds integer, expected_version uuid, variant_ids uuid[], local_due timestamp without time zone, due_tz text, due_disambiguation text, ask boolean) OWNER TO shoutory_definer;
+
+-- Claims for a post the first of the candidate instants after p_after that nobody holds, under the caller's purpose.
+CREATE FUNCTION app.queue_slot_take(p_ws uuid, p_queue uuid, p_post uuid, p_candidates timestamp with time zone[], p_after timestamp with time zone) RETURNS timestamp with time zone
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  candidate timestamptz;
+  inserted integer;
+BEGIN
+  FOREACH candidate IN ARRAY p_candidates LOOP
+    CONTINUE WHEN candidate <= p_after;
+    INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+      VALUES (p_ws, p_queue, candidate, p_post)
+      ON CONFLICT ON CONSTRAINT queue_slot_claims_pkey DO NOTHING;
+    GET DIAGNOSTICS inserted = ROW_COUNT;
+    IF inserted = 1 THEN
+      RETURN candidate;
+    END IF;
+  END LOOP;
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.queue_slot_take(p_ws uuid, p_queue uuid, p_post uuid, p_candidates timestamp with time zone[], p_after timestamp with time zone) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.calendar_events_after(workspace_id uuid, after_xid xid8, after_id uuid, lim integer) RETURNS TABLE(xid text, id uuid, type text, post_id uuid, variant_id uuid, state text, horizon text)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2393,6 +2408,225 @@ $$;
 
 ALTER FUNCTION app.post_discard(workspace_id uuid, post_id uuid, expected_version uuid) OWNER TO shoutory_definer;
 
+-- Deletes one post of a bulk delete and keeps for ten minutes what an undo can give back. A send that still waits is
+-- cancelled; one that is under way, or any published part, refuses the post.
+CREATE FUNCTION app.post_bulk_discard(p_ws uuid, p_post uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  who constant uuid := app.principal_id();
+  locked uuid[];
+  author record;
+  everyone uuid[];
+  kept uuid[];
+  waiting uuid[];
+  cancelled uuid[];
+  held_queue uuid;
+  held_slot timestamp with time zone;
+  one record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_bulk_discard', true);
+  PERFORM app.media_caller(p_ws, 3, false);
+  IF app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  locked := app.approval_lock_open(p_ws, p_post);
+  SELECT p.author_kind, p.author_id, p.current_version_id, p.deleted_at, p.queue_id, p.queue_slot_at INTO author
+    FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  IF author.deleted_at IS NOT NULL THEN
+    PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+    RETURN 'already_discarded';
+  END IF;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post
+    ORDER BY v.id FOR NO KEY UPDATE;
+  SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO everyone FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post;
+  IF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
+      AND (o.state = 'published' OR o.effect = 'confirmed')) THEN
+    RAISE EXCEPTION 'post: post_published' USING ERRCODE = 'SH409';
+  ELSIF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
+      AND o.state IN ('unknown_external_state', 'reconciling', 'unverified', 'superseded_after_unknown_outcome')) THEN
+    RAISE EXCEPTION 'post: post_unknown_state' USING ERRCODE = 'SH409';
+  ELSIF EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
+      AND o.state NOT IN ('failed', 'cancelled', 'missed')
+      AND (o.state NOT IN ('pending', 'retry_wait', 'paused', 'blocked_reconnect', 'needs_human') OR o.effect <> 'none')) THEN
+    RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
+  END IF;
+  -- A send that was admitted is another author's to cancel only for someone who may resolve it.
+  IF NOT app.has_permission(p_ws, who, 'publish.resolve') AND NOT (author.author_kind = 'user' AND author.author_id = who)
+      AND EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone)
+        AND o.state NOT IN ('failed', 'cancelled', 'missed')) THEN
+    RAISE EXCEPTION 'post: publish_resolve_needed' USING ERRCODE = 'SH403';
+  END IF;
+  IF EXISTS (SELECT 1 FROM app.recurrence_rules AS r WHERE r.workspace_id = p_ws AND r.template_post_id = p_post) THEN
+    RAISE EXCEPTION 'post: recurrence_template' USING ERRCODE = 'SH409';
+  END IF;
+  SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO kept FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.schedule_state IN ('scheduled', 'needs_approval')
+      AND NOT EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = p_ws AND o.variant_id = v.id
+        AND o.state NOT IN ('failed', 'cancelled', 'missed'));
+  SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO waiting FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.id = ANY (kept) AND v.schedule_state = 'needs_approval';
+  -- Before any send is cancelled: cancelling takes the budget counters, which rank after these rows.
+  held_queue := author.queue_id;
+  held_slot := author.queue_slot_at;
+  PERFORM app.release_queue_slot(p_ws, p_post, everyone);
+  PERFORM app.approval_supersede(p_ws, p_post, locked, 'post_removed');
+  PERFORM app.approval_revoke_live(p_ws, everyone, NULL, 'post_removed');
+  cancelled := '{}';
+  FOR one IN SELECT o.id, o.variant_id, o.state, o.effect FROM app.operations AS o
+    WHERE o.workspace_id = p_ws AND o.variant_id = ANY (everyone) AND o.state NOT IN ('failed', 'cancelled', 'missed')
+    ORDER BY o.id
+  LOOP
+    UPDATE app.operations AS o SET state = 'cancelled', last_actor = 'U', reason_code = NULL, blocked_since = NULL,
+        lease_owner = NULL, lease_expires_at = NULL, heartbeat_at = NULL, processing_deadline = NULL,
+        poll_deadline = NULL, effect = 'none'
+      WHERE o.workspace_id = p_ws AND o.id = one.id AND o.state = one.state AND o.effect = one.effect;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
+    END IF;
+    INSERT INTO app.outbox (workspace_id, type, payload)
+      VALUES (p_ws, 'operation.cancelled', jsonb_build_object('operation_id', one.id, 'from', one.state, 'to', 'cancelled'));
+    cancelled := cancelled || one.variant_id;
+  END LOOP;
+  UPDATE app.post_variants AS v SET schedule_state = 'draft', publish_now = false, frozen_version_id = NULL,
+      local_due = NULL, due_tz = NULL, due_at = NULL, due_disambiguation = NULL, updated_at = clock_timestamp()
+    WHERE v.workspace_id = p_ws AND v.id = ANY (cancelled);
+  INSERT INTO app.post_undo (workspace_id, post_id, expires_at, targets, waiting, drafted, queue_id, slot_at)
+    VALUES (p_ws, p_post, clock_timestamp() + interval '10 minutes', kept, waiting, cardinality(cancelled) > 0,
+      held_queue, held_slot)
+    ON CONFLICT ON CONSTRAINT post_undo_pkey DO UPDATE SET expires_at = EXCLUDED.expires_at,
+      targets = EXCLUDED.targets, waiting = EXCLUDED.waiting, drafted = EXCLUDED.drafted,
+      queue_id = EXCLUDED.queue_id, slot_at = EXCLUDED.slot_at;
+  UPDATE app.posts AS p SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+    WHERE p.workspace_id = p_ws AND p.id = p_post;
+  PERFORM app.agent_budget_sync(p_ws, p_post);
+  PERFORM app.audit_insert('post.discarded', 'post', p_post::text, NULL, NULL,
+    jsonb_build_object('post_id', p_post, 'version_id', author.current_version_id));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN 'discarded';
+END
+$$;
+
+ALTER FUNCTION app.post_bulk_discard(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
+
+-- Takes a delete back within its ten minutes. A target that still waits gets its time and slot again, unless one of
+-- them is gone, and asks for approval again where a policy covers it; a target whose send was cancelled stays a draft.
+-- A deleted post is never better off than one left alone: a target that waited for approval and gets no new request,
+-- or whose request cannot be opened, comes back as a draft.
+CREATE FUNCTION app.post_undiscard(p_ws uuid, p_post uuid) RETURNS TABLE(outcome text, gone text)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  record_queue uuid;
+  kept record;
+  locked uuid[];
+  made uuid;
+  taken integer;
+  live uuid[];
+  ended uuid[] := '{}';
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_undiscard', true);
+  PERFORM app.media_caller(p_ws, 3, false);
+  IF app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT u.queue_id INTO record_queue FROM app.post_undo AS u WHERE u.workspace_id = p_ws AND u.post_id = p_post;
+  PERFORM 1 FROM app.queues AS q WHERE q.workspace_id = p_ws AND q.id = record_queue FOR SHARE;
+  locked := app.approval_lock_open(p_ws, p_post);
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NOT NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: nothing_to_undo' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post
+    ORDER BY v.id FOR NO KEY UPDATE;
+  SELECT u.expires_at, u.targets, u.waiting, u.drafted, u.queue_id, u.slot_at INTO kept FROM app.post_undo AS u
+    WHERE u.workspace_id = p_ws AND u.post_id = p_post FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: nothing_to_undo' USING ERRCODE = 'SH409';
+  END IF;
+  IF kept.expires_at <= clock_timestamp() THEN
+    RAISE EXCEPTION 'post: undo_expired' USING ERRCODE = 'SH409';
+  END IF;
+  UPDATE app.posts AS p SET deleted_at = NULL, updated_at = clock_timestamp()
+    WHERE p.workspace_id = p_ws AND p.id = p_post;
+  -- A target that lost its time or its version meanwhile is a draft already.
+  live := ARRAY(SELECT v.id FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (kept.targets)
+    AND v.schedule_state IN ('scheduled', 'needs_approval') AND v.due_at IS NOT NULL
+    AND v.frozen_version_id IS NOT NULL ORDER BY v.id);
+  IF EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (live)
+      AND v.due_at <= clock_timestamp()) THEN
+    gone := 'time_passed';
+  ELSIF cardinality(live) > 0 THEN
+    IF kept.slot_at IS NOT NULL THEN
+      INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+        SELECT p_ws, q.id, kept.slot_at, p_post FROM app.queues AS q
+          WHERE q.workspace_id = p_ws AND q.id = kept.queue_id
+        ON CONFLICT ON CONSTRAINT queue_slot_claims_pkey DO NOTHING;
+      GET DIAGNOSTICS taken = ROW_COUNT;
+      IF taken = 0 THEN
+        gone := 'slot_taken';
+      END IF;
+    END IF;
+    UPDATE app.posts AS p SET queue_id = q.id, queue_slot_at = kept.slot_at FROM app.queues AS q
+      WHERE gone IS NULL AND p.workspace_id = p_ws AND p.id = p_post AND q.workspace_id = p_ws
+        AND q.id = kept.queue_id;
+  END IF;
+  IF gone IS NOT NULL THEN
+    PERFORM app.approval_variants_to_draft(p_ws, p_post, live);
+  ELSIF cardinality(live) > 0 THEN
+    -- An approval taken back since the delete left its target waiting too.
+    kept.waiting := kept.waiting || ARRAY(SELECT v.id FROM app.post_variants AS v WHERE v.workspace_id = p_ws
+      AND v.id = ANY (live) AND v.schedule_state = 'needs_approval');
+    UPDATE app.post_variants AS v SET schedule_state = 'scheduled', updated_at = clock_timestamp()
+      WHERE v.workspace_id = p_ws AND v.id = ANY (live);
+    BEGIN
+      made := app.approval_resubmit(p_ws, p_post, locked, live, 'restored');
+      ended := ARRAY(SELECT v.id FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.id = ANY (live)
+        AND v.id = ANY (kept.waiting) AND v.schedule_state = 'scheduled');
+      IF cardinality(ended) > 0 THEN
+        gone := 'approval_ended';
+      END IF;
+    EXCEPTION WHEN SQLSTATE 'SH409' THEN
+      IF SQLERRM NOT IN ('approval: no_eligible_approver', 'approval: request_already_open') THEN
+        RAISE;
+      END IF;
+      ended := live;
+      gone := 'no_approver';
+    END;
+    IF cardinality(ended) > 0 THEN
+      PERFORM app.approval_variants_to_draft(p_ws, p_post, ended);
+    END IF;
+  END IF;
+  UPDATE app.posts AS p SET status = CASE
+      WHEN made IS NOT NULL THEN p.status
+      WHEN EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post
+        AND v.schedule_state = 'scheduled') THEN 'scheduled'
+      WHEN EXISTS (SELECT 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post
+        AND v.schedule_state = 'settled') THEN p.status
+      ELSE 'draft' END
+    WHERE p.workspace_id = p_ws AND p.id = p_post AND p.status <> 'archived';
+  DELETE FROM app.post_undo AS u WHERE u.workspace_id = p_ws AND u.post_id = p_post;
+  outcome := CASE WHEN gone IS NOT NULL OR kept.drafted OR cardinality(live) < cardinality(kept.targets)
+    THEN 'restored_as_draft' WHEN made IS NOT NULL THEN 'needs_approval' ELSE 'restored' END;
+  PERFORM app.agent_budget_sync(p_ws, p_post);
+  PERFORM app.audit_insert('post.undiscarded', 'post', p_post::text, NULL, NULL,
+    jsonb_build_object('post_id', p_post, 'outcome', outcome));
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NEXT;
+END
+$$;
+
+ALTER FUNCTION app.post_undiscard(p_ws uuid, p_post uuid) OWNER TO shoutory_definer;
+
 -- The targets an edit of a published post changes. Every target of the post has to be named, so none is left out
 -- unnoticed. It takes the edit's locks and keeps them: approval changes live text without moving the version.
 CREATE FUNCTION app.post_changed_targets(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb) RETURNS TABLE(channel_id uuid, locale text)
@@ -2585,9 +2819,13 @@ CREATE FUNCTION app.post_guard_variant(workspace_id uuid, variant_id uuid, dropp
 DECLARE
   state text;
   sent timestamptz;
+  client_hold timestamptz;
 BEGIN
-  SELECT v.schedule_state, v.published_at INTO state, sent FROM app.post_variants AS v
+  SELECT v.schedule_state, v.published_at, v.held_at INTO state, sent, client_hold FROM app.post_variants AS v
     WHERE v.workspace_id = post_guard_variant.workspace_id AND v.id = post_guard_variant.variant_id;
+  IF dropped AND client_hold IS NOT NULL THEN
+    RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
+  END IF;
   IF state IN ('held', 'in_progress') OR EXISTS (SELECT 1 FROM app.operations AS o
       WHERE o.workspace_id = post_guard_variant.workspace_id AND o.variant_id = post_guard_variant.variant_id
         AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')) THEN
@@ -2808,6 +3046,62 @@ $$;
 
 ALTER FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) OWNER TO shoutory_definer;
 
+CREATE FUNCTION app.post_release(workspace_id uuid, post_id uuid) RETURNS uuid[]
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+#variable_conflict use_column
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  current_version uuid;
+  marked uuid[];
+  r record;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_release', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM app.media_caller(post_release.workspace_id, 3, false);
+  PERFORM app.approval_lock_open(post_release.workspace_id, post_release.post_id);
+  SELECT p.current_version_id INTO current_version FROM app.posts AS p
+    WHERE p.workspace_id = post_release.workspace_id AND p.id = post_release.post_id AND p.deleted_at IS NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT coalesce(array_agg(l.id), '{}') INTO marked FROM (SELECT v.id FROM app.post_variants AS v
+    WHERE v.workspace_id = post_release.workspace_id AND v.post_id = post_release.post_id AND v.held_at IS NOT NULL
+    ORDER BY v.id FOR NO KEY UPDATE) AS l;
+  PERFORM app.approval_lock_grants(post_release.workspace_id, post_release.post_id);
+  -- All or nothing: the first channel that cannot go out as approved refuses the whole post. One still waiting for a
+  -- later step only loses the mark.
+  FOR r IN SELECT v.id, v.channel_id, v.locale, v.schedule_state, v.due_at, v.publish_now, v.frozen_version_id
+      FROM app.post_variants AS v
+      WHERE v.workspace_id = post_release.workspace_id AND v.id = ANY (marked) AND v.schedule_state <> 'needs_approval'
+      ORDER BY v.id
+  LOOP
+    IF r.schedule_state = 'scheduled' AND app.post_variant_changed(post_release.workspace_id, r.channel_id, r.locale,
+        r.frozen_version_id, current_version) THEN
+      RAISE EXCEPTION 'post: held_has_changes' USING ERRCODE = 'SH409';
+    ELSIF r.schedule_state <> 'scheduled' OR r.publish_now OR r.due_at IS NULL OR r.due_at <= clock_timestamp()
+        OR (app.approval_needs_grant(post_release.workspace_id, r.id, 'publish') AND NOT EXISTS (
+          SELECT 1 FROM app.approval_grants AS g
+          WHERE g.workspace_id = post_release.workspace_id AND g.variant_id = r.id AND g.kind = 'publish'
+            AND g.consumed_at IS NULL AND g.revoked_at IS NULL
+            AND g.fingerprint = app.approval_fingerprint_for(post_release.workspace_id, r.id, 'publish', NULL))) THEN
+      RAISE EXCEPTION 'post: pick_new_time' USING ERRCODE = 'SH409';
+    END IF;
+  END LOOP;
+  UPDATE app.post_variants AS v SET held_at = NULL, held_by_contact = NULL, admit_skip_until = NULL,
+      updated_at = clock_timestamp()
+    WHERE v.workspace_id = post_release.workspace_id AND v.id = ANY (marked);
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN marked;
+END
+$$;
+
+ALTER FUNCTION app.post_release(workspace_id uuid, post_id uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.post_reschedule(p_ws uuid, p_variant uuid, p_args jsonb) RETURNS TABLE(variant_ids uuid[], outcome text, request_id uuid)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -2844,6 +3138,70 @@ END
 $$;
 
 ALTER FUNCTION app.post_reschedule(p_ws uuid, p_variant uuid, p_args jsonb) OWNER TO shoutory_definer;
+
+-- Moves every target of a post that has not gone out to the new times given for them, and asks for approval once.
+-- The caller says the earliest waiting time it saw, so a repeated or a second call moves nothing.
+CREATE FUNCTION app.post_shift(p_ws uuid, p_post uuid, p_first timestamp with time zone, p_targets jsonb, p_confirm boolean) RETURNS TABLE(outcome text, request_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  who constant uuid := app.principal_id();
+  locked uuid[];
+  waiting uuid[];
+  given uuid[];
+  earliest timestamp with time zone;
+  made uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'post_reschedule', true);
+  PERFORM app.media_caller(p_ws, 3, false);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR jsonb_typeof(p_targets) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  locked := app.approval_lock_open(p_ws, p_post);
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = p_post AND p.deleted_at IS NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = p_post
+    ORDER BY v.id FOR NO KEY UPDATE;
+  SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}'), min(v.due_at) INTO waiting, earliest
+    FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = p_post AND v.schedule_state NOT IN ('draft', 'settled');
+  IF cardinality(waiting) = 0 THEN
+    RAISE EXCEPTION 'post: post_not_scheduled' USING ERRCODE = 'SH409';
+  END IF;
+  SELECT coalesce(array_agg((t.value ->> 'variant_id')::uuid ORDER BY (t.value ->> 'variant_id')::uuid), '{}')
+    INTO given FROM jsonb_array_elements(p_targets) AS t (value);
+  IF given IS DISTINCT FROM waiting
+      OR date_trunc('milliseconds', earliest) IS DISTINCT FROM date_trunc('milliseconds', p_first) THEN
+    RAISE EXCEPTION 'post: version_changed' USING ERRCODE = 'SH409';
+  END IF;
+  -- A send that was admitted is another author's to move only for someone who may resolve it.
+  IF NOT app.has_permission(p_ws, who, 'publish.resolve') AND EXISTS (SELECT 1 FROM app.post_variants AS v
+        JOIN app.posts AS p ON p.workspace_id = v.workspace_id AND p.id = v.post_id
+        JOIN app.operations AS o ON o.workspace_id = v.workspace_id AND o.variant_id = v.id
+      WHERE v.workspace_id = p_ws AND v.id = ANY (waiting) AND v.schedule_state NOT IN ('scheduled', 'needs_approval')
+        AND NOT (p.author_kind = 'user' AND p.author_id = who)) THEN
+    RAISE EXCEPTION 'post: publish_resolve_needed' USING ERRCODE = 'SH403';
+  END IF;
+  IF app.post_needs_approval(p_ws, p_post) AND p_confirm IS NOT TRUE THEN
+    RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409';
+  END IF;
+  PERFORM app.reschedule_target(p_ws, (t.value ->> 'variant_id')::uuid, t.value - 'variant_id', false)
+    FROM jsonb_array_elements(p_targets) AS t (value)
+    ORDER BY (t.value ->> 'variant_id')::uuid;
+  made := app.approval_resubmit(p_ws, p_post, locked, waiting, 'rescheduled');
+  outcome := CASE WHEN made IS NULL THEN 'scheduled' ELSE 'needs_approval' END;
+  request_id := made;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN NEXT;
+END
+$$;
+
+ALTER FUNCTION app.post_shift(p_ws uuid, p_post uuid, p_first timestamp with time zone, p_targets jsonb, p_confirm boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_restore(workspace_id uuid, post_id uuid, expected_version uuid, source_version uuid) RETURNS TABLE(outcome text, version_id uuid, pending_changes uuid[])
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2901,7 +3259,7 @@ $$;
 
 ALTER FUNCTION app.post_save(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean DEFAULT false) RETURNS TABLE(variant_ids uuid[], outcome text, request_id uuid)
+CREATE FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean DEFAULT false, confirm_hold_release boolean DEFAULT false) RETURNS TABLE(variant_ids uuid[], outcome text, request_id uuid, released uuid[])
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -2922,7 +3280,15 @@ BEGIN
   locked := app.approval_lock_open(post_schedule.workspace_id, post_schedule.post_id);
   picked := app.post_schedule_apply(post_schedule.workspace_id, post_schedule.post_id,
     post_schedule.chosen_variants, post_schedule.local_due, post_schedule.due_tz, post_schedule.due_at,
-    post_schedule.publish_now, post_schedule.expected_version, post_schedule.due_disambiguation);
+    post_schedule.publish_now, post_schedule.expected_version, post_schedule.due_disambiguation,
+    post_schedule.confirm_hold_release);
+  -- Past the call above a hold is left only where the caller was allowed to lift it. The lifted ones are answered,
+  -- so that the route audits them with the request.
+  WITH freed AS (
+    UPDATE app.post_variants AS v SET held_at = NULL, held_by_contact = NULL
+      WHERE v.workspace_id = post_schedule.workspace_id AND v.id = ANY (picked) AND v.held_at IS NOT NULL
+      RETURNING v.id)
+  SELECT coalesce(array_agg(f.id ORDER BY f.id), '{}') INTO released FROM freed AS f;
   -- A sender whose own writing would wait, sending somebody else's that would not, is held as if they had asked.
   IF NOT post_schedule.ask THEN
     SELECT f.created_by INTO saver FROM app.post_versions AS f
@@ -2956,9 +3322,9 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean) OWNER TO shoutory_definer;
+ALTER FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean, confirm_hold_release boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.post_schedule_apply(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text) RETURNS uuid[]
+CREATE FUNCTION app.post_schedule_apply(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, confirm_hold_release boolean DEFAULT false) RETURNS uuid[]
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -3005,14 +3371,18 @@ BEGIN
     WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked)
     ORDER BY v.id FOR NO KEY UPDATE;
   FOR r IN
-    SELECT v.id, v.schedule_state, v.published_at, c.connection_state,
+    SELECT v.id, v.schedule_state, v.published_at, v.held_at, c.connection_state,
         EXISTS (SELECT 1 FROM app.operations AS o WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id
           AND o.state NOT IN ('published', 'failed', 'cancelled', 'missed', 'superseded_after_unknown_outcome')) AS busy
       FROM app.post_variants AS v
       JOIN app.channels AS c ON c.workspace_id = v.workspace_id AND c.id = v.channel_id
       WHERE v.workspace_id = post_schedule_apply.workspace_id AND v.id = ANY (picked) ORDER BY v.id
   LOOP
-    IF r.busy OR r.schedule_state IN ('held', 'in_progress') THEN
+    -- Only a signed-in member lifts a client's hold, and only by saying so.
+    IF r.held_at IS NOT NULL AND NOT (coalesce(post_schedule_apply.confirm_hold_release, false)
+        AND coalesce(app.principal_kind() = 'user', false)) THEN
+      RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
+    ELSIF r.busy OR r.schedule_state IN ('held', 'in_progress') THEN
       RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409';
     ELSIF r.published_at IS NOT NULL THEN
       RAISE EXCEPTION 'post: use_edit' USING ERRCODE = 'SH409';
@@ -3040,7 +3410,7 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.post_schedule_apply(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text) OWNER TO shoutory_definer;
+ALTER FUNCTION app.post_schedule_apply(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, confirm_hold_release boolean) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, variant_ids uuid[]) RETURNS uuid[]
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3174,6 +3544,22 @@ $$;
 
 ALTER FUNCTION app.post_variant_stored(workspace_id uuid, variant_id uuid) OWNER TO shoutory_definer;
 
+-- Whether one channel's content differs between the version that would be sent and the post's present version.
+CREATE FUNCTION app.post_variant_changed(p_ws uuid, p_channel uuid, p_locale text, p_frozen uuid, p_current uuid) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  WITH said AS (
+    SELECT f.id, app.post_variant_body(e.value) AS body FROM app.post_versions AS f
+      CROSS JOIN LATERAL jsonb_array_elements(f.snapshot -> 'draft' -> 'variants') AS e (value)
+      WHERE f.workspace_id = p_ws AND f.id IN (p_frozen, p_current)
+        AND lower(e.value ->> 'channel_id') = p_channel::text AND e.value ->> 'locale' IS NOT DISTINCT FROM p_locale)
+  SELECT p_frozen IS DISTINCT FROM p_current
+    AND (SELECT body FROM said WHERE id = p_frozen) IS DISTINCT FROM (SELECT body FROM said WHERE id = p_current)
+$$;
+
+ALTER FUNCTION app.post_variant_changed(p_ws uuid, p_channel uuid, p_locale text, p_frozen uuid, p_current uuid) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.post_write_version(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, kind text) RETURNS TABLE(outcome text, version_id uuid, pending_changes uuid[])
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -3227,6 +3613,137 @@ $$;
 
 ALTER FUNCTION app.post_write_version(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea, kind text) OWNER TO shoutory_definer;
 
+-- Gives posts of a queue other slots: every move of the call happens, or none does. Held posts and posts whose send
+-- is under way never move.
+CREATE FUNCTION app.queue_arrange(p_ws uuid, p_queue uuid, p_version integer, p_moves jsonb, p_confirm boolean) RETURNS TABLE(post_id uuid, slot_at timestamp with time zone, outcome text, request_id uuid)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  zone text;
+  current_version integer;
+  posts uuid[];
+  targets timestamp with time zone[];
+  held timestamp with time zone[];
+  moving integer[];
+  locked uuid[];
+  moved uuid[];
+  blocked uuid;
+  covered integer;
+  made uuid;
+  target timestamp with time zone;
+  i integer;
+  one uuid;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'queue_arrange', true);
+  PERFORM app.media_caller(p_ws, 3, false);
+  IF jsonb_typeof(p_moves) IS DISTINCT FROM 'array' OR jsonb_array_length(p_moves) NOT BETWEEN 1 AND 100 THEN
+    RAISE EXCEPTION 'queue: refused' USING ERRCODE = '22023';
+  END IF;
+  SELECT array_agg((m.value ->> 'post_id')::uuid ORDER BY m.n),
+      array_agg((m.value ->> 'slot_at')::timestamptz ORDER BY m.n)
+    INTO posts, targets FROM jsonb_array_elements(p_moves) WITH ORDINALITY AS m (value, n);
+  IF array_position(posts, NULL) IS NOT NULL OR array_position(targets, NULL) IS NOT NULL
+      OR (SELECT count(DISTINCT x) FROM unnest(posts) AS x) <> cardinality(posts)
+      OR (SELECT count(DISTINCT x) FROM unnest(targets) AS x) <> cardinality(targets) THEN
+    RAISE EXCEPTION 'queue: refused' USING ERRCODE = '22023';
+  END IF;
+  SELECT q.tz, q.version INTO zone, current_version FROM app.queues AS q
+    WHERE q.workspace_id = p_ws AND q.id = p_queue FOR NO KEY UPDATE;
+  IF NOT FOUND OR (SELECT count(*) FROM app.queue_slot_claims AS c
+      WHERE c.workspace_id = p_ws AND c.queue_id = p_queue AND c.post_id = ANY (posts)) <> cardinality(posts) THEN
+    RAISE EXCEPTION 'queue: refused' USING ERRCODE = '42501';
+  END IF;
+  IF current_version IS DISTINCT FROM p_version THEN
+    RAISE EXCEPTION 'queue: version_changed' USING ERRCODE = 'SH409';
+  END IF;
+  locked := app.approval_lock_open_all(p_ws, posts);
+  PERFORM 1 FROM app.posts AS p WHERE p.workspace_id = p_ws AND p.id = ANY (posts) AND p.deleted_at IS NULL
+    ORDER BY p.id FOR NO KEY UPDATE;
+  PERFORM 1 FROM app.post_variants AS v WHERE v.workspace_id = p_ws AND v.post_id = ANY (posts)
+    ORDER BY v.id FOR NO KEY UPDATE;
+  -- Read again under the locks: a post may have left the queue while they were waited for.
+  SELECT array_agg(c.slot_at ORDER BY x.n) INTO held FROM unnest(posts) WITH ORDINALITY AS x (id, n)
+    JOIN app.queue_slot_claims AS c ON c.workspace_id = p_ws AND c.queue_id = p_queue AND c.post_id = x.id
+    JOIN app.posts AS p ON p.workspace_id = p_ws AND p.id = x.id AND p.deleted_at IS NULL;
+  IF coalesce(cardinality(held), 0) <> cardinality(posts) THEN
+    RAISE EXCEPTION 'queue: refused' USING ERRCODE = '42501';
+  END IF;
+  SELECT v.post_id INTO blocked FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = ANY (posts) AND v.held_at IS NOT NULL
+    ORDER BY array_position(posts, v.post_id) LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409', DETAIL = blocked::text;
+  END IF;
+  SELECT v.post_id INTO blocked FROM app.post_variants AS v
+    WHERE v.workspace_id = p_ws AND v.post_id = ANY (posts)
+      AND v.schedule_state NOT IN ('draft', 'scheduled', 'needs_approval')
+    ORDER BY array_position(posts, v.post_id) LIMIT 1;
+  IF FOUND THEN
+    IF EXISTS (SELECT 1 FROM app.operations AS o JOIN app.post_variants AS v
+        ON v.workspace_id = o.workspace_id AND v.id = o.variant_id
+        WHERE v.workspace_id = p_ws AND v.post_id = blocked
+          AND o.state IN ('unknown_external_state', 'unverified', 'superseded_after_unknown_outcome')) THEN
+      RAISE EXCEPTION 'post: post_unknown_state' USING ERRCODE = 'SH409', DETAIL = blocked::text;
+    END IF;
+    RAISE EXCEPTION 'post: post_in_flight' USING ERRCODE = 'SH409', DETAIL = blocked::text;
+  END IF;
+  SELECT coalesce(array_agg(x.n ORDER BY x.n), '{}') INTO moving
+    FROM generate_subscripts(posts, 1) AS x (n) WHERE targets[x.n] <> held[x.n];
+  FOREACH i IN ARRAY moving LOOP
+    target := targets[i];
+    IF target <= clock_timestamp() THEN
+      RAISE EXCEPTION 'queue: slot_passed' USING ERRCODE = 'SH422', DETAIL = posts[i]::text;
+    END IF;
+    -- A slot is one of the queue's weekly times, or one that a post of this call gives up.
+    IF target <> ALL (held) AND NOT EXISTS (SELECT 1 FROM app.queue_slots AS s,
+        LATERAL (SELECT (target AT TIME ZONE zone)::date - back AS day FROM generate_series(0, 1) AS back) AS d
+        WHERE s.workspace_id = p_ws AND s.queue_id = p_queue AND extract(isodow FROM d.day) = s.weekday
+          AND ((d.day + s.local_time) AT TIME ZONE zone = target
+            OR d.day + s.local_time = target AT TIME ZONE zone)) THEN
+      RAISE EXCEPTION 'queue: not_a_slot' USING ERRCODE = 'SH422', DETAIL = posts[i]::text;
+    END IF;
+    IF EXISTS (SELECT 1 FROM app.queue_slot_claims AS c WHERE c.workspace_id = p_ws AND c.queue_id = p_queue
+        AND c.slot_at = target AND c.post_id <> ALL (posts)) THEN
+      RAISE EXCEPTION 'queue: slot_taken' USING ERRCODE = 'SH409', DETAIL = posts[i]::text;
+    END IF;
+  END LOOP;
+  SELECT count(*) INTO covered FROM unnest(moving) AS x (n) WHERE app.post_needs_approval(p_ws, posts[x.n]);
+  IF covered > 0 AND p_confirm IS NOT TRUE THEN
+    RAISE EXCEPTION 'post: approval_reset_needs_confirm' USING ERRCODE = 'SH409', DETAIL = covered::text;
+  END IF;
+  DELETE FROM app.queue_slot_claims AS c
+    WHERE c.workspace_id = p_ws AND c.post_id IN (SELECT posts[x.n] FROM unnest(moving) AS x (n));
+  FOREACH i IN ARRAY moving LOOP
+    one := posts[i];
+    target := targets[i];
+    SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO moved FROM app.post_variants AS v
+      WHERE v.workspace_id = p_ws AND v.post_id = one AND v.due_at = held[i]
+        AND v.schedule_state IN ('scheduled', 'needs_approval');
+    PERFORM app.reschedule_target(p_ws, x.id, jsonb_build_object('local_due', target AT TIME ZONE zone,
+      'due_tz', zone, 'due_at', target), false) FROM unnest(moved) AS x (id);
+    made := app.approval_resubmit(p_ws, one, locked, moved, 'rescheduled');
+    UPDATE app.posts AS p SET queue_id = p_queue, queue_slot_at = target
+      WHERE p.workspace_id = p_ws AND p.id = one;
+    INSERT INTO app.queue_slot_claims (workspace_id, queue_id, slot_at, post_id)
+      VALUES (p_ws, p_queue, target, one);
+    post_id := one;
+    slot_at := target;
+    outcome := CASE WHEN made IS NULL THEN 'scheduled' ELSE 'needs_approval' END;
+    request_id := made;
+    RETURN NEXT;
+  END LOOP;
+  IF cardinality(moving) > 0 THEN
+    UPDATE app.queues AS q SET version = q.version + 1, updated_at = clock_timestamp()
+      WHERE q.workspace_id = p_ws AND q.id = p_queue;
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.queue_arrange(p_ws uuid, p_queue uuid, p_version integer, p_moves jsonb, p_confirm boolean) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.queue_delete(workspace_id uuid, queue_id uuid, expected_version integer) RETURNS TABLE(name text, unlinked integer)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -3241,6 +3758,10 @@ BEGIN
   PERFORM set_config('app.job_purpose', 'queue_delete', true);
   PERFORM app.media_caller(queue_delete.workspace_id, 3, false);
   BEGIN
+    -- A feed is locked before its queue, as a read of the feed locks them.
+    PERFORM 1 FROM app.rss_feeds AS f
+      WHERE f.workspace_id = queue_delete.workspace_id AND f.queue_id = queue_delete.queue_id
+      ORDER BY f.id FOR NO KEY UPDATE;
     SELECT q.version, q.name INTO stored, title FROM app.queues AS q
       WHERE q.workspace_id = queue_delete.workspace_id AND q.id = queue_delete.queue_id FOR UPDATE;
     IF NOT FOUND THEN
@@ -3359,6 +3880,17 @@ DECLARE
   new_version uuid;
   snap jsonb;
   snap_hash bytea;
+  zone text;
+  paused timestamptz;
+  candidates timestamptz[];
+  lead_seconds integer;
+  day_start timestamptz;
+  feed_block text;
+  drafted text;
+  queued timestamptz;
+  chosen timestamptz;
+  queued_count integer := 0;
+  drafts jsonb := '{}';
 BEGIN
   IF app.principal_kind() IS DISTINCT FROM 'job' THEN
     RAISE EXCEPTION 'rss: refused' USING ERRCODE = '42501';
@@ -3396,6 +3928,31 @@ BEGIN
   END IF;
   baseline := held.last_fetched_at IS NULL;
   listed := jsonb_array_length(record_feed_items.result -> 'items');
+  -- The feed is locked; its queue comes next, then the policy, and only then the posts and their slots.
+  IF held.queue_id IS NOT NULL THEN
+    SELECT q.tz, q.paused_at INTO zone, paused FROM app.queues AS q
+      WHERE q.workspace_id = held.workspace_id AND q.id = held.queue_id FOR SHARE;
+    PERFORM app.approval_lock_policy(held.workspace_id);
+    day_start := date_trunc('day', clock_timestamp() AT TIME ZONE zone) AT TIME ZONE zone;
+    lead_seconds := coalesce((record_feed_items.result ->> 'lead_seconds')::integer, 0);
+    candidates := ARRAY(SELECT c.value::timestamptz
+      FROM jsonb_array_elements_text(coalesce(record_feed_items.result -> 'candidates', '[]')) AS c (value));
+    IF cardinality(candidates) > 100 OR lead_seconds NOT BETWEEN 0 AND 86400 THEN
+      RAISE EXCEPTION 'rss: the result is out of bounds' USING ERRCODE = '22023';
+    END IF;
+    feed_block := CASE
+      WHEN paused IS NOT NULL THEN 'queue_paused'
+      WHEN EXISTS (SELECT 1 FROM app.rss_feed_channels AS fc
+          JOIN app.channels AS c ON c.workspace_id = fc.workspace_id AND c.id = fc.channel_id
+          WHERE fc.workspace_id = held.workspace_id AND fc.feed_id = held.id AND c.connection_state <> 'connected')
+        THEN 'channel_not_connected'
+      WHEN EXISTS (SELECT 1 FROM app.rss_feed_channels AS fc
+          WHERE fc.workspace_id = held.workspace_id AND fc.feed_id = held.id
+            AND NOT EXISTS (SELECT 1 FROM app.queue_channels AS qc WHERE qc.workspace_id = fc.workspace_id
+              AND qc.queue_id = held.queue_id AND qc.channel_id = fc.channel_id))
+        THEN 'channel_not_in_queue'
+    END;
+  END IF;
   IF outcome = 'not_modified' THEN
     UPDATE app.rss_items AS i SET last_seen_at = clock_timestamp()
       WHERE i.workspace_id = held.workspace_id AND i.feed_id = held.id;
@@ -3438,11 +3995,38 @@ BEGIN
         VALUES (held.workspace_id, new_post, 1, 'save', snap, decode(entry.item ->> 'snapshot_hash', 'hex'),
           held.created_by)
         RETURNING post_versions.id INTO new_version;
+      drafted := NULL;
+      queued := NULL;
+      chosen := NULL;
+      -- The slot is claimed before the draft is written, which may lock media.
+      IF held.queue_id IS NOT NULL THEN
+        drafted := coalesce(feed_block, entry.item ->> 'hold', CASE
+          WHEN (SELECT count(*) FROM app.rss_items AS i WHERE i.workspace_id = held.workspace_id
+              AND i.feed_id = held.id AND i.queued_at >= day_start) >= held.daily_cap THEN 'daily_cap' END);
+        IF drafted IS NULL THEN
+          chosen := app.queue_slot_take(held.workspace_id, held.queue_id, new_post, candidates,
+            clock_timestamp() + make_interval(secs => lead_seconds));
+          drafted := CASE WHEN chosen IS NULL THEN 'no_free_slot' END;
+        END IF;
+      END IF;
       PERFORM app.post_apply_draft(held.workspace_id, new_post, snap -> 'draft');
       UPDATE app.posts AS p SET current_version_id = new_version
         WHERE p.workspace_id = held.workspace_id AND p.id = new_post;
-      INSERT INTO app.rss_items (workspace_id, feed_id, guid_hash, link, link_norm, post_id)
-        VALUES (held.workspace_id, held.id, entry.guid_hash, entry.item ->> 'link', norm, new_post);
+      IF chosen IS NOT NULL THEN
+        drafted := app.rss_item_schedule(held.workspace_id, new_post, new_version, held.queue_id, zone, chosen,
+          held.created_by);
+        IF drafted IS NULL THEN
+          queued := clock_timestamp();
+          queued_count := queued_count + 1;
+        ELSE
+          DELETE FROM app.queue_slot_claims AS c WHERE c.workspace_id = held.workspace_id AND c.post_id = new_post;
+        END IF;
+      END IF;
+      IF drafted IS NOT NULL THEN
+        drafts := jsonb_set(drafts, ARRAY[drafted], to_jsonb(coalesce((drafts ->> drafted)::integer, 0) + 1));
+      END IF;
+      INSERT INTO app.rss_items (workspace_id, feed_id, guid_hash, link, link_norm, post_id, skip_reason, queued_at)
+        VALUES (held.workspace_id, held.id, entry.guid_hash, entry.item ->> 'link', norm, new_post, drafted, queued);
       made := made + 1;
     EXCEPTION WHEN data_exception OR integrity_constraint_violation OR SQLSTATE 'SH422' THEN
       INSERT INTO app.rss_items (workspace_id, feed_id, guid_hash, link, link_norm, skip_reason)
@@ -3457,7 +4041,9 @@ BEGIN
         THEN record_feed_items.result ->> 'last_modified' WHEN outcome = 'not_modified' THEN x.last_modified END,
       failures = 0, last_fetched_at = clock_timestamp(),
       last_status = CASE outcome WHEN 'fetched' THEN 'ok' ELSE 'not_modified' END,
-      last_counts = jsonb_build_object('created', made, 'failed', bad, 'listed', listed),
+      last_counts = jsonb_build_object('created', made, 'failed', bad, 'listed', listed) || CASE
+        WHEN held.queue_id IS NULL THEN '{}'::jsonb
+        ELSE jsonb_build_object('queued', queued_count, 'drafts', drafts) END,
       next_fetch_at = (record_feed_items.result ->> 'next_fetch_at')::timestamptz,
       claimed_until = NULL, claim_token = NULL,
       notice_streak = x.notice_streak + CASE WHEN x.failures >= 5 THEN 1 ELSE 0 END,
@@ -3469,6 +4055,37 @@ END
 $$;
 
 ALTER FUNCTION app.record_feed_items(workspace_id uuid, feed_id uuid, claim_token uuid, result jsonb) OWNER TO shoutory_definer;
+
+-- Puts a feed's new post into the next free slot, asking for approval wherever the workspace has a policy. It answers
+-- why the post stayed a draft, and then nothing of the attempt is left behind.
+CREATE FUNCTION app.rss_item_schedule(p_ws uuid, p_post uuid, p_version uuid, p_queue uuid, p_zone text, p_slot timestamp with time zone, p_creator uuid) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  picked uuid[];
+  failure text;
+BEGIN
+  -- The caller holds it already; said here because the policy comes before anything scheduling locks.
+  PERFORM app.approval_lock_policy(p_ws);
+  BEGIN
+    UPDATE app.posts AS p SET queue_id = p_queue, queue_slot_at = p_slot WHERE p.workspace_id = p_ws AND p.id = p_post;
+    picked := app.post_schedule_apply(p_ws, p_post, NULL, (p_slot AT TIME ZONE p_zone)::timestamp, p_zone, p_slot,
+      false, p_version, NULL);
+    -- The creator counts as the one who asked, whatever origins the policy covers, so never as the one who decides.
+    IF EXISTS (SELECT 1 FROM app.approval_policies AS x WHERE x.workspace_id = p_ws AND x.active) THEN
+      UPDATE app.posts AS p SET approval_asked_by = p_creator WHERE p.workspace_id = p_ws AND p.id = p_post;
+    END IF;
+    PERFORM app.approval_submit(p_ws, p_post, p_version, 'publish', picked, p_creator);
+  EXCEPTION WHEN SQLSTATE 'SH409' OR SQLSTATE 'SH422' OR data_exception OR integrity_constraint_violation THEN
+    GET STACKED DIAGNOSTICS failure = MESSAGE_TEXT;
+    RETURN CASE failure WHEN 'approval: no_eligible_approver' THEN 'no_eligible_approver' ELSE 'not_scheduled' END;
+  END;
+  RETURN NULL;
+END
+$$;
+
+ALTER FUNCTION app.rss_item_schedule(p_ws uuid, p_post uuid, p_version uuid, p_queue uuid, p_zone text, p_slot timestamp with time zone, p_creator uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.recurrence_clear(workspace_id uuid, rule_id uuid, margin_seconds integer) RETURNS integer
     LANGUAGE plpgsql
@@ -3746,7 +4363,7 @@ CREATE FUNCTION app.recurrence_plain(workspace_id uuid, post_id uuid, cutoff tim
     AND NOT EXISTS (SELECT 1 FROM app.post_variants AS v
       WHERE v.workspace_id = recurrence_plain.workspace_id AND v.post_id = recurrence_plain.post_id
         AND NOT (v.schedule_state = 'scheduled' AND v.updated_at = v.created_at
-          AND coalesce(v.due_at > recurrence_plain.cutoff, false)
+          AND v.held_at IS NULL AND coalesce(v.due_at > recurrence_plain.cutoff, false)
           AND NOT EXISTS (SELECT 1 FROM app.operations AS o
             WHERE o.workspace_id = v.workspace_id AND o.variant_id = v.id)))
 $$;
@@ -3943,6 +4560,7 @@ DECLARE
   by_id uuid;
   vstate text;
   vdue timestamptz;
+  client_hold timestamptz;
   root record;
   cancels boolean := false;
   shown text;
@@ -3965,10 +4583,12 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'post: refused' USING ERRCODE = '42501';
   END IF;
-  SELECT v.schedule_state, v.due_at INTO vstate, vdue FROM app.post_variants AS v
+  SELECT v.schedule_state, v.due_at, v.held_at INTO vstate, vdue, client_hold FROM app.post_variants AS v
     WHERE v.workspace_id = p_ws AND v.id = p_variant FOR NO KEY UPDATE;
   IF post_state = 'archived' THEN
     RAISE EXCEPTION 'post: post_archived' USING ERRCODE = 'SH409';
+  ELSIF client_hold IS NOT NULL THEN
+    RAISE EXCEPTION 'post: held_by_client' USING ERRCODE = 'SH409';
   END IF;
   IF jsonb_exists(p_args, 'expected_due_at')
      AND date_trunc('milliseconds', vdue) IS DISTINCT FROM date_trunc('milliseconds', (p_args ->> 'expected_due_at')::timestamptz) THEN
@@ -4149,6 +4769,54 @@ $$;
 
 ALTER FUNCTION app.rss_feed_pause(workspace_id uuid, feed_id uuid, expected_version integer) OWNER TO shoutory_definer;
 
+-- Sets where a feed's new items go. A read under way was taken for the queue of before, so its claim is dropped.
+CREATE FUNCTION app.rss_feed_queue_set(workspace_id uuid, feed_id uuid, expected_version integer, queue_id uuid, daily_cap integer, add_signature boolean DEFAULT NULL) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  held app.rss_feeds%ROWTYPE;
+  next_version integer;
+BEGIN
+  PERFORM set_config('app.job_purpose', 'rss_feed_queue_set', true);
+  PERFORM app.media_caller(rss_feed_queue_set.workspace_id, 3, false);
+  IF rss_feed_queue_set.daily_cap IS NULL OR rss_feed_queue_set.daily_cap NOT BETWEEN 1 AND 50 THEN
+    RAISE EXCEPTION 'rss: the feed is out of bounds' USING ERRCODE = '22023';
+  END IF;
+  SELECT x.* INTO held FROM app.rss_feeds AS x
+    WHERE x.workspace_id = rss_feed_queue_set.workspace_id AND x.id = rss_feed_queue_set.feed_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'rss: refused' USING ERRCODE = '42501';
+  END IF;
+  IF held.version IS DISTINCT FROM rss_feed_queue_set.expected_version THEN
+    RAISE EXCEPTION 'rss: stale' USING ERRCODE = 'SH409';
+  END IF;
+  IF rss_feed_queue_set.queue_id IS NOT NULL THEN
+    PERFORM 1 FROM app.queues AS q
+      WHERE q.workspace_id = held.workspace_id AND q.id = rss_feed_queue_set.queue_id FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'rss: refused' USING ERRCODE = '42501';
+    END IF;
+    IF EXISTS (SELECT 1 FROM app.rss_feed_channels AS fc
+        WHERE fc.workspace_id = held.workspace_id AND fc.feed_id = held.id
+          AND NOT EXISTS (SELECT 1 FROM app.queue_channels AS qc WHERE qc.workspace_id = fc.workspace_id
+            AND qc.queue_id = rss_feed_queue_set.queue_id AND qc.channel_id = fc.channel_id)) THEN
+      RAISE EXCEPTION 'rss: channel_not_in_queue' USING ERRCODE = 'SH422';
+    END IF;
+  END IF;
+  UPDATE app.rss_feeds AS x SET queue_id = rss_feed_queue_set.queue_id, daily_cap = rss_feed_queue_set.daily_cap,
+      add_signature = coalesce(rss_feed_queue_set.add_signature, x.add_signature),
+      claimed_until = NULL, claim_token = NULL, version = x.version + 1, updated_at = clock_timestamp()
+    WHERE x.workspace_id = held.workspace_id AND x.id = held.id
+    RETURNING x.version INTO next_version;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+  RETURN next_version;
+END
+$$;
+
+ALTER FUNCTION app.rss_feed_queue_set(workspace_id uuid, feed_id uuid, expected_version integer, queue_id uuid, daily_cap integer, add_signature boolean) OWNER TO shoutory_definer;
+
 CREATE FUNCTION app.rss_feed_resume(workspace_id uuid, feed_id uuid, expected_version integer) RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
@@ -4183,7 +4851,7 @@ $$;
 
 ALTER FUNCTION app.rss_feed_resume(workspace_id uuid, feed_id uuid, expected_version integer) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]) RETURNS uuid
+CREATE FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[], add_signature boolean DEFAULT false) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -4208,8 +4876,9 @@ BEGIN
     RAISE EXCEPTION 'rss: feed_cap' USING ERRCODE = 'SH429';
   END IF;
   BEGIN
-    INSERT INTO app.rss_feeds (workspace_id, url, interval_minutes, created_by)
-      VALUES (rss_feed_save.workspace_id, rss_feed_save.url, rss_feed_save.interval_minutes, app.principal_id())
+    INSERT INTO app.rss_feeds (workspace_id, url, interval_minutes, created_by, add_signature)
+      VALUES (rss_feed_save.workspace_id, rss_feed_save.url, rss_feed_save.interval_minutes, app.principal_id(),
+        coalesce(rss_feed_save.add_signature, false))
       RETURNING id INTO made;
   EXCEPTION WHEN unique_violation THEN
     RAISE EXCEPTION 'rss: duplicate_address' USING ERRCODE = 'SH409';
@@ -4221,9 +4890,9 @@ BEGIN
 END
 $$;
 
-ALTER FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]) OWNER TO shoutory_definer;
+ALTER FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[], add_signature boolean) OWNER TO shoutory_definer;
 
-CREATE FUNCTION app.rss_feeds_claim(p_limit integer) RETURNS TABLE(id uuid, workspace_id uuid, url text, etag text, last_modified text, interval_minutes integer, failures integer, first_run boolean, claim_token uuid, channels jsonb)
+CREATE FUNCTION app.rss_feeds_claim(p_limit integer) RETURNS TABLE(id uuid, workspace_id uuid, url text, etag text, last_modified text, interval_minutes integer, failures integer, first_run boolean, claim_token uuid, channels jsonb, queue_tz text, queue_slots jsonb, queue_held jsonb, variables jsonb)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'app', 'pg_temp'
     AS $$
@@ -4249,14 +4918,33 @@ BEGIN
           claim_token = gen_random_uuid(), updated_at = clock_timestamp()
         FROM due WHERE x.workspace_id = due.ws AND x.id = due.feed
         RETURNING x.id, x.workspace_id, x.url, x.etag, x.last_modified, x.interval_minutes, x.failures,
-          x.last_fetched_at, x.claim_token)
+          x.last_fetched_at, x.claim_token, x.queue_id, x.add_signature)
     SELECT t.id, t.workspace_id, t.url, t.etag, t.last_modified, t.interval_minutes, t.failures,
         t.last_fetched_at IS NULL, t.claim_token,
-        coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'provider_id', c.provider_id) ORDER BY c.id)
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'provider_id', c.provider_id, 'limits',
+              (SELECT s.limits FROM app.channel_capability_snapshots AS s
+                WHERE s.workspace_id = c.workspace_id AND s.channel_id = c.id ORDER BY s.epoch DESC LIMIT 1),
+              'signature', (SELECT g.body FROM app.snippets AS g
+                WHERE t.add_signature AND g.workspace_id = c.workspace_id AND g.id = c.default_signature_id),
+              'utm', (SELECT jsonb_build_object('source', u.source, 'medium', u.medium, 'campaign', u.campaign,
+                  'content', u.content, 'term', u.term) FROM app.utm_presets AS u
+                WHERE t.add_signature AND u.workspace_id = c.workspace_id AND u.id = c.default_utm_preset_id))
+            ORDER BY c.id)
           FROM app.rss_feed_channels AS fc
           JOIN app.channels AS c ON c.workspace_id = fc.workspace_id AND c.id = fc.channel_id
-          WHERE fc.workspace_id = t.workspace_id AND fc.feed_id = t.id AND c.connection_state = 'connected'), '[]')
-      FROM taken AS t ORDER BY t.id;
+          WHERE fc.workspace_id = t.workspace_id AND fc.feed_id = t.id AND c.connection_state = 'connected'), '[]'),
+        q.tz,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('weekday', s.weekday, 'local_time', to_char(s.local_time, 'HH24:MI'))
+            ORDER BY s.weekday, s.local_time)
+          FROM app.queue_slots AS s WHERE s.workspace_id = t.workspace_id AND s.queue_id = t.queue_id), '[]'),
+        coalesce((SELECT jsonb_agg(to_char(k.slot_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') ORDER BY k.slot_at)
+          FROM app.queue_slot_claims AS k WHERE k.workspace_id = t.workspace_id AND k.queue_id = t.queue_id
+            AND k.slot_at > clock_timestamp() AND k.slot_at <= clock_timestamp() + interval '60 days'), '[]'),
+        coalesce((SELECT jsonb_object_agg(v.name, v.body) FROM app.snippets AS v
+          WHERE t.add_signature AND v.workspace_id = t.workspace_id AND v.kind = 'variable'), '{}')
+      FROM taken AS t
+      LEFT JOIN app.queues AS q ON q.workspace_id = t.workspace_id AND q.id = t.queue_id
+      ORDER BY t.id;
   PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
 END
 $$;
@@ -4487,6 +5175,47 @@ END
 $$;
 
 ALTER FUNCTION app.template_save(workspace_id uuid, target_template uuid, name text, snapshot jsonb, expected_version integer) OWNER TO shoutory_definer;
+
+-- What a channel adds to the text it sends. The last change wins.
+CREATE FUNCTION app.channel_defaults_set(workspace_id uuid, channel_id uuid, signature_id uuid, utm_preset_id uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'app', 'pg_temp'
+    AS $$
+DECLARE
+  prior text := current_setting('app.job_purpose', true);
+  caller constant uuid := app.principal_id();
+BEGIN
+  PERFORM set_config('app.job_purpose', 'channel_defaults_set', true);
+  IF app.principal_kind() IS DISTINCT FROM 'user' OR caller IS NULL THEN
+    RAISE EXCEPTION 'channel_defaults_set: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM app.permission_enter('channel_defaults_set', channel_defaults_set.workspace_id, caller, 'channels.manage');
+  -- Held until the commit, so neither is deleted between the check and the write.
+  IF channel_defaults_set.signature_id IS NOT NULL THEN
+    PERFORM 1 FROM app.snippets AS s WHERE s.workspace_id = channel_defaults_set.workspace_id
+      AND s.id = channel_defaults_set.signature_id AND s.kind = 'signature' FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'channel_defaults_set: refused' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF channel_defaults_set.utm_preset_id IS NOT NULL THEN
+    PERFORM 1 FROM app.utm_presets AS u WHERE u.workspace_id = channel_defaults_set.workspace_id
+      AND u.id = channel_defaults_set.utm_preset_id FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'channel_defaults_set: refused' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  UPDATE app.channels AS c SET default_signature_id = channel_defaults_set.signature_id,
+      default_utm_preset_id = channel_defaults_set.utm_preset_id
+    WHERE c.workspace_id = channel_defaults_set.workspace_id AND c.id = channel_defaults_set.channel_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'channel_defaults_set: refused' USING ERRCODE = '42501';
+  END IF;
+  PERFORM set_config('app.job_purpose', coalesce(prior, ''), true);
+END
+$$;
+
+ALTER FUNCTION app.channel_defaults_set(workspace_id uuid, channel_id uuid, signature_id uuid, utm_preset_id uuid) OWNER TO shoutory_definer;
 
 CREATE FUNCTION app.utm_preset_delete(workspace_id uuid, preset_id uuid) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -4728,6 +5457,8 @@ CREATE TABLE app.post_variants (
     publish_now boolean DEFAULT false NOT NULL,
     due_disambiguation text,
     resume_count integer DEFAULT 0 NOT NULL,
+    held_at timestamp with time zone,
+    held_by_contact uuid,
     search_text text GENERATED ALWAYS AS (app.variant_search_text(text, parts)) STORED,
     card jsonb,
     CONSTRAINT post_variants_card_check CHECK ((octet_length((card)::text) <= 16384)),
@@ -5079,6 +5810,22 @@ ALTER TABLE ONLY app.queue_slot_claims FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE app.queue_slot_claims OWNER TO shoutory_owner;
 
+-- What a bulk delete can still give back, per post, until it expires.
+CREATE TABLE app.post_undo (
+    workspace_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    targets uuid[] NOT NULL,
+    waiting uuid[] NOT NULL,
+    drafted boolean NOT NULL,
+    queue_id uuid,
+    slot_at timestamp with time zone
+);
+
+ALTER TABLE ONLY app.post_undo FORCE ROW LEVEL SECURITY;
+
+ALTER TABLE app.post_undo OWNER TO shoutory_owner;
+
 CREATE TABLE app.queue_slots (
     id uuid DEFAULT uuidv7() NOT NULL,
     workspace_id uuid NOT NULL,
@@ -5153,6 +5900,12 @@ CREATE TABLE app.rss_feeds (
     version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    -- The queue new items go into, and how many a day; without a queue they stay drafts.
+    queue_id uuid,
+    daily_cap integer DEFAULT 10 NOT NULL,
+    -- Whether each item goes out with its channel's signature and UTM values.
+    add_signature boolean DEFAULT false NOT NULL,
+    CONSTRAINT rss_feeds_daily_cap_check CHECK (((daily_cap >= 1) AND (daily_cap <= 50))),
     CONSTRAINT rss_feeds_etag_check CHECK ((char_length(etag) <= 256)),
     CONSTRAINT rss_feeds_failures_check CHECK ((failures >= 0)),
     CONSTRAINT rss_feeds_interval_minutes_check CHECK (((interval_minutes >= 15) AND (interval_minutes <= 1440))),
@@ -5179,6 +5932,7 @@ CREATE TABLE app.rss_items (
     last_seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     post_id uuid,
     skip_reason text,
+    queued_at timestamp with time zone,
     CONSTRAINT rss_items_guid_hash_check CHECK ((octet_length(guid_hash) = 32)),
     CONSTRAINT rss_items_link_check CHECK ((char_length(link) <= 2048)),
     CONSTRAINT rss_items_link_norm_check CHECK ((char_length(link_norm) <= 2048)),
@@ -5388,6 +6142,12 @@ ALTER TABLE ONLY app.posts
 ALTER TABLE ONLY app.queue_channels
     ADD CONSTRAINT queue_channels_pkey PRIMARY KEY (workspace_id, queue_id, channel_id);
 
+ALTER TABLE ONLY app.post_undo
+    ADD CONSTRAINT post_undo_pkey PRIMARY KEY (workspace_id, post_id);
+
+ALTER TABLE ONLY app.post_undo
+    ADD CONSTRAINT post_undo_workspace_id_post_id_fkey FOREIGN KEY (workspace_id, post_id) REFERENCES app.posts(workspace_id, id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY app.queue_slot_claims
     ADD CONSTRAINT queue_slot_claims_pkey PRIMARY KEY (workspace_id, queue_id, slot_at);
 
@@ -5466,6 +6226,16 @@ CREATE UNIQUE INDEX labels_name_key ON app.labels USING btree (workspace_id, low
 CREATE UNIQUE INDEX posts_recurrence_occurrence_key ON app.posts USING btree (workspace_id, recurrence_rule_id, occurrence_local) WHERE (recurrence_rule_id IS NOT NULL);
 
 CREATE UNIQUE INDEX rss_items_link_key ON app.rss_items USING btree (workspace_id, feed_id, link_norm) WHERE (link_norm IS NOT NULL);
+
+-- What a feed queued today, for its daily cap.
+CREATE INDEX rss_items_queued_idx ON app.rss_items USING btree (workspace_id, feed_id, queued_at) WHERE (queued_at IS NOT NULL);
+
+-- The feeds of a queue, which its delete locks first.
+CREATE INDEX rss_feeds_queue_idx ON app.rss_feeds USING btree (workspace_id, queue_id) WHERE (queue_id IS NOT NULL);
+
+CREATE INDEX channels_default_signature_idx ON app.channels USING btree (workspace_id, default_signature_id) WHERE (default_signature_id IS NOT NULL);
+
+CREATE INDEX channels_default_utm_preset_idx ON app.channels USING btree (workspace_id, default_utm_preset_id) WHERE (default_utm_preset_id IS NOT NULL);
 
 CREATE UNIQUE INDEX snippets_name_key ON app.snippets USING btree (workspace_id, kind, lower(name));
 
@@ -5610,6 +6380,15 @@ ALTER TABLE ONLY app.rss_feed_channels
 ALTER TABLE ONLY app.rss_feeds
     ADD CONSTRAINT rss_feeds_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES app.workspaces(id);
 
+ALTER TABLE ONLY app.rss_feeds
+    ADD CONSTRAINT rss_feeds_workspace_id_queue_id_fkey FOREIGN KEY (workspace_id, queue_id) REFERENCES app.queues(workspace_id, id) ON DELETE SET NULL (queue_id);
+
+ALTER TABLE ONLY app.channels
+    ADD CONSTRAINT channels_workspace_id_default_signature_id_fkey FOREIGN KEY (workspace_id, default_signature_id) REFERENCES app.snippets(workspace_id, id) ON DELETE SET NULL (default_signature_id);
+
+ALTER TABLE ONLY app.channels
+    ADD CONSTRAINT channels_workspace_id_default_utm_preset_id_fkey FOREIGN KEY (workspace_id, default_utm_preset_id) REFERENCES app.utm_presets(workspace_id, id) ON DELETE SET NULL (default_utm_preset_id);
+
 ALTER TABLE ONLY app.rss_items
     ADD CONSTRAINT rss_items_workspace_id_feed_id_fkey FOREIGN KEY (workspace_id, feed_id) REFERENCES app.rss_feeds(workspace_id, id) ON DELETE CASCADE;
 
@@ -5722,6 +6501,18 @@ ALTER TABLE app.posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.queue_channels ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE app.queue_slot_claims ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE app.post_undo ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY portal_restrictive ON app.post_undo AS RESTRICTIVE TO shoutory_app, shoutory_worker USING ((( SELECT app.principal_kind() AS principal_kind) <> 'portal'::text));
+
+CREATE POLICY w_select ON app.post_undo FOR SELECT TO shoutory_app, shoutory_worker USING ((workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])));
+
+CREATE POLICY w_insert ON app.post_undo FOR INSERT TO shoutory_app, shoutory_worker WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
+
+CREATE POLICY w_update ON app.post_undo FOR UPDATE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[])))) WITH CHECK (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
+
+CREATE POLICY w_delete ON app.post_undo FOR DELETE TO shoutory_app, shoutory_worker USING (((workspace_id = ( SELECT app.write_ws() AS write_ws)) AND (workspace_id = ANY (( SELECT app.ws_ids() AS ws_ids)::uuid[]))));
 
 ALTER TABLE app.queue_slots ENABLE ROW LEVEL SECURITY;
 
@@ -6136,6 +6927,18 @@ GRANT ALL ON FUNCTION app.post_media_fits_queue(workspace_id uuid, snapshot json
 REVOKE ALL ON FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_publish_now(workspace_id uuid, post_id uuid, chosen_variants uuid[], expected_version uuid, ask boolean) TO shoutory_app;
 
+REVOKE ALL ON FUNCTION app.queue_arrange(p_ws uuid, p_queue uuid, p_version integer, p_moves jsonb, p_confirm boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.queue_arrange(p_ws uuid, p_queue uuid, p_version integer, p_moves jsonb, p_confirm boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.post_shift(p_ws uuid, p_post uuid, p_first timestamp with time zone, p_targets jsonb, p_confirm boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_shift(p_ws uuid, p_post uuid, p_first timestamp with time zone, p_targets jsonb, p_confirm boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.post_bulk_discard(p_ws uuid, p_post uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_bulk_discard(p_ws uuid, p_post uuid) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.post_undiscard(p_ws uuid, p_post uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_undiscard(p_ws uuid, p_post uuid) TO shoutory_app;
+
 REVOKE ALL ON FUNCTION app.post_reschedule(p_ws uuid, p_variant uuid, p_args jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_reschedule(p_ws uuid, p_variant uuid, p_args jsonb) TO shoutory_app;
 
@@ -6145,10 +6948,13 @@ GRANT ALL ON FUNCTION app.post_restore(workspace_id uuid, post_id uuid, expected
 REVOKE ALL ON FUNCTION app.post_save(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_save(workspace_id uuid, post_id uuid, expected_version uuid, snapshot jsonb, snapshot_hash bytea) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean, confirm_hold_release boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_schedule(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, ask boolean, confirm_hold_release boolean) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.post_schedule_apply(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.post_schedule_apply(workspace_id uuid, post_id uuid, chosen_variants uuid[], local_due timestamp without time zone, due_tz text, due_at timestamp with time zone, publish_now boolean, expected_version uuid, due_disambiguation text, confirm_hold_release boolean) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.post_release(workspace_id uuid, post_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.post_release(workspace_id uuid, post_id uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, variant_ids uuid[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.post_unschedule(workspace_id uuid, post_id uuid, variant_ids uuid[]) TO shoutory_app;
@@ -6158,6 +6964,8 @@ REVOKE ALL ON FUNCTION app.post_variant_body(element jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.sent_media(element jsonb) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_variant_revoke_grants() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.post_variant_changed(p_ws uuid, p_channel uuid, p_locale text, p_frozen uuid, p_current uuid) FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION app.post_variant_stored(workspace_id uuid, variant_id uuid) FROM PUBLIC;
 
@@ -6216,8 +7024,15 @@ GRANT ALL ON FUNCTION app.rss_feed_pause(workspace_id uuid, feed_id uuid, expect
 REVOKE ALL ON FUNCTION app.rss_feed_resume(workspace_id uuid, feed_id uuid, expected_version integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.rss_feed_resume(workspace_id uuid, feed_id uuid, expected_version integer) TO shoutory_app;
 
-REVOKE ALL ON FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[]) TO shoutory_app;
+REVOKE ALL ON FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[], add_signature boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.rss_feed_save(workspace_id uuid, url text, interval_minutes integer, channel_ids uuid[], add_signature boolean) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.queue_slot_take(p_ws uuid, p_queue uuid, p_post uuid, p_candidates timestamp with time zone[], p_after timestamp with time zone) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.rss_item_schedule(p_ws uuid, p_post uuid, p_version uuid, p_queue uuid, p_zone text, p_slot timestamp with time zone, p_creator uuid) FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION app.rss_feed_queue_set(workspace_id uuid, feed_id uuid, expected_version integer, queue_id uuid, daily_cap integer, add_signature boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.rss_feed_queue_set(workspace_id uuid, feed_id uuid, expected_version integer, queue_id uuid, daily_cap integer, add_signature boolean) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.rss_feeds_claim(p_limit integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.rss_feeds_claim(p_limit integer) TO shoutory_worker;
@@ -6243,6 +7058,9 @@ GRANT ALL ON FUNCTION app.template_delete(workspace_id uuid, template_id uuid) T
 
 REVOKE ALL ON FUNCTION app.template_save(workspace_id uuid, target_template uuid, name text, snapshot jsonb, expected_version integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.template_save(workspace_id uuid, target_template uuid, name text, snapshot jsonb, expected_version integer) TO shoutory_app;
+
+REVOKE ALL ON FUNCTION app.channel_defaults_set(workspace_id uuid, channel_id uuid, signature_id uuid, utm_preset_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION app.channel_defaults_set(workspace_id uuid, channel_id uuid, signature_id uuid, utm_preset_id uuid) TO shoutory_app;
 
 REVOKE ALL ON FUNCTION app.utm_preset_delete(workspace_id uuid, preset_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION app.utm_preset_delete(workspace_id uuid, preset_id uuid) TO shoutory_app;
@@ -6332,6 +7150,10 @@ GRANT UPDATE(admit_skip_until) ON TABLE app.post_variants TO shoutory_definer;
 GRANT UPDATE(publish_now) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT UPDATE(due_disambiguation) ON TABLE app.post_variants TO shoutory_definer;
+
+GRANT UPDATE(held_at) ON TABLE app.post_variants TO shoutory_definer;
+
+GRANT UPDATE(held_by_contact) ON TABLE app.post_variants TO shoutory_definer;
 
 GRANT SELECT ON TABLE app.post_versions TO shoutory_app;
 GRANT SELECT ON TABLE app.post_versions TO shoutory_worker;
@@ -6586,6 +7408,9 @@ GRANT SELECT(queue_id) ON TABLE app.queue_channels TO shoutory_worker;
 
 GRANT SELECT(channel_id) ON TABLE app.queue_channels TO shoutory_worker;
 
+GRANT SELECT ON TABLE app.post_undo TO shoutory_app;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE app.post_undo TO shoutory_definer;
+
 GRANT SELECT ON TABLE app.queue_slot_claims TO shoutory_app;
 GRANT SELECT ON TABLE app.queue_slot_claims TO shoutory_worker;
 GRANT SELECT,INSERT,DELETE ON TABLE app.queue_slot_claims TO shoutory_definer;
@@ -6698,6 +7523,14 @@ GRANT SELECT(created_at) ON TABLE app.rss_feeds TO shoutory_app;
 
 GRANT UPDATE(updated_at) ON TABLE app.rss_feeds TO shoutory_definer;
 GRANT SELECT(updated_at) ON TABLE app.rss_feeds TO shoutory_app;
+
+GRANT UPDATE(queue_id) ON TABLE app.rss_feeds TO shoutory_definer;
+GRANT SELECT(queue_id) ON TABLE app.rss_feeds TO shoutory_app;
+
+GRANT UPDATE(daily_cap) ON TABLE app.rss_feeds TO shoutory_definer;
+GRANT SELECT(daily_cap) ON TABLE app.rss_feeds TO shoutory_app;
+GRANT UPDATE(add_signature) ON TABLE app.rss_feeds TO shoutory_definer;
+GRANT SELECT(add_signature) ON TABLE app.rss_feeds TO shoutory_app;
 
 GRANT SELECT ON TABLE app.rss_items TO shoutory_app;
 GRANT SELECT ON TABLE app.rss_items TO shoutory_worker;

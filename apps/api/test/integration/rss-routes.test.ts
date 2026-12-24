@@ -9,6 +9,7 @@ import { createFixtureAdapter } from "@shoutory/testkit/fixture-provider/adapter
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { fetchDueFeeds } from "../../src/jobs/rss-fetch.js";
 import { createLogger } from "../../src/logging/logger.js";
+import { bearer, mintKey } from "../support/public-posts-world.js";
 import {
   addWorkspaceMember,
   seedChannel,
@@ -27,6 +28,7 @@ const manifest = manifestSchema.parse({
 });
 let fx: Fixture;
 let ws: string;
+let org: string;
 let other: string;
 let channel: string;
 let theirChannel: string;
@@ -86,6 +88,7 @@ const runJob = (fetch: (request: EgressRequest) => Promise<EgressResponse>) =>
     getFeed: fetch,
     now: () => new Date(),
     manifestDigests: { fixture_oauth: "digest" },
+    providers: { fixture_oauth: { manifest } },
   });
 const guarded = createOperatorPolicy({ allowCidrs: [] });
 const guardedFetch = (request: EgressRequest) =>
@@ -107,7 +110,8 @@ beforeAll(async () => {
     },
   });
   const founder = await signedUser(fx, "feed-org");
-  ws = await seedWorkspace(fx, await seedOrganization(fx, founder.id));
+  org = await seedOrganization(fx, founder.id);
+  ws = await seedWorkspace(fx, org);
   for (const seatName of SEATS) {
     users[seatName] = await signedUser(fx, `feed-${seatName}`);
     await addWorkspaceMember(fx, ws, user(seatName).id, seatName);
@@ -495,3 +499,202 @@ describe("what a save refuses before it reads", () => {
     expect(made.channels).toEqual([{ id: channel, name: expect.any(String) }]);
   });
 });
+
+async function queueIn(workspace: string, serves = true): Promise<string> {
+  return fx.admin(async (client) => {
+    const made = await client.query(
+      "INSERT INTO app.queues (workspace_id, name, tz) VALUES ($1, $2, 'UTC') RETURNING id",
+      [workspace, `queue ${++counter}`],
+    );
+    const queue = made.rows[0].id as string;
+    if (serves) {
+      await client.query(
+        "INSERT INTO app.queue_channels (workspace_id, queue_id, channel_id) VALUES ($1, $2, $3)",
+        [workspace, queue, workspace === ws ? channel : theirChannel],
+      );
+    }
+    return queue;
+  });
+}
+const change = (feed: { id?: unknown; version?: unknown }, body: Record<string, unknown>) =>
+  send(user("editor"), "PATCH", `${base(ws)}/${feed.id}`, { expected_version: feed.version, ...body });
+const withQueue = (queue: string, headers: Record<string, string>) => ({
+  method: "POST",
+  path: base(ws),
+  body: {
+    url: `https://queued-${++counter}.example.test/rss`,
+    interval_minutes: 60,
+    channel_ids: [channel],
+    queue_id: queue,
+  },
+  headers,
+});
+const createQueued = (who: User, queue: string) => {
+  const made = withQueue(queue, key());
+  return send(who, made.method, made.path, made.body, made.headers);
+};
+
+describe("a feed's queue over the routes", () => {
+  it("is set when the feed is made and can be changed later", async () => {
+    const [first, second] = [await queueIn(ws), await queueIn(ws)];
+    const made = await createQueued(user("editor"), first);
+    expect(made.status).toBe(201);
+    const feed = await dataOf(made);
+    expect([feed.queue_id, feed.daily_cap]).toEqual([first, 10]);
+    const changed = await send(user("editor"), "PATCH", `${base(ws)}/${feed.id}`, {
+      expected_version: feed.version,
+      queue_id: second,
+      daily_cap: 3,
+    });
+    expect(changed.status).toBe(200);
+    expect(await dataOf(changed)).toMatchObject({ queue_id: second, daily_cap: 3 });
+  });
+
+  it("answers a queue of another workspace as a missing one, at create and at a change", async () => {
+    const theirs = await queueIn(other);
+    const made = await createQueued(user("editor"), theirs);
+    const feed = await feedOf();
+    const changed = await send(user("editor"), "PATCH", `${base(ws)}/${feed.id}`, {
+      expected_version: feed.version,
+      queue_id: theirs,
+    });
+    expect([made.status, changed.status]).toEqual([404, 404]);
+  });
+
+  it("refuses a queue that does not serve the feed's channel, at create and at a change", async () => {
+    const queue = await queueIn(ws, false);
+    const made = await createQueued(user("editor"), queue);
+    const changed = await change(await feedOf(), { queue_id: queue });
+    for (const answer of [made, changed]) {
+      expect([answer.status, (await errorOf(answer))?.details?.reason]).toEqual([
+        422,
+        "channel_not_in_queue",
+      ]);
+    }
+  });
+});
+
+describe("a feed saved with a cap and no queue", () => {
+  it("keeps the cap, and the same save again answers the same feed", async () => {
+    const body = {
+      url: "https://capped.example.test/rss",
+      interval_minutes: 60,
+      channel_ids: [channel],
+      daily_cap: 4,
+    };
+    const first = await send(user("editor"), "POST", base(ws), body, key());
+    const again = await send(user("editor"), "POST", base(ws), body, key());
+    expect([first.status, again.status]).toEqual([201, 201]);
+    const [made, same] = [await dataOf(first), await dataOf(again)];
+    expect([made.queue_id, made.daily_cap, same.id]).toEqual([null, 4, made.id]);
+  });
+
+  it("keeps the choice to add signatures, off when not given", async () => {
+    const body = { url: "https://signed.example.test/rss", interval_minutes: 60, channel_ids: [channel] };
+    const plain = await send(user("editor"), "POST", base(ws), { ...body, url: `${body.url}?a` }, key());
+    const signed = await send(user("editor"), "POST", base(ws), { ...body, add_signature: true }, key());
+    const other = await send(user("editor"), "POST", base(ws), body, key());
+    expect([(await dataOf(plain)).add_signature, (await dataOf(signed)).add_signature, other.status]).toEqual(
+      [false, true, 409],
+    );
+  });
+
+  it("changes the choice to add signatures, and another change keeps it", async () => {
+    const feed = await feedOf();
+    const on = await dataOf(await change(feed, { add_signature: true }));
+    const kept = await dataOf(await change(on, { daily_cap: 3 }));
+    const off = await dataOf(await change(kept, { add_signature: false }));
+    expect([on.add_signature, kept.add_signature, off.add_signature]).toEqual([true, true, false]);
+  });
+});
+
+describe("a feed's queue after it is set", () => {
+  it("turns a feed back to drafts when its queue is deleted", async () => {
+    const queue = await queueIn(ws);
+    const feed = await dataOf(await createQueued(user("editor"), queue));
+    const gone = await fx.request(`/api/v1/workspaces/${ws}/queues/${queue}`, {
+      method: "DELETE",
+      headers: { cookie: user("editor").cookie, "if-match": '"1"' },
+    });
+    expect(gone.status).toBe(204);
+    const listed = await dataOf(await send(user("editor"), "GET", base(ws)));
+    const items = listed.items as { id: string; queue_id: string | null }[];
+    expect(items.find((one) => one.id === feed.id)?.queue_id).toBeNull();
+  });
+
+  it("refuses a cap of 0 or 51 and a change of a feed read before the last change", async () => {
+    const feed = await feedOf();
+    const low = await change(feed, { daily_cap: 0 });
+    const high = await change(feed, { daily_cap: 51 });
+    expect([low.status, high.status]).toEqual([400, 400]);
+    expect((await change(feed, { daily_cap: 2 })).status).toBe(200);
+    const stale = await change(feed, { daily_cap: 3 });
+    expect([stale.status, (await errorOf(stale))?.details?.reason]).toEqual([409, "stale"]);
+  });
+});
+
+describe("what the list says for the feeds page", () => {
+  it("says to an editor whether the workspace has an approval policy", async () => {
+    const listed = async () => (await dataOf(await send(user("editor"), "GET", base(ws)))).approval_policy;
+    expect(await listed()).toBe(false);
+    const policy = "INSERT INTO app.approval_policies (workspace_id, covered_origins) VALUES ($1, $2)";
+    await fx.admin((client) => client.query(policy, [ws, null]));
+    expect(await listed()).toBe(true);
+    await fx.admin((client) =>
+      client.query("UPDATE app.approval_policies SET active = false WHERE workspace_id = $1", [ws]),
+    );
+  });
+});
+
+describe("who may set a feed's queue", () => {
+  const outsiders: [string, () => Promise<Record<string, string>>, number[]][] = [
+    ["a viewer", async () => ({ cookie: user("viewer").cookie }), [403]],
+    ["a custom role without posts.edit", customRole, [403]],
+    ["an API key", apiKey, [401, 403]],
+    ["a member of another workspace", async () => ({ cookie: user("foreign").cookie }), [404]],
+  ];
+  it.each(outsiders)("refuses %s at create and at a change", async (_who, headersOf, statuses) => {
+    const queue = await queueIn(ws);
+    const feed = await feedOf();
+    const headers: Record<string, string> = { ...(await headersOf()), ...key() };
+    // Who calls is in the headers, which stand over the empty session here.
+    const nobody = { id: "", cookie: "" };
+    const made = withQueue(queue, headers);
+    const answers = [
+      await send(nobody, made.method, made.path, made.body, made.headers),
+      await send(
+        nobody,
+        "PATCH",
+        `${base(ws)}/${feed.id}`,
+        { expected_version: feed.version, queue_id: queue },
+        headers,
+      ),
+    ];
+    for (const answer of answers) expect(statuses).toContain(answer.status);
+  });
+});
+
+async function customRole(): Promise<Record<string, string>> {
+  const made = await send(
+    user("owner"),
+    "POST",
+    `/api/v1/workspaces/${ws}/roles`,
+    { name: `Reads posts ${++counter}`, permissions: ["posts.view"] },
+    key(),
+  );
+  const role = (await dataOf(made)).id as string;
+  const reader = await signedUser(fx, `feed-reader-${counter}`);
+  await fx.admin((client) =>
+    client.query("INSERT INTO app.workspace_members (workspace_id, user_id, role_id) VALUES ($1, $2, $3)", [
+      ws,
+      reader.id,
+      role,
+    ]),
+  );
+  return { cookie: reader.cookie };
+}
+
+async function apiKey(): Promise<Record<string, string>> {
+  const made = await mintKey({ fx, org, ws, owner: user("owner") }, ["posts:read", "drafts:create"]);
+  return bearer(made.key);
+}

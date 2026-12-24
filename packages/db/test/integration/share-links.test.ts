@@ -33,7 +33,7 @@ const OPEN = "SELECT * FROM app.share_open($1, $2, $3, $4, $5, $6, $7)";
 const CONTEXT = "SELECT * FROM app.share_context($1)";
 const RANGE = "SELECT * FROM app.share_calendar_range($1, $2::timestamptz, $3::timestamptz)";
 const PREVIEW = "SELECT app.share_preview($1) AS view";
-const COMMENT = "SELECT app.share_preview_comment($1, $2, $3, $4) AS made";
+const COMMENT = "SELECT app.share_preview_comment($1, $2, 'A Visitor', $3, $4) AS made";
 const MEDIA = "SELECT * FROM app.share_media($1, $2, $3)";
 const CREATE = "SELECT app.create_share_link($1, $2, $3, $4::timestamptz, $5) AS id";
 const REVOKE = "SELECT app.revoke_share_link($1, $2)";
@@ -52,12 +52,11 @@ const range = (ws: string, link: string) =>
 const linkRow = async (id: string) =>
   (
     await t.rows(
-      "SELECT consumed_at, comment_at, revoked_at, device_cookie_hash, last_used_at FROM app.share_links WHERE id = $1",
+      "SELECT consumed_at, revoked_at, device_cookie_hash, last_used_at FROM app.share_links WHERE id = $1",
       [id],
     )
   )[0] as {
     consumed_at: Date | null;
-    comment_at: Date | null;
     revoked_at: Date | null;
     device_cookie_hash: Buffer | null;
     last_used_at: Date | null;
@@ -491,13 +490,6 @@ describe("share links racing", () => {
     expect([stored.consumed_at === null, stored.revoked_at === null]).toEqual([false, false]);
   });
 
-  it("comment against comment: one comment lands and the other is refused", async () => {
-    const w = await preview("consumed");
-    const { secondError } = await race("comment", "comment", w);
-    expect(secondError?.message).toMatch(/^share:/);
-    expect(await commentsOf(w.post)).toEqual([{ author_kind: "share", author_id: w.link }]);
-  });
-
   it("comment against revoke: revoke first, the comment is refused and nothing is written", async () => {
     const w = await preview("consumed");
     const { secondError } = await race("revoke", "comment", w);
@@ -515,7 +507,7 @@ describe("share links racing", () => {
 });
 
 describe("share_preview_comment", () => {
-  it("allows one comment per link on the whole post and refuses after revoke or expiry", async () => {
+  it("stores the comment and its typed name on the whole post and refuses after revoke or expiry", async () => {
     const w = await preview("consumed");
     const made = await asShare(w.ws, w.link, "preview", COMMENT, [w.ws, "a first note", "req-1", IP]);
     expect(made.error).toBeUndefined();
@@ -526,19 +518,74 @@ describe("share_preview_comment", () => {
     expect(stored).toEqual([
       { author_kind: "share", author_id: w.link, anchor: null, post_id: w.post, version_id: w.version },
     ]);
-    const again = await asShare(w.ws, w.link, "preview", COMMENT, [w.ws, "a second note", "req-2", IP]);
-    expect([again.error?.message, (await audits("share.commented", w.link)).length]).toEqual([
-      "share: refused",
-      1,
-    ]);
+    expect(await audits("share.commented", w.link)).toEqual([{ metadata: {} }]);
     for (const ending of [
-      "UPDATE app.share_links SET revoked_at = now(), comment_at = NULL WHERE id = $1",
-      "UPDATE app.share_links SET revoked_at = NULL, comment_at = NULL, expires_at = now() - interval '1 second' WHERE id = $1",
+      "UPDATE app.share_links SET revoked_at = now() WHERE id = $1",
+      "UPDATE app.share_links SET revoked_at = NULL, expires_at = now() - interval '1 second' WHERE id = $1",
     ]) {
       await t.rows(ending, [w.link]);
       const refused = await asShare(w.ws, w.link, "preview", COMMENT, [w.ws, "late", "req-3", IP]);
       expect(refused.error?.message).toMatch(/^share:/);
     }
+  });
+});
+
+describe("the hourly cap of a preview link", () => {
+  const note = (w: Preview, text: string) =>
+    asShare(w.ws, w.link, "preview", COMMENT, [w.ws, text, "req", IP]);
+  const made = async (w: Preview, count: number) => {
+    const errors: (string | undefined)[] = [];
+    for (let n = 1; n <= count; n += 1) errors.push((await note(w, `note ${n}`)).error?.message);
+    return errors;
+  };
+
+  it("takes twenty comments in an hour and refuses the twenty-first", async () => {
+    const w = await preview("consumed");
+    expect(await made(w, 20)).toEqual(Array(20).fill(undefined));
+    expect((await note(w, "one too many")).error?.message).toMatch(/^share:/);
+    expect(await commentsOf(w.post)).toHaveLength(20);
+  });
+
+  it("ends at two hundred comments in its life, deleted ones counted", async () => {
+    const w = await preview("consumed");
+    const hourPasses = () =>
+      t.rows("UPDATE app.share_links SET comment_window_at = now() - interval '61 minutes' WHERE id = $1", [
+        w.link,
+      ]);
+    for (let hour = 0; hour < 10; hour += 1) {
+      await made(w, 20);
+      await hourPasses();
+    }
+    await t.rows(
+      `UPDATE app.content_comments SET deleted_at = now(), body = '', author_name = NULL
+       WHERE id = (SELECT id FROM app.content_comments WHERE post_id = $1 LIMIT 1)`,
+      [w.post],
+    );
+    const refused = await note(w, "the two hundred and first");
+    const seen = await asShare(w.ws, w.link, "preview", PREVIEW, [w.ws]);
+    const view = seen.rows[0]?.view as { can_comment: boolean } | undefined;
+    expect([refused.error?.message?.startsWith("share:"), view?.can_comment]).toEqual([true, false]);
+  });
+
+  it("takes comments again once the hour has passed", async () => {
+    const w = await preview("consumed");
+    await made(w, 20);
+    await t.rows(
+      "UPDATE app.share_links SET comment_window_at = now() - interval '61 minutes' WHERE id = $1",
+      [w.link],
+    );
+    expect((await note(w, "a new hour")).error?.message).toBeUndefined();
+  });
+
+  it("two comments at once cannot pass twenty", async () => {
+    const w = await preview("consumed");
+    expect(await made(w, 19)).toEqual(Array(19).fill(undefined));
+    const open = () => openTx(t.pool("app"), { ...shareCtx(w.ws, w.link), portalLinkKind: "preview" });
+    const write = (client: Awaited<ReturnType<typeof openTx>>, n: 1 | 2) =>
+      client.query(COMMENT, [w.ws, `last note ${n}`, "req", IP]);
+    const outcome = await holdThenRace(t.rows, await open(), await open(), write, RACE_WAIT_MS);
+    expect((outcome.secondError as { message?: string } | undefined)?.message).toMatch(/^share:/);
+    expect(await commentsOf(w.post)).toHaveLength(20);
   });
 });
 

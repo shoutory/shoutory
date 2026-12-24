@@ -5,6 +5,7 @@ import { z } from "zod";
 export const GROUPS = [
   "approval_requests",
   "approval_results",
+  "published",
   "post_failed",
   "post_missed",
   "post_held",
@@ -14,6 +15,8 @@ export const GROUPS = [
   "webhooks",
 ] as const;
 export type Group = (typeof GROUPS)[number];
+// A published post is told to its author alone, so a team chat cannot take that group.
+export const TARGET_GROUPS = GROUPS.filter((group) => group !== "published");
 export type Channel = "in_app" | "email" | "digest";
 
 export const preferencesSchema = z.object({

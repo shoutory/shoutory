@@ -797,7 +797,7 @@ GetPostAnswerDataActivityEntriesItemActor = TypedDict(
 GetPostAnswerDataActivityEntriesItem = TypedDict(
     "GetPostAnswerDataActivityEntriesItem",
     {
-        "action": Literal["post.created", "post.edited", "post.scheduled", "post.publish_now", "post.queued", "post.unscheduled", "post.rescheduled", "post.discarded", "post.resumed", "post.edit_requested", "post.delete_requested", "approval.requested", "approval.decided", "approval.undone", "approval.withdrawn", "approval.ask_cancelled", "operation.cancelled", "operation.resolved"] | str,
+        "action": Literal["post.created", "post.edited", "post.scheduled", "post.publish_now", "post.queued", "post.unscheduled", "post.rescheduled", "post.discarded", "post.resumed", "post.held", "post.released", "post.edit_requested", "post.delete_requested", "approval.requested", "approval.decided", "approval.undone", "approval.withdrawn", "approval.ask_cancelled", "operation.cancelled", "operation.resolved"] | str,
         "actor": GetPostAnswerDataActivityEntriesItemActor,
         "at": str,
         "decision": NotRequired[Literal["approve", "request_changes", "reject"] | str],

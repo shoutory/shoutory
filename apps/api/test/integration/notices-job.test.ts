@@ -202,6 +202,18 @@ const KINDS: [string, () => Promise<string>, Person[]][] = [
     ["editor"],
   ],
   [
+    "channel_at_risk",
+    async () => {
+      const planted = await plantTarget({ schedule: "scheduled" });
+      await rows(
+        "UPDATE app.channels SET health = 'failing', health_refused = true, health_episode = 1 WHERE id = $1",
+        [planted.channel],
+      );
+      return planted.channel;
+    },
+    ["owner", "admin"],
+  ],
+  [
     "drafts_day_30",
     async () => {
       const planted = await plantTarget({ state: "cancelled" });
@@ -347,6 +359,42 @@ describe("reconnect deadline reminders fire at 14, 7 and 1 days", () => {
     await run();
     await run();
     expect(await levelsOf(second)).toEqual(["g1:7d", "g2:7d"]);
+  });
+});
+
+describe("a lost connection is told at once", () => {
+  it.each([
+    ["needs_reconnect", ["g1:30d"]],
+    ["revoked_by_provider", ["g1:30d"]],
+    ["disconnected", []],
+  ])("a channel in %s with a month left gets %j, once", async (state, levels) => {
+    const channel = await plantChannel({ state, deadlineIn: "30 days" });
+    await run();
+    await run();
+    const credential = await credentialOf(channel);
+    expect(await levelsOf(credential)).toEqual(levels);
+    expect((await noticesOf(credential)).filter((n) => n.who === "owner")).toHaveLength(levels.length);
+  });
+
+  it("says the days that are left, and tells a second loss again", async () => {
+    const account = `n-lost-${randomUUID().slice(0, 8)}`;
+    const channel = await plantChannel({ state: "needs_reconnect", deadlineIn: "29 days 2 hours", account });
+    const credential = await credentialOf(channel);
+    await run();
+    await connectChannel(db.pool("worker"), { workspace: ws, provider: "notice-provider", account });
+    await rows(
+      "UPDATE app.channels SET connection_state = 'needs_reconnect', reconnect_deadline = now() + interval '30 days' WHERE id = $1",
+      [channel],
+    );
+    await run();
+    const told = await rows(
+      "SELECT level, vars FROM app.notifications WHERE subject_id = $1 AND user_id = $2 ORDER BY level",
+      [credential, people.owner],
+    );
+    expect(told.map((row) => [row.level, row.vars.days])).toEqual([
+      ["g1:30d", 30],
+      ["g2:30d", 30],
+    ]);
   });
 });
 

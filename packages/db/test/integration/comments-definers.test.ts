@@ -248,6 +248,21 @@ describe("comment_create is capped per version", () => {
   });
 });
 
+describe("what visitors of a preview link wrote and the cap", () => {
+  it("leaves the team's comments open however many a link has taken", async () => {
+    const h = await home();
+    await t.admin((client) =>
+      client.query(
+        `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id,
+           body, author_name)
+         SELECT $1, $2, $3, 'team', 'share', $4, 'visit ' || g, 'A Visitor' FROM generate_series(1, 200) AS g`,
+        [h.ws, h.post, h.version, U.editor],
+      ),
+    );
+    expect((await create(seat(U.editor, h.ws), h, {})).error).toBeUndefined();
+  });
+});
+
 describe("comment_create", () => {
   it.each([
     ["an owner", U.owner],
@@ -597,6 +612,103 @@ describe("what leaves a post takes its comments with it", () => {
     expect(purged.error).toBeUndefined();
     const left = await t.rows("SELECT id FROM app.post_versions WHERE id = ANY($1::uuid[])", [[named, free]]);
     expect(left.map((row) => row.id)).toEqual([named]);
+  });
+});
+
+type Author = "another member" | "a client" | "a visitor" | "the caller";
+const DELETE = "SELECT app.comment_delete($1, $2, $3, $4)";
+const EDIT = "SELECT app.comment_edit($1, $2, $3)";
+const remove = (ctx: TenantCtx, ws: string, comment: string) =>
+  t.exec(ctx, DELETE, [ws, comment, requestId(), IP]);
+const rewrite = (ctx: TenantCtx, ws: string, comment: string) =>
+  t.exec(ctx, EDIT, [ws, comment, "rewritten"]);
+
+// A visitor's comment carries a typed name, so a delete has a name to blank.
+async function writtenBy(h: Home, author: Author, o: Plant = {}): Promise<string> {
+  if (author === "the caller") return plantComment(h, o);
+  if (author === "another member") return plantComment(h, { ...o, author: U.admin });
+  const kind = author === "a client" ? "portal" : "share";
+  return t.admin(async (client) => {
+    const made = await client.query(
+      `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id,
+         body, author_name)
+       VALUES ($1, $2, $3, 'client', $4, $5, 'a comment', $6) RETURNING id`,
+      [h.ws, h.post, h.version, kind, randomUUID(), kind === "share" ? "A Visitor" : null],
+    );
+    return made.rows[0].id as string;
+  });
+}
+const factsOf = async (id: string) => {
+  const row = await commentRow(id);
+  return [row?.body, row?.author_name ?? null, row?.deleted_at != null];
+};
+const auditsOf = (id: string) =>
+  t.rows("SELECT 1 FROM app.audit_logs WHERE resource_id = $1 AND action LIKE 'comment.%'", [id]);
+
+const WRITES = [
+  ["edits", rewrite],
+  ["deletes", remove],
+] as const;
+const FOREIGN: [Author, "editor" | "admin"][] = [
+  ["another member", "editor"],
+  ["a client", "editor"],
+  ["a client", "admin"],
+  ["a visitor", "editor"],
+];
+
+describe("editing and deleting another's comment", () => {
+  it.each(
+    FOREIGN.flatMap(([author, seatName]) =>
+      WRITES.map(([verb, write]) => [seatName, verb, author, write] as const),
+    ),
+  )("an %s never %s what %s wrote", async (seatName, _verb, author, write) => {
+    const h = await home();
+    const comment = await writtenBy(h, author);
+    const before = await commentRow(comment);
+    const answer = await write(seat(U[seatName], h.ws), h.ws, comment);
+    expect(answer.error?.code).toMatch(/^(42501|SH403)$/);
+    expect(await commentRow(comment)).toEqual(before);
+  });
+});
+
+describe("editing and deleting a comment", () => {
+  it("the author rewrites their own, which is marked edited", async () => {
+    const h = await home();
+    const comment = await writtenBy(h, "the caller");
+    expect((await rewrite(seat(U.editor, h.ws), h.ws, comment)).error?.message).toBeUndefined();
+    const row = await commentRow(comment);
+    expect([row?.body, row?.edited_at != null]).toEqual(["rewritten", true]);
+  });
+
+  it("saving the same words leaves the comment unmarked", async () => {
+    const h = await home();
+    const comment = await writtenBy(h, "the caller");
+    const same = String((await commentRow(comment))?.body);
+    const answer = await t.exec(seat(U.editor, h.ws), EDIT, [h.ws, comment, same]);
+    expect(answer.error?.message).toBeUndefined();
+    expect((await commentRow(comment))?.edited_at ?? null).toBeNull();
+  });
+
+  it.each<[string, "editor" | "admin", Author]>([
+    ["the author deletes their own", "editor", "the caller"],
+    ["whoever manages share links deletes a visitor's, name blanked too", "admin", "a visitor"],
+  ])("%s: the row stays, blank, and the delete is in the audit log", async (_title, seatName, author) => {
+    const h = await home();
+    const comment = await writtenBy(h, author);
+    const answer = await remove(seat(U[seatName], h.ws), h.ws, comment);
+    expect(answer.error?.message).toBeUndefined();
+    expect(await factsOf(comment)).toEqual(["", null, true]);
+    expect(await auditsOf(comment)).toHaveLength(1);
+  });
+
+  it("an applied suggestion is deleted with its replacement text", async () => {
+    const h = await home();
+    const comment = await suggestionOn(h);
+    await t.rows("UPDATE app.content_comments SET applied_version_id = version_id WHERE id = $1", [comment]);
+    const answer = await remove(seat(U.editor, h.ws), h.ws, comment);
+    expect(answer.error?.message).toBeUndefined();
+    const row = await commentRow(comment);
+    expect([row?.body, row?.suggestion]).toEqual(["", null]);
   });
 });
 

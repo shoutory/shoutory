@@ -113,6 +113,8 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
   endedChange("deleted", { subscribable: true }),
   endedChange("delete_failed", { subscribable: true, feeds: NOTIFY }),
   post("rescheduled"),
+  // A client's hold, told to the people of the post; an endpoint does not hear of it.
+  post("held_by_client", { feeds: NOTIFY }),
   channel("connected", { subscribable: true }),
   channel("updated", { subscribable: true }),
   channel("disconnected", { subscribable: true }),
@@ -120,9 +122,16 @@ export const EVENT_CATALOG: readonly EventEntry[] = [
   // Told to people only: an endpoint never hears of one being switched off.
   row("webhook.disabled", "notice", ["endpoint_id"], { feeds: NOTIFY }),
   // Notices that a sweep finds by itself; no outbox row announces them.
-  ...["media.held", "post.draft_aging", "feed.failing", "notification_target.failing"].map((name) =>
-    row(name, "notice", [], { feeds: NOTIFY, outbox: false }),
-  ),
+  ...[
+    "media.held",
+    "post.draft_aging",
+    "feed.failing",
+    "notification_target.failing",
+    "channel.at_risk",
+    "approval.reminder",
+  ].map((name) => row(name, "notice", [], { feeds: NOTIFY, outbox: false })),
+  // A published post is told to its author alone, so no team chat hears of it.
+  row("post.published_notice", "notice", [], { feeds: ["bell", "email"], outbox: false }),
 ];
 
 const BY_NAME = new Map(EVENT_CATALOG.map((entry) => [entry.name, entry]));

@@ -84,6 +84,7 @@ const REFUSALS: [string, Mutate, string][] = [
     "retryAfterMaxSeconds",
   ],
   ["a missing dispatch margin", (m) => delete m.dispatchMarginSeconds, "dispatchMarginSeconds"],
+  ["no word on a daily health check", (m) => delete m.dailyCheck, "dailyCheck"],
   [
     "a dispatch margin above an hour",
     (m) => {

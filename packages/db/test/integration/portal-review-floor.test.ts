@@ -159,7 +159,7 @@ describe("portal_comments", () => {
     ]);
     for (const row of seen.rows) {
       expect(Object.keys(row).sort()).toEqual(
-        ["anchor", "body", "created_at", "from_team", "id", "mine", "resolved"].sort(),
+        ["anchor", "body", "created_at", "edited", "from_team", "id", "mine", "resolved"].sort(),
       );
     }
   });
@@ -878,6 +878,17 @@ describe("portal_comment is capped per version", () => {
       "portal: comment_cap",
       200,
     ]);
+  });
+
+  it("leaves the client's comments open however many a preview link has taken", async () => {
+    const w = await world(1);
+    await t.rows(
+      `INSERT INTO app.content_comments (workspace_id, post_id, version_id, visibility, author_kind, author_id,
+         body, author_name)
+       SELECT $1, $2, $3, 'team', 'share', $4, 'visit ' || g, 'A Visitor' FROM generate_series(1, 200) AS g`,
+      [w.ws, w.post, w.version, U.editor],
+    );
+    expect((await portalComment(w)).error).toBeUndefined();
   });
 
   it("two creates at 199 leave exactly one success", async () => {

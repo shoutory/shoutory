@@ -608,8 +608,8 @@ async function saveClientPolicy(page: Page, workspace: string, contact: string):
   await expect(page.getByTestId("approval-saved")).toBeVisible();
 }
 
-async function addClient(request: APIRequestContext, workspace: string) {
-  const person = newAccount("ask-client");
+async function addClient(request: APIRequestContext, workspace: string, label: string) {
+  const person = newAccount(`${label}-client`);
   const added = await request.post(`/api/v1/workspaces/${workspace}/portal/contacts`, {
     headers: WEB_CLIENT,
     data: { email: person.email, display_name: person.name, locale: "en" },
@@ -641,14 +641,15 @@ async function sendForApproval(
   return new URL(page.url()).pathname.split("/").at(-1) ?? "";
 }
 
-async function sendAndApprove(browser: Browser, page: Page, request: APIRequestContext): Promise<void> {
+// A post the client approved in the portal; their page stays open on it.
+async function sendAndApprove(browser: Browser, page: Page, request: APIRequestContext, label: string) {
   await setPreferences(page, "en", "light");
   const tag = (await loadFounder()).account.tag;
-  const made = await ownClient(page, `Ask client ${tag}`);
+  const made = await ownClient(page, `${label} client ${tag}`);
   const channel = await CONNECTORS.mastodon(page, made.id);
-  const client = await addClient(request, made.id);
+  const client = await addClient(request, made.id, label);
   await saveClientPolicy(page, made.id, client.id);
-  const text = `Sent to the client ${tag}`;
+  const text = `Sent to the client by ${label} ${tag}`;
   const post = await sendForApproval(page, { workspace: made.id, channel, text });
   expect(await postStatus(request, made.id, post)).toBe("in_review");
   await issueGrant(request, made.id, client.id);
@@ -658,17 +659,18 @@ async function sendAndApprove(browser: Browser, page: Page, request: APIRequestC
   await reading.page.getByTestId("portal-card").first().getByRole("link").click();
   await decide(reading.page, client.who);
   await expect(reading.page.getByTestId("portal-undo")).toBeVisible();
-  await reading.context.close();
   await expect.poll(() => postStatus(request, made.id, post), { timeout: TICK_WAIT_MS }).toBe("scheduled");
+  return { workspace: made.id, post, reading };
 }
 
-test("the Owner sends a post to the client, who approves it in the portal, and it is scheduled", async ({
-  browser,
-  page: founderPage,
-}) => {
-  test.setTimeout(JOURNEY_TIMEOUT_MS);
+// An Owner of their own, invited into the founder's workspace, works in the context the run is given.
+async function asNewOwner(
+  browser: Browser,
+  founderPage: Page,
+  label: string,
+  run: (page: Page, request: APIRequestContext) => Promise<void>,
+): Promise<void> {
   const invited = await founderClient(founderPage);
-  const label = "ask-agency";
   const person = await createMember({ browser, inviter: founderPage, label, workspaces: [invited] });
   const owner = await signedIn(browser, { ...person, label });
   const context = await browser.newContext({
@@ -676,8 +678,71 @@ test("the Owner sends a post to the client, who approves it in the portal, and i
     extraHTTPHeaders: memberHeaders(owner.label),
   });
   try {
-    await sendAndApprove(browser, await context.newPage(), context.request);
+    await run(await context.newPage(), context.request);
   } finally {
     await context.close();
   }
+}
+
+test("the Owner sends a post to the client, who approves it in the portal, and it is scheduled", async ({
+  browser,
+  page: founderPage,
+}) => {
+  test.setTimeout(JOURNEY_TIMEOUT_MS);
+  await asNewOwner(browser, founderPage, "ask-agency", async (page, request) => {
+    const { reading } = await sendAndApprove(browser, page, request, "ask");
+    await reading.context.close();
+  });
+});
+
+const PHONE = { width: 390, height: 844 };
+
+async function holdInBothLanguages(client: Page): Promise<void> {
+  await client.setViewportSize(PHONE);
+  await client.reload();
+  await inLocale(client, "en");
+  await client.getByTestId("portal-hold").click();
+  await expect(client.getByRole("dialog")).toBeVisible();
+  await noViolations(client, "the hold dialog in English");
+  await client.getByTestId("portal-hold-confirm").click();
+  // Without a note nothing is held and the dialog stays.
+  await expect(client.getByRole("dialog")).toBeVisible();
+  await client.keyboard.press("Escape");
+  await inLocale(client, "ar");
+  await client.getByTestId("portal-hold").click();
+  await client.getByTestId("portal-hold-note").fill("The date on the poster changed");
+  await client.getByTestId("portal-hold-confirm").click();
+  await expect(client.getByTestId("portal-hold-answer")).toContainText("موقوف");
+  await expect(client.getByTestId("portal-hold")).toHaveCount(0);
+  await noViolations(client, "a held request in Arabic");
+}
+
+async function releaseInBothLanguages(page: Page, workspace: string, post: string): Promise<void> {
+  await page.setViewportSize(PHONE);
+  const held = page.locator('[data-testid="target-hold"][data-reason="held_client"]');
+  for (const locale of ["ar", "en"] as const) {
+    await setPreferences(page, locale, "light");
+    await page.goto(`/w/${workspace}/posts/${post}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(held).toBeVisible();
+    await noViolations(page, `a held post in ${locale}`);
+  }
+  await page.getByTestId("action-release").click();
+  await expect(held).toHaveCount(0);
+  await expect(page.getByTestId("action-release")).toHaveCount(0);
+}
+
+test("a client holds an approved post and a member releases it (ar, en, 390 px)", async ({
+  browser,
+  page: founderPage,
+}) => {
+  test.setTimeout(JOURNEY_TIMEOUT_MS);
+  await asNewOwner(browser, founderPage, "hold-agency", async (page, request) => {
+    const { workspace, post, reading } = await sendAndApprove(browser, page, request, "hold");
+    await test.step("the client puts the approved post on hold", () => holdInBothLanguages(reading.page));
+    await reading.context.close();
+    await test.step("a member sees why it waits and releases it", () =>
+      releaseInBothLanguages(page, workspace, post));
+    expect(await postStatus(request, workspace, post)).toBe("scheduled");
+  });
 });
